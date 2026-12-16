@@ -365,4 +365,18 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertTrue(line.hasPrefix("Presenter video: got 1280x720@12 900 kbps, lost 2"))
         XCTAssertTrue(line.contains("path host (wifi)")); XCTAssertTrue(line.contains("sent 1280x720@12 limited by bandwidth"))
     }
+
+    // MARK: a change of network (stage-mode S18)
+
+    func testANetworkChangeStartsTheBackoffOver() {
+        XCTAssertEqual(StageSignalRules.failuresAfterNetworkChange(5, reconnects: true), 0)
+        XCTAssertEqual(StageSignalRules.retryDelay(failures: StageSignalRules.failuresAfterNetworkChange(5, reconnects: true)), 1)
+        XCTAssertEqual(StageSignalRules.failuresAfterNetworkChange(5, reconnects: false), 5)
+    }
+
+    func testAnOutageGetsALineAfterFiveSeconds() {
+        XCTAssertFalse(StageSignalRules.outageIsLong(since: nil, now: 100))
+        XCTAssertFalse(StageSignalRules.outageIsLong(since: 100, now: 104.9))
+        XCTAssertTrue(StageSignalRules.outageIsLong(since: 100, now: 105))
+    }
 }

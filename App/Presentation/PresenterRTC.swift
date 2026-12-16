@@ -38,6 +38,11 @@ final class PresenterRTC: ObservableObject {
     private var connectTimer: Task<Void, Never>?
     private var sendChain: Task<Void, Never>?
     private var lastSeq = 0
+    /// Rides through a Wi-Fi change (stage-mode S18): cuts the waiting stream and the backoff when the network returns.
+    private lazy var kick = NetworkKick(onLost: { [weak self] in self?.networkLost() }, onBack: { [weak self] in self?.networkBack() })
+    /// Since when the service has been unreachable (uptime seconds), nil while it answers.
+    private var failingSince: TimeInterval?
+    static let unreachableLine = "Can\u{2019}t reach the presenter service. Trying again."
     private var audienceCode: String?
     private var runKey: String?
     /// When the presenter's `joined` arrived (uptime seconds): the Mac's join-to-first-picture line counts from it.
@@ -62,6 +67,7 @@ final class PresenterRTC: ObservableObject {
     func start() {
         guard !running else { return }
         running = true
+        kick.attach()
         questionsWatch = QuestionsService.shared.$teamCode
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -82,6 +88,7 @@ final class PresenterRTC: ObservableObject {
         guard running else { return }
         running = false
         questionsWatch = nil
+        kick.detach()
         endRun()
         try? FileManager.default.removeItem(at: PresenterPeer.folder)
     }
@@ -152,7 +159,7 @@ final class PresenterRTC: ObservableObject {
         loop?.cancel(); loop = nil
         dropPeer()
         PresentationFeed.shared.presenterCleared()   // this session's presenter is gone for good: no old picture, no "disconnected"
-        audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
+        audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
         move(.codeLost)
     }
 
@@ -165,7 +172,7 @@ final class PresenterRTC: ObservableObject {
         loop?.cancel()
         dropPeer()
         if !sameSession { PresentationFeed.shared.presenterCleared() } else if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
-        audienceCode = audience; runKey = key; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
+        audienceCode = audience; runKey = key; presenterCode = nil; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
         move(.codeLost)
         loop = Task { [weak self] in await self?.run(generation: mine, audience: audience, key: key) }
     }
@@ -186,19 +193,21 @@ final class PresenterRTC: ObservableObject {
                 code = await createSession(audience: audience, key: key)
                 guard mine == generation else { return }
                 if let code {
-                    presenterCode = code; problem = nil; failures = 0; lastSeq = 0; knocks = []
+                    presenterCode = code; problem = nil; failingSince = nil; failures = 0; lastSeq = 0; knocks = []
                     move(.codeReady)
                 } else {
                     failures += 1
-                    problem = "Can\u{2019}t reach the presenter service. Trying again."
-                    try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.retryDelay(failures: failures) * 1e9))
+                    reachFailed()
+                    if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
                     continue
                 }
             }
             guard let code else { continue }
             // 2. the signals: the live stream, then polling while it is down
-            let outcome = await listen(code: code, key: key, generation: mine)
+            let (outcome, kicked) = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             guard !Task.isCancelled, mine == generation else { return }
+            // The network changed under a stream or a poll: open the stream again at once, with the waits from the start.
+            if kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
             if outcome == .ended { failures = 0; try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9)); continue }
             switch outcome {
             case .gone:
@@ -207,11 +216,39 @@ final class PresenterRTC: ObservableObject {
                 presenterCode = nil; knocks = []; dropPeer(); move(.codeLost)
                 if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
                 failures += 1
-            case .dropped: failures += 1
+            case .dropped: failures += 1; reachFailed()
             case .ended: failures = 0
             }
-            try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.retryDelay(failures: failures) * 1e9))
+            if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
         }
+    }
+
+    // MARK: A change of network (stage-mode S18)
+
+    /// The service did not answer. Once that has lasted `outageWarnAfter` (or at once when the Mac has no network at all) the host
+    /// gets a line; a blink shorter than that does not.
+    private func reachFailed() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if failingSince == nil { failingSince = now }
+        if kick.isOffline || StageSignalRules.outageIsLong(since: failingSince, now: now) {
+            problem = NetworkChangeRules.line(own: Self.unreachableLine, offline: kick.isOffline)
+        }
+    }
+
+    private func reachOK() {
+        failingSince = nil
+        problem = NetworkChangeRules.clearing(problem, own: Self.unreachableLine)
+    }
+
+    private func networkLost() {
+        guard running, presenterCode != nil || audienceCode != nil else { return }
+        problem = NetworkChangeRules.noNetworkLine
+    }
+
+    private func networkBack() {
+        guard running else { return }
+        problem = NetworkChangeRules.clearing(problem, own: Self.unreachableLine)
+        log("the network changed; reconnecting at once")
     }
 
     private enum Outcome { case gone, dropped, ended }
@@ -259,7 +296,7 @@ final class PresenterRTC: ObservableObject {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if StageSignalRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
-            problem = nil
+            problem = nil; failingSince = nil
             let openedAt = Date()
             log("listening for the presenter (code \(code))")
             var parser = SSEParser()
@@ -301,6 +338,7 @@ final class PresenterRTC: ObservableObject {
         if StageSignalRules.isGone(status: status) { return .gone }
         guard (200..<300).contains(status) else { return .dropped }
         guard mine == generation else { return .ended }
+        reachOK()
         let result = StageSignalRules.decodePoll(data)
         if let newest = result.newestSeq { lastSeq = max(lastSeq, newest) }
         for signal in result.signals { handle(signal, generation: mine) }
@@ -363,7 +401,12 @@ final class PresenterRTC: ObservableObject {
         case .connected:
             connectTimer?.cancel(); problem = nil
             move(.iceConnected)
-        case .disconnected: move(.iceDisconnected)
+            PresentationFeed.shared.presenterReconnected()
+        case .disconnected:
+            // S18.5: the picture was coming and the link dropped for a moment: a card, not the last frame held still.
+            let wasUp = link == .connected
+            move(.iceDisconnected)
+            if wasUp { PresentationFeed.shared.presenterReconnecting() }
         case .failed:
             dropPeer(); move(.iceFailed)
             problem = "Couldn\u{2019}t connect to the presenter\u{2019}s browser. Is it on the same Wi-Fi?"

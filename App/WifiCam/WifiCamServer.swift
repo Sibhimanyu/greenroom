@@ -51,7 +51,8 @@ final class WifiCamServer {
     private var httpsListener: NWListener?
     /// S8: the third listener (same HTTPS identity) serves uploaded decks and mirrored sites on their own origin.
     private var deckListener: NWListener?
-    private var monitor: NWPathMonitor?
+    /// The shared network watch (`NetworkPathWatch`): told when the Mac's network changed, so the address is looked at again.
+    private var netWatch: AnyCancellable?
     private var token = WifiCamWire.makeToken()
     private var ip: String?
     private var httpPort: UInt16 = 0, httpsPort: UInt16 = 0, deckPort: UInt16 = 0
@@ -110,27 +111,33 @@ final class WifiCamServer {
                 return
             }
             ip = lanIP
-            let identity: sec_identity_t
-            do { identity = try WifiCamIdentity.load(lanIP: lanIP) } catch {
-                Self.log("certificate failed: \(error)")
-                running = false; monitor?.cancel(); monitor = nil
-                announce(nil, "Couldn\u{2019}t make the secure certificate: \(error)")
-                return
-            }
-            let http = NWParameters.tcp
-            let tls = NWProtocolTLS.Options()
-            sec_protocol_options_set_local_identity(tls.securityProtocolOptions, identity)
-            sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
-            let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
-            let https = NWParameters(tls: tls, tcp: tcp)
-            let deck = NWParameters(tls: tls, tcp: tcp)
-            listen(params: http, preferred: WifiCamWire.preferredHTTPPort, role: .http, gen: gen) { [self] in
-                listen(params: https, preferred: WifiCamWire.preferredHTTPSPort, role: .https, gen: gen) { [self] in
-                    listen(params: deck, preferred: DeckOriginRules.preferredPort, role: .deck, gen: gen) { [self] in
-                        guard gen == generation else { return }
-                        let a = address(); Self.log("listening on \(a?.ip ?? "?"), http \(httpPort), https \(httpsPort), decks \(deckPort)")
-                        announce(a, nil)
-                    }
+            beginListening(lanIP: lanIP, gen: gen)
+        }
+    }
+
+    /// Makes the identity for `lanIP` (a new certificate when the kept one was made for another address) and opens the three
+    /// listeners. On `queue`. Used by `start` and when the Mac's address changed to one the certificate does not name.
+    private func beginListening(lanIP: String, gen: Int) {
+        let identity: sec_identity_t
+        do { identity = try WifiCamIdentity.load(lanIP: lanIP) } catch {
+            Self.log("certificate failed: \(error)")
+            running = false; netWatch = nil
+            announce(nil, "Couldn\u{2019}t make the secure certificate: \(error)")
+            return
+        }
+        let http = NWParameters.tcp
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, identity)
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
+        let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
+        let https = NWParameters(tls: tls, tcp: tcp)
+        let deck = NWParameters(tls: tls, tcp: tcp)
+        listen(params: http, preferred: WifiCamWire.preferredHTTPPort, role: .http, gen: gen) { [self] in
+            listen(params: https, preferred: WifiCamWire.preferredHTTPSPort, role: .https, gen: gen) { [self] in
+                listen(params: deck, preferred: DeckOriginRules.preferredPort, role: .deck, gen: gen) { [self] in
+                    guard gen == generation else { return }
+                    let a = address(); Self.log("listening on \(a?.ip ?? "?"), http \(httpPort), https \(httpsPort), decks \(deckPort)")
+                    announce(a, nil)
                 }
             }
         }
@@ -141,7 +148,7 @@ final class WifiCamServer {
             guard running || httpListener != nil else { return }
             running = false; generation += 1
             httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel(); httpListener = nil; httpsListener = nil; deckListener = nil
-            monitor?.cancel(); monitor = nil
+            netWatch = nil
             let hadLive = book.live != nil
             presenter = nil; deckWatch = nil; PresenterChannel.shared.attach(nil)
             for c in connections.values { c.cancel() }
@@ -317,25 +324,26 @@ final class WifiCamServer {
         Self.log("couldn\u{2019}t listen: \(why)")
         running = false; generation += 1
         httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel(); httpListener = nil; httpsListener = nil; deckListener = nil
-        monitor?.cancel(); monitor = nil
+        netWatch = nil
         announce(nil, "Couldn\u{2019}t open a network port: \(why)")
     }
 
     private func startMonitor() {
-        monitor?.cancel()
-        let m = NWPathMonitor()
-        var first = true
-        m.pathUpdateHandler = { [weak self] _ in
-            guard let self else { return }
-            if first { first = false; return }
-            self.queue.async { self.addressMayHaveChanged() }
+        netWatch = nil
+        let gen = generation
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                let watch = NetworkPathWatch.shared
+                watch.start()
+                let sub = watch.events.sink { [weak self] _ in self?.queue.async { self?.addressMayHaveChanged() } }
+                self?.queue.async { if let self, self.running, gen == self.generation { self.netWatch = sub } }
+            }
         }
-        m.start(queue: queue)
-        monitor = m
     }
 
-    /// The network changed: the QR code has to carry the new address (the certificate keeps working, the phone
-    /// already accepted it).
+    /// The network changed: the QR code has to carry the new address. A phone that comes to the new address needs a certificate
+    /// that names it, so when the kept one was made for another address the listeners are opened again with a new one (phones
+    /// that were connected lost their sockets with the old address anyway).
     private func addressMayHaveChanged() {
         guard running else { return }
         let now = Self.currentLANAddress()
@@ -343,6 +351,14 @@ final class WifiCamServer {
             guard now != ip else { return }
             ip = now
             Self.log("address now \(now ?? "none")")
+            if let now, WifiCamIdentity.isStale(for: now) {
+                generation += 1
+                httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel()
+                httpListener = nil; httpsListener = nil; deckListener = nil
+                httpPort = 0; httpsPort = 0; deckPort = 0
+                beginListening(lanIP: now, gen: generation)
+                return
+            }
             announce(address(), now == nil ? "No wifi address found. Connect this Mac to wifi." : nil)
         } else if ip == nil, now != nil {
             // Was waiting for a network, and nothing is listening yet: start from scratch.

@@ -462,3 +462,12 @@ While one of the host's own slides is on air (stage-mode.md S15.10) the page sho
 - `npm test` in `server/questions` (message parsing, ask/cache, chunk assembly, placement, fade); `Tests/HostSlideRulesTests.swift`,
   `Tests/CardOwnerRulesTests.swift`. The page was rendered headless with a slide up on the stage and inside the page.
 - Not run live: a real Mac and page together (the channel, backpressure, a real switch back after room-screen capture), Safari/Firefox, a phone.
+
+## S22 Network change (owner, 2026-12-16)
+
+The presenter path rides through a Wi-Fi change (stage-mode.md S18). When the Mac’s network returns or changes, the signalling loop drops
+its stream or backoff and reopens the stream at once from its last `seq` (the service replays what was missed); the failure count starts over.
+There is no ICE restart: the page notices the dead link and rejoins with a fresh peer (`joined`), as it does for any drop. While ICE is
+`disconnected` the screen slot shows the reconnecting card rather than the last frame. After 5 s of the service not answering, the Presenter
+pop-out shows "Can’t reach the presenter service. Trying again."; with no network at all, the no-network line.
+

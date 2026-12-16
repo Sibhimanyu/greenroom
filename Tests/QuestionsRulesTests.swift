@@ -326,4 +326,17 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(StageCardLayout.scrim(cardAlphas: [0.5, 0.5]), full, accuracy: 0.0001, "one question crossing into the next")
         XCTAssertEqual(StageCardLayout.scrim(cardAlphas: [0.4]), full * 0.4, accuracy: 0.0001, "it comes in with the card")
     }
+
+    // MARK: a change of network (stage-mode S18)
+
+    func testANetworkChangeStartsTheBackoffOver() {
+        XCTAssertEqual(QuestionsRules.failuresAfterNetworkChange(4, reconnects: true), 0)
+        XCTAssertEqual(QuestionsRules.failuresAfterNetworkChange(4, reconnects: false), 4)
+    }
+
+    func testAHungStreamIsCutWellBeforeAnHour() {
+        // The service beats every 20 s: the cut-off is above that, and far below the hour a hung stream used to cost.
+        XCTAssertGreaterThan(QuestionsRules.streamIdleTimeout, 20)
+        XCTAssertLessThanOrEqual(QuestionsRules.streamIdleTimeout, 60)
+    }
 }

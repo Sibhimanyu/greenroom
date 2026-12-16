@@ -432,7 +432,28 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         statusCard = card; statusCardKind = kind; seq &+= 1
         lock.unlock()
         recompute()
-        publish(kind == .stopped ? .stopped : kind == .waiting ? .waiting : .disconnected)
+        switch kind {
+        case .reconnecting: break   // the status stays as it was: the link state says "reconnecting"
+        case .stopped: publish(.stopped)
+        case .waiting: publish(.waiting)
+        case .disconnected: publish(.disconnected)
+        }
+    }
+
+    /// ICE dropped for a moment while a picture was up: the slot shows the "reconnecting" card instead of holding the last frame
+    /// (S18.5). Video is not held: if frames still arrive, the next one takes the card away.
+    func presenterReconnecting() {
+        lock.lock(); let hasCard = statusCardKind != nil; lock.unlock()
+        if !hasCard { showCard(.reconnecting) }   // a stopped or disconnected card already says more
+    }
+
+    /// ICE is back: the reconnecting card (only that one) goes, and the picture under it shows again.
+    func presenterReconnected() {
+        lock.lock()
+        guard statusCardKind == .reconnecting else { lock.unlock(); return }
+        clearCard(); seq &+= 1
+        lock.unlock()
+        recompute()
     }
 
     /// Under the lock.

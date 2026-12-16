@@ -17,7 +17,7 @@ enum PresentationRules {
     static func keepsStateOnRejoin(card: StatusCard?, slideDrawn: Bool) -> Bool {
         switch card {
         case .stopped, .waiting: return true
-        case .disconnected: return false
+        case .disconnected, .reconnecting: return false
         case nil: return slideDrawn
         }
     }
@@ -128,9 +128,16 @@ enum PresentationRules {
         case disconnected
         /// Connected and not sharing (a rejoin after the picture was gone).
         case waiting
+        /// The link dropped for a moment while a picture was up (ICE `disconnected`): a card, never a frozen last frame (S13.5).
+        case reconnecting
+
+        var line: String {
+            self == .reconnecting ? PresentationRules.reconnectingCardLine : PresentationRules.statusCardLine
+        }
 
         var title: String {
             switch self {
+            case .reconnecting: return "The presenter is reconnecting"
             case .waiting: return "Waiting for the presenter"
             case .stopped: return "The presentation has stopped"
             case .disconnected: return "The presenter disconnected"
@@ -153,6 +160,7 @@ enum PresentationRules {
 
     /// The small line under the title, the same for both cards.
     static let statusCardLine = "It comes back when they start again."
+    static let reconnectingCardLine = "It comes back by itself."
 
     /// The card is drawn at the screen slot's size, 16:9, like a slide.
     static var statusCardSize: CGSize { drawSize(page: .zero, width: screenSlotWidth) }

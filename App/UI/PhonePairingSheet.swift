@@ -28,7 +28,7 @@ struct PhonePairingSheet: View {
             link: url,
             secondary: secondary,
             done: done)
-        .onAppear { model.recheckFirewall() }
+        .onAppear { model.recheckFirewall(); model.acknowledgeAddressChange() }
     }
 
     private var secondary: [ScanToJoinAction] {

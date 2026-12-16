@@ -47,6 +47,10 @@ final class CoHostService: ObservableObject {
     private var requests: [CoHostRules.Request] = []
     private var people: [CoHostRules.Person] = []
     private var problem: String?
+    /// Rides through a Wi-Fi change (stage-mode S18): cuts the waiting stream and the backoff when the network returns.
+    private lazy var kick = NetworkKick(onLost: { [weak self] in self?.networkLost() }, onBack: { [weak self] in self?.networkBack() })
+    /// Since when the service has been unreachable (uptime seconds), nil while it answers.
+    private var failingSince: TimeInterval?
     private var watching = 0
     private var skew = CoHostRules.ClockSkew()
 
@@ -135,6 +139,7 @@ final class CoHostService: ObservableObject {
     private func start(code: String, key: String) {
         running = true
         runCode = code; runKey = key
+        kick.attach()
         generation += 1
         let mine = generation
         feed?.refreshDevices()
@@ -146,13 +151,14 @@ final class CoHostService: ObservableObject {
         guard running else { return }
         running = false
         generation += 1
+        kick.detach()
         loop?.cancel(); loop = nil
         publishTask?.cancel(); publishTask = nil
         actionChain?.cancel(); actionChain = nil
         roomReady = false
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
         thumbs = [:]; thumbsRefused = []
-        requests = []; people = []; problem = nil; lastSeq = 0
+        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0
         setWatching(0)
         runCode = nil; runKey = nil
     }
@@ -213,35 +219,67 @@ final class CoHostService: ObservableObject {
             if await openRoom(code: code, key: key) != .ready {
                 guard mine == generation else { return }
                 failures += 1
-                problem = CoHostRules.unreachable; updatePanel()
-                try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.retryDelay(failures: failures) * 1e9))
+                reachFailed()
+                if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
                 continue
             }
             guard mine == generation else { return }
             failures = 0
-            roomReady = true; problem = nil
+            roomReady = true; problem = nil; failingSince = nil
             lastPublished = nil; thumbs = [:]; thumbsRefused = []
             updatePanel()
             await refreshListing(generation: mine)
             schedulePublish(force: true)
             // 2. what the co-hosts do: the stream, then polling while it is down
-            var outcome = await listen(code: code, key: key, generation: mine)
+            var (outcome, kicked) = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             // The other end closes a healthy stream about once a minute: open it again at once (it replays from `lastSeq`),
             // with no polling spell and without redoing the room.
-            while outcome == .reopen, !Task.isCancelled, mine == generation {
+            while outcome == .reopen, !kicked, !Task.isCancelled, mine == generation {
                 try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9))
                 guard !Task.isCancelled, mine == generation else { return }
-                outcome = await listen(code: code, key: key, generation: mine)
+                (outcome, kicked) = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             }
             guard !Task.isCancelled, mine == generation else { return }
+            // The network changed: open the room and the stream again at once (the room call also sends a fresh snapshot).
+            if kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
             switch outcome {
             case .reopen: break
             case .gone: roomReady = false; failures += 1; updatePanel()   // the service forgot the room: restore it
-            case .dropped: failures += 1
+            case .dropped: failures += 1; reachFailed()
             case .ended: failures = 0
             }
-            try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.retryDelay(failures: failures) * 1e9))
+            if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
         }
+    }
+
+    // MARK: A change of network (stage-mode S18)
+
+    /// The service did not answer. Once that has lasted `outageWarnAfter` (or at once when the Mac has no network at all) the host
+    /// gets a line in the Co-hosts section; a blink shorter than that does not.
+    private func reachFailed() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if failingSince == nil { failingSince = now }
+        if kick.isOffline || StageSignalRules.outageIsLong(since: failingSince, now: now) {
+            problem = NetworkChangeRules.line(own: CoHostRules.unreachable, offline: kick.isOffline)
+            updatePanel()
+        }
+    }
+
+    private func reachOK() {
+        failingSince = nil
+        let next = NetworkChangeRules.clearing(problem, own: CoHostRules.unreachable)
+        if next != problem { problem = next; updatePanel() }
+    }
+
+    private func networkLost() {
+        guard running else { return }
+        problem = NetworkChangeRules.noNetworkLine; updatePanel()
+    }
+
+    private func networkBack() {
+        guard running else { return }
+        reachOK()
+        log("the network changed; reconnecting at once")
     }
 
     /// The ONE call that depends on how co-hosts get in: `POST /<code>/open` makes the room for the session code.
@@ -283,7 +321,7 @@ final class CoHostService: ObservableObject {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if CoHostRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
-            problem = nil; updatePanel()
+            problem = nil; failingSince = nil; updatePanel()
             let openedAt = Date()
             log("listening for co-hosts")
             var parser = SSEParser()
@@ -316,6 +354,7 @@ final class CoHostService: ObservableObject {
         if CoHostRules.isGone(status: result.1) { return .gone }
         guard (200..<300).contains(result.1) else { return .dropped }
         guard mine == generation else { return .ended }
+        reachOK()
         let decoded = CoHostRules.decodePoll(result.0)
         for event in decoded.events { handle(event, generation: mine) }
         if let last = decoded.last { lastSeq = max(lastSeq, last) }

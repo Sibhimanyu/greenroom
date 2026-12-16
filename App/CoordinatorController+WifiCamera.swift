@@ -30,6 +30,9 @@ final class WifiCameraModel: ObservableObject {
         var liveHello: WifiCamWire.Hello?
         var sending = false
         var everConnected = false
+        /// The Mac's address changed after a phone had been connected: the phones have to scan again (stage-mode S18.6).
+        /// Cleared when the code is shown, and when the server stops.
+        var addressChanged = false
         /// R121: what the Mac's Application Firewall does to incoming connections for this app.
         var firewall: WifiCamWire.FirewallVerdict = .unknown
     }
@@ -73,6 +76,8 @@ final class WifiCameraModel: ObservableObject {
     private var book: WifiDeviceBook
     private var saved: [WifiPairedDevice]
     private var running = false
+    /// The Mac address the code last carried (to tell when it moved).
+    private var lastIP: String?
     private var ticker: Timer?
     private var stopWork: DispatchWorkItem?
     private var firewallTimer: Timer?
@@ -91,7 +96,17 @@ final class WifiCameraModel: ObservableObject {
         decoder.onDropped = { [server] in server.noteDrop() }
         decoder.onPicture = { [weak self] buffer in self?.offer(buffer) }
         server.onAddress = { [weak self] address, problem in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.update { $0.address = address; $0.problem = problem } } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let moved = address.map { $0.ip != self.lastIP && self.lastIP != nil } ?? false
+                    if let address { self.lastIP = address.ip }
+                    self.update {
+                        $0.address = address; $0.problem = problem
+                        if NetworkChangeRules.tellsAboutPhones(addressChanged: moved, phoneEverConnected: $0.everConnected || self.isPhoneConnected) { $0.addressChanged = true }
+                    }
+                }
+            }
         }
         server.onSessionStart = { [decoder, micIngest] _ in decoder.reset(); micIngest.reset() }
         server.onSessionEnd = { [decoder, micIngest] in decoder.reset(); micIngest.reset() }
@@ -266,7 +281,8 @@ final class WifiCameraModel: ObservableObject {
         decoder.reset()
         book.dropLive()
         var next = rebuilt(state)
-        next.address = nil; next.problem = nil; next.liveHello = nil; next.sending = false
+        next.address = nil; next.problem = nil; next.liveHello = nil; next.sending = false; next.addressChanged = false
+        lastIP = nil
         commit(next)
         camera?.clearPictures()
     }
@@ -283,6 +299,9 @@ final class WifiCameraModel: ObservableObject {
         guard let who else { return nil }
         return (who.name, micIngest.levelDB())
     }
+
+    /// The "address changed" line has been seen (the code was shown).
+    func acknowledgeAddressChange() { if state.addressChanged { update { $0.addressChanged = false } } }
 
     func newCode() { server.newCode() }
     /// R47.6: "Disconnect" on a device's row: it is told "paused" and stays paired.

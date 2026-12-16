@@ -349,7 +349,7 @@ enum StageCardDrawing {
     }
 
     private static func drawStatusCard(_ kind: PresentationRules.StatusCard, size: CGSize) {
-        drawStatusCard(title: kind.title, line: PresentationRules.statusCardLine, size: size)
+        drawStatusCard(title: kind.title, line: kind.line, size: size)
     }
 
     private static func drawStatusCard(title: String, line: String, size: CGSize) {

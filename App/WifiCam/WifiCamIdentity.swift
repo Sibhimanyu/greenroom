@@ -17,6 +17,15 @@ import Security
 enum WifiCamIdentity {
     private static let passwordKey = "wifiCameraIdentityPassword"
     private static let lock = NSLock()
+    /// The address the kept certificate was made for. A phone that comes to another address needs a certificate that names it.
+    private static let ipKey = "wifiCameraIdentityIP"
+
+    /// The kept certificate was made for an address other than `lanIP` (so a new one is made on the next `load`). A certificate
+    /// kept by an older build has no note: it counts as made for the address it is first used at.
+    static func isStale(for lanIP: String?) -> Bool {
+        guard let lanIP, WifiCamWire.isUsableIPv4(lanIP), let made = UserDefaults.standard.string(forKey: ipKey) else { return false }
+        return made != lanIP
+    }
 
     enum Failure: Error, CustomStringConvertible {
         case openssl(String), importFailed(OSStatus), noIdentity
@@ -38,8 +47,11 @@ enum WifiCamIdentity {
     /// `lanIP` goes into the certificate as a subject alternative name when a new one is made.
     static func load(lanIP: String?) throws -> sec_identity_t {
         lock.lock(); defer { lock.unlock() }
-        if let password = SecretStore.get(passwordKey), let data = try? Data(contentsOf: p12URL),
+        if !isStale(for: lanIP), let password = SecretStore.get(passwordKey), let data = try? Data(contentsOf: p12URL),
            let identity = try? importIdentity(data, password: password) {
+            if let lanIP, WifiCamWire.isUsableIPv4(lanIP), UserDefaults.standard.string(forKey: ipKey) == nil {
+                UserDefaults.standard.set(lanIP, forKey: ipKey)
+            }
             return identity
         }
         let password = WifiCamWire.makeToken()
@@ -49,6 +61,7 @@ enum WifiCamIdentity {
         try data.write(to: p12URL, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p12URL.path)
         SecretStore.set(password, forKey: passwordKey)
+        if let lanIP, WifiCamWire.isUsableIPv4(lanIP) { UserDefaults.standard.set(lanIP, forKey: ipKey) } else { UserDefaults.standard.removeObject(forKey: ipKey) }
         return identity
     }
 

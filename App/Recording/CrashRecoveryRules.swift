@@ -60,6 +60,9 @@ struct RecoveryFacts: Equatable {
     var layoutFinal = false
     var reactionsLines = false
     var reactionsFinal = false
+    /// The question log (stage-questions Q2).
+    var questionsLines = false
+    var questionsFinal = false
 }
 
 enum CrashRecoveryRules {
@@ -82,6 +85,7 @@ enum CrashRecoveryRules {
             || (f.voiceFiles && !f.voicesList)
             || (f.layoutLines && !f.layoutFinal)
             || (f.reactionsLines && !f.reactionsFinal)
+            || (f.questionsLines && !f.questionsFinal)
     }
 
     static func shouldFlushEvents(changed: Bool, secondsSinceLast: Double) -> Bool {
@@ -109,6 +113,8 @@ enum TakeRecoveryStep: Equatable {
     case finishLayout
     /// `.reactions.jsonl` to `.reactions.json`.
     case finishReactions
+    /// `.questions.jsonl` to `.questions.json`.
+    case finishQuestions
 }
 
 enum TakeRecoveryPlan {
@@ -122,6 +128,7 @@ enum TakeRecoveryPlan {
         if f.voiceFiles, !f.voicesList { out.append(.rebuildVoices) }
         if f.layoutLines, !f.layoutFinal { out.append(.finishLayout) }
         if f.reactionsLines, !f.reactionsFinal { out.append(.finishReactions) }
+        if f.questionsLines, !f.questionsFinal { out.append(.finishQuestions) }
         return out
     }
 }

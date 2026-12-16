@@ -56,6 +56,8 @@ struct TakeContents {
     var chat: [ChatLogEntry] = []
     var voices: [VoiceEntry] = []
     var reactions: [ReactionLogEntry] = []
+    /// What happened to audience questions during the take (stage-questions Q2); empty for a take without the file.
+    var questions: [QuestionLogEvent] = []
     /// The take's one edit document (older files already read into it).
     var edit = TakeEditDocument()
     var removals: TimelineEdits { edit.removals }

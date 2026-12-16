@@ -35,6 +35,7 @@
     tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
     liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
     liveHint: $("liveHint"), liveSmall: $("liveSmall"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"), roomBtn: $("roomBtn"), room: $("room"), roomVideo: $("roomVideo"), roomProbe: $("roomProbe"), roomGate: $("roomGate"), roomGateText: $("roomGateText"), roomPut: $("roomPut"), roomStop: $("roomStop"),
+    hsStage: $("hsStage"), hsInline: $("hsInline"), hsInlineBox: $("hsInlineBox"), hsCaption: $("hsCaption"),
     check: $("check"), checkText: $("checkText"), checkLine: $("checkLine"), checkAgain: $("checkAgain"),
   };
   const BROWSER = Rules.browserOf(navigator.userAgent);
@@ -50,6 +51,8 @@
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
 
   // ---------- state
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  const hs = { wanted: null, recv: null, parts: [], keys: [], urls: new Map() };   // the host's slide (see below)
   let code = "", token = "", ended = true;                  // ended: no session (before the code is accepted, or it was ended on purpose)
   let connGen = 0, retryN = 0, retryTimer = 0, connectTimer = 0, lostTimer = 0, firstJoin = null;
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, sigQueue = Promise.resolve(), pendingIce = [], haveRemote = false;
@@ -142,6 +145,7 @@
     el.chip.hidden = !(which === "start" || which === "tab" || which === "live");   // a small dot, once connected
     const h = el.heads[which]; if (h && !onStage) { try { h.focus({ preventScroll: true }); } catch (_) {} }
     window.scrollTo(0, 0);
+    hostSlideRender();
   }
 
   // The strip hides in full screen until the mouse moves.
@@ -364,13 +368,13 @@
     if (ended) return;
     const gen = connGen;
     clearTimeout(connectTimer); clearTimeout(lostTimer);
-    controlOpen = false; failPending("The connection to your Mac was lost.");
+    controlOpen = false; failPending("The connection to your Mac was lost."); hostSlideDrop();
     retryLater(gen);
     if (why) console.info("greenroom: reconnecting:", why);
   }
   function teardownPeer() {
     clearTimeout(connectTimer); clearTimeout(lostTimer); closeSignals();
-    controlOpen = false; failPending("The connection to your Mac was lost.");
+    controlOpen = false; failPending("The connection to your Mac was lost."); hostSlideDrop();
     dvStop(); stillStop(); macDataVideo = false; macStill = false; macCheck = false; macFps = 30; chkVerdict = ""; checkReset();
     const old = pc; pc = null; videoTx = null; haveRemote = false; pendingIce = []; slideState.reset();
     Object.keys(chan).forEach((k) => { const c = chan[k]; chan[k] = null; if (c) { c.onopen = c.onclose = c.onmessage = c.onerror = null; try { c.close(); } catch (_) {} } });
@@ -412,8 +416,9 @@
     const c = chan.control;
     c.onopen = () => { if (gen === connGen) onControlOpen(); };
     c.onclose = () => { if (gen === connGen && controlOpen) lost("control closed"); };
-    c.onmessage = (ev) => { if (gen === connGen && typeof ev.data === "string") onControl(ev.data); };
+    c.onmessage = (ev) => { if (gen !== connGen) return; if (typeof ev.data === "string") onControl(ev.data); else hostSlideChunk(ev.data); };
     chan.slides.onmessage = (ev) => { if (gen === connGen) slideState.onMessage(ev.data); };
+    chan.control.binaryType = "arraybuffer";   // the host's slide arrives in chunks on `control` (an older page ignores them)
     connectTimer = setTimeout(() => { if (gen === connGen && !controlOpen) lost("no answer from the Mac"); }, CONNECT_TIMEOUT);
     conn.createOffer().then((offer) => conn.setLocalDescription(offer)).then(() => {
       if (gen !== connGen) return;
@@ -424,6 +429,7 @@
     clearTimeout(connectTimer);
     controlOpen = true; retryN = 0; tMark("channels");
     setConn("live", "Connected to Greenroom");
+    sendControl(Rules.hostSlideFeatures());   // the Mac sends the host's slide only to a page that says it can show it
     // After a reconnect, carry on where we were: the last slide stays on screen the whole time.
     if (mode === "pdf") { sendControl({ type: "hello", mode: "pdf" }); if (deckCount > 0) { sendControl({ type: "goto", slide: cur }); show(cur); resyncDeck(); } }
     if (mode === "link" || mode === "tab") applyStream();
@@ -450,6 +456,7 @@
     else if (m.type === "deck") gotDeck(m.count | 0);
     else if (m.type === "loaded") { const w = uploadWait; uploadWait = null; if (w) w.resolve(m.count | 0); else gotDeck(m.count | 0); }
     else if (m.type === "overlay") setOverlay(m.kind, m.card);
+    else if (m.type === "hostslide" || m.type === "hostslideData") hostSlideControl(m);
     else if (m.type === "error") {
       const w = uploadWait; uploadWait = null;
       if (w) w.reject(new Error(String(m.message || "The Mac could not open that file.")));
@@ -476,7 +483,6 @@
 
   // The top layer: cards the Mac pushes over the slides (or the framed page); a null card clears that kind. Text only,
   // never HTML. Kinds are independent: a question and the join card can both be up. The look is present.css.
-  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
   function setShown(node, on) {
     clearTimeout(node._hideTimer);
     if (on) { node.hidden = false; void node.offsetWidth; node.classList.add("show"); }
@@ -501,6 +507,64 @@
       if (card) { el.ovTitle.textContent = String(card.title || ""); el.ovTitle.hidden = !card.title; el.ovBody.textContent = String(card.body || ""); }
       setShown(el.ovCard, !!card);
     }
+  }
+  // ---------- The host's slide (stage-webrtc.md "The host's slide"): the Mac has one of its own slides on air. It shows full bleed above
+  // whatever this page presents (below the cards), or, on the choose/live screens, small inside the page with one line. Pictures
+  // arrive on `control`, once each (kept by id: a few); the newest wish wins and a half-sent older picture never shows.
+  function hostSlideDrop() { hs.wanted = null; hs.recv = null; hs.parts = []; hostSlideRender(); }
+  function hostSlideControl(m) {
+    const h = Rules.hostSlideMessage(m);
+    if (!h) return;
+    if (h.kind === "clear") { hostSlideDrop(); return; }
+    if (h.kind === "show") {
+      hs.wanted = h.id;
+      if (!Rules.hostSlideKeepsReceiving(hs.recv, h.id)) { hs.recv = null; hs.parts = []; }   // the Mac cut the older picture short
+      if (hs.urls.has(h.id)) hs.keys = Rules.hostSlideCache(hs.keys, h.id).keys;
+      else if (Rules.hostSlideNeeds(h.id, hs.keys, hs.recv && hs.recv.id)) sendControl(Rules.hostSlideAsk(h.id));
+      hostSlideRender(); return;
+    }
+    hs.recv = Rules.hostSlideBegin(h); hs.parts = [];   // a picture half sent before is dropped here
+  }
+  function hostSlideChunk(buf) {
+    const r = Rules.hostSlideChunk(hs.recv, buf.byteLength || 0);
+    if (!hs.recv) return;
+    if (r.bad) { hs.recv = null; hs.parts = []; return; }
+    hs.parts.push(buf);
+    const got = hs.recv; hs.recv = r.recv;
+    if (!r.done) return;
+    const url = URL.createObjectURL(new Blob(hs.parts, { type: got.mime }));
+    hs.parts = []; hs.recv = null;
+    const c = Rules.hostSlideCache(hs.keys, got.id); hs.keys = c.keys;
+    c.evict.forEach((k) => { const u = hs.urls.get(k); if (u && !el.hsStage.querySelector('img[src="' + u + '"]') && !el.hsInlineBox.querySelector('img[src="' + u + '"]')) URL.revokeObjectURL(u); hs.urls.delete(k); });
+    hs.urls.set(got.id, url);
+    if (Rules.hostSlideShows(hs.wanted, got.id)) hostSlideRender();
+  }
+  // One picture on one box: a new one fades in over the one before (a plain swap with reduced motion); none fades the box out.
+  function hostSlidePaint(box, id, url) {
+    const ms = Rules.hostSlideFade(!!(reduceMotion && reduceMotion.matches));
+    clearTimeout(box._t);
+    if (!url) {
+      if (box.hidden) return;
+      box._id = null;
+      box.querySelectorAll("img").forEach((i) => { i.style.opacity = "0"; });
+      box._t = setTimeout(() => { box.textContent = ""; box.hidden = true; }, ms);
+      return;
+    }
+    if (box._id === id && !box.hidden) return;
+    box._id = id; box.hidden = false;
+    const img = document.createElement("img");
+    img.alt = ""; img.draggable = false; img.src = url;
+    img.style.transition = ms ? "opacity " + ms + "ms ease" : "none";
+    const old = Array.from(box.querySelectorAll("img"));
+    box.appendChild(img); void img.offsetWidth; img.style.opacity = "1";
+    box._t = setTimeout(() => old.forEach((i) => i.remove()), ms);
+  }
+  function hostSlideRender() {
+    const place = Rules.hostSlidePlace(scr), id = hs.wanted, url = id && hs.urls.get(id) || null;
+    hostSlidePaint(el.hsStage, id, place === "stage" ? url : null);
+    hostSlidePaint(el.hsInlineBox, id, place === "inline" ? url : null);
+    el.hsInline.hidden = !(place === "inline" && url);
+    el.hsCaption.textContent = Rules.HOST_SLIDE.caption;
   }
   function clearOverlays() { setOverlay("card", null); setOverlay("question", null); setOverlay("join", null); }
   function showStageNote(text) { el.webNote.hidden = false; el.webNote.textContent = text; setTimeout(() => { if (el.webNote.textContent === text) el.webNote.hidden = true; }, 8000); }

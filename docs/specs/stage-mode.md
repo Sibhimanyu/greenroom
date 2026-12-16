@@ -387,6 +387,15 @@ Two separate choices, in two rows of the console (and of the co-host page): the 
   `App/CoordinatorController+OwnSlides.swift` (`applyOwnSlide`), the two rows in `StageConsoleView.layoutsRow`, the co-host page's
   `layouts` and `slides` sections.
   Not yet: the join / question cards the Mac draws over the presenter's slides are not drawn over an own slide.
+- S15.10 The presenter's page shows the screen source too (owner, 2026-12-16: "a different PNG slide ... should change what is on the
+  presenter's screen"). While an own slide is on air the page shows it full bleed (contain, black around) above its own content in every
+  way it presents (room screen, PDF, link, HTML deck, own tab) and, on "Choose what to present", small inside the page with the line
+  "Showing a slide from the host" (full screen is never forced there). "Presenter's screen" takes it off and the page is where it was.
+  Question and join cards stay above it: the page draws the room's copy while the Projector is closed, the Mac draws the recording's
+  and the Projector's (`CardOwnerRules.decide(... pageShowsSlide:)`: macDraws true, pageDraws `!projectorOpen`; an older page, which
+  never says it can show the slide, keeps the old rule and its console note). The page's capture may hold the host's slide, so while
+  the slide is on air and 0.6 s after, the Mac keeps no frame or still from the presenter's video (`HostSlideRules.ignoresPresenterVideo`)
+  and switching back never shows a frame with the slide in it. Transport and page rules: stage-webrtc.md S21.
 
 ## S16 Home's preview in Stage (owner, 2026-12-15)
 

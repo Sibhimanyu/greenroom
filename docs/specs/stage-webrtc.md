@@ -430,3 +430,33 @@ with questions on top." The presenter's laptop is plugged into the room display 
   `Tests/CardOwnerRulesTests.swift`.
 - Not run live: Chrome's prompt-then-fullscreen click, a real extended display, the probe against a real hall of mirrors (capture lag vs the 200 ms window), Safari or
   Firefox dragging, the capture of a display whose size differs from the screen list.
+
+## S21 The host's slide on the presenter's full screen (owner, 2026-12-16)
+
+While one of the host's own slides is on air (stage-mode.md S15.10) the page shows it too. Same local data channel, never the server.
+
+### Contract
+- The page says once per connection, on `control`, `{"type":"features","hostSlide":true}`. The Mac sends nothing about slides to a page that
+  has not (an older page), and an older Mac never asks for or sends any (unknown messages are ignored both ways).
+- Mac to page on `control`: `{"type":"hostslide","id":X}` (show X; `"id":null` takes it off), and, once the page asked for X with
+  `{"type":"hostslideNeed","id":X}`, `{"type":"hostslideData","id":X,"mime":"image/jpeg","size":N}` followed by binary chunks of 16 KB
+  (N bytes in all; the page sets `binaryType = "arraybuffer"` on `control`). The picture is the slide scaled to at most 1920 px on the long side,
+  never up, as JPEG (0.9), encoded once per slide (`HostSlideMirror`, two kept). The page keeps four by id (LRU), so a slide it has seen is
+  shown with no transfer.
+- Order and backpressure: the unit goes through the same `Outbox` as everything on `control` (waits while the channel's buffer is over
+  1 MB). Rapid clicks: every change cancels the pictures still waiting in the outbox (`dropQueued(tag:)`) and the page drops a half-received
+  picture when told to show another; a finished picture is shown only if it is still the one wanted. A new connection (reconnect, reload) is
+  a new `HostSlideRules.Link`: when the page says `features`, the Mac says the current slide again. Taking it off air, ending the session,
+  the Mac going away or the page losing the link clears it.
+- Page: `#hsStage` (full bleed, `z-index` 2: above slide, frame and room video, below the cards and the strip) on the stage screens
+  (`deck`, `web`, `room`); `#hsInline` inside the page on `start`, `tab`, `live`; nothing before the page is connected
+  (`Rules.hostSlidePlace`). A new picture cross-fades in over the old one in 220 ms; reduced motion swaps at once (`Rules.hostSlideFade`).
+  Full screen is never requested for it.
+- Feedback loop: with the room screen or the page's own tab shared, the capture may hold the host's slide. The Mac keeps drawing its own copy
+  (the recording and the Projector never use the capture while the slide is on air) and drops the capture's frames and stills while it is on
+  air and 0.6 s after, so switching back shows the picture from before the slide, then live frames. Cards: stage-mode.md S15.10.
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (message parsing, ask/cache, chunk assembly, placement, fade); `Tests/HostSlideRulesTests.swift`,
+  `Tests/CardOwnerRulesTests.swift`. The page was rendered headless with a slide up on the stage and inside the page.
+- Not run live: a real Mac and page together (the channel, backpressure, a real switch back after room-screen capture), Safari/Firefox, a phone.

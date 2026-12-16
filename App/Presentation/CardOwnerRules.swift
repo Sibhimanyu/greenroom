@@ -85,7 +85,11 @@ enum CardOwnerRules {
 
     /// `cardsShown`: a question or the join card is up (only the notes use it). `screenInShot`: the program's current
     /// shot shows the screen slot (a camera-only scene leaves the card out of the recording).
-    static func decide(projectorOpen: Bool, picture: Picture, cardsShown: Bool = true, screenInShot: Bool = true) -> Decision {
+    ///
+    /// `pageShowsSlide`: the presenter page shows the host's own slide too (`HostSlideRules`). Then the room's copy of the cards
+    /// is the page's (over the slide it shows), the recording's is the Mac's, and the page's capture is not used while the slide
+    /// is on air (`HostSlideRules.ignoresPresenterVideo`), so each place has its card exactly once.
+    static func decide(projectorOpen: Bool, picture: Picture, cardsShown: Bool = true, screenInShot: Bool = true, pageShowsSlide: Bool = false) -> Decision {
         var d: Decision
         switch picture {
         case .none, .statusCard:
@@ -93,7 +97,9 @@ enum CardOwnerRules {
         case .macSlide:
             d = Decision(macDraws: true, pageDraws: !projectorOpen, note: nil)
         case .ownSlide:
-            d = Decision(macDraws: true, pageDraws: false, note: !projectorOpen && cardsShown ? .ownSlideRoomShowsLaptop : nil)
+            d = pageShowsSlide
+                ? Decision(macDraws: true, pageDraws: !projectorOpen, note: nil)
+                : Decision(macDraws: true, pageDraws: false, note: !projectorOpen && cardsShown ? .ownSlideRoomShowsLaptop : nil)
         case .presenterVideo(.greenroomTab):
             d = Decision(macDraws: projectorOpen, pageDraws: !projectorOpen, note: nil)
         case .presenterVideo(.roomScreen):

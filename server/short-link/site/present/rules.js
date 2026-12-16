@@ -691,6 +691,56 @@
   // Only a capture whose screen could not be told by size and shape needs the probe.
   Rules.needsProbe = function (capturedIndex) { return !(capturedIndex >= 0); };
 
+  // ---------- The host's slide on this page (docs/specs/stage-webrtc.md "The host's slide", stage-mode.md S15)
+  // While the Mac has one of the host's own slides on air it sends it over `control`: `{"type":"hostslide","id":X}` (show X) or the
+  // same with no id (take it off), `{"type":"hostslideData","id":X,"mime","size"}` followed by binary chunks of that picture once
+  // this page asked for it (`{"type":"hostslideNeed","id":X}`; the page keeps a few, so the same picture is never sent twice).
+  Rules.HOST_SLIDE = { keep: 4, maxBytes: 16 * 1024 * 1024, fadeMs: 220, caption: "Showing a slide from the host", mimes: ["image/jpeg", "image/png"] };
+  const ID = /^[A-Za-z0-9_-]{1,64}$/;
+  Rules.hostSlideMessage = function (m) {
+    if (!m || typeof m !== "object") return null;
+    if (m.type === "hostslide") {
+      if (m.id == null || m.id === "") return { kind: "clear" };
+      return typeof m.id === "string" && ID.test(m.id) ? { kind: "show", id: m.id } : null;
+    }
+    if (m.type === "hostslideData") {
+      const H = Rules.HOST_SLIDE;
+      if (typeof m.id !== "string" || !ID.test(m.id) || H.mimes.indexOf(m.mime) < 0) return null;
+      if (!(Number.isInteger(m.size) && m.size > 0 && m.size <= H.maxBytes)) return null;
+      return { kind: "data", id: m.id, mime: m.mime, size: m.size };
+    }
+    return null;
+  };
+  // Ask only when the picture is neither kept nor already on its way.
+  Rules.hostSlideNeeds = function (id, cachedKeys, receivingId) { return (cachedKeys || []).indexOf(id) < 0 && receivingId !== id; };
+  Rules.hostSlideKeepsReceiving = function (recv, shownId) { return !!recv && recv.id === shownId; };
+  Rules.hostSlideAsk = function (id) { return { type: "hostslideNeed", id }; };
+  Rules.hostSlideFeatures = function () { return { type: "features", hostSlide: true }; };
+  // A header starts a fresh picture (a half-sent older one is dropped); chunks with no header are dropped; more than promised abandons it.
+  Rules.hostSlideBegin = function (d) { return { id: d.id, mime: d.mime, size: d.size, got: 0 }; };
+  Rules.hostSlideChunk = function (recv, bytes) {
+    if (!recv) return { recv: null, done: false };
+    const got = recv.got + bytes;
+    if (got > recv.size) return { recv: null, done: false, bad: true };
+    const next = { id: recv.id, mime: recv.mime, size: recv.size, got };
+    return { recv: next, done: got === recv.size };
+  };
+  // A finished picture shows only if it is the one wanted now: the last click wins.
+  Rules.hostSlideShows = function (wantedId, arrivedId) { return !!wantedId && wantedId === arrivedId; };
+  // Least recently used goes first: `keys` in use order (oldest first); `id` becomes the newest.
+  Rules.hostSlideCache = function (keys, id) {
+    const next = (keys || []).filter((k) => k !== id); next.push(id);
+    const evict = next.length > Rules.HOST_SLIDE.keep ? next.splice(0, next.length - Rules.HOST_SLIDE.keep) : [];
+    return { keys: next, evict };
+  };
+  // Full bleed wherever the page is presenting; inside the page (never forcing full screen) on the choose/live screens.
+  Rules.hostSlidePlace = function (scr) {
+    if (scr === "deck" || scr === "web" || scr === "room") return "stage";
+    if (scr === "start" || scr === "tab" || scr === "live") return "inline";
+    return "hidden";
+  };
+  Rules.hostSlideFade = function (reduced) { return reduced ? 0 : Rules.HOST_SLIDE.fadeMs; };
+
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;
 })(typeof window !== "undefined" ? window : globalThis);

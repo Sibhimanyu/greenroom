@@ -616,3 +616,74 @@ test('room screen: the page, the shell and the css carry the option', () => {
   assert.match(js, /srcObject = s/);
   assert.match(js, /getScreenDetails/);
 });
+
+// ---- the host's slide on the presenter's full screen (docs/specs/stage-webrtc.md, stage-mode.md S15)
+test('host slide: messages are read strictly and anything else is ignored (old Mac, new Mac)', () => {
+  const m = (o) => Rules.hostSlideMessage(o);
+  assert.deepStrictEqual(m({ type: 'hostslide', id: 'AB-12_x' }), { kind: 'show', id: 'AB-12_x' });
+  assert.deepStrictEqual(m({ type: 'hostslide', id: null }), { kind: 'clear' });
+  assert.deepStrictEqual(m({ type: 'hostslide' }), { kind: 'clear' });
+  assert.deepStrictEqual(m({ type: 'hostslide', id: '' }), { kind: 'clear' });
+  assert.deepStrictEqual(m({ type: 'hostslideData', id: 'a1', mime: 'image/jpeg', size: 1234 }), { kind: 'data', id: 'a1', mime: 'image/jpeg', size: 1234 });
+  for (const bad of [null, undefined, 5, 'x', {}, { type: 'overlay' }, { type: 'hostslide', id: 7 }, { type: 'hostslide', id: '<img>' },
+    { type: 'hostslide', id: 'a'.repeat(65) }, { type: 'hostslideData', id: 'a', mime: 'text/html', size: 10 },
+    { type: 'hostslideData', id: 'a', mime: 'image/png', size: 0 }, { type: 'hostslideData', id: 'a', mime: 'image/png', size: -3 },
+    { type: 'hostslideData', id: 'a', mime: 'image/png', size: Rules.HOST_SLIDE.maxBytes + 1 }, { type: 'hostslideData', id: 'a', mime: 'image/png' }]) {
+    assert.strictEqual(m(bad), null, JSON.stringify(bad));
+  }
+});
+
+test('host slide: the page asks for a picture only when it has neither the picture nor the request in flight', () => {
+  assert.strictEqual(Rules.hostSlideNeeds('a', ['b', 'c'], null), true);
+  assert.strictEqual(Rules.hostSlideNeeds('a', ['a', 'c'], null), false);
+  assert.strictEqual(Rules.hostSlideNeeds('a', [], 'a'), false);
+  assert.strictEqual(Rules.hostSlideNeeds('a', [], 'b'), true);   // another one was coming: this one is the newest wish
+  assert.deepStrictEqual(Rules.hostSlideAsk('a'), { type: 'hostslideNeed', id: 'a' });
+});
+
+test('host slide: chunks assemble; the last request wins and a half-sent old picture never shows', () => {
+  let r = Rules.hostSlideBegin({ kind: 'data', id: 'a', mime: 'image/png', size: 100 });
+  let s = Rules.hostSlideChunk(r, 60); assert.strictEqual(s.done, false); r = s.recv;
+  s = Rules.hostSlideChunk(r, 40); assert.strictEqual(s.done, true); assert.strictEqual(s.recv.got, 100);
+  assert.strictEqual(Rules.hostSlideChunk(null, 10).done, false);                 // chunks with no header are dropped
+  assert.strictEqual(Rules.hostSlideChunk(r, 500).bad, true);                     // more than promised: abandoned
+  // shown only when it is the one wanted now
+  assert.strictEqual(Rules.hostSlideShows('a', 'a'), true);
+  assert.strictEqual(Rules.hostSlideShows('b', 'a'), false);
+  assert.strictEqual(Rules.hostSlideShows(null, 'a'), false);
+  // a new header while one is half done replaces it (nothing of the old one is kept)
+  const r2 = Rules.hostSlideBegin({ kind: 'data', id: 'b', mime: 'image/jpeg', size: 10 });
+  assert.strictEqual(r2.id, 'b'); assert.strictEqual(r2.got, 0);
+});
+
+test('host slide: a few pictures are kept, the least recently used one goes', () => {
+  let keys = [];
+  for (const id of ['a', 'b', 'c', 'd']) keys = Rules.hostSlideCache(keys, id).keys;
+  assert.deepStrictEqual(keys, ['a', 'b', 'c', 'd']);
+  let r = Rules.hostSlideCache(keys, 'a'); assert.deepStrictEqual(r.keys, ['b', 'c', 'd', 'a']); assert.deepStrictEqual(r.evict, []);
+  r = Rules.hostSlideCache(r.keys, 'e'); assert.deepStrictEqual(r.keys, ['c', 'd', 'a', 'e']); assert.deepStrictEqual(r.evict, ['b']);
+  assert.strictEqual(Rules.HOST_SLIDE.keep, 4);
+});
+
+test('host slide: where it shows - full bleed on the stage, inside the page on Choose what to present, nowhere before connecting', () => {
+  for (const s of ['deck', 'web', 'room']) assert.strictEqual(Rules.hostSlidePlace(s), 'stage', s);
+  for (const s of ['start', 'tab', 'live']) assert.strictEqual(Rules.hostSlidePlace(s), 'inline', s);
+  for (const s of ['code', 'knock', 'connect', 'nonsense']) assert.strictEqual(Rules.hostSlidePlace(s), 'hidden', s);
+  assert.strictEqual(Rules.HOST_SLIDE.caption, 'Showing a slide from the host');
+});
+
+test('host slide: a short cross-fade, a plain swap with reduced motion', () => {
+  assert.strictEqual(Rules.hostSlideFade(false), Rules.HOST_SLIDE.fadeMs);
+  assert.strictEqual(Rules.hostSlideFade(true), 0);
+  assert.ok(Rules.HOST_SLIDE.fadeMs > 0 && Rules.HOST_SLIDE.fadeMs <= 300);
+});
+
+test('host slide: the page says once it understands the slide (so an old page is never sent one)', () => {
+  assert.deepStrictEqual(Rules.hostSlideFeatures(), { type: 'features', hostSlide: true });
+});
+
+test('host slide: a "show" for another picture drops a half-received one (the Mac cut it), the same one keeps it', () => {
+  assert.strictEqual(Rules.hostSlideKeepsReceiving({ id: 'a' }, 'a'), true);
+  assert.strictEqual(Rules.hostSlideKeepsReceiving({ id: 'a' }, 'b'), false);
+  assert.strictEqual(Rules.hostSlideKeepsReceiving(null, 'a'), false);
+});

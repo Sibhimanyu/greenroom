@@ -61,6 +61,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var control: Outbox?
     private var slides: Outbox?
     private var videoOut: Outbox?
+    /// Stage S15.10: what this connection's page has been told about the host's slide (a new peer starts afresh).
+    private var hostLink = HostSlideRules.Link()
     private var stillParts = StillAssembler()
     /// Join to first picture, for the log (set when the presenter joined; `hello` starts each share's clock).
     private let firstPicture: LockedBox<FirstPictureClock>
@@ -146,6 +148,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             guard !closed else { return }
             closed = true
             PresenterChannel.shared.attachRTC(nil)
+            hostSlideDetach()
             if let t = track, let r = renderer { t.remove(r) }
             track = nil; renderer = nil
             statsTimer?.cancel(); statsTimer = nil
@@ -197,6 +200,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             // Cards that were up before the presenter joined go to the page now, and stay in sync after.
             let box = control
             PresenterChannel.shared.attachRTC { text in box?.send(text: text) }
+            HostSlideMirror.shared.setObserver(owner: self) { [weak self] id in self?.queue.async { self?.hostSlideChanged(id) } }
             sendCaps()   // the page may use the steady data path (S15), and 60 fps while the Projector is open (S18)
             watchProjector()
             onEvent(.deckCountWanted)
@@ -232,7 +236,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         queue.async { [self] in
             guard !closed else { return }
             if label == "upload" { abandonUpload() }
-            if label == "control" { PresenterChannel.shared.attachRTC(nil) }
+            if label == "control" { PresenterChannel.shared.attachRTC(nil); hostSlideDetach() }
             if label == "video", videoPath == .data { dataVideoEnded() }
         }
     }
@@ -253,8 +257,52 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case .ping(let id): control?.send(text: ConnectionCheckRules.pong(id: id))
         case .check(let result): connectionChecked(result)
         case .timing(let timing): log(timing.logLine)
-        case .unknown: break
+        case .unknown: hostSlideText(text)
         }
+    }
+
+    // MARK: the host's slide (S15.10)
+
+    /// The page's words about the host's slide: it can show it (say what is on air), or it needs a picture.
+    private func hostSlideText(_ text: String) {
+        switch HostSlideRules.parse(text) {
+        case .features:
+            PresentationFeed.shared.setPageShowsSlide(true)
+            if let action = hostLink.pageCanShow(current: HostSlideMirror.shared.current) { sendHostSlide(action) }
+        case .need(let id):
+            guard hostLink.shouldSendPicture(for: id, current: HostSlideMirror.shared.current) else { return }
+            work.async { [weak self] in
+                guard let picture = HostSlideMirror.shared.picture(for: id) else { return }
+                self?.queue.async {
+                    guard let self, !self.closed, self.hostLink.shouldSendPicture(for: id, current: HostSlideMirror.shared.current) else { return }
+                    let chunks = HostSlideRules.chunkRanges(count: picture.data.count).map { picture.data.subdata(in: $0) }
+                    self.control?.sendNow(text: HostSlideRules.dataMessage(id: id, mime: picture.mime, size: picture.data.count), then: chunks, tag: Self.hostSlideTag)
+                }
+            }
+        case .other: break
+        }
+    }
+
+    private static let hostSlideTag = 1
+
+    /// The slide on air changed (or went): a picture still being sent is dropped (the newest click wins), then the page is told.
+    private func hostSlideChanged(_ id: String?) {
+        guard !closed else { return }
+        control?.dropQueued(tag: Self.hostSlideTag)
+        if let action = hostLink.slideChanged(to: id) { sendHostSlide(action) }
+    }
+
+    private func sendHostSlide(_ action: HostSlideRules.Link.Action) {
+        switch action {
+        case .show(let id): control?.sendNow(text: HostSlideRules.showMessage(id: id))
+        case .clear: control?.sendNow(text: HostSlideRules.showMessage(id: nil))
+        }
+    }
+
+    /// The page's control line is gone (or the peer is): stop listening, and the Mac stops trusting the capture.
+    private func hostSlideDetach() {
+        hostLink = HostSlideRules.Link()
+        if HostSlideMirror.shared.setObserver(owner: self, nil) { PresentationFeed.shared.setPageShowsSlide(false) }
     }
 
     // MARK: video stats
@@ -643,22 +691,30 @@ private final class ChannelHandler: NSObject, RTCDataChannelDelegate {
 /// (a slide picture is a hundred chunks; the buffer is not flooded and two pictures never interleave).
 private final class Outbox {
     private enum Item { case text(String), binary(Data) }
+    private struct Entry { var item: Item; var tag: Int? }
     private let channel: RTCDataChannel
     private let queue: DispatchQueue
-    private var items: [Item] = []
+    private var items: [Entry] = []
     private var pumping = false
     private static let highWater: UInt64 = 1 << 20
 
     init(channel: RTCDataChannel, queue: DispatchQueue) { self.channel = channel; self.queue = queue }
 
     /// A text message then binary chunks, as one unit. Call on the peer's queue (or any; it hops).
-    func send(text: String, then chunks: [Data] = []) {
-        queue.async { [self] in
-            items.append(.text(text))
-            for c in chunks { items.append(.binary(c)) }
-            pump()
-        }
+    /// `tag` marks a unit that `dropQueued(tag:)` can take back while it still waits (a picture the page no longer wants).
+    func send(text: String, then chunks: [Data] = [], tag: Int? = nil) {
+        queue.async { [self] in sendNow(text: text, then: chunks, tag: tag) }
     }
+
+    /// The same, when already on the peer's queue (so a drop that follows cannot overtake it).
+    func sendNow(text: String, then chunks: [Data] = [], tag: Int? = nil) {
+        items.append(Entry(item: .text(text), tag: tag))
+        for c in chunks { items.append(Entry(item: .binary(c), tag: tag)) }
+        pump()
+    }
+
+    /// Takes back everything with `tag` that has not gone out yet. On the peer's queue.
+    func dropQueued(tag: Int) { items.removeAll { $0.tag == tag } }
 
     private func pump() {
         guard !pumping else { return }
@@ -673,7 +729,7 @@ private final class Outbox {
                 queue.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.step() }
                 return
             }
-            switch items.removeFirst() {
+            switch items.removeFirst().item {
             case .text(let t): _ = channel.sendData(RTCDataBuffer(data: Data(t.utf8), isBinary: false))
             case .binary(let d): _ = channel.sendData(RTCDataBuffer(data: d, isBinary: true))
             }

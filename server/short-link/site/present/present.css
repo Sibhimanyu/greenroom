@@ -217,6 +217,15 @@ body.staging { overflow: hidden; background: #000; }
    frame, below the controls. Question and join cards keep the proportions of the Mac's own drawing of them (StageCardLayout):
    sizes are in vw/vh. */
 .overlay { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+/* The host's slide (stage-webrtc.md "The host's slide"): full bleed above the slides, the frame and the room picture, below the cards
+   and the controls. Contain, black around. Each picture fades in over the one before (the fade length is set from the script, 0 with
+   reduced motion). Inside the page (Choose what to present) it is a small picture with one line under it. */
+.hsl { position: relative; }
+.hsl img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.hsfull { position: fixed; inset: 0; z-index: 2; background: transparent; pointer-events: none; }
+.hsinline { margin: 24px 0 0; text-align: center; }
+.hsinline .hsl { aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
+.hsinline figcaption { margin-top: 8px; color: var(--faint); font-size: 14.5px; line-height: 1.5; }
 .ocard, .qcard, .jcard { position: fixed; background: rgba(20, 20, 20, .9); border: 1px solid rgba(255,255,255,.18);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
 .overlay .show { opacity: 1; }

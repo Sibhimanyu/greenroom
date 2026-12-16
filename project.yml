@@ -259,9 +259,11 @@ targets:
       - path: App/Zoom/ParticipantRecordingRules.swift
       - path: App/Zoom/RecordPermissionRules.swift
       - path: App/UI/ParticipantConsole/WaitingAdmitRules.swift
+      - path: App/Recording/RecordingSafety.swift
       - path: App/Recording/VoiceRules.swift
       - path: App/Recording/SharedSoundRules.swift
       - path: App/Recording/OwnSharedSoundRules.swift
+      - path: App/Recording/StorageEstimateRules.swift
       - path: App/Recording/PeopleRules.swift
       - path: App/Stage/DirectorRules.swift
       - path: App/Stage/MeSceneRules.swift
@@ -310,6 +312,7 @@ targets:
       - path: App/Stage/ShotStandard.swift
       - path: App/Stage/RecordArrangementRules.swift
       - path: App/Stage/RecordLayoutRules.swift
+      - path: App/Stage/StageLayoutRules.swift
       - path: App/Stage/RecordCameraRules.swift
       - path: App/Stage/PictureFitRules.swift
       - path: App/Stage/PictureLook.swift
@@ -427,6 +430,7 @@ targets:
       - path: App/Editor/TakeComposeRules.swift
       - path: App/Editor/LayerEdits.swift
       - path: App/Editor/LayerEditUIRules.swift
+      - path: App/Editor/LayerEditRules.swift
       - path: App/Editor/ViewerDirectRules.swift
       - path: App/Editor/TakeJoinRules.swift
       - path: App/Editor/TakeEditRules.swift

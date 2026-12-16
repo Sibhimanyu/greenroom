@@ -159,12 +159,14 @@ extension CoordinatorController {
     }
 
     /// R65.1: the session mode follows Home's switch while nothing runs and is held through the session and its takes.
+    /// THE one place `meetingMode` (Home's tab) becomes a `SessionMode`; everything else reads `sessionMode` (stage-mode S2.6).
     func syncSessionMode() {
         if phase.isStopping { return }
+        let chosen: SessionMode = meetingMode == .stage ? .stage : meetingMode.isRecordStyle ? .record : .meeting
         let next: SessionMode
-        if phase.isRecordMode { next = .record }
+        if phase.isRecordMode { next = chosen.takesTheRecordPath ? chosen : .record }
         else if phase.isSessionUp { next = .meeting }
-        else { next = meetingMode.isRecordStyle ? .record : .meeting }
+        else { next = chosen }
         if sessionMode != next { sessionMode = next }
     }
 
@@ -227,6 +229,7 @@ extension CoordinatorController {
         inputs.library = shotLibrary
         inputs.arrangement = recordArrangement
         inputs.combo = recordCombo
+        inputs.stageLayout = sessionMode == .stage ? StageLayoutRules.design(stageLayoutShown) : nil
         inputs.screenInMyVideo = screenInMyVideo
         inputs.room = RoomRules.make(roomReading, facts)
         return inputs

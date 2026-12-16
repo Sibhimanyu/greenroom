@@ -194,6 +194,20 @@ enum MicPanelRules {
         !selection.isEmpty && !available.contains(selection)
     }
 
+    /// The panel's one line. Stage speaks of the stage, not the recording.
+    static func summary(session: SessionMode) -> String {
+        session == .stage ? "Which microphone the stage uses." : "Which microphone everyone hears, and the recording takes."
+    }
+
+    /// The tile's hover line.
+    static func tileHelp(name: String, session: SessionMode) -> String { "Microphone: \(name). \(summary(session: session))" }
+
+    /// A saved microphone that is not plugged in: what is used in its place.
+    static func savedMissingNote(session: SessionMode) -> String {
+        session == .stage ? "The stage uses the system input until it is plugged back in."
+                          : "Recording uses the system input until it is plugged back in."
+    }
+
     /// The header's value: the device the meeting hears.
     static func headerValue(name: String, savedMissing: Bool) -> String {
         savedMissing ? "Saved microphone (not connected)" : name
@@ -240,7 +254,7 @@ enum RecordPanelRules {
     /// so a panel that is somehow open while live shows nothing to change.
     static func sections(isLive: Bool, session: SessionMode = .meeting) -> [Section] {
         // R36.3: in Record mode there is no meeting to start with and no chat to show: the shot and the folder.
-        isLive ? [] : (session == .record ? [.shot, .folder] : [.shot, .switches, .folder])
+        isLive ? [] : (session.takesTheRecordPath ? [.shot, .folder] : [.shot, .switches, .folder])
     }
 }
 

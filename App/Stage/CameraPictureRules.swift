@@ -97,16 +97,28 @@ enum CameraPictureRules {
     /// meeting) it says what the camera shows. `off` is the camera switched off (R45.8).
     /// R49.4: the Camera pop-out's one-line summary. Record mode has no meeting.
     static func panelSummary(session: SessionMode) -> String {
-        session == .record ? "Your camera for the recording." : "Your camera for the meeting and the recording."
+        switch session {
+        case .record: return "Your camera for the recording."
+        case .stage: return "Your camera on the stage."
+        case .meeting: return "Your camera for the meeting and the recording."
+        }
     }
 
     /// R61.2: Two cameras in Record mode.
     static let twoBoxesCaption = "The recording shows two camera boxes. Drag them on the preview."
 
+    /// Stage words: the stage and its audience, never "the recording".
+    static let stageTwoBoxesCaption = "The stage shows two camera boxes. Drag them on the preview."
+
     static func caption(mode: CameraMode, arrangement: CameraArrangement?, session: SessionMode) -> String {
-        let lead = session == .record ? "The recording shows " : "The meeting sees "
-        // R61: in Record mode the two cameras are two boxes that are arranged on the preview.
-        if session == .record, mode == .two { return twoBoxesCaption }
+        let lead: String
+        switch session {
+        case .record: lead = "The recording shows "
+        case .stage: lead = "The stage shows "
+        case .meeting: lead = "The meeting sees "
+        }
+        // R61: in Record mode (and on the stage) the two cameras are two boxes that are arranged on the preview.
+        if session.takesTheRecordPath, mode == .two { return session == .stage ? stageTwoBoxesCaption : twoBoxesCaption }
         switch mode {
         case .one: return lead + "this camera."
         case .two:

@@ -1,0 +1,265 @@
+//
+//  StageLayoutRules.swift
+//  Greenroom
+//
+//  Spec: stage-mode S17. The Stage's layout cards follow what is on the stage: the screen slot (switched on or off on the
+//  Presenter row) and the cameras switched on, in order (two at most). For each set there are pre-made layouts, each a list
+//  of boxes (a slot and a rect of the 16:9 canvas, 0...1, back to front). Two cameras is the app-wide maximum. The host can move or resize a box by hand; that is
+//  stored as an override keyed by (source set, layout id) and dropped by Reset. Every picture of a layout (the program, the
+//  console's picture, Home's Stage preview, the cards) is drawn from the rects `layout(...)` returns: one truth.
+//  The screen with one camera keeps Record's geometry exactly (it is `RecordLayoutRules`' own presets, mapped).
+//  Foundation only (with UnitRect, ShotDesign, ShotStandard, RecordLayoutRules, RecordArrangementRules); the tests compile
+//  this file as it is.
+//
+import Foundation
+
+enum StageLayoutRules {
+
+    /// Where a box's picture comes from.
+    enum Slot: Hashable {
+        case screen
+        /// The nth camera switched on (0 is the first).
+        case camera(Int)
+
+        var key: String {
+            switch self {
+            case .screen: return "screen"
+            case .camera(let n): return "camera\(n)"
+            }
+        }
+        init?(key: String) {
+            if key == "screen" { self = .screen; return }
+            guard key.hasPrefix("camera"), let n = Int(key.dropFirst(6)), n >= 0 else { return nil }
+            self = .camera(n)
+        }
+    }
+
+    struct Box: Equatable {
+        var slot: Slot
+        var rect: UnitRect
+    }
+
+    /// One pre-made layout; `boxes` are back to front (the z-order).
+    struct Layout: Equatable, Identifiable {
+        var id: String
+        var name: String
+        var boxes: [Box]
+        var edited = false
+
+        func rect(of slot: Slot) -> UnitRect? { boxes.first { $0.slot == slot }?.rect }
+    }
+
+    /// What is on the stage.
+    struct Sources: Equatable {
+        var screen: Bool
+        /// The cameras switched on, in order (their ids).
+        var cameras: [String]
+
+        static let maxCameras = RecordCameraRules.maxCameras
+
+        init(screen: Bool, cameras: [String]) {
+            self.screen = screen
+            self.cameras = Array(cameras.prefix(Self.maxCameras))
+        }
+
+        var slots: [Slot] { (screen ? [.screen] : []) + cameras.indices.map { .camera($0) } }
+        var isEmpty: Bool { slots.isEmpty }
+
+        /// The key an override is saved under with the layout id: the set itself, steady across launches.
+        var signature: String { (screen ? "screen" : "-") + "|" + cameras.joined(separator: ",") }
+    }
+
+    // MARK: The presets
+
+    private static let m = ShotStandard.margin
+    private static let mY = ShotStandard.marginY
+    private static let gap = ShotStandard.gap
+    private static let gapY = ShotStandard.gapY
+    private static let whole = UnitRect(x: 0, y: 0, w: 1, h: 1)
+
+    private static func map(_ preset: RecordLayoutRules.Preset, cameras: [RecordPiece]) -> [Box] {
+        // Back to front: the screen, then the cameras, the one on top last.
+        var order: [RecordPiece] = [.screen] + cameras.filter { $0 != preset.cameraOnTop }
+        if let top = preset.cameraOnTop { order.append(top) }
+        return order.compactMap { piece in
+            guard let rect = preset.rects[piece] else { return nil }
+            return Box(slot: piece == .screen ? .screen : .camera(piece == .camera1 ? 0 : 1), rect: rect)
+        }
+    }
+
+    private static func fromRecord(_ combo: RecordCombo, ids: [String]? = nil) -> [Layout] {
+        let cams: [RecordPiece] = combo.twoCameras ? [.camera1, .camera2] : [.camera1]
+        return RecordLayoutRules.presets(combo).map { Layout(id: $0.id, name: $0.title, boxes: map($0, cameras: cams)) }
+    }
+
+    /// The pre-made layouts of the set; the first is the starting one. None for an empty set.
+    static func presets(_ s: Sources) -> [Layout] {
+        let n = s.cameras.count
+        func cam(_ i: Int, _ r: UnitRect) -> Box { Box(slot: .camera(i), rect: r) }
+        switch (s.screen, n) {
+        case (false, 0):
+            return []
+        case (true, 0):
+            return [Layout(id: "fullScreen", name: "Full screen", boxes: [Box(slot: .screen, rect: whole)])]
+        case (false, 1):
+            return [Layout(id: "fullCamera", name: "Full camera", boxes: [cam(0, whole)])]
+        case (true, 1):
+            return fromRecord(RecordCombo(twoCameras: false, screen: true))
+        case (false, 2):
+            let two = fromRecord(RecordCombo(twoCameras: true, screen: false))
+            return [two[0].with(id: "sideBySide", name: "Side by side"),
+                    two[1].with(id: "mainCorner", name: "Main + corner")]
+        case (true, 2):
+            let two = fromRecord(RecordCombo(twoCameras: true, screen: true))
+            let side = (1 - 2 * m - gap) / 2
+            let row = (1 - side) / 2
+            let large = Layout(id: "camerasLarge", name: "Cameras large", boxes: [
+                cam(0, UnitRect(x: m, y: row, w: side, h: side)),
+                cam(1, UnitRect(x: m + side + gap, y: row, w: side, h: side)),
+                Box(slot: .screen, rect: ShotStandard.cornerCamera)])
+            return [two[1].with(id: "camerasSide", name: "Cameras on the side"),
+                    two[0].with(id: "cornerCameras", name: "Corner cameras"), large]
+        default:
+            return []   // `Sources` keeps two cameras at most, so nothing else is reachable
+        }
+    }
+
+    /// The layout kept when the set changes: the same id if the new set has it, else the first.
+    static func resolvedID(_ s: Sources, chosen: String?) -> String? {
+        let all = presets(s)
+        guard let first = all.first else { return nil }
+        if let chosen, all.contains(where: { $0.id == chosen }) { return chosen }
+        return first.id
+    }
+
+    // MARK: Overrides (the host's hand-made changes)
+
+    struct Overrides: Codable, Equatable {
+        /// "signature#layout id" -> slot key -> rect. Only the boxes that were moved are stored.
+        var saved: [String: [String: UnitRect]] = [:]
+
+        static func key(_ s: Sources, _ id: String) -> String { s.signature + "#" + id }
+
+        func isEdited(_ s: Sources, _ id: String) -> Bool { saved[Self.key(s, id)]?.isEmpty == false }
+
+        func setting(_ slot: Slot, _ rect: UnitRect, _ s: Sources, _ id: String) -> Overrides {
+            var o = self
+            // The edited box goes on top; the rest keep their places (the whole layout is stored so it stays as it was).
+            guard let base = presets(s).first(where: { $0.id == id }) else { return self }
+            var stored = o.saved[Self.key(s, id)] ?? [:]
+            for box in base.boxes where stored[box.slot.key] == nil { stored[box.slot.key] = box.rect }
+            stored[slot.key] = Self.clamp(rect)
+            o.saved[Self.key(s, id)] = stored
+            return o
+        }
+
+        /// Reset: back to the pre-made layout of this set and id; others keep theirs.
+        func resetting(_ s: Sources, _ id: String) -> Overrides {
+            var o = self
+            o.saved[Self.key(s, id)] = nil
+            return o
+        }
+
+        private static func clamp(_ r: UnitRect) -> UnitRect { ShotBox(id: "clamp", role: .mainCamera, rect: r).clamped.rect }
+    }
+
+    /// The layout as shown: the pre-made one with its override applied; the edited box is drawn last (on top).
+    static func layout(_ s: Sources, chosen: String?, overrides: Overrides) -> Layout? {
+        guard let id = resolvedID(s, chosen: chosen), var layout = presets(s).first(where: { $0.id == id }) else { return nil }
+        guard let stored = overrides.saved[Overrides.key(s, id)], !stored.isEmpty else { return layout }
+        layout.boxes = layout.boxes.map { box in
+            guard let r = stored[box.slot.key] else { return box }
+            return Box(slot: box.slot, rect: r)
+        }
+        layout.edited = true
+        return layout
+    }
+
+    /// What is saved: the Screen switch, the layout last chosen and the hand-made changes.
+    struct State: Codable, Equatable {
+        var screenOn = true
+        var chosen: String?
+        var overrides = Overrides()
+
+        func sources(cameras: [String]) -> Sources { Sources(screen: screenOn, cameras: cameras) }
+        func layout(cameras: [String]) -> Layout? { StageLayoutRules.layout(sources(cameras: cameras), chosen: chosen, overrides: overrides) }
+        func cards(cameras: [String]) -> [Card] { StageLayoutRules.cards(sources(cameras: cameras), chosen: chosen, overrides: overrides) }
+        func isEdited(cameras: [String]) -> Bool {
+            let s = sources(cameras: cameras)
+            guard let id = StageLayoutRules.resolvedID(s, chosen: chosen) else { return false }
+            return overrides.isEdited(s, id)
+        }
+
+        func choosing(_ id: String, cameras: [String]) -> State {
+            var n = self
+            if StageLayoutRules.presets(sources(cameras: cameras)).contains(where: { $0.id == id }) { n.chosen = id }
+            return n
+        }
+        func moving(_ slot: Slot, to rect: UnitRect, cameras: [String]) -> State {
+            let s = sources(cameras: cameras)
+            guard let id = StageLayoutRules.resolvedID(s, chosen: chosen) else { return self }
+            var n = self
+            n.chosen = id
+            n.overrides = overrides.setting(slot, rect, s, id)
+            return n
+        }
+        func resetting(cameras: [String]) -> State {
+            let s = sources(cameras: cameras)
+            guard let id = StageLayoutRules.resolvedID(s, chosen: chosen) else { return self }
+            var n = self
+            n.overrides = overrides.resetting(s, id)
+            return n
+        }
+    }
+
+    // MARK: Drawing and cards
+
+    /// The shot design of a layout: the same value the program draws. Roles: Camera 1 and Camera 2 (two cameras is the maximum).
+    static func design(_ layout: Layout?, thumbnail: Bool = false) -> ShotDesign {
+        let boxes = (layout?.boxes ?? []).compactMap { box -> ShotBox? in
+            switch box.slot {
+            case .screen: return ShotBox(id: RecordPiece.screen.boxID, role: .share, rect: box.rect)
+            case .camera(0): return ShotBox(id: RecordPiece.camera1.boxID, role: .mainCamera, rect: box.rect)
+            case .camera(1): return ShotBox(id: RecordPiece.camera2.boxID, role: .secondCamera, rect: box.rect)
+            case .camera: return nil
+            }
+        }
+        return ShotStandard.normalized(ShotDesign(id: "stage-layout", name: layout?.name ?? "Stage", boxes: boxes))
+    }
+
+    /// Cards draw from the very rects.
+    struct Card: Identifiable, Equatable {
+        var id: String
+        var title: String
+        var design: ShotDesign
+        var selected: Bool
+        var edited: Bool
+    }
+
+    static func cards(_ s: Sources, chosen: String?, overrides: Overrides) -> [Card] {
+        let current = resolvedID(s, chosen: chosen)
+        return presets(s).map { preset in
+            let shown = preset.id == current ? (layout(s, chosen: current, overrides: overrides) ?? preset) : preset
+            return Card(id: preset.id, title: preset.name, design: design(shown, thumbnail: true), selected: preset.id == current,
+                        edited: preset.id == current && shown.edited)
+        }
+    }
+
+    static let editedMark = "Edited"
+    static let resetTitle = "Reset"
+    static let resetHelp = "Put this layout back the way it was made."
+    static let screenSwitchTitle = "Screen on stage"
+    static let screenSwitchHelp = "Turn the screen off to leave it out of every layout."
+    static let cardsHint = "Drag a box on the preview to place it yourself."
+
+    /// The Layout tile's value: the layout's name (with Edited once moved), or what is on stage when nothing is arranged.
+    static func tileValue(_ state: State, cameras: [String]) -> String {
+        guard let layout = state.layout(cameras: cameras) else { return "Nothing yet" }
+        return layout.edited ? layout.name + " (\(editedMark.lowercased()))" : layout.name
+    }
+    static let emptyNote = "Turn a camera or the screen on to choose a layout."
+}
+
+private extension StageLayoutRules.Layout {
+    func with(id: String, name: String) -> Self { var l = self; l.id = id; l.name = name; return l }
+}

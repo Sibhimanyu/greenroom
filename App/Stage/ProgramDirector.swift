@@ -120,7 +120,7 @@ struct ProgramDirector {
         if new.scenesOn != old.scenesOn { note(scenesSwitched()) }
         if new.startingSceneID != old.startingSceneID { note(restart()) }
         if new.library != old.library { note(libraryReplaced()) }
-        if new.arrangement != old.arrangement || new.combo != old.combo { note(settleRecord()) }
+        if new.arrangement != old.arrangement || new.combo != old.combo || new.stageLayout != old.stageLayout { note(settleRecord()) }
         let ownerSharing = new.room.ownScreenChosen
         if ownerSharing != state.ownerSharing {
             state.ownerSharing = ownerSharing
@@ -173,7 +173,7 @@ struct ProgramDirector {
     /// The Scenes switch changed: off cuts to the scenes-off shot at once; on leaves the picture alone.
     private mutating func scenesSwitched() -> Decision? {
         guard state.programUp else { return nil }
-        if state.mode == .record { return settleRecord() }
+        if state.mode.takesTheRecordPath { return settleRecord() }
         if !state.scenesOn { return put(scenesOffShot(), reason: "scenes off") }
         return restart()
     }
@@ -215,7 +215,7 @@ struct ProgramDirector {
 
     /// R38.3, R61, R41.2: the first shot of a meeting or take.
     private func startShot() -> Shot {
-        if state.mode == .record { return recordShot() }   // R61: a Record take is the arrangement of its pieces, not a scene
+        if state.mode.takesTheRecordPath { return recordShot() }   // R61: a Record take is the arrangement of its pieces, not a scene
         guard state.scenesOn else { return scenesOffShot() }   // R41.2, R60.8
         return StartingScene.shot(state.startingSceneID, library: state.library)
     }
@@ -272,7 +272,8 @@ struct ProgramDirector {
 
     /// R61.1: the design of the live combination.
     private func recordShot() -> Shot {
-        .design(RecordArrangementRules.design(combo: state.combo, arrangement: state.arrangement))
+        if let stage = state.inputs.stageLayout, state.mode == .stage { return .design(stage) }   // stage-mode S17
+        return .design(RecordArrangementRules.design(combo: state.combo, arrangement: state.arrangement))
     }
 
     /// R41.2, R60.8: Scenes off follows sharing by itself: Share + camera (that scene is Me when nobody shares).
@@ -292,7 +293,7 @@ struct ProgramDirector {
     /// Puts a shot on the recording. Record mode ignores scenes (R61): whatever is asked, the take is the arrangement.
     private mutating func put(_ requested: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) -> Decision {
         let next: Shot
-        if state.mode == .record { next = recordShot() }
+        if state.mode.takesTheRecordPath { next = recordShot() }
         else { next = state.scenesOn ? requested : scenesOffShot() }
         state.shot = next
         state.switcher = SwitcherRules.programChanged(to: next, in: state.switcher)
@@ -309,7 +310,7 @@ struct ProgramDirector {
     /// Record mode keeps the shot equal to the arrangement (R61.1, R65.3): nothing in a meeting or without a program,
     /// and nothing when it already is.
     private mutating func settleRecord() -> Decision? {
-        guard state.mode == .record, state.programUp else { return nil }
+        guard state.mode.takesTheRecordPath, state.programUp else { return nil }
         let next = recordShot()
         return next == state.shot ? nil : put(next)
     }
@@ -324,7 +325,7 @@ struct ProgramDirector {
             return put(cut.shot, transition: cut.transition)
         }
         // R65.3: Record mode ignores scene cuts; only lining up (Next shows what is offered) still works.
-        let recording = state.mode == .record
+        let recording = state.mode.takesTheRecordPath
         let tiles = allTiles(queued: state.switcher.next)
         switch request {
         case .lineUp(let id):

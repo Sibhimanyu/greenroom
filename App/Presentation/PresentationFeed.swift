@@ -94,8 +94,16 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// before anything arrived; after Stop or a lost presenter it is a card saying so (S13.5), with a new sequence number.
     func latestPicture() -> (image: CIImage?, seq: UInt64) {
         lock.lock(); defer { lock.unlock() }
+        if PresentationRules.slotShowsNoPresenterCard(ownSlide: ownSlide != nil, statusCard: statusCard != nil, still: still != nil,
+                                                      image: image != nil) {
+            // Nothing in the slot yet. With cards up they sit on the plain backdrop as before; otherwise the waiting card.
+            return (pictureWithCardsLocked() ?? Self.noPresenterCard, seq)
+        }
         return (pictureWithCardsLocked(), seq)
     }
+
+    /// The slot's picture while no presenter has shared yet (stage-mode S2.6), made once.
+    private static let noPresenterCard: CIImage? = StageCardDrawing.noPresenterCard()
 
     /// Under the lock. The question and join cards are on top of WHATEVER the slot holds (owner, 2026-12-16: "those are
     /// master"): a slide of the host's, the presenter's picture, a status card, or nothing yet (then a plain backdrop).

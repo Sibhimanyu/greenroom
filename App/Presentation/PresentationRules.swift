@@ -138,6 +138,19 @@ enum PresentationRules {
         }
     }
 
+    // MARK: The slot with no presenter yet (stage-mode S2.6)
+
+    /// Stage's screen slot is never an empty hole: the layout the host chose (Side by side, Camera large) is drawn whole, so
+    /// Home's preview, the console and the program all show the same picture before any presenter has shared. The slot holds
+    /// this card until a picture, a still, a status card or the host's own slide takes it.
+    static let noPresenterTitle = "Waiting for a presenter"
+    static let noPresenterLine = "Their screen shows here once they start sharing."
+
+    /// Whether the screen slot has nothing in it and so shows the card above. Pure, so the one rule is pinned by a test.
+    static func slotShowsNoPresenterCard(ownSlide: Bool, statusCard: Bool, still: Bool, image: Bool) -> Bool {
+        !(ownSlide || statusCard || still || image)
+    }
+
     /// The small line under the title, the same for both cards.
     static let statusCardLine = "It comes back when they start again."
 

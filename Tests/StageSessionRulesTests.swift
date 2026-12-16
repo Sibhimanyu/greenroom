@@ -49,16 +49,16 @@ final class StageSessionRulesTests: XCTestCase {
     }
 
     func testTheMainWindowBecomesTheConsolePageOnceTheSessionHasSettled() {
-        XCTAssertTrue(R.opensConsolePage(isStage: true, sessionUp: true, startInFlight: false))
-        XCTAssertFalse(R.opensConsolePage(isStage: true, sessionUp: true, startInFlight: true), "the picture is still building")
-        XCTAssertFalse(R.opensConsolePage(isStage: true, sessionUp: false, startInFlight: false), "a failed or cancelled start")
-        XCTAssertFalse(R.opensConsolePage(isStage: false, sessionUp: true, startInFlight: false), "Record keeps its own surface")
+        XCTAssertTrue(R.opensConsolePage(session: .stage, sessionUp: true, startInFlight: false))
+        XCTAssertFalse(R.opensConsolePage(session: .stage, sessionUp: true, startInFlight: true), "the picture is still building")
+        XCTAssertFalse(R.opensConsolePage(session: .stage, sessionUp: false, startInFlight: false), "a failed or cancelled start")
+        XCTAssertFalse(R.opensConsolePage(session: .record, sessionUp: true, startInFlight: false), "Record keeps its own surface")
     }
 
     func testTheConsoleIsReachableOnlyWhileAStageSessionIsUp() {
-        XCTAssertTrue(R.consoleReachable(isStage: true, sessionUp: true))
-        XCTAssertFalse(R.consoleReachable(isStage: true, sessionUp: false))
-        XCTAssertFalse(R.consoleReachable(isStage: false, sessionUp: true))
+        XCTAssertTrue(R.consoleReachable(session: .stage, sessionUp: true))
+        XCTAssertFalse(R.consoleReachable(session: .stage, sessionUp: false))
+        XCTAssertFalse(R.consoleReachable(session: .record, sessionUp: true))
     }
 
     func testStageServicesOutliveAQuickLookAtAnotherTab() {

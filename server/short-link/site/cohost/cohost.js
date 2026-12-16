@@ -73,9 +73,27 @@
     { const fromLink = (location.hash || "").replace(/^#/, ""); if (R.isCode(fromLink)) cc.value = R.groupCode(fromLink); }   // /cohost/#CODE: from the home page or the team QR
     cc.addEventListener("input", () => { const g = R.groupCode(cc.value); if (cc.value !== g) cc.value = g; });
     if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); watchKnock(true); }
-    else { forget(); showJoin(); }
+    else { forget(); if (R.isCode(R.cleanCode(cc.value)) && R.isCode(fromHash())) checkLink(R.cleanCode(cc.value)); else showJoin(); }
   }
-  function showJoin(msg) { dead = false; $("joinMsg").textContent = msg || ""; $("joinMsg").className = "msg" + (msg ? " err" : ""); busy($("joinBtn"), false); screen("joinScreen"); }
+  function fromHash() { return (location.hash || "").replace(/^#/, "").replace(/[^0-9]/g, ""); }
+  // A link or QR to /cohost/#CODE: check the code with the server, then ask only for the name. A wrong-kind or ended code says so.
+  async function checkLink(c) {
+    screen("connectScreen");
+    let r = { status: 0, body: null };
+    try { const x = await fetch(API + "/api/questions/code/" + c, { cache: "no-store" }); r = { status: x.status, body: await x.json().catch(() => ({})) }; } catch (_) { return linkBad("Couldn\u2019t reach Greenroom. Check your connection."); }
+    const bad = R.codeProblem("team", r.status, r.body);
+    if (bad) return linkBad(bad);
+    accepted = true; showJoin();
+  }
+  function linkBad(text) { accepted = false; showJoin(text); $("joinForm").hidden = true; $("joinLede").hidden = true; $("otherCode").hidden = false; }
+  let accepted = false;
+  // The name-only first screen (code accepted on the home page), or the full one (code and name) when the code is not accepted or went wrong.
+  function joinLook() {
+    $("ccodeField").hidden = accepted; $("otherCode").hidden = !accepted;
+    $("joinTitle").textContent = accepted ? "What is your name?" : "Co-host this session";
+    $("joinLede").firstChild.textContent = accepted ? "Code " + R.groupCode($("ccode").value) + " is accepted. Your name tells the host who is asking. The host lets you in, then you can run the recording from this " : "Enter the session code and your name. The host lets you in, then you can run the recording from this ";
+  }
+  function showJoin(msg) { $("joinLede").hidden = false; if (msg) { accepted = false; $("joinForm").hidden = false; } joinLook(); dead = false; $("joinMsg").textContent = msg || ""; $("joinMsg").className = "msg" + (msg ? " err" : ""); busy($("joinBtn"), false); screen("joinScreen"); }
   function busy(b, on) { b.disabled = on; if (on) b.setAttribute("aria-busy", "true"); else b.removeAttribute("aria-busy"); }
 
   async function join(ev) {

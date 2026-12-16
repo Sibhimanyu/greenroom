@@ -43,7 +43,7 @@ struct HomeMicPanel: View {
     var body: some View {
         HomeTilePanel(
             title: "Microphone",
-            summary: "Which microphone everyone hears, and the recording takes.",
+            summary: MicPanelRules.summary(session: coordinator.sessionMode),
             value: MicPanelRules.headerValue(
                 name: MicPanelRules.deviceName(picked: microphones.first { $0.id == selection }?.name, system: systemName,
                                                anyMicrophone: !microphones.isEmpty),
@@ -60,7 +60,7 @@ struct HomeMicPanel: View {
                     Text("Follows the input in System Settings \u{2192} Sound.")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 } else if savedMissing {
-                    Text("Recording uses the system input until it is plugged back in.")
+                    Text(MicPanelRules.savedMissingNote(session: coordinator.sessionMode))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }

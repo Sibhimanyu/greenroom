@@ -155,8 +155,8 @@ struct CameraChangeSections: View {
     private enum Way: String, CaseIterable { case jump = "Jump", glide = "Glide" }
 
     var body: some View {
-        let info = vm.cameraInfo(atRecording: change.time).map { i -> CameraViewerInfo in var o = i; o.rect = change.rect; return o }
-        InspectorSection(title: "Camera") {
+        let info = (change.piece.isCamera ? vm.cameraInfo(atRecording: change.time, piece: change.piece) : nil).map { i -> CameraViewerInfo in var o = i; o.rect = change.rect; return o }
+        InspectorSection(title: change.piece.title) {
             footnote(CameraChanges.spanLine(change, takeEnd: vm.takeEndRecording, videoStart: compose.videoStart, clock: LaneWords.clock))
         }
         if let info {
@@ -194,6 +194,7 @@ struct CameraChangeSections: View {
                                                                    set: { vm.setCameraChangeStyle(id: change.id, glide: $0 == .glide, duration: change.duration) }),
                                options: Way.allCases) { Text($0.rawValue) }
                 .controlSize(.small)
+                .help("A change starts at the playhead and lasts until the next diamond on the Camera lane. Jump is instant; Glide moves over the time you choose.")
                 .frame(maxWidth: .infinity, alignment: .leading)
             if change.glide {
                 HStack {
@@ -206,7 +207,6 @@ struct CameraChangeSections: View {
                     Text(CameraChanges.seconds(change.duration)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 }
             }
-            footnote("A change starts at the playhead and lasts until the next diamond on the Camera lane. Jump is instant; Glide moves over the time you choose.")
         }
         InspectorSection(title: "Remove") {
             DestructiveRow(title: "Remove this change", icon: "trash") { vm.removeCameraChange(id: change.id) }

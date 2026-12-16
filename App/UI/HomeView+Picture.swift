@@ -313,10 +313,17 @@ extension HomeView {
                             .transition(.opacity)
                         }
                         // R61.5: in Record mode the pieces are arranged right here, on the recording's own picture.
-                        if coordinator.sessionMode == .record {
-                            PreviewArranger(items: recordArrangeItems,
-                                            onChange: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } },
-                                            onCommit: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } },
+                        if coordinator.sessionMode.takesTheRecordPath {
+                            let stage = coordinator.sessionMode == .stage   // stage-mode S17: the Stage's layout, not Record's
+                            PreviewArranger(items: stage ? coordinator.stageArrangeItems() : recordArrangeItems,
+                                            onChange: { id, rect in
+                                                if stage { coordinator.setStagePiece(id: id, rect: rect) }
+                                                else { RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } }
+                                            },
+                                            onCommit: { id, rect in
+                                                if stage { coordinator.setStagePiece(id: id, rect: rect) }
+                                                else { RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } }
+                                            },
                                             onOpen: { openTilePanel($0) })
                         } else if let scene = meetingArrangeScene {
                             // R61.8: Meeting mode edits the scene on air the same way; saved when the drag ends (the library's

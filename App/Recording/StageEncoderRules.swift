@@ -28,7 +28,7 @@ enum StageEncoderRules {
     /// Crash safety depends on these two staying equal: a keyframe at the
     /// start of every fragment, so every fragment plays by itself.
     static let keyframeSeconds: Double = 2
-    static let fragmentSeconds: Double = 2
+    static let fragmentSeconds: Double = RecordingSafety.fragmentSeconds
 
     static let audioBitrate = 128_000
 

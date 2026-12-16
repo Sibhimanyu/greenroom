@@ -70,7 +70,7 @@ enum EndAskRules {
     struct Facts: Equatable {
         /// Stage / Record, as opposed to a Zoom meeting.
         var recordMode = false
-        var isStage = false
+        var session: SessionMode = .meeting
         /// A Record-mode or Stage session's picture is up.
         var recordOnlyActive = false
         /// A meeting is joined or starting (`phase.isInMeeting`).
@@ -107,9 +107,9 @@ enum EndAskRules {
         case .endSession:
             if f.recordMode {
                 // Stage: End session asks with or without a take. Record: only while a take rolls (S14.4).
-                if f.recordOnlyActive, f.rolling || f.isStage {
+                if f.recordOnlyActive, f.rolling || f.session == .stage {
                     if f.takeBusy { return .ignore }
-                    return .ask(.stopTake, f.isStage ? StageSessionRules.endSessionWords(recording: f.rolling)
+                    return .ask(.stopTake, f.session == .stage ? StageSessionRules.endSessionWords(recording: f.rolling)
                                                        : EndConfirm.words(.endRecording))
                 }
                 return .endNow
@@ -119,7 +119,7 @@ enum EndAskRules {
         case .stopRecording:
             if f.recordMode {
                 guard f.recordOnlyActive, f.rolling, !f.takeBusy else { return .ignore }
-                if f.isStage {
+                if f.session == .stage {
                     return f.saving ? .ignore : .ask(.stopStageTake, StageSessionRules.stopRecordingWords())
                 }
                 return .ask(.stopTake, EndConfirm.words(.endRecording))

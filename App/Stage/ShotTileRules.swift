@@ -140,7 +140,7 @@ enum ShotTileRules {
         shots.insert(contentsOf: designs.map { (id: "design-\($0.id)", shot: Shot.design($0), label: $0.name) }, at: pinnedCount)
 
         // R36.3: in a Record take the owner's own tiles are named for the slot, not by name.
-        if mode == .record {
+        if mode.takesTheRecordPath {
             for index in shots.indices {
                 if shots[index].id == "one-\(owner.id)" { shots[index].label = RecordModeRules.cameraLabel }
                 if shots[index].id == "share-\(owner.id)" { shots[index].label = RecordModeRules.cameraAndScreenLabel }

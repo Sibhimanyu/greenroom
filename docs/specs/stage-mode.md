@@ -26,6 +26,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     presenter's connection, the room, the questions and the local presenter page stay up for 2 minutes; coming back
     within that reuses them (no new room, no new link, the presenter stays connected). After 2 minutes away, or on quit,
     they are shut down as S8 says. (Rapid tab clicks re-made the room each time: lost knocks and a layout-loop crash.)
+  - S2.6 (owner, 2026-12-16) **Stage is its own session mode; one layout value.** `SessionMode` has `.stage`, derived from Home's tab in `syncSessionMode` only; the Stage-only facts (session up, console surface, end asks) read it, with no parallel `isStage` flags. Where Stage behaves like Record the rules ask `takesTheRecordPath`; the words and the console ask `== .stage`. The Layout tile on Stage opens the layout cards over the same value the console's layout row picks (`chooseRecordLayout`), in Stage's words (Layout, how you and the presenter's screen sit on the stage), with no Reset, no Saved in and no recording settings link. The screen slot is never an empty hole: before any presenter shares it holds a "Waiting for a presenter" card, so Home's preview, the console and the program draw the same picture for the chosen layout (`PresentationRules.slotShowsNoPresenterCard`). Tests: `StageSessionModeTests`.
   - S2.3 (owner, 2026-12-15) One code per Mac for the presenter and the audience; presenters knock and the Mac
     allows them: docs/specs/stage-webrtc.md S12.
   - S2.2 (owner, 2026-12-15) Stage has **no workspaces**: no Workspace button in the dock, and
@@ -414,3 +415,28 @@ Two separate choices, in two rows of the console (and of the co-host page): the 
   "Waiting for the presenter" card) and the camera as the chosen layout places them; never the Meeting board's "Your screen share".
 - S16.3 The name field says "Session name (optional)" in Stage and Record, "Meeting name (optional)" in Meeting
   (`PreviewModeRules.namePlaceholder`). Tests: `PreviewModeRulesTests`.
+
+## S17 Layouts follow what is on stage (owner, 2026-12-16)
+
+- S17.1 The sources on stage are every camera switched on plus the screen slot. The Presenter card has a "Screen on stage"
+  switch (default on); off leaves the screen out of every layout. The screen slot shows whatever the Screen row picks.
+- S17.2 One pure rule, `StageLayoutRules`: from the screen switch and the ordered cameras on (two at most: the app-wide maximum, `RecordCameraRules.maxCameras`) it gives the pre-made
+  layouts, each a name plus rects (0...1) back to front. Nothing on: none (the waiting card). Screen only: Full screen. One
+  camera: Full camera. Screen + 1: Corner camera, Side by side, Camera large (Record's geometry, mapped from
+  `RecordLayoutRules`). 2 cameras: Side by side, Main + corner. Screen + 2: Cameras on the side, Corner cameras, Cameras large.
+  Extra cameras beyond two are ignored by the rule.
+- S17.3 When the set changes the chosen layout id is kept if the new set has it, else the first. The card thumbnails and the
+  program's design are drawn from the same rects (`StageLayoutRules.design`).
+- S17.4 By hand: on the console's picture and on Home's Stage preview a box is dragged to move and by a handle to resize (the
+  same `PreviewArranger` as Record). The result is an override keyed by (source signature, layout id), saved in
+  `stageLayoutState`. The selected card shows "Edited" and a Reset link drops the override. Home's Layout tile and panel read the
+  same value.
+- S17.5 The program draws exactly those rects: `ProgramInputs.stageLayout` -> `ProgramDirector.recordShot`. Record mode is
+  unchanged.
+- S17.6 Two cameras is the maximum anywhere in the app (`RecordCameraRules.maxCameras`). The rule ignores a third; the
+  console's Cameras list fades the switches that are off while two are on, with the reason "Two cameras at most. Turn one off
+  first." (`.unavailable(because:)`); Home's Camera pop-out says the same through `RecordCameraRules.tap` (`.full`).
+- S17.7 In the editor (done 2026-12-16): the Picture section shows these same cards for the sources the take recorded
+  (`LayerEditRules.cards`), and a card puts every layer there at the playhead or for the whole take (editor-layers L6). A
+  Stage take writes its screen, camera and second camera as separate files like a Record take.
+- Tests: `StageLayoutRulesTests`.

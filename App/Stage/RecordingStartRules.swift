@@ -40,7 +40,7 @@ enum RecordingStartRules {
     ///   is the director's answer to that, false with no program.
     static func start(session: SessionMode, scenesOn: Bool, startingSceneID: String, followsMyShare: Bool,
                       library: ShotLibrary) -> Start {
-        if session == .record { return Start(id: RecordArrangementRules.designID, name: recordArrangementName) }
+        if session.takesTheRecordPath { return Start(id: RecordArrangementRules.designID, name: recordArrangementName) }
         let id: String
         if !scenesOn || followsMyShare {
             id = ShotBuiltIns.shareCameraID

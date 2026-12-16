@@ -180,10 +180,8 @@ struct EditStage: View {
                         CropOverlayView(containerSize: geo.size)
                     }
                     AnnotationPreviewOverlay(containerSize: geo.size)
-                    // P5: the camera and a selected blur box, dragged on the picture.
+                    // Every layer (the screen, each camera) and a selected blur box, dragged on the picture.
                     ViewerDirectLayer(containerSize: geo.size)
-                    // R64.3: a take composed from its layers: its camera boxes dragged on the picture.
-                    TakeArrangeLayer(compose: vm.takeCompose, containerSize: geo.size)
                     if abs(vm.activePreviewRate - 1) > 0.01 {
                         VStack {
                             HStack {

@@ -3,6 +3,30 @@ import XCTest
 // Spec: docs/specs/stage-mode.md S9 (audience questions): ordering, what each button does, URLs, the join link,
 // reading the service's JSON, retry delays, the card proportions.
 final class QuestionsRulesTests: XCTestCase {
+    func testCopyTextIsDigitsOnly() {
+        XCTAssertEqual(QuestionsRules.copyText(code: "143 969"), "143969")
+        XCTAssertEqual(QuestionsRules.copyText(code: "143969"), "143969")
+    }
+
+    func testAudienceCopyChoices() {
+        XCTAssertEqual(QuestionsRules.copyChoices(.audience, code: "143 969"), [
+            .init(title: "Copy code", text: "143969"),
+            .init(title: "Copy link", text: "https://greenroom.onslate.in/ask/#143969")])
+    }
+
+    func testTeamCopyChoices() {
+        XCTAssertEqual(QuestionsRules.copyChoices(.team, code: "375 168"), [
+            .init(title: "Copy code", text: "375168"),
+            .init(title: "Copy presenter link", text: "https://greenroom.onslate.in/present/#375168"),
+            .init(title: "Copy co-host link", text: "https://greenroom.onslate.in/cohost/#375168")])
+    }
+
+    func testCopyLabelsAndAddress() {
+        XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.audience), "Copy audience code")
+        XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.team), "Copy team code")
+        XCTAssertEqual(QuestionsRules.copyAddressChoice.text, "https://greenroom.onslate.in")
+    }
+
     private func q(_ id: String, votes: Int = 0, status: QuestionStatus = .new, created: String = "2026-12-15T10:00:00.000Z") -> AudienceQuestion {
         AudienceQuestion(id: id, text: "t\(id)", name: "", votes: votes, status: status, created: created)
     }
@@ -92,7 +116,10 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k"}"#.utf8))?.teamCode, "483920", "an older service: one code")
         XCTAssertNil(QuestionsRules.shownTeamCode(code: "483920", teamCode: "483920"), "one code is not shown as two")
         XCTAssertEqual(QuestionsRules.shownTeamCode(code: "483920", teamCode: "481903"), "481903")
-        XCTAssertEqual(QuestionsRules.teamLink(code: "481903"), "https://greenroom.onslate.in/?team=481903")
+        XCTAssertEqual(QuestionsRules.presentLink(teamCode: "481903"), "https://greenroom.onslate.in/present/#481903")
+        XCTAssertEqual(QuestionsRules.cohostLink(teamCode: "481903"), "https://greenroom.onslate.in/cohost/#481903")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.link(teamCode: "481903"), QuestionsRules.cohostLink(teamCode: "481903"))
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter, .cohost], "Presenter is the default, first")
         XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
     }
 

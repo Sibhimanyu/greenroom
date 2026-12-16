@@ -37,7 +37,7 @@ struct HomeRecordCameraPanel: View {
         let on = RecordCameraRules.selected(state, off: off)
         let names = on.compactMap { id in sources.first { $0.id == id }?.name }
         HomeTilePanel(
-            title: "Camera", summary: RecordCameraRules.summary,
+            title: "Camera", summary: RecordCameraRules.summary(session: coordinator.sessionMode),
             value: RecordCameraRules.headerValue(selectedNames: names), art: DockHintVisual.camera(off: off),
             moreTitle: "More camera settings\u{2026}", onMore: more
         ) {
@@ -81,9 +81,9 @@ struct HomeRecordCameraPanel: View {
             }
             Collapsible(hidden: !open) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HomeCameraBackgroundSection(look: lookModel, sessionMode: .record, mode: .one)
+                    HomeCameraBackgroundSection(look: lookModel, sessionMode: coordinator.sessionMode, mode: .one)
                     // R81.4 (owner, 2026-12-14): no Mirror here. It flips only your own view in a meeting; a recording is never mirrored.
-                    if let note = RecordCameraRules.lookNote(selectedCount: count) {
+                    if let note = RecordCameraRules.lookNote(selectedCount: count, session: coordinator.sessionMode) {
                         Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }

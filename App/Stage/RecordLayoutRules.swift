@@ -120,8 +120,10 @@ enum RecordLayoutRules {
     }
 
     /// With no camera in the recording there is nothing to arrange: say what the recording is, never an empty list.
-    static func emptyNote(cameraOff: Bool, sharing: Bool) -> String? {
+    /// On the stage the screen slot is always there (the presenter, or its waiting card), so only the camera is missing.
+    static func emptyNote(cameraOff: Bool, sharing: Bool, session: SessionMode = .record) -> String? {
         guard cameraOff else { return nil }
+        if session == .stage { return "Turn a camera on to choose a layout." }
         return sharing ? "Only your screen is in the recording. Turn a camera on to choose a layout."
                        : "Turn a camera on or share your screen to choose a layout."
     }
@@ -147,14 +149,44 @@ enum RecordLayoutRules {
     /// R77.6 (owner, 2026-12-14: "in this layout the cutout view is not applicable, then it should not let me do that"):
     /// the shape shows only while a camera actually sits over the screen in the live arrangement (Corner camera yes,
     /// Side by side no); a shape applies only there (R61.5).
-    static func sections(combo: RecordCombo, cameraOff: Bool, arrangement: RecordArrangement = RecordArrangement()) -> [Section] {
+    static func sections(combo: RecordCombo, cameraOff: Bool, arrangement: RecordArrangement = RecordArrangement(),
+                         session: SessionMode = .record) -> [Section] {
         var out: [Section] = []
         if !cameraOff, RecordArrangementRules.isArrangeable(combo) { out.append(.layouts) }   // R119
         // R115.6: whether a shape means anything is the one rule the drawing uses: a camera over the screen in this design.
         let cameraOverScreen = ShotOutlineRules.hasShapedCamera(in: RecordArrangementRules.design(combo: combo, arrangement: arrangement))
         if !cameraOff && combo.screen && cameraOverScreen { out.append(.shape) }
-        out.append(.folder)
+        if session != .stage { out.append(.folder) }   // a stage has no recordings folder to point at
         return out
+    }
+
+    // MARK: Words by session (one layout value, two vocabularies)
+
+    /// The Layout tile and its pop-out on Home's Stage tab are the SAME layout value and cards as Record's Recording tile
+    /// and the Stage console's layout row; only the words differ. Stage speaks of the stage and the presenter, never "the
+    /// recording", and has no Reset, no "Saved in" folder and no "More recording settings".
+    static let stageLabel = "Layout"
+    static let stageTileHelp = "Layout: how you and the presenter\u{2019}s screen sit on the stage."
+    static let stageSummary = "How you and the presenter\u{2019}s screen sit on the stage."
+
+    static func tileLabel(session: SessionMode) -> String { session == .stage ? stageLabel : RecordTileRules.label }
+    static func tileHelp(session: SessionMode) -> String { session == .stage ? stageTileHelp : RecordTileRules.tileHelp }
+    static func panelSummary(session: SessionMode) -> String {
+        session == .stage ? stageSummary : "How your camera and screen sit in the recording."
+    }
+    /// The panel's last row: nil on the stage (it has no settings page of its own to go on to).
+    static func moreTitle(session: SessionMode) -> String? { session == .stage ? nil : RecordTileRules.moreTitle }
+    /// "Reset arrangement" only where a recording has saved places to undo; the stage console has none.
+    static func showsReset(session: SessionMode, edited: Bool) -> Bool { session != .stage && RecordTileRules.showsReset(edited: edited) }
+    /// The line under the cards.
+    static func cardsHint(session: SessionMode, combo: RecordCombo) -> String {
+        session == .stage ? "Drag a box on the preview to place it yourself."
+                          : "Suggested for \(sourcesTitle(combo).lowercased()). Drag a box on the preview to place it yourself."
+    }
+    /// The console's line when there are no cards.
+    static func consoleEmptyNote(session: SessionMode) -> String {
+        session == .stage ? "Layouts appear once a camera is on the stage."
+                          : "Layouts appear once a camera or the slides are in the recording."
     }
 
     // MARK: Drawing

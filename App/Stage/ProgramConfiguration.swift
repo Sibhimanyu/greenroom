@@ -70,12 +70,13 @@ enum ProgramConfigurationRules {
                                        onlyHomePreviewWatches: i.onlyHomePreviewWatches),
             arrangement: i.arrangement,
             speakerFades: i.speakerFades,
-            recordMode: i.mode == .record,
+            recordMode: i.mode.takesTheRecordPath,
             room: i.room,
             camera2Name: i.camera2Name)
     }
 
-    /// R62.4: sample chat only where there is no meeting, no take and no Record mode, and only Home's preview watches.
+    /// R62.4: sample chat only where there is no meeting, no take and no Record or Stage session (`mode == .meeting` leaves
+    /// both out), and only Home's preview watches.
     static func demoOverlays(inMeeting: Bool, recording: Bool, mode: SessionMode, onlyHomePreviewWatches: Bool) -> Bool {
         onlyHomePreviewWatches && !inMeeting && !recording && mode == .meeting
     }

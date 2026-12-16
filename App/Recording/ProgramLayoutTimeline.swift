@@ -30,6 +30,9 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
         var border: Bool
         var fit: String
         var nameChip: Bool
+        /// Never written by a recording. The editor puts the shape a person chose here (a `LayerShape` word), or the camera
+        /// shape the recording had for this box, fixed, so moving a picture never changes how it is cut (docs/specs/editor-layers.md).
+        var shape: String? = nil
     }
     /// The shot's name, for people reading the file.
     var shot: String

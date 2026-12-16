@@ -96,8 +96,8 @@ struct SharePopout: View {
         let selectedTile = ScreenPanelRules.tile(for: SharePopoutRules.shareKind(effective.kind))
         let sharing = SharePopoutRules.isSharing(share)
         HomeTilePanel(
-            title: sessionMode == .record ? RecordTileRules.screenTitle : SharePopoutRules.title(context),
-            summary: sessionMode == .record ? RecordTileRules.screenSummary : "What everyone sees behind you.", value: value,
+            title: sessionMode.takesTheRecordPath ? RecordTileRules.screenTitle : SharePopoutRules.title(context),
+            summary: sessionMode.takesTheRecordPath ? RecordTileRules.screenSummary : "What everyone sees behind you.", value: value,
             setupLine: setupLine, art: art, moreTitle: moreTitle, onMore: more
         ) {
             ForEach(sections, id: \.self) { section in
@@ -140,7 +140,7 @@ struct SharePopout: View {
                         }
                     }
                 case .gone:
-                    note(sessionMode == .record ? RecordTileRules.screenGone(goneName) : "\(goneName) isn\u{2019}t open, so everyone would see your whole screen.",
+                    note(sessionMode.takesTheRecordPath ? RecordTileRules.screenGone(goneName) : "\(goneName) isn\u{2019}t open, so everyone would see your whole screen.",
                          action: ("Pick another window", { browsing = true }))
                 case .permission:
                     note("Greenroom needs Screen Recording permission to share your screen. The line under the dock opens it.")
@@ -163,7 +163,7 @@ struct SharePopout: View {
                     HomeTileToggleRow(
                         title: "Follow slide shows",
                         isOn: Binding(get: { share.followsSlideShow }, set: setFollows),
-                        help: sessionMode == .record ? RecordTileRules.screenFollowHelp : "When the window goes full screen for a slide show, everyone sees that, and back when it ends.")
+                        help: sessionMode.takesTheRecordPath ? RecordTileRules.screenFollowHelp : "When the window goes full screen for a slide show, everyone sees that, and back when it ends.")
                 }
             }
         }

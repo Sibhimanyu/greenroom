@@ -21,6 +21,9 @@ struct ProgramInputs: Equatable {
     var library = ShotLibrary()
     var arrangement = RecordArrangement()
     var combo = RecordCombo(twoCameras: false, screen: false)
+    /// stage-mode S17: on the Stage the picture is this design (the layout of what is on stage, with the host's changes);
+    /// nil outside it, where `arrangement` and `combo` decide.
+    var stageLayout: ShotDesign?
     /// R120: the meeting's video is the scene (In my video) and a screen is chosen.
     var screenInMyVideo = false
     var room = Room()

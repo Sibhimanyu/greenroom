@@ -55,7 +55,7 @@ final class EndAskRulesTests: XCTestCase {
     }
 
     func testStageEndAsksWithOrWithoutATakeAndStopKeepsTheSession() {
-        let up = facts { $0.recordMode = true; $0.isStage = true; $0.recordOnlyActive = true }
+        let up = facts { $0.recordMode = true; $0.session = .stage; $0.recordOnlyActive = true }
         XCTAssertEqual(askKind(EndAskRules.resolve(.endSession, up)), .stopTake)
         var rolling = up; rolling.rolling = true
         XCTAssertEqual(askKind(EndAskRules.resolve(.stopRecording, rolling)), .stopStageTake)

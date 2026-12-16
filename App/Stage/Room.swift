@@ -82,7 +82,7 @@ struct RoomReading: RoomSource, Equatable {
 
     /// Asks Zoom (reconciling the share first). Record mode has nobody else, so nothing is asked (R36.3).
     static func read(_ source: RoomSource, mode: SessionMode) -> RoomReading {
-        guard mode != .record else { return RoomReading() }
+        guard !mode.takesTheRecordPath else { return RoomReading() }
         source.reconcileShare()
         return RoomReading(members: source.roomMembers(), share: source.remoteShare())
     }
@@ -90,7 +90,7 @@ struct RoomReading: RoomSource, Equatable {
 
 enum RoomRules {
     static func make(_ source: RoomSource, _ facts: RoomFacts) -> Room {
-        let record = facts.mode == .record
+        let record = facts.mode.takesTheRecordPath
         var room = Room()
         room.recentSpeakers = facts.recentSpeakers
         room.ownScreenChosen = facts.ownScreenChosen

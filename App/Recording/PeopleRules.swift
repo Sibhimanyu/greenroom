@@ -20,7 +20,7 @@ enum PeopleRules {
     /// R4.3, R7.1: a name card is written at most this often.
     static let cardIntervalSeconds: Double = 1.0
     /// R9.1: fragment = keyframe = this long.
-    static let fragmentSeconds = 2
+    static let fragmentSeconds = Int(RecordingSafety.fragmentSeconds)
     /// R6.3: a refused subscribe is retried this many times, this far apart.
     static let retryLimit = 3
     static let retryWaitSeconds = 8

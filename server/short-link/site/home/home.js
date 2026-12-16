@@ -1,45 +1,61 @@
-// The chooser's code box (S9.14): a code opens what it is for. The audience's code goes to Ask; the team's code shows
-// only Present and Co-host (the same six digits go on to that page). A code in the address (/?team=CODE from the console's QR,
-// and the older /?c=CODE and /#CODE) is read the same way; a code that is over or wrong stays here and says so.
+// The home page: one code box. The code is checked, then only what it allows is offered (S9.14): the audience's code goes
+// straight to Ask; the team's code asks Present or Co-host. The page it opens takes the code from its address and
+// checks it again itself, so it never asks for the code again. A code in the address (/?team=CODE from the console's QR, and the
+// older /?c=CODE and /#CODE) is checked the same way; a code that is over or wrong stays here and says so.
+// index.html is a bootstrap that never changes (Slate caches it for a year) and loads only this file, so this file loads rules.js itself, with a fresh ?t=.
 (function () {
   "use strict";
+  if (window.HomeRules) return start();
+  var s = document.createElement("script"); s.src = "/home/rules.js?t=" + Date.now(); s.onload = start;
+  s.onerror = function () { var m = document.getElementById("hmsg"); if (m) { m.textContent = "Couldn\u2019t load the page. Check your connection and reload."; m.className = "hmsg err"; } };
+  document.body.appendChild(s);
+  function start() {
   var API = "https://greenroom-50047860247.development.catalystappsail.in";
+  var R = window.HomeRules;
   var $ = function (id) { return document.getElementById(id); };
   var input = $("hcode"), form = $("hform"), msg = $("hmsg"), title = $("homeTitle"), lede = $("homeLede");
-  if (!input || !form) return;
+  if (!input || !form || !R) return;
   var TITLE = title.textContent, LEDE = lede.textContent;
-  // One view at a time: the code box with all three ways in, or (for a team code) just the two a team code opens.
-  function showTeam(code) {
+  // One view at a time: the code box, or the choice a team code has.
+  function showChoice(code) {
     var on = !!code;
-    form.hidden = on; msg.hidden = on; $("allPicks").hidden = on; $("teamPick").hidden = !on;
-    title.textContent = on ? "You\u2019re on the team" : TITLE;
-    lede.textContent = on ? "Code " + group(code) + ". What are you here to do?" : LEDE;
+    form.hidden = on; msg.hidden = on; $("teamPick").hidden = !on;
+    title.textContent = on ? "You’re on the team" : TITLE;
+    lede.textContent = on ? "Code " + R.groupCode(code) + ". What are you here to do?" : LEDE;
     if (on) title.focus();
   }
-  function clean(s) { return String(s || "").replace(/[^0-9]/g, "").slice(0, 6); }
-  function group(s) { var c = clean(s); return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c; }
   function say(t, bad) { msg.textContent = t; msg.className = "hmsg" + (bad ? " err" : ""); }
-  input.addEventListener("input", function () { var g = group(input.value); if (input.value !== g) input.value = g; say(""); });
-  function go(code) {
-    if (clean(code).length !== 6) { say("The code has six digits. It is on the host\u2019s screen in Greenroom.", true); return; }
-    code = clean(code);
-    say("Checking\u2026");
-    fetch(API + "/api/questions/code/" + code).then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); }).then(function (r) {
-      if (r.s === 200 && r.b.kind === "audience") { location.href = "/ask/#" + code; return; }
-      if (r.s === 200 && r.b.kind === "team") {
-        $("teamPresent").href = "/present/#" + code; $("teamCohost").href = "/cohost/#" + code;
-        say(""); showTeam(code); return;
+  function busy(on) { $("hgo").disabled = on; input.readOnly = on; }
+  function leave(path) { location.href = path; }
+  input.addEventListener("input", function () { var g = R.groupCode(input.value); if (input.value !== g) input.value = g; say(""); });
+  function go(raw) {
+    var code = R.cleanCode(raw);
+    if (!R.isCode(code)) { say("The code has six digits. It is on the host’s screen in Greenroom.", true); return; }
+    say("Checking…"); busy(true);
+    fetch(API + "/api/questions/code/" + code).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { s: r.status, b: b }; }); }).then(function (r) {
+      var n = r.s === 200 ? R.next(r.b.kind, code) : { step: "none" };
+      if (n.step === "go") { say("Opening…"); leave(n.path); return; }
+      busy(false);
+      if (n.step === "choose") {
+        $("pickPresent").href = R.pathFor(R.OPTIONS.present, code); $("pickCohost").href = R.pathFor(R.OPTIONS.cohost, code);
+        say(""); showChoice(code); return;
       }
-      say(r.s === 429 ? "Too many tries. Wait a minute, then try again." : r.b && r.b.ended ? "That session has ended. Ask the host for the new code." : "That code is not valid. Check it in Greenroom.", true);
-    }).catch(function () { say("Can\u2019t reach Greenroom. Check your connection.", true); });
+      say(R.errorFor(r.s, r.b), true);
+    }).catch(function () { busy(false); say("Can’t reach Greenroom. Check your connection.", true); });
   }
   form.addEventListener("submit", function (e) { e.preventDefault(); go(input.value); });
-  $("teamBack").addEventListener("click", function () { showTeam(null); input.value = ""; say(""); input.focus(); });
-  var m = /[?&](?:team|c)=([0-9+ %-]{6,12})/.exec(location.search) || /^#([0-9 %-]{6,12})$/.exec(location.hash);
-  var given = m ? clean(m[1].replace(/%20/g, "")) : "";
-  if (given.length === 6) {
+  ["pickPresent", "pickCohost"].forEach(function (id) {
+    $(id).addEventListener("click", function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      e.preventDefault(); leave($(id).getAttribute("href"));
+    });
+  });
+  $("teamBack").addEventListener("click", function () { showChoice(null); input.value = ""; say(""); input.focus(); });
+  var given = R.codeFromAddress(location.search, location.hash);
+  if (given) {
     // Out of the address, so a bookmark or the browser's suggestion of this page is the plain home page.
     try { history.replaceState(null, "", "/"); } catch (_) {}
-    input.value = group(given); go(given);
+    input.value = R.groupCode(given); go(given);
+  }
   }
 })();

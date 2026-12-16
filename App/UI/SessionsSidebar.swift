@@ -23,6 +23,8 @@ final class SessionsSidebarModel: ObservableObject {
     struct Snapshot: Equatable {
         var cards: [SessionCardModel] = []
         var storage = ""
+        /// "About 14 hours of recording left on Macintosh HD" (R125); amber under ten minutes.
+        var estimate: StorageEstimateRules.Line?
         /// Set when the disk is getting full; true when critically low.
         var warningIsCritical: Bool?
     }
@@ -87,6 +89,22 @@ struct SessionsSidebar: View {
     }
 
     private var storageFooter: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let line = model.snapshot.estimate {
+                Text(line.text)
+                    .font(.footnote)
+                    .foregroundStyle(line.warning ? Brand.netText : Color.secondary)
+                    .lineLimit(2)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .help(line.help)
+                    .accessibilityHint(line.help)
+            }
+            folderButton
+        }
+    }
+
+    private var folderButton: some View {
         Button {
             NSWorkspace.shared.activateFileViewerSelecting([SessionFolders.recordingsDirectory])
         } label: {

@@ -53,6 +53,7 @@ extension CoordinatorController {
         .bind(SavedSettings.startingSceneID, \.startingSceneID, \.$startingSceneID),
         .bind(SavedSettings.studioOn, \.studioOn, \.$studioOn),
         .bind(SavedSettings.recordArrangement, \.recordArrangement, \.$recordArrangement),
+        .bind(SavedSettings.stageLayoutState, \.stageLayoutState, \.$stageLayoutState),
         .bind(SavedSettings.className, \.className, \.$className),
     ]
 }

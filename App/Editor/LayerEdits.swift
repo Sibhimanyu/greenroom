@@ -89,8 +89,13 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     /// zoom factor, and the centre matter: the shape of the picture is kept).
     var keyframes: [RectKeyframe] = []
     var ease: LayerEase = .easeInOut
-    /// `cameraPlacement`: the camera it moves, a `ComposePiece` word; nil is Camera 1.
+    /// `cameraPlacement`: the layer it places, a `ComposePiece` word (a camera or the screen); nil is Camera 1.
     var piece: String?
+    /// `cameraPlacement` (a layer's place; `piece` may be "screen" too): the shape chosen from this change on (a `LayerShape`
+    /// word), and its place in the stacking order (higher is in front of lower; nil: as recorded). Both last until the layer's
+    /// next change, like the box.
+    var shape: String?
+    var stack: Int?
     /// `blurRegion`: the region, as fractions of the canvas as the viewer sees it; the strength 0 to 1; the style.
     var region: NormRect?
     var strength: Double = 0.6
@@ -110,10 +115,11 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     // MARK: Making each kind
 
     static func placement(_ keyframes: [RectKeyframe], start: Double, end: Double, ease: LayerEase = .easeInOut,
-                          piece: ComposePiece = .camera1, id: UUID = UUID()) -> LayerEdit {
+                          piece: ComposePiece = .camera1, shape: String? = nil, stack: Int? = nil, id: UUID = UUID()) -> LayerEdit {
         var e = LayerEdit(id: id, kind: .cameraPlacement, start: start, end: end)
         e.keyframes = keyframes; e.ease = ease
         e.piece = piece == .camera1 ? nil : piece.rawValue
+        e.shape = shape; e.stack = stack
         return e
     }
 
@@ -171,7 +177,7 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     // MARK: Codable (every field but the identity and the kind may be missing: a later version adds some)
 
     private enum Key: String, CodingKey {
-        case id, kind, start, end, enabled, keyframes, ease, piece, region, strength, style
+        case id, kind, start, end, enabled, keyframes, ease, piece, shape, stack, region, strength, style
     }
 
     init(from decoder: Decoder) throws {
@@ -184,6 +190,8 @@ struct LayerEdit: Codable, Equatable, Identifiable {
         keyframes = try c.decodeIfPresent([RectKeyframe].self, forKey: .keyframes) ?? []
         ease = (try? c.decodeIfPresent(LayerEase.self, forKey: .ease)) ?? .easeInOut
         piece = try c.decodeIfPresent(String.self, forKey: .piece)
+        shape = try c.decodeIfPresent(String.self, forKey: .shape)
+        stack = try c.decodeIfPresent(Int.self, forKey: .stack)
         region = try c.decodeIfPresent(NormRect.self, forKey: .region)
         strength = try c.decodeIfPresent(Double.self, forKey: .strength) ?? 0.6
         style = (try? c.decodeIfPresent(BlurStyle.self, forKey: .style)) ?? .blur
@@ -199,6 +207,8 @@ struct LayerEdit: Codable, Equatable, Identifiable {
         try c.encode(keyframes, forKey: .keyframes)
         try c.encode(ease, forKey: .ease)
         try c.encodeIfPresent(piece, forKey: .piece)
+        try c.encodeIfPresent(shape, forKey: .shape)
+        try c.encodeIfPresent(stack, forKey: .stack)
         try c.encodeIfPresent(region, forKey: .region)
         try c.encode(strength, forKey: .strength)
         try c.encode(style, forKey: .style)

@@ -193,7 +193,7 @@ final class TakeVoices {
             let writer = try AVAssetWriter(outputURL: url, fileType: .m4a)
             // Crash safety (docs/specs/crash-safe-recording.md R1): a header, then a self-contained piece every
             // 1 s, so a file that was never closed still plays up to its last finished piece.
-            writer.movieFragmentInterval = CMTime(seconds: VoiceRules.fragmentSeconds, preferredTimescale: 600)
+            RecordingSafety.apply(to: writer, fragmentSeconds: VoiceRules.fragmentSeconds)
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: VoiceRules.sampleRate,

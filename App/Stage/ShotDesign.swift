@@ -128,6 +128,29 @@ struct ShotBackground: Codable, Equatable {
     var colour: ShotColour = .ink
 }
 
+/// How one picture is cut to its box when a person chose it by hand in the editor (docs/specs/editor-layers.md "Layers are free").
+/// nil on a box: the standard look of the shot (`ShotStandard`) and, for a camera, the recorded camera shape.
+enum LayerShape: String, Codable, CaseIterable, Equatable {
+    case rectangle, rounded, circle, cutout
+
+    var title: String {
+        switch self {
+        case .rectangle: return "Rectangle"
+        case .rounded: return "Rounded"
+        case .circle: return "Circle"
+        case .cutout: return "Cutout"
+        }
+    }
+
+    init(_ camera: RecordingCameraShape) {
+        switch camera {
+        case .rounded: self = .rounded
+        case .circle: self = .circle
+        case .cutout: self = .cutout
+        }
+    }
+}
+
 struct ShotBox: Codable, Equatable, Identifiable {
     var id: String
     var role: ShotRole
@@ -139,9 +162,12 @@ struct ShotBox: Codable, Equatable, Identifiable {
     var fit: ShotFit
     /// The person's name on a small plate at the box's foot.
     var nameChip = false
+    /// The shape a person chose for this picture (the editor's layers); nil: the standard look.
+    var layerShape: LayerShape?
 
     init(id: String = UUID().uuidString, role: ShotRole, rect: UnitRect, radius: Double = 0, border: Bool = false,
-         fit: ShotFit? = nil, nameChip: Bool = false) {
+         fit: ShotFit? = nil, nameChip: Bool = false, layerShape: LayerShape? = nil) {
+        self.layerShape = layerShape
         self.id = id
         self.role = role
         self.rect = rect
@@ -407,6 +433,7 @@ struct ResolvedBox: Equatable {
     let border: Bool
     let fit: ShotFit
     let nameChip: Bool
+    var layerShape: LayerShape? = nil
 }
 
 struct ResolvedShot: Equatable {
@@ -436,7 +463,7 @@ enum ShotDesignRules {
             let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
                               width: box.rect.w * program.width, height: box.rect.h * program.height)
             out.append(ResolvedBox(id: box.id, role: box.role, sources: sources, rect: rect, radius: box.radius,
-                                   border: box.border, fit: box.fit, nameChip: box.nameChip))
+                                   border: box.border, fit: box.fit, nameChip: box.nameChip, layerShape: box.layerShape))
         }
         var fellBack = false
         if !out.contains(where: { !$0.role.isOverlay }) {

@@ -152,6 +152,8 @@ struct RecordingsView: View {
     @State private var sessions: [Session] = []
     @State private var freeBytes: Int64?
     @State private var usedBytes: Int64 = 0
+    /// "About 14 hours of recording left on Macintosh HD" (studio-recording R125), refreshed with every scan.
+    @State private var storageEstimate: StorageEstimateRules.Line?
     /// The card selected in the grid.
     @State private var selectedID: String?
     /// The take playing in the inspector - one of the selected session's.
@@ -294,6 +296,10 @@ struct RecordingsView: View {
         .onAppear(perform: reload)
         .onChange(of: sidebarSnapshot, initial: true) { _, snapshot in sidebar.snapshot = snapshot }
         .onChange(of: selectedID) { didSelect() }
+        .onChange(of: thumbnails.durations.count) { refreshStorageEstimate() }
+        .onChange(of: coordinator.meetingMode) { refreshStorageEstimate() }
+        .onChange(of: coordinator.saveEachVoice) { refreshStorageEstimate() }
+        .onChange(of: coordinator.camera2UID) { refreshStorageEstimate() }
         .onChange(of: selection) { _, newSelection in
             loadTakeExtras(newSelection)
             load(newSelection)
@@ -355,7 +361,7 @@ struct RecordingsView: View {
     }
 
     private var sidebarSnapshot: SessionsSidebarModel.Snapshot {
-        .init(cards: cards, storage: storageSummary,
+        .init(cards: cards, storage: storageSummary, estimate: storageEstimate,
               warningIsCritical: spaceLevel == .ok ? nil : spaceLevel == .critical)
     }
 
@@ -1678,6 +1684,52 @@ struct RecordingsView: View {
             selection = refreshed   // pick up clip changes without reloading the player
         }
         didSelect()
+        refreshStorageEstimate()
+    }
+
+    /// R125: free space (the one `SessionFolders.recordingsFreeBytes` check) over what an hour costs with today's
+    /// settings. Measured from the newest sessions that have a known video length; the folder walk is off the main thread.
+    private func refreshStorageEstimate() {
+        let settings = StorageEstimateRules.Settings(
+            kind: .meeting,
+            cameras: coordinator.camera2UID.isEmpty ? 1 : 2,
+            savesEachVoice: coordinator.saveEachVoice)
+        let current: StorageEstimateRules.Kind = coordinator.meetingMode == .stage ? .stage
+            : coordinator.meetingMode == .record ? .record : .meeting
+        let candidates: [(folder: URL, seconds: Double)] = sessions.compactMap { session in
+            guard let folder = session.folder else { return nil }
+            let seconds = session.recordings.compactMap { thumbnails.durations[$0.url] }.reduce(0, +)
+            return seconds > 0 ? (folder, seconds) : nil
+        }
+        Task.detached(priority: .utility) {
+            // Whole footprint: the flat mp4, the layers folder, the voices and every sidecar. A saved edit is a copy
+            // of a take, not a take, so it is not a sample.
+            var samples: [StorageEstimateRules.Sample] = []
+            for c in candidates {
+                let meta = SessionMetadata.load(in: c.folder)
+                guard meta.editedFrom == nil else { continue }
+                samples.append(.init(kind: .of(mode: meta.mode, kind: meta.kind),
+                                     bytes: Self.folderBytes(c.folder), seconds: c.seconds))
+                if samples.count >= StorageEstimateRules.measuredSessions * 6 { break }
+            }
+            let root = SessionFolders.recordingsDirectory
+            let free = SessionFolders.recordingsFreeBytes
+            let name = (try? root.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
+            let rates = StorageEstimateRules.rates(settings: settings, samples: samples)
+            let line = free.map { StorageEstimateRules.line(freeBytes: $0, current: current, rates: rates, volumeName: name) }
+            await MainActor.run { storageEstimate = line }
+        }
+    }
+
+    nonisolated private static func folderBytes(_ folder: URL) -> Int64 {
+        guard let walker = FileManager.default.enumerator(
+            at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: [.skipsHiddenFiles]) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in walker {
+            let v = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            if v?.isRegularFile == true { total += Int64(v?.fileSize ?? 0) }
+        }
+        return total
     }
 
     nonisolated private static func contents(of directory: URL) -> [URL] {

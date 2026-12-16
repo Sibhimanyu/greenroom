@@ -310,6 +310,9 @@ enum SavedSettings {
     /// R61.4: where Record mode's pieces (Camera 1, Camera 2, Screen) sit, remembered per combination.
     static let recordArrangement = SavedSetting<RecordArrangement>.json(key: "recordArrangement", default: RecordArrangement(),
                                                       other: RecordArrangement().setting(.camera1, UnitRect(x: 0.1, y: 0.1, w: 0.3, h: 0.3), RecordCombo(twoCameras: false, screen: true)), file: .excluded("Where Record mode's pieces sit on this Mac, per combination (studio-recording R61)."), catalogDefault: .derived("RecordArrangement()"))
+    /// stage-mode S17: the Stage's Screen switch, the layout last chosen and the host's hand-made changes to layouts.
+    static let stageLayoutState = SavedSetting<StageLayoutRules.State>.json(key: "stageLayoutState", default: StageLayoutRules.State(),
+                                                      other: StageLayoutRules.State(screenOn: false, chosen: "split"), file: .excluded("Which layout the Stage uses and how the host adjusted it (stage-mode S17)."), catalogDefault: .derived("StageLayoutRules.State()"))
     /// The shots made or edited in the shot editor (R33): custom shots, and an edited copy of each built-in that was
     /// changed. Built-ins that were not touched are not stored.
     static let shotDesigns = SavedSetting<[ShotDesign]>.json(key: "shotDesigns", default: [ShotDesign](), other: [ShotDesign(id: "custom-a", name: "A")], file: .travelsByHand("shotDesigns"))
@@ -350,7 +353,7 @@ enum SavedSettings {
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info,
         overlayChatStyle.info, overlayReactions.info,
-        startingShot.info, recordingCameraShape.info, shareDelivery.info, recordArrangement.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
+        startingShot.info, recordingCameraShape.info, shareDelivery.info, recordArrangement.info, stageLayoutState.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

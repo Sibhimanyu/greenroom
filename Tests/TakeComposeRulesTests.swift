@@ -213,7 +213,7 @@ final class TakeComposeRulesTests: XCTestCase {
         var a = TakeArrangement()
         a.set(LayerRect(x: 1, y: 2, width: 300, height: 200), for: .camera2)
         let s = snap([screenBox, cam1Corner])
-        XCTAssertEqual(TakeEditRules.resolve(s, arrangement: a, at: 1).layout, s)
+        XCTAssertEqual(TakeEditRules.resolve(s, arrangement: a, at: 1).layout, LayerEditRules.withRecordedShapes(s))
     }
 
     func testTheArrangeItemsAreTheMovableBoxesAsFractionsOfTheCanvas() {

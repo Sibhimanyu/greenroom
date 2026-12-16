@@ -719,3 +719,46 @@ test('rules: the small-picture line says window for a window or tab, and "share 
   assert.strictEqual(Rules.smallLine('monitor', 1496, 966), null);
   assert.strictEqual(Rules.smallLine('window', 0, 0), null);
 });
+
+test('Share your screen: hints for the whole screen, and a tab or window is turned down after the pick', () => {
+  const o = Rules.screenOptions();
+  assert.strictEqual(o.monitorTypeSurfaces, 'include');   // "exclude" with displaySurface monitor throws
+  assert.strictEqual(o.surfaceSwitching, 'exclude');
+  assert.strictEqual(Rules.screenSurfaceVerdict('monitor').ok, true);
+  assert.strictEqual(Rules.screenSurfaceVerdict(undefined).ok, true);   // Safari may not report it
+  const tab = Rules.screenSurfaceVerdict('browser');
+  assert.strictEqual(tab.ok, false);
+  assert.strictEqual(tab.note, 'You shared a tab. Share your entire screen so slides in full screen show.');
+  assert.strictEqual(tab.again, 'Share again');
+  assert.match(Rules.screenSurfaceVerdict('window').note, /window/);
+  assert.match(Rules.FULLSCREEN_REFUSED, /Start presenting/);
+});
+
+test('room screen: full screen never waits on the screen list or a guard', () => {
+  const laptop = { isPrimary: true, isInternal: true, width: 1440, height: 900 }, tv = { isPrimary: false, isInternal: false, width: 1920, height: 1080 };
+  // list not loaded: full screen right here, nothing to move to yet
+  assert.deepStrictEqual(Rules.roomFullscreenPlan({ detailsKnown: false }), { now: 'current', target: -1, offerMove: false, note: null });
+  // one display: full screen here, no warning
+  const one = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop], current: 0, captured: 0 });
+  assert.strictEqual(one.now, 'current'); assert.strictEqual(one.note, null);
+  // two displays, list known: straight to the room display
+  const two = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop, tv], current: 0, captured: 0 });
+  assert.strictEqual(two.now, 'target'); assert.strictEqual(two.target, 1);
+  // already full screen here when the list arrives: offer the move
+  const late = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop, tv], current: 0, captured: 0, already: true });
+  assert.strictEqual(late.now, 'current'); assert.strictEqual(late.offerMove, true);
+  // the room display is the one captured: still full screen, with a note
+  const mir = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop, tv], current: 0, captured: 1 });
+  assert.strictEqual(mir.now, 'current'); assert.strictEqual(mir.note, Rules.ROOM.mirror); assert.strictEqual(mir.offerMove, false);
+});
+
+test('room capture: asked at the screen pixels, no 1080p cap, falls back without a reading', () => {
+  const v = Rules.roomCaptureVideo({ width: 1512, height: 982, dpr: 2 });
+  assert.equal(v.width.ideal, 3024); assert.equal(v.height.ideal, 1964);
+  assert.equal(v.width.max, undefined); assert.equal(v.height.max, undefined);
+  assert.equal(Rules.roomCaptureVideo({ width: 1280, height: 720, dpr: 1 }).width.ideal, 1920);
+  assert.deepEqual(Rules.roomCaptureVideo(null), Rules.captureVideo());
+  assert.equal(Rules.screenOptions(true, { width: 1512, height: 982, dpr: 2 }).video.width.ideal, 3024);
+  assert.equal(Rules.screenOptions(true, { width: 1512, height: 982, dpr: 2 }).video.displaySurface, 'monitor');
+  assert.equal(Rules.screenOptions().video.width.max, 1920);
+});

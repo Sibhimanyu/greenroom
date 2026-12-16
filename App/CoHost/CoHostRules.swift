@@ -620,7 +620,7 @@ enum CoHostRules {
         var code: String?
         var knock: Knock?
         var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
-        var layoutCards: [RecordLayoutRules.Card] = []
+        var layoutCards: [StageLayoutRules.Card] = []
         var cameraShape = "rounded"
         var slideCards: [OwnSlideRules.Card] = []
         var showJoinCard = false

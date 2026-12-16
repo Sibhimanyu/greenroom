@@ -627,8 +627,8 @@ final class CoHostService: ObservableObject {
         case .stopRecording: a.stopRecording()   // the first press arms `endAsk`, a second confirms (C2.5)
         case .keepRecording: a.keepRecording()
         case .pickLayout(let id):
-            guard let preset = feed.model().layoutCards.first(where: { $0.id == id })?.preset else { return "That layout is not here any more." }
-            a.pickLayout(preset)
+            guard feed.model().layoutCards.contains(where: { $0.id == id }) else { return "That layout is not here any more." }
+            a.pickLayout(id)
         case .toggleCamera(let id): a.toggleCamera(id)
         case .usePresentation: a.usePresentation()
         case .stopPresenting: a.stopPresenting()

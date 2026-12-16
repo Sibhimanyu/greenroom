@@ -81,6 +81,8 @@ struct SessionMetadata: Codable {
     /// told by the absence of a mark, which is exactly what the old rule
     /// already said.
     var kind: String?
+    /// "meeting" | "record" | "stage": the Home tab the take was made in (studio-recording R125). Older folders lack it.
+    var mode: String?
 
     enum Kind: String {
         case screen

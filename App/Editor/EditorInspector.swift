@@ -357,17 +357,9 @@ private struct ThisVideoSections: View {
 
     var body: some View {
         let rows = InspectorRules.editRows(facts)
-        InspectorSection(title: rows.isEmpty ? "Nothing edited yet" : "Edits") {
+        InspectorSection(title: "Edits") {
             if rows.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(InspectorRules.emptyHints, id: \.self) { hint in
-                        HStack(alignment: .top, spacing: 8) {
-                            Circle().fill(Brand.green).frame(width: 5, height: 5).padding(.top, 6)
-                            Text(hint).font(.callout).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
+                Text("Nothing edited yet.").font(.callout).foregroundStyle(.secondary)
             } else {
                 ForEach(rows, id: \.title) { row in
                     InspectorRow(icon: icon(row.target), title: row.title, detail: row.detail,
@@ -375,11 +367,8 @@ private struct ThisVideoSections: View {
                 }
             }
         }
-        InspectorSection(title: "Sound") {
-            if vm.voices.availability == .none {
-                Text("No separate voices: the meeting's own sound is used.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
+        if vm.voices.availability != .none {
+            InspectorSection(title: "Sound") {
                 EditorVoicesSection(voices: vm.voices)
             }
         }
@@ -400,10 +389,6 @@ private struct ThisVideoSections: View {
                 }
             }
         }
-        Text("\(Int(vm.videoSize.width)) \u{00D7} \(Int(vm.videoSize.height)) \u{00B7} \(vm.fileSizeText)")
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(.tertiary)
-            .lineLimit(1)
     }
 
     private func icon(_ target: InspectorRules.EditTarget) -> String {

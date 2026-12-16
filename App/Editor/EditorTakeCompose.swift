@@ -26,6 +26,8 @@ final class EditorTakeCompose: ObservableObject {
     @Published private(set) var draft: TakeArrangement?
     /// What the next camera move covers. A stretch from the playhead on is the default; "For the whole take" is a choice.
     @Published var moveScope: CameraMoveScope = .fromHere
+    /// The pre-made layout last put on the take's layers (its card is marked, Reset puts it on again). Not saved.
+    @Published var layoutCardID: String?
 
     private(set) var source: TakeComposeSource?
     /// Where the take's first picture sits on the MP4's clock (the editor's clock runs from the file's start).
@@ -135,6 +137,7 @@ final class EditorTakeCompose: ObservableObject {
         arrangement = TakeArrangement()
         draft = nil
         moveScope = .fromHere
+        layoutCardID = nil
         videoStart = 0
         take = nil
     }
@@ -180,6 +183,7 @@ extension EditorViewModel {
     func resetArrangement() {
         guard !takeCompose.arrangement.isEmpty else { return }
         pushUndo()
+        takeCompose.layoutCardID = nil
         takeCompose.setArrangement(TakeArrangement())
     }
 }
@@ -214,38 +218,30 @@ struct EditorTakeComposeSection: View {
                     .controlSize(.small)
                     .help("On: the picture is drawn again from the screen and camera files saved with this take, by the same drawing the recording used. Off: the recording's own picture.")
                 if compose.isOn {
-                    if plan.movable.isEmpty {
-                        Text("This take has no camera to arrange.").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Picker("Move the camera", selection: $compose.moveScope) {
-                            Text("From here on").tag(CameraMoveScope.fromHere)
-                            Text("For the whole take").tag(CameraMoveScope.wholeTake)
+                    layerChips(plan)
+                    HStack(spacing: 8) {
+                        Text("Applies").font(.system(size: 12)).foregroundStyle(.secondary)
+                        GreenroomSegmented("Applies", selection: $compose.moveScope,
+                                           options: [CameraMoveScope.fromHere, .wholeTake]) {
+                            Text($0 == .fromHere ? "From here on" : "Whole take")
                         }
-                        .pickerStyle(.segmented)
                         .controlSize(.small)
-                        .help("From here on: the camera changes where it is at the playhead and stays there until the next move. For the whole take: it sits where you put it all through.")
-                        Text(compose.moveScope == .fromHere
-                             ? "Drag a camera in the picture to move it from the playhead on, until its next move. A diamond on the Camera lane marks the change. Drag its corners or edges to resize it."
-                             : "Drag a camera in the picture to put it there for the whole take. Drag its corners or edges to resize it.")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    if plan.hasCamera1 {
-                        if plan.canChangeAnyLook {
-                            Picker("Camera 1 background", selection: lookBinding) {
-                                Text("As recorded").tag("")
-                                Text("Normal").tag("Normal")
-                                Text("Blur").tag("Blur")
-                                Text("Picture").tag("Image")
-                            }
-                            .controlSize(.small)
-                        } else {
-                            Label(TakeComposeRules.noMaskLine, systemImage: "info.circle")
-                                .font(.caption).foregroundStyle(.secondary)
+                    .help("From here on: a move, shape or layout changes the picture at the playhead and stays until the next change (a diamond on the Camera lane). Whole take: it holds all through.")
+                    layoutCards(plan)
+                    if plan.hasCamera1, plan.canChangeAnyLook {
+                        Picker("Camera 1 background", selection: lookBinding) {
+                            Text("As recorded").tag("")
+                            Text("Normal").tag("Normal")
+                            Text("Blur").tag("Blur")
+                            Text("Picture").tag("Image")
                         }
+                        .controlSize(.small)
                     }
                     if !compose.arrangement.isEmpty {
-                        Button("Back to how it was recorded") { vm.resetArrangement() }
+                        Button("Back to recorded") { vm.resetArrangement() }
                             .controlSize(.small)
+                            .help("Put every layer, shape and look back the way it was recorded.")
                     }
                 }
             }
@@ -253,30 +249,65 @@ struct EditorTakeComposeSection: View {
         }
     }
 
-    private var lookBinding: Binding<String> {
-        Binding(get: { compose.arrangement.look ?? "" }, set: { vm.setComposeLook($0.isEmpty ? nil : $0) })
-    }
-}
-
-/// The camera boxes over the player: the existing arranger of the live preview (R61.5), laid over the picture's own rectangle.
-struct TakeArrangeLayer: View {
-    @EnvironmentObject private var vm: EditorViewModel
-    @ObservedObject var compose: EditorTakeCompose
-    let containerSize: CGSize
-
-    var body: some View {
-        let space = vm.viewerSpace(container: containerSize)
-        let live = compose.isOn && vm.hasVideo && !vm.cameraBoxSelected && !vm.isCropping && vm.shownCrop == nil && vm.pendingAnnotationKind == nil && !space.isEmpty
-        let items = live ? vm.arrangeBoxes : []
-        ZStack(alignment: .topLeading) {
-            if !items.isEmpty {
-                PreviewArranger(items: items,
-                                onChange: { vm.arrangeDrag(id: $0, rect: $1) },
-                                onCommit: { vm.arrangeCommit(id: $0, rect: $1) })
-                    .frame(width: space.picture.width, height: space.picture.height)
-                    .offset(x: space.picture.minX, y: space.picture.minY)
+    /// One chip per layer: a quick way to select it (the screen too, which a click on the picture may leave to the marks).
+    private func layerChips(_ plan: TakeComposePlan) -> some View {
+        let layers = ComposePiece.allCases.filter { plan.needs.contains($0.kind) }
+        return HStack(spacing: 6) {
+            ForEach(layers, id: \.self) { piece in
+                let on = vm.selectedLayer == piece
+                Button { vm.selectLayer(piece) } label: {
+                    Text(piece.title).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Capsule().fill(on ? Brand.green.opacity(0.2) : Color.primary.opacity(0.06)))
+                        .foregroundStyle(on ? Brand.green : Color.primary)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Select \(piece.title.lowercased()) in the picture")
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .frame(width: containerSize.width, height: containerSize.height, alignment: .topLeading)
+    }
+
+    /// The same pre-made layouts as the Stage console, for the sources this take recorded; a card puts every layer there.
+    @ViewBuilder private func layoutCards(_ plan: TakeComposePlan) -> some View {
+        let cards = LayerEditRules.cards(of: plan, chosen: nil)
+        if cards.count > 1 || compose.layoutCardID != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(LayerEditRules.layoutsTitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if let id = compose.layoutCardID {
+                        Button(LayerEditRules.resetTitle) { vm.applyLayoutCard(id) }
+                            .buttonStyle(.link).controlSize(.small)
+                            .help(LayerEditRules.resetHelp)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(cards) { card in
+                        let selected = card.id == compose.layoutCardID
+                        Button { vm.applyLayoutCard(card.id) } label: {
+                            VStack(spacing: 3) {
+                                SceneSchematic(design: card.design)
+                                    .environment(\.recordingCameraShape, .rounded)
+                                Text(card.title)
+                                    .font(.system(size: 10, weight: selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? .primary : .secondary)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .padding(5)
+                        }
+                        .greenroomTile(role: .choice(selected: selected), radius: 8)
+                        .help(card.title)
+                        .accessibilityLabel(card.title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    private var lookBinding: Binding<String> {
+        Binding(get: { compose.arrangement.look ?? "" }, set: { vm.setComposeLook($0.isEmpty ? nil : $0) })
     }
 }

@@ -14,7 +14,11 @@ import Foundation
 enum RecordCameraRules {
     /// The most cameras one recording lays out.
     static let maxCameras = 2
+    /// The reason on a camera switch that is faded because two cameras are on (the app-wide maximum).
+    static let twoCamerasReason = "Two cameras at most. Turn one off first."
     static let capNote = "A recording holds up to two cameras. Turn one off to add another."
+    static let stageCapNote = "The stage holds up to two cameras. Turn one off to add another."
+    static func capNote(session: SessionMode) -> String { session == .stage ? stageCapNote : capNote }
 
     /// The cameras on, main first. Nothing with the camera off. R113: the cameras in use, not the saved second.
     static func selected(_ state: CameraModeRules.State, off: Bool) -> [String] {
@@ -34,7 +38,8 @@ enum RecordCameraRules {
     /// `hidden`: remembered cameras with no row (a phone that is away). The owner cannot see them, so they never count toward the
     /// cap or block a tap; a change made while one is remembered writes only the visible cameras, so the phone is forgotten and
     /// does not come back on at the next reconnect.
-    static func tap(_ uid: String, state: CameraModeRules.State, off: Bool, hidden: Set<String> = []) -> Tap {
+    static func tap(_ uid: String, state: CameraModeRules.State, off: Bool, hidden: Set<String> = [],
+                    session: SessionMode = .record) -> Tap {
         let on = selected(state, off: off).filter { !hidden.contains($0) }
         func one(_ id: String) -> Tap {
             .change(.init(autoSwitchOn: false, cameraUIDs: [id], camera2UID: "", arrangement: nil))
@@ -47,7 +52,7 @@ enum RecordCameraRules {
         case 0: return one(uid)
         case 1: return .change(.init(autoSwitchOn: false, cameraUIDs: [on[0]], camera2UID: uid,
                                      arrangement: state.arrangement ?? .sideBySide))
-        default: return .full(capNote)
+        default: return .full(capNote(session: session))
         }
     }
 
@@ -89,8 +94,9 @@ enum RecordCameraRules {
     static func showsLook(rowSelected: Bool, cameraOff: Bool) -> Bool { rowSelected && !cameraOff }
 
     /// The look is one setting, so with two cameras the controls say so.
-    static func lookNote(selectedCount: Int) -> String? {
-        selectedCount > 1 ? "Looks apply to every camera in the recording." : nil
+    static func lookNote(selectedCount: Int, session: SessionMode = .record) -> String? {
+        guard selectedCount > 1 else { return nil }
+        return session == .stage ? "Looks apply to every camera on the stage." : "Looks apply to every camera in the recording." 
     }
 
     static func headerValue(selectedNames: [String]) -> String {
@@ -102,4 +108,6 @@ enum RecordCameraRules {
     }
 
     static let summary = "Pick the cameras in the recording. The Recording tile picks how they are laid out."
+    static let stageSummary = "Pick the cameras on the stage. The Layout tile picks how they are laid out."
+    static func summary(session: SessionMode) -> String { session == .stage ? stageSummary : summary }
 }

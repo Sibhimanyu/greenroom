@@ -29,7 +29,7 @@ enum TakeLayerPolicy {
     static func layers(mode: SessionMode, layerSource: Bool, othersSavedAsLayers: Bool = false) -> Layers {
         guard layerSource else { return .none }
         switch mode {
-        case .record: return .own
+        case .record, .stage: return .own
         case .meeting: return othersSavedAsLayers ? .own : .none
         }
     }

@@ -65,6 +65,9 @@ protocol RecordSessionHost: AnyObject {
     /// The take holds the microphone now.
     func micProbeOff()
     func finishTake() async -> String?
+    /// A take that is already closing its file (the console's Stop recording pressed a moment before End session) is waited
+    /// for, so the picture is never put away under a writer that is still finishing. Returns at once when no file is closing.
+    func waitForTakeFileToClose() async
 
     // Finishing, failing, putting away
     func finishReadiness(liveConfirmed: Bool)
@@ -96,6 +99,7 @@ extension RecordSessionHost {
     func sessionIsUp() {}
     func sessionEnded() {}
     func startSettled() {}
+    func waitForTakeFileToClose() async {}
 }
 
 @MainActor
@@ -319,6 +323,9 @@ final class RecordSession {
             await pending?.value
             await pendingTake?.value
             guard let self, let host = self.host else { return }
+            // The order, whatever was in flight: any start waited for, then a file already closing waited for, then the take
+            // finished (writer closed, sidecars final), and only then the picture and the capture sources put away.
+            await host.waitForTakeFileToClose()
             host.log("Stopping\u{2026}")
             let saved = await host.finishTake()
             // A start that failed has already torn down; this one has not.

@@ -66,22 +66,30 @@ enum TakeEditRules {
     /// The recorded layout of one moment with the timed edits active at `t` laid over it (a later edit of a kind wins over an
     /// earlier one). No edits at all: the layout as recorded.
     static func resolve(_ base: ProgramLayoutSnapshot, arrangement: TakeArrangement, at t: Double) -> TakeEditFrame {
-        var layout = base
+        // The recorded circle or cutout is written on its box first: where a camera sits never changes how it is cut.
+        var layout = LayerEditRules.withRecordedShapes(base)
         let active = arrangement.edits.active(at: t)
         guard !active.isEmpty else { return TakeEditFrame(layout: layout, screen: ScreenEdits()) }
 
-        // A camera moved for a stretch: its box follows the keyframes.
+        // A layer placed for a stretch (the screen or a camera): its box follows the keyframes; its shape and stacking number
+        // are the ones of the change in force.
+        var stacking: [ComposePiece: Int] = [:]
         for piece in ComposePiece.allCases {
-            guard let edit = active.last(where: { $0.kind == .cameraPlacement && $0.target == piece }),
-                  let rect = edit.rect(at: t) else { continue }
-            let box = TakeComposeRules.clamped(TakeComposeRules.programRect(x: rect.x, y: rect.y, w: rect.width, h: rect.height))
+            guard let edit = active.last(where: { $0.kind == .cameraPlacement && $0.target == piece }) else { continue }
+            let rect = edit.rect(at: t).map {
+                TakeComposeRules.clamped(TakeComposeRules.programRect(x: $0.x, y: $0.y, w: $0.width, h: $0.height))
+            }
+            let shape = edit.shape.flatMap(LayerShape.init(rawValue:))
             layout.boxes = layout.boxes.map { b in
-                guard TakeComposeRules.piece(of: b) == piece else { return b }
+                guard LayerEditRules.layer(of: b) == piece else { return b }
                 var moved = b
-                moved.rect = box
+                if let rect { moved.rect = rect }
+                if let shape { moved.shape = shape.rawValue }
                 return moved
             }
+            if let stack = edit.stack { stacking[piece] = stack }
         }
+        layout.boxes = LayerEditRules.ordered(layout.boxes, explicit: stacking)
         // The camera hidden: its boxes are not drawn, the rest of the picture is.
         if active.contains(where: { $0.kind == .hideCamera }) {
             layout.boxes = layout.boxes.filter { !drawsCamera($0) }

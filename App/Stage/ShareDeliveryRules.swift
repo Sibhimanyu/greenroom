@@ -55,7 +55,7 @@ enum ShareDeliveryRules {
     }
 
     /// What the choice means right now: Record mode is always as-a-share (nothing goes to a meeting).
-    static func effective(_ s: State) -> ShareDelivery { s.session == .record ? .asShare : s.delivery }
+    static func effective(_ s: State) -> ShareDelivery { s.session.takesTheRecordPath ? .asShare : s.delivery }
 
     // MARK: What the meeting's video carries (R114.4, R69.4, R69.6)
 

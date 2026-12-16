@@ -28,13 +28,13 @@ final class RecordingChrome {
     private let border = RecordingBorderController()
     private let bar = RecordingControlBarController()
     private var wasRecording = false
-    private var lastIsStage = false
+    private var lastSession = SessionMode.meeting
     private var lastRecordOnly = false
     private var lastRecording = false
 
     func update(coordinator: CoordinatorController, recording: Bool, paused: Bool,
-                recordOnly: Bool, countdownValue: Int?, isStage: Bool = false) {
-        lastRecording = recording; lastRecordOnly = recordOnly; lastIsStage = isStage
+                recordOnly: Bool, countdownValue: Int?, session: SessionMode = .meeting) {
+        lastRecording = recording; lastRecordOnly = recordOnly; lastSession = session
         // The countdown lives on the island; the end of a countdown that
         // reached go is announced by the coordinator itself.
         NotchStatusController.shared.setCountdown(countdownValue) { [weak coordinator] in
@@ -66,7 +66,7 @@ final class RecordingChrome {
     /// so the pill only stands in while a take rolls and another page is up. One decision
     /// (`StageConsoleRules.surface`), applied here.
     private func showSurface(coordinator: CoordinatorController) {
-        switch StageConsoleRules.surface(recording: lastRecording, recordOnly: lastRecordOnly, isStage: lastIsStage,
+        switch StageConsoleRules.surface(recording: lastRecording, recordOnly: lastRecordOnly, session: lastSession,
                                          onConsolePage: coordinator.mainPage == .stageConsole) {
         case .pill: bar.show(coordinator: coordinator)
         case .none: bar.hide()
@@ -107,7 +107,7 @@ final class RecordingControlBarController {
     }
     private static func size(of coordinator: CoordinatorController) -> CGSize {
         size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake,
-             showsConsole: StageConsoleRules.pillOffersConsole(isStage: coordinator.meetingMode == .stage))
+             showsConsole: StageConsoleRules.pillOffersConsole(session: coordinator.sessionMode))
     }
     private static let frameKey = "recordingControlBar.frame"
 
@@ -194,7 +194,7 @@ private struct RecordingControlBarView: View {
 
     private typealias L = MeetingBarLayout
 
-    private var showsConsole: Bool { StageConsoleRules.pillOffersConsole(isStage: coordinator.meetingMode == .stage) }
+    private var showsConsole: Bool { StageConsoleRules.pillOffersConsole(session: coordinator.sessionMode) }
 
     private var size: CGSize {
         RecordingControlBarController.size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake,

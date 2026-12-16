@@ -196,13 +196,29 @@ final class ShotDrawing {
             // R61.5: a Record camera piece is shaped only over the screen (not over the other camera).
             // R84: the one question the arranger's outlines ask too (`ShotOutlineRules`).
             // R115.6: whether it wears the chosen shape is that rule's too, not a copy of it here.
-            let wearsShape = ShotOutlineRules.wearsShape(boxAt: index, in: resolved, shape: snap.cameraShape)
+            // The editor's layers: a person chose this picture's shape, so the recorded shape and "over something" do not apply.
+            let chosen = box.layerShape
+            let wearsShape = chosen == nil && ShotOutlineRules.wearsShape(boxAt: index, in: resolved, shape: snap.cameraShape)
             let cells: [(source: ProgramSource, rect: CGRect)] = box.role == .everyoneGrid
                 ? DirectorRules.gridCells(of: box.sources, in: box.rect).map { ($0.source, $0.rect) }
                 : box.sources.prefix(1).map { ($0, box.rect) }
             for cell in cells {
-                let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
+                var rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
                                   width: cell.rect.width * scale, height: cell.rect.height * scale)
+                let isCamera = cell.source == .camera1 || cell.source == .camera2 || cell.source == .ownerCamera
+                if let chosen, isCamera, chosen == .circle || chosen == .cutout {
+                    var forThis = snap
+                    forThis.cameraShape = chosen == .circle ? .circle : .cutout
+                    if let shaped = shapedCamera(forThis, in: rect, scale: scale,
+                                                 only: box.role.isRecordPiece ? (cell.source == .camera1 ? .first : .second) : nil) {
+                        out = shaped.composited(over: out)
+                        continue
+                    }
+                }
+                // A circle is the box's own circle (the shorter side), for any picture; a camera that could not be shaped
+                // this frame (no person mask yet) is drawn the same way.
+                let circle = chosen == .circle
+                if circle, let square = CameraShapeRules.circleRects(in: rect, count: 1).first { rect = square }
                 if wearsShape,
                    let shaped = shapedCamera(snap, in: rect, scale: scale,
                                              only: box.role.isRecordPiece ? (cell.source == .camera1 ? .first : .second) : nil) {
@@ -221,8 +237,8 @@ final class ShotDrawing {
                                  note: cell.source == .camera2 ? CameraPictureRules.cardNote : nil)
                         .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
                 }
-                let radius = CGFloat(box.radius) * min(rect.width, rect.height) / 2
-                if radius > 0.5 || box.border { drawn = PictureKit.framed(drawn, in: rect, canvasHeight: outputSize.height, radius: radius, border: box.border) }
+                let radius = circle ? rect.width / 2 : CGFloat(box.radius) * min(rect.width, rect.height) / 2
+                if radius > 0.5 || box.border || circle { drawn = PictureKit.framed(drawn, in: rect, canvasHeight: outputSize.height, radius: radius, border: box.border || circle) }
                 if box.nameChip, let text = chipName(of: cell.source, snap) {
                     drawn = chip(name: text, in: rect, scale: scale).composited(over: drawn)
                 }

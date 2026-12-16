@@ -224,7 +224,7 @@ extension CoordinatorController {
     @discardableResult
     func tapRecordCamera(_ uid: String) -> RecordCameraRules.Tap {
         let away = Set(wifiCamera.state.devices.filter { $0.link == .notConnected }.map(\.uid))
-        let tap = RecordCameraRules.tap(uid, state: cameraModeState, off: cameraIsOff, hidden: away)
+        let tap = RecordCameraRules.tap(uid, state: cameraModeState, off: cameraIsOff, hidden: away, session: sessionMode)
         switch tap {
         case .cameraOff: setLiveCameraState(.off)
         case .change(let change): applyCameraChange(change)

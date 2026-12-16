@@ -5,7 +5,7 @@
 //  One AVAssetWriter, fed BGRA stage frames and microphone buffers.
 //
 //  Two shapes, one set of encoder settings:
-//   - `.file`: a fragmented MP4 on disk. `movieFragmentInterval` makes the
+//   - `.file`: a fragmented MP4 on disk. `RecordingSafety.apply` (the fragment interval) makes the
 //     writer lay down a header first and then a self-contained fragment every
 //     couple of seconds, so a crash or a power cut loses only the last
 //     fragment, not the file. The file plays everywhere a normal .mp4 does.
@@ -94,8 +94,7 @@ final class StageEncoder {
         case .file(let url):
             let fileType: AVFileType = url.pathExtension.lowercased() == "mov" ? .mov : .mp4
             writer = try AVAssetWriter(outputURL: url, fileType: fileType)
-            writer.movieFragmentInterval = CMTime(seconds: layer?.fragmentSeconds ?? StageEncoderRules.fragmentSeconds,
-                                                  preferredTimescale: 600)
+            RecordingSafety.apply(to: writer, fragmentSeconds: layer?.fragmentSeconds ?? StageEncoderRules.fragmentSeconds)
             isSegmented = false
         case .segments(let interval, let start, let delegate):
             writer = AVAssetWriter(contentType: .mpeg4Movie)

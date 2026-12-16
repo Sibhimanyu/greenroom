@@ -165,6 +165,16 @@
   };
   Rules.isCode = function (c) { return /^[0-9]{6}$/.test(String(c || "")); };
 
+  // A code arriving in the address is checked with the server (GET /api/questions/code/:code) before the page uses it. `wanted` is the
+  // kind this page takes ("team" for Present and Co-host, "audience" for Ask). "" when the code fits; else the short error to show.
+  Rules.codeProblem = (wanted, status, body) => {
+    if (status === 429) return "Too many tries. Wait a minute, then try again.";
+    if (body && body.ended) return "That session has ended. Ask the host for the new code.";
+    if (status !== 200 || !body) return "That code is not valid. Check it in Greenroom.";
+    if (body.kind === wanted) return "";
+    return body.kind === "audience" ? "That code is for asking questions. Use the team code from Greenroom." : "That code is for the team. Use the audience code to ask a question.";
+  };
+
   // Reconnect delay for attempt n (0-based): 0.5 s doubling to 5 s.
   Rules.backoff = function (n) { return Math.min(5000, 500 * Math.pow(2, Math.max(0, n))); };
 
@@ -191,6 +201,13 @@
   // What to ask getDisplayMedia for (owner, 2026-12-15: sharp text): the full 1920x1080 as the ideal, never more than it.
   Rules.captureVideo = function (extra) {
     return Object.assign({ frameRate: { ideal: 60, max: 60 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }, extra || {});
+  };
+  // The room display shows the capture itself, so it is asked for at the screen's own pixels (owner, 2026-12-16: the 1080p cap made
+  // it blurry full screen): ideal = screen size x pixel ratio, no max. A bad reading falls back to the 1080p ask.
+  Rules.roomCaptureVideo = function (screen, extra) {
+    const dpr = screen && screen.dpr > 0 ? screen.dpr : 1, w = Math.round((screen && screen.width || 0) * dpr), h = Math.round((screen && screen.height || 0) * dpr);
+    if (!(w > 0 && h > 0)) return Rules.captureVideo(extra);
+    return Object.assign({ frameRate: { ideal: 60, max: 60 }, width: { ideal: Math.max(w, 1920) }, height: { ideal: Math.max(h, 1080) } }, extra || {});
   };
   // Text on a screen: keep the pixels, drop frames before resolution.
   Rules.CONTENT_HINT = "text";
@@ -575,12 +592,27 @@
     };
   };
   // Owner, 2026-12-15: the whole screen (Keynote, PowerPoint, anything on the laptop). This page is left out of the list.
-  Rules.screenOptions = function () {
+  // `room` (the picture goes on the room display too): `screen` = { width, height, dpr } of this display, capture not capped to 1080p.
+  Rules.screenOptions = function (room, screen) {
     return {
-      video: Rules.captureVideo({ displaySurface: "monitor" }),
-      audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
+      video: room ? Rules.roomCaptureVideo(screen, { displaySurface: "monitor" }) : Rules.captureVideo({ displaySurface: "monitor" }),
+      // All hints (MDN getDisplayMedia: they cannot limit the user's choices): screens listed first, no tabs to swap to.
+      // monitorTypeSurfaces must stay "include": "exclude" together with displaySurface "monitor" throws a TypeError.
+      audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false,
     };
   };
+  // The picker only hints, so after the pick the track says what was really shared (track.getSettings().displaySurface).
+  // For Share your screen only a whole screen is right ("monitor"); a browser that does not report the surface (Safari may
+  // not) is trusted.
+  Rules.WRONG_SURFACE_NOTE = "You shared a tab. Share your entire screen so slides in full screen show.";
+  Rules.WRONG_SURFACE_NOTE_WINDOW = "You shared a window. Share your entire screen so slides in full screen show.";
+  Rules.SHARE_AGAIN = "Share again";
+  Rules.screenSurfaceVerdict = function (displaySurface) {
+    if (!displaySurface || displaySurface === "monitor") return { ok: true, note: null };
+    return { ok: false, note: displaySurface === "browser" ? Rules.WRONG_SURFACE_NOTE : Rules.WRONG_SURFACE_NOTE_WINDOW, again: Rules.SHARE_AGAIN };
+  };
+  // Full screen refused (no transient activation left, as after a share picker): say what to press.
+  Rules.FULLSCREEN_REFUSED = "Your browser needs one more click to go full screen. Press Start presenting.";
   // What the presenting screen says for a shared tab or the whole screen.
   Rules.liveWords = function (screen) {
     return screen
@@ -599,7 +631,7 @@
   // What to pick in the browser's own share picker.
   Rules.sharePick = function (browser) {
     if (Rules.canShareThisTab(browser)) return "Your browser asks what to share: pick This tab.";
-    if (browser === "safari") return "Safari asks what to share: pick this Safari window, not the whole screen.";
+    if (browser === "safari") return "Safari asks what to share: pick this Safari window, not the whole screen.";   // Safari offers windows and screens only, no tabs
     if (browser === "firefox") return "Firefox asks what to share: pick this Firefox window, not the whole screen.";
     return "Your browser asks what to share: pick this tab or this window, not the whole screen.";
   };
@@ -690,6 +722,20 @@
     if (!(o.count >= 2) || !(o.target >= 0)) return { kind: "extended", text: Rules.ROOM.extended };
     if (o.captured >= 0 && o.captured === o.target) return { kind: "mirror", text: Rules.ROOM.mirror };
     return null;
+  };
+  // Going full screen never waits on the screen list or on a guard. `detailsKnown`: the screen list is already loaded (permission
+  // granted earlier); `already`: the page is full screen on the tab's own display. Returns { now, target, offerMove, note }:
+  //   now "target": full screen on that display in the click; "current": full screen where the tab is, right away.
+  //   offerMove: show "Move to the room screen" (a fresh click moves a full-screen page to another display).
+  //   note: a line to show (mirror), never a reason to stay out of full screen.
+  Rules.roomFullscreenPlan = function (o) {
+    o = o || {};
+    const known = !!o.detailsKnown && Array.isArray(o.screens) && o.screens.length > 0;
+    if (!known) return { now: "current", target: -1, offerMove: false, note: null };
+    const target = Rules.pickRoomScreen(o.screens, o.current);
+    if (!(target >= 0)) return { now: "current", target: -1, offerMove: false, note: null };   // one display: here is the room
+    if (o.captured >= 0 && o.captured === target) return { now: "current", target, offerMove: false, note: Rules.ROOM.mirror };
+    return { now: o.already ? "current" : "target", target, offerMove: !!o.already, note: null };
   };
   // Without the screen list, Chrome still says whether the displays are extended (`screen.isExtended`); false means mirrored or one.
   Rules.roomMirroredDisplays = function (screenObj) { return !!screenObj && screenObj.isExtended === false; };

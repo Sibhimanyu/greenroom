@@ -30,6 +30,8 @@ struct ScanToJoinSheet: View {
     /// Shown as a "Copy link" button when set; the address itself is never drawn.
     var link: String?
     var secondary: [ScanToJoinAction] = []
+    /// An optional control drawn above the title (the team sheet's Presenter / Co-host choice).
+    var topControl: AnyView?
     let done: () -> Void
 
     @State private var qr: NSImage?
@@ -44,6 +46,7 @@ struct ScanToJoinSheet: View {
             HStack(alignment: .top, spacing: 36) {
                 qrTile
                 VStack(alignment: .leading, spacing: 20) {
+                    if let topControl { topControl }
                     Text(title).font(.system(size: 28, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     if let bigCode { codeBlock(bigCode) }
                     StatusRow(status: status)

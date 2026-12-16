@@ -18,6 +18,16 @@
   // ---------- the session code (the same six digits the audience and presenters use; owner, 2026-12-15) and the name
   Rules.cleanCode = (s) => String(s == null ? "" : s).replace(/[^0-9]/g, "").slice(0, 6);
   Rules.isCode = (s) => /^[0-9]{6}$/.test(String(s || ""));
+
+  // A code arriving in the address is checked with the server (GET /api/questions/code/:code) before the page uses it. `wanted` is the
+  // kind this page takes ("team" for Present and Co-host, "audience" for Ask). "" when the code fits; else the short error to show.
+  Rules.codeProblem = (wanted, status, body) => {
+    if (status === 429) return "Too many tries. Wait a minute, then try again.";
+    if (body && body.ended) return "That session has ended. Ask the host for the new code.";
+    if (status !== 200 || !body) return "That code is not valid. Check it in Greenroom.";
+    if (body.kind === wanted) return "";
+    return body.kind === "audience" ? "That code is for asking questions. Use the team code from Greenroom." : "That code is for the team. Use the audience code to ask a question.";
+  };
   Rules.groupCode = (s) => { const c = Rules.cleanCode(s); return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c; };
   Rules.cleanName = (s) => String(s || "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
 

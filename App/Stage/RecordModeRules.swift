@@ -16,7 +16,7 @@ enum RecordModeRules {
 
     /// R36.3: overlays are for a meeting's chat and reactions; a Record take has neither, so none is drawn.
     static func overlays(_ saved: OverlaySettings, mode: SessionMode) -> OverlaySettings {
-        guard mode == .record else { return saved }
+        guard mode.takesTheRecordPath else { return saved }
         var off = saved
         off.chatOn = false
         off.reactionsChosen = false

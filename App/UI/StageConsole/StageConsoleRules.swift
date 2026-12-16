@@ -26,14 +26,14 @@ enum StageConsoleRules {
     /// S10.7 and S14.3: a Stage session's surface is the console PAGE of the main window; only when another page is up
     /// while a take rolls does the pill stand in. Record mode keeps its pill while a take rolls.
     /// `recordOnly` is "a Record-style session is up".
-    static func surface(recording: Bool, recordOnly: Bool, isStage: Bool, onConsolePage: Bool) -> Surface {
+    static func surface(recording: Bool, recordOnly: Bool, session: SessionMode, onConsolePage: Bool) -> Surface {
         guard recordOnly else { return .none }
-        guard isStage else { return recording ? .pill : .none }
+        guard session == .stage else { return recording ? .pill : .none }
         return (!onConsolePage && recording) ? .pill : .none
     }
 
     /// The pill carries a Console button in Stage only.
-    static func pillOffersConsole(isStage: Bool) -> Bool { isStage }
+    static func pillOffersConsole(session: SessionMode) -> Bool { session == .stage }
 
     // MARK: The page
 
@@ -192,13 +192,16 @@ enum StageConsoleRules {
         var on: Bool
         /// The second line (`RecordCameraRules.detail`).
         var detail: String = ""
+        /// Why this switch cannot be turned on now (two cameras are on already); nil: it can.
+        var unavailableReason: String?
     }
 
     /// One tile per camera that can be listed, lit when it is in the recording.
     static func cameraTiles(sources: [CameraSource], selected: [String]) -> [CameraTile] {
         sources.map { s in
             let on = selected.contains(s.id)
-            return CameraTile(id: s.id, name: s.name, symbol: s.kind.symbol, on: on, detail: RecordCameraRules.detail(source: s, on: on))
+            return CameraTile(id: s.id, name: s.name, symbol: s.kind.symbol, on: on, detail: RecordCameraRules.detail(source: s, on: on),
+                              unavailableReason: !on && selected.count >= RecordCameraRules.maxCameras ? RecordCameraRules.twoCamerasReason : nil)
         }
     }
 

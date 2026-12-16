@@ -87,13 +87,13 @@ enum StageSessionRules {
     /// The main window never steps aside for a Stage session: once the session has settled (the picture is up and the
     /// start has ended) it becomes the console page and fills the screen. A start that is still building, or one that
     /// failed, leaves Home where it was.
-    static func opensConsolePage(isStage: Bool, sessionUp: Bool, startInFlight: Bool) -> Bool {
-        isStage && sessionUp && !startInFlight
+    static func opensConsolePage(session: SessionMode, sessionUp: Bool, startInFlight: Bool) -> Bool {
+        session == .stage && sessionUp && !startInFlight
     }
 
     /// The window opens in the console page when it is brought forward for a take that rolls with Home up in front
     /// (Open console on Home's live row, the pill's Console button): always, while the session is up.
-    static func consoleReachable(isStage: Bool, sessionUp: Bool) -> Bool { isStage && sessionUp }
+    static func consoleReachable(session: SessionMode, sessionUp: Bool) -> Bool { session == .stage && sessionUp }
 
     /// S2.4 (owner, 2026-12-15): how long the presenter, the room and the questions stay up after switching away from
     /// Stage, so a look at another tab does not throw the presenter out.

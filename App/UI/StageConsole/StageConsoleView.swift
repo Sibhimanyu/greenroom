@@ -32,7 +32,11 @@ struct StageConsoleActions {
     /// Stop recording and, once armed, its Confirm (the coordinator's two-step); the session stays up.
     var stopRecording: () -> Void = {}
     var keepRecording: () -> Void = {}
-    var pickLayout: (RecordLayoutRules.Preset) -> Void = { _ in }
+    var pickLayout: (String) -> Void = { _ in }
+    /// S17: a box moved or resized on the picture (the piece's id, its rect), Reset, and the Screen switch.
+    var moveBox: (String, UnitRect) -> Void = { _, _ in }
+    var resetLayout: () -> Void = {}
+    var setScreenOn: (Bool) -> Void = { _ in }
     var toggleCamera: (String) -> Void = { _ in }
     var addCamera: () -> Void = {}
     var usePresentation: () -> Void = {}
@@ -104,7 +108,11 @@ struct StageConsoleModel {
     var knock: Knock?
 
     // Program
-    var layoutCards: [RecordLayoutRules.Card] = []
+    var layoutCards: [StageLayoutRules.Card] = []
+    /// S17: the boxes of the layout on the picture, for dragging; the layout has hand-made changes; the Screen switch.
+    var arrangeItems: [ArrangeItem] = []
+    var layoutEdited = false
+    var screenOn = true
     var cameraShape: RecordingCameraShape = .rounded
     /// S15: the host's own slides, after the layout cards, and their small pictures.
     var slideCards: [OwnSlideRules.Card] = []
@@ -408,39 +416,43 @@ struct StageConsoleSidebar: View {
         if let code = model.code {
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(spacing: 8) {
-                    codeRow(model.teamCode == nil ? QuestionsRules.oneCodeLabel : QuestionsRules.audienceLabel, code,
+                    codeRow(model.teamCode == nil ? QuestionsRules.oneCodeLabel : QuestionsRules.audienceLabel, code, kind: .audience,
                             help: model.teamCode == nil ? "Everyone types this code at \(QuestionsRules.shortAddress): the audience, presenters and co-hosts."
                                                         : "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
                     if let team = model.teamCode {
-                        codeRow(QuestionsRules.teamLabel, team, help: QuestionsRules.teamHelp) {
+                        codeRow(QuestionsRules.teamLabel, team, kind: .team, help: QuestionsRules.teamHelp) {
                             Button(QuestionsRules.showTeamQR) { showTeamQR = true }.controlSize(.small)
                         }
                     }
-                    Text(QuestionsRules.shortAddress).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
+                    CopyHoverButton(label: QuestionsRules.shortAddress, labelFont: .system(size: 12, weight: .medium),
+                                    labelColor: Brand.link, showsIcon: false,
+                                    choices: [QuestionsRules.copyAddressChoice],
+                                    accessibility: QuestionsRules.copyAddressHelp, help: QuestionsRules.copyAddressHelp) { Color.clear.frame(width: 0, height: 0) }
                 }
                 .frame(maxWidth: .infinity)
             }
             .sheet(isPresented: $showTeamQR) {
                 if let team = model.teamCode {
-                    ScanToJoinSheet.team(code: team, newCode: model.actions.newTeamCode) { showTeamQR = false }
+                    TeamCodeJoinSheet(code: team, role: .presenter, newCode: model.actions.newTeamCode) { showTeamQR = false }
                 }
             }
         }
     }
 
     /// "Audience 202 222": the label, the code large in tabular figures (so it reads aloud), and an optional button.
-    private func codeRow<Extra: View>(_ label: String, _ code: String, help: String, @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+    private func codeRow<Extra: View>(_ label: String, _ code: String, kind: QuestionsRules.CodeKind, help: String, @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
         VStack(spacing: 2) {
-            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            Text(StageSignalRules.displayCode(code))
-                .font(.system(size: 28, weight: .bold, design: .monospaced)).monospacedDigit().tracking(2)
-                .minimumScaleFactor(0.7).lineLimit(1).textSelection(.enabled)
+            CopyHoverButton(label: label, labelFont: .system(size: 11, weight: .semibold), labelColor: nil, showsIcon: true,
+                            choices: QuestionsRules.copyChoices(kind, code: code),
+                            accessibility: QuestionsRules.copyAccessibilityLabel(kind),
+                            help: help + " " + QuestionsRules.copyHelp(kind) + ".") {
+                Text(StageSignalRules.displayCode(code))
+                    .font(.system(size: 28, weight: .bold, design: .monospaced)).monospacedDigit().tracking(2)
+                    .minimumScaleFactor(0.7).lineLimit(1)
+            }
             extra()
         }
         .frame(maxWidth: .infinity)
-        .help(help)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label) code \(StageSignalRules.displayCode(code))")
     }
 
     // MARK: Presenter
@@ -469,6 +481,13 @@ struct StageConsoleSidebar: View {
                             .controlSize(.small)
                     }
                     if let knock = model.knock { knockRow(knock) }
+                    // S17: the screen slot is one of the sources of the layout; off leaves it out of every layout.
+                    HStack(spacing: 10) {
+                        Text(StageLayoutRules.screenSwitchTitle).font(.system(size: 12))
+                        Spacer(minLength: 4)
+                        ConsoleSwitch(title: StageLayoutRules.screenSwitchTitle, isOn: model.screenOn) { model.actions.setScreenOn($0) }
+                    }
+                    .help(StageLayoutRules.screenSwitchHelp)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -560,6 +579,7 @@ struct StageConsoleSidebar: View {
                             }
                             Spacer(minLength: 4)
                             ConsoleSwitch(title: camera.name, isOn: camera.on) { _ in model.actions.toggleCamera(camera.id) }
+                                .unavailable(because: camera.unavailableReason)
                         }
                         .help(camera.on ? "Take \(camera.name) out of the recording" : "Put \(camera.name) in the recording")
                     }
@@ -774,7 +794,12 @@ struct StageConsoleContent: View {
             let room = CGSize(width: geo.size.width, height: max(0, geo.size.height - Self.cardsHeight - 12))
             let frame = StageConsoleRules.programFrame(in: room)
             VStack(spacing: 12) {
-                ProgramPreviewView(feed: program)
+                ProgramPreviewView(feed: program) {
+                    // S17: move a box by dragging it, resize by a handle: the same arranger as Home's preview.
+                    PreviewArranger(items: model.arrangeItems,
+                                    onChange: { id, rect in model.actions.moveBox(id, rect) },
+                                    onCommit: { id, rect in model.actions.moveBox(id, rect) })
+                }
                     .frame(width: frame.width, height: frame.height)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
@@ -792,9 +817,15 @@ struct StageConsoleContent: View {
         let each = min(160, max(88, (width - (count - 1) * 10) / count))
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(OwnSlideRules.layoutsRowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text(OwnSlideRules.layoutsRowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if model.layoutEdited {
+                        ConsoleLinkButton(title: StageLayoutRules.resetTitle, help: StageLayoutRules.resetHelp) { model.actions.resetLayout() }
+                    }
+                }
                 if model.layoutCards.isEmpty {
-                    Text("Layouts appear once a camera or the slides are in the recording.")
+                    Text(StageLayoutRules.emptyNote)
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -826,21 +857,26 @@ struct StageConsoleContent: View {
         }
     }
 
-    private func layoutCard(_ card: RecordLayoutRules.Card, width: CGFloat) -> some View {
-        Button { if let preset = card.preset { model.actions.pickLayout(preset) } } label: {
+    private func layoutCard(_ card: StageLayoutRules.Card, width: CGFloat) -> some View {
+        Button { model.actions.pickLayout(card.id) } label: {
             VStack(spacing: 4) {
                 SceneSchematic(design: card.design)
                     .environment(\.recordingCameraShape, model.cameraShape)
-                Text(card.title)
-                    .font(.system(size: 11, weight: card.selected ? .semibold : .regular))
-                    .foregroundStyle(card.selected ? .primary : .secondary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                HStack(spacing: 4) {
+                    Text(card.title)
+                        .font(.system(size: 11, weight: card.selected ? .semibold : .regular))
+                        .foregroundStyle(card.selected ? .primary : .secondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if card.edited {
+                        Text(StageLayoutRules.editedMark).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
+                    }
+                }
             }
             .padding(6)
             .frame(width: width)
         }
         .greenroomTile(role: .choice(selected: card.selected), radius: 10)
-        .help(card.title)
+        .help(card.edited ? card.title + " (" + StageLayoutRules.editedMark + ")" : card.title)
         .accessibilityLabel(card.title)
         .accessibilityAddTraits(card.selected ? .isSelected : [])
     }
@@ -996,3 +1032,68 @@ private struct PresenterFactsView: View {
     }
 }
 
+
+/// A plain button that copies its first choice: pointer cursor on hover, a copy icon beside the label that fades in, and the
+/// label reading "Copied" for a moment after. The label swap is an overlay swap, so nothing changes size. Right-click lists all choices.
+private struct CopyHoverButton<Content: View>: View {
+    let label: String
+    let labelFont: Font
+    let labelColor: Color?
+    let showsIcon: Bool
+    let choices: [QuestionsRules.CopyChoice]
+    let accessibility: String
+    let help: String
+    @ViewBuilder let content: () -> Content
+    @State private var hovering = false
+    @State private var copied = false
+    @State private var pushed = false
+
+    var body: some View {
+        Button { copy(choices.first) } label: {
+            VStack(spacing: 2) {
+                labelView
+                content()
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            hovering = inside
+            if inside, !pushed { NSCursor.pointingHand.push(); pushed = true }
+            if !inside, pushed { NSCursor.pop(); pushed = false }
+        }
+        .onDisappear { if pushed { NSCursor.pop(); pushed = false } }
+        .contextMenu {
+            ForEach(choices, id: \.title) { choice in Button(choice.title) { copy(choice) } }
+        }
+        .help(help)
+        .accessibilityLabel(accessibility)
+    }
+
+    /// Both words are laid out (one hidden) so the width is the wider of the two; the icon sits outside the centred label.
+    private var labelView: some View {
+        ZStack {
+            Text(label).opacity(copied ? 0 : 1)
+            Text(QuestionsRules.copiedLabel).foregroundStyle(Brand.green).opacity(copied ? 1 : 0)
+        }
+        .font(labelFont)
+        .foregroundStyle(labelColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+        .overlay(alignment: .trailing) {
+            if showsIcon {
+                Image(systemName: "doc.on.doc").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                    .opacity(hovering && !copied ? 1 : 0).offset(x: 16)
+                    .animation(.easeOut(duration: 0.15), value: hovering)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func copy(_ choice: QuestionsRules.CopyChoice?) {
+        guard let choice else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(choice.text, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + QuestionsRules.copiedSeconds) { copied = false }
+    }
+}

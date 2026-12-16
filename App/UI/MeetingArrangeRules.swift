@@ -18,7 +18,7 @@ enum MeetingArrangeRules {
     ///   a menu, a cast), and it is the one the picture shows, so it is the one the outlines show and the edit changes.
     /// - No program, scenes on: the starting scene (R38.3). Scenes off: the Share + camera scene (R41.2, R60.8).
     static func editedScene(session: SessionMode, liveShot: Shot?, startsOnID: String, library: ShotLibrary) -> ShotDesign? {
-        if session == .record { return nil }
+        if session.takesTheRecordPath { return nil }
         if let live = liveShot { return live.design }
         return StartingScene.design(startsOnID, library: library)
     }

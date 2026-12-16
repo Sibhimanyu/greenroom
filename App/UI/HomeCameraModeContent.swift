@@ -165,7 +165,7 @@ struct HomeCameraModeContent: View {
         VStack(alignment: .leading, spacing: 6) {
             CameraPickerRow(label: CameraModeRules.pickerLabels.first, picker: first, pick: pickFirst)
             CameraPickerRow(label: CameraModeRules.pickerLabels.second, picker: second, pick: pickSecond)
-            if mode == .two, sessionMode != .record {
+            if mode == .two, sessionMode == .meeting {
                 // R49.3: how the two sit in the one picture: two small tiles.
                 HomeTileChoiceRow(
                     choices: CameraArrangement.allCases.map {

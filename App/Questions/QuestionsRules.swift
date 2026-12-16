@@ -232,8 +232,27 @@ enum QuestionsRules {
 
     // MARK: The team code (S9.14)
 
-    /// What the console's Team QR carries: the home page asks "Present or Co-host?" for a team code (the person still knocks).
-    static func teamLink(code: String) -> String { pageOrigin + "/?team=" + code }
+    /// What the console's Team QR carries, one link per role: each goes straight in (the person still knocks).
+    static func presentLink(teamCode: String) -> String { pageOrigin + "/present/#" + teamCode }
+    static func cohostLink(teamCode: String) -> String { pageOrigin + "/cohost/#" + teamCode }
+
+    /// Who a team link is for: the team sheet's two-way choice.
+    enum TeamLinkRole: String, CaseIterable, Identifiable {
+        case presenter = "Presenter", cohost = "Co-host"
+        var id: String { rawValue }
+        var scanLine: String {
+            switch self {
+            case .presenter: return "Opens straight into presenting."
+            case .cohost: return "Asks for their name, then joins as co-host."
+            }
+        }
+        func link(teamCode: String) -> String {
+            switch self {
+            case .presenter: return QuestionsRules.presentLink(teamCode: teamCode)
+            case .cohost: return QuestionsRules.cohostLink(teamCode: teamCode)
+            }
+        }
+    }
     static let audienceLabel = "Audience"
     static let teamLabel = "Team"
     static let oneCodeLabel = "Code"
@@ -241,8 +260,36 @@ enum QuestionsRules {
     /// the same number is never shown twice as if it were two.
     static func shownTeamCode(code: String?, teamCode: String?) -> String? { teamCode == code ? nil : teamCode }
     static let showTeamQR = "Show QR"
+
+    // MARK: Copying the codes (the console's banner)
+
+    enum CodeKind { case audience, team }
+    /// One thing a click or a menu entry puts on the clipboard.
+    struct CopyChoice: Equatable { let title: String; let text: String }
+    static let copiedLabel = "Copied"
+    /// How long the label reads "Copied" before it goes back.
+    static let copiedSeconds: Double = 1.5
+
+    /// The code as typed: digits only, no grouping space.
+    static func copyText(code: String) -> String { code.filter(\.isNumber) }
+    static func copyAccessibilityLabel(_ kind: CodeKind) -> String { kind == .audience ? "Copy audience code" : "Copy team code" }
+    static func copyHelp(_ kind: CodeKind) -> String { kind == .audience ? "Copy the audience code" : "Copy the team code" }
+    /// A click copies the first choice; the right-click menu lists them all.
+    static func copyChoices(_ kind: CodeKind, code: String) -> [CopyChoice] {
+        let digits = copyText(code: code)
+        switch kind {
+        case .audience:
+            return [CopyChoice(title: "Copy code", text: digits), CopyChoice(title: "Copy link", text: joinLink(code: digits))]
+        case .team:
+            return [CopyChoice(title: "Copy code", text: digits),
+                    CopyChoice(title: "Copy presenter link", text: presentLink(teamCode: digits)),
+                    CopyChoice(title: "Copy co-host link", text: cohostLink(teamCode: digits))]
+        }
+    }
+    static let copyAddressChoice = CopyChoice(title: "Copy address", text: pageOrigin)
+    static let copyAddressHelp = "Copy the site address"
     static let teamQRTitle = "Join the team"
-    static let teamQRStatus = "Scan to present or co-host. You will be asked to let them in."
+    static let teamQRStatus = "You will be asked to let them in."
     static let teamHelp = "For presenters and co-hosts only. It is never on the room screen or in the recording."
 
     // MARK: Private questions and replies (S9.11)

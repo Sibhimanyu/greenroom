@@ -385,7 +385,12 @@ final class EditorViewModel: ObservableObject {
     var redrawLayerBlurID: UUID?
     /// P5: the camera bubble is selected in the viewer (ring and handles; its camera change, if one is in force, is the
     /// inspector's page).
-    @Published var cameraBoxSelected = false
+    @Published var selectedLayer: ComposePiece?
+    /// Some layer (the screen or a camera) is selected in the viewer.
+    var cameraBoxSelected: Bool {
+        get { selectedLayer != nil }
+        set { if !newValue { selectedLayer = nil } else if selectedLayer == nil { selectedLayer = .camera1 } }
+    }
     /// P5: the viewer has the keyboard: the arrows move the selected camera or blur box instead of the playhead.
     @Published var viewerHasFocus = false
     /// P5: the viewer's picture frame (the nudge is 1 viewer point), set by the viewer layer; not published.

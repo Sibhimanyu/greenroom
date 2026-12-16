@@ -70,6 +70,13 @@ private final class FakeRecordHost: RecordSessionHost {
         return "/tmp/take/Recording.mp4"
     }
 
+    /// A take still closing its file when End session lands (the console's Stop recording a moment before): it closes now.
+    func waitForTakeFileToClose() async {
+        guard phase.isSavingRecording else { return }
+        calls.append("waitForTakeFile")
+        phase.apply(.takeSaved)
+    }
+
     func finishReadiness(liveConfirmed: Bool) { calls.append("finishReadiness:\(liveConfirmed)") }
     func failReadiness(_ message: String) { calls.append("failReadiness:\(message)") }
     func notifyStartFailed(_ message: String) { calls.append("notifyFailed") }
@@ -385,6 +392,23 @@ final class RecordSessionTests: XCTestCase {
                                                     "finished:/tmp/take/Recording.mp4"])
         XCTAssertEqual(h.stageCalls, ["sessionIsUp", "sessionEnded"])
         XCTAssertFalse(h.phase.recordOnlyActive)
+    }
+
+    // Spec: studio-recording R126.1. A file already closing is waited for before anything is put away.
+    func testEndSessionWhileTheFileIsStillClosingWaitsForItBeforeTearingDown() async {
+        let (s, h) = await stageSession()
+        s.startTake()
+        await s.takeTask?.value
+        h.phase.apply(.takeFinishing)   // Stop recording was pressed a moment ago; the writer is still finishing
+        XCTAssertTrue(h.phase.isSavingRecording)
+        h.calls = []
+        s.stopSession()
+        await settle("end session", until: h.stageCalls.contains("sessionEnded"))
+        let wait = h.calls.firstIndex(of: "waitForTakeFile"), tear = h.calls.firstIndex(of: "tearDown")
+        XCTAssertNotNil(wait)
+        XCTAssertNotNil(tear)
+        XCTAssertLessThan(wait ?? 99, tear ?? 0, "the picture and capture sources go only after the file is closed")
+        XCTAssertFalse(h.phase.isSavingRecording)
     }
 
     func testEndSessionWithNoTakeClosesTheSession() async {

@@ -97,7 +97,7 @@ extension HomeView {
             stageLiveRow
         } else if isLive {
             liveRow
-        } else if coordinator.sessionMode == .record {
+        } else if coordinator.sessionMode.takesTheRecordPath {
             primaryButton
         } else {
             // Spec: studio-recording R17.1: a quiet secondary action beside Start.

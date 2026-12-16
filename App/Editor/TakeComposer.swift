@@ -32,10 +32,18 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
     private let drawing = ShotDrawing()
     private let scenes: LayerSceneIndex
     private let overlays: OverlayBurnIn.Painter?
+    /// The cameras whose person mask is decoded: where the take's own shot or look needs it, and where a person chose Cutout.
+    private let wantsMask: Set<ComposePiece>
 
     init(source: TakeComposeSource, arrangement: TakeArrangement) {
         self.source = source
         self.arrangement = arrangement
+        var wanted = source.plan.maskedCameras
+        for edit in arrangement.edits.edits where edit.kind == .cameraPlacement && edit.shape == LayerShape.cutout.rawValue
+            && source.plan.maskAvailable.contains(edit.target) {
+            wanted.insert(edit.target)
+        }
+        self.wantsMask = wanted
         self.scenes = LayerSceneIndex(events: source.document.events)
         self.overlays = OverlayBurnIn.make(timeline: source.timeline, edits: source.removed)?.painter()
     }
@@ -74,9 +82,9 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
     func frame(from request: AVAsynchronousVideoCompositionRequest, ids: TakeTrackIDs) -> Frame {
         var out = Frame()
         out.screen = ids.ids[TakeLayerKind.screen.rawValue].flatMap { request.sourceFrame(byTrackID: $0) }.map(Self.picture)
-        let one = Self.camera("camera1", masked: source.plan.maskedCameras.contains(.camera1), request, ids)
+        let one = Self.camera("camera1", masked: wantsMask.contains(.camera1), request, ids)
         out.camera1 = one.colour; out.mask1 = one.mask
-        let two = Self.camera("camera2", masked: source.plan.maskedCameras.contains(.camera2), request, ids)
+        let two = Self.camera("camera2", masked: wantsMask.contains(.camera2), request, ids)
         out.camera2 = two.colour; out.mask2 = two.mask
         return out
     }
@@ -123,7 +131,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
                                       speaker: nil, recent: [], sharer: nil, chatOn: false, reactionsOn: false,
                                       camera2On: f.camera2 != nil)
         let inputs = ShotDrawing.Inputs(sources: sources, camera2: f.camera2, layers: layers,
-                                        cameraShape: RecordingCameraShape(rawValue: layout.cameraShape) ?? .rounded,
+                                        // Every shape is a box's own (`LayerEditRules`): where a camera sits changes nothing.
+                                        cameraShape: .rounded,
                                         camera2Mask: f.mask2, now: t, ownerName: "You")
         let drawn = drawing.picture(for: .design(Self.design(from: layout)), inputs)
         return overlays?.draw(over: drawn, at: t) ?? drawn
@@ -136,16 +145,26 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
         var boxes: [ShotBox] = []
         for (index, b) in layout.boxes.enumerated() {
             guard let role = ShotRole(rawValue: b.role), !role.isOverlay else { continue }
-            boxes.append(ShotBox(id: "b\(index)", role: role,
-                                 rect: UnitRect(x: b.rect.x / size.width, y: b.rect.y / size.height,
-                                                w: b.rect.width / size.width, h: b.rect.height / size.height),
-                                 radius: b.radius, border: b.border, fit: ShotFit(rawValue: b.fit), nameChip: b.nameChip))
+            var box = ShotBox(id: "b\(index)", role: role,
+                              rect: UnitRect(x: b.rect.x / size.width, y: b.rect.y / size.height,
+                                             w: b.rect.width / size.width, h: b.rect.height / size.height),
+                              radius: b.radius, border: b.border, fit: ShotFit(rawValue: b.fit), nameChip: b.nameChip)
+            // R71: whatever the take recorded, it is redrawn in the one standard look; then the shape a person chose.
+            box = ShotStandard.normalized(box)
+            if let shape = b.shape.flatMap(LayerShape.init(rawValue:)) {
+                box.layerShape = shape
+                switch shape {
+                case .rectangle: box.radius = 0; box.border = false
+                case .rounded: box.radius = ShotStandard.radius; box.border = true
+                case .circle, .cutout: break
+                }
+            }
+            boxes.append(box)
         }
-        var background = ShotBackground()
-        if let kind = layout.backgroundKind.flatMap(ShotBackground.Kind.init(rawValue:)) { background.kind = kind }
-        if let colour = layout.backgroundColour.flatMap(ShotColour.init(rawValue:)) { background.colour = colour }
-        // R71: whatever the take recorded, it is redrawn in the one standard look.
-        return ShotStandard.normalized(ShotDesign(id: "take", name: layout.shot, boxes: boxes, background: background))
+        var design = ShotDesign(id: "take", name: layout.shot, boxes: boxes)
+        // The order is the stacking order a person chose (`LayerEditRules.ordered`), not the role layers' own.
+        design.background = ShotStandard.background
+        return design
     }
 
     /// `StageLayerFrame` wants a scene; the program's drawing of boxes does not read it.

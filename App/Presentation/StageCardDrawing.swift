@@ -338,7 +338,21 @@ enum StageCardDrawing {
         return image.cropped(to: full)
     }
 
+    /// The slot's card while no presenter has shared yet (`PresentationRules.slotShowsNoPresenterCard`): the status card's
+    /// look, with its own words.
+    static func noPresenterCard(size: CGSize = PresentationRules.statusCardSize) -> CIImage? {
+        let full = CGRect(origin: .zero, size: size)
+        guard let image = region(full, in: size, draw: {
+            drawStatusCard(title: PresentationRules.noPresenterTitle, line: PresentationRules.noPresenterLine, size: size)
+        }) else { return nil }
+        return image.cropped(to: full)
+    }
+
     private static func drawStatusCard(_ kind: PresentationRules.StatusCard, size: CGSize) {
+        drawStatusCard(title: kind.title, line: PresentationRules.statusCardLine, size: size)
+    }
+
+    private static func drawStatusCard(title: String, line: String, size: CGSize) {
         let R = PresentationRules.self
         statusFill.setFill()
         NSBezierPath(rect: CGRect(origin: .zero, size: size)).fill()
@@ -353,10 +367,10 @@ enum StageCardDrawing {
         }
         let block = titleH + gap + lineH
         let top = size.height / 2 + block / 2
-        (kind.title as NSString).draw(
+        (title as NSString).draw(
             with: CGRect(x: W * 0.05, y: top - titleH, width: W * 0.9, height: titleH), options: options,
             attributes: attrs(.systemFont(ofSize: titleSize, weight: .semibold), textColor, para(titleSize)))
-        (R.statusCardLine as NSString).draw(
+        (line as NSString).draw(
             with: CGRect(x: W * 0.05, y: top - titleH - gap - lineH, width: W * 0.9, height: lineH), options: options,
             attributes: attrs(.systemFont(ofSize: lineSize, weight: .regular), mutedColor, para(lineSize)))
     }

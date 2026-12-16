@@ -9,33 +9,33 @@ final class StageConsoleRulesTests: XCTestCase {
 
     func testStageSessionsSurfaceIsThePageSoNothingFloatsOnIt() {
         // S10.7: on the console page there is no pill, rolling or not.
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: true, onConsolePage: true), .none)
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, onConsolePage: true), .none)
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, session: .stage, onConsolePage: true), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, session: .stage, onConsolePage: true), .none)
     }
 
     func testPillStandsInWhileATakeRollsAndAnotherPageIsUp() {
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: true, onConsolePage: false), .pill)
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, session: .stage, onConsolePage: false), .pill)
     }
 
     func testNoPillBetweenTakesWhenAwayFromThePage() {
         // S14.5: no take, no pill; Home's live row (Open console) is the way back.
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, onConsolePage: false), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, session: .stage, onConsolePage: false), .none)
     }
 
     func testRecordModeKeepsItsPillWhateverThePage() {
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: false, onConsolePage: false), .pill)
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: false, onConsolePage: true), .pill)
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: false, onConsolePage: false), .none)
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, session: .record, onConsolePage: false), .pill)
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, session: .record, onConsolePage: true), .pill)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, session: .record, onConsolePage: false), .none)
     }
 
     func testNothingWithoutASession() {
-        XCTAssertEqual(R.surface(recording: true, recordOnly: false, isStage: true, onConsolePage: false), .none)
-        XCTAssertEqual(R.surface(recording: false, recordOnly: false, isStage: false, onConsolePage: false), .none)
+        XCTAssertEqual(R.surface(recording: true, recordOnly: false, session: .stage, onConsolePage: false), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: false, session: .record, onConsolePage: false), .none)
     }
 
     func testOnlyStageOffersConsoleOnThePill() {
-        XCTAssertTrue(R.pillOffersConsole(isStage: true))
-        XCTAssertFalse(R.pillOffersConsole(isStage: false))
+        XCTAssertTrue(R.pillOffersConsole(session: .stage))
+        XCTAssertFalse(R.pillOffersConsole(session: .record))
     }
 
     // MARK: The page
@@ -129,6 +129,14 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertNil(R.slideTarget(.slides(current: 1, count: 12), delta: -1))
         XCTAssertNil(R.slideTarget(.slides(current: 12, count: 12), delta: 1))
         XCTAssertNil(R.slideTarget(.streaming, delta: 1))
+    }
+
+    func testSwitchesOffAreUnavailableWhileTwoCamerasAreOn() {
+        let src = ["a", "b", "c"].map { CameraSource(id: $0, name: $0, kind: .builtIn) }
+        let two = R.cameraTiles(sources: src, selected: ["a", "b"])
+        XCTAssertNil(two[0].unavailableReason); XCTAssertNil(two[1].unavailableReason)
+        XCTAssertEqual(two[2].unavailableReason, RecordCameraRules.twoCamerasReason)
+        XCTAssertNil(R.cameraTiles(sources: src, selected: ["a"])[2].unavailableReason)
     }
 
     func testCameraTilesLightTheSelectedOnes() {

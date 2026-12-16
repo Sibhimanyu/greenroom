@@ -102,7 +102,10 @@ final class StageConsoleFeed: ObservableObject {
         m.teamCode = QuestionsRules.shownTeamCode(code: questions.code, teamCode: questions.teamCode)
         m.knock = presenterLink.knocks.first
 
-        m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo)   // S15.8: layouts only
+        m.layoutCards = coordinator.stageLayoutCards   // S15.8, S17: layouts follow what is on stage
+        m.layoutEdited = coordinator.stageLayoutIsEdited
+        m.screenOn = coordinator.stageLayoutState.screenOn
+        m.arrangeItems = coordinator.stageArrangeItems()
         m.slideCards = OwnSlideRules.cards(slides.items, onAir: slides.onAir)
         m.slideThumbnails = slides.thumbnails
         m.cameraShape = coordinator.recordingCameraShape
@@ -160,7 +163,10 @@ final class StageConsoleFeed: ObservableObject {
         a.record = { coordinator.startStageTake() }
         a.stopRecording = { coordinator.requestEnd(.stopRecording, from: .stageConsole) }
         a.keepRecording = { coordinator.disarmExit() }
-        a.pickLayout = { coordinator.chooseRecordLayout($0) }
+        a.pickLayout = { coordinator.chooseStageLayout($0) }
+        a.moveBox = { id, rect in coordinator.setStagePiece(id: id, rect: rect) }
+        a.resetLayout = { coordinator.resetStageLayout() }
+        a.setScreenOn = { coordinator.setStageScreenOn($0) }
         a.pickSlide = { coordinator.pickOwnSlide($0) }
         a.removeSlide = { coordinator.removeOwnSlide($0) }
         a.dropSlides = { OwnSlides.shared.add($0) }

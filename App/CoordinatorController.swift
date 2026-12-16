@@ -159,7 +159,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Waits (up to `seconds`) while a stopped take's file is still closing: the one fact is the phase's saving take,
     /// which End Session's background close and Record mode's stop both hold until the file is whole.
-    private func waitForFileToClose(seconds: Double) async {
+    func waitForFileToClose(seconds: Double) async {
         let deadline = Date().addingTimeInterval(seconds)
         while phase.isSavingRecording, Date() < deadline {
             try? await Task.sleep(nanoseconds: 50_000_000)
@@ -1650,6 +1650,8 @@ final class CoordinatorController: ObservableObject {
     @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil)
     /// R61.4: where each Record-mode piece sits, per combination (saved; CoordinatorController+RecordArrangement.swift).
     @Published var recordArrangement = SavedSettings.recordArrangement.load(from: .standard)
+    /// stage-mode S17: the Screen switch, the chosen layout and the hand-made changes (CoordinatorController+StageLayout.swift).
+    @Published var stageLayoutState = SavedSettings.stageLayoutState.load(from: .standard)
     /// R36.1: the line after a pick changed the other slot ("... Camera 2 is now None"); shown by the pop-out, cleared on the next pick.
     @Published var cameraSlotNotice: String?
     /// R39: Camera 2 as a phone over wifi (CoordinatorController+WifiCamera.swift).
@@ -1694,6 +1696,7 @@ final class CoordinatorController: ObservableObject {
             installStopVideoHooks()
             observeDisplays()
             installProjectorTracking()
+            syncSessionMode()   // the saved tab decides the mode from the first frame (no didSet runs for the loaded value)
             startProgramConfigurationPipeline()
             // Opened straight into Stage (the saved mode): the same entry as switching to it, after launch settles.
             if meetingMode == .stage { DispatchQueue.main.async { [weak self] in self?.enterStage() } }
@@ -1879,7 +1882,7 @@ final class CoordinatorController: ObservableObject {
                 guard let self else { return }
                 self.recordingChrome.update(coordinator: self, recording: recording, paused: paused,
                                             recordOnly: recordOnly, countdownValue: countdown,
-                                            isStage: self.meetingMode == .stage)
+                                            session: self.sessionMode)
             }
             .store(in: &cancellables)
 
@@ -1947,7 +1950,7 @@ final class CoordinatorController: ObservableObject {
         if isStopping { return nil }
         if recordOnlyActive {
             // Stage (S14.3): the main window never steps aside; it becomes the console page (`openStageConsole`).
-            if meetingMode == .stage { return nil }
+            if sessionMode == .stage { return nil }
             return isRecording
         }
         return phase.isMeetingFullyLive && startReadiness.failure == nil && startReadiness.steps.isEmpty
@@ -2568,7 +2571,7 @@ final class CoordinatorController: ObservableObject {
     /// The main window becomes the Stage console page and fills the screen (the Sessions page's motion): Start Session's
     /// end, Home's Open console, the pill's Console button. The window is brought forward without taking focus.
     func openStageConsole() {
-        guard StageSessionRules.consoleReachable(isStage: meetingMode == .stage, sessionUp: stageSessionUp) else { return }
+        guard StageSessionRules.consoleReachable(session: sessionMode, sessionUp: stageSessionUp) else { return }
         if MainWindow.current?.isVisible != true { MainWindow.current?.orderFront(nil) }
         if mainPage != .stageConsole { mainPage = .stageConsole }
     }
@@ -3293,7 +3296,7 @@ final class CoordinatorController: ObservableObject {
     // MARK: A Stage session (docs/specs/stage-mode.md S14)
 
     /// A Stage session is up: the picture is built and the console is its surface, whether or not a take rolls.
-    var stageSessionUp: Bool { meetingMode == .stage && recordOnlyActive }
+    var stageSessionUp: Bool { sessionMode == .stage && recordOnlyActive }
 
     /// The console's Record (and the record shortcut or menu while the session is up): the countdown, then a take. The
     /// session and its picture stay up whatever happens.
@@ -3338,7 +3341,7 @@ final class CoordinatorController: ObservableObject {
     private var endAskFacts: EndAskRules.Facts {
         var f = EndAskRules.Facts()
         f.recordMode = phase.isRecordMode
-        f.isStage = meetingMode == .stage
+        f.session = sessionMode
         f.recordOnlyActive = recordOnlyActive
         f.inMeeting = phase.isInMeeting
         f.rolling = isRecording
@@ -3360,7 +3363,7 @@ final class CoordinatorController: ObservableObject {
 
     private var endSurfaceVisible: Bool {
         if phase.isRecordMode {
-            return meetingMode == .stage ? EndAskRules.consoleVisible(onConsolePage: mainPage == .stageConsole, window: mainWindowFacts)
+            return sessionMode == .stage ? EndAskRules.consoleVisible(onConsolePage: mainPage == .stageConsole, window: mainWindowFacts)
                                          : isRecording
         }
         return MeetingControlBarController.currentFrame != nil || meetingWindowOpen
@@ -3370,7 +3373,7 @@ final class CoordinatorController: ObservableObject {
     private func performEnd(intent: EndIntent, ask: ExitAsk?) {
         switch ask {
         case .end: stop()
-        case .stopTake: if meetingMode == .stage { stopRecordingSession() } else { stopTake() }
+        case .stopTake: if sessionMode == .stage { stopRecordingSession() } else { stopTake() }
         case .stopStageTake: recordSession.endTake()
         case .stopRecording: Task { await sessionRun.stopTake(.meetingButton) }
         case .closeWindow:
@@ -4379,7 +4382,7 @@ final class CoordinatorController: ObservableObject {
     var exitConfirmHelp: String {
         switch exitAsk {
         case .stopTake:
-            return meetingMode == .stage ? StageSessionRules.endSessionWords(recording: isRecording).confirm
+            return sessionMode == .stage ? StageSessionRules.endSessionWords(recording: isRecording).confirm
                                          : EndConfirm.words(.endRecording).confirm
         case .stopRecording: return "Stop and save the recording"
         case .stopStageTake: return StageSessionRules.stopRecordingWords().confirm

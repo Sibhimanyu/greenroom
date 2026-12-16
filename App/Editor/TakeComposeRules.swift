@@ -19,12 +19,27 @@ import Foundation
 
 // MARK: The pieces a person can move
 
-/// A camera piece of the picture (the screen is not moved: R61.9 decides its fit).
+/// A layer of the picture a person can place: the screen and each camera (docs/specs/editor-layers.md "Layers are free").
+/// The raw words are saved in `<take>.edit.json`; `camera1` and `camera2` are the older ones.
 enum ComposePiece: String, Codable, CaseIterable, Equatable {
-    case camera1, camera2
+    case camera1, camera2, screen
 
-    var title: String { self == .camera1 ? "Camera 1" : "Camera 2" }
-    var kind: TakeLayerKind { self == .camera1 ? .camera1 : .camera2 }
+    static let cameras: [ComposePiece] = [.camera1, .camera2]
+    var isCamera: Bool { self != .screen }
+    var title: String {
+        switch self {
+        case .camera1: return "Camera 1"
+        case .camera2: return "Camera 2"
+        case .screen: return "Screen"
+        }
+    }
+    var kind: TakeLayerKind {
+        switch self {
+        case .camera1: return .camera1
+        case .camera2: return .camera2
+        case .screen: return .screen
+        }
+    }
 }
 
 // MARK: The arrangement (the per-take override)
@@ -56,7 +71,7 @@ struct TakeArrangement: Codable, Equatable {
         // An arrangement written before camera moves were keyframes kept whole-take boxes (program space). Each box becomes a
         // key at 0 that lasts to the end, ahead of the timed edits, so it behaves as it did (later moves win over it).
         if let boxes = try c.decodeIfPresent([String: LayerRect].self, forKey: .boxes), !boxes.isEmpty {
-            let old = ComposePiece.allCases.compactMap { piece in boxes[piece.rawValue].map { (piece, $0) } }
+            let old = ComposePiece.cameras.compactMap { piece in boxes[piece.rawValue].map { (piece, $0) } }
             decoded.edits.insert(contentsOf: old.map { piece, box in
                 LayerEdit.placement(Self.norm(TakeComposeRules.clamped(box)), start: 0, end: LayerEdit.untilTheEnd, piece: piece)
             }, at: 0)
@@ -136,6 +151,8 @@ struct TakeComposePlan: Equatable {
     var movable: [ComposePiece]
     /// Cameras whose layer carries a person mask that means something (a Cutout shape, or for Camera 1 a Blur or Image look).
     var maskedCameras: Set<ComposePiece>
+    /// Cameras whose layer carries a person mask at all (a person can then choose Cutout for them in the editor).
+    var maskAvailable: Set<ComposePiece> = []
 
     func canChangeLook(_ piece: ComposePiece) -> Bool { piece == .camera1 && maskedCameras.contains(piece) }
     /// Camera 1's look can be changed (the only camera with a look).
@@ -228,12 +245,14 @@ enum TakeComposeRules {
         }
 
         var movable: [ComposePiece] = []
-        for p in ComposePiece.allCases where boxes.contains(where: { piece(of: $0) == p }) { movable.append(p) }
+        for p in ComposePiece.cameras where boxes.contains(where: { piece(of: $0) == p }) { movable.append(p) }
         var masked: Set<ComposePiece> = []
         let cutout = snapshots.contains { $0.cameraShape == "cutout" }
         if let e = manifest.entry(.camera1), e.hasMask, movable.contains(.camera1), cutout || snapshots.contains(where: lookIsOn) { masked.insert(.camera1) }
         if let e = manifest.entry(.camera2), e.hasMask, movable.contains(.camera2), cutout { masked.insert(.camera2) }
-        return .composable(TakeComposePlan(needs: ordered, entries: entries, movable: movable, maskedCameras: masked))
+        var available: Set<ComposePiece> = []
+        for p in movable where manifest.entry(p.kind)?.hasMask == true { available.insert(p) }
+        return .composable(TakeComposePlan(needs: ordered, entries: entries, movable: movable, maskedCameras: masked, maskAvailable: available))
     }
 
     // MARK: Look

@@ -38,7 +38,7 @@ final class TakeEditRulesTests: XCTestCase {
         XCTAssertEqual(rect(of: .camera2, in: out.layout), rect(of: .camera2, in: base))
         XCTAssertEqual(out.layout.boxes.first?.rect, base.boxes.first?.rect)
         XCTAssertTrue(out.screen.isEmpty)
-        XCTAssertEqual(TakeEditRules.resolve(base, arrangement: TakeArrangement(), at: 3).layout, base, "no edits: as recorded")
+        XCTAssertEqual(TakeEditRules.resolve(base, arrangement: TakeArrangement(), at: 3).layout, LayerEditRules.withRecordedShapes(base), "no edits: as recorded, with each layer's recorded shape written on it")
     }
 
     // MARK: Hide the camera for a stretch
@@ -113,7 +113,7 @@ final class TakeEditRulesTests: XCTestCase {
         let a = arrangement([.blur(region, strength: 7, start: 1, end: 5), zoom])
         let base = snap([screenBox, cam1])
         let frame = TakeEditRules.resolve(base, arrangement: a, at: 2)
-        XCTAssertEqual(frame.layout, base, "a blur and a zoom change no box: the camera is drawn as it was, over the screen")
+        XCTAssertEqual(frame.layout, LayerEditRules.withRecordedShapes(base), "a blur and a zoom change no box: the camera is drawn as it was, over the screen")
         XCTAssertEqual(frame.screen.blurs, [ScreenBlur(region: region, strength: 1, style: .blur)], "strength is clamped")
         XCTAssertEqual(frame.screen.zoom, NormRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5))
         XCTAssertTrue(TakeEditRules.resolve(base, arrangement: a, at: 7).screen.blurs.isEmpty, "the blur ended")

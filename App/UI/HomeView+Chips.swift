@@ -69,9 +69,9 @@ extension HomeView {
         // The panel explains itself, so no hover card.
         .help(shareGone ? SetupSummary.shareGoneHelp
               : problem("screen") ? "Screen: Greenroom needs Screen Recording permission to share. The line under the dock opens it."
-              : coordinator.sessionMode == .record ? RecordTileRules.screenDockHelp
+              : coordinator.sessionMode.takesTheRecordPath ? RecordTileRules.screenDockHelp
               : "Screen: what everyone sees behind you.")
-        .accessibilityLabel(coordinator.sessionMode == .record ? "Screen" : "Behind you")
+        .accessibilityLabel(coordinator.sessionMode.takesTheRecordPath ? "Screen" : "Behind you")
         .accessibilityValue(LookSummary.shareText(coordinator.shareTarget))
     }
 
@@ -99,7 +99,7 @@ extension HomeView {
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $cameraOpen) {
             // R81: Record mode's camera pop-out is just the list of sources; Meeting mode's is HomeCameraPanel.
-            if coordinator.sessionMode == .record {
+            if coordinator.sessionMode.takesTheRecordPath {
                 HomeRecordCameraPanel(coordinator: coordinator, allCameras: cameras, addPhone: {
                     cameraOpen = false
                     DispatchQueue.main.async { phonePairing = true }
@@ -124,6 +124,7 @@ extension HomeView {
         .help(coordinator.videoIsStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
               : noCameraDevice && !coordinator.cameraIsOff ? SetupSummary.cameraMissingHelp
               : coordinator.cameraIsOff ? "Camera: \(coordinator.cameraState.name). \(coordinator.cameraState.detail)"
+              : coordinator.sessionMode == .stage ? "Camera: \(name). Which camera the stage shows."
               : coordinator.sessionMode == .record ? "Camera: \(name). Which camera the recording shows."
               : "Camera: \(name). Which camera you appear on.")
         .accessibilityLabel("Camera")
@@ -149,7 +150,7 @@ extension HomeView {
             }
         }
         // The panel explains itself, so no hover card.
-        .help("Microphone: \(name). Which microphone everyone hears, and the recording takes.")
+        .help(MicPanelRules.tileHelp(name: name, session: coordinator.sessionMode))
         .accessibilityLabel("Microphone")
         .accessibilityValue(name)
     }
@@ -230,8 +231,9 @@ extension HomeView {
     /// R77.1: the Recording tile in Record mode: its value is the layout ("Corner camera", "Custom"). Open during a take
     /// too: a layout change reaches the take from that frame on (R61.6).
     var recordLayoutsControl: some View {
-        let value = RecordLayoutRules.tileValue(coordinator.recordArrangement, coordinator.recordCombo,
-                                                cameraOff: coordinator.cameraIsOff)
+        let value = coordinator.sessionMode == .stage
+            ? StageLayoutRules.tileValue(coordinator.stageLayoutState, cameras: coordinator.stageCameraIDs)
+            : RecordLayoutRules.tileValue(coordinator.recordArrangement, coordinator.recordCombo, cameraOff: coordinator.cameraIsOff)
         return Button { recordOpen.toggle() } label: {
             dockLabel(symbol: "rectangle.inset.filled.and.person.filled", value: value)
         }
@@ -242,8 +244,8 @@ extension HomeView {
                 openSettingsTab("studio")
             }
         }
-        .help(RecordTileRules.tileHelp)
-        .accessibilityLabel(RecordTileRules.label)
+        .help(RecordLayoutRules.tileHelp(session: coordinator.sessionMode))
+        .accessibilityLabel(RecordLayoutRules.tileLabel(session: coordinator.sessionMode))
         .accessibilityValue(value)
     }
 

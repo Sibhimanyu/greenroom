@@ -17,17 +17,17 @@ extension CoordinatorController: RecordSessionHost {
     }
 
     // Stage (S14): Start Session builds the picture and stops; the console's Record starts each take.
-    var startsWithTake: Bool { meetingMode != .stage }
+    var startsWithTake: Bool { sessionMode != .stage }
 
     /// The session is up: the audience's questions open now (S14.7), not when Stage was entered.
     func sessionIsUp() {
-        guard meetingMode == .stage else { return }
+        guard sessionMode == .stage else { return }
         QuestionsService.shared.openSession()
     }
 
     /// A Stage start has ended with the session up: the main window becomes the console page (S14.3).
     func startSettled() {
-        if StageSessionRules.opensConsolePage(isStage: meetingMode == .stage, sessionUp: stageSessionUp,
+        if StageSessionRules.opensConsolePage(session: sessionMode, sessionUp: stageSessionUp,
                                               startInFlight: phase.isRunning) {
             openStageConsole()
         }
@@ -37,12 +37,24 @@ extension CoordinatorController: RecordSessionHost {
     /// End session: the questions room closes (the audience page goes back to waiting), then the presenter's run starts
     /// over, because closing the room also ended the presenter's stage room on the server.
     func sessionEnded() {
-        guard meetingMode == .stage else { return }
+        guard sessionMode == .stage else { return }
         closeStageConsole()
+        clearEveryShare()
         Task { @MainActor in
             await QuestionsService.shared.closeSession()
             PresenterRTC.shared.restart()
         }
+    }
+
+    /// The one session-end path for everything that can sit in the screen slot: the presenter's picture, still, status card and
+    /// deck, and the host's own slide on air. Done at once, not after the questions room closes (that left no credentials, so
+    /// `PresenterRTC.restart()` returned early and the last frame stayed on Home's preview). The local screen capture is let go
+    /// by `stopStage`.
+    private func clearEveryShare() {
+        OwnSlides.shared.clearOnAir()
+        HostSlideMirror.shared.set(id: nil, image: nil)
+        PresentationFeed.shared.setOwnSlide(nil)
+        PresentationFeed.shared.presenterCleared()
     }
 
     func letTheIslandOpen() async { await ReadinessHUDController.letItOpen() }
@@ -85,11 +97,17 @@ extension CoordinatorController: RecordSessionHost {
         return folder
     }
 
+    func waitForTakeFileToClose() async {
+        if phase.isSavingRecording { log("Waiting for the recording to finish saving\u{2026}") }
+        await waitForFileToClose(seconds: 30)
+    }
+
     func rollTake() throws { try sessionRun.beginTake() }
 
     func takeIsRolling(in folder: URL) {
         var metadata = SessionMetadata()
         metadata.kind = SessionMetadata.Kind.recording.rawValue
+        metadata.mode = sessionMode == .stage ? "stage" : "record"
         let typed = SessionFolders.sanitizedClassName(className)
         metadata.title = typed.isEmpty ? nil : typed
         metadata.save(in: folder)

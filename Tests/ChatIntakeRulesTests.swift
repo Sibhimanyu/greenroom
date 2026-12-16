@@ -4,6 +4,14 @@ import XCTest
 final class ChatIntakeRulesTests: XCTestCase {
     private typealias R = ChatIntakeRules
 
+    // Review: only a message to everyone may reach the recording (overlay and take).
+    func testOnlyAMessageToEveryoneIsPublicForTheRecording() {
+        XCTAssertFalse(R.isPrivateForRecording(privateTo: nil, toEveryone: true))
+        XCTAssertTrue(R.isPrivateForRecording(privateTo: "Ana", toEveryone: false))
+        XCTAssertTrue(R.isPrivateForRecording(privateTo: nil, toEveryone: false), "panelist-only and waiting-room chats are not for the recording")
+        XCTAssertTrue(R.isPrivateForRecording(privateTo: "Ana", toEveryone: true))
+    }
+
     func testARealIdSeenBeforeIsARepeat() {
         XCTAssertTrue(R.isRepeat(id: "a", known: ["a", "b"]))
         XCTAssertFalse(R.isRepeat(id: "c", known: ["a", "b"]))

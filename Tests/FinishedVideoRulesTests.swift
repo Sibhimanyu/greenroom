@@ -20,6 +20,20 @@ final class FinishedVideoRulesTests: XCTestCase {
         ProgramLayoutTimeline(overlaysBurnedIn: burnedIn, entries: [ProgramLayoutEntry(t: 0, layout: snap())] + entries)
     }
 
+    // Review: an old take's chatHidden still ends that message's window, so a hidden message stays hidden.
+    func testAnOldTakesHiddenChatStaysHidden() throws {
+        let json = #"{"t":8,"chatHidden":"m"}"#
+        let hide = try JSONDecoder().decode(ProgramLayoutEntry.self, from: Data(json.utf8))
+        XCTAssertEqual(hide.chatHidden, "m")
+        let tl = timeline([shown(5), hide])
+        func texts(_ t: Double) -> [String] {
+            OverlayPlaybackRules.frame(at: t, timeline: tl, edits: TimelineEdits())?.frame.messages.map(\.id) ?? []
+        }
+        XCTAssertEqual(texts(6), ["m"])
+        XCTAssertEqual(texts(8), [])
+        XCTAssertEqual(texts(20), [])
+    }
+
     // Spec: studio-recording R63.6
     func testATakeFromBeforeR636PassesThroughUnchanged() {
         XCTAssertEqual(FinishedVideoRules.plan(timeline: nil, edits: TimelineEdits(), range: nil), .asRecorded)

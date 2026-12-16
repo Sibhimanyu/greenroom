@@ -282,7 +282,7 @@ final class QuestionsService: ObservableObject {
 
     private func createRoom() async -> (code: String, hostKey: String, teamCode: String)? {
         guard let url = QuestionsRules.url(base: base, path: ["session"]),
-              let (data, status) = try? await send(url, method: "POST", key: nil, json: ["title": title]),
+              let (data, status) = try? await send(url, method: "POST", key: nil, json: QuestionsRules.createBody(title: title)),
               (200..<300).contains(status) else { return nil }
         return QuestionsRules.decodeSession(data)
     }

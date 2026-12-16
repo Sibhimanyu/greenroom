@@ -13,6 +13,11 @@ import Foundation
 
 enum ChatIntakeRules {
 
+    /// Whether the recording (overlay and take) must treat a message as private. Only `ZoomSDKChatMessageType_To_All`
+    /// is for everyone (`toEveryone`); a panelist-only or waiting-room chat counts as private here, though the meeting
+    /// window's chat still shows it.
+    static func isPrivateForRecording(privateTo: String?, toEveryone: Bool) -> Bool { privateTo != nil || !toEveryone }
+
     /// A message is a repeat only when it carries a real id that is already in the list. An empty id says
     /// nothing about which message it is, so it is never a repeat: dropping on it would lose every chat
     /// after the first.

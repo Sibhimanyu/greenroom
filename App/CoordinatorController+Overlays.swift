@@ -39,8 +39,8 @@ extension CoordinatorController {
     /// chat overlay, nothing waits for anyone. The program keeps the list whatever the style, so switching the chat
     /// on mid-take shows the last minute.
     func noteOverlayChat(_ message: ChatMessage) {
-        guard let text = OverlayRules.admit(content: message.content, isPrivate: message.privateTo != nil) else {
-            let why = ChatIntakeRules.rejection(content: message.content, isPrivate: message.privateTo != nil) ?? "not admitted"
+        guard let text = OverlayRules.admit(content: message.content, isPrivate: message.isPrivateForRecording) else {
+            let why = ChatIntakeRules.rejection(content: message.content, isPrivate: message.isPrivateForRecording) ?? "not admitted"
             log("Chat not on the overlay (\(why)): id \(message.id), sender \(message.senderUserID), \(message.content.count) characters.")
             return
         }

@@ -67,8 +67,11 @@ struct ProgramLayoutEntry: Codable, Equatable {
     /// A change of layout or overlay style: the whole snapshot from here on.
     var layout: ProgramLayoutSnapshot?
     /// This chat message went on the overlay (`ChatLogEntry.id`, with the sender and the words as the overlay
-    /// draws them, so playback needs no chat log). An old take may carry a `chatHidden` key; it is ignored.
+    /// draws them, so playback needs no chat log).
     var chatShown: String?
+    /// Old takes only (chat moderation is gone and nothing writes this): the host took this message off the overlay here.
+    /// Still decoded, so a message the host hid stays hidden in replays and exports.
+    var chatHidden: String?
     var sender: String?
     var text: String?
     /// A Zoom reaction that arrived while Reactions were on (`ReactionLogEntry.id`, who, which emoji).
@@ -90,12 +93,14 @@ struct ProgramLayoutTimeline: Codable, Equatable {
     }
 
     /// When each message went on the overlay, with who sent it and the words.
-    func chatWindows() -> [(id: String, sender: String, text: String, shown: Double)] {
-        var out: [(id: String, sender: String, text: String, shown: Double)] = []
+    /// An old take's `chatHidden` ends that message's window (`hidden`).
+    func chatWindows() -> [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] {
+        var out: [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] = []
         for e in entries {
             if let id = e.chatShown, !out.contains(where: { $0.id == id }) {
-                out.append((id, e.sender ?? "", e.text ?? "", e.t))
+                out.append((id, e.sender ?? "", e.text ?? "", e.t, nil))
             }
+            if let id = e.chatHidden, let i = out.firstIndex(where: { $0.id == id }), out[i].hidden == nil { out[i].hidden = e.t }
         }
         return out
     }
@@ -121,7 +126,7 @@ enum OverlayPlaybackRules {
         guard !settings.isOff else { return nil }
         var messages: [OverlayMessage] = []
         if settings.chatOn {
-            for w in timeline.chatWindows() where w.shown <= t && !edits.hidesChat(w.id) {
+            for w in timeline.chatWindows() where w.shown <= t && !edits.hidesChat(w.id) && !(w.hidden.map { $0 <= t } ?? false) {
                 messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown))
             }
             messages.sort { $0.arrival < $1.arrival }

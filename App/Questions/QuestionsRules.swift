@@ -190,6 +190,10 @@ enum QuestionsRules {
     /// The question's own device on the service: any valid id (8 to 64 letters, digits, `_`, `-`).
     static func hostDeviceId(_ uuid: String) -> String { "host-" + uuid.lowercased() }
 
+    /// What goes to `POST /session`: `teamCode: true` asks the service for the second (team) code and private questions;
+    /// without it a session has one code. New sessions start closed: Start Session opens them (`POST .../open`).
+    static func createBody(title: String) -> [String: Any] { ["title": title, "teamCode": true] }
+
     /// What goes to `POST /session/:code/question`: the name stays empty so no card shows one.
     static func addBody(text: String, deviceId: String) -> [String: String] { ["text": text, "name": "", "deviceId": deviceId] }
 

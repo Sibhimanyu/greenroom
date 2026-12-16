@@ -86,6 +86,22 @@ final class WorkspacePlacesOnceTests: XCTestCase {
         XCTAssertTrue(runs.isCurrent(second))
     }
 
+    // Review: Snap Back during a start carries the unfinished opens over; choosing a workspace still cancels them.
+    func testSnapBackCarriesTheRunningOpensOverAndAWorkspaceCancelsThem() {
+        var runs = PlacementRun()
+        let start = runs.begin()
+        let snap = runs.beginCarryingOver()
+        XCTAssertTrue(runs.isCurrent(snap))
+        XCTAssertTrue(runs.isCurrent(start), "the start's unfinished open still counts")
+        let again = runs.beginCarryingOver()
+        XCTAssertTrue(runs.isCurrent(start)); XCTAssertTrue(runs.isCurrent(snap)); XCTAssertTrue(runs.isCurrent(again))
+        let other = runs.begin()
+        XCTAssertFalse(runs.isCurrent(start)); XCTAssertFalse(runs.isCurrent(snap)); XCTAssertFalse(runs.isCurrent(again))
+        XCTAssertTrue(runs.isCurrent(other))
+        runs.cancelAll()
+        XCTAssertFalse(runs.isCurrent(other))
+    }
+
     func testEndingTheSessionStalesEveryRun() {
         var runs = PlacementRun()
         let run = runs.begin()

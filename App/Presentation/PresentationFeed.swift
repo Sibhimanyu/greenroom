@@ -352,7 +352,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// (the page says `hello` if it is sharing). Never "disconnected": the presenter just arrived.
     func presenterRejoined() {
         holdVideo(); resetShareKind()
-        lock.lock(); let keep = statusCardKind == .stopped || statusCardKind == .waiting || slideDrawn; lock.unlock()
+        lock.lock(); let keep = PresentationRules.keepsStateOnRejoin(card: statusCardKind, slideDrawn: slideDrawn); lock.unlock()
         if !keep { showCard(.waiting) }
     }
 

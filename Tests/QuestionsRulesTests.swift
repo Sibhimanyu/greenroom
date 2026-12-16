@@ -209,6 +209,9 @@ final class QuestionsRulesTests: XCTestCase {
     func testAddBodyAndOutcome() {
         let id = QuestionsRules.hostDeviceId("ABCD-EF01")
         XCTAssertTrue((8...64).contains(id.count))
+        let create = QuestionsRules.createBody(title: "Talk")
+        XCTAssertEqual(create["teamCode"] as? Bool, true, "the service gives two codes only with this flag")
+        XCTAssertEqual(create["title"] as? String, "Talk")
         XCTAssertEqual(QuestionsRules.addBody(text: "Hi", deviceId: id), ["text": "Hi", "name": "", "deviceId": id])
         XCTAssertEqual(QuestionsRules.decodeCreatedId(Data(#"{"id":"123456"}"#.utf8)), "123456")
         XCTAssertNil(QuestionsRules.decodeCreatedId(Data("{}".utf8)))

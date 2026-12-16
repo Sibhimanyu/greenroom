@@ -197,7 +197,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         ownerName = config.ownerName
         camera2Name = config.camera2Name
         // R123 (P1): the last share picture is held while the Room has someone's share; the share ending drops it.
-        if !ProgramFreshnessRules.keepsShareFrame(room: room) { share = nil; shareSeen = 0 }
+        if !ProgramFreshnessRules.keepsShareFrame(room: room, frameSource: share?.userID) { share = nil; shareSeen = 0 }
         lock.unlock()
         cut(to: config.shot, fadeSeconds: shotFade)
     }
@@ -225,7 +225,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.lock(); defer { lock.unlock() }
         guard latestStage != nil else { return nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
-        let shareFrame = ProgramFreshnessRules.drawsShareFrame(room: room, hasFrame: share != nil) ? share : nil
+        let shareFrame = ProgramFreshnessRules.drawsShareFrame(room: room, hasFrame: share != nil, frameSource: share?.userID) ? share : nil
         return ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
                                   share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName, camera2Name: camera2Name,
                                   overlay: overlayFrame(now: now))
@@ -475,7 +475,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         }
         if let f = fade, ShotFade.mix(cutAt: f.cutAt, now: now, fadesOn: true, duration: f.duration) >= 1 { fade = nil; fadeFrom = nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
-        let shareFrame = ProgramFreshnessRules.drawsShareFrame(room: room, hasFrame: share != nil) ? share : nil
+        let shareFrame = ProgramFreshnessRules.drawsShareFrame(room: room, hasFrame: share != nil, frameSource: share?.userID) ? share : nil
         let inputs = ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
                                         share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName, camera2Name: camera2Name,
                                         overlay: overlayFrame(now: now))
@@ -567,5 +567,5 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     }
 
     /// R123 (P1): a picture of someone else's share has arrived (and the share has not ended since).
-    var sharePictureArrived: Bool { lock.lock(); defer { lock.unlock() }; return share != nil }
+    var sharePictureArrived: Bool { lock.lock(); defer { lock.unlock() }; return share.map { ProgramFreshnessRules.frameIsOfTheShare(room: room, frameSource: $0.userID) } ?? false }
 }

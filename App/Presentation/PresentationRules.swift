@@ -11,6 +11,17 @@ import Foundation
 
 enum PresentationRules {
 
+    /// The presenter's page came back (`joined`): whether the screen slot keeps what it shows. A stopped or waiting card
+    /// stays; a slide that is drawn stays only when no status card is up, so "The presenter disconnected" goes away when a
+    /// PDF presenter comes back (the card, not the slide, is what is on the screen).
+    static func keepsStateOnRejoin(card: StatusCard?, slideDrawn: Bool) -> Bool {
+        switch card {
+        case .stopped, .waiting: return true
+        case .disconnected: return false
+        case nil: return slideDrawn
+        }
+    }
+
     // MARK: Slides
 
     /// The width every slide is drawn at for the screen slot.

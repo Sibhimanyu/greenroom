@@ -240,10 +240,22 @@ enum ProgramFreshnessRules {
     }
 
     /// Whether the held share frame is drawn: while the Room has someone else's share, whatever the frame's age.
-    static func drawsShareFrame(room: Room, hasFrame: Bool) -> Bool { hasFrame && room.hasRemoteShare }
+    static func drawsShareFrame(room: Room, hasFrame: Bool, frameSource: UInt32? = nil) -> Bool {
+        hasFrame && room.hasRemoteShare && frameIsOfTheShare(room: room, frameSource: frameSource)
+    }
+
+    /// A held frame belongs to the share the Room has now: a share frame's `userID` is its source id, and when Bob's
+    /// share replaces Ana's between ticks Ana's last frame must not be drawn under Bob's name (he is "waiting").
+    /// No frame source given, or the Room does not know the share's source: nothing says it is another share.
+    static func frameIsOfTheShare(room: Room, frameSource: UInt32?) -> Bool {
+        guard let frameSource, let source = room.shareSourceID else { return true }
+        return frameSource == source
+    }
 
     /// Whether the held share frame is kept (false: the share ended, drop it so the next share waits for its own picture).
-    static func keepsShareFrame(room: Room) -> Bool { room.hasRemoteShare }
+    static func keepsShareFrame(room: Room, frameSource: UInt32? = nil) -> Bool {
+        room.hasRemoteShare && frameIsOfTheShare(room: room, frameSource: frameSource)
+    }
 }
 
 enum DirectorFeed: Equatable { case stage, program }

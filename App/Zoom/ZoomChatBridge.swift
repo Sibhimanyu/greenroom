@@ -97,6 +97,11 @@ struct ChatMessage: Identifiable {
     /// For a private message, the person on the other side (the sender when it
     /// came to you, the receiver when you sent it). A reply goes back to them.
     var privatePartnerID: UInt32 = 0
+    /// Zoom's type is `To_All`. False for a panelist-only or waiting-room chat: shown in the meeting window's chat,
+    /// but never on the recording (`ChatIntakeRules.isPrivateForRecording`).
+    var toEveryone = true
+    /// The recording's reading of "private".
+    var isPrivateForRecording: Bool { ChatIntakeRules.isPrivateForRecording(privateTo: privateTo, toEveryone: toEveryone) }
 
     var isFile: Bool { attachment != nil }
 
@@ -335,7 +340,8 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
             privateTo: isPrivate ? chatInfo.getReceiverDisplayName() : nil,
             threadID: threadID.isEmpty ? nil : threadID,
             senderUserID: chatInfo.getSenderUserID(),
-            privatePartnerID: isPrivate ? (fromMe ? chatInfo.getReceiverUserID() : chatInfo.getSenderUserID()) : 0
+            privatePartnerID: isPrivate ? (fromMe ? chatInfo.getReceiverUserID() : chatInfo.getSenderUserID()) : 0,
+            toEveryone: type == ZoomSDKChatMessageType_To_All
         ))
     }
 

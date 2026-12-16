@@ -121,6 +121,17 @@ final class RoomTests: XCTestCase {
         }
     }
 
+    // Review: Bob's share replaces Ana's between ticks; Ana's held frame must not be drawn under Bob's name.
+    func testAHeldFrameOfAnotherShareIsNotDrawnForTheNewSharer() {
+        let bobRoom = RoomRules.make(FakeZoom(members: [me, ana, ben], share: RoomRemoteShare(userID: 11, sourceID: 6)),
+                                     facts { $0.sharePictureArrived = true })
+        XCTAssertFalse(ProgramFreshnessRules.drawsShareFrame(room: bobRoom, hasFrame: true, frameSource: 5), "source 5 was Ana's share")
+        XCTAssertFalse(ProgramFreshnessRules.keepsShareFrame(room: bobRoom, frameSource: 5))
+        XCTAssertTrue(ProgramFreshnessRules.drawsShareFrame(room: bobRoom, hasFrame: true, frameSource: 6))
+        XCTAssertTrue(ProgramFreshnessRules.keepsShareFrame(room: bobRoom, frameSource: 6))
+        XCTAssertFalse(ProgramFreshnessRules.frameIsOfTheShare(room: bobRoom, frameSource: 5))
+    }
+
     // Spec: studio-recording R123 (P1)
     func testOncePictureArrivedTheLastFrameIsHeldUntilTheShareEnds() {
         let room = remoteRoom(arrived: true)

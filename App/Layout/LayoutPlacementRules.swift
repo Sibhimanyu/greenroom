@@ -155,14 +155,19 @@ enum LayoutPlacementRules {
 /// workspace, a stop) cancels it, so a late window never lands on top of a newer decision.
 struct PlacementRun: Equatable {
     private(set) var number = 0
+    /// Earlier runs whose unfinished work still counts (Snap Back during a start: the apps still launching are placed).
+    private var carried: Set<Int> = []
 
     /// Starts a run; every earlier run is stale from now on.
-    mutating func begin() -> Int { number += 1; return number }
+    mutating func begin() -> Int { number += 1; carried.removeAll(); return number }
+
+    /// Starts a run that keeps the earlier runs' unfinished work alive (Snap Back during a start).
+    mutating func beginCarryingOver() -> Int { carried.insert(number); number += 1; return number }
 
     /// Ends every run without starting one (the session is over).
-    mutating func cancelAll() { number += 1 }
+    mutating func cancelAll() { number += 1; carried.removeAll() }
 
-    func isCurrent(_ run: Int) -> Bool { run == number }
+    func isCurrent(_ run: Int) -> Bool { run == number || carried.contains(run) }
 }
 
 // MARK: - What the owner closed

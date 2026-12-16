@@ -3177,7 +3177,7 @@ final class CoordinatorController: ObservableObject {
                 id: message.id,
                 sender: message.isOutgoing ? "You" : message.senderName,
                 fromMe: message.isOutgoing,
-                isPrivate: message.privateTo != nil,
+                isPrivate: message.isPrivateForRecording,
                 recipient: message.isOutgoing ? message.privateTo : nil,
                 text: message.content,
                 files: message.attachment.map { [$0.name] } ?? [],

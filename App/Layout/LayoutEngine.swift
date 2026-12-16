@@ -53,7 +53,10 @@ final class LayoutEngine {
     private var runs = PlacementRun()
 
     /// A run starts: every earlier one that is still waiting for a window is stale from now on.
-    private func beginRun() -> Int {
+    /// `carryingOver` (Snap Back): the apps still launching or parked for a full-screen display stay wanted, and the
+    /// desktop watch goes on. Choosing another workspace (`false`) cancels them.
+    private func beginRun(carryingOver: Bool = false) -> Int {
+        if carryingOver { return runs.beginCarryingOver() }
         pendingApps.removeAll()
         stopWatchingDesktop()
         return runs.begin()
@@ -226,6 +229,8 @@ final class LayoutEngine {
             let name = AppCatalog.displayName(forBundleID: app.bundleID) ?? app.bundleID
             let minimised = Visibility.opensMinimised(piece: placed.piece)
             let work: @MainActor () async -> Void = { [self] in
+                openingPieces.insert(placed.piece.id)
+                defer { openingPieces.remove(placed.piece.id) }
                 log("Opening \(name)\u{2026}")
                 if let line = await MainPaneManager.openWindow(bundleID: app.bundleID, url: app.url, frame: frame,
                                                                activates: activates, isCurrent: isCurrent) {
@@ -246,10 +251,12 @@ final class LayoutEngine {
     func repositionApps(_ template: LayoutTemplate) async {
         let r = resolve(template, logNotes: true)
         let frames = tileFrames(r)
-        let run = beginRun()
+        let run = beginRun(carryingOver: true)
         let isCurrent: @MainActor () -> Bool = { [weak self] in self?.runs.isCurrent(run) ?? false }
         for placed in r.apps {
             guard let app = placed.piece.kind.app, let frame = frames[placed.piece.id] else { continue }
+            // Still launching or parked from the start: that open places it (carried over), a second pass would only race it.
+            if openingPieces.contains(placed.piece.id) || pendingApps.contains(where: { $0.pieceID == placed.piece.id }) { continue }
             let name = AppCatalog.displayName(forBundleID: app.bundleID) ?? app.bundleID
             let work: @MainActor () async -> Void = { [self] in
                 if let line = await MainPaneManager.repositionFrontWindow(bundleID: app.bundleID, frame: frame, isCurrent: isCurrent) {
@@ -408,11 +415,14 @@ final class LayoutEngine {
     /// Windows of other apps that wait until their display shows its desktop: a pending first placement.
     private struct PendingApp {
         let run: Int
+        let pieceID: UUID
         let displayUUID: String
         let name: String
         let work: @MainActor () async -> Void
     }
     private var pendingApps: [PendingApp] = []
+    /// Pieces whose open is running now (launching, waiting for a window).
+    private var openingPieces: Set<UUID> = []
     private var desktopObserver: NSObjectProtocol?
     /// Numbers the passes that land our own windows, so a late sweep of an old pass does nothing.
     private var landingRun = PlacementRun()
@@ -438,7 +448,7 @@ final class LayoutEngine {
         log(WindowLandingRules.logLine(window: name, display: displayName(screen), landing: landing))
         guard landing == .wait else { return false }
         if pendingApps.isEmpty { log(WindowLandingRules.waitingNotice(display: displayName(screen))) }
-        pendingApps.append(PendingApp(run: run, displayUUID: placed.screen.id, name: name, work: work))
+        pendingApps.append(PendingApp(run: run, pieceID: placed.piece.id, displayUUID: placed.screen.id, name: name, work: work))
         watchDesktop()
         return true
     }
@@ -447,8 +457,13 @@ final class LayoutEngine {
         guard desktopObserver == nil else { return }
         desktopObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: DesktopLanding.desktopChanged, object: nil, queue: .main) { [weak self] _ in
-            // The Space animation is still running when this arrives.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { self?.releasePendingApps() } }
+            // The Space animation is still running when this arrives, and the display can take a moment to report its
+            // desktop: look again at about 1.5 s and 3 s while anything is still waiting, then stop.
+            for delay in [0.6, 1.5, 3.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    MainActor.assumeIsolated { if self?.pendingApps.isEmpty == false { self?.releasePendingApps() } }
+                }
+            }
         }
     }
 
@@ -461,7 +476,7 @@ final class LayoutEngine {
     private func releasePendingApps() {
         var stillWaiting: [PendingApp] = []
         for pending in pendingApps {
-            guard runs.isCurrent(pending.run) else { continue }
+            guard runs.isCurrent(pending.run) else { continue }   // a carried-over run still counts
             if let screen = DisplayResolver.screen(forUUID: pending.displayUUID), DesktopLanding.displayIsFullScreen(screen) {
                 stillWaiting.append(pending)
             } else {

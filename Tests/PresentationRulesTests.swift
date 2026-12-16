@@ -128,4 +128,14 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertLessThan(block * 1920, 1080 * 0.3)
         XCTAssertGreaterThan(R.statusCardTitleFont, R.statusCardLineFont)
     }
+
+    // Review: a PDF presenter coming back clears "The presenter disconnected".
+    func testARejoinKeepsASlideOnlyWhenNoStatusCardIsUp() {
+        typealias R = PresentationRules
+        XCTAssertTrue(R.keepsStateOnRejoin(card: nil, slideDrawn: true))
+        XCTAssertFalse(R.keepsStateOnRejoin(card: nil, slideDrawn: false))
+        XCTAssertFalse(R.keepsStateOnRejoin(card: .disconnected, slideDrawn: true))
+        XCTAssertTrue(R.keepsStateOnRejoin(card: .stopped, slideDrawn: false))
+        XCTAssertTrue(R.keepsStateOnRejoin(card: .waiting, slideDrawn: false))
+    }
 }

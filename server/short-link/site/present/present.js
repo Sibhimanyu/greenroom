@@ -951,7 +951,7 @@
     wake();
     media.then((s) => {
       if (my !== shareGen || mode !== "link") { s.getTracks().forEach((t) => t.stop()); return; }
-      stream = s; tShare(); tMark("picked");
+      stream = s; regrabTries = 0; tShare(); tMark("picked");
       // The browser's own "Stop sharing" counts as Stop.
       s.getVideoTracks()[0].addEventListener("ended", () => { if (stream === s && (mode === "link" || mode === "tab")) stopPresenting(""); });
       const warn = Rules.surfaceWarning((s.getVideoTracks()[0].getSettings() || {}).displaySurface);
@@ -1094,7 +1094,8 @@
     } else {
       const v = d.video = document.createElement("video");
       v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([track]);
-      v.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+      // Full-size and off screen, not 2 px: Safari may size the capture to the element that shows it (2026-12-16: 640x412 from a 1496x966 screen).
+      v.style.cssText = "position:fixed;left:-99999px;top:0;width:1920px;height:1080px;opacity:0;pointer-events:none";
       document.body.appendChild(v);
       const hasVfc = "requestVideoFrameCallback" in v;
       const tick = () => {
@@ -1153,8 +1154,22 @@
   }
   // A shared window that is small is shown small: say so to the presenter (the Mac's card says it too, from `stats`).
   function smallCheck(d) {
-    const cap = captureNow(d), small = Rules.captureSmall(cap.frameW, cap.frameH);
-    el.liveSmall.textContent = small ? Rules.SMALL_CAPTURE_LINE : ""; el.liveSmall.hidden = !small;
+    const cap = captureNow(d), line = Rules.smallLine(cap.surface, cap.frameW, cap.frameH);
+    el.liveSmall.textContent = line || ""; el.liveSmall.hidden = !line;
+    regrabCheck(cap);
+  }
+  // A whole screen that arrives well under the screen's size: ask for full size again (a couple of times, then quietly stop).
+  // The encoder follows by itself: a frame of a new size is a new configuration (dvEncode), so no frame is lost to the old one.
+  let regrabTries = 0, regrabAt = 0;
+  function regrabCheck(cap) {
+    const track = stream && stream.getVideoTracks()[0];
+    if (!track || !track.applyConstraints) return;
+    const act = Rules.regrab({ surface: cap.surface, capW: cap.frameW, capH: cap.frameH, screenW: screen.width, screenH: screen.height, dpr: window.devicePixelRatio || 1, tries: regrabTries });
+    if (act.action === "ok") { regrabTries = 0; return; }
+    if (act.action !== "ask" || performance.now() - regrabAt < Rules.REGRAB_WAIT_MS) return;
+    regrabTries++; regrabAt = performance.now();
+    console.info("greenroom: the screen capture is small (" + cap.frameW + "x" + cap.frameH + "); asking for " + act.size.w + "x" + act.size.h, "try", regrabTries);
+    track.applyConstraints(Rules.regrabConstraints(act.size, targetFps())).catch(() => {});
   }
   async function dvConfigure(d, srcW, srcH) {
     d.configuring = true; d.srcSize = srcW + "x" + srcH;

@@ -122,7 +122,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The console's Presenter line while the presenter's laptop plays the picture on the room screen.
     var roomScreenLine: String? {
         lock.lock(); defer { lock.unlock() }
-        if case .presenterVideo(.roomScreen) = pictureKind() { return "Room screen: on the presenter\u{2019}s laptop" }
+        if case .presenterVideo(.roomScreen) = pictureKind() { return PresenterCardRules.roomLine }
         return nil
     }
 

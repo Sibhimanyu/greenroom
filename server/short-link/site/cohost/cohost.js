@@ -315,14 +315,15 @@
       return card("Screen", '<div class="cards" role="group" aria-label="Screen">' + sl + up + "</div>");
     },
     questions(st) {
-      const list = R.sortQuestions(st.questions, qMode);
-      let h = '<div class="line"><div class="tabs2" role="group" aria-label="Order"><button data-local="qmode" data-val="top" aria-pressed="' + (qMode === "top") + '">Top</button><button data-local="qmode" data-val="new" aria-pressed="' + (qMode === "new") + '">New</button></div><span class="grow"></span>' +
+      const qv = R.questionView(!!st.everyoneSees, qMode);
+      const list = R.sortQuestions(st.questions, qv.mode);
+      let h = '<div class="line">' + (qv.showsSwitch ? '<div class="tabs2" role="group" aria-label="Order"><button data-local="qmode" data-val="top" aria-pressed="' + (qv.mode === "top") + '">Top</button><button data-local="qmode" data-val="new" aria-pressed="' + (qv.mode === "new") + '">New</button></div>' : "") + '<span class="grow"></span>' +
         B("Start fresh", { act: "startFresh", two: true, sure: "Sure? Clear all" }) + "</div>";
       h += Sw("Everyone sees all questions", !!st.everyoneSees, "setEveryoneSees", { on: !st.everyoneSees });
       if (st.questionsLink) h += '<div class="linkbox">' + esc(st.questionsLink) + '</div><div class="line">' + B("Copy link", { local: "copy", val: st.questionsLink }) + "</div>";
       if (st.questionsNote) h += '<p class="small">' + esc(st.questionsNote) + "</p>";
       if (st.questionsProblem) h += '<p class="small err-t">' + esc(st.questionsProblem) + "</p>";
-      h += '<div class="qlist">' + (list.map((q) => '<div class="qrow ' + esc(q.status) + '"><div class="qtext">' + esc(q.text) + '</div><div class="qmeta"><span>' + esc(q.name || "Anonymous") + "</span><span>" + (q.votes || 0) + " vote" + (q.votes === 1 ? "" : "s") + "</span>" +
+      h += '<div class="qlist">' + (list.map((q) => '<div class="qrow ' + esc(q.status) + '"><div class="qtext">' + esc(q.text) + '</div><div class="qmeta"><span>' + esc(q.name || "Anonymous") + "</span>" + (qv.showsVotes ? "<span>" + (q.votes || 0) + " vote" + (q.votes === 1 ? "" : "s") + "</span>" : "") +
         (q.status !== "new" ? '<span class="badge' + (q.status === "shown" ? "" : " muted") + '">' + esc(q.status === "shown" ? "On screen" : q.status === "answered" ? "Answered" : "Hidden") + "</span>" : "") + '</div>' + (q.reply ? '<div class="small">Replied: ' + esc(q.reply) + "</div>" : "") + '<div class="qacts">' + B(q.reply ? "Edit reply" : "Reply", { local: "reply", val: q.id }) +
         R.questionButtons(q).map((b) => B(b.label, { act: "question", args: { action: b.action, questionId: q.id }, two: b.action === "remove", sure: "Sure?", cls: b.action === "show" ? "pri" : "" })).join("") + "</div></div>").join("") || '<p class="small">No questions yet.</p>') + "</div>";
       return card("Questions", '<div class="stack">' + h + "</div>");
@@ -358,7 +359,7 @@
   };
 
   const QADD = '<div class="card"><div class="stack"><input id="qAddBox" class="note" type="text" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="Add a question" aria-label="Add a question"></div></div>';
-  const NOTES = '<div class="card"><h2>Notes</h2><div class="stack"><textarea id="noteBox" class="note" maxlength="2000" placeholder="Write a note for this moment" aria-label="Note"></textarea>' +
+  const NOTES = '<div class="card"><h2>Notes</h2><p class="small" id="noteReason" hidden></p><div class="stack" id="noteBody"><textarea id="noteBox" class="note" maxlength="2000" placeholder="Write a note for this moment" aria-label="Note"></textarea>' +
     '<div class="line"><button class="b pri" id="noteSave" data-local="noteSave">Save note</button><button class="b" data-act="markMoment">Add marker</button><span class="grow"></span></div><p id="noteStat" class="small"></p></div></div>';
   const PREVIEW = '<div><div class="prog"><img id="progImg" alt="Program picture" hidden><div class="none" id="progNone">The picture shows up here once the Mac sends it.</div></div><p class="ago" id="progAgo"></p></div>';
 
@@ -412,7 +413,14 @@
     }
     applyLevels(); noteStat();
   }
-  function noteStat() { const e = $("noteStat"); if (e && state) e.textContent = (state.notesSaved || 0) + " saved" + (state.noteStamp ? " · last at " + state.noteStamp : ""); }
+  // Notes fold to their title and one quiet line while no take is open (R.notesBlock).
+  function noteFold() {
+    const why = state ? R.notesBlock(state) : R.NOTES_BLOCK;
+    const r = $("noteReason"), b = $("noteBody");
+    if (r) { r.textContent = why || ""; r.hidden = !why; }
+    if (b) b.hidden = !!why;
+  }
+  function noteStat() { noteFold(); const e = $("noteStat"); if (e && state) e.textContent = (state.notesSaved || 0) + " saved" + (state.noteStamp ? " · last at " + state.noteStamp : ""); }
   function applyLevels() {
     const live = Date.now() - levelsAt < 1500;
     document.querySelectorAll("[data-meter]").forEach((m) => { const v = live ? levels[m.dataset.meter] || 0 : 0; m.firstElementChild.style.width = Math.round(Math.max(0, Math.min(1, v)) * 100) + "%"; });
@@ -457,6 +465,8 @@
       if (el.dataset.local === "addSlide") return $("fileIn").click();
       if (el.dataset.local === "copy") { try { navigator.clipboard.writeText(v).then(() => toast("Link copied"), () => toast("Copy it by hand from the box", true)); } catch (_) { toast("Copy it by hand from the box", true); } return; }
       if (el.dataset.local === "noteSave") {
+        const why = R.notesBlock(state);
+        if (why) return toast(why, true);
         const t = ($("noteBox").value || "").trim();
         if (!R.noteOk(t)) return toast("Write a note first.", true);
         return send("note", { text: t });

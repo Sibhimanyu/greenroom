@@ -129,6 +129,8 @@ struct StageConsoleModel {
     /// Where a note typed now lands ("12:48").
     var noteStamp = "0:00"
     var notesSaved = 0
+    /// Why no note can be taken now (`NotesRules.block`, the one rule); nil while a take is open.
+    var notesBlock: String? = nil
 
     // Sources
     var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
@@ -189,6 +191,8 @@ private struct ConsoleCard<Content: View>: View {
 /// The mono eyebrow over a section ("PRESENTER"), with an optional trailing control.
 private struct ConsoleEyebrow<Trailing: View>: View {
     let title: String
+    /// A header whose trailing control comes and goes keeps one height, so nothing below it jumps.
+    var minHeight: CGFloat = 0
     @ViewBuilder var trailing: Trailing
     var body: some View {
         HStack(spacing: 6) {
@@ -197,6 +201,7 @@ private struct ConsoleEyebrow<Trailing: View>: View {
             Spacer(minLength: 6)
             trailing
         }
+        .frame(minHeight: minHeight)
     }
 }
 
@@ -217,6 +222,18 @@ private struct ConsoleLinkButton: View {
 }
 
 /// A source's glyph in its small rounded square.
+/// A quiet word that acts (secondary, not green): Remove and its like.
+private struct ConsoleQuietButton: View {
+    let title: String
+    var help: String?
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { Text(title).font(.system(size: 12)).foregroundStyle(.secondary) }
+            .buttonStyle(.plain)
+            .help(help ?? title)
+    }
+}
+
 private struct ConsoleGlyph: View {
     let symbol: String
     var body: some View {
@@ -348,8 +365,18 @@ struct StageConsoleSidebar: View {
     let model: StageConsoleModel
     @State private var confirmingRemove = false
     @State private var showTeamQR = false
+    @State private var fullScreen = false
 
     var body: some View {
+        GeometryReader { geo in
+            sidebarScroll(safeTop: geo.safeAreaInsets.top)
+        }
+        .onAppear { fullScreen = MainWindow.current?.styleMask.contains(.fullScreen) ?? false }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { _ in fullScreen = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in fullScreen = false }
+    }
+
+    private func sidebarScroll(safeTop: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 codeBanner
@@ -360,7 +387,8 @@ struct StageConsoleSidebar: View {
                 onTheScreenSection
             }
             .padding(.horizontal, 14)
-            .padding(.top, 52)    // clear of the traffic lights
+            // The window's own title-bar inset is already above this; only the rest (StageConsoleRules.sidebarTopInset).
+            .padding(.top, StageConsoleRules.sidebarTopInset(safeTop: safeTop, fullScreen: fullScreen))
             .padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden)
@@ -413,63 +441,57 @@ struct StageConsoleSidebar: View {
 
     // MARK: Presenter
 
+    /// One card for every state (S10.27): the title row (dot, state, Stop for slides, a quiet Remove), then only what the state
+    /// has: its detail, the three facts while a picture streams, one amber warning, where it shows, the slide buttons, a knock.
     private var presenterSection: some View {
         let p = StageConsoleRules.presenter(model.phase)
         let tile = model.presentation
+        let streaming = PresenterCardRules.showsFacts(model.phase)
         return VStack(alignment: .leading, spacing: 8) {
             ConsoleEyebrow(title: StageConsoleRules.presenterTitle) {}
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        ConsoleGlyph(symbol: "display")
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 6) {
-                                Circle().fill(p.tone == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary))
-                                    .frame(width: 7, height: 7)
-                                Text(p.text).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                            }
-                            if case .streaming = model.phase {
-                                PresenterQualityLine(fallback: tile.detail)
-                            } else {
-                                Text(tile.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            PresenterConnectionLine()
-                            if let line = model.presenterRoomLine {
-                                Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 4)
-                        if case .slides = model.phase {
-                            Button("Stop") { model.actions.stopPresenting() }
-                                .controlSize(.small).help(StageConsoleRules.stopPresenterHelp)
-                        }
+                    presenterTitleRow(p)
+                    if !streaming, !tile.detail.isEmpty, tile.detail != p.text {
+                        Text(tile.detail).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if streaming { PresenterFactsView(fallback: tile.detail) }
+                    if let line = model.presenterRoomLine {
+                        Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if tile.stepping { slideStepper(tile) }
                     if !tile.isSource {
                         Button("Put the slides in the recording") { model.actions.usePresentation() }
                             .controlSize(.small)
                     }
-                    if model.presenterConnected { removeRow }
                     if let knock = model.knock { knockRow(knock) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
-    /// Remove the presenter: one press asks, the second confirms (it is not Stop, which only stops the slides).
-    @ViewBuilder private var removeRow: some View {
-        if confirmingRemove {
-            HStack(spacing: 8) {
-                Text(StageConsoleRules.removePresenterAsk).font(.system(size: 12, weight: .medium))
+    /// Status dot, the state in words, and at the right Stop (slides only) and Remove, both quiet. Remove asks first.
+    private func presenterTitleRow(_ p: StageConsoleRules.Presenter) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(p.tone == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary)).frame(width: 7, height: 7)
+            if confirmingRemove {
+                Text(StageConsoleRules.removePresenterAsk).font(.system(size: 13, weight: .semibold))
                 Spacer(minLength: 4)
                 Button(StageConsoleRules.removePresenterTitle, role: .destructive) { confirmingRemove = false; model.actions.removePresenter() }
                 Button("Cancel") { confirmingRemove = false }
+            } else {
+                Text(p.text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if case .slides = model.phase {
+                    Button("Stop") { model.actions.stopPresenting() }.help(StageConsoleRules.stopPresenterHelp)
+                }
+                if model.presenterConnected {
+                    ConsoleQuietButton(title: StageConsoleRules.removePresenterTitle, help: StageConsoleRules.removePresenterHelp) { confirmingRemove = true }
+                }
             }
-            .controlSize(.small)
-        } else {
-            Button(StageConsoleRules.removePresenterTitle) { confirmingRemove = true }
-                .controlSize(.small).help(StageConsoleRules.removePresenterHelp)
         }
+        .controlSize(.small)
     }
 
     private func slideStepper(_ tile: StageConsoleRules.PresentationTile) -> some View {
@@ -639,18 +661,15 @@ private struct AddQuestionField: View {
     @State private var text = ""
 
     var body: some View {
-        TextField(QuestionsRules.addPlaceholder, text: $text)
-            .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12))
-            .onChange(of: text) { _, new in
-                if new.count > QuestionsRules.maxQuestionLength { text = String(new.prefix(QuestionsRules.maxQuestionLength)) }
-            }
-            .onSubmit {
-                guard case .ok(let clean) = QuestionsRules.cleanQuestion(text) else { text = ""; return }
-                add(clean)
-                text = ""
-            }
-            .accessibilityLabel(QuestionsRules.addPlaceholder)
+        // The notes box's own look (`ConsoleLineField`), one line.
+        ConsoleLineField(placeholder: QuestionsRules.addPlaceholder, text: $text) {
+            guard case .ok(let clean) = QuestionsRules.cleanQuestion(text) else { text = ""; return }
+            add(clean)
+            text = ""
+        }
+        .onChange(of: text) { _, new in
+            if new.count > QuestionsRules.maxQuestionLength { text = String(new.prefix(QuestionsRules.maxQuestionLength)) }
+        }
     }
 }
 
@@ -715,6 +734,7 @@ private struct CoHostCard: View {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)   // as wide as the other cards, whatever it says
     }
 
     private func knockRow(_ request: CoHostRules.Request) -> some View {
@@ -742,8 +762,8 @@ struct StageConsoleContent: View {
     let program: ProgramPreviewFeed
     @Binding var draft: String
 
+    /// The person's last Top / New choice; it only counts while everyone sees all questions (`QuestionsRules.listView`).
     @State private var order: QuestionOrder = .top
-    @FocusState private var notesFocused: Bool
 
     private static let gap: CGFloat = 16
     private static let cardsHeight: CGFloat = 214   // two rows: layouts, then the screen (S15.8)
@@ -894,18 +914,20 @@ struct StageConsoleContent: View {
     // MARK: Questions
 
     private var questionsCard: some View {
-        let rows = QuestionsRules.ordered(model.questions, by: order)
+        let view = QuestionsRules.listView(everyoneSees: model.everyoneSees, choice: order)
+        let rows = QuestionsRules.ordered(model.questions, by: view.order)
         let shown = QuestionsRules.showsList(sessionStarted: model.sessionStarted)
         return ConsoleCard {
             VStack(alignment: .leading, spacing: 8) {
-                ConsoleEyebrow(title: shown ? "Questions \u{00B7} \(rows.count)" : "Questions") {
+                ConsoleEyebrow(title: shown ? "Questions \u{00B7} \(rows.count)" : "Questions", minHeight: 22) {
                     HStack(spacing: 6) {
                         // DESIGN.md: anything sent to a hosted service reads amber.
                         Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
                             .help("Questions and the session code go through a hosted service, so phones on any network can reach them.")
                             .accessibilityLabel("Goes through a hosted service")
-                        if shown {
+                        if shown, view.showsSwitch {
                             GreenroomSegmented("Order", selection: $order, options: QuestionOrder.allCases) { Text($0.rawValue) }
+                                .transition(.opacity)
                         }
                     }
                 }
@@ -943,53 +965,48 @@ struct StageConsoleContent: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(rows) { q in QuestionRow(question: q, perform: { model.actions.perform($0, q.id) }, reply: { model.actions.replyToQuestion(q.id, $0) }) }
+                            ForEach(rows) { q in QuestionRow(question: q, perform: { model.actions.perform($0, q.id) }, reply: { model.actions.replyToQuestion(q.id, $0) }, showsVotes: view.showsVotes) }
                         }
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .animation(Collapse.animation, value: view.showsSwitch)
         }
     }
 
     // MARK: Notes
 
     private var notesCard: some View {
-        ConsoleCard {
+        let block = model.notesBlock
+        return ConsoleCard {
             VStack(alignment: .leading, spacing: 8) {
-                ConsoleEyebrow(title: "Notes") {
-                    ConsoleLinkButton(title: StageConsoleRules.markMomentTitle,
-                                      help: StageConsoleRules.markMomentHelp(recording: model.recording),
-                                      reason: model.recording ? nil : StageConsoleRules.notRecordingReason) { model.actions.markMoment() }
-                }
-                ZStack(alignment: .topLeading) {
-                    TextEditor(text: $draft)
-                        .font(.system(size: 13))
-                        .scrollContentBackground(.hidden)
-                        .focused($notesFocused)
-                        .padding(4)
-                    if draft.isEmpty {
-                        Text(StageConsoleRules.notesPrompt(clock: model.noteStamp, recording: model.recording))
-                            .font(.system(size: 13)).foregroundStyle(.tertiary)
-                            .padding(.horizontal, 9).padding(.vertical, 12)
-                            .allowsHitTesting(false)
+                ConsoleEyebrow(title: "Notes", minHeight: 22) {
+                    if block == nil {
+                        ConsoleLinkButton(title: StageConsoleRules.markMomentTitle,
+                                          help: StageConsoleRules.markMomentHelp(recording: true), reason: nil) { model.actions.markMoment() }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(notesFocused ? Brand.green : Color.primary.opacity(0.12), lineWidth: notesFocused ? 2 : 1))
-                HStack {
-                    Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Button("Save note") { model.actions.commitNote() }
-                        .controlSize(.small)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
-                        .help("Saves the note at the moment you began typing (\u{2318}Return).")
+                if let block {
+                    // Not recording: the card folds to its title and this one quiet line (NotesRules).
+                    Text(block).font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    ConsoleTextArea(placeholder: NotesRules.prompt(clock: model.noteStamp), text: $draft)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    HStack {
+                        Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Button("Save note") { model.actions.commitNote() }
+                            .controlSize(.small)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
+                            .help("Saves the note at the moment you began typing (\u{2318}Return).")
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: block == nil ? .infinity : nil, alignment: .topLeading)
+            .animation(Collapse.animation, value: block == nil)
         }
     }
 }
@@ -1007,46 +1024,49 @@ struct ConsoleMeter: NSViewRepresentable {
     func updateNSView(_ view: LevelMeterView, context: Context) { view.level = level }
 }
 
-/// The Presenter card's second line while video flows: size, rate, and an amber note when it may look soft. It observes the
-/// stats object itself, so a tick redraws this view only, not the console.
-private struct PresenterQualityLine: View {
+/// The Presenter card while a picture streams (S10.27): three labelled facts in a fixed grid (so a changing value never moves
+/// the row), then one amber warning that wraps and says what to do. It observes the stats object itself, so a tick redraws this
+/// view only, not the console. The words come from `PresenterCardRules`.
+private struct PresenterFactsView: View {
     let fallback: String
     @ObservedObject private var monitor = PresenterVideoMonitor.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            statsLine(StageConsoleRules.presenterSubtitle(quality: monitor.quality, fallback: fallback, sharp: monitor.sharp))
-            if let warning = monitor.quality?.warning {
-                Text(warning).font(.system(size: 11)).foregroundStyle(Brand.netText).lineLimit(1)
+        VStack(alignment: .leading, spacing: 8) {
+            if let q = monitor.quality {
+                let f = PresenterCardRules.facts(q, verdict: monitor.verdict, sharp: monitor.sharp, connectionLine: monitor.connection)
+                HStack(alignment: .top, spacing: 8) {
+                    fact(f.sharp ? "Picture \u{00B7} \(PresenterCardRules.sharpWord)" : "Picture", f.picture, help: f.pictureHelp)
+                    fact("Speed", f.speed, help: f.speedHelp)
+                    fact("Connection", f.connection.rawValue, help: f.connectionHelp)
+                }
+                if let warning = q.warning {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill").imageScale(.small).foregroundStyle(Brand.net)
+                            .accessibilityHidden(true)
+                        Text(warning).font(.system(size: 11)).foregroundStyle(Brand.netText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                Text(fallback).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .onAppear { monitor.watch(true) }
         .onDisappear { monitor.watch(false) }
     }
 
-    /// One line, never wrapped: when it does not fit, the bitrate part is dropped so "steady" never sits alone on a second line.
-    private func statsLine(_ text: String) -> some View {
-        let parts = text.components(separatedBy: " \u{00B7} ")
-        let short = parts.filter { !$0.hasSuffix("kbps") && !$0.hasSuffix("Mbps") }.joined(separator: " \u{00B7} ")
-        return ViewThatFits(in: .horizontal) {
-            line(text)
-            line(short)
-            line(short).minimumScaleFactor(0.8)
+    /// Small label over a value in tabular figures; every fact takes an equal third, so nothing shifts as values change.
+    private func fact(_ label: String, _ value: String, help: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label.uppercased()).font(.system(size: 9, weight: .semibold, design: .monospaced)).tracking(0.5)
+                .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).font(.system(size: 13, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
         }
-    }
-
-    private func line(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label): \(value)")
     }
 }
 
-/// S17: "Connection: great · 18 Mbps · same Wi-Fi" under the Presenter card's lines, once the presenter's page has checked.
-private struct PresenterConnectionLine: View {
-    @ObservedObject private var monitor = PresenterVideoMonitor.shared
-
-    var body: some View {
-        if let line = monitor.connection {
-            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-        }
-    }
-}

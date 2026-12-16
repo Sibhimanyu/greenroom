@@ -170,6 +170,15 @@
     else list.sort((a, b) => t(b) - t(a));
     return list;
   };
+  // What the Questions card shows (owner, 2026-12-16; the Mac's QuestionsRules.listView): only while everyone sees all
+  // questions can people vote, so only then are there a Top / New switch and vote counts. Off: newest first, no votes.
+  Rules.questionView = (everyoneSees, mode) => everyoneSees
+    ? { showsSwitch: true, mode: mode === "new" ? "new" : "top", showsVotes: true }
+    : { showsSwitch: false, mode: "new", showsVotes: false };
+  // Notes and markers need a take that is open, rolling or paused (the Mac's NotesRules.block). The reason, or null.
+  Rules.NOTES_BLOCK = "Start recording to add notes.";
+  Rules.notesBlock = (st) => (st && st.recording && !st.saving ? null : Rules.NOTES_BLOCK);
+
   // Which of Show / Hide / Answered / Remove apply to a row, with the label of each.
   Rules.questionButtons = (q) => {
     const out = [];

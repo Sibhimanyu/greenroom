@@ -285,6 +285,19 @@ enum QuestionsRules {
         return live.sorted(by: before)
     }
 
+    /// What the Questions card shows (owner, 2026-12-16): only when everyone can see all questions can people vote, so only
+    /// then are there a Top / New switch and vote counts. Off: newest first, no votes. The person's last choice is kept
+    /// by the view and comes back when the setting does.
+    struct ListView: Equatable {
+        var showsSwitch: Bool
+        var order: QuestionOrder
+        var showsVotes: Bool
+    }
+    static func listView(everyoneSees: Bool, choice: QuestionOrder) -> ListView {
+        everyoneSees ? ListView(showsSwitch: true, order: choice, showsVotes: true)
+                     : ListView(showsSwitch: false, order: .new, showsVotes: false)
+    }
+
     /// The question the room sees. When the service reports several shown (a race between presses, or two hosts) the
     /// one this Mac pressed last (`preferring`) wins; otherwise the newest.
     static func shown(in all: [AudienceQuestion], preferring id: String? = nil) -> AudienceQuestion? {

@@ -32,7 +32,12 @@ final class PresenterVideoMonitor: ObservableObject {
     func setSharp(_ on: Bool) { if sharp != on { sharp = on } }
     /// S17: "Connection: great · 18 Mbps · same Wi-Fi" once the page has checked; nil until then and after the link closes.
     @Published private(set) var connection: String?
-    func setConnection(_ line: String?) { if connection != line { connection = line } }
+    /// The check's verdict, for the Presenter card's Connection fact (`PresenterCardRules.connection`).
+    @Published private(set) var verdict: ConnectionCheckRules.Verdict?
+    func setConnection(_ line: String?, verdict: ConnectionCheckRules.Verdict? = nil) {
+        if connection != line { connection = line }
+        if self.verdict != verdict { self.verdict = verdict }
+    }
 }
 
 final class PresenterPeer: NSObject, @unchecked Sendable {
@@ -153,7 +158,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             track = nil; renderer = nil
             statsTimer?.cancel(); statsTimer = nil
             Task { @MainActor in
-                PresenterVideoMonitor.shared.set(nil); PresenterVideoMonitor.shared.setSharp(false); PresenterVideoMonitor.shared.setConnection(nil)
+                PresenterVideoMonitor.shared.set(nil); PresenterVideoMonitor.shared.setSharp(false); PresenterVideoMonitor.shared.setConnection(nil, verdict: nil)
             }
             PresentationFeed.shared.setStillHook(owner: self, nil)
             if let projectorObserver { NotificationCenter.default.removeObserver(projectorObserver) }
@@ -337,7 +342,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         let seconds = now.timeIntervalSince(before.at)
         let kbps = PresenterVideoStatsRules.kbps(bytesBefore: before.sample.bytes, bytesNow: sample.bytes, seconds: seconds)
         let flowing = sample.bytes > before.sample.bytes && sample.width > 0
-        let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit, path: .track, small: pageStats?.small ?? false) : nil
+        let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit, path: .track, small: pageStats?.small ?? false, surface: pageStats?.surface) : nil
         Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
         if wantLog, flowing {
             lastLogged = now
@@ -348,7 +353,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private func handleDataStats(wantLog: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         let sample = dataStats.withLock { $0.take(now: now) }
-        let quality = sample.map { StageConsoleRules.videoQuality(width: $0.width, height: $0.height, fps: $0.fps, kbps: $0.kbps, limit: pageStats?.limit, path: .data, small: pageStats?.small ?? false) }
+        let quality = sample.map { StageConsoleRules.videoQuality(width: $0.width, height: $0.height, fps: $0.fps, kbps: $0.kbps, limit: pageStats?.limit, path: .data, small: pageStats?.small ?? false, surface: pageStats?.surface) }
         Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
         if wantLog, let sample {
             lastLogged = Date()
@@ -510,7 +515,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         lastVerdict = result.verdict
         sendCaps()
         let line = ConnectionCheckRules.line(result)
-        Task { @MainActor in PresenterVideoMonitor.shared.setConnection(line) }
+        let verdict = result.verdict
+        Task { @MainActor in PresenterVideoMonitor.shared.setConnection(line, verdict: verdict) }
     }
 
     // MARK: slides

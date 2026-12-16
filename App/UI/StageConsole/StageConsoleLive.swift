@@ -119,6 +119,7 @@ final class StageConsoleFeed: ObservableObject {
 
         m.noteStamp = notes.stampLabel
         m.notesSaved = notes.notes.count
+        m.notesBlock = NotesRules.block(coordinator.recordingPhase)
 
         let share = coordinator.shareTarget
         m.presentation = StageConsoleRules.presentationTile(phase, isSource: share.kind == .presentation)
@@ -128,7 +129,10 @@ final class StageConsoleFeed: ObservableObject {
             selected: RecordCameraRules.selected(coordinator.cameraModeState, off: coordinator.cameraIsOff))
         m.cameraNote = capNote
         m.presenterConnected = StageConsoleRules.presenterConnected(phase, link: presenterLink.link)
-        m.presenterStats = CoHostRules.presenterStats(PresenterVideoMonitor.shared.quality?.subtitle)
+        m.presenterStats = PresenterVideoMonitor.shared.quality.map { q in
+            PresenterCardRules.line(PresenterCardRules.facts(q, verdict: PresenterVideoMonitor.shared.verdict,
+                                                             sharp: PresenterVideoMonitor.shared.sharp, connectionLine: nil))
+        }
 
         m.sounds = soundRows()
         m.levels = levels

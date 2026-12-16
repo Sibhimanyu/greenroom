@@ -692,3 +692,26 @@ test('host slide: a "show" for another picture drops a half-received one (the Ma
   assert.strictEqual(Rules.hostSlideKeepsReceiving({ id: 'a' }, 'b'), false);
   assert.strictEqual(Rules.hostSlideKeepsReceiving(null, 'a'), false);
 });
+
+test('rules: a whole screen that arrives small is asked for again, twice, then left alone; only windows and tabs are "small windows"', () => {
+  assert.deepStrictEqual(Rules.screenCaptureSize(1496, 966, 2), { w: 1673, h: 1080 });
+  assert.deepStrictEqual(Rules.screenCaptureSize(1280, 720, 1), { w: 1280, h: 720 }, 'never scaled up');
+  assert.strictEqual(Rules.screenCaptureSize(0, 0, 2), null);
+  const base = { surface: 'monitor', screenW: 1496, screenH: 966, dpr: 2, capH: 412 };
+  assert.deepStrictEqual(Rules.regrab({ ...base, capW: 640, tries: 0 }), { action: 'ask', size: { w: 1673, h: 1080 } });
+  assert.strictEqual(Rules.regrab({ ...base, capW: 640, tries: 1 }).action, 'ask');
+  assert.strictEqual(Rules.regrab({ ...base, capW: 640, tries: 2 }).action, 'giveUp');
+  assert.strictEqual(Rules.regrab({ ...base, capW: 1496, capH: 966, tries: 0 }).action, 'ok', 'the first session was fine');
+  assert.strictEqual(Rules.regrab({ ...base, surface: 'window', capW: 640, tries: 0 }).action, 'ok', 'a small window is the window\'s own size');
+  assert.strictEqual(Rules.regrab({ ...base, surface: '', capW: 640, tries: 0 }).action, 'ok');
+  assert.deepStrictEqual(Rules.regrabConstraints({ w: 1673, h: 1080 }, 30), { frameRate: { ideal: 30, max: 30 }, width: { ideal: 1673 }, height: { ideal: 1080 } });
+});
+
+test('rules: the small-picture line says window for a window or tab, and "share again" for a whole screen', () => {
+  assert.strictEqual(Rules.smallLine('window', 640, 413), Rules.SMALL_CAPTURE_LINE);
+  assert.strictEqual(Rules.smallLine('browser', 640, 413), Rules.SMALL_CAPTURE_LINE);
+  assert.strictEqual(Rules.smallLine('monitor', 640, 412), Rules.SMALL_SCREEN_LINE);
+  assert.ok(!/window/i.test(Rules.SMALL_SCREEN_LINE));
+  assert.strictEqual(Rules.smallLine('monitor', 1496, 966), null);
+  assert.strictEqual(Rules.smallLine('window', 0, 0), null);
+});

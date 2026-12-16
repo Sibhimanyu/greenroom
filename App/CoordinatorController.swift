@@ -555,6 +555,7 @@ final class CoordinatorController: ObservableObject {
         stageServicesUp = true
         wifiCamera.newPresenterLink()
         QuestionsService.shared.logEvents = { [weak self] events in self?.recorder?.appendQuestionEvents(events) ?? false }   // stage-questions Q2: the take's question log
+        QuestionsService.shared.takeClock = { [weak self] in self?.recorder?.questionClock() }   // Q4.6: "Answered 12:48" in recording time
         QuestionsService.shared.start()   // S9/S14.7: the room is made sure of, not opened; Start Session opens it
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
         CoHostService.shared.attach(feed: stageConsoleFeed)   // stage-cohost: it runs while a session and an invite exist

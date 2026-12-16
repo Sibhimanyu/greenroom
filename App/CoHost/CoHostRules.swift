@@ -338,6 +338,8 @@ enum CoHostRules {
             case "hide": action = .hide
             case "answered": action = .answered
             case "remove": action = .remove
+            case "reopen": action = .reopen
+            case "restore": action = .restore
             default: action = nil
             }
             guard let action, let id = word(args, "questionId") else { return .refused(badArgumentsError) }
@@ -530,6 +532,12 @@ enum CoHostRules {
         var created: String
         /// The private reply, shown here so the team knows it was answered (never sent to the room).
         var reply: String
+        /// When it was answered, as the Mac saw it: the wall time (ms) and the take's clock (seconds) when a take ran. The page words
+        /// "Answered 12:48" itself (`questionCard`).
+        var answeredAt: Int64?
+        var answeredTake: Double?
+        /// Since when the question on screen has been up (ms).
+        var shownAt: Int64?
     }
     struct Camera: Codable, Equatable { var id: String; var name: String; var symbol: String; var on: Bool; var detail: String }
     struct Microphone: Codable, Equatable { var id: String; var name: String }
@@ -619,6 +627,7 @@ enum CoHostRules {
         var everyoneSees = false
         var shownQuestion: AudienceQuestion?
         var questions: [AudienceQuestion] = []
+        var moments = QuestionMoments()
         var questionsNote: String?, questionsProblem: String?, questionsLink: String?
         var cameras: [StageConsoleRules.CameraTile] = []
         var cameraNote: String?
@@ -680,7 +689,9 @@ enum CoHostRules {
         }
         // Newest first, at most 100: a long list must still fit one snapshot.
         let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {
-            Question(id: $0.id, text: $0.text, name: QuestionsRules.listName($0), votes: $0.votes, status: $0.status.rawValue, created: $0.created, reply: $0.reply)
+            Question(id: $0.id, text: $0.text, name: QuestionsRules.listName($0), votes: $0.votes, status: $0.status.rawValue, created: $0.created, reply: $0.reply,
+                     answeredAt: i.moments.answered[$0.id].map { ms($0.at) }, answeredTake: i.moments.answered[$0.id]?.take,
+                     shownAt: i.moments.shownSince[$0.id].map(ms))
         }
         let ask = i.endAsk.map {
             EndAsk(kind: $0.stopsRecording ? "stopRecording" : "endSession", title: $0.title, keep: $0.keep, confirm: $0.confirm,

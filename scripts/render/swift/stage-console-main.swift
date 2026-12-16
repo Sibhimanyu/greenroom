@@ -31,12 +31,32 @@ func question(_ id: String, _ text: String, _ name: String, _ votes: Int, _ stat
     AudienceQuestion(id: id, text: text, name: name, votes: votes, status: status, created: created)
 }
 
+let sampleLong = "When the talk runs long and the room is already restless, how do you decide which slides to cut, and do you ever tell people up front that you are going to skip some of them?"
 let sampleQuestions = [
     question("1", "How do you decide which slides to cut when the talk runs long?", "Priya", 7, .shown, "2026-12-15T10:04:00Z"),
     question("2", "Will the recording be shared with everyone afterwards?", "", 4, .new, "2026-12-15T10:06:00Z"),
     question("3", "Can you go back to the slide with the diagram?", "Marcus", 2, .new, "2026-12-15T10:07:00Z"),
     question("4", "What camera setup are you using for this talk?", "Lee", 1, .answered, "2026-12-15T10:01:00Z"),
+    question("5", sampleLong, "Anaya", 5, .new, "2026-12-15T10:08:00Z"),
+    with(question("6", "Is there a version of this for people who teach in two languages?", "Jo", 3, .new, "2026-12-15T10:05:00Z"), reply: "Yes, I will share the notes for it after."),
+    with(question("7", "Can I try the tool myself tonight?", "", 0, .new, "2026-12-15T10:09:00Z"), author: "Host"),
+    question("8", "Does it work with a second display?", "Sam", 2, .answered, "2026-12-15T10:02:00Z"),
+    question("9", "How long did the first version take to build?", "Ines", 6, .answered, "2026-12-15T10:03:00Z"),
 ]
+
+func with(_ q: AudienceQuestion, reply: String = "", author: String = "") -> AudienceQuestion {
+    var m = q; m.reply = reply; m.author = author; return m
+}
+
+/// Answered moments (in recording time) and the time the question on screen has been up.
+func sampleMoments() -> QuestionMoments {
+    var m = QuestionMoments()
+    m.answered["4"] = AnsweredMoment(at: Date().addingTimeInterval(-900), take: 214)
+    m.answered["8"] = AnsweredMoment(at: Date().addingTimeInterval(-500), take: 530)
+    m.answered["9"] = AnsweredMoment(at: Date().addingTimeInterval(-120), take: 695)
+    m.shownSince["1"] = Date().addingTimeInterval(-125)
+    return m
+}
 
 func cards(twoCameras: Bool = false) -> [RecordLayoutRules.Card] {
     RecordLayoutRules.cards(RecordArrangement(), RecordCombo(twoCameras: twoCameras, screen: true))
@@ -53,6 +73,7 @@ func baseModel() -> StageConsoleModel {
     m.layoutCards = cards()
     m.slideCards = [OwnSlideRules.Card(id: "s1", title: "Intro \u{00B7} 1", onAir: false), OwnSlideRules.Card(id: "s2", title: "Intro \u{00B7} 2", onAir: false)]
     m.questions = sampleQuestions
+    m.moments = sampleMoments()
     m.hasQuestionsLink = true
     m.cameras = StageConsoleRules.cameraTiles(sources: [CameraSource(id: "a", name: "MacBook Pro Camera", kind: .builtIn), CameraSource(id: "b", name: "Sam\u{2019}s iPhone", kind: .continuity)], selected: ["a"])
     m.microphones = [("m1", "MacBook Pro Microphone"), ("m2", "Shure MV7")]
@@ -147,6 +168,22 @@ MainActor.assumeIsolated {
         idle.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
         idle.levels = ["microphone": 0.1, "macSound": 0]
         render(page(idle), size: size, dark: dark, "console-not-recording-\(tag)-1512x945")
+        // The Questions card (stage-questions Q1, Q4): votes on, the Answered pile, the add box with a reply open, notes folded with an Undo.
+        render(page(votes), size: size, dark: dark, "questions-open-votes-\(tag)-1512x945")
+        var answered = baseModel()
+        answered.questionsStart.pile = .answered
+        render(page(answered), size: size, dark: dark, "questions-answered-\(tag)-1512x945")
+        var adding = baseModel()
+        adding.questionsStart.adding = true
+        adding.questionsStart.replyingTo = "7"
+        adding.questionsStart.expanded = ["5"]
+        render(page(adding), size: size, dark: dark, "questions-add-reply-\(tag)-1512x945")
+        var folded = baseModel()
+        folded.recording = false
+        folded.notesBlock = NotesRules.startRecordingReason
+        folded.moments.answered = [:]
+        folded.questionsStart.undo = QuestionsCardRules.Undo(id: "2", until: Date().addingTimeInterval(3600))
+        render(page(folded), size: size, dark: dark, "questions-notes-folded-\(tag)-1512x945")
         // End session asked (the toolbar's two-step).
         var ending = baseModel()
         ending.endAsk = .init(kind: .endSession, title: StageSessionRules.endSessionWords(recording: true).title, keep: "Keep going", confirm: "End session", detail: "", startedAt: Date(), timeout: 6)

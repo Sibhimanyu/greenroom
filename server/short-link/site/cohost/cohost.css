@@ -195,6 +195,33 @@ input.note:focus { outline: none; border-color: var(--green-text); background: #
 textarea.note:focus { outline: none; border-color: var(--green-text); background: #fff; }
 .linkbox { font-family: var(--mono); font-size: 12.5px; word-break: break-all; background: var(--soft2); border-radius: 8px; padding: 6px 8px; color: var(--ink); }
 
+/* the Questions card (stage-questions Q4): header, piles, rows, undo */
+.qwrap { display: flex; flex-direction: column; gap: 10px; min-height: 0; height: 100%; }
+.qhead { display: flex; align-items: center; gap: 8px; }
+.qhead h2 { margin: 0; }
+.qhead .b { min-height: 32px; font-size: 13px; padding: 0 10px; }
+.phone .qhead .b { min-height: 44px; }
+.qmenu { position: relative; }
+.pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; background: var(--soft); border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px; display: grid; gap: 8px; min-width: 240px; box-shadow: 0 8px 24px rgba(16, 24, 40, .14); }
+.qpiles { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.qlist { display: grid; gap: 8px; align-content: start; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.qrow .qflag { font: 700 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--green-text); }
+.qrow.quiet { background: var(--soft2); }
+.qrow.quiet .qtext { color: var(--body); }
+.qtext.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.qrow .linkbtn { justify-self: start; background: none; border: 0; font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+.qmeta .more { position: relative; margin-left: auto; }
+.qacts .more { position: relative; margin-left: auto; }
+.more summary { list-style: none; min-height: 32px; padding: 0 10px; border-color: transparent; background: transparent; }
+.more summary::-webkit-details-marker { display: none; }
+.more[open] .pop { right: 0; }
+.more .pop .b { justify-content: flex-start; }
+.b.dangerlink { color: var(--danger); }
+.undo { display: flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+.undo .b { min-height: 32px; font-size: 13px; }
+.desk .rightc [data-sec="questions"] { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.desk .rightc [data-sec="questions"] > .qwrap { flex: 1 1 auto; }
+
 /* the record bar (both layouts) */
 .rbar { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .rbar .clock { font: 700 20px/1 var(--mono); font-variant-numeric: tabular-nums; min-width: 4.2ch; }
@@ -213,7 +240,6 @@ textarea.note:focus { outline: none; border-color: var(--green-text); background
 .desk .bottom { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--soft); min-height: 64px; }
 .desk .bottom .b { min-height: 44px; padding: 0 18px; font-size: 15px; }
 .desk .bottom .grow { flex: 1; }
-.desk .qlist { display: grid; gap: 8px; align-content: start; overflow-y: auto; max-height: 52vh; }
 .desk .sep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 0; }
 
 /* ---- PHONE (< 900px): one column, four tabs, the record bar pinned */

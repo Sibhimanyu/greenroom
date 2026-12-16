@@ -111,6 +111,7 @@ final class StageConsoleFeed: ObservableObject {
         m.shownQuestion = questions.shown
 
         m.questions = questions.questions
+        m.moments = questions.moments
         m.everyoneSees = questions.everyoneSees
         m.questionsProblem = questions.problem
         m.hasQuestionsLink = questions.joinLink != nil

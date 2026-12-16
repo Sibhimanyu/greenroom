@@ -48,7 +48,7 @@ const ACTIONS = {
   goToSlide: (a) => (Number.isInteger(a.to) && a.to >= 0 && a.to <= 100000 ? { to: a.to } : null),
   setJoinCard: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   clearQuestion: none,
-  question: (a) => { const questionId = idv(a.questionId); return questionId && ['show', 'hide', 'answered', 'remove'].includes(a.action) ? { action: a.action, questionId } : null; },
+  question: (a) => { const questionId = idv(a.questionId); return questionId && ['show', 'hide', 'answered', 'remove', 'reopen', 'restore'].includes(a.action) ? { action: a.action, questionId } : null; },
   startFresh: none,
   setEveryoneSees: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   replyQuestion: (a) => {

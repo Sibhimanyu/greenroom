@@ -199,7 +199,9 @@ extension HomeView {
         }
         // The panel explains itself, so no hover card.
         .help(coordinator.layoutChoiceLocked ? "Workspace: \(LayoutPanelRules.lockedNote)"
-              : "Workspace: where Start puts the meeting, the chat and your apps.")
+              : coordinator.sessionMode == .record
+                  ? "Workspace: where your windows go when you record."
+                  : "Workspace: where Start puts the meeting, the chat and your apps.")
         .accessibilityLabel("Workspace")
         .accessibilityValue(WorkspaceSwitchRules.dockValue(name: coordinator.layoutChoiceName, on: workspaceOn))
     }

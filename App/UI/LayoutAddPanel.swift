@@ -69,7 +69,9 @@ struct LayoutAddPanel: View {
 
     /// A line under a tile that needs one (the Projector's).
     private static func hint(for kind: LayoutPiece.Kind) -> String? {
-        kind.isRoomScreen ? RoomScreenRules.hint : nil
+        let base = kind.isRoomScreen ? RoomScreenRules.hint : nil
+        guard LayoutPieceModeRules.isMeetingsOnly(kind) else { return base }
+        return [base, LayoutPieceModeRules.meetingsOnlyHelp].compactMap { $0 }.joined(separator: " ")
     }
 
     private func item(_ id: String, _ title: String, _ kind: LayoutPiece.Kind, symbol: String = "",

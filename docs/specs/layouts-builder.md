@@ -1028,3 +1028,10 @@ what everyone sees. Record the date and the R numbers against each line.
 - Per-phase flags were planned and not built.
 
 **R50.9 (2026-12-13, studio-recording R54).** The piece "Room screen" is now the **Projector**: the recording without your camera, drawn by the program while a session runs, a calm card otherwise. It has no inspector row ("Show my camera" is gone; an old `showsMyCamera` key is ignored). Saved workspaces keep the piece kind `roomScreen`.
+
+**R55 (2026-12-16): one workspace for both modes (Record mode).** The workspace picked on Home serves a plain Record session as well as a meeting. Stage still has no workspace and never moves a window.
+- R55.1 Record's Get ready holds the workspace with `sessionArranges = movesWindows` (Leave my windows alone: nothing moves), opens its apps that open at start and places app windows and the Recording panel with an explicit `.start` pass, before the picture and countdown. It does not apply the meeting's `.start` setup event (dropping for-this-meeting changes is a meeting's start).
+- R55.2 Zoom-only pieces (Meeting window, chat, every Zoom view, the Projector) are skipped in Record. The one rule is `LayoutPieceModeRules.isActive(kind:inRecord:)`; Self view counts as "works in Record" (its recording window is a TODO(self-view) hook in `LayoutEngine.placeRecordWindows`).
+- R55.3 Snap Windows Back in a Record session uses the same rule and the same engine call as Get ready. `layoutToolsAvailable` follows the session (`toolsAvailable(inSession:sessionArranges:)`): a Record session whose workspace moves nothing says so; outside any session it is unchanged.
+- R55.4 A Record session's end (and an abandoned start) closes the workspace's "close when I stop" apps, as a meeting's End does.
+- R55.5 The editor marks Zoom-only pieces "Meetings only" (canvas tile caption, Add panel hint). Home's Workspace tile help in Record reads "where your windows go when you record."

@@ -361,6 +361,22 @@ final class LayoutEngine {
         }
     }
 
+    /// A Record session's own windows (layouts-builder R55): the pieces `LayoutPieceModeRules` keeps in a recording. Today
+    /// that is the Recording panel; the Meeting window, chat and Zoom views are skipped (a recording has no meeting). The
+    /// same call serves Get ready and Snap Back, so they agree. App windows go through `openApps` / `repositionApps`.
+    func placeRecordWindows(_ template: LayoutTemplate, trigger: PlacementTrigger) {
+        let r = resolve(template, logNotes: LayoutPlacementRules.isExplicit(trigger))
+        if LayoutPlacementRules.isExplicit(trigger) { OwnerClosed.ledger.explicitPass() }
+        let frames = tileFrames(r)
+        defer { landOwnWindows(r, frames: frames, trigger: trigger, hidden: false) }
+        if let panel = r.recordingPanel,
+           LayoutPieceModeRules.isActive(kind: panel.piece.kind, inRecord: true) {
+            placeRecordingPanel(r, frames: frames, trigger: trigger)
+        }
+        // TODO(self-view): place the Record self-view camera window here (`MeetingView.selfView` is already "works in
+        // Record" in LayoutPieceModeRules); this branch has no such window yet.
+    }
+
     /// The view pieces: each opens at its rectangle, or is re-placed there. Hidden
     /// (\u{2325}\u{2318}Z, "Starts hidden"), they stay away, together with the Meeting window.
     private func placeViews(_ r: Resolution, frames: [UUID: LayoutFrames], hidden: Bool, trigger: PlacementTrigger) {

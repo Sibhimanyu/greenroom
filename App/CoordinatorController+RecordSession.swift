@@ -16,6 +16,9 @@ extension CoordinatorController: RecordSessionHost {
         recordPrompt.flowBegan()
     }
 
+    func arrangeWorkspace() { arrangeRecordWorkspace() }
+    func closeWorkspace() async { await closeRecordWorkspace() }
+
     // Stage (S14): Start Session builds the picture and stops; the console's Record starts each take.
     var startsWithTake: Bool { sessionMode != .stage }
 

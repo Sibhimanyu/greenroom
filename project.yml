@@ -389,6 +389,7 @@ targets:
       - path: App/Layout/ShareOpening.swift
       - path: App/Layout/FullScreenDetector.swift
       - path: App/Layout/WindowListRules.swift
+      - path: App/Layout/LayoutPieceModeRules.swift
       - path: App/Layout/DisplayChangeRules.swift
       - path: App/CrashReport/LogSeverityRules.swift
       - path: App/CrashReport/LogRedaction.swift

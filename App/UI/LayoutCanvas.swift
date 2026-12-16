@@ -1062,6 +1062,17 @@ struct LayoutPieceTile: View {
                 .accessibilityHidden(true)
             }
         }
+        .overlay(alignment: .topLeading) {
+            // Zoom-only pieces never open in a recording (layouts-builder R55): said quietly, only where it fits.
+            if LayoutPieceModeRules.isMeetingsOnly(piece.kind), size.width >= 110, size.height >= 56 {
+                Text(LayoutPieceModeRules.meetingsOnlyCaption)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(5)
+                    .allowsHitTesting(false)
+                    .help(LayoutPieceModeRules.meetingsOnlyHelp)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if look.warning != nil {
                 Image(systemName: "exclamationmark.triangle.fill")

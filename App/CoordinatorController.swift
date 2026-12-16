@@ -2370,17 +2370,36 @@ final class CoordinatorController: ObservableObject {
     /// What `MeetingStart` asks of the Start's private state, as narrow steps (no raw setters).
     // Session state the host adapters set, as intent-named steps (the state itself stays private to this file).
 
-    /// Record mode's Get ready: it holds the active layout the way Start does (meeting-setup R6.1), so Home's layout
-    /// tile and every `layoutChoiceLocked` read name it. It arranges nothing: Record places no windows, so
-    /// `sessionArranges` is false and every placing gate stays shut. The island carries the steps.
+    /// Record mode's Get ready: it holds the active workspace the way Start does (meeting-setup R6.1), so Home's workspace
+    /// tile and every `layoutChoiceLocked` read name it. A plain Record session arranges like a meeting Start
+    /// (layouts-builder R55): `sessionArranges` is whether the workspace moves windows, and `arrangeRecordWorkspace` then
+    /// opens and places them. Stage holds the workspace but arranges nothing. Unlike `holdMeetingLayout` this applies no
+    /// `.start` setup event: dropping for-this-meeting changes is a meeting's start, and Record's own flow owns its setup.
+    /// The island carries the steps.
     func enterRecordGetReady(stepLabels: [String]) {
         sessionTemplate = layoutLibrary.active
-        sessionArranges = false
+        sessionArranges = LayoutPieceModeRules.recordArranges(isRecordMode: sessionMode == .record,
+                                                              workspaceMovesWindows: sessionTemplate?.movesWindows ?? false)
         studioPreviewOn = true
         lastStartWasRecordFlow = true
         recordFlowHUD = true
         statusLines = []
         startReadiness = .init(steps: stepLabels.map { .init(label: $0, state: .pending) })
+    }
+
+    /// Record's Get ready, before the picture and countdown: opens the workspace's apps that open at start and places the
+    /// app windows and the Recording panel (an explicit `.start` pass). Zoom-only pieces are skipped by
+    /// `LayoutPieceModeRules`. Does nothing for Stage or for a workspace that moves no windows.
+    func arrangeRecordWorkspace() {
+        guard sessionArranges, let template = sessionTemplate else { return }
+        log("Arranging the workspace \u{201C}\(template.name)\u{201D} for this recording.")
+        layoutEngine.openApps(template)
+        layoutEngine.placeRecordWindows(template, trigger: .start)
+    }
+
+    /// End of a Record session: the same close a meeting End does (apps that say "close when I stop").
+    func closeRecordWorkspace() async {
+        if sessionArranges, let template = sessionTemplate { await layoutEngine.closeApps(template) }
     }
     func setReadinessStep(_ index: Int, _ state: ParticipantGridWindowController.Readiness.State) {
         guard startReadiness.steps.indices.contains(index) else { return }
@@ -3974,9 +3993,9 @@ final class CoordinatorController: ObservableObject {
     @Published private(set) var sessionArranges = true
 
     /// Whether the layout tools (Snap Windows Back, the speaker tile toggle)
-    /// mean anything right now. Off only inside a session that arranged nothing.
+    /// mean anything right now. Off only inside a session (meeting or Record) that arranged nothing.
     var layoutToolsAvailable: Bool {
-        sessionArranges || !phase.isInMeeting
+        LayoutPieceModeRules.toolsAvailable(inSession: phase.isSessionUp, sessionArranges: sessionArranges)
     }
     private var customUIGridTask: Task<Void, Never>?
     // MARK: Meeting window (custom UI)
@@ -4462,6 +4481,11 @@ final class CoordinatorController: ObservableObject {
         // Snap Back is also the manual "fix the composite" action: hand the
         // picture its settings again alongside the window re-tiling.
         applyShapeForPreview()
+        // A Record session places its own subset of the workspace (the same rule as Get ready).
+        if phase.isRecordMode, sessionMode == .record {
+            layoutEngine.placeRecordWindows(template, trigger: trigger)
+            return
+        }
         // The meeting's own windows exist only while a class does.
         guard phase.isInMeeting else { return }
         // Our own windows: re-place them.

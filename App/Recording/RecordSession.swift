@@ -40,6 +40,11 @@ protocol RecordSessionHost: AnyObject {
     // Getting ready
     /// Holds the layout, opens the island with its two steps, forgets an earlier prompt.
     func beginGetReady()
+    /// After the island opens and before the picture: the workspace's apps open and its windows are placed (Record only;
+    /// a workspace that moves no windows, and Stage, do nothing).
+    func arrangeWorkspace()
+    /// The session's end (or an abandoned start): the workspace's "close when I stop" apps close, as after a meeting.
+    func closeWorkspace() async
     /// The island grows before the picture work takes the main thread.
     func letTheIslandOpen() async
     func markRecordStep(_ step: RecordStep, _ progress: RecordProgress)
@@ -99,6 +104,8 @@ extension RecordSessionHost {
     func sessionIsUp() {}
     func sessionEnded() {}
     func startSettled() {}
+    func arrangeWorkspace() {}
+    func closeWorkspace() async {}
     func waitForTakeFileToClose() async {}
 }
 
@@ -140,6 +147,7 @@ final class RecordSession {
                 case .buildPicture:
                     await host.letTheIslandOpen()
                     try Task.checkCancellation()
+                    host.arrangeWorkspace()
                     host.markRecordStep(.picture, .active)
                     try await host.buildPicture()
                     try Task.checkCancellation()
@@ -219,6 +227,7 @@ final class RecordSession {
         host.flowAbandoned()
         host.micProbeOff()
         host.discardTakeFolder()
+        await host.closeWorkspace()
         await host.tearDownRecordingScene()
         host.apply(.recordPictureDown)
         host.revivePreview()
@@ -328,7 +337,8 @@ final class RecordSession {
             await host.waitForTakeFileToClose()
             host.log("Stopping\u{2026}")
             let saved = await host.finishTake()
-            // A start that failed has already torn down; this one has not.
+            // A start that failed has already torn down (and closed the workspace); this one has not.
+            if host.phase.recordOnlyActive { await host.closeWorkspace() }
             if host.phase.recordOnlyActive { await host.tearDownRecordingScene() }
             host.apply(.recordPictureDown)
             host.sessionEnded()

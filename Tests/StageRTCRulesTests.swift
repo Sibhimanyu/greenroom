@@ -379,4 +379,9 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertFalse(StageSignalRules.outageIsLong(since: 100, now: 104.9))
         XCTAssertTrue(StageSignalRules.outageIsLong(since: 100, now: 105))
     }
+
+    func testTheReconnectingCardWaitsForAThreeSecondDrop() {
+        XCTAssertEqual(StageRTCRules.reconnectCardGrace, 3)
+        XCTAssertGreaterThan(StageRTCRules.reconnectCardGrace, 1)
+    }
 }

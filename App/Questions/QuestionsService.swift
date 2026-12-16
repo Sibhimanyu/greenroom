@@ -302,7 +302,12 @@ final class QuestionsService: ObservableObject {
         // 3. the live list
         failures = 0
         while !Task.isCancelled, mine == generation, let code, let key = hostKey {
-            switch await refresh(code: code, key: key, generation: mine) {
+            // A Wi-Fi switch cuts the read instead of letting it wait out its timeout.
+            let read = await kick.interruptible { [self] in await refresh(code: code, key: key, generation: mine) }
+            if Task.isCancelled || mine != generation { return }
+            if read.kicked { failures = QuestionsRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+            guard let result = read.value else { continue }
+            switch result {
             case .ok: failures = 0; problem = nil
             case .failed: failures += 1; problem = NetworkChangeRules.line(own: Self.unreachableLine, offline: kick.isOffline)
             case .gone:

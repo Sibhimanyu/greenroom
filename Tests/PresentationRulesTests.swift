@@ -135,7 +135,8 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertTrue(R.keepsStateOnRejoin(card: nil, slideDrawn: true))
         XCTAssertFalse(R.keepsStateOnRejoin(card: nil, slideDrawn: false))
         XCTAssertFalse(R.keepsStateOnRejoin(card: .disconnected, slideDrawn: true))
-        XCTAssertFalse(R.keepsStateOnRejoin(card: .reconnecting, slideDrawn: true))
+        XCTAssertTrue(R.keepsStateOnRejoin(card: .reconnecting, slideDrawn: true))
+        XCTAssertFalse(R.keepsStateOnRejoin(card: .reconnecting, slideDrawn: false))
         XCTAssertTrue(R.keepsStateOnRejoin(card: .stopped, slideDrawn: false))
         XCTAssertTrue(R.keepsStateOnRejoin(card: .waiting, slideDrawn: false))
     }

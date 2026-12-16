@@ -216,7 +216,13 @@ final class CoHostService: ObservableObject {
         var failures = 0
         while !Task.isCancelled, mine == generation {
             // 1. the room, opened (again after a restart of the service)
-            if await openRoom(code: code, key: key) != .ready {
+            // A Wi-Fi switch cuts the request instead of letting it wait out its timeout.
+            let opened = await kick.interruptible { [self] in await openRoom(code: code, key: key) }
+            if opened.kicked, mine == generation, !Task.isCancelled {
+                failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true)
+                continue
+            }
+            if opened.value != .ready {
                 guard mine == generation else { return }
                 failures += 1
                 reachFailed()
@@ -231,17 +237,18 @@ final class CoHostService: ObservableObject {
             await refreshListing(generation: mine)
             schedulePublish(force: true)
             // 2. what the co-hosts do: the stream, then polling while it is down
-            var (outcome, kicked) = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
+            var heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             // The other end closes a healthy stream about once a minute: open it again at once (it replays from `lastSeq`),
             // with no polling spell and without redoing the room.
-            while outcome == .reopen, !kicked, !Task.isCancelled, mine == generation {
+            while heard.value == .reopen, !heard.kicked, !Task.isCancelled, mine == generation {
                 try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9))
                 guard !Task.isCancelled, mine == generation else { return }
-                (outcome, kicked) = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
+                heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             }
             guard !Task.isCancelled, mine == generation else { return }
             // The network changed: open the room and the stream again at once (the room call also sends a fresh snapshot).
-            if kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+            if heard.kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+            guard let outcome = heard.value else { continue }
             switch outcome {
             case .reopen: break
             case .gone: roomReady = false; failures += 1; updatePanel()   // the service forgot the room: restore it

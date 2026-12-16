@@ -17,8 +17,9 @@ enum PresentationRules {
     static func keepsStateOnRejoin(card: StatusCard?, slideDrawn: Bool) -> Bool {
         switch card {
         case .stopped, .waiting: return true
-        case .disconnected, .reconnecting: return false
-        case nil: return slideDrawn
+        case .disconnected: return false
+        // The blip card is not a verdict on the slide under it: a Mac-drawn PDF slide stays.
+        case .reconnecting, nil: return slideDrawn
         }
     }
 

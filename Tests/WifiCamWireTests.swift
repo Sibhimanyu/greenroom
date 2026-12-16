@@ -36,6 +36,7 @@ final class WifiCamWireTests: XCTestCase {
         XCTAssertEqual(WifiCamWire.chooseLANAddress([("pdp_ip0", "10.1.1.1"), ("utun1", "10.2.2.2")]), "10.1.1.1")
         XCTAssertNil(WifiCamWire.chooseLANAddress([("lo0", "127.0.0.1"), ("en0", "169.254.3.3"), ("utun2", "10.0.0.1")]))
         XCTAssertNil(WifiCamWire.chooseLANAddress([]))
+        XCTAssertEqual(WifiCamWire.lanAddresses([("en0", "192.168.1.20"), ("utun3", "10.8.0.2"), ("lo0", "127.0.0.1"), ("en7", "10.0.0.4")]), ["192.168.1.20", "10.0.0.4"])
     }
 
     // Spec: studio-recording R39.2
@@ -157,5 +158,25 @@ final class WifiCamWireTests: XCTestCase {
         XCTAssertNil(W.firewallLine(.allowed)); XCTAssertNil(W.firewallLine(.unknown))
         XCTAssertTrue(W.firewallLine(.blocked)!.contains("Allow incoming connections"))
         XCTAssertTrue(W.firewallLine(.blockAll)!.contains("Block all incoming connections"))
+    }
+
+    // MARK: the certificate's address list
+
+    func testACertificateIsMadeOnlyForAnAddressItNeverNamed() {
+        let kept = ["192.168.1.20", "10.0.0.4"]
+        XCTAssertFalse(WifiCamWire.needsNewCertificate(kept: kept, now: "192.168.1.20"))
+        XCTAssertFalse(WifiCamWire.needsNewCertificate(kept: kept, now: "10.0.0.4"), "back to an earlier address: no new warning")
+        XCTAssertTrue(WifiCamWire.needsNewCertificate(kept: kept, now: "172.16.0.9"))
+        XCTAssertFalse(WifiCamWire.needsNewCertificate(kept: kept, now: nil))
+        XCTAssertFalse(WifiCamWire.needsNewCertificate(kept: kept, now: "169.254.1.1"))
+        XCTAssertFalse(WifiCamWire.needsNewCertificate(kept: [], now: "10.0.0.4"), "an older build's certificate is noted, not remade")
+    }
+
+    func testTheCertificateNamesTheNewestFourAddresses() {
+        XCTAssertEqual(WifiCamWire.certificateAddresses(kept: [], now: "10.0.0.4"), ["10.0.0.4"])
+        XCTAssertEqual(WifiCamWire.certificateAddresses(kept: ["10.0.0.4"], now: "10.0.0.4"), ["10.0.0.4"])
+        let kept = ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"]
+        XCTAssertEqual(WifiCamWire.certificateAddresses(kept: kept, now: "10.0.0.5"), ["10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"])
+        XCTAssertEqual(WifiCamWire.certificateAddresses(kept: kept, now: nil), kept)
     }
 }

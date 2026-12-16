@@ -36,6 +36,8 @@ final class PresenterRTC: ObservableObject {
     private var deckWatch: AnyCancellable?
     private var peer: PresenterPeer?
     private var connectTimer: Task<Void, Never>?
+    /// Runs while ICE has been `disconnected` and the card is not up yet (S18.5: only a drop that lasts shows it).
+    private var cardTimer: Task<Void, Never>?
     private var sendChain: Task<Void, Never>?
     private var lastSeq = 0
     /// Rides through a Wi-Fi change (stage-mode S18): cuts the waiting stream and the backoff when the network returns.
@@ -190,8 +192,11 @@ final class PresenterRTC: ObservableObject {
             // 1. a presenter code
             var code = presenterCode
             if code == nil {
-                code = await createSession(audience: audience, key: key)
+                // A Wi-Fi switch cuts the request instead of letting it wait out its timeout.
+                let made = await kick.interruptible { [self] in await createSession(audience: audience, key: key) }
                 guard mine == generation else { return }
+                if made.kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+                code = made.value ?? nil
                 if let code {
                     presenterCode = code; problem = nil; failingSince = nil; failures = 0; lastSeq = 0; knocks = []
                     move(.codeReady)
@@ -204,10 +209,11 @@ final class PresenterRTC: ObservableObject {
             }
             guard let code else { continue }
             // 2. the signals: the live stream, then polling while it is down
-            let (outcome, kicked) = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
+            let heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             guard !Task.isCancelled, mine == generation else { return }
             // The network changed under a stream or a poll: open the stream again at once, with the waits from the start.
-            if kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+            if heard.kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+            guard let outcome = heard.value else { continue }
             if outcome == .ended { failures = 0; try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9)); continue }
             switch outcome {
             case .gone:
@@ -399,14 +405,22 @@ final class PresenterRTC: ObservableObject {
         guard mine == generation, peer != nil else { return }
         switch event {
         case .connected:
-            connectTimer?.cancel(); problem = nil
+            connectTimer?.cancel(); cardTimer?.cancel(); cardTimer = nil; problem = nil
             move(.iceConnected)
             PresentationFeed.shared.presenterReconnected()
         case .disconnected:
             // S18.5: the picture was coming and the link dropped for a moment: a card, not the last frame held still.
+            // A normal 1-3 s blip holds the frame as before; the card waits for the drop to last.
             let wasUp = link == .connected
             move(.iceDisconnected)
-            if wasUp { PresentationFeed.shared.presenterReconnecting() }
+            if wasUp {
+                cardTimer?.cancel()
+                cardTimer = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(StageRTCRules.reconnectCardGrace * 1e9))
+                    guard !Task.isCancelled, let self, mine == self.generation, self.link == .connecting else { return }
+                    PresentationFeed.shared.presenterReconnecting()
+                }
+            }
         case .failed:
             dropPeer(); move(.iceFailed)
             problem = "Couldn\u{2019}t connect to the presenter\u{2019}s browser. Is it on the same Wi-Fi?"
@@ -418,6 +432,7 @@ final class PresenterRTC: ObservableObject {
 
     private func dropPeer() {
         connectTimer?.cancel(); connectTimer = nil
+        cardTimer?.cancel(); cardTimer = nil
         deckWatch = nil
         let old = peer
         peer = nil

@@ -61,9 +61,9 @@ final class NetworkPathWatch: ObservableObject {
                 guard let self else { return }
                 self.pending?.cancel()
                 let online = path.status == .satisfied
-                let interfaces = Set(path.availableInterfaces.map(\.name))
                 let work = DispatchWorkItem {
-                    deliver(NetworkChangeRules.Snapshot(online: online, interfaces: interfaces, lanAddress: WifiCamServer.currentLANAddress()))
+                    let pairs = WifiCamServer.localIPv4Pairs()
+                    deliver(NetworkChangeRules.Snapshot(online: online, lanAddresses: WifiCamWire.lanAddresses(pairs), lanAddress: WifiCamWire.chooseLANAddress(pairs)))
                 }
                 self.pending = work
                 self.queue.asyncAfter(deadline: .now() + NetworkChangeRules.debounce, execute: work)
@@ -79,8 +79,7 @@ final class NetworkPathWatch: ObservableObject {
 /// the stream is cut, so the loop reconnects at once with its backoff forgotten (docs/specs/stage-mode.md S18.2).
 @MainActor
 final class NetworkKick {
-    private var cancelCurrent: (() -> Void)?
-    private var pending = false
+    private let gate = KickGate()
     private var sub: AnyCancellable?
     private let onLost: () -> Void
     private let onBack: () -> Void
@@ -97,39 +96,22 @@ final class NetworkKick {
         watch.start()
         sub = watch.events.sink { [weak self] event in
             guard let self else { return }
-            if event.change == .lost { self.onLost() } else if event.change.reconnects { self.kick() }
+            if event.change == .lost { self.onLost() } else if event.change.reconnects { self.onBack(); self.gate.kick() }
         }
     }
 
     func detach() {
         sub = nil
-        cancelCurrent?(); cancelCurrent = nil; pending = false
+        gate.detach()
     }
 
     var isOffline: Bool { !NetworkPathWatch.shared.isOnline }
 
-    private func kick() {
-        onBack()
-        if let cancelCurrent { cancelCurrent() } else { pending = true }
-    }
-
     /// Waits `seconds`. True when the network woke it early (the caller starts its backoff again).
-    func nap(_ seconds: TimeInterval) async -> Bool {
-        if pending { pending = false; return true }
-        let t = Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
-        cancelCurrent = { t.cancel() }
-        await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
-        cancelCurrent = nil
-        return t.isCancelled && !Task.isCancelled
-    }
+    func nap(_ seconds: TimeInterval) async -> Bool { await gate.nap(seconds) }
 
-    /// Runs `body` (a stream or a poll) so a network change can cut it. `kicked` is true when it was cut by that.
-    func interruptible<T>(_ body: @escaping @MainActor () async -> T) async -> (value: T, kicked: Bool) {
-        pending = false
-        let t = Task { await body() }
-        cancelCurrent = { t.cancel() }
-        let value = await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
-        cancelCurrent = nil
-        return (value, t.isCancelled && !Task.isCancelled)
+    /// Runs `body` (a stream, a poll or one request) so a network change can cut it. `kicked` is true when it was cut by that.
+    func interruptible<T>(_ body: @escaping @MainActor () async -> T) async -> (value: T?, kicked: Bool) {
+        await gate.interruptible(body)
     }
 }

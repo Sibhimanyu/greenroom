@@ -14,8 +14,9 @@ enum NetworkChangeRules {
     struct Snapshot: Equatable {
         /// There is a usable path (`NWPath.status == .satisfied`).
         var online: Bool
-        /// The names of the interfaces the path may use ("en0", "utun3"), in any order.
-        var interfaces: Set<String>
+        /// Every LAN address the Mac has (the same skip list as `WifiCamWire.chooseLANAddress`: no tunnels, no loopback). A VPN
+        /// interface coming up changes neither this nor the connections' routes, so it is not a change.
+        var lanAddresses: Set<String>
         /// The Mac's wifi/LAN IPv4 address, nil when it has none.
         var lanAddress: String?
     }
@@ -26,7 +27,7 @@ enum NetworkChangeRules {
         case lost
         /// There was none and now there is one.
         case returned
-        /// Still online, but the interface set or the address is not the same.
+        /// Still online, but the set of LAN addresses is not the same.
         case changed
 
         /// A live connection may be dead: drop what waits, forget the backoff, connect now.
@@ -41,7 +42,7 @@ enum NetworkChangeRules {
         case (false, true): return .returned
         case (false, false): return .none
         case (true, true):
-            return old.interfaces != new.interfaces || old.lanAddress != new.lanAddress ? .changed : .none
+            return old.lanAddresses != new.lanAddresses || old.lanAddress != new.lanAddress ? .changed : .none
         }
     }
 

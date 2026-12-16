@@ -453,6 +453,11 @@ struct StageUploadAssembler {
 
 // MARK: - The host's connection
 
+enum StageRTCRules {
+    /// ICE has to stay `disconnected` this long before the "reconnecting" card shows on air (S18.5). Shorter blips hold the frame.
+    static let reconnectCardGrace: TimeInterval = 3
+}
+
 /// What the Mac knows of the presenter, in one value (spec S11: one presenter at a time).
 enum StageHostLink {
     enum State: Equatable {

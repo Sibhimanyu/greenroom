@@ -121,17 +121,21 @@ final class WifiCamServer {
         let identity: sec_identity_t
         do { identity = try WifiCamIdentity.load(lanIP: lanIP) } catch {
             Self.log("certificate failed: \(error)")
-            running = false; netWatch = nil
+            shutDown()   // the full cleanup, so a failed reopen leaves nothing half-stopped
             announce(nil, "Couldn\u{2019}t make the secure certificate: \(error)")
             return
         }
         let http = NWParameters.tcp
+        // Listeners reopened right after the old ones were cancelled (an address change) may still find the old sockets
+        // closing: let them take the same ports.
+        http.allowLocalEndpointReuse = true
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, identity)
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
         let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
         let https = NWParameters(tls: tls, tcp: tcp)
         let deck = NWParameters(tls: tls, tcp: tcp)
+        https.allowLocalEndpointReuse = true; deck.allowLocalEndpointReuse = true
         listen(params: http, preferred: WifiCamWire.preferredHTTPPort, role: .http, gen: gen) { [self] in
             listen(params: https, preferred: WifiCamWire.preferredHTTPSPort, role: .https, gen: gen) { [self] in
                 listen(params: deck, preferred: DeckOriginRules.preferredPort, role: .deck, gen: gen) { [self] in
@@ -146,19 +150,24 @@ final class WifiCamServer {
     func stop() {
         queue.async { [self] in
             guard running || httpListener != nil else { return }
-            running = false; generation += 1
-            httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel(); httpListener = nil; httpsListener = nil; deckListener = nil
-            netWatch = nil
-            let hadLive = book.live != nil
-            presenter = nil; deckWatch = nil; PresenterChannel.shared.attach(nil)
-            for c in connections.values { c.cancel() }
-            connections.removeAll(); bySerial.removeAll(); book.dropLive()
-            dropPresenterFiles()
-            ip = nil; httpPort = 0; httpsPort = 0; deckPort = 0; inUse = false; uploadBusy = false
-            Self.log("stopped")
-            DispatchQueue.main.async { PresentationFeed.shared.presenterPageURL = nil }
-            if hadLive { onSessionEnd?(); onBook?(book) }
+            shutDown()
         }
+    }
+
+    /// The whole of stopping, on `queue`: also what a listener or certificate that fails to come up runs, so nothing stays half-open.
+    private func shutDown() {
+        running = false; generation += 1
+        httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel(); httpListener = nil; httpsListener = nil; deckListener = nil
+        netWatch = nil
+        let hadLive = book.live != nil
+        presenter = nil; deckWatch = nil; PresenterChannel.shared.attach(nil)
+        for c in connections.values { c.cancel() }
+        connections.removeAll(); bySerial.removeAll(); book.dropLive()
+        dropPresenterFiles()
+        ip = nil; httpPort = 0; httpsPort = 0; deckPort = 0; inUse = false; uploadBusy = false
+        Self.log("stopped")
+        DispatchQueue.main.async { PresentationFeed.shared.presenterPageURL = nil }
+        if hadLive { onSessionEnd?(); onBook?(book) }
     }
 
     /// "New code": a fresh token. Devices already paired keep working (R47); only the old QR stops pairing.
@@ -322,9 +331,7 @@ final class WifiCamServer {
 
     private func fatal(_ why: String) {
         Self.log("couldn\u{2019}t listen: \(why)")
-        running = false; generation += 1
-        httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel(); httpListener = nil; httpsListener = nil; deckListener = nil
-        netWatch = nil
+        shutDown()
         announce(nil, "Couldn\u{2019}t open a network port: \(why)")
     }
 

@@ -3,8 +3,8 @@ import XCTest
 
 /// docs/specs/stage-mode.md S18: what counts as a network change, and what the connections do about it.
 final class NetworkChangeRulesTests: XCTestCase {
-    private func snap(_ online: Bool = true, _ interfaces: Set<String> = ["en0"], _ ip: String? = "192.168.1.5") -> NetworkChangeRules.Snapshot {
-        .init(online: online, interfaces: interfaces, lanAddress: ip)
+    private func snap(_ online: Bool = true, _ addresses: Set<String> = ["192.168.1.5"], _ ip: String? = "192.168.1.5") -> NetworkChangeRules.Snapshot {
+        .init(online: online, lanAddresses: addresses, lanAddress: ip)
     }
 
     func testTheFirstSnapshotIsNotAChange() {
@@ -22,7 +22,7 @@ final class NetworkChangeRulesTests: XCTestCase {
     }
 
     func testStayingOfflineIsNothing() {
-        XCTAssertEqual(NetworkChangeRules.decide(old: snap(false, [], nil), new: snap(false, ["en0"], nil)), .none)
+        XCTAssertEqual(NetworkChangeRules.decide(old: snap(false, [], nil), new: snap(false, ["192.168.1.5"], nil)), .none)
     }
 
     func testComingBackIsReturnedAndReconnects() {
@@ -32,17 +32,22 @@ final class NetworkChangeRulesTests: XCTestCase {
     }
 
     func testAnotherWifiIsChangedAndReconnects() {
-        let c = NetworkChangeRules.decide(old: snap(), new: snap(true, ["en0"], "10.0.0.7"))
+        let c = NetworkChangeRules.decide(old: snap(), new: snap(true, ["10.0.0.7"], "10.0.0.7"))
         XCTAssertEqual(c, .changed)
         XCTAssertTrue(c.reconnects)
     }
 
-    func testANewInterfaceIsChanged() {
-        XCTAssertEqual(NetworkChangeRules.decide(old: snap(), new: snap(true, ["en0", "utun4"])), .changed)
+    func testAVPNInterfaceWithNoLANAddressIsNotAChange() {
+        // A utun comes up: the path's interfaces differ, the Mac's LAN addresses do not.
+        XCTAssertEqual(NetworkChangeRules.decide(old: snap(), new: snap()), .none)
+    }
+
+    func testASecondLANAddressIsChanged() {
+        XCTAssertEqual(NetworkChangeRules.decide(old: snap(), new: snap(true, ["192.168.1.5", "192.168.1.9"])), .changed)
     }
 
     func testAddressChangeNeedsBothAddresses() {
-        XCTAssertTrue(NetworkChangeRules.addressChanged(old: snap(), new: snap(true, ["en0"], "10.0.0.7")))
+        XCTAssertTrue(NetworkChangeRules.addressChanged(old: snap(), new: snap(true, ["10.0.0.7"], "10.0.0.7")))
         XCTAssertFalse(NetworkChangeRules.addressChanged(old: snap(), new: snap()))
         XCTAssertFalse(NetworkChangeRules.addressChanged(old: snap(), new: snap(false, [], nil)))
         XCTAssertFalse(NetworkChangeRules.addressChanged(old: nil, new: snap()))

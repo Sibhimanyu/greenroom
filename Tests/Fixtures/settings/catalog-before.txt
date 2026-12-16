@@ -108,6 +108,7 @@ studio.onRecordingOpen	bool(true)	excluded(reason: "Whether the Recording panel\
 userDisplayName	derived("NSFullUserName()")	travels(transferKey: "userDisplayName")	
 watchPlayerVolume	unset	excluded(reason: "Per Mac listening level.")	
 wifiCameraIdentityIP	unset	excluded(reason: "The address this Mac\'s own phone-over-wifi certificate was made for; it belongs to this Mac and its network.")	
+wifiCameraIdentityIPs	unset	excluded(reason: "The last few addresses this Mac\'s own phone-over-wifi certificate names; they belong to this Mac and its networks.")	
 wifiCameraIdentityPassword	unset	excluded(reason: "The password of this Mac\'s own phone-over-wifi certificate; it never leaves the Keychain.")	
 wifiPairedDevices	unset	excluded(reason: "The phones and browsers paired with this Mac over wifi; a device is paired to one Mac, so the list stays here.")	
 workspaceLayout	unset	importOnly(transferKey: "workspaceLayout")	

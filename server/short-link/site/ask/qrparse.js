@@ -31,6 +31,17 @@
     return (m && asCode(m[1])) || asCode(u.hash.replace(/^#/, '')) || asCode(u.searchParams.get('c')) || null;
   }
 
-  var api = { clean: clean, group: group, parseQr: parseQr };
+  // The link the room's QR holds (same form as QuestionsRules.joinLink on the Mac).
+  function joinLink(c) { return 'https://greenroom.onslate.in/ask/#' + clean(c); }
+
+  // What the page shows for the host's "Everyone sees all questions" setting. On: every question with Top/New and votes.
+  // Off: nobody else's questions, so the list is this device's own, headed "Your questions", with no order switch.
+  function layoutFor(everyoneSees) {
+    return everyoneSees === true
+      ? { heading: 'Questions', showOrder: true, showVotes: true, empty: 'No questions yet.\nBe the first to ask.' }
+      : { heading: 'Your questions', showOrder: false, showVotes: false, empty: 'Your questions will show here,\nwith the speaker\u2019s reply.' };
+  }
+
+  var api = { clean: clean, group: group, parseQr: parseQr, joinLink: joinLink, layoutFor: layoutFor };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.GRCode = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -510,3 +510,17 @@ test('bus: the change event carries the payload (the view version)', () => {
   bus.notify('482015'); timers[0]();
   assert.equal(writes[0], 'event: change\ndata: {"v":7,"c":"482015"}\n\n');
 });
+
+test('cache: changing "Everyone sees all questions" changes the view version, and the public view says which it is', async () => {
+  const { store, code, hostKey } = await setup({}, { private: true });
+  const cache = makeViewCache();
+  const call = (method, path, o = {}) => handle({ method, path, store, now: 1000, cache, ...o });
+  const pub = () => call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: DEV } });
+  const a = (await pub()).body;
+  assert.equal(a.everyoneSees, false);
+  await call('POST', `/api/questions/session/${code}/settings`, { headers: { 'x-host-key': hostKey }, body: { everyoneSees: true } });
+  const b = (await pub()).body;
+  assert.equal(b.everyoneSees, true);
+  assert.notEqual(b.v, a.v);
+  assert.equal(cache.version(code), b.v);
+});

@@ -153,6 +153,7 @@
     clearTimeout(timer); timer = null;
     if (live) { live.close(); live = null; }
     sseOpen = false; code = null; busy = false; seenV = null;
+    if (typeof inviteCard !== 'undefined' && inviteCard) inviteCard.hidden = true;
     last = []; Object.keys(items).forEach(function (id) { items[id].li.remove(); delete items[id]; });
   }
 
@@ -255,7 +256,7 @@
 
   function sorted() {
     var qs = last.slice();
-    if (order === 'new') qs.sort(function (a, b) { return a.created < b.created ? 1 : a.created > b.created ? -1 : 0; });
+    if (order === 'new' || !everyone) qs.sort(function (a, b) { return a.created < b.created ? 1 : a.created > b.created ? -1 : 0; });
     // What the speaker has on screen stays on top in either order.
     return qs.filter(function (q) { return q.status === 'shown'; }).concat(qs.filter(function (q) { return q.status !== 'shown'; }));
   }
@@ -284,6 +285,12 @@
 
   function render() {
     var qs = sorted(), closed = body.classList.contains('closed');
+    var L = G.layoutFor(everyone);
+    setText($('listtitle'), L.heading); $('seg').hidden = !L.showOrder;
+    if ($('empty').getAttribute('data-for') !== L.heading) {   // line breaks as <br>, built with nodes, never as HTML
+      var em = $('empty'); em.textContent = ''; em.setAttribute('data-for', L.heading);
+      L.empty.split('\n').forEach(function (line, i) { if (i) em.appendChild(document.createElement('br')); em.appendChild(document.createTextNode(line)); });
+    }
     $('empty').hidden = qs.length > 0 || closed;
     // Keep what the reader is looking at where it is while the list changes under them.
     var anchor = null, before = 0;
@@ -309,7 +316,7 @@
       it.btn.setAttribute('aria-pressed', mine ? 'true' : 'false');
       // Tapping a vote you gave takes it back. While questions are private nobody votes, so the button goes.
       it.btn.disabled = closed;
-      it.btn.hidden = !everyone;
+      it.btn.hidden = !G.layoutFor(everyone).showVotes;
       it.btn.setAttribute('aria-label', (mine ? 'You voted for this question. Tap to take your vote back. ' : 'Vote for this question. ') + q.votes + (q.votes === 1 ? ' vote' : ' votes'));
       // A private reply, only ever sent to the person who asked.
       setText(it.reply, q.reply ? 'Reply: ' + q.reply : ''); it.reply.hidden = !q.reply;
@@ -323,6 +330,31 @@
       if (Math.abs(d) > 1) window.scrollBy(0, d);
     }
   }
+
+  /* ---------- invite a neighbour: the code large and the room's own join link as a QR ---------- */
+  var inviteCard = $('invite-card'), inviteBtn = $('invite'), inviteFrom = null;
+  function loadEncoder() {
+    if (window.GRQR) return Promise.resolve();
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = '/ask/qrencode.js' + ASSET;
+      s.onload = res; s.onerror = rej; document.head.appendChild(s);
+    });
+  }
+  function openInvite() {
+    if (!code) return;
+    inviteFrom = document.activeElement;
+    $('invite-code').textContent = G.group(code);
+    inviteCard.hidden = false; $('invite-close').focus();
+    loadEncoder().then(function () {
+      var p = window.GRQR.svgPath(window.GRQR.encode(G.joinLink(code)), 2), svg = $('invite-qr');
+      svg.setAttribute('viewBox', '0 0 ' + p.size + ' ' + p.size);
+      svg.firstChild.setAttribute('d', p.d);
+    }).catch(function () { $('invite-qr').hidden = true; });
+  }
+  function closeInvite() { inviteCard.hidden = true; if (inviteFrom && inviteFrom.focus) inviteFrom.focus(); }
+  inviteBtn.addEventListener('click', openInvite);
+  inviteCard.addEventListener('click', closeInvite);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !inviteCard.hidden) closeInvite(); });
 
   function setOrder(o) {
     order = o;

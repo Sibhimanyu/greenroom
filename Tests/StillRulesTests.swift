@@ -103,4 +103,16 @@ final class StillRulesTests: XCTestCase {
         XCTAssertNil(p.finish(id: 4), "counted once")
         XCTAssertEqual(ConnectionCheckRules.probeResult(id: 4, bytes: 5, ms: 12.34), #"{"bytes":5,"id":4,"ms":12,"type":"probeResult"}"#)
     }
+
+    func testAStillWithNoVideoIsThePicture() {
+        func at(held: Bool = false, host: Bool = false, card: Bool = false, slide: Bool = false, video: Bool = false) -> StillRules.Placement {
+            StillRules.placement(videoHeld: held, hostSlideUp: host, cardUp: card, macSlideUp: slide, hasVideo: video)
+        }
+        XCTAssertEqual(at(), .alone, "the page's encoder gave nothing: the console, the room and the cards still get a picture")
+        XCTAssertEqual(at(video: true), .overVideo)
+        XCTAssertEqual(at(card: true, slide: true, video: true), .alone, "a new share after Stop replaces the card")
+        XCTAssertEqual(at(held: true, video: true), .drop, "after Stop, before the next hello")
+        XCTAssertEqual(at(host: true, video: true), .drop)
+        XCTAssertEqual(at(slide: true, video: true), .drop, "a late still never covers a PDF slide")
+    }
 }

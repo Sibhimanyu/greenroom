@@ -338,13 +338,17 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// S16: a sharp still arrived (already decoded). It shows at once, over the latest video frame, until the page says `motion`.
-    /// A still that arrives with no video behind it, or while a card or a Mac slide is up, is not shown.
+    /// With no video behind it the still is the picture itself (`StillRules.placement`), so a presenter whose browser sends
+    /// no video is still seen, and the cards have a picture to sit on.
     func offerStill(_ picture: CIImage) {
         lock.lock()
-        guard !videoHeld, statusCard == nil, !slideDrawn, image != nil, !ignoresPresenterVideoLocked() else { lock.unlock(); return }
+        let place = StillRules.placement(videoHeld: videoHeld, hostSlideUp: ignoresPresenterVideoLocked(), cardUp: statusCard != nil,
+                                         macSlideUp: slideDrawn, hasVideo: image != nil)
+        if place == .drop { lock.unlock(); return }
+        if place == .alone { image = picture; slideDrawn = false; clearCard() }
         still = picture; seq &+= 1
         lock.unlock()
-        prepareLayer()
+        if place == .alone { recompute(); publish(.streaming) } else { prepareLayer() }
         fireStill(.shown)
     }
 

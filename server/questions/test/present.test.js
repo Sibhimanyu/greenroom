@@ -464,6 +464,11 @@ test('encoder settings: sharp text first (quality latency, variable bitrate), ha
   assert.strictEqual(c.length, 12);
 });
 
+test('an encoder that gives nothing back: other settings twice, then the media track', () => {
+  assert.deepStrictEqual([1, 2, 3, 4].map(Rules.silentEncoder), ['next', 'next', 'track', 'track']);
+  assert.ok(Rules.SILENT_MS * Rules.ENCODER_TRIES <= 5000, 'the room never waits long for a picture');
+});
+
 test('capture: small windows are called out, the timing message keeps only the marks it has', () => {
   assert.strictEqual(Rules.captureSmall(640, 413), true);
   assert.strictEqual(Rules.captureSmall(1280, 720), false);

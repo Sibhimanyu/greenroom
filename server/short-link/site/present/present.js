@@ -1070,11 +1070,11 @@
   }
 
   // ---------- steady video over the data link (S15): WebCodecs H.264 at a fixed bitrate, ordered and reliable
-  let dv = null;
+  let dv = null, encFrom = 0;   // encFrom: the first encoder settings worth trying (earlier ones gave no picture on this page load)
   function dvStart(track, source, channel) {
     stillStop();
     const d = dv = { track, channel, source, stopped: false, step: Rules.startStep(targetFps()), st: { backedSince: 0, calmSince: 0 }, seq: 0, enc: null, cfg: null, size: null, srcSize: "", configuring: false,
-      forceKey: true, lastKeyAt: 0, lastFeedAt: 0, lastConfig: null, last: null, lastAt: 0, sawFrame: false, reader: null, video: null, vfc: 0, canvas: null, ctx: null, timer: 0, houseTimer: 0, frames: 0, bytes: 0, backedNow: false, codec: "", announced: false };
+      forceKey: true, lastKeyAt: 0, lastFeedAt: 0, lastConfig: null, last: null, lastAt: 0, sawFrame: false, reader: null, video: null, vfc: 0, canvas: null, ctx: null, timer: 0, houseTimer: 0, frames: 0, bytes: 0, backedNow: false, codec: "", announced: false, tries: 0, cfgAt: 0, silentTimer: 0 };
     d.timer = setTimeout(() => { if (dv === d && !d.cfg) dvFail("no picture from the capture"); }, 4000);
     d.houseTimer = setInterval(() => {
       if (dv !== d) return;
@@ -1163,8 +1163,9 @@
       if (!size) throw new Error("no size");
       const bitrate = Rules.videoBitrate(size.w, size.h, d.step);
       let cfg = null;
-      for (const c of Rules.encoderConfigs(size.w, size.h, bitrate, l.fps)) {   // sharp text first (variable bitrate, quality latency), then plainer
-        try { const r = await VideoEncoder.isConfigSupported(c); if (r && r.supported) { cfg = c; break; } } catch (_) {}
+      const list = Rules.encoderConfigs(size.w, size.h, bitrate, l.fps);   // sharp text first (variable bitrate, quality latency), then plainer
+      for (let i = encFrom; i < list.length; i++) {
+        try { const r = await VideoEncoder.isConfigSupported(list[i]); if (r && r.supported) { cfg = list[i]; d.cfgAt = i; break; } } catch (_) {}
       }
       if (d.stopped || dv !== d) return;
       if (!cfg) throw new Error("no H.264 encoder");
@@ -1179,9 +1180,24 @@
       smallCheck(d);
       // The frame that made us configure is not thrown away: a still screen may not send another for seconds.
       d.configuring = false;
+      watchSilent(d);
       if (d.last) encodeKept(d);
     } catch (e) { dvFail((e && e.message) || "could not set up the encoder"); }
     finally { d.configuring = false; }
+  }
+  // Set up, fed, and nothing comes out (no error either): the next settings, then the media track. The room must get a picture.
+  function watchSilent(d) {
+    clearTimeout(d.silentTimer);
+    if (d.announced) return;
+    d.silentTimer = setTimeout(() => {
+      if (dv !== d || d.stopped || d.announced) return;
+      d.tries++;
+      console.info("greenroom: the encoder gave no picture", d.codec, d.cfg && d.cfg.latencyMode, "try", d.tries);
+      if (Rules.silentEncoder(d.tries) === "track") { dvFail("the encoder gave no picture"); return; }
+      encFrom = d.cfgAt + 1;
+      const at = d.srcSize.split("x");
+      if (!d.configuring && at.length === 2) dvConfigure(d, +at[0], +at[1]);
+    }, Rules.SILENT_MS);
   }
   function dvApplyStep(d) {      // frame rate is the feed's; bitrate changes in place; a new size is a new configuration
     const l = Rules.videoStep(d.step), size = d.size && Rules.fitSize(parseInt(d.srcSize, 10), parseInt(d.srcSize.split("x")[1], 10), l.scale);
@@ -1208,7 +1224,7 @@
   }
   function dvStop() {
     const d = dv; if (!d) return; dv = null; d.stopped = true;
-    clearTimeout(d.timer); clearInterval(d.houseTimer);
+    clearTimeout(d.timer); clearTimeout(d.silentTimer); clearInterval(d.houseTimer);
     try { if (d.reader) d.reader.cancel().catch(() => {}); } catch (_) {}
     if (d.video) { try { if (d.video.cancelVideoFrameCallback && d.vfc) d.video.cancelVideoFrameCallback(d.vfc); else cancelAnimationFrame(d.vfc); d.video.pause(); d.video.srcObject = null; d.video.remove(); } catch (_) {} }
     try { if (d.enc && d.enc.state !== "closed") d.enc.close(); } catch (_) {}

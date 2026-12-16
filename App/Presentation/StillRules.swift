@@ -26,6 +26,17 @@ enum StillRules {
         return base.isEmpty ? "sharp still" : base + " \u{00B7} sharp still"
     }
 
+    /// What a still does when it arrives. `alone`: no video came (the page's encoder gave nothing), or a status card is still
+    /// up after the presenter's new `hello`: the still is the picture itself, so the room, the console and the cards have one.
+    enum Placement: Equatable { case drop, overVideo, alone }
+
+    static func placement(videoHeld: Bool, hostSlideUp: Bool, cardUp: Bool, macSlideUp: Bool, hasVideo: Bool) -> Placement {
+        if videoHeld || hostSlideUp { return .drop }
+        if cardUp { return .alone }
+        if macSlideUp { return .drop }
+        return hasVideo ? .overVideo : .alone
+    }
+
     /// Page to Mac on the `still` channel: the picture changed; the still goes and the video shows again.
     static func isMotion(_ text: String) -> Bool {
         guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return false }

@@ -297,6 +297,11 @@
     }
     return out;
   };
+  // An encoder can be set up, take frames and never give one back (Safari, 2026-12-16: no error either). After SILENT_MS without
+  // a picture the next settings are tried, and after ENCODER_TRIES the media track takes over: "next" or "track".
+  Rules.SILENT_MS = 1500;
+  Rules.ENCODER_TRIES = 3;
+  Rules.silentEncoder = function (tries) { return tries >= Rules.ENCODER_TRIES ? "track" : "next"; };
   // A shared window this small is shown small to the room (owner, 2026-12-15: a 640x413 capture). Under 1280x720 worth of pixels.
   Rules.captureSmall = function (w, h) { return w > 0 && h > 0 && w * h < 1280 * 720; };
   Rules.SMALL_CAPTURE_LINE = "Your shared window is small, so the room sees it small. Make it bigger, or share the tab or whole screen.";

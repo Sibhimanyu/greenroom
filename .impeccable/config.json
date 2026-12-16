@@ -65,6 +65,51 @@
         ],
         "createdAt": "2026-11-15T02:26:45.311Z",
         "reason": "Claude: window mockups drawn in container units imitate macOS chrome (short uppercase card labels, compact toolbar pills); scratch review page, not shipped."
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-12-15T13:37:15.750Z",
+        "reason": "triage: the macOS menu bar replica mirrors the real app's live dot"
+      },
+      {
+        "rule": "repeated-container-text",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-12-15T13:37:16.504Z",
+        "reason": "triage: slide replica text inside the app-window mock, mirrors the real slide"
+      },
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-12-15T13:37:17.230Z",
+        "reason": "triage: HTML replicas of the app (window, report card) nest panels as the real app does"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-12-15T13:37:17.980Z",
+        "reason": "triage: brand paper #F7F5EF is a DESIGN.md token, deliberate"
+      },
+      {
+        "rule": "kicker-above-heading",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-12-15T13:37:18.704Z",
+        "reason": "triage: mono eyebrow is DESIGN.md's section label style, 3 words, not an all-caps run"
       }
     ]
   }

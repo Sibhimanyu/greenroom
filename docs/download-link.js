@@ -27,3 +27,19 @@
     })
     .catch(function () {});
 })();
+
+// The small "Version x.y.z" line under each Download button names the newest
+// release. release.sh writes it into the pages; at view time the same-origin
+// appcast (always current after a release) refreshes it, no API limit.
+(function () {
+  var labels = document.querySelectorAll("[data-gr-version]");
+  if (!labels.length || !window.fetch) return;
+  fetch("appcast.xml", { cache: "no-cache" })
+    .then(function (r) { return r.ok ? r.text() : null; })
+    .then(function (xml) {
+      var m = xml && xml.match(/<sparkle:shortVersionString>([0-9.]+)</);
+      if (!m) return;
+      labels.forEach(function (el) { el.textContent = "Version " + m[1]; });
+    })
+    .catch(function () {});
+})();

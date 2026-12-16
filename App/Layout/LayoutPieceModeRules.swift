@@ -16,7 +16,7 @@ enum LayoutPieceModeRules {
         case .app, .recordingPanel:
             return true
         case .view(let view, _):
-            // The self view is Record's own camera window (TODO(self-view): placed once its window exists).
+            // The self view is Record's own camera window (placed by `LayoutEngine.placeRecordWindows`).
             return view == .selfView
         case .meeting, .chat, .roomScreen:
             // The Meeting window and chat are Zoom's. The Projector shows the meeting program to the room.

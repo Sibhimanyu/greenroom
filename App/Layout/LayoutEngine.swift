@@ -373,9 +373,18 @@ final class LayoutEngine {
            LayoutPieceModeRules.isActive(kind: panel.piece.kind, inRecord: true) {
             placeRecordingPanel(r, frames: frames, trigger: trigger)
         }
-        // TODO(self-view): place the Record self-view camera window here (`MeetingView.selfView` is already "works in
-        // Record" in LayoutPieceModeRules); this branch has no such window yet.
+        // A Self view piece places Record's self-view window at the piece's frame (the Coordinator owns the window and
+        // the session-only choice; see RecordSelfViewRules.workspaceChoice). Nothing else changes when there is none.
+        if let piece = r.views.first(where: { $0.piece.kind.view == .selfView }),
+           LayoutPieceModeRules.isActive(kind: piece.piece.kind, inRecord: true),
+           let frame = frames[piece.piece.id]?.ns,
+           RecordSelfViewRules.workspaceChoice(explicitPass: LayoutPlacementRules.isExplicit(trigger)) != nil {
+            onSelfViewPlaced?(frame)
+        }
     }
+
+    /// Record: a workspace's Self view piece was placed at this frame (an explicit pass).
+    var onSelfViewPlaced: ((NSRect) -> Void)?
 
     /// The view pieces: each opens at its rectangle, or is re-placed there. Hidden
     /// (\u{2325}\u{2318}Z, "Starts hidden"), they stay away, together with the Meeting window.

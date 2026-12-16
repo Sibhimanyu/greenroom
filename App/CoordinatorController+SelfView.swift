@@ -30,10 +30,36 @@ extension CoordinatorController {
         RecordSelfViewRules.cellOffered(session: sessionMode, cameraOn: !cameraIsOff)
     }
 
-    var selfViewHidden: Bool { selfViewChoice.hidden }
+    /// The choice in force: this session's (a workspace's Self view piece) or the saved one. The person's own changes
+    /// edit the session's while it holds, else the saved choice.
+    var selfViewEffective: RecordSelfViewRules.Choice {
+        get { RecordSelfViewRules.effective(saved: selfViewChoice, session: selfViewSession) }
+        set {
+            if selfViewSession != nil { selfViewSession = newValue; syncSelfView() } else { selfViewChoice = newValue }
+        }
+    }
+
+    var selfViewHidden: Bool { selfViewEffective.hidden }
 
     /// The Me cell: shown or hidden again, in the same form.
-    func toggleSelfView() { selfViewChoice = selfViewChoice.toggled() }
+    func toggleSelfView() { selfViewEffective = selfViewEffective.toggled() }
+
+    /// The layout engine placed a workspace's Self view piece: the window form, shown, at `frame`, for this session.
+    func placeSelfViewFromWorkspace(frame: CGRect) {
+        guard let choice = RecordSelfViewRules.workspaceChoice(explicitPass: true) else { return }
+        selfViewSession = choice
+        selfViewPlacedFrame = frame
+        selfViewPlacementSerial += 1
+        syncSelfView()
+    }
+
+    /// The Record workspace closed: the saved choice rules again.
+    func clearSelfViewPlacement() {
+        guard selfViewSession != nil || selfViewPlacedFrame != nil else { return }
+        selfViewSession = nil
+        selfViewPlacedFrame = nil
+        syncSelfView()
+    }
 
     /// `RecordingChrome` calls this as the Record pill comes and goes.
     func setSelfViewPill(up: Bool) {
@@ -46,14 +72,16 @@ extension CoordinatorController {
     func syncSelfView() {
         selfViewHost.onOpenAsWindow = { [weak self] in
             guard let self else { return }
-            self.selfViewChoice = self.selfViewChoice.openedAsWindow()
+            self.selfViewEffective = self.selfViewEffective.openedAsWindow()
         }
         selfViewHost.onWindowClosed = { [weak self] in
             guard let self else { return }
-            self.selfViewChoice = self.selfViewChoice.windowClosed()
+            self.selfViewEffective = self.selfViewEffective.windowClosed()
         }
-        let offered = RecordSelfViewRules.offered(session: sessionMode, pillUp: selfViewPillUp, cameraOn: !cameraIsOff)
-        let form = RecordSelfViewRules.presentation(selfViewChoice, offered: offered)
-        selfViewHost.apply(form, stage: stage, mirror: cameraMirror)
+        let offered = RecordSelfViewRules.offered(session: sessionMode, pillUp: selfViewPillUp, cameraOn: !cameraIsOff,
+                                                  placed: selfViewSession != nil)
+        let form = RecordSelfViewRules.presentation(selfViewEffective, offered: offered)
+        selfViewHost.apply(form, stage: stage, mirror: cameraMirror, windowFrame: selfViewPlacedFrame,
+                           placementSerial: selfViewPlacementSerial)
     }
 }

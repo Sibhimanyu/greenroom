@@ -60,4 +60,33 @@ final class RecordSelfViewRulesTests: XCTestCase {
         XCTAssertEqual(big.width, 360)
         XCTAssertEqual(big.width, big.height)
     }
+
+    // MARK: A workspace's Self view piece
+
+    func testAnExplicitPassPlacesTheWindowShownEvenIfHidden() {
+        XCTAssertEqual(R.workspaceChoice(explicitPass: true), R.Choice(form: .window, hidden: false))
+    }
+
+    func testAFillInPassChangesNothing() {
+        XCTAssertNil(R.workspaceChoice(explicitPass: false))
+    }
+
+    func testPlacedHoldsTheSelfViewUpBeforeThePill() {
+        XCTAssertFalse(R.offered(session: .record, pillUp: false, cameraOn: true))
+        XCTAssertTrue(R.offered(session: .record, pillUp: false, cameraOn: true, placed: true))
+    }
+
+    func testPlacedNeverOffersWithoutCameraOrOutsidePlainRecord() {
+        XCTAssertFalse(R.offered(session: .record, pillUp: false, cameraOn: false, placed: true))
+        XCTAssertFalse(R.offered(session: .stage, pillUp: false, cameraOn: true, placed: true))
+        XCTAssertFalse(R.offered(session: .meeting, pillUp: true, cameraOn: true, placed: true))
+    }
+
+    func testTheSessionChoiceOverridesTheSavedOneWithoutChangingIt() {
+        let saved = R.Choice(form: .bubble, hidden: true)
+        let session = R.workspaceChoice(explicitPass: true)
+        XCTAssertEqual(R.effective(saved: saved, session: session).shown, .window)
+        XCTAssertEqual(R.effective(saved: saved, session: nil), saved, "no Self view piece: exactly as before")
+        XCTAssertEqual(R.effective(saved: R.Choice(), session: nil).shown, .bubble)
+    }
 }

@@ -104,10 +104,14 @@ final class RecordSelfViewHost: NSObject, NSWindowDelegate {
     private var bubble: SelfBubblePanel?
     private var window: MeetingViewPanel?
     private var closingByCode = false
+    private var settingFrame = false
+    private var lastPlacementSerial = 0
     private var bubbleObservers: [NSObjectProtocol] = []
 
     /// Shows `form` (nil: nothing) over a live camera picture from `stage`, or lets everything go.
-    func apply(_ form: RecordSelfViewRules.Form?, stage: StageCompositor?, mirror: Bool) {
+    /// `windowFrame`: a workspace's Self view piece puts the window there for this session (not saved, unlike a frame
+    /// the person gives it by moving or resizing).
+    func apply(_ form: RecordSelfViewRules.Form?, stage: StageCompositor?, mirror: Bool, windowFrame: CGRect? = nil, placementSerial: Int = 0) {
         model.mirror = mirror
         guard let form, let stage else {
             closeBubble(); closeWindow()
@@ -117,7 +121,7 @@ final class RecordSelfViewHost: NSObject, NSWindowDelegate {
         feeds.sync(stage: stage, needsCamera: true, needsScreen: false)
         switch form {
         case .bubble: closeWindow(); showBubble()
-        case .window: closeBubble(); showWindow()
+        case .window: closeBubble(); showWindow(placedAt: windowFrame, serial: placementSerial)
         }
     }
 
@@ -175,9 +179,17 @@ final class RecordSelfViewHost: NSObject, NSWindowDelegate {
 
     // MARK: Window
 
-    private func showWindow() {
+    private func showWindow(placedAt placed: CGRect?, serial: Int) {
         if window == nil { window = makeWindow() }
-        guard let window, !window.isVisible else { return }
+        guard let window else { return }
+        // Each placing pass (Get ready, Snap Back) has its own serial, so it puts the window back even at the same frame.
+        if let placed, serial != lastPlacementSerial {
+            lastPlacementSerial = serial
+            settingFrame = true
+            window.setFrame(placed, display: true)
+            settingFrame = false
+        }
+        guard !window.isVisible else { return }
         window.comeToThisDesktop(settledBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary])
     }
 
@@ -205,8 +217,17 @@ final class RecordSelfViewHost: NSObject, NSWindowDelegate {
         // The eye, in the title bar: off (hidden from the recording) each time the window is made.
         WindowShareController.attach(to: panel, dark: true, accessory: true).set(ShareableWindow.selfView.startsShown)
         WindowFrost.install(in: panel, solid: MeetingTheme.windowNS)
+        // The person's own frame is saved by hand (not by autosave), so a placed frame is never written over it.
         if !panel.setFrameUsingName(Self.windowFrameName) { panel.setFrame(frame, display: false) }
-        panel.setFrameAutosaveName(Self.windowFrameName)
+        let center = NotificationCenter.default
+        for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
+            bubbleObservers.append(center.addObserver(forName: name, object: panel, queue: .main) { [weak self, weak panel] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let panel, panel.isVisible, !self.settingFrame else { return }
+                    panel.saveFrame(usingName: Self.windowFrameName)
+                }
+            })
+        }
         return panel
     }
 

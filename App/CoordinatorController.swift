@@ -1406,7 +1406,11 @@ final class CoordinatorController: ObservableObject {
     /// The class is live and arranged, so another layout can be applied now.
     var liveSessionLayoutID: UUID? { phase.isInMeeting && sessionMode == .meeting ? sessionTemplate?.id : nil }
 
-    lazy var layoutEngine = LayoutEngine(chat: zoomChatBridge, log: { [weak self] in self?.log($0) })
+    lazy var layoutEngine: LayoutEngine = {
+        let engine = LayoutEngine(chat: zoomChatBridge, log: { [weak self] in self?.log($0) })
+        engine.onSelfViewPlaced = { [weak self] in self?.placeSelfViewFromWorkspace(frame: $0) }
+        return engine
+    }()
 
     /// The running layout has an edit no Snap Back has placed yet. Only for the log.
     private var liveEditWaitingForSnap = false
@@ -2400,6 +2404,7 @@ final class CoordinatorController: ObservableObject {
     /// End of a Record session: the same close a meeting End does (apps that say "close when I stop").
     func closeRecordWorkspace() async {
         if sessionArranges, let template = sessionTemplate { await layoutEngine.closeApps(template) }
+        clearSelfViewPlacement()
     }
     func setReadinessStep(_ index: Int, _ state: ParticipantGridWindowController.Readiness.State) {
         guard startReadiness.steps.indices.contains(index) else { return }
@@ -2597,6 +2602,11 @@ final class CoordinatorController: ObservableObject {
             syncSelfView()
         }
     }
+    /// A workspace's Self view piece, for this session only: the window form at the piece's frame; nil otherwise.
+    /// Cleared when the Record workspace closes. Never saved.
+    var selfViewSession: RecordSelfViewRules.Choice?
+    var selfViewPlacedFrame: CGRect?
+    var selfViewPlacementSerial = 0
     let selfViewHost = RecordSelfViewHost()
     var selfViewPillUp = false
     /// The small pill's Console button (Stage only): the console window comes back (stage-mode S10.7).

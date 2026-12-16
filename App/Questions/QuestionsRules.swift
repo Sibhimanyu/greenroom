@@ -232,6 +232,10 @@ enum QuestionsRules {
     static func teamLink(code: String) -> String { pageOrigin + "/?team=" + code }
     static let audienceLabel = "Audience"
     static let teamLabel = "Team"
+    static let oneCodeLabel = "Code"
+    /// The team code to show beside the audience's, or nil when the service gave only one code (it does both jobs):
+    /// the same number is never shown twice as if it were two.
+    static func shownTeamCode(code: String?, teamCode: String?) -> String? { teamCode == code ? nil : teamCode }
     static let showTeamQR = "Show QR"
     static let teamQRTitle = "Join the team"
     static let teamQRStatus = "Scan to present or co-host. You will be asked to let them in."

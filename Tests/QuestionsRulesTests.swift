@@ -82,6 +82,8 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"AB","hostKey":"k"}"#.utf8))?.hostKey, "k")
         XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k","teamCode":"481903"}"#.utf8))?.teamCode, "481903")
         XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k"}"#.utf8))?.teamCode, "483920", "an older service: one code")
+        XCTAssertNil(QuestionsRules.shownTeamCode(code: "483920", teamCode: "483920"), "one code is not shown as two")
+        XCTAssertEqual(QuestionsRules.shownTeamCode(code: "483920", teamCode: "481903"), "481903")
         XCTAssertEqual(QuestionsRules.teamLink(code: "481903"), "https://greenroom.onslate.in/?team=481903")
         XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
     }

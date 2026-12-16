@@ -371,12 +371,14 @@ struct StageConsoleSidebar: View {
     // MARK: The code (the one place it is written)
 
     /// The session code, large, grouped "202 222" and in tabular figures so it reads aloud, with the address under it.
-    /// It appears once: presenters, co-hosts and the audience all type this one at that address.
+    /// The audience's code and the team's; one row alone when the service gave one code for both jobs.
     @ViewBuilder private var codeBanner: some View {
         if let code = model.code {
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(spacing: 8) {
-                    codeRow(QuestionsRules.audienceLabel, code, help: "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
+                    codeRow(model.teamCode == nil ? QuestionsRules.oneCodeLabel : QuestionsRules.audienceLabel, code,
+                            help: model.teamCode == nil ? "Everyone types this code at \(QuestionsRules.shortAddress): the audience, presenters and co-hosts."
+                                                        : "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
                     if let team = model.teamCode {
                         codeRow(QuestionsRules.teamLabel, team, help: QuestionsRules.teamHelp) {
                             Button(QuestionsRules.showTeamQR) { showTeamQR = true }.controlSize(.small)

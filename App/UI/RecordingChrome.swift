@@ -68,8 +68,8 @@ final class RecordingChrome {
     private func showSurface(coordinator: CoordinatorController) {
         switch StageConsoleRules.surface(recording: lastRecording, recordOnly: lastRecordOnly, session: lastSession,
                                          onConsolePage: coordinator.mainPage == .stageConsole) {
-        case .pill: bar.show(coordinator: coordinator)
-        case .none: bar.hide()
+        case .pill: bar.show(coordinator: coordinator); coordinator.setSelfViewPill(up: true)
+        case .none: bar.hide(); coordinator.setSelfViewPill(up: false)
         }
     }
 
@@ -101,13 +101,14 @@ final class RecordingChrome {
 @MainActor
 final class RecordingControlBarController {
     /// R92: one cell narrower without Draw; armed (the stop question) keeps the full width.
-    static func size(showsDraw: Bool = true, armed: Bool = false, showsConsole: Bool = false) -> CGSize {
-        CGSize(width: MeetingBarLayout.recordOnlyWidth(showsDraw: showsDraw, armed: armed, showsConsole: showsConsole),
+    static func size(showsDraw: Bool = true, armed: Bool = false, showsConsole: Bool = false, showsMe: Bool = false) -> CGSize {
+        CGSize(width: MeetingBarLayout.recordOnlyWidth(showsDraw: showsDraw, armed: armed, showsConsole: showsConsole, showsMe: showsMe),
                height: MeetingBarLayout.height)
     }
     private static func size(of coordinator: CoordinatorController) -> CGSize {
         size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake,
-             showsConsole: StageConsoleRules.pillOffersConsole(session: coordinator.sessionMode))
+             showsConsole: StageConsoleRules.pillOffersConsole(session: coordinator.sessionMode),
+             showsMe: coordinator.showsSelfViewCell)
     }
     private static let frameKey = "recordingControlBar.frame"
 
@@ -198,7 +199,7 @@ private struct RecordingControlBarView: View {
 
     private var size: CGSize {
         RecordingControlBarController.size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake,
-                                           showsConsole: showsConsole)
+                                           showsConsole: showsConsole, showsMe: coordinator.showsSelfViewCell)
     }
 
     var body: some View {
@@ -256,6 +257,15 @@ private struct RecordingControlBarView: View {
                 BarLabelledButton(symbol: "macwindow", title: "Console", width: L.console,
                                   help: "Open the Stage console", spoken: "Open the Stage console") {
                     coordinator.reopenStageConsole()
+                }
+            }
+            // Plain Record only, with a camera on: show or hide my own picture (bubble or window); view-only.
+            if coordinator.showsSelfViewCell {
+                BarLabelledButton(symbol: RecordSelfViewRules.cellSymbol(hidden: coordinator.selfViewHidden),
+                                  title: RecordSelfViewRules.cellTitle, width: L.me,
+                                  help: RecordSelfViewRules.cellHelp(hidden: coordinator.selfViewHidden),
+                                  spoken: RecordSelfViewRules.cellHelp(hidden: coordinator.selfViewHidden)) {
+                    coordinator.toggleSelfView()
                 }
             }
             // The notes bar: the same action and window as the menu bar's Show Notes.

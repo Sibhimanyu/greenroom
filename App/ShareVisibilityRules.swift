@@ -45,6 +45,8 @@ enum ShareVisibility: Equatable {
 /// apps' recorders see is `sharingType`: always visible, except the Only-me camera bubble, PresenceRecorderRules.) Tools never carry it.
 enum ShareableWindow: CaseIterable {
     case main, settings, meetingChat, participants, meetingWindow, meetingView
+    /// Record mode's own camera as a window (`RecordSelfViewRules`); starts hidden from the recording like the view windows.
+    case selfView
     /// The whiteboard Annotations opens (a plain window for the owner). The one Greenroom
     /// window that starts visible to everyone (`startsShown`); its eye still turns it off.
     case localWhiteboard
@@ -64,7 +66,7 @@ enum ShareableWindow: CaseIterable {
 
     var offersSwitch: Bool {
         switch self {
-        case .main, .settings, .meetingChat, .participants, .meetingWindow, .meetingView, .localWhiteboard: return true
+        case .main, .settings, .meetingChat, .participants, .meetingWindow, .meetingView, .selfView, .localWhiteboard: return true
         case .setupGuide, .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar, .stageConsole,
              .whiteboard, .browser: return false
         }

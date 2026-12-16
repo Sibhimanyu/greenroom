@@ -31,6 +31,8 @@ MAIN_ONLY = {
     # Callee is @MainActor or a window/control: UI events and main-queue work.
     "onChange": "SecondCamera.reevaluate runs from want/letGo/update, all called on main (R66.3)",
     "onOpenChange": "RoomScreen is @MainActor; it fires this from open/close on main",
+    "onOpenAsWindow": "RecordSelfViewHost is @MainActor; the bubble's button fires it on main",
+    "onWindowClosed": "RecordSelfViewHost is @MainActor; windowWillClose fires it on main",
     "onAvailabilityChange": "WifiCameraModel is @MainActor; commit() is main",
     "onMerge": "WifiCameraModel hops the server's callback to main first",
     "onMicBlock": "WifiCameraModel hops each block to the main queue before calling it (R122)",

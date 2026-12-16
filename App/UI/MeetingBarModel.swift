@@ -316,13 +316,17 @@ enum MeetingBarLayout {
     static let recordOnlyStop: CGFloat = 56
     /// Stage's pill only: the button that brings the console back (stage-mode S10.7).
     static let console: CGFloat = 84
+    /// Plain Record's "Me" cell (the self view's show/hide, RecordSelfViewRules).
+    static let me: CGFloat = 58
     static var recordOnlyWidth: CGFloat { recordOnlyWidth(showsDraw: true) }
 
     /// R92: one cell narrower without Draw. Armed (the stop question) keeps the full width, which the strip needs.
-    static func recordOnlyWidth(showsDraw: Bool, armed: Bool = false, showsConsole: Bool = false) -> CGFloat {
+    /// Armed also keeps the Me cell's room; the default carries it, so `recordOnlyWidth` is the widest plain Record bar.
+    static func recordOnlyWidth(showsDraw: Bool, armed: Bool = false, showsConsole: Bool = false, showsMe: Bool = true) -> CGFloat {
         var cells: [CGFloat] = [recordOnlyPill, pause, divider, present]
         if showsDraw || armed { cells.append(draw) }
         if showsConsole { cells.append(console) }
+        if showsMe || (armed && !showsConsole) { cells.append(me) }
         cells += [notes, divider, recordOnlyStop]
         return 8 + 8 + cells.reduce(0, +) + spacing * CGFloat(cells.count - 1)
     }

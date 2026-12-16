@@ -115,7 +115,7 @@ enum Visibility {
         case .window: return .fixedOff(ShowOnShare.unavailableTip)
         case .wholeScreen:
             switch window {
-            case .main, .settings, .meetingChat, .participants, .meetingWindow, .meetingView, .localWhiteboard:
+            case .main, .settings, .meetingChat, .participants, .meetingWindow, .meetingView, .selfView, .localWhiteboard:
                 return marked ? .on : .off
             case .browser:
                 return ShareVisibilityRules.alwaysShared(windowKind: window) ? .fixedOn(browserReason) : (marked ? .on : .off)

@@ -226,6 +226,9 @@ final class MeetingBarModelTests: XCTestCase {
         XCTAssertEqual(L.recordOnlyWidth(showsDraw: true, showsConsole: true) - L.recordOnlyWidth(showsDraw: true), L.console + L.spacing)
         XCTAssertEqual(L.recordOnlyWidth(showsDraw: false, armed: true), L.recordOnlyWidth(showsDraw: true),
                        "the armed question keeps the full width")
+        // Plain Record's Me cell: one more cell, only with a camera on; armed keeps its room too.
+        XCTAssertEqual(L.recordOnlyWidth(showsDraw: true) - L.recordOnlyWidth(showsDraw: true, showsMe: false), L.me + L.spacing)
+        XCTAssertEqual(L.recordOnlyWidth(showsDraw: false, armed: true, showsMe: false), L.recordOnlyWidth)
     }
 
     func testTheBarHasOneCameraCellAfterTheMic() {

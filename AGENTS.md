@@ -22,7 +22,7 @@ Read `DESIGN.md` before any visual change.
 | [screenroom.md](codemap/screenroom.md) | `App/Screenroom`: "Get feedback / Analyse" pipeline, transcription, report, exports, whisper setup |
 | [editor.md](codemap/editor.md) | `App/Editor`: Edit mode of a session page, `EditorViewModel`, export engine, effects |
 | [cues.md](codemap/cues.md) | `App/Cues`: live mention detection, link resolving, cards, Cues bench |
-| [ui.md](codemap/ui.md) | `App/UI` main surfaces: main window pages (Home, Record, Sessions, report, editor), Settings, menu bar, setup guide, notch island, control bar, camera bubble, shared components and design tokens |
+| [ui.md](codemap/ui.md) | `App/UI` main surfaces: main window pages (Home, Record, Sessions, report, editor), Settings, menu bar, setup guide, notch island, control bar, Record's self view (bubble/window), shared components and design tokens |
 | [ui-meeting.md](codemap/ui-meeting.md) | Meeting window (`ParticipantGridWindowController`, `App/UI/MeetingWindow/`), view windows, toolbar, participant console, `App/UI/MeetingVideo` |
 | [build-test-release.md](codemap/build-test-release.md) | XcodeGen, schemes, build and test commands, Zoom SDK symlink, `Bench/`, `scripts/` (release.sh), the `docs/` website, what each test file covers |
 

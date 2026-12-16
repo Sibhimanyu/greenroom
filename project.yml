@@ -336,6 +336,7 @@ targets:
       - path: App/Stage/ShotTileRules.swift
       - path: App/Stage/SwitcherRules.swift
       - path: App/Stage/SessionMode.swift
+      - path: App/RecordSelfViewRules.swift
       - path: App/Stage/ProgramDirector.swift
       - path: App/Stage/Room.swift
       - path: App/Stage/ProgramInputs.swift

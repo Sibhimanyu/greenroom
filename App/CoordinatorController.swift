@@ -1886,6 +1886,12 @@ final class CoordinatorController: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // Record's self view follows the session, the camera and the mirror.
+        Publishers.CombineLatest3($meetingSetup, $look, $sessionMode)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _, _, _ in self?.syncSelfView() }
+            .store(in: &cancellables)
+
         // A Stage take's pill stands in only while another page than the console is up.
         $mainPage
             .map { $0 == .stageConsole }
@@ -2564,6 +2570,16 @@ final class CoordinatorController: ObservableObject {
     private(set) lazy var recordCountdown = RecordCountdown(host: self)
     /// Draws the countdown, the control bar and the border (RecordingChrome.swift).
     let recordingChrome = RecordingChrome()
+    /// Record mode's self view (CoordinatorController+SelfView.swift): the last choice, saved; the host draws it.
+    @Published var selfViewChoice = RecordSelfViewRules.Choice.load(from: .standard) {
+        didSet {
+            guard selfViewChoice != oldValue else { return }
+            selfViewChoice.save(to: .standard)
+            syncSelfView()
+        }
+    }
+    let selfViewHost = RecordSelfViewHost()
+    var selfViewPillUp = false
     /// The small pill's Console button (Stage only): the console window comes back (stage-mode S10.7).
     /// The console's one feed (model, polling, the phone sheet), shared by its sidebar, toolbar and page.
     private(set) lazy var stageConsoleFeed = StageConsoleFeed(coordinator: self)

@@ -156,6 +156,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private var reactionEntries: [ReactionLogEntry] = []
     private var reactionsURL: URL?
     private var chatURL: URL?
+    /// The take's question log, on `queue` (stage-questions Q2). `questionSeed` is what was open when the take began.
+    private var questionEvents: [QuestionLogEvent] = []
+    private var questionsURL: URL?
+    var questionSeed: [QuestionLogEvent] = []
     /// R63.6: the take's layout and overlay timeline, on `queue`; `latestLayout` (the newest the program reported, even between
     /// takes, so a take starts with the layout in force) is under `lock`.
     private var layoutTimeline: ProgramLayoutTimeline?
@@ -331,6 +335,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         let wantsVoices = (recordsVoices && recordsMeetingAudio) || recordsOwnShareTrack || recordsPhoneMic
         let wantsChat = recordsChat
         let wantsReactions = recordsReactions
+        let seed = questionSeed
+        questionSeed = []
         let wantsLayers = LayerRules.wantsLayers(setting: recordsLayers, fullTake: true, hasLayerSource: layerSource != nil)
         let ownerName = voiceOwnerName, ownerID = voiceOwnerUserID, lookup = voiceNameLookup
         let wantsLayout = overlaysSeparate
@@ -354,6 +360,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             chatURL = wantsChat ? url : nil
             reactionEntries = []
             reactionsURL = wantsReactions ? url : nil
+            questionEvents = []
+            questionsURL = url
+            let began = Date()
+            for event in seed { self.keepQuestion(QuestionLogRules.stamped(event, t: 0, now: began)) }
             if wantsLayers {
                 let made = TakeLayers(folder: LayerStore.folder(for: url), takeName: url.lastPathComponent,
                                       canvas: source.outputSize, frameRate: source.frameRate,
@@ -1107,6 +1117,30 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
     }
 
+    /// What happened to questions (Q2): stamped with the take's position now and the wall time, kept in the log. True when a
+    /// take is rolling and kept them; false when none is (nothing is logged without a timeline, Q2.4). Any queue.
+    @discardableResult
+    func appendQuestionEvents(_ events: [QuestionLogEvent]) -> Bool {
+        lock.lock()
+        let wanted = recordingActive
+        let t = recordingActive && firstFrameTime != nil ? fileSeconds(first: firstFrameTime!) : 0
+        lock.unlock()
+        guard wanted, !events.isEmpty else { return wanted }
+        let now = Date()
+        let stamped = events.map { QuestionLogRules.stamped($0, t: t, now: now) }
+        queue.async { [weak self] in
+            for event in stamped { self?.keepQuestion(event) }
+        }
+        return true
+    }
+
+    /// On `queue`.
+    private func keepQuestion(_ event: QuestionLogEvent) {
+        guard let url = questionsURL else { return }
+        questionEvents.append(event)
+        QuestionLogStore.append(event, for: url)
+    }
+
     /// One Zoom reaction. `positionMs` is stamped here, as for chat (R63.3). Needs `recordsReactions`.
     func appendReaction(_ reaction: ReactionLogEntry) {
         guard recordsReactions else { return }
@@ -1171,6 +1205,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         var chatURL: URL?
         var reactions: [ReactionLogEntry] = []
         var reactionsURL: URL?
+        var questions: [QuestionLogEvent] = []
+        var questionsURL: URL?
         var layers: TakeLayers?
         var layout: ProgramLayoutTimeline?
         var layoutURL: URL?
@@ -1180,11 +1216,13 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private func detachTake() -> DetachedTake {
         voiceTimer?.cancel(); voiceTimer = nil
         let taken = DetachedTake(voices: voices, chat: chatEntries, chatURL: chatURL,
-                                 reactions: reactionEntries, reactionsURL: reactionsURL, layers: layers,
+                                 reactions: reactionEntries, reactionsURL: reactionsURL,
+                                 questions: questionEvents, questionsURL: questionsURL, layers: layers,
                                  layout: layoutTimeline, layoutURL: layoutURL)
         layoutTimeline = nil; layoutURL = nil
         voices = nil; chatEntries = []; chatURL = nil
         reactionEntries = []; reactionsURL = nil
+        questionEvents = []; questionsURL = nil
         lock.lock(); let hadLayerSink = layerSinkAdded; layerSinkAdded = false; lock.unlock()
         if hadLayerSink { layerSource?.removeLayerSink(self) }
         if layers != nil {
@@ -1196,6 +1234,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
         if let url = taken.chatURL { ChatLogStore.finish(taken.chat, for: url) }
         if let url = taken.reactionsURL { ReactionLogStore.finish(taken.reactions, for: url) }
+        if let url = taken.questionsURL { QuestionLogStore.finish(taken.questions, for: url) }
         if let url = taken.layoutURL { ProgramLayoutStore.finish(taken.layout, for: url) }
         return taken
     }

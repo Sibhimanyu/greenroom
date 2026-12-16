@@ -353,6 +353,9 @@ targets:
       - path: App/Recording/LayerTimeline.swift
       - path: App/Recording/TakeLayerManifest.swift
       - path: App/Recording/ChatLogRules.swift
+      - path: App/Recording/QuestionLog.swift
+      - path: App/Recording/QuestionLogRules.swift
+      - path: App/Recording/QuestionTrack.swift
       - path: App/Recording/SessionTimelineRules.swift
       - path: App/Recording/ProgramLayoutTimeline.swift
       - path: App/Recording/CrashRecoveryRules.swift

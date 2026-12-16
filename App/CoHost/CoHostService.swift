@@ -605,7 +605,7 @@ final class CoHostService: ObservableObject {
                 await ack(action.id, error: error, generation: mine)
                 return
             }
-            let error = perform(command, by: name)
+            let error = QuestionsService.shared.acting(as: QuestionsRules.author(coHostName: name)) { perform(command, by: name) }
             await ack(action.id, error: error, generation: mine)
         }
     }

@@ -16,6 +16,7 @@ extension SessionRecorder: TakeRecorder {
         voiceNameLookup = settings.voiceNameLookup
         recordsChat = settings.recordsChat
         recordsReactions = settings.recordsReactions
+        questionSeed = settings.questionSeed
         recordsLayers = settings.recordsLayers
         firstFramePieces = settings.firstFramePieces
     }

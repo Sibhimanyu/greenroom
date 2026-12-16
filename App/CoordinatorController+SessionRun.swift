@@ -57,6 +57,7 @@ extension CoordinatorController: SessionRunHost {
         }
         settings.recordsChat = saveChatWithRecording && phase.stageLive && !recordOnlyActive
         settings.recordsReactions = settings.recordsChat   // R63.3: kept like the chat
+        settings.questionSeed = QuestionsService.shared.beginTakeLog()   // stage-questions Q2.3
         // A screen file, a camera file and the layout (docs/specs/recording-layers.md), only where they can be used
         // (studio-recording R64.1): Record takes. A meeting take with another person or Zoom's share in the picture cannot
         // compose from layers, so it keeps the flat copy and the small data files.

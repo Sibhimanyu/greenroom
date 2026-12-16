@@ -54,6 +54,8 @@ enum CrashRecovery {
             facts.layoutFinal = fm.fileExists(atPath: TakeFiles.url(.layoutJSON, for: take).path)
             facts.reactionsLines = fm.fileExists(atPath: TakeFiles.url(.reactionsLines, for: take).path)
             facts.reactionsFinal = fm.fileExists(atPath: TakeFiles.url(.reactionsJSON, for: take).path)
+            facts.questionsLines = fm.fileExists(atPath: TakeFiles.url(.questionsLines, for: take).path)
+            facts.questionsFinal = fm.fileExists(atPath: TakeFiles.url(.questionsJSON, for: take).path)
             let steps = TakeRecoveryPlan.steps(facts)
             guard !steps.isEmpty else { continue }
 
@@ -66,6 +68,7 @@ enum CrashRecovery {
                 case .rebuildVoices: await rebuildVoices(in: voicesFolder, names: voiceNames)      // R7
                 case .finishLayout: ProgramLayoutStore.finish(nil, for: take)              // R8: the overlays' timeline
                 case .finishReactions: ReactionLogStore.finish([], for: take)              // R8: the reactions log
+                case .finishQuestions: QuestionLogStore.finish([], for: take)              // the question log
                 }
             }
 

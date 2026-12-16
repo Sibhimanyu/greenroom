@@ -25,7 +25,7 @@ final class MeetingOutputTests: XCTestCase {
     }
 
     private func videoRequests(_ cmds: [Cmd]) -> [Bool] {
-        cmds.compactMap { if case let .setMyVideo(on) = $0 { return on } else { return nil } }
+        cmds.compactMap { if case let .askZoomVideo(on) = $0 { return on } else { return nil } }
     }
 
     // MARK: R30.1: Off is a real stop

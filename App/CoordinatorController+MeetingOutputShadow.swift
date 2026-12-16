@@ -79,7 +79,7 @@ extension CoordinatorController {
         let commands = shadowMeetingOutput.output.reduce(event, now: ProcessInfo.processInfo.systemUptime)
         for command in commands {
             switch command {
-            case let .setMyVideo(on): shadowMeetingOutput.newDid.append(on ? "video:on" : "video:off")
+            case let .askZoomVideo(on): shadowMeetingOutput.newDid.append(on ? "video:on" : "video:off")
             case let .cameraStateForThisMeeting(move): shadowMeetingOutput.newDid.append("camera:\(move)")
             case .stopSharingForThisMeeting: shadowMeetingOutput.newDid.append("stopSharingForThisMeeting")
             case .stopZoomShare: shadowMeetingOutput.newDid.append("stopZoomShare")

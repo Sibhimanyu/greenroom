@@ -58,7 +58,7 @@ struct MeetingOutput: Equatable {
 
     enum Command: Equatable {
         /// Ask Zoom to start or stop the owner's video. Never produced by a Zoom report (the guard).
-        case setMyVideo(on: Bool)
+        case askZoomVideo(on: Bool)
         /// The camera state follows Zoom's video, for this meeting. Must not ask Zoom again.
         case cameraStateForThisMeeting(StopVideoRules.CameraFollow)
         case startShareChannel
@@ -244,7 +244,7 @@ struct MeetingOutput: Equatable {
 
     private mutating func request(on: Bool, _ origin: Origin) -> Command {
         pending = PendingRequest(on: on, origin: origin)
-        return .setMyVideo(on: on)
+        return .askZoomVideo(on: on)
     }
 
     private mutating func follow(_ move: StopVideoRules.CameraFollow) -> [Command] {

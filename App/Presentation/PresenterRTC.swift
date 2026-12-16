@@ -151,15 +151,20 @@ final class PresenterRTC: ObservableObject {
         generation += 1
         loop?.cancel(); loop = nil
         dropPeer()
+        PresentationFeed.shared.presenterCleared()   // this session's presenter is gone for good: no old picture, no "disconnected"
         audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
     }
 
-    private func beginRun(audience: String, key: String) {
+    /// `sameSession`: the service lost our code (a restart) and the same presenter will be back; otherwise it is a new session, which
+    /// starts with nobody connected and nothing on screen.
+    private func beginRun(audience: String, key: String, sameSession: Bool = false) {
+        let hadPresenter = peer != nil
         generation += 1
         let mine = generation
         loop?.cancel()
         dropPeer()
+        if !sameSession { PresentationFeed.shared.presenterCleared() } else if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
         audienceCode = audience; runKey = key; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
         loop = Task { [weak self] in await self?.run(generation: mine, audience: audience, key: key) }
@@ -198,7 +203,9 @@ final class PresenterRTC: ObservableObject {
             switch outcome {
             case .gone:
                 // The service forgot the code (restart, expiry): ask for a new one.
+                let hadPresenter = peer != nil
                 presenterCode = nil; knocks = []; dropPeer(); move(.codeLost)
+                if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
                 failures += 1
             case .dropped: failures += 1
             case .ended: failures = 0
@@ -416,7 +423,7 @@ final class PresenterRTC: ObservableObject {
     private func codeForgotten(generation mine: Int) {
         guard running, mine == generation, let c = QuestionsService.shared.credentials else { return }
         log("the service forgot the presenter code; asking for a new one")
-        beginRun(audience: c.teamCode, key: c.hostKey)
+        beginRun(audience: c.teamCode, key: c.hostKey, sameSession: true)
     }
 
     private func log(_ text: String) { WifiCamLog.line("Presenter (WebRTC): \(text)") }

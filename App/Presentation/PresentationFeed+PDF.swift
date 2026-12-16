@@ -107,8 +107,11 @@ extension PresentationFeed {
         return true
     }
 
-    /// S8: forgets the deck and everything drawn from it (Stage mode left). The picture on screen is `reset()`'s business.
-    func clearDeck() { PresentationDeck.shared.clear() }
+    /// S8: forgets the deck and everything drawn from it (Stop in the console, Stage mode left). The slide on the screen goes with it (the calm "stopped" card), or the last page would stay up with nothing behind it.
+    func clearDeck() { forgetDeck(); if isShowingDeckSlide { presenterStopped() } }
+
+    /// The deck alone, for a caller that clears the picture itself.
+    func forgetDeck() { PresentationDeck.shared.clear() }
 
     /// Shows slide `slide` (0-based; clamped into the deck). Nothing happens before a deck is loaded.
     func goTo(slide: Int) {

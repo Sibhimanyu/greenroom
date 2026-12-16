@@ -1,3 +1,4 @@
+<style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
@@ -10,15 +11,21 @@
     <h1 id="homeTitle" tabindex="-1">What brings you here?</h1>
     <p id="homeLede" class="lede">Type the code shown in Greenroom.</p>
     <form id="hform" class="hform" autocomplete="off" novalidate>
-      <label class="sr" for="hcode">Code</label>
-      <input id="hcode" class="hcode" name="team" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="7" autocorrect="off" spellcheck="false" placeholder="483 920">
+      <div id="hboxes" class="boxes" role="group" aria-label="Code, six digits"></div>
+      <input id="hcode" type="hidden" name="team">
       <button id="hgo" class="hgo" type="submit">Continue</button>
     </form>
     <p id="hmsg" class="hmsg" role="status"></p>
+    <div id="scanWrap" class="scan-wrap" hidden>
+      <button type="button" class="scanbtn" id="scan">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg>
+        Scan QR code
+      </button>
+    </div>
     <nav id="teamPick" class="picks" aria-label="Choose how to join" hidden>
       <a id="pickPresent" class="pick" href="/present/">
         <span class="pt">Present</span>
-        <span class="pl">Show a Zoho Show or Google Slides link, or your laptop on the room screen.</span>
+        <span class="pl">Show your laptop on the room screen, with audience questions on top.</span>
       </a>
       <a id="pickCohost" class="pick" href="/cohost/">
         <span class="pt">Co-host</span>
@@ -28,4 +35,10 @@
     </nav>
   </section>
 </main>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Scan a QR code" hidden>
+  <video id="cam" playsinline muted></video>
+  <div class="finder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <p id="scanMsg" class="scan-msg" role="status">Point the camera at the QR code on the screen.</p>
+  <button type="button" class="scanbtn cancel" id="scanCancel">Cancel</button>
+</div>
 </div>

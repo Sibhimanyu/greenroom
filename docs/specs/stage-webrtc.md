@@ -21,6 +21,15 @@ fallback until this is proven live, then goes.
   - Sites that refuse to be framed are mirrored by the AppSail app (same S8.4 rules: public
     hosts only, one origin per presenter session, no cookies, size caps), not the Mac.
 
+> **Update, owner 2026-12-16: the room screen is the only way to present.** The presenter page no longer offers a choice. After
+> "Connected" it shows one "Ready to present" screen with one button, "Present on the room screen" (the laptop screen is captured with
+> `getDisplayMedia` from that click, played full bleed on the room display and streamed to the Mac; after Stop the same screen says
+> "Present it again"; a phone or tablet is told presenting needs a laptop browser). Gone from the page: PDF/HTML/zip upload, live links in
+> a frame (with the `/link` look and mirror), "Present it from its own tab", "Share your screen" and the start gate. S11.3 above and the
+> sections below that describe them (the choose screen, links, decks, the private-Google strip) are history, not current behaviour. The
+> connection check (S17), steady video (S15), stills (S16), stats, the cards and the host's slide are unchanged. The page now sends only
+> `share` kinds `roomScreen` and `none`. See `server/short-link/README.md` ("Presenter page states").
+
 ## Contract (both sides build to this)
 
 ### Codes and sessions (AppSail, `/api/stage`)
@@ -451,7 +460,7 @@ While one of the host's own slides is on air (stage-mode.md S15.10) the page sho
   a new `HostSlideRules.Link`: when the page says `features`, the Mac says the current slide again. Taking it off air, ending the session,
   the Mac going away or the page losing the link clears it.
 - Page: `#hsStage` (full bleed, `z-index` 2: above slide, frame and room video, below the cards and the strip) on the stage screens
-  (`deck`, `web`, `room`); `#hsInline` inside the page on `start`, `tab`, `live`; nothing before the page is connected
+  (`room`; before 2026-12-16 also `deck`, `web`); `#hsInline` inside the page on `ready` (before: `start`, `tab`, `live`); nothing before the page is connected
   (`Rules.hostSlidePlace`). A new picture cross-fades in over the old one in 220 ms; reduced motion swaps at once (`Rules.hostSlideFade`).
   Full screen is never requested for it.
 - Feedback loop: with the room screen or the page's own tab shared, the capture may hold the host's slide. The Mac keeps drawing its own copy

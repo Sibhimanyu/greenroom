@@ -270,3 +270,6 @@ textarea.note:focus { outline: none; border-color: var(--green-text); background
 .phone textarea.note { font-size: 16px; min-height: 140px; }
 @media (hover: none) { .b:hover:not(:disabled) { border-color: var(--line-strong); } }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
+#app { visibility: visible !important; }

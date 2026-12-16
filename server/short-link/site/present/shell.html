@@ -1,3 +1,4 @@
+<style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
@@ -47,16 +48,10 @@
     </div>
   </section>
 
-  <section id="start" class="screen" hidden aria-labelledby="startTitle">
-    <div id="resume" class="resume" hidden>
-      <p id="resumeDetail" class="rdetail"></p>
-      <div class="rbtns">
-        <button id="resumeBtn" class="btn primary small" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Start</span></button>
-        <button id="resumeDrop" class="textbtn" type="button" aria-label="Remove" title="Remove">&times;</button>
-      </div>
-    </div>
-
-    <h1 id="startTitle" tabindex="-1">Choose what to present</h1>
+  <section id="ready" class="screen" hidden aria-labelledby="readyTitle">
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="readyTitle" tabindex="-1">Ready to present</h1>
+    <p id="readyLine" class="lede">Your laptop shows on the room screen, with audience questions on top.</p>
 
     <div id="check" class="check" data-state="idle" hidden>
       <p id="checkTitle" class="ctitle" role="status"><span class="dot" aria-hidden="true"></span><span id="checkText">Checking your connection&hellip;</span></p>
@@ -64,89 +59,12 @@
       <button id="checkAgain" class="textbtn" type="button" hidden>Check again</button>
     </div>
 
-    <div class="choices">
-      <div id="drop" class="choicewrap">
-        <button id="pickBtn" class="choice" type="button">
-          <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-          <span class="spin" aria-hidden="true"></span>
-          <span class="t">Upload slides</span>
-          <span class="sub">PDF, HTML or zip</span>
-        </button>
-        <input id="file" type="file" accept="application/pdf,.pdf,.html,.htm,.zip,text/html,application/zip" hidden>
-      </div>
-      <button id="linkOpen" class="choice" type="button" aria-expanded="false" aria-controls="linkForm">
-        <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
-        <span class="t">Present a link</span>
-        <span class="sub">Zoho Show or Google Slides</span>
-      </button>
-      <button id="screenBtn" class="choice" type="button">
-        <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-        <span class="spin" aria-hidden="true"></span>
-        <span class="t">Share your screen</span>
-        <span class="sub">Any app on this computer</span>
-      </button>
-      <button id="roomBtn" class="choice" type="button">
-        <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="14" height="10" rx="1.5"/><rect x="9" y="9" width="13" height="10" rx="1.5" fill="var(--soft)"/><path d="M13 22h5"/></svg>
-        <span class="spin" aria-hidden="true"></span>
-        <span class="t">Present on the room screen</span>
-        <span class="sub">Your laptop shows on the room screen, with audience questions on top.</span>
-      </button>
-    </div>
+    <button id="roomBtn" class="btn primary wide" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Present on the room screen</span></button>
+    <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the room screen.</p>
     <p id="safariScreenHint" class="quiet" hidden>Click the screen you want to share.</p>
-
-    <form id="linkForm" class="linkform" autocomplete="off" hidden>
-      <label class="sr" for="link">Link to your slides</label>
-      <input id="link" class="text" type="url" inputmode="url" placeholder="https://">
-      <button id="linkBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Share this tab</span></button>
-      <p class="quiet"><span id="pickHint">When your browser asks what to share, pick This tab.</span></p>
-      <p id="linkNote" class="quiet" hidden></p>
-      <p class="quiet">Needs a sign-in? <button id="privateBtn" class="linkbtn" type="button">Present it from its own tab</button></p>
-    </form>
-
-    <div id="progress" class="progress" hidden>
-      <div class="bar2"><span id="progressFill"></span></div>
-      <p id="progressText">Sending&hellip;</p>
-      <button id="readyBtn" class="btn primary" type="button" hidden>Share this tab</button>
-    </div>
     <p id="error" class="error" role="alert" hidden></p>
     <button id="errorAgain" class="btn" type="button" hidden>Share again</button>
     <p class="foot"><button id="leaveBtn" class="textbtn" type="button">Use a different code</button></p>
-  </section>
-
-  <section id="tab" class="screen" hidden aria-labelledby="tabTitle">
-    <h1 id="tabTitle" tabindex="-1">Present from its own tab</h1>
-    <p class="lede">The deck plays in its own tab, where you are signed in. Greenroom shares that tab.</p>
-    <ol class="steps2">
-      <li id="tabStep1" data-now="true">
-        <span class="n">1</span>
-        <div class="sbody">
-          <p id="tabUrl" class="mono urlline"></p>
-          <button id="tabOpen" class="btn primary wide" type="button">Open the deck in a new tab</button>
-        </div>
-      </li>
-      <li id="tabStep2">
-        <span class="n">2</span>
-        <div class="sbody">
-          <p>Come back, press the button and choose the deck&rsquo;s tab.</p>
-          <button id="tabShare" class="btn wide" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Share that tab</span></button>
-        </div>
-      </li>
-    </ol>
-    <p id="tabError" class="error" role="alert" hidden></p>
-    <p class="foot"><button id="tabBack" class="textbtn" type="button">Back</button></p>
-  </section>
-
-  <section id="live" class="screen" hidden aria-labelledby="liveTitle">
-    <div class="orb" data-s="done" aria-hidden="true"><svg class="tick" viewBox="0 0 24 24" width="36" height="36"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <h1 id="liveTitle" tabindex="-1">Presenting your tab</h1>
-    <p id="liveLine" class="lede" role="status">Sending the tab to the Mac.</p>
-    <p class="quiet">Sharing <b id="liveTab"></b></p>
-    <p id="liveSmall" class="quiet warn" role="status" hidden></p>
-    <p id="liveHint" class="quiet">Start the deck&rsquo;s own slideshow in its tab, then come back here to stop.</p>
-    <div class="row">
-      <button id="liveStop" class="btn danger" type="button">Stop presenting</button>
-      <button id="liveSwap" class="textbtn" type="button">Share a different tab</button>
-    </div>
   </section>
   <figure id="hsInline" class="hsinline" hidden>
     <div id="hsInlineBox" class="hsl"></div>
@@ -156,34 +74,6 @@
 </div>
 
 <div id="stage" hidden>
-  <section id="deck" class="stagescreen deck" hidden>
-    <img id="slide" alt="" draggable="false">
-    <div id="wait" class="wait">Getting your slides ready&hellip;</div>
-  </section>
-
-  <section id="web" class="stagescreen web" hidden>
-    <iframe id="frame" title="Your slides" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer"></iframe>
-    <div id="helper" class="helper" hidden>
-      <p id="helperTitle" class="htitle"></p>
-      <p id="helperBrowser" class="hbrowser"></p>
-      <ul id="helperWays"></ul>
-      <div class="hrow">
-        <button id="helperTab" class="ctl primary" type="button">Present it from its own tab</button>
-        <button id="helperRetry" class="ctl" type="button">Try again</button>
-        <button id="helperPdf" class="ctl" type="button">Upload a PDF instead</button>
-      </div>
-    </div>
-    <div id="startGate" class="gate" hidden>
-      <div class="gatebox">
-        <p class="gtitle">Ready when you are</p>
-        <p>Nobody sees this tab yet. Start presenting to go full screen and send it to the Mac.</p>
-        <button id="startBtn" class="big" type="button">Start presenting</button>
-        <button id="gateCancel" class="gatecancel" type="button">Cancel</button>
-      </div>
-    </div>
-    <div id="webNote" class="webnote" hidden></div>
-  </section>
-
   <section id="room" class="stagescreen room" hidden>
     <video id="roomVideo" muted playsinline autoplay disablepictureinpicture></video>
     <canvas id="roomProbe" class="roomprobe" width="24" height="24" hidden></canvas>
@@ -215,9 +105,7 @@
 
   <div id="controls" class="controls" hidden>
     <span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span>
-    <span id="count" class="count"></span>
     <button id="fsBtn" class="ctl" type="button" hidden>Full screen</button>
     <button id="stopBtn" class="ctl stop" type="button">Stop presenting</button>
   </div>
-  <div id="hot" class="hot" aria-hidden="true"></div>
 </div>

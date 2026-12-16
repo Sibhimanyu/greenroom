@@ -1,10 +1,9 @@
 // Greenroom presenter page on greenroom.onslate.in (docs/specs/stage-webrtc.md). Plain JS, no libraries.
 // The page and the Mac meet through the Greenroom AppSail app (presenter code -> token, WebRTC signals over SSE), then talk
-// straight over the local Wi-Fi: data channels `control`, `upload`, `slides`, and one video track for links and HTML decks.
-// Two ways in: a PDF (sent to the Mac, which draws the slides; this page shows the Mac's pictures and says which slide) or a
-// link / HTML deck (shown in this tab, the tab is captured and sent as video), or a private deck presented from its own browser tab
-// (that tab is captured and sent the same way). Stop tells the Mac, ends the capture and goes back to "Choose what to present" without
-// dropping the WebRTC link; Start (or Present again) resumes. Pure decisions are in rules.js and unzip.js.
+// straight over the local Wi-Fi: data channels `control`, `video`, `still`, `probe`, and one video track.
+// One way to present (owner, 2026-12-16): "Present on the room screen". The presenter's laptop screen is captured with
+// getDisplayMedia, played full bleed on the room display, and streamed to the Mac. Stop tells the Mac, ends the capture and goes
+// back to the Ready screen without dropping the WebRTC link; "Present it again" resumes. Pure decisions are in rules.js.
 "use strict";
 (function () {
   // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
@@ -13,7 +12,7 @@
   s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
   document.body.appendChild(s);
   function main() {
-  const Rules = window.GreenroomRules, Unzip = window.GreenroomUnzip;
+  const Rules = window.GreenroomRules;
   const $ = (id) => document.getElementById(id);
   const Api = window.GreenroomApi;
   // Production unless the code is only known to development (shared/api.js); set before any call with a code.
@@ -21,41 +20,27 @@
   let STAGE = API + "/api/stage";
   const useOrigin = (o) => { API = o; STAGE = o + "/api/stage"; };
   const ICE_SERVERS = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-  const MAX_UPLOAD = 200 * 1024 * 1024;     // the Mac refuses more
-  const CHUNK = 16 * 1024;                  // upload and slide chunks on the data channels
   const CONNECT_TIMEOUT = 20000;
   const el = {
-    chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"), linkOpen: $("linkOpen"),
-    screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), start: $("start"), tab: $("tab"), live: $("live") },
-    heads: { knock: $("knockHead"), connect: $("connectTitle"), start: $("startTitle"), tab: $("tabTitle"), live: $("liveTitle") },
+    chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"),
+    screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), ready: $("ready") },
+    heads: { knock: $("knockHead"), connect: $("connectTitle"), ready: $("readyTitle") },
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
-    leave: $("leaveBtn"),
-    resume: $("resume"), resumeDetail: $("resumeDetail"), resumeBtn: $("resumeBtn"), resumeDrop: $("resumeDrop"),
-    deck: $("deck"), web: $("web"), slide: $("slide"), wait: $("wait"), frame: $("frame"), webNote: $("webNote"),
-    controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"),
+    leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), safariHint: $("safariScreenHint"),
+    controls: $("controls"), pill: $("pill"), pillText: $("pillText"), stop: $("stopBtn"), fs: $("fsBtn"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
     ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
-    drop: $("drop"), file: $("file"), pick: $("pickBtn"), form: $("linkForm"), link: $("link"), linkBtn: $("linkBtn"), linkNote: $("linkNote"), privateBtn: $("privateBtn"),
-    helper: $("helper"), helperTitle: $("helperTitle"), helperBrowser: $("helperBrowser"), helperWays: $("helperWays"), helperRetry: $("helperRetry"), helperPdf: $("helperPdf"), helperTab: $("helperTab"),
-    startGate: $("startGate"), startBtn: $("startBtn"), gateCancel: $("gateCancel"),
-    progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
-    tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
-    liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
-    liveHint: $("liveHint"), liveSmall: $("liveSmall"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"), roomBtn: $("roomBtn"), room: $("room"), roomVideo: $("roomVideo"), roomProbe: $("roomProbe"), roomGate: $("roomGate"), roomGateText: $("roomGateText"), roomPut: $("roomPut"), roomStop: $("roomStop"),
+    error: $("error"), errorAgain: $("errorAgain"),
+    roomBtn: $("roomBtn"), room: $("room"), roomVideo: $("roomVideo"), roomProbe: $("roomProbe"), roomGate: $("roomGate"), roomGateText: $("roomGateText"), roomPut: $("roomPut"), roomStop: $("roomStop"),
     hsStage: $("hsStage"), hsInline: $("hsInline"), hsInlineBox: $("hsInlineBox"), hsCaption: $("hsCaption"),
-    errorAgain: $("errorAgain"), check: $("check"), checkText: $("checkText"), checkLine: $("checkLine"), checkAgain: $("checkAgain"),
+    check: $("check"), checkText: $("checkText"), checkLine: $("checkLine"), checkAgain: $("checkAgain"),
   };
   const BROWSER = Rules.browserOf(navigator.userAgent);
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
-  // The share words follow the browser (Rules.sharePick).
-  (function () {
-    // Safari's own picker has no Share button in its top bar: you click the screen you want.
-    const sh = document.getElementById("safariScreenHint"); if (sh) sh.hidden = BROWSER !== "safari";
-    const hint = document.getElementById("pickHint"); if (hint) hint.textContent = Rules.sharePick(BROWSER);
-    ["linkBtn", "readyBtn"].forEach((id) => { const b = document.getElementById(id); const t = b && (b.querySelector(".t") || b); if (t) t.textContent = Rules.shareButton(BROWSER); });
-  })();
+  // Safari's own picker has no Share button in its top bar: you click the screen you want to share.
+  el.safariHint.hidden = BROWSER !== "safari";
   const canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
 
@@ -65,15 +50,14 @@
   let code = "", token = "", ended = true;                  // ended: no session (before the code is accepted, or it was ended on purpose)
   let connGen = 0, retryN = 0, retryTimer = 0, connectTimer = 0, lostTimer = 0, firstJoin = null;
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, sigQueue = Promise.resolve(), pendingIce = [], haveRemote = false;
-  let pc = null, videoTx = null, chan = { control: null, upload: null, slides: null, video: null, still: null, probe: null }, controlOpen = false;
+  let pc = null, videoTx = null, chan = { control: null, video: null, still: null, probe: null }, controlOpen = false;
   let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its Projector is open) / the connection check's verdict (S18)
   let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
   let macDataVideo = false, dataVideoOK = true;   // the Mac said it can decode the data path / it said it cannot (until the page reloads)
-  let mode = null;                                          // null | "pdf" | "link" (a frame in this page) | "tab" (a deck in its own tab)
+  let mode = null;                                          // null | "room" (the laptop screen is on the room screen)
   let scr = "code", shareGen = 0, told = false;             // the screen shown; which share question is current; the Mac has been sent `hello`
-  let saved = null, tabOpt = null, advanceTimer = 0;        // what Start brings back after Stop; the deck of the own-tab screen
-  let deckCount = 0, cur = 0, deckTimer = 0, lastFile = null, uploadWait = null;
-  let stream = null, roomStream = null, presenting = false, lastOpt = null, tuneTimer = 0, lastTune = "", idleTimer = 0;
+  let advanceTimer = 0;
+  let stream = null, presenting = false, tuneTimer = 0, lastTune = "", idleTimer = 0;
   let sf = null;                                            // the sharp-still watcher of the live picture (S16)
   // First-start timing (owner, 2026-12-15: slow connection start): ms since the code was entered, sent once as `timing`.
   const T = { t0: 0, marks: {}, sent: false, pair: "" };
@@ -95,7 +79,6 @@
     }).catch(() => {});
   }
   const chk = { run: 0, running: false, done: false, pingId: 0, pings: new Map(), probeId: 0, probeWait: null };   // the connection check (S17)
-  let localDeck = null;                                     // { url } of a blob deck to revoke, or { id } of a cached zip deck
 
   // ---------- small helpers
   function showError(text) { el.error.textContent = text; el.error.hidden = !text; if (el.errorAgain) el.errorAgain.hidden = true; }
@@ -121,37 +104,24 @@
     el.connectLeave.hidden = state === "live";
     clearTimeout(advanceTimer);
     // Connected stays on screen for a moment, steady, then the page moves on by itself.
-    if (state === "live") advanceTimer = setTimeout(() => { if (scr === "connect") toChoose("", false); }, 1000);
-  }
-  function enterFullscreen() {
-    try { const r = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : document.documentElement.webkitRequestFullscreen(); if (r && r.catch) r.catch(() => {}); return r; } catch (_) { return null; }
-  }
-  // Full screen, and whether it took (some browsers answer with a promise, older Safari with nothing).
-  function tryFullscreen() {
-    if (!canFullscreen) return Promise.resolve(false);
-    if (inFullscreen()) return Promise.resolve(true);
-    const r = enterFullscreen();
-    if (r && r.then) return r.then(() => inFullscreen(), () => false);
-    return new Promise((res) => setTimeout(() => res(inFullscreen()), 400));
+    if (state === "live") advanceTimer = setTimeout(() => { if (scr === "connect") toReady("", false); }, 1000);
   }
   function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
-  // The Full screen button shows whenever slides are on the stage and the page is not full screen (a link only once it
-  // is presenting: before that the start box asks). Leaving full screen never pauses anything (owner, 2026-12-15).
+  // The Full screen button shows on the room picture; its words follow whether the page is full screen. Leaving full screen never
+  // pauses anything (owner, 2026-12-15).
   function syncFs() {
     if (scr === "room") { el.fs.hidden = !canFullscreen; el.fs.textContent = Rules.roomFsLabel(inFullscreen()); return; }
-    el.fs.textContent = Rules.ROOM.enter;
-    const onStage = scr === "deck" || scr === "web";
-    el.fs.hidden = !canFullscreen || inFullscreen() || !onStage || (mode === "link" && !presenting);
+    el.fs.textContent = Rules.ROOM.enter; el.fs.hidden = true;
   }
   function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
-  function screen(which) {                                  // "code" | "knock" | "connect" | "start" | "tab" | "live" | "deck" | "web" | "room"
+  function screen(which) {                                  // "code" | "knock" | "connect" | "ready" | "room"
     scr = which;
-    if (which !== "start") checkAbort();   // the check's filler must never compete with a share
-    const onStage = which === "deck" || which === "web" || which === "room";
+    if (which !== "ready") checkAbort();   // the check's filler must never compete with a share
+    const onStage = which === "room";
     el.chrome.hidden = onStage; el.stage.hidden = !onStage; document.body.classList.toggle("staging", onStage);
     Object.keys(el.screens).forEach((k) => { el.screens[k].hidden = k !== which; });
-    el.deck.hidden = which !== "deck"; el.web.hidden = which !== "web"; el.room.hidden = which !== "room"; el.controls.hidden = !onStage;
-    el.chip.hidden = !(which === "start" || which === "tab" || which === "live");   // a small dot, once connected
+    el.room.hidden = which !== "room"; el.controls.hidden = !onStage;
+    el.chip.hidden = which !== "ready";   // a small dot, once connected
     const h = el.heads[which]; if (h && !onStage) { try { h.focus({ preventScroll: true }); } catch (_) {} }
     window.scrollTo(0, 0);
     hostSlideRender();
@@ -164,11 +134,7 @@
     if (inFullscreen() && mode) idleTimer = setTimeout(() => el.controls.classList.add("idle"), 2500);
   }
   ["mousemove", "pointerdown", "keydown", "touchstart"].forEach((n) => document.addEventListener(n, wake, { passive: true }));
-  el.hot.addEventListener("mousemove", wake);
-  document.addEventListener("fullscreenchange", () => {
-    syncFs(); wake(); roomFullscreenChanged();
-    setTimeout(focusFrame, 100);
-  });
+  document.addEventListener("fullscreenchange", () => { syncFs(); wake(); roomFullscreenChanged(); });
 
   // ---------- the code: six boxes (the audience page's behaviour: typing advances, paste fills all, digits only).
   // The hidden #pcode holds the joined value.
@@ -379,15 +345,15 @@
     if (ended) return;
     const gen = connGen;
     clearTimeout(connectTimer); clearTimeout(lostTimer);
-    controlOpen = false; failPending("The connection to your Mac was lost."); hostSlideDrop();
+    controlOpen = false; hostSlideDrop();
     retryLater(gen);
     if (why) console.info("greenroom: reconnecting:", why);
   }
   function teardownPeer() {
     clearTimeout(connectTimer); clearTimeout(lostTimer); closeSignals();
-    controlOpen = false; failPending("The connection to your Mac was lost."); hostSlideDrop();
+    controlOpen = false; hostSlideDrop();
     dvStop(); stillStop(); macDataVideo = false; macStill = false; macCheck = false; macFps = 30; chkVerdict = ""; checkReset();
-    const old = pc; pc = null; videoTx = null; haveRemote = false; pendingIce = []; slideState.reset();
+    const old = pc; pc = null; videoTx = null; haveRemote = false; pendingIce = [];
     Object.keys(chan).forEach((k) => { const c = chan[k]; chan[k] = null; if (c) { c.onopen = c.onclose = c.onmessage = c.onerror = null; try { c.close(); } catch (_) {} } });
     if (old) { old.onicecandidate = old.onconnectionstatechange = null; try { old.close(); } catch (_) {} }
   }
@@ -395,16 +361,14 @@
     const conn = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     pc = conn;
     chan.control = conn.createDataChannel("control", { ordered: true });
-    chan.upload = conn.createDataChannel("upload", { ordered: true });
-    chan.slides = conn.createDataChannel("slides", { ordered: true });
     chan.video = conn.createDataChannel("video", { ordered: true });   // steady H.264 (S15); an older Mac ignores it
     chan.still = conn.createDataChannel("still", { ordered: true });   // sharp stills when the picture stops moving (S16)
     chan.probe = conn.createDataChannel("probe", { ordered: true });   // filler for the connection check (S17)
-    chan.upload.binaryType = "arraybuffer"; chan.slides.binaryType = "arraybuffer"; chan.video.binaryType = "arraybuffer"; chan.still.binaryType = "arraybuffer"; chan.probe.binaryType = "arraybuffer";
+    chan.video.binaryType = "arraybuffer"; chan.still.binaryType = "arraybuffer"; chan.probe.binaryType = "arraybuffer";
     chan.video.onmessage = (ev) => { if (gen === connGen && typeof ev.data === "string") onVideoControl(ev.data); };
     chan.still.onmessage = (ev) => { if (gen === connGen && typeof ev.data === "string") onStillControl(ev.data); };
-    // The first offer already carries a send-only video line, with no picture yet: "Start presenting" later puts the shared tab
-    // on it (replaceTrack), so nothing has to be negotiated again and nothing reaches the Mac before that click.
+    // The first offer already carries a send-only video line, with no picture yet: the room-screen click later puts the shared
+    // screen on it (replaceTrack), so nothing has to be negotiated again and nothing reaches the Mac before that click.
     if (canCapture) {
       videoTx = conn.addTransceiver("video", { direction: "sendonly" });
       try {
@@ -428,7 +392,6 @@
     c.onopen = () => { if (gen === connGen) onControlOpen(); };
     c.onclose = () => { if (gen === connGen && controlOpen) lost("control closed"); };
     c.onmessage = (ev) => { if (gen !== connGen) return; if (typeof ev.data === "string") onControl(ev.data); else hostSlideChunk(ev.data); };
-    chan.slides.onmessage = (ev) => { if (gen === connGen) slideState.onMessage(ev.data); };
     chan.control.binaryType = "arraybuffer";   // the host's slide arrives in chunks on `control` (an older page ignores them)
     connectTimer = setTimeout(() => { if (gen === connGen && !controlOpen) lost("no answer from the Mac"); }, CONNECT_TIMEOUT);
     conn.createOffer().then((offer) => conn.setLocalDescription(offer)).then(() => {
@@ -441,16 +404,15 @@
     controlOpen = true; retryN = 0; tMark("channels");
     setConn("live", "Connected to Greenroom");
     sendControl(Rules.hostSlideFeatures());   // the Mac sends the host's slide only to a page that says it can show it
-    // After a reconnect, carry on where we were: the last slide stays on screen the whole time.
-    if (mode === "pdf") { sendControl({ type: "hello", mode: "pdf" }); if (deckCount > 0) { sendControl({ type: "goto", slide: cur }); show(cur); resyncDeck(); } }
-    if (mode === "link" || mode === "tab") applyStream();
+    if (mode === "room") applyStream();       // after a reconnect, the same shared screen keeps going
   }
   // Every hello and stop is followed by `{"type":"share","kind":...}` so the Mac knows who must draw the question and join cards
-  // (stage-webrtc.md: the share message). It rides on the hello, so it is also sent again after every reconnect.
+  // (stage-webrtc.md: the share message; here `roomScreen`, then `none` after a stop). It rides on the hello, so it is also sent
+  // again after every reconnect.
   function sendControl(obj) {
     const c = chan.control; if (!(c && c.readyState === "open")) return false;
     c.send(JSON.stringify(obj));
-    const kind = Rules.shareKindFor(obj, mode, lastOpt);
+    const kind = Rules.shareKindFor(obj, mode);
     if (kind) c.send(JSON.stringify({ type: "share", kind }));
     return true;
   }
@@ -464,19 +426,12 @@
     }
     else if (m.type === "pong") { const f = chk.pings.get(m.id | 0); if (f) { chk.pings.delete(m.id | 0); f(); } }
     else if (m.type === "probeResult") { const w = chk.probeWait; if (w && w.id === (m.id | 0)) { chk.probeWait = null; w.res(m); } }
-    else if (m.type === "deck") gotDeck(m.count | 0);
-    else if (m.type === "loaded") { const w = uploadWait; uploadWait = null; if (w) w.resolve(m.count | 0); else gotDeck(m.count | 0); }
     else if (m.type === "overlay") setOverlay(m.kind, m.card);
     else if (m.type === "hostslide" || m.type === "hostslideData") hostSlideControl(m);
     else if (m.type === "error") {
-      const w = uploadWait; uploadWait = null;
-      if (w) w.reject(new Error(String(m.message || "The Mac could not open that file.")));
-      else if (mode) showStageNote(String(m.message || "The Mac reported a problem."));
+      if (mode) roomSay(String(m.message || "The Mac reported a problem."), true);
       else showError(String(m.message || "The Mac reported a problem."));
     }
-  }
-  function failPending(message) {
-    const w = uploadWait; uploadWait = null; if (w) w.reject(new Error(message));
   }
 
   function byeNow() {
@@ -522,7 +477,7 @@
     }
   }
   // ---------- The host's slide (stage-webrtc.md "The host's slide"): the Mac has one of its own slides on air. It shows full bleed above
-  // whatever this page presents (below the cards), or, on the choose/live screens, small inside the page with one line. Pictures
+  // the room picture (below the cards), or, on the Ready screen, small inside the page with one line. Pictures
   // arrive on `control`, once each (kept by id: a few); the newest wish wins and a half-sent older picture never shows.
   function hostSlideDrop() { hs.wanted = null; hs.recv = null; hs.parts = []; hostSlideRender(); }
   function hostSlideControl(m) {
@@ -580,471 +535,68 @@
     el.hsCaption.textContent = Rules.HOST_SLIDE.caption;
   }
   function clearOverlays() { setOverlay("card", null); setOverlay("question", null); setOverlay("join", null); }
-  function showStageNote(text) { el.webNote.hidden = false; el.webNote.textContent = text; setTimeout(() => { if (el.webNote.textContent === text) el.webNote.hidden = true; }, 8000); }
 
   // ---------- leaving a presentation
-  // Everything on the stage goes quiet: no capture, no full screen, no frame, no cards. The deck (a PDF's slides, an HTML deck's
-  // blob) is not touched here, so Stop can keep it for Start.
+  // Everything on the stage goes quiet: no capture, no full screen, no cards.
   function clearStage() {
-    presenting = false; clearTimeout(deckTimer); clearInterval(tuneTimer); clearInterval(statsTimer); clearTimeout(idleTimer);
-    el.startGate.hidden = true;
+    presenting = false; clearInterval(tuneTimer); clearInterval(statsTimer); clearTimeout(idleTimer);
     stopCapture();
     leaveFullscreen();
-    el.frame.src = "about:blank"; el.webNote.hidden = true; el.helper.hidden = true;
-    clearOverlays(); slideState.reset();
+    clearOverlays();
   }
-  // The end of the session, or Remove: forget the deck too.
+  // The end of the session: forget everything.
   function resetPresenting() {
-    shareGen++; mode = null; told = false; saved = null; lastFile = null; lastOpt = null; tabOpt = null; deckCount = 0; cur = 0;
-    clearStage(); dropLocalDeck();
-    el.progress.hidden = true; el.ready.hidden = true; busy(el.pick, false); el.linkBtn.disabled = !canCapture; busy(el.tabShare, false); busy(el.screenBtn, false); busy(el.roomBtn, false);
-    el.slide.removeAttribute("src"); slideState.clearCache(); updateResume(false);
+    shareGen++; mode = null; told = false;
+    clearStage();
+    updateReady(false);
   }
 
-  // ---------- Stop and Start
+  // ---------- Stop and Present it again
   // Stop is a real stop, and the WebRTC link is kept: the Mac is told {"type":"stop"} on `control` first (it draws its own
-  // "stopped" card, S13.5), then every capture track ends, full screen is left, and the page is back at Choose what to present.
-  // Dropping the link (the old bye and rejoin) cost seconds and a fresh offer for nothing: Start would need Connected again, and a
-  // bye cannot be told apart from leaving. A PDF stays loaded on the Mac and here, so Start resumes at the same slide.
-  // `failed`: a message instead of a stop (the share was refused): nothing was being shown, so there is no "stopped" banner.
+  // "stopped" card, S13.5), then the capture ends, full screen is left, and the page is back at Ready to present. Dropping the
+  // link (the old bye and rejoin) cost seconds and a fresh offer for nothing: presenting again would need Connected again, and a
+  // bye cannot be told apart from leaving.
+  // `failed`: a message instead of a stop (the share was refused): nothing was being shown, so there is no "stopped" line.
   function stopPresenting(message, failed) {
     if (mode === null && !told && !message && !failed) return;
     if (told) sendControl({ type: "stop" });
     const had = told || mode !== null;
-    if (mode) saved = Rules.savedAfterStop(mode, lastFile, deckCount, cur, lastOpt);
     shareGen++; mode = null; told = false;
     clearStage();
-    toChoose(message || "", had && !failed);
+    toReady(message || "", had && !failed);
   }
-  function toChoose(message, stopped) {
+  function toReady(message, stopped) {
     clearTimeout(advanceTimer);
-    busy(el.resumeBtn, false);
-    screen("start"); showError(message || "");
-    updateResume(stopped);
+    screen("ready"); showError(message || "");
+    updateReady(stopped);
     checkMaybe();
   }
-  function updateResume(stopped) {
-    const v = Rules.resumeView(saved, stopped);
-    el.resume.hidden = !v;
-    if (!v) return;
-    el.resumeDetail.textContent = v.detail || v.title; el.resumeBtn.hidden = !v.action; el.resumeDrop.hidden = !saved;
-    if (v.action) { busy(el.resumeBtn, false); el.resumeBtn.querySelector(".t").textContent = v.action; }
+  // The Ready screen's words: the button, or (a phone or tablet, which cannot capture a screen) only the plain reason.
+  function updateReady(stopped) {
+    busy(el.roomBtn, false);
+    const v = Rules.readyView(canCapture, stopped);
+    el.readyTitle.textContent = v.title; el.readyLine.textContent = v.line;
+    el.roomBtn.hidden = !v.button; if (v.button) el.roomBtn.querySelector(".t").textContent = v.button;
+    el.stoppedLine.textContent = v.note; el.stoppedLine.hidden = !v.note;
+    el.safariHint.hidden = !v.button || BROWSER !== "safari";
   }
   el.stop.addEventListener("click", () => stopPresenting(""));
-  el.liveStop.addEventListener("click", () => stopPresenting(""));
-  el.resumeBtn.addEventListener("click", () => {
-    if (!saved || mode || el.resumeBtn.disabled) return;
-    if (saved.kind === "pdf") startSavedPdf();
-    else if (saved.opt && saved.opt.screen) shareScreen(!!saved.opt.room);
-    else if (saved.opt && saved.opt.tab) shareOwnTab(saved.opt);
-    else if (saved.opt) beginShare(saved.opt);
-  });
-  el.resumeDrop.addEventListener("click", () => {
-    saved = null; lastFile = null; lastOpt = null; deckCount = 0; cur = 0; dropLocalDeck(); slideState.clearCache(); el.slide.removeAttribute("src");
-    updateResume(false);
-  });
   el.connectAgain.addEventListener("click", () => { retryN = 0; clearTimeout(retryTimer); setConn("connecting", "Connecting"); connect(); });
   el.connectLeave.addEventListener("click", () => endSession(""));
-
-  // ---------- PDF
-  function chooseFile(file) {
-    checkAbort();
-    showError("");
-    if (!file) return;
-    const name = (file.name || "").toLowerCase();
-    if (/\.(key|keynote|pptx?|pages|odp)$/.test(name)) { showError("Export it as a PDF first, then upload the PDF."); return; }
-    if (!(file.type === "application/pdf" || /\.(pdf|html?|zip)$/.test(name))) { showError("Upload a PDF, or an HTML deck (.html or .zip)."); return; }
-    if (file.size > MAX_UPLOAD) { showError("That file is over 200 MB. Export a smaller one."); return; }
-    if (file.size === 0) { showError("That file is empty."); return; }
-    if (/\.html?$/.test(name)) { prepareHtmlDeck(file); return; }
-    if (/\.zip$/.test(name) && file.type !== "application/pdf") { prepareZipDeck(file); return; }
-    if (!controlOpen) { showError("Still connecting to the Mac. Wait for “Connected” at the top, then choose the file again."); return; }
-    uploadPdf(file);
-  }
-  function waitLow(c) {
-    return new Promise((resolve) => { const t = setTimeout(resolve, 250); c.onbufferedamountlow = () => { clearTimeout(t); c.onbufferedamountlow = null; resolve(); }; });
-  }
-  async function sendFile(file, onProgress) {
-    const up = chan.upload;
-    if (!up || up.readyState !== "open") throw new Error("The connection to your Mac was lost.");
-    up.bufferedAmountLowThreshold = 256 * 1024;
-    up.send(JSON.stringify({ type: "file", name: file.name, size: file.size, mime: file.type || "application/pdf" }));
-    let sent = 0;
-    for (let at = 0; at < file.size; at += 1 << 20) {
-      const buf = new Uint8Array(await file.slice(at, Math.min(file.size, at + (1 << 20))).arrayBuffer());
-      for (const range of Rules.chunks(buf.length, CHUNK)) {
-        while (up.readyState === "open" && up.bufferedAmount > (1 << 20)) await waitLow(up);
-        if (up.readyState !== "open") throw new Error("The connection to your Mac was lost.");
-        up.send(buf.subarray(range[0], range[1]));
-        sent += range[1] - range[0];
-      }
-      onProgress(sent / file.size);
-    }
-    up.send(JSON.stringify({ type: "end" }));
-  }
-  function uploadPdf(file) {
-    el.progress.hidden = false; el.ready.hidden = true; el.fill.style.width = "0%"; el.progressText.textContent = "Sending " + file.name + "…";
-    busy(el.pick, true, "Sending…");
-    sendControl({ type: "hello", mode: "pdf" }); told = true;
-    const loaded = new Promise((resolve, reject) => { uploadWait = { resolve, reject }; });
-    const timeout = setTimeout(() => { const w = uploadWait; uploadWait = null; if (w) w.reject(new Error("The Mac took too long to open that file.")); }, 180000);
-    sendFile(file, (p) => { const n = Math.round(100 * p); el.fill.style.width = n + "%"; el.progressText.textContent = "Sending " + file.name + ": " + n + "%"; })
-      .then(() => { el.progressText.textContent = "Getting your slides ready…"; return loaded; })
-      .then((count) => { clearTimeout(timeout); lastFile = file; beginDeck(count); })
-      .catch((err) => { clearTimeout(timeout); uploadWait = null; busy(el.pick, false); el.progress.hidden = true; if (!mode) told = false; showError((err && err.message ? err.message : "The upload failed.") + " Choose the file again to retry."); });
-  }
-  function beginDeck(count) {
-    mode = "pdf"; deckCount = 0; cur = 0; saved = null;
-    busy(el.pick, false); el.progress.hidden = true;
-    screen("deck");
-    setPill(controlOpen ? "live" : "connecting", controlOpen ? "Connected" : "Reconnecting…");
-    syncFs();
-    el.wait.hidden = false; el.wait.textContent = "Getting your slides ready…"; el.count.textContent = "";
-    wake();
-    gotDeck(count);
-  }
-  // Start after Stop: the same PDF, the same slide. The Mac is told hello, then goto; if it lost the deck meanwhile the
-  // probe in resyncDeck sends the file again.
-  function startSavedPdf() {
-    checkAbort();
-    if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then press Start."); return; }
-    showError(""); mode = "pdf"; saved = null;
-    screen("deck");
-    setPill("live", "Connected");
-    syncFs();
-    el.wait.hidden = !!el.slide.getAttribute("src"); el.wait.textContent = "Getting your slides ready…";
-    sendControl({ type: "hello", mode: "pdf" }); told = true;
-    sendControl({ type: "goto", slide: cur });
-    show(cur); resyncDeck(); wake();
-  }
-  function gotDeck(count) {
-    if (mode !== "pdf" || count < 1) return;
-    clearTimeout(deckTimer);
-    const first = deckCount === 0;
-    deckCount = count;
-    cur = first ? 0 : Rules.clampSlide(cur, 0, count);
-    el.wait.hidden = true;
-    show(cur); sendControl({ type: "goto", slide: cur });
-  }
-  // After a reconnect the Mac may have lost the deck. If it does not say so itself, send the file again.
-  function resyncDeck() {
-    clearTimeout(deckTimer);
-    deckTimer = setTimeout(() => {
-      if (mode !== "pdf" || !lastFile || !controlOpen) return;
-      slideState.probe(cur).catch(() => { if (mode === "pdf" && lastFile && controlOpen) reupload(); });
-    }, 4000);
-  }
-  function reupload() {
-    const file = lastFile;
-    sendControl({ type: "hello", mode: "pdf" });
-    sendFile(file, () => {}).catch(() => {});
-  }
-  function step(s) {
-    if (mode !== "pdf" || deckCount < 1) return;
-    const next = Rules.clampSlide(cur, s, deckCount);
-    if (next === cur) return;
-    cur = next; show(cur); sendControl({ type: "goto", slide: cur });
-  }
-
-  // ---------- slide pictures over the `slides` channel: one request at a time, a few kept, the next one warmed
-  const slideState = (function () {
-    const cache = new Map();     // "n@w" -> object URL (insertion order = least recently used first)
-    let inflight = null, queue = [], timer = 0;
-    const KEEP = 12;
-    const key = (n, w) => n + "@" + w;
-    function touch(k) { const u = cache.get(k); cache.delete(k); cache.set(k, u); return u; }
-    function remember(k, url) {
-      cache.set(k, url);
-      while (cache.size > KEEP) { const old = cache.keys().next().value; URL.revokeObjectURL(cache.get(old)); cache.delete(old); }
-    }
-    function pump() {
-      const c = chan.slides;
-      if (inflight || !c || c.readyState !== "open" || !queue.length) return;
-      const next = queue.shift();
-      inflight = { n: next.n, w: next.w, size: -1, got: 0, parts: [], resolve: next.resolve, reject: next.reject };
-      c.send(JSON.stringify({ type: "slide", n: next.n, w: next.w }));
-      clearTimeout(timer);
-      timer = setTimeout(() => { const f = inflight; inflight = null; if (f) f.reject(new Error("The Mac did not send slide " + (f.n + 1) + ".")); pump(); }, 15000);
-    }
-    function fetchSlide(n, w, front) {
-      const k = key(n, w);
-      if (cache.has(k)) return Promise.resolve(touch(k));
-      if (inflight && inflight.n === n && inflight.w === w) return new Promise((res, rej) => { const a = inflight.resolve, b = inflight.reject; inflight.resolve = (u) => { a(u); res(u); }; inflight.reject = (e) => { b(e); rej(e); }; });
-      return new Promise((resolve, reject) => {
-        const item = { n, w, resolve, reject, front };
-        // The newest wanted slide goes first; older wanted ones nobody is looking at any more are dropped (warm-ups stay).
-        if (front) { queue = queue.filter((q) => { if (q.front) { q.reject(new Error("reset")); return false; } return true; }); queue.unshift(item); } else queue.push(item);
-        pump();
-      });
-    }
-    function onMessage(data) {
-      const f = inflight;
-      if (!f) return;
-      if (typeof data === "string") {
-        let m; try { m = JSON.parse(data); } catch (_) { return; }
-        if (m.type === "png" && m.n === f.n) { f.size = m.size | 0; if (f.size === 0) done(null, new Error("Slide " + (f.n + 1) + " could not be drawn.")); }
-        else if (m.type === "error") done(null, new Error(String(m.message || "Slide could not be drawn.")));
-        return;
-      }
-      if (f.size < 0) return;
-      f.parts.push(data); f.got += data.byteLength;
-      if (f.got >= f.size) done(new Blob(f.parts, { type: "image/png" }));
-    }
-    function done(blob, err) {
-      const f = inflight; inflight = null; clearTimeout(timer);
-      if (!f) return;
-      if (blob) { const url = URL.createObjectURL(blob); remember(key(f.n, f.w), url); f.resolve(url); } else f.reject(err);
-      pump();
-    }
-    return {
-      fetchSlide, onMessage,
-      // A picture the cache cannot already hold (one pixel narrower): proves the Mac still has the deck.
-      probe(n) { return fetchSlide(n, Math.max(200, Rules.slideWidth(window.innerWidth, window.devicePixelRatio) - 1), true); },
-      has(n, w) { return cache.has(key(n, w)); },
-      reset() { clearTimeout(timer); const f = inflight; inflight = null; queue.forEach((q) => q.reject(new Error("reset"))); queue = []; if (f) f.reject(new Error("reset")); },
-      clearCache() { cache.forEach((u) => URL.revokeObjectURL(u)); cache.clear(); },
-    };
-  })();
-  // Shows slide i when its picture is here (the old picture stays until then), then warms the next one.
-  function show(i, tries) {
-    el.count.textContent = (i + 1) + " / " + deckCount;
-    const w = Rules.slideWidth(window.innerWidth, window.devicePixelRatio);
-    slideState.fetchSlide(i, w, true).then((url) => {
-      if (i === cur && mode === "pdf") el.slide.src = url;
-      if (i + 1 < deckCount) slideState.fetchSlide(i + 1, w, false).catch(() => {});
-    }).catch((err) => {
-      if (err && err.message === "reset") return;
-      if (i === cur && mode === "pdf" && (tries || 0) < 8) setTimeout(() => { if (i === cur && mode === "pdf") show(i, (tries || 0) + 1); }, 800);
-    });
-  }
-  document.addEventListener("keydown", (e) => {
-    if (mode !== "pdf" || e.metaKey || e.ctrlKey || e.altKey) return;
-    const s = Rules.keyStep(e.key, e.shiftKey);
-    if (s) { e.preventDefault(); step(s); }
-  });
-  (function gestures() {
-    let sx = 0, sy = 0, down = false;
-    el.deck.addEventListener("pointerdown", (e) => { down = true; sx = e.clientX; sy = e.clientY; });
-    el.deck.addEventListener("pointercancel", () => { down = false; });
-    el.deck.addEventListener("pointerup", (e) => {
-      if (!down) return; down = false;
-      const dx = e.clientX - sx, dy = e.clientY - sy;
-      const sw = Rules.swipeStep(dx, dy);
-      if (sw) { step(sw); return; }
-      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) step(Rules.tapStep(e.clientX, window.innerWidth));
-    });
-  })();
-  el.fs.addEventListener("click", () => { if (scr === "room") { if (inFullscreen()) leaveFullscreen(); else putOnRoom(); } else enterFullscreen(); });
-  // F toggles full screen while slides are on the stage (keys typed into a field, or inside the deck's frame, are left alone).
-  document.addEventListener("keydown", (e) => {
-    if ((e.key !== "f" && e.key !== "F") || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (scr !== "deck" && scr !== "web") return;
-    const t = e.target; if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-    if (inFullscreen()) leaveFullscreen(); else enterFullscreen();
-  });
-  el.pick.addEventListener("click", () => el.file.click());
-  el.file.addEventListener("change", () => { chooseFile(el.file.files[0]); el.file.value = ""; });
-  ["dragenter", "dragover"].forEach((n) => el.drop.addEventListener(n, (e) => { e.preventDefault(); el.drop.classList.add("over"); }));
-  ["dragleave", "drop"].forEach((n) => el.drop.addEventListener(n, (e) => { e.preventDefault(); el.drop.classList.remove("over"); }));
-  el.drop.addEventListener("drop", (e) => chooseFile(e.dataTransfer && e.dataTransfer.files[0]));
-  el.drop.addEventListener("keydown", (e) => { if (e.target === el.drop && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); el.file.click(); } });
-  window.addEventListener("dragover", (e) => e.preventDefault());   // a file dropped off the box must not navigate away
+  el.fs.addEventListener("click", () => { if (inFullscreen()) leaveFullscreen(); else putOnRoom(); });
+  // A file dropped off the page must not navigate away from it (and end the session).
+  window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
 
-  // ---------- HTML decks, played from this computer
-  const NOTE_DECK = "Click the slide, then use the arrow keys to move through your deck.";
-  function readyToShare(opt) {
-    el.progress.hidden = false; el.fill.style.width = "100%"; el.progressText.textContent = "Your deck is ready.";
-    el.ready.hidden = false; el.ready.focus();
-    el.ready.onclick = () => { el.ready.hidden = true; el.progress.hidden = true; beginShare(opt); };
-  }
-  function dropLocalDeck() {
-    if (localDeck && localDeck.url) URL.revokeObjectURL(localDeck.url);
-    if (localDeck && localDeck.id && window.caches) caches.delete("gr-deck").catch(() => {});
-    localDeck = null;
-  }
-  function prepareHtmlDeck(file) {
-    if (!canCapture) { showError("HTML decks need a laptop browser. Upload a PDF instead."); return; }
-    dropLocalDeck();
-    // A single page lives in its own blob address, in a frame with no access to this page.
-    const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
-    localDeck = { url };
-    readyToShare({ deckSrc: url, site: "deckFile", hint: NOTE_DECK, label: file.name });
-  }
-  async function prepareZipDeck(file) {
-    if (!canCapture) { showError("HTML decks need a laptop browser. Upload a PDF instead."); return; }
-    if (!("serviceWorker" in navigator) || !window.caches || typeof DecompressionStream === "undefined") { showError("This browser cannot open a zip deck. Upload a single .html or a PDF."); return; }
-    el.progress.hidden = false; el.ready.hidden = true; el.fill.style.width = "0%"; el.progressText.textContent = "Unpacking " + file.name + "…"; busy(el.pick, true, "Unpacking…");
-    try {
-      dropLocalDeck();
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const list = Unzip.list(buf).filter((e) => !e.dir);
-      const root = Unzip.commonRoot(list.map((e) => e.name));
-      const names = list.map((e) => e.name.slice(root.length));
-      const entry = Unzip.entryPage(names);
-      if (!entry) throw new Error("There is no .html page in that zip.");
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b < 16 ? "0" : "") + b.toString(16)).join("");
-      const prefix = "/present/deck/" + id + "/";
-      const reg = await navigator.serviceWorker.register("/present/deck/sw.js", { scope: "/present/deck/" });
-      await activated(reg);
-      await caches.delete("gr-deck");
-      const cache = await caches.open("gr-deck");
-      let total = 0;
-      for (let i = 0; i < list.length; i++) {
-        const e = list[i], name = names[i];
-        let bytes = await Unzip.read(buf, e);
-        total += bytes.length;
-        if (total > Unzip.MAX_BYTES) throw new Error("That zip unpacks to more than 1 GB.");
-        const type = Unzip.mimeFor(name);
-        if (/^text\/(html|css)/.test(type)) { const text = new TextDecoder("utf-8").decode(bytes); bytes = new TextEncoder().encode(/^text\/html/.test(type) ? Unzip.rewriteHtml(text, prefix) : Unzip.rewriteCss(text, prefix)); }
-        await cache.put(new Request(location.origin + enc(prefix + name)), new Response(bytes, { headers: { "Content-Type": type } }));
-        el.fill.style.width = Math.round(100 * (i + 1) / list.length) + "%";
-      }
-      localDeck = { id };
-      busy(el.pick, false);
-      readyToShare({ deckSrc: enc(prefix + entry), site: "deckZip", hint: NOTE_DECK, label: file.name });
-    } catch (err) {
-      busy(el.pick, false); el.progress.hidden = true;
-      showError(err && err.message ? err.message : "That zip could not be opened.");
-    }
-  }
-  // One spelling of a deck path, shared with deck/sw.js, so what was stored is what is looked up.
-  function enc(p) { return encodeURI(p).replace(/[?#]/g, (c) => encodeURIComponent(c)); }
-  function activated(reg) {
-    return new Promise((resolve, reject) => {
-      const sw = reg.active || reg.waiting || reg.installing;
-      if (!sw) { reject(new Error("The deck player could not start.")); return; }
-      if (sw.state === "activated") { resolve(); return; }
-      const t = setTimeout(() => reject(new Error("The deck player could not start.")), 10000);
-      sw.addEventListener("statechange", () => { if (sw.state === "activated") { clearTimeout(t); resolve(); } else if (sw.state === "redundant") { clearTimeout(t); reject(new Error("The deck player could not start.")); } });
-    });
-  }
-
-  // ---------- link (and HTML deck) : the tab is shared and sent as video
-  if (!canCapture) { el.linkNote.hidden = false; el.linkNote.textContent = "Links need a laptop browser. Upload a PDF instead."; el.linkBtn.disabled = true; el.link.disabled = true; }
-  el.linkOpen.addEventListener("click", () => {
-    const open = el.form.hidden; el.form.hidden = !open; el.linkOpen.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) el.link.focus();
-  });
-  el.form.addEventListener("submit", (e) => {
-    e.preventDefault(); showError("");
-    if (mode) return;                                       // one share at a time: a second press does nothing
-    const checked = Rules.checkLink(el.link.value);
-    if (!checked.ok) { showError(checked.message); return; }
-    const r = checked.link;
-    if (!canCapture) { showError("Links need a laptop browser. Upload a PDF instead."); return; }
-    if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
-    beginShare({ url: r.url, original: r.original, hint: r.hint, ask: r.probe || r.look ? r.original : null, site: r.site });
-  });
-  // "Deck needs a sign-in": skip the frame, go straight to presenting it from its own tab.
-  el.privateBtn.addEventListener("click", () => {
-    showError("");
-    const checked = Rules.checkLink(el.link.value);
-    if (!checked.ok) { showError(checked.message); el.link.focus(); return; }
-    const r = checked.link;
-    showTabScreen({ url: r.url, original: r.original, site: r.site });
-  });
-
-  // Click one (the "Share this tab" button): getDisplayMedia is called first, straight from the click, with nothing awaited
-  // before it. The frame loads meanwhile. Click two ("Start presenting", `startPresenting`) goes full screen and only then does
-  // anything reach the Mac. `opt`: { url, hint, ask, site } for a link, or { deckSrc, site, hint } for an HTML deck.
-  function beginShare(opt) {
-    let media;
-    // TODO(audio): pass audio: true here (and send an audio track) when the slides' sound should reach the meeting.
-    if (Rules.fullscreenBeforeShare(BROWSER) && canFullscreen && !inFullscreen()) enterFullscreen();   // same click, before the picker
-    try { media = navigator.mediaDevices.getDisplayMedia(Rules.thisTabOptions(BROWSER)); }
-    catch (err) { media = Promise.reject(err); }
-    const my = ++shareGen;
-    mode = "link"; presenting = false; lastOpt = opt; saved = null;
-    screen("web"); syncFs(); el.count.textContent = "";
-    loadFrame(opt);
-    el.webNote.hidden = false; el.webNote.textContent = (opt && opt.hint) || "If this site refuses to show here, stop and upload a PDF of your slides instead.";
-    setTimeout(() => { if (mode === "link") el.webNote.hidden = true; }, 12000);
-    setPill("connecting", "Choose what to share…");
-    wake();
-    media.then((s) => {
-      if (my !== shareGen || mode !== "link") { s.getTracks().forEach((t) => t.stop()); return; }
-      stream = s; regrabTries = 0; tShare(); tMark("picked");
-      // The browser's own "Stop sharing" counts as Stop.
-      s.getVideoTracks()[0].addEventListener("ended", () => { if (stream === s && (mode === "link" || mode === "tab")) stopPresenting(""); });
-      const warn = Rules.surfaceWarning((s.getVideoTracks()[0].getSettings() || {}).displaySurface);
-      if (warn) { el.webNote.hidden = false; el.webNote.textContent = warn; }
-      // Always try full screen straight away (Safari keeps the click's permission through its picker; Chrome usually
-      // does not). Only when the browser refuses does the start box ask for one more click. Nothing is sent before.
-      tryFullscreen().then((ok) => { if (my !== shareGen || mode !== "link") return; if (ok) startPresenting(); else showStart(); });
-    }).catch((err) => { if (my === shareGen) stopPresenting(shareFailure(err, "Try again. " + Rules.sharePick(BROWSER)), true); });
-  }
-  function shareFailure(err, again) {
-    return Rules.shareFailureText(err, again);   // "" when the person only cancelled the picker: no error
-  }
-  function loadFrame(opt) {
-    el.frame.setAttribute("sandbox", Rules.frameSandbox(opt.site));
-    el.frame.setAttribute("allow", Rules.frameAllow(opt.site));
-    lastOpt = opt;
-    const open = (src) => { if (mode === "link") el.frame.src = src; };
-    if (opt.deckSrc) { open(opt.deckSrc); return; }
-    if (opt.ask) {
-      apiPost("/link", { url: opt.ask }, token)
-        .then((r) => {
-          const m = r.body;
-          if (r.status !== 200 || !m) { open(opt.url); return; }
-          if (m.mode === "invalid") { stopPresenting(m.error || "That link cannot be shown.", true); return; }
-          showHelper(Rules.offersOwnTab(m) ? m.reason : null);
-          if (m.mode === "mirror" && m.src) open(API + m.src); else open(m.src || opt.url);
-        }).catch(() => open(opt.url));
-    } else open(opt.url);
-  }
-  // The frame loads even for a private deck (a browser that lets Google's frame use the presenter's sign-in shows it); the
-  // strip above it says what to do if Google shows its own error. It goes when "Start presenting" is pressed.
-  function showHelper(reason) {
-    const card = reason ? Rules.blockCard(reason, Rules.browserOf(navigator.userAgent)) : null;
-    if (!card || mode !== "link" || presenting) { el.helper.hidden = true; return; }
-    el.helperTitle.textContent = card.title;
-    el.helperBrowser.textContent = card.browserStep; el.helperBrowser.hidden = !card.browserStep;
-    el.helperWays.textContent = "";
-    card.ways.forEach((w) => { const li = document.createElement("li"); li.textContent = w; el.helperWays.appendChild(li); });
-    el.helper.hidden = false;
-  }
-  el.helperRetry.addEventListener("click", () => { if (mode === "link" && lastOpt) { el.frame.src = "about:blank"; loadFrame(lastOpt); } });
-  el.helperPdf.addEventListener("click", () => { stopPresenting("", true); saved = null; updateResume(false); el.file.click(); });
-  // A private deck: leave the frame (and its pending share question) and present it from its own tab instead.
-  el.helperTab.addEventListener("click", () => {
-    const opt = lastOpt || {};
-    stopPresenting("", true); saved = null;
-    showTabScreen({ url: opt.url, original: opt.original || opt.ask || opt.url, site: opt.site });
-    openDeckTab();
-  });
-  function showStart() {
-    presenting = false; detachTrack();
-    // One way forward (Start presenting) and one way back (Cancel): the top bar with its Stop stays hidden until it is live.
-    el.startGate.hidden = false; el.controls.hidden = true; el.startBtn.focus();
-    setPill(controlOpen ? "live" : "connecting", "Ready");
-  }
-  // Click two: full screen in its own click, then the frame gets the keys and the tab starts streaming.
-  function startPresenting() {
-    // The request is the first thing in this click so it has the activation. If the browser still refuses, the gate stays up.
-    const r = enterFullscreen();
-    if (r && r.then) r.then(() => {}, () => { if (!inFullscreen() && !presenting && mode === "link") { el.startGate.hidden = false; el.controls.hidden = true; showError(Rules.FULLSCREEN_REFUSED); } });
-    el.startGate.hidden = true; el.controls.hidden = false;
-    presenting = true; el.helper.hidden = true; syncFs();
-    applyStream();
-    focusFrame(); setTimeout(focusFrame, 150);
-  }
-  el.startBtn.addEventListener("click", startPresenting);
-  el.gateCancel.addEventListener("click", () => stopPresenting(""));
-  // Keys go to the deck: the frame takes focus when it loads and when full screen changes.
-  function focusFrame() { if (mode !== "link") return; try { el.frame.focus(); if (el.frame.contentWindow) el.frame.contentWindow.focus(); } catch (_) {} }
-  el.frame.addEventListener("load", () => { if (el.frame.src && el.frame.src !== "about:blank") focusFrame(); });
-
-  // The shared tab goes onto the send-only video line, once the Mac is there and "Start presenting" was clicked. Runs again after
-  // a reconnect (the same shared tab keeps going).
+  // The shared screen goes onto the send-only video line, once the Mac is there. Runs again after a reconnect (the same shared
+  // screen keeps going).
   function applyStream() {
-    if ((mode !== "link" && mode !== "tab") || !presenting || !stream) return;
-    if (!controlOpen || !videoTx) { setPill("connecting", "Connecting…"); setLive("Waiting for the Mac. The link dropped, reconnecting."); return; }
+    if (mode !== "room" || !presenting || !stream) return;
+    if (!controlOpen || !videoTx) { setPill("connecting", "Connecting…"); return; }
     sendControl({ type: "hello", mode: "stream" }); told = true; tMark("hello");
     const track = stream.getVideoTracks()[0];
-    if (!track || track.readyState !== "live") { stopPresenting("Sharing stopped. Start again to share it.", true); return; }
-    try { track.contentHint = Rules.CONTENT_HINT; } catch (_) {}   // every capture path (this tab, own tab, whole screen) ends here
+    if (!track || track.readyState !== "live") { stopPresenting("Sharing stopped. Present again to share it.", true); return; }
+    try { track.contentHint = Rules.CONTENT_HINT; } catch (_) {}   // the room-screen capture ends here
     if (dv && dv.track === track && dv.channel === chan.video && !dv.stopped) return;   // already sending it
     startVideo();
   }
@@ -1060,8 +612,8 @@
   function useTrack(track) {
     dvStop(); stillStop(); clearInterval(statsTimer);
     sendControl({ type: "video", path: "track" });
-    videoTx.sender.replaceTrack(track).then(() => { tMark("firstEncoded"); tFlush("track"); tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); startStats(); stillWatchTrack(track); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
-      .catch(() => { setPill("problem", "Could not send the picture"); setLive("Could not send the picture. Press Stop presenting, then share the tab again."); });
+    videoTx.sender.replaceTrack(track).then(() => { tMark("firstEncoded"); tFlush("track"); tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); startStats(); stillWatchTrack(track); setPill("live", "Streaming"); })
+      .catch(() => { setPill("problem", "Could not send the picture"); });
   }
   // The Mac asks for a key frame, or says it cannot decode this stream (then the track path takes over for this page load).
   function onVideoControl(text) {
@@ -1099,7 +651,7 @@
       d.st = r.state; d.backedNow = channel.bufferedAmount > Rules.VIDEO.BUFFER_LIMIT;
       if (r.move === "down" || r.move === "up") { d.step += r.move === "down" ? 1 : -1; d.forceKey = true; console.info("greenroom: video step", d.step); dvApplyStep(d); }
     }, 250);
-    setPill("live", "Streaming"); setLive("Streaming to the Mac.");
+    setPill("live", "Streaming");
     const feedFrame = (f) => dvFrame(d, f);
     if (source === "processor") {
       try {
@@ -1167,19 +719,16 @@
     const fw = d && d.srcSize ? parseInt(d.srcSize, 10) : 0, fh = d && d.srcSize ? parseInt(d.srcSize.split("x")[1], 10) : 0;
     return { w: st.width || 0, h: st.height || 0, fps: st.frameRate || 0, surface: st.displaySurface || "", frameW: fw || st.width || 0, frameH: fh || st.height || 0 };
   }
-  // A shared window that is small is shown small: say so to the presenter (the Mac's card says it too, from `stats`).
-  function smallCheck(d) {
-    const cap = captureNow(d), line = Rules.smallLine(cap.surface, cap.frameW, cap.frameH);
-    el.liveSmall.textContent = line || ""; el.liveSmall.hidden = !line;
-    regrabCheck(cap);
-  }
+  // A capture that is small is shown small: the Mac's card says so (from `stats`); a whole screen that arrives well under the
+  // screen's size is asked for at full size again.
+  function smallCheck(d) { regrabCheck(captureNow(d)); }
   // A whole screen that arrives well under the screen's size: ask for full size again (a couple of times, then quietly stop).
   // The encoder follows by itself: a frame of a new size is a new configuration (dvEncode), so no frame is lost to the old one.
   let regrabTries = 0, regrabAt = 0;
   function regrabCheck(cap) {
     const track = stream && stream.getVideoTracks()[0];
     if (!track || !track.applyConstraints) return;
-    const act = Rules.regrab({ surface: cap.surface, capW: cap.frameW, capH: cap.frameH, screenW: screen.width, screenH: screen.height, dpr: window.devicePixelRatio || 1, tries: regrabTries });
+    const act = Rules.regrab({ surface: cap.surface, capW: cap.frameW, capH: cap.frameH, screenW: window.screen.width, screenH: window.screen.height, dpr: window.devicePixelRatio || 1, tries: regrabTries });
     if (act.action === "ok") { regrabTries = 0; return; }
     if (act.action !== "ask" || performance.now() - regrabAt < Rules.REGRAB_WAIT_MS) return;
     regrabTries++; regrabAt = performance.now();
@@ -1259,7 +808,6 @@
     if (d.video) { try { if (d.video.cancelVideoFrameCallback && d.vfc) d.video.cancelVideoFrameCallback(d.vfc); else cancelAnimationFrame(d.vfc); d.video.pause(); d.video.srcObject = null; d.video.remove(); } catch (_) {} }
     try { if (d.enc && d.enc.state !== "closed") d.enc.close(); } catch (_) {}
     try { if (d.last) d.last.close(); d.last = null; } catch (_) {}
-    el.liveSmall.hidden = true;
   }
   // Anything wrong with the data path: this page load goes on with the media track instead.
   function dvFail(why) {
@@ -1268,77 +816,21 @@
     const track = d.track; dvStop(); dataVideoOK = false;
     if (stream && presenting && track && track.readyState === "live") useTrack(track);
   }
-  function setLive(text) { el.liveLine.textContent = text; }
-
-  // ---------- a private deck, presented from its own tab (S13.3)
-  // A frame in this page cannot use the presenter's Google, Microsoft or Zoho sign-in (third-party cookies are blocked), so the
-  // deck opens in a normal tab of its own, where the browser keeps that sign-in, and the page shares that tab like a link.
-  function showTabScreen(opt) {
-    tabOpt = opt; el.tabUrl.textContent = opt.original || opt.url || "";
-    el.tabError.hidden = true; busy(el.tabShare, false);
-    el.tabStep1.dataset.now = "true"; el.tabStep1.dataset.done = "false"; el.tabStep2.dataset.now = "false";
-    el.tabOpen.className = "btn primary"; el.tabShare.className = "btn";
-    screen("tab");
+  function shareFailure(err, again) {
+    return Rules.shareFailureText(err, again);   // "" when the person only cancelled the picker: no error
   }
-  function openDeckTab() {
-    if (!tabOpt) return;
-    // A normal new tab (noopener): the deck sees nobody here, and the browser uses its own sign-in for it.
-    window.open(tabOpt.original || tabOpt.url, "_blank", "noopener");
-    el.tabStep1.dataset.now = "false"; el.tabStep1.dataset.done = "true"; el.tabStep2.dataset.now = "true";
-    el.tabOpen.className = "btn"; el.tabOpen.textContent = "Open it again"; el.tabShare.className = "btn primary";
-  }
-  function tabProblem(text) { el.tabError.textContent = text; el.tabError.hidden = !text; }
-  function shareOwnTab(opt) {
-    if (mode || (el.tabShare.disabled && scr === "tab")) return;
-    tabProblem(""); showError("");
-    if (!controlOpen) { if (scr !== "tab") showTabScreen(opt); tabProblem("Still connecting to the Mac. Wait a moment, then press Share that tab."); return; }
-    if (scr !== "tab") showTabScreen(opt);
-    tabOpt = opt;
-    // From the click, nothing awaited first: a browser tab is offered first, this page is left out of the list.
-    let media;
-    try { media = navigator.mediaDevices.getDisplayMedia(Rules.ownTabOptions()); } catch (err) { media = Promise.reject(err); }
-    const my = ++shareGen;
-    busy(el.tabShare, true, "Waiting for your browser…");
-    media.then((s) => {
-      busy(el.tabShare, false);
-      if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
-      const track = s.getVideoTracks()[0];
-      // Room: the capture itself (native size, never constrained again) goes to the room <video>; the sender gets its own clone
-      // that tune/regrab may shrink, so the room picture is never down-sized by the network side.
-      if (room) {
-        roomStream = s;
-        try {
-          const sent = track.clone();
-          // The Mac's copy keeps the usual 1080p ask from the start; only the room picture is native size.
-          if (sent.applyConstraints) sent.applyConstraints(Rules.captureVideo()).catch(() => {});
-          s = new MediaStream([sent]);
-        } catch (_) { roomStream = null; }
-      }
-      stream = s; tShare(); tMark("picked"); mode = "tab"; presenting = true; lastOpt = Object.assign({}, opt, { tab: true }); saved = null;
-      track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
-      liveWords(false, track);
-      screen("live");
-      applyStream();
-    }).catch((err) => { busy(el.tabShare, false); if (my === shareGen) { const m = shareFailure(err, "Press Share that tab and choose the deck’s tab in the list."); if (m) tabProblem(m); } });
-  }
-  // The presenting screen's words for a tab or the whole screen.
-  function liveWords(screenShare, track) {
-    const w = Rules.liveWords(screenShare);
-    el.liveTitle.textContent = w.title; el.liveHint.textContent = w.hint; el.liveSwap.textContent = w.swap;
-    el.liveTab.textContent = (track && track.label) || w.fallback;
-    setLive(w.line);
-  }
-  // Share your screen (owner, 2026-12-15): the whole screen streams like a shared tab. Straight from the click.
-  // `room` (Present on the room screen): the SAME capture also plays full bleed in this page (one capture, two consumers: the
-  // local picture and the encoder), and the Mac is told `roomScreen`.
-  function shareScreen(room) {
-    const btn = room ? el.roomBtn : el.screenBtn;
+  // Present on the room screen (owner, 2026-12-15): the whole laptop screen, asked for straight from the click (nothing awaited
+  // before getDisplayMedia: browsers only allow it from a user click, and the host's Allow comes seconds later). The SAME capture
+  // plays full bleed in this page (one capture, two consumers: the local picture and the encoder), and the Mac is told `roomScreen`.
+  function shareScreen() {
+    const btn = el.roomBtn;
     if (mode || btn.disabled) return;
     checkAbort();
     showError("");
     if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
     let media;
-    try { media = navigator.mediaDevices.getDisplayMedia(Rules.screenOptions(room, { width: window.screen.width, height: window.screen.height, dpr: window.devicePixelRatio })); } catch (err) { media = Promise.reject(err); }
+    // TODO(audio): pass audio: true here (and send an audio track) when the slides' sound should reach the meeting.
+    try { media = navigator.mediaDevices.getDisplayMedia(Rules.screenOptions({ width: window.screen.width, height: window.screen.height, dpr: window.devicePixelRatio })); } catch (err) { media = Promise.reject(err); }
     const my = ++shareGen;
     busy(btn, true, "Waiting for your browser…");
     media.then((s) => {
@@ -1349,22 +841,16 @@
       if (!verdict.ok) {   // a tab or window when the whole screen is needed: stop it, say so, offer another go
         s.getTracks().forEach((t) => t.stop());
         showError(verdict.note); el.errorAgain.textContent = verdict.again; el.errorAgain.hidden = false;
-        el.errorAgain.onclick = () => shareScreen(room);
+        el.errorAgain.onclick = () => shareScreen();
         return;
       }
-      stream = s; tShare(); tMark("picked"); mode = "tab"; presenting = true;
-      lastOpt = room ? { tab: true, screen: true, room: true, label: Rules.ROOM.label } : { tab: true, screen: true, label: "Your screen" }; saved = null;
-      track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
-      if (room) showRoom(roomStream || s, track);
-      else { liveWords(true, track); screen("live"); }
+      stream = s; regrabTries = 0; tShare(); tMark("picked"); mode = "room"; presenting = true;
+      track.addEventListener("ended", () => { if (stream === s && mode === "room") stopPresenting(""); });   // the browser's "Stop sharing"
+      showRoom(s, track);
       applyStream();
-    }).catch((err) => { busy(btn, false); if (my === shareGen) showError(shareFailure(err, room ? "Press Present on the room screen and pick your laptop screen in the list." : "Press Share your screen and pick the screen in the list.")); });
+    }).catch((err) => { busy(btn, false); if (my === shareGen) showError(shareFailure(err, "Press Present on the room screen and pick your laptop screen in the list.")); });
   }
-  el.drop.hidden = !Rules.OPTIONS.upload;   // "Upload slides" is kept behind Rules.OPTIONS, not shown for now
-  el.screenBtn.addEventListener("click", () => shareScreen(false));
-  el.screenBtn.hidden = !canCapture || !Rules.OPTIONS.screen;   // phones and tablets cannot share a screen from the browser
-  el.roomBtn.addEventListener("click", () => shareScreen(true));
-  el.roomBtn.hidden = !Rules.roomAvailable(canCapture);
+  el.roomBtn.addEventListener("click", () => shareScreen());
 
   // ---------- Present on the room screen (owner, 2026-12-15)
   // The picture the room sees is this page's own <video> of the capture (no network, full resolution). Chrome and Edge move it to
@@ -1405,7 +891,7 @@
     } catch (err) { return Promise.reject(err); }
   }
   function putOnRoom() {
-    if (mode !== "tab" || !lastOpt || !lastOpt.room) return;
+    if (mode !== "room") return;
     if (roomWay !== "window-management") {
       if (Rules.roomMirroredDisplays(window.screen)) { roomSay(Rules.ROOM.extended, true); return; }
       roomSay(Rules.roomInstruction(roomWay), false);
@@ -1449,7 +935,7 @@
   // On the way into full screen the hall of mirrors is looked for (the capture shows this very page); on the way out the set-up
   // card comes back.
   function roomFullscreenChanged() {
-    if (scr !== "room" || mode !== "tab") return;
+    if (scr !== "room" || mode !== "room") return;
     clearTimeout(roomProbeTimer); roomProbeGen++;
     if (!inFullscreen()) { el.roomProbe.hidden = true; el.roomVideo.style.visibility = ""; roomSay(el.roomGateText.textContent, roomProblem); el.roomGate.hidden = false; return; }
     el.roomGate.hidden = !roomProblem;
@@ -1482,17 +968,6 @@
   }
   el.roomPut.addEventListener("click", () => { if (el.roomMove >= 0 && inFullscreen()) moveToRoom(); else putOnRoom(); });
   el.roomStop.addEventListener("click", () => stopPresenting(""));
-  el.tabOpen.addEventListener("click", openDeckTab);
-  el.tabShare.addEventListener("click", () => { if (tabOpt) shareOwnTab(tabOpt); });
-  el.tabBack.addEventListener("click", () => { shareGen++; busy(el.tabShare, false); toChoose("", false); });
-  // Pick another tab: the Mac is told stop first, so it never keeps the old picture, then the browser asks again from this click.
-  el.liveSwap.addEventListener("click", () => {
-    const opt = lastOpt || tabOpt; if (!opt) return;
-    if (told) sendControl({ type: "stop" });
-    told = false; shareGen++; mode = null; clearStage();
-    if (opt.screen) { toChoose("", false); shareScreen(!!opt.room); return; }
-    showTabScreen(opt); shareOwnTab(opt);
-  });
   // Every 5 s while video is sent: what the encoder is really doing, to the Mac's session log (nothing shown here).
   let statsTimer = 0, lastOut = null, lastOutAt = 0;
   function startStats() {
@@ -1518,7 +993,7 @@
     return Rules.scaleDown(st.width, st.height);
   }
   function detachTrack() { dvStop(); stillStop(); clearInterval(statsTimer); clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
-  function stopCapture() { detachTrack(); try { el.roomVideo.srcObject = null; } catch (_) {} if (roomStream) { roomStream.getTracks().forEach((t) => t.stop()); roomStream = null; } if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+  function stopCapture() { detachTrack(); try { el.roomVideo.srcObject = null; } catch (_) {} if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
   // 1080p30 (60 while the Mac asks for it) at most, 6 Mbps (9 at 60), whatever the tab's real size: the picture is scaled down, never up.
   function tune(force) {
     const sender = videoTx && videoTx.sender, track = stream && stream.getVideoTracks()[0];
@@ -1531,6 +1006,11 @@
     const t = Rules.trackTune(fps); p.encodings[0].maxBitrate = t.maxBitrate; p.encodings[0].maxFramerate = t.maxFramerate; p.encodings[0].scaleResolutionDownBy = scale;
     p.degradationPreference = Rules.DEGRADATION;   // under a thin link, drop frames, not pixels
     sender.setParameters(p).then(() => { lastTune = sig; }).catch(() => {});
+  }
+
+  // Waits until a data channel's send buffer is low again (or 250 ms, so a missed event never stalls it).
+  function waitLow(c) {
+    return new Promise((resolve) => { const t = setTimeout(resolve, 250); c.onbufferedamountlow = () => { clearTimeout(t); c.onbufferedamountlow = null; resolve(); }; });
   }
 
   // ---------- S16: a sharp still when the picture stops moving
@@ -1636,7 +1116,7 @@
     if (state === "failed") { el.checkText.textContent = "Could not check your connection. You can still present."; el.checkLine.hidden = true; el.checkAgain.hidden = false; return; }
     el.checkText.textContent = view.title; el.checkLine.textContent = view.line; el.checkLine.hidden = false; el.checkAgain.hidden = false;
   }
-  function checkMaybe() { if (macCheck && controlOpen && scr === "start" && !mode && !chk.done && !chk.running) runCheck(); }
+  function checkMaybe() { if (macCheck && controlOpen && scr === "ready" && !mode && !chk.done && !chk.running) runCheck(); }
   function checkAbort() { if (!chk.running) return; chk.run++; chk.running = false; if (!chk.done) checkRender("hidden"); }
   function pingOnce() {
     return new Promise((resolve) => {
@@ -1701,9 +1181,10 @@
       if (live()) { chk.done = true; checkRender("failed"); console.info("greenroom: connection check failed:", e && e.message); }
     } finally { if (chk.run === run) chk.running = false; }
   }
-  el.checkAgain.addEventListener("click", () => { if (chk.running || mode || scr !== "start") return; chk.done = false; checkMaybe(); });
+  el.checkAgain.addEventListener("click", () => { if (chk.running || mode || scr !== "ready") return; chk.done = false; checkMaybe(); });
 
   window.addEventListener("pagehide", () => { if (!ended && token) { byeNow(); } });
+  updateReady(false);
   screen("code");
   // A link or QR to /present/#CODE: check the code with the server and knock at once, no code boxes (the name is optional).
   // A wrong-kind or ended code says so, with "Use a different code" (back to the home page).

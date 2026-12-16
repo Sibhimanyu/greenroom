@@ -1,66 +1,9 @@
 // Greenroom presenter page: the pure decisions (docs/specs/stage-webrtc.md). No DOM, no sockets, so they run under node
-// as well (server/questions/test/present-rules.test.js). Ported from the Mac-served page's rules.js; the link rules
-// agree with server/questions/appsail/mirror-rules.js (which decides again on the server).
+// as well (server/questions/test/present.test.js). Since 2026-12-16 the page has one way to present: the laptop screen on the room
+// screen. The link, own-tab, share-your-screen and upload paths and their rules are gone.
 "use strict";
 (function (root) {
   const Rules = {};
-
-  // What a pasted link opens, in the page's own frame. Google Slides edit/view links become the embed player; Zoho Show and
-  // PowerPoint Online links are kept; anything else ("other") is first looked at by the server (direct, mirror or invalid).
-  // Returns { url, original, site, hint, probe, look } or null for text that is not a web link.
-  const REFUSAL = "If this site refuses to show here, stop and upload a PDF of your slides instead.";
-  const ZOHO_REFUSAL = "In Zoho Show, use Share \u2192 Publish \u2192 Embed and paste that link.";
-  Rules.normalizeLink = function (text) {
-    let s = String(text || "").trim();
-    if (!s || /\s/.test(s)) return null;
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = "https://" + s;
-    let u;
-    try { u = new URL(s); } catch (_) { return null; }
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    const host = u.hostname.toLowerCase();
-    if (!host || host.indexOf(".") < 0) return null;
-    const original = u.toString();
-    if (host === "docs.google.com") {
-      const m = u.pathname.match(/^\/presentation\/d\/(e\/)?([A-Za-z0-9_-]+)/);
-      if (m && m[2] !== "e") {
-        const slide = (u.hash.match(/slide=id\.([A-Za-z0-9_.-]+)/) || [])[1];
-        return { url: "https://docs.google.com/presentation/d/" + (m[1] || "") + m[2] + "/embed?start=false&loop=false&delayms=60000" + (slide ? "&slide=id." + slide : ""),
-          original, site: "googleSlides", hint: REFUSAL, probe: false, look: true };
-      }
-    }
-    if (host.indexOf("show.zoho.") === 0) {
-      const embed = /\/show\/(publish|embed)\//.test(u.pathname);
-      return { url: original, original, site: embed ? "zohoEmbed" : "zohoShow", hint: embed ? REFUSAL : ZOHO_REFUSAL, probe: false, look: true };
-    }
-    if (host === "onedrive.live.com" || host === "1drv.ms" || /\.sharepoint\.com$/.test(host) || /\.officeapps\.live\.com$/.test(host)) {
-      return { url: original, original, site: "powerPoint", hint: REFUSAL, probe: false, look: true };
-    }
-    return { url: original, original, site: "other", hint: REFUSAL, probe: true, look: false };
-  };
-
-  // For now presenters get two ways (owner, 2026-12-15): a link from Zoho Show or Google Slides, and the room screen. The other
-  // two ("Upload slides", "Share your screen") are kept, behind these switches.
-  Rules.OPTIONS = { upload: false, screen: false };
-  Rules.LINK_ONLY_MESSAGE = "Paste a Zoho Show or Google Slides link.";
-  // One decision for a pasted link: { ok: true, link } (the `normalizeLink` result) or { ok: false, message }.
-  Rules.checkLink = function (text) {
-    const link = Rules.normalizeLink(text);
-    if (!link) return { ok: false, message: Rules.LINK_ONLY_MESSAGE };
-    if (["googleSlides", "zohoShow", "zohoEmbed"].indexOf(link.site) < 0) return { ok: false, message: Rules.LINK_ONLY_MESSAGE };
-    return { ok: true, link };
-  };
-
-  // Which players get the two extra sandbox words (the sign-in cookie via the Storage Access prompt, and pop-ups such as
-  // Google's sign-in window that are not sandboxed).
-  const BASE_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-presentation";
-  Rules.frameSandbox = function (site) {
-    if (site === "deckFile") return "allow-scripts allow-forms allow-popups allow-presentation";   // a single .html: its own opaque origin
-    return ["googleSlides", "zohoShow", "zohoEmbed", "powerPoint"].indexOf(site) >= 0
-      ? BASE_SANDBOX + " allow-storage-access-by-user-activation allow-popups-to-escape-sandbox" : BASE_SANDBOX;
-  };
-  Rules.frameAllow = function (site) {
-    return "autoplay; fullscreen; encrypted-media" + (Rules.frameSandbox(site).indexOf("storage-access") < 0 ? "" : "; storage-access");
-  };
 
   // The browser's family from its user agent: "edge", "chrome", "firefox", "safari" or "other".
   Rules.browserOf = function (ua) {
@@ -81,65 +24,7 @@
     if (name === "AbortError") return "";
     if (name === "SecurityError" || (name === "NotAllowedError" && /system/i.test(msg))) return Rules.SCREEN_RECORDING_HELP;
     if (name === "NotAllowedError") return "";
-    return "Could not share the tab" + (msg ? ": " + msg : ".") + " " + again;
-  };
-
-  // What the page shows when the server's look (no cookies) says a player wants a sign-in ("blocked" + reason).
-  const PDF_WAY = "Or download it as a PDF (File \u2192 Download \u2192 PDF) and upload it here. Animations and videos are lost as a PDF.";
-  const GOOGLE_BROWSER = {
-    chrome: "Chrome: click the eye or cookie icon at the right of the address bar, choose Allow third-party cookies for this site, then Try again.",
-    edge: "Edge: click the eye or cookie icon at the right of the address bar, choose Allow third-party cookies for this site, then Try again.",
-    safari: "Safari: Settings \u2192 Privacy, turn off Prevent cross-site tracking, then Try again. Or use Chrome.",
-    firefox: "Firefox: click the shield icon in the address bar, turn off Enhanced Tracking Protection for this site, then Try again.",
-    other: "Allow cookies from other sites for this page in your browser, then Try again. Or use Chrome.",
-  };
-  Rules.blockCard = function (reason, browser) {
-    if (reason === "google-private") {
-      return {
-        title: "Private deck: if Google says it can\u2019t access your account, allow cookies for this page.",
-        browserStep: GOOGLE_BROWSER[browser] || GOOGLE_BROWSER.other,
-        ways: [
-          "Or make the link public: in Google Slides, Share \u2192 General access \u2192 Anyone with the link (Viewer), then paste the link again.",
-          "Or File \u2192 Share \u2192 Publish to the web \u2192 Embed, and paste that link.",
-          PDF_WAY,
-        ],
-      };
-    }
-    if (reason === "zoho-private") {
-      return { title: "This Zoho Show deck asks for a sign-in.", browserStep: "", ways: ["In Zoho Show, Publish \u2192 make it public, then paste the link again.", PDF_WAY] };
-    }
-    if (reason === "powerpoint-private") {
-      return { title: "This PowerPoint deck asks for a sign-in.", browserStep: "", ways: ["In PowerPoint Online, Share \u2192 Anyone with the link \u2192 Embed, then paste that link.", PDF_WAY] };
-    }
-    return null;
-  };
-
-  // The width slide pictures are asked for: the screen's real pixels, clamped to what the Mac serves.
-  Rules.slideWidth = function (cssWidth, dpr) {
-    const w = Math.round((cssWidth || 1280) * (dpr || 1));
-    return Math.min(4096, Math.max(200, w));
-  };
-
-  // Next / previous slide from a key. Returns -1, 1, or 0 for "not a slide key".
-  Rules.keyStep = function (key, shift) {
-    switch (key) {
-      case "ArrowRight": case "ArrowDown": case "PageDown": case "Enter": case "n": case "N": return 1;
-      case " ": return shift ? -1 : 1;
-      case "ArrowLeft": case "ArrowUp": case "PageUp": case "Backspace": case "p": case "P": return -1;
-      default: return 0;
-    }
-  };
-  // A tap's side: the left third goes back, the rest forward.
-  Rules.tapStep = function (x, width) { return x < width / 3 ? -1 : 1; };
-  // A swipe: far enough sideways and mostly sideways. Left goes forward.
-  Rules.swipeStep = function (dx, dy) {
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
-    return dx < 0 ? 1 : -1;
-  };
-  // The slide to show after a step, held inside the deck.
-  Rules.clampSlide = function (index, step, count) {
-    if (!count || count < 1) return 0;
-    return Math.min(count - 1, Math.max(0, index + step));
+    return "Could not share your screen" + (msg ? ": " + msg : ".") + " " + again;
   };
 
   // The session code as typed: digits only (owner, 2026-12-15); spaces and dashes are forgiven. At most 6, always a string.
@@ -190,7 +75,7 @@
     return { rejoin: false, message: "Greenroom ended the presentation." };
   };
 
-  // Splits `size` bytes into [start, end) chunks of at most `max` bytes (the upload channel's 16 KB).
+  // Splits `size` bytes into [start, end) chunks of at most `max` bytes (the still channel's 16 KB).
   Rules.chunks = function (size, max) {
     const out = [];
     for (let at = 0; at < size; at += max) out.push([at, Math.min(size, at + max)]);
@@ -321,18 +206,9 @@
   Rules.silentEncoder = function (tries) { return tries >= Rules.ENCODER_TRIES ? "track" : "next"; };
   // The picture behind a question or the join card is dimmed, once, while either is up (owner, 2026-12-16).
   Rules.dims = function (up) { return !!(up && (up.question || up.join)); };
-  // A shared window this small is shown small to the room (owner, 2026-12-15: a 640x413 capture). Under 1280x720 worth of pixels.
+  // A capture this small is shown small to the room (owner, 2026-12-15: a 640x413 capture). Under 1280x720 worth of pixels. It
+  // rides on the `stats` message so the Mac's card can say so; a whole screen that arrives small is asked for again (`regrab`).
   Rules.captureSmall = function (w, h) { return w > 0 && h > 0 && w * h < 1280 * 720; };
-  Rules.SMALL_CAPTURE_LINE = "Your shared window is small, so the room sees it small. Make it bigger, or share the tab or whole screen.";
-  // A WHOLE screen that arrives small is not a small window (owner, 2026-12-16: Safari gave 1496x966 once and 640x412 the next
-  // time, the same shape, so the whole screen scaled down). "monitor" is the browser's displaySurface for a whole screen.
-  Rules.SMALL_SCREEN_LINE = "The picture is arriving small. Press Stop and share again.";
-  // The warning for a capture of `w` x `h` from `surface`: null when the size is fine. A window or a tab is small because it is
-  // small (make it bigger); a whole screen is small because the browser gave too little (share again).
-  Rules.smallLine = function (surface, w, h) {
-    if (!Rules.captureSmall(w, h)) return null;
-    return surface === "monitor" ? Rules.SMALL_SCREEN_LINE : Rules.SMALL_CAPTURE_LINE;
-  };
   // The size a whole-screen capture should have: the screen in device pixels, fitted inside 1920x1080, never scaled up.
   Rules.screenCaptureSize = function (screenW, screenH, dpr) {
     const pw = screenW * (dpr || 1), ph = screenH * (dpr || 1);
@@ -518,8 +394,8 @@
   };
   Rules.checkWords = function (verdict) {
     if (verdict === "great") return "Great connection \u2014 everything will look sharp";
-    if (verdict === "ok") return "OK \u2014 slides sharp, video may be soft";
-    return "Weak connection \u2014 upload a PDF for the sharpest slides";
+    if (verdict === "ok") return "OK \u2014 the picture may be a little soft";
+    return "Weak connection \u2014 move closer to the Wi-Fi, or join the Mac\u2019s Wi-Fi";
   };
   Rules.median = function (xs) {
     const a = xs.filter((x) => x >= 0).sort((p, q) => p - q);
@@ -563,47 +439,28 @@
     return { title: "Connecting to the Mac\u2026", line: "", busy: true, again: false };
   };
 
-  // The strip at the top of Choose what to present when something was stopped or can be started again.
-  // saved: null | { kind: "pdf", name, count, at } | { kind: "link", host }. `stopped` is true right after Stop.
-  Rules.resumeView = function (saved, stopped) {
-    if (!saved) return stopped ? { title: "Presentation stopped", line: "Nothing is going to the meeting.", action: "", detail: "" } : null;
-    const head = stopped ? "Presentation stopped" : "Your last presentation";
-    if (saved.kind === "pdf") {
-      const n = Math.max(1, saved.count | 0), at = Math.min(n, Math.max(1, (saved.at | 0) + 1));
-      return { title: head, detail: (saved.name || "Your deck") + " \u00b7 slide " + at + " of " + n,
-        line: stopped ? "Nothing is going to the meeting. Start picks up at slide " + at + "." : "", action: "Start from slide " + at };
-    }
-    return { title: head, detail: saved.host || "Your link", line: stopped ? "Nothing is going to the meeting. Share the tab again to continue." : "", action: "Present it again" };
+  // The Ready screen (the only screen before presenting). `stopped` is true right after Stop: the button then says Present it again
+  // and a quiet line says nothing is going out. A phone or tablet has no screen capture: no button, only the plain reason.
+  Rules.READY_LINE = "Your laptop shows on the room screen, with audience questions on top.";
+  Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop browser (Chrome, Edge, Safari or Firefox). Open this page on your laptop and enter the code again." };
+  Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the room screen.";
+  Rules.readyView = function (canCapture, stopped) {
+    if (!Rules.roomAvailable(canCapture)) return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "", note: "" };
+    return { title: "Ready to present", line: Rules.READY_LINE, button: stopped ? "Present it again" : Rules.ROOM.title, note: stopped ? Rules.STOPPED_LINE : "" };
   };
 
-  // The short name of a link for a label: its host without "www.". "" when it is not a link.
-  Rules.hostOf = function (text) {
-    try { return new URL(String(text || "")).hostname.replace(/^www\./, ""); } catch (_) { return ""; }
-  };
-
-  // A private deck: the server's look said it wants a sign-in. Then the page offers "Present it from its own tab".
-  Rules.offersOwnTab = function (look) { return !!look && look.mode === "blocked"; };
-
-  // getDisplayMedia options for sharing the deck's own tab: a browser tab, not this page, and the share may switch tabs.
-  Rules.ownTabOptions = function () {
+  // Owner, 2026-12-15: the whole laptop screen (Keynote, PowerPoint, anything on it). This page is left out of the list.
+  // The picture goes on the room display too: `screen` = { width, height, dpr } of this display, capture not capped to 1080p.
+  Rules.screenOptions = function (screen) {
     return {
-      video: Rules.captureVideo({ displaySurface: "browser" }),
-      audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
-    };
-  };
-  // Owner, 2026-12-15: the whole screen (Keynote, PowerPoint, anything on the laptop). This page is left out of the list.
-  // `room` (the picture goes on the room display too): `screen` = { width, height, dpr } of this display, capture not capped to 1080p.
-  Rules.screenOptions = function (room, screen) {
-    return {
-      video: room ? Rules.roomCaptureVideo(screen, { displaySurface: "monitor" }) : Rules.captureVideo({ displaySurface: "monitor" }),
+      video: Rules.roomCaptureVideo(screen, { displaySurface: "monitor" }),
       // All hints (MDN getDisplayMedia: they cannot limit the user's choices): screens listed first, no tabs to swap to.
       // monitorTypeSurfaces must stay "include": "exclude" together with displaySurface "monitor" throws a TypeError.
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false,
     };
   };
   // The picker only hints, so after the pick the track says what was really shared (track.getSettings().displaySurface).
-  // For Share your screen only a whole screen is right ("monitor"); a browser that does not report the surface (Safari may
-  // not) is trusted.
+  // Only a whole screen is right ("monitor"); a browser that does not report the surface (Safari may not) is trusted.
   Rules.WRONG_SURFACE_NOTE = "You shared a tab. Share your entire screen so slides in full screen show.";
   Rules.WRONG_SURFACE_NOTE_WINDOW = "You shared a window. Share your entire screen so slides in full screen show.";
   Rules.SHARE_AGAIN = "Share again";
@@ -611,68 +468,24 @@
     if (!displaySurface || displaySurface === "monitor") return { ok: true, note: null };
     return { ok: false, note: displaySurface === "browser" ? Rules.WRONG_SURFACE_NOTE : Rules.WRONG_SURFACE_NOTE_WINDOW, again: Rules.SHARE_AGAIN };
   };
-  // Full screen refused (no transient activation left, as after a share picker): say what to press.
-  Rules.FULLSCREEN_REFUSED = "Your browser needs one more click to go full screen. Press Start presenting.";
-  // What the presenting screen says for a shared tab or the whole screen.
-  Rules.liveWords = function (screen) {
-    return screen
-      ? { title: "Presenting your screen", line: "Sending your screen to the Mac.", hint: "Everything on this screen goes to the Mac. Open your slides and start the slideshow, then come back here to stop.", swap: "Share something else", fallback: "Your screen" }
-      : { title: "Presenting your tab", line: "Sending the tab to the Mac.", hint: "Start the deck\u2019s own slideshow in its tab, then come back here to stop.", swap: "Share a different tab", fallback: "A browser tab" };
-  };
-  // The same, for the page's own frame (a public link or an HTML deck): the share question is answered "This tab".
-  // Screen capture differs by browser (owner, 2026-12-15): Chrome and Edge can offer just this tab (and leave full screen
-  // while their picker is up); Safari and Firefox offer only a window or the whole screen. One page, per-browser asks.
-  Rules.canShareThisTab = function (browser) { return browser === "chrome" || browser === "edge"; };
-  Rules.thisTabOptions = function (browser) {
-    const video = Rules.captureVideo();
-    if (browser === undefined || Rules.canShareThisTab(browser)) return { video, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" };
-    return { video: Object.assign({ displaySurface: "window" }, video), audio: false };
-  };
-  // What to pick in the browser's own share picker.
-  Rules.sharePick = function (browser) {
-    if (Rules.canShareThisTab(browser)) return "Your browser asks what to share: pick This tab.";
-    if (browser === "safari") return "Safari asks what to share: pick this Safari window, not the whole screen.";   // Safari offers windows and screens only, no tabs
-    if (browser === "firefox") return "Firefox asks what to share: pick this Firefox window, not the whole screen.";
-    return "Your browser asks what to share: pick this tab or this window, not the whole screen.";
-  };
-  // Safari and Firefox share a WINDOW; going full screen after that moves the window to its own Space and the share
-  // freezes on the full-screen fade (owner, 2026-12-15). There, full screen comes first, from the same click.
-  Rules.fullscreenBeforeShare = function (browser) { return !Rules.canShareThisTab(browser); };
-  Rules.shareButton = function (browser) { return Rules.canShareThisTab(browser) ? "Share this tab" : "Share this window"; };
-  // A whole screen was picked: say what that means (everything on it reaches the Mac).
-  Rules.surfaceWarning = function (displaySurface) {
-    return displaySurface === "monitor" ? "You are sharing your whole screen. Everything on it, notifications included, goes to the Mac. To send only the slides, press Stop and pick this window." : null;
-  };
-
   // What Stop does, in order, so the page and the tests agree: the Mac is told first, then the capture ends.
-  Rules.STOP_STEPS = ["tell-mac", "end-capture", "leave-fullscreen", "back-to-choose"];
-  // Which saved presentation Stop keeps: a PDF stays loaded (start resumes at the slide); a link or tab is shared again.
-  Rules.savedAfterStop = function (mode, file, deckCount, cur, opt) {
-    if (mode === "pdf" && file) return { kind: "pdf", name: file.name || "", count: deckCount | 0, at: cur | 0 };
-    if ((mode === "link" || mode === "tab") && opt) return { kind: "link", host: opt.label || Rules.hostOf(opt.original || opt.url) || "Your deck", opt };
-    return null;
-  };
+  Rules.STOP_STEPS = ["tell-mac", "end-capture", "leave-fullscreen", "back-to-ready"];
 
   // Which `share` kind follows a control message (null: none does). The Mac uses it to decide who draws the question and join
-  // cards: "greenroomTab" (this page's own Share this tab), "otherTab" (a deck in its own tab), "screen", "pdf", "none".
-  Rules.shareKindFor = function (msg, mode, opt) {
+  // cards: `roomScreen` once the laptop screen is on the room screen, `none` after a stop. (An old Mac also knows greenroomTab,
+  // otherTab, screen and pdf: this page no longer sends them.)
+  Rules.shareKindFor = function (msg, mode) {
     if (!msg) return null;
     if (msg.type === "stop") return "none";
-    if (msg.type !== "hello") return null;
-    if (msg.mode === "pdf") return "pdf";
-    if (msg.mode !== "stream") return null;
-    if (mode === "link") return "greenroomTab";
-    if (mode === "tab") return opt && opt.room ? "roomScreen" : opt && opt.screen ? "screen" : "otherTab";
-    return "none";
+    if (msg.type !== "hello" || msg.mode !== "stream") return null;
+    return mode === "room" ? "roomScreen" : "none";
   };
-
 
   // ---------- Present on the room screen (owner, 2026-12-15)
   // The laptop is plugged into the room display (extended). The presenter picks their LAPTOP screen; this page plays that capture
   // full screen on the room display, and the same capture goes to the Mac like "Share your screen" (kind `roomScreen`).
   Rules.ROOM = {
     title: "Present on the room screen",
-    sub: "Plug into the room\u2019s screen. We show your laptop there, with questions on top.",
     put: "Put this on the room screen",
     manual: "Drag this tab to the room screen, then double-click the picture to go full screen.",
     mirror: "You picked the room screen. Stop and pick your laptop screen instead.",
@@ -819,10 +632,10 @@
     const evict = next.length > Rules.HOST_SLIDE.keep ? next.splice(0, next.length - Rules.HOST_SLIDE.keep) : [];
     return { keys: next, evict };
   };
-  // Full bleed wherever the page is presenting; inside the page (never forcing full screen) on the choose/live screens.
+  // Full bleed on the room picture; inside the page (never forcing full screen) on the Ready screen.
   Rules.hostSlidePlace = function (scr) {
-    if (scr === "deck" || scr === "web" || scr === "room") return "stage";
-    if (scr === "start" || scr === "tab" || scr === "live") return "inline";
+    if (scr === "room") return "stage";
+    if (scr === "ready") return "inline";
     return "hidden";
   };
   Rules.hostSlideFade = function (reduced) { return reduced ? 0 : Rules.HOST_SLIDE.fadeMs; };

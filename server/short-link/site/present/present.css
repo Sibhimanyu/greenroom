@@ -32,25 +32,23 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); 
 
 /* ---- the page: one centered column */
 main { max-width: 420px; margin: 0 auto; padding: 24px calc(20px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
-.screen { text-align: center; padding-top: 16px; }
-#tab { max-width: 420px; }
-@media (min-width: 720px) { main { padding-top: 56px; } .screen { padding-top: 32px; } }
+/* Every screen sits in the vertical middle below the bar (owner, 2026-12-16), like the home page; it still scrolls from the top when taller than the window or under a phone keyboard. */
+#chrome { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+main { flex: 1; display: flex; flex-direction: column; width: 100%; }
+.screen { text-align: center; margin-block: auto; width: 100%; }
 .mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
 h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
 .lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
 .lede:empty { display: none; }
 .quiet { color: var(--faint); font-size: 14.5px; line-height: 1.5; margin: 12px 0 0; }
-.quiet.warn { color: var(--warn-text); }
 .msg { min-height: 1.5em; margin: 8px 0 0; font-size: 14.5px; font-weight: 600; color: var(--body); }
 .msg.err { color: var(--danger); }
 .error { margin: 24px 0 0; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--danger); color: var(--danger); font-weight: 600; font-size: 15px; line-height: 1.45; text-align: left; }
 .foot { margin: 32px 0 0; }
 .row { display: flex; gap: 12px; flex-direction: column; align-items: center; margin-top: 24px; }
-.linkbtn, .textbtn { font: inherit; font-size: 14.5px; font-weight: 600; background: none; border: 0; padding: 8px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.linkbtn { color: var(--green-text); font-size: inherit; padding: 4px 0; }
+.textbtn { font: inherit; font-size: 14.5px; font-weight: 600; background: none; border: 0; padding: 8px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .textbtn { color: var(--body); }
-.linkbtn:hover, .textbtn:hover { color: var(--ink); }
 
 /* ---- join: six code boxes (the audience page's), the name, the button */
 .form { display: grid; gap: 16px; justify-items: center; }
@@ -72,11 +70,9 @@ input:disabled { opacity: .6; }
 .btn { font: inherit; font-weight: 700; font-size: 16px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong);
   border-radius: 10px; min-height: 48px; padding: 0 20px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; touch-action: manipulation; text-decoration: none; }
 .btn.wide { width: 100%; max-width: 336px; }
-.btn.small { min-height: 40px; padding: 0 16px; font-size: 15px; }
 .btn:hover:not(:disabled) { border-color: var(--faint); }
 .btn.primary { background: var(--green); border-color: var(--green); color: var(--on-green); }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
-.btn.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 .btn:disabled { cursor: default; }
 .btn:disabled:not([aria-busy="true"]) { opacity: .45; }
 .btn:active:not(:disabled) { transform: translateY(1px); }
@@ -98,14 +94,8 @@ input:disabled { opacity: .6; }
 .orb[data-s="bad"]::before { animation: none; border-color: var(--danger); }
 @keyframes pop { from { transform: scale(.85); } to { transform: scale(1); } }
 
-/* ---- choose what to present */
-.resume { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; text-align: left; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 12px 12px 12px 16px; margin: 0 0 32px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
-.rdetail { margin: 0; flex: 1 1 140px; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rbtns .textbtn { text-decoration: none; font-size: 22px; line-height: 1; padding: 6px 10px; color: var(--faint); }
-@media (min-width: 600px) { .resume { margin-left: -80px; margin-right: -80px; flex-wrap: nowrap; } }
-.rbtns { display: flex; align-items: center; gap: 4px; }
-/* the connection check (S17): one calm line above the choices; it never blocks them */
-.check { margin: 4px auto 0; display: grid; justify-items: center; gap: 2px; }
+/* ---- ready to present: one button. The connection check (S17) is one calm line above it; it never blocks it. */
+.check { margin: 0 auto 20px; display: grid; justify-items: center; gap: 2px; }
 .ctitle { margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--body); text-wrap: balance; }
 .ctitle .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
 .check[data-state="busy"] .dot { background: var(--warn-text); animation: blink 1.2s ease-in-out infinite; }
@@ -115,74 +105,17 @@ input:disabled { opacity: .6; }
 .check[data-state="weak"] .ctitle { color: var(--danger); }
 .check .cline { margin: 0; }
 .check .textbtn { padding: 4px; }
-.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
-/* Three choices need more room than the 420px column: they break out of it, centred, up to 600px wide. */
-@media (min-width: 640px) { .choices { width: min(600px, calc(100vw - 40px)); margin-left: 50%; transform: translateX(-50%); } }
-@media (max-width: 520px) { .choices { grid-template-columns: 1fr; } }
-.choicewrap { display: grid; border-radius: 14px; }
-.choice { font: inherit; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line); border-radius: 14px; padding: 24px 12px 20px; min-height: 148px; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); touch-action: manipulation; width: 100%; }
-.choice:hover:not(:disabled) { border-color: var(--line-strong); }
-.choice[aria-expanded="true"] { border-color: var(--ink); }
-.choice:disabled { cursor: default; }
-.choice:disabled:not([aria-busy="true"]) { opacity: .45; }
-.choice .ico { color: var(--ink); margin-bottom: 4px; }
-.choice[aria-busy="true"] .ico { display: none; }
-.choice .spin { width: 28px; height: 28px; margin-bottom: 4px; }
-.choice .t { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
-.choice .sub { font-size: 13.5px; color: var(--faint); }
-.choicewrap.over .choice { border-color: var(--green-text); background: var(--lime-tint); }
-.linkform { display: grid; gap: 12px; justify-items: center; margin-top: 16px; }
-.linkform .quiet { margin: 0; }
-.linkform .btn { max-width: none; }
-.progress { margin-top: 24px; }
-.bar2 { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
-.bar2 span { display: block; height: 100%; width: 0; background: var(--green); transition: width .15s linear; }
-.progress p { color: var(--body); font-size: 15px; margin: 8px 0 0; }
-.progress .btn { margin-top: 12px; }
 
-/* ---- present it from its own tab */
-.steps2 { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; text-align: left; }
-.steps2 li { display: grid; grid-template-columns: 28px 1fr; gap: 14px; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
-.steps2 .n { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; font: 600 13px/1 var(--mono); color: var(--faint); }
-.steps2 li[data-now="true"] .n { background: var(--green); border-color: var(--green); color: var(--on-green); }
-.steps2 li[data-done="true"] .n { border-color: var(--green-text); color: var(--green-text); }
-.sbody p { margin: 0 0 12px; color: var(--body); font-size: 15px; line-height: 1.5; }
-.sbody .btn { max-width: none; }
-.urlline { font-size: 13px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .spin, .orb::before, .chip[data-state="connecting"] .dot, .check[data-state="busy"] .dot { animation-duration: 3s; } .mark.pulse { animation: none; } .orb[data-s="done"] { animation: none; } }
-@media (prefers-reduced-motion: no-preference) { .btn, .choice, .boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; } }
+@media (prefers-reduced-motion: no-preference) { .btn, .boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; } }
 
-/* ---- the stage: the full-screen slide view, the live frame, the control strip and the cards the Mac puts over them. Dark by
+/* ---- the stage: the room picture, the control strip and the cards the Mac puts over it. Dark by
    design (it is shown to a room). It uses the dark-mode tokens of DESIGN.md whatever the system theme is. */
 #stage { --green: #78C000; --green-text: #9BD05A; --on-green: #101828; --stage-bg: #000; --panel: rgba(28, 28, 30, .94); --text: #F2F4F7; --muted: #B4BCC8;
   --warn: #F0B24A; --danger: #F97066; --r: 14px; color: var(--text); font-family: var(--sans); }
 body.staging { overflow: hidden; background: #000; }
 .stagescreen { position: fixed; inset: 0; height: 100vh; height: 100dvh; }
-.deck { background: #000; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
-#slide { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
-.wait { position: absolute; color: var(--muted); font-size: 18px; }
-.web { background: #000; }
-#frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
 
-.big { font: inherit; background: var(--green); color: var(--on-green); font-size: 18px; font-weight: 700; min-height: 56px; border-radius: 10px; border: 0; width: 100%; cursor: pointer; }
-.big:active { filter: brightness(.9); }
-.gate { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(20, 20, 20, .9); }
-.gatebox { width: min(92%, 440px); }
-.gatebox { text-align: left; background: var(--panel); border: 1px solid rgba(255,255,255,.14); border-radius: var(--r); padding: 24px; }
-.gatebox p { color: var(--muted); font-size: 16px; line-height: 1.5; margin: 0 0 20px; }
-.gatebox .gatecancel { display: block; margin: 12px auto 0; background: none; border: 0; color: var(--muted); font: inherit; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 6px 10px; }
-.gatebox .gatecancel:hover { color: var(--text); }
-.gatebox .gtitle { color: var(--text); font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 8px; }
-.helper { position: absolute; left: 12px; top: 64px; z-index: 5; width: min(92%, 640px); max-height: 70vh; overflow: auto; background: var(--panel);
-  padding: 16px 20px; border: 1px solid rgba(255,255,255,.14); border-radius: var(--r); font-size: 15px; line-height: 1.45; }
-.helper p { margin: 0 0 6px; }
-.helper .htitle { font-weight: 600; }
-.helper ul { display: block; margin: 0 0 10px; padding-left: 20px; color: var(--muted); list-style: disc; }
-.helper li { display: list-item; border: 0; padding: 0; background: none; }
-.helper .hrow { display: flex; gap: 10px; flex-wrap: wrap; }
-.webnote { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; width: min(92%, 560px); background: var(--panel);
-  padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; text-align: center; }
 
 /* Present on the room screen: the capture, full bleed, on black. The set-up card sits at the bottom so the picture stays clickable
    (a double-click on it goes full screen where the browser has no screen API). */
@@ -204,22 +137,19 @@ body.staging { overflow: hidden; background: #000; }
 .pill[data-state="live"] .dot { background: var(--green); }
 .pill[data-state="connecting"] .dot { background: var(--warn); }
 .pill[data-state="problem"] .dot { background: var(--danger); }
-.count { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .ctl { font: inherit; color: var(--text); border: 0; cursor: pointer; min-height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(255,255,255,.14); font-weight: 600; font-size: 14px; }
 .ctl.stop { background: #B42318; color: #fff; }
 .ctl.primary { background: var(--green); color: var(--on-green); }
 .ctl:active { filter: brightness(.85); }
 #stage :focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
-/* Over a framed page the mouse never reaches this document, so a small strip at the top right wakes the controls. */
-.hot { position: fixed; top: 0; right: 0; width: 420px; height: 64px; z-index: 4; }
 
-/* The top layer: cards the Mac puts over the slides (a generic card, an audience question, the join card). Above slides and
-   frame, below the controls. Question and join cards keep the proportions of the Mac's own drawing of them (StageCardLayout):
+/* The top layer: cards the Mac puts over the room picture (a generic card, an audience question, the join card). Above the
+   picture, below the controls. Question and join cards keep the proportions of the Mac's own drawing of them (StageCardLayout):
    sizes are in vw/vh. */
 .overlay { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
-/* The host's slide (stage-webrtc.md "The host's slide"): full bleed above the slides, the frame and the room picture, below the cards
+/* The host's slide (stage-webrtc.md "The host's slide"): full bleed above the room picture, below the cards
    and the controls. Contain, black around. Each picture fades in over the one before (the fade length is set from the script, 0 with
-   reduced motion). Inside the page (Choose what to present) it is a small picture with one line under it. */
+   reduced motion). Inside the page (Ready to present) it is a small picture with one line under it. */
 .hsl { position: relative; }
 .hsl img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .hsfull { position: fixed; inset: 0; z-index: 2; background: transparent; pointer-events: none; }
@@ -264,3 +194,6 @@ body.staging { overflow: hidden; background: #000; }
 .jaddr { font-size: 1.5vw; line-height: 1.3; height: 1.95vw; overflow: hidden; white-space: nowrap; color: var(--sec); margin-bottom: .8vw; }
 .jcode { font-size: 4.2vw; line-height: 1.1; font-weight: 700; letter-spacing: .08em; padding-left: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .controls, .ocard, .qcard, .jcard, .scrim { transition: none; transform: none; } .jcard { transform: translateY(-50%); } }
+
+/* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
+#app { visibility: visible !important; }

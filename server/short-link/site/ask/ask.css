@@ -164,3 +164,6 @@ body.closed .askbox { display: none; }
   .invite { background: rgba(16, 24, 40, .45); }
   .invite-card { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 28px; box-shadow: 0 8px 32px rgba(16, 24, 40, .18); }
 }
+
+/* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
+#app { visibility: visible !important; }

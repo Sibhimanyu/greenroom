@@ -12,7 +12,7 @@
   // The ways in. `needsName` is true only where the page cannot go on without one (the co-host page: the host must know who knocks).
   Rules.OPTIONS = {
     ask:    { id: "ask",    title: "Ask a question", line: "Send a question to the speaker from your phone or laptop.", path: "/ask/",    needsName: false },
-    present:{ id: "present",title: "Present",        line: "Show a Zoho Show or Google Slides link, or your laptop on the room screen.", path: "/present/", needsName: false },
+    present:{ id: "present",title: "Present",        line: "Show your laptop on the room screen, with audience questions on top.", path: "/present/", needsName: false },
     cohost: { id: "cohost", title: "Co-host",        line: "Help run the session: layouts, slides, questions and recording.", path: "/cohost/", needsName: true },
   };
 
@@ -41,6 +41,25 @@
     const m = /[?&](?:team|c)=([0-9+ %-]{6,12})/.exec(String(search || "")) || /^#([0-9 %-]{6,12})$/.exec(String(hash || ""));
     const c = m ? Rules.cleanCode(m[1].replace(/%20/g, "")) : "";
     return c.length === 6 ? c : "";
+  };
+
+  // What a scanned QR (or pasted link) holds -> a six-digit code, or "". Any Greenroom link: /ask/#CODE, /present/#CODE, /cohost/#CODE,
+  // /?team=CODE, /?c=CODE, /#CODE, the old /<CODE>; or a bare code. `hosts` are the extra hosts that count as ours (the page's own host
+  // and the app servers); greenroom.onslate.in always does. A URL on any other host is not ours.
+  Rules.HOSTS = ["greenroom.onslate.in"];
+  Rules.codeFromScan = (text, hosts) => {
+    const t = String(text == null ? "" : text).trim();
+    if (!t || t.length > 2048) return "";
+    if (/^[0-9][0-9 .-]*$/.test(t)) { const d = t.replace(/[ .-]/g, ""); return /^[0-9]{6}$/.test(d) ? d : ""; }
+    let u;
+    try { u = new URL(t); } catch (e) { return ""; }
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    const ok = Rules.HOSTS.concat(hosts || []).map((h) => String(h).toLowerCase());
+    if (ok.indexOf(u.host.toLowerCase()) < 0) return "";
+    const six = (v) => { let d = String(v == null ? "" : v); try { d = decodeURIComponent(d); } catch (e) { /* keep as is */ } d = d.replace(/[ .-]/g, ""); return /^[0-9]{6}$/.test(d) ? d : ""; };
+    const m = /^\/(?:(?:ask|present|cohost)\/?)?([0-9]{6})?\/?$/.exec(u.pathname);
+    if (!m) return "";
+    return six(u.hash.replace(/^#/, "")) || six(u.searchParams.get("team")) || six(u.searchParams.get("c")) || six(m[1]);
   };
 
   // A code arriving in the address is checked with the server (GET /api/questions/code/:code) before the page uses it. `wanted` is the

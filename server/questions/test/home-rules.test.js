@@ -56,3 +56,34 @@ test('a code in a page address is checked: right kind passes, wrong kind or ende
     assert.match(f('team', 0, null), /not valid/);
   }
 });
+
+test('a scanned Greenroom QR gives the code, whichever page it points at', () => {
+  const base = 'https://greenroom.onslate.in';
+  for (const u of ['/ask/#483920', '/present/#483920', '/cohost/#483920', '/?team=483920', '/?c=483920', '/#483920', '/483920', '/ask/?c=483920', '/ask/#483%20920', '/?team=483+920']) {
+    assert.strictEqual(H.codeFromScan(base + u), '483920', u);
+  }
+  assert.strictEqual(H.codeFromScan('http://greenroom.onslate.in/ask/#012345'), '012345');
+});
+
+test('a scanned bare code works, with spaces or dashes', () => {
+  assert.strictEqual(H.codeFromScan('483920'), '483920');
+  assert.strictEqual(H.codeFromScan(' 483 920 '), '483920');
+  assert.strictEqual(H.codeFromScan('483-920'), '483920');
+});
+
+test('a scan that is not a Greenroom code gives nothing', () => {
+  for (const t of ['', null, undefined, '48392', '4839201', 'hello', 'https://example.com/ask/#483920', 'https://greenroom.onslate.in/',
+    'https://greenroom.onslate.in/other/#483920', 'https://greenroom.onslate.in/ask/#48392', 'javascript:alert(1)', 'ftp://greenroom.onslate.in/#483920', 'x'.repeat(3000)]) {
+    assert.strictEqual(H.codeFromScan(t), '', String(t).slice(0, 40));
+  }
+});
+
+test('the app servers count as ours only when the page passes them', () => {
+  const u = 'https://greenroom.catalystappsail.in/483920';
+  assert.strictEqual(H.codeFromScan(u), '');
+  assert.strictEqual(H.codeFromScan(u, ['greenroom.catalystappsail.in']), '483920');
+});
+
+test('the Present pick no longer mentions slide links', () => {
+  assert.strictEqual(H.OPTIONS.present.line, 'Show your laptop on the room screen, with audience questions on top.');
+});

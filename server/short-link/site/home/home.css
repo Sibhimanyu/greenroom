@@ -7,15 +7,17 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: hidden; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: hidden; }
 :focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
 .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); display: flex; align-items: center; min-height: 52px;
   padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
 .brand, .logo { display: block; }
 .logo { height: 28px; width: auto; }
-main { max-width: 420px; margin: 0 auto; padding: 24px calc(20px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
-.screen { text-align: center; padding-top: 16px; }
-@media (min-width: 720px) { main { padding-top: 56px; } .screen { padding-top: 32px; } }
+/* The shell is one flex column: the header bar, then main fills the rest and .screen centres in it with auto margins, so a tall
+   block (phone keyboard open, big text) just scrolls from the top instead of being clipped. */
+#chrome { flex: 1; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+main { flex: 1; display: flex; width: 100%; max-width: 420px; margin: 0 auto; padding: 24px calc(20px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
+.screen { text-align: center; margin: auto; width: 100%; }
 .mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
 h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; }
 .lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
@@ -27,13 +29,39 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 .pl { color: var(--body); font-size: 15px; line-height: 1.45; }
 @media (prefers-reduced-motion: no-preference) { .pick { transition: border-color .15s; } }
 
-.hform { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 0 0 8px; }
-.hcode { font: inherit; font-size: 22px; font-weight: 700; letter-spacing: .08em; text-align: center; font-variant-numeric: tabular-nums; padding: 12px; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line-strong); border-radius: 12px; min-width: 0; }
-.hgo { font: inherit; font-weight: 700; padding: 0 18px; color: var(--ink); background: var(--green); border: 0; border-radius: 12px; cursor: pointer; }
-.hmsg { min-height: 1.5em; margin: 0 0 16px; color: var(--body); font-size: 15px; }
+.hform { display: grid; gap: 16px; justify-items: center; margin: 0 0 8px; }
+.boxes { display: flex; gap: 8px; justify-content: center; max-width: 100%; }
+.boxes input { width: 48px; height: 60px; min-width: 0; padding: 0; text-align: center; font: 700 28px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line-strong); border-radius: 12px; caret-color: var(--green-text); }
+.boxes input:focus { outline: none; border-color: var(--green-text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-text) 28%, transparent); }
+.boxes input:nth-child(3) { margin-right: 10px; } /* 483 920 */
+.boxes input.has { border-color: var(--ink); }
+.boxes.bad input { border-color: #B42318; }
+@media (max-width: 359px) { .boxes { gap: 6px; } .boxes input:nth-child(3) { margin-right: 6px; } .boxes input { width: 42px; height: 54px; font-size: 24px; } }
+.hgo { font: inherit; font-weight: 700; width: 100%; max-width: 336px; min-height: 48px; padding: 0 18px; color: var(--ink); background: var(--green); border: 0; border-radius: 12px; cursor: pointer; }
+.hgo:disabled { opacity: .6; cursor: default; }
+.scan-wrap { max-width: 336px; margin: 0 auto; }
+.scanbtn { font: inherit; font-weight: 600; width: 100%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 18px; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line-strong); border-radius: 12px; cursor: pointer; }
+.scanbtn:active { transform: translateY(1px); }
+/* scanner sheet (the audience page's) */
+.sheet { position: fixed; inset: 0; z-index: 20; background: #000; color: #fff; display: grid; place-items: center; overflow: hidden; }
+.sheet video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.finder { position: relative; width: min(70vmin, 320px); aspect-ratio: 1; box-shadow: 0 0 0 100vmax rgba(0,0,0,.55); border-radius: 18px; }
+.finder i { position: absolute; width: 36px; height: 36px; border: 0 solid #fff; }
+.finder i:nth-child(1) { top: 0; left: 0; border-width: 4px 0 0 4px; border-top-left-radius: 18px; }
+.finder i:nth-child(2) { top: 0; right: 0; border-width: 4px 4px 0 0; border-top-right-radius: 18px; }
+.finder i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 4px 4px; border-bottom-left-radius: 18px; }
+.finder i:nth-child(4) { bottom: 0; right: 0; border-width: 0 4px 4px 0; border-bottom-right-radius: 18px; }
+.scan-msg { position: absolute; left: 24px; right: 24px; text-align: center; font-weight: 600; font-size: 16px; margin: 0; top: calc(env(safe-area-inset-top) + 32px); text-shadow: 0 1px 8px rgba(0,0,0,.7); }
+.scan-msg.err { color: #FFB4AB; }
+.sheet .cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 32px); width: auto; min-width: 160px; color: #fff; background: rgba(0,0,0,.45); border-color: rgba(255,255,255,.7); }
+.sheet .cancel:active { transform: translateX(-50%) translateY(1px); }
+.hmsg { min-height: 1.5em; margin: 0 0 8px; color: var(--body); font-size: 15px; }
 .hmsg.err { color: #B42318; }
 /* The team view replaces the code box and the full list: only what a team code opens. */
 .back { font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: none; border: 0; min-height: 44px; padding: 8px 12px; margin: 4px auto 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 h1:focus { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
+
+/* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
+#app { visibility: visible !important; }

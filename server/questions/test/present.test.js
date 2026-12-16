@@ -1,10 +1,9 @@
 'use strict';
-// The presenter page's pure parts (server/short-link/site/present/rules.js and unzip.js), run under node.
+// The presenter page's pure parts (server/short-link/site/present/rules.js), run under node. The page has one way to present
+// (owner, 2026-12-16): the laptop screen on the room screen; the link, own-tab, screen-share and upload paths are gone.
 const test = require('node:test');
 const assert = require('node:assert');
-const zlib = require('node:zlib');
 const Rules = require('../../short-link/site/present/rules.js');
-const U = require('../../short-link/site/present/unzip.js');
 
 test('rules: a cancelled or stopped share is no error; only a real permission refusal says how to fix it', () => {
   const e = (name, message) => ({ name, message });
@@ -14,61 +13,10 @@ test('rules: a cancelled or stopped share is no error; only a real permission re
   assert.strictEqual(Rules.shareFailureText(e('NotAllowedError', 'Permission denied by system'), 'x'), Rules.SCREEN_RECORDING_HELP);
   assert.strictEqual(Rules.shareFailureText(e('SecurityError', ''), 'x'), Rules.SCREEN_RECORDING_HELP);
   assert.match(Rules.SCREEN_RECORDING_HELP, /Screen Recording, then try again\.$/);
-  assert.match(Rules.shareFailureText(e('NotFoundError', 'no source'), 'Try again.'), /^Could not share the tab: no source Try again\./);
+  assert.match(Rules.shareFailureText(e('NotFoundError', 'no source'), 'Try again.'), /^Could not share your screen: no source Try again\./);
 });
 
-test('rules: only Zoho Show and Google Slides links are accepted', () => {
-  for (const ok of ['https://docs.google.com/presentation/d/AbC123/edit', 'docs.google.com/presentation/d/AbC123/edit#slide=id.p2',
-    'https://show.zoho.in/show/publish/abc', 'https://show.zoho.com/show/open/abc', 'https://show.zoho.eu/show/embed/abc']) {
-    assert.strictEqual(Rules.checkLink(ok).ok, true, ok);
-  }
-  for (const bad of ['', 'not a link', 'https://canva.com/design/1', 'https://docs.google.com/document/d/abc/edit', 'https://x.sharepoint.com/p', 'mailto:a@b.c']) {
-    const r = Rules.checkLink(bad);
-    assert.strictEqual(r.ok, false, bad);
-    assert.strictEqual(r.message, 'Paste a Zoho Show or Google Slides link.');
-  }
-  assert.deepStrictEqual(Rules.OPTIONS, { upload: false, screen: false });
-});
-
-test('rules: links, like the Mac page', () => {
-  const g = Rules.normalizeLink('https://docs.google.com/presentation/d/AbC123/edit#slide=id.p2');
-  assert.strictEqual(g.url, 'https://docs.google.com/presentation/d/AbC123/embed?start=false&loop=false&delayms=60000&slide=id.p2');
-  assert.strictEqual(g.site, 'googleSlides'); assert.ok(g.look && !g.probe);
-  assert.strictEqual(Rules.normalizeLink('show.zoho.in/show/publish/x').site, 'zohoEmbed');
-  assert.strictEqual(Rules.normalizeLink('https://show.zoho.com/show/open/x').site, 'zohoShow');
-  assert.strictEqual(Rules.normalizeLink('https://x.sharepoint.com/p').site, 'powerPoint');
-  const o = Rules.normalizeLink('canva.com/design/1'); assert.ok(o.probe && o.site === 'other' && o.url === 'https://canva.com/design/1');
-  assert.strictEqual(Rules.normalizeLink('a b'), null);
-  assert.strictEqual(Rules.normalizeLink('mailto:a@b.c'), null);
-  assert.strictEqual(Rules.normalizeLink('localhost'), null);
-});
-
-test('rules: sandbox words per site, and none of allow-same-origin for a single html deck', () => {
-  assert.match(Rules.frameSandbox('googleSlides'), /allow-storage-access-by-user-activation/);
-  assert.match(Rules.frameAllow('googleSlides'), /storage-access/);
-  assert.doesNotMatch(Rules.frameSandbox('other'), /storage-access/);
-  assert.doesNotMatch(Rules.frameAllow('other'), /storage-access/);
-  assert.match(Rules.frameSandbox('other'), /allow-same-origin/);
-  assert.doesNotMatch(Rules.frameSandbox('deckFile'), /allow-same-origin/);
-});
-
-test('rules: keys, taps, swipes, slide clamp, width', () => {
-  assert.strictEqual(Rules.keyStep('ArrowRight'), 1); assert.strictEqual(Rules.keyStep('ArrowLeft'), -1);
-  assert.strictEqual(Rules.keyStep(' ', false), 1); assert.strictEqual(Rules.keyStep(' ', true), -1);
-  assert.strictEqual(Rules.keyStep('x'), 0);
-  assert.strictEqual(Rules.tapStep(10, 300), -1); assert.strictEqual(Rules.tapStep(250, 300), 1);
-  assert.strictEqual(Rules.swipeStep(-80, 10), 1); assert.strictEqual(Rules.swipeStep(80, 10), -1);
-  assert.strictEqual(Rules.swipeStep(30, 0), 0); assert.strictEqual(Rules.swipeStep(60, 60), 0);
-  assert.strictEqual(Rules.clampSlide(0, -1, 5), 0); assert.strictEqual(Rules.clampSlide(4, 1, 5), 4); assert.strictEqual(Rules.clampSlide(2, 1, 5), 3);
-  assert.strictEqual(Rules.clampSlide(2, 1, 0), 0);
-  assert.strictEqual(Rules.slideWidth(1280, 2), 2560); assert.strictEqual(Rules.slideWidth(100, 1), 200); assert.strictEqual(Rules.slideWidth(3000, 2), 4096);
-});
-
-test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
-  assert.match(Rules.blockCard('google-private', 'safari').browserStep, /^Safari/);
-  assert.match(Rules.blockCard('google-private', 'weird').browserStep, /Allow cookies/);
-  assert.strictEqual(Rules.blockCard('zoho-private', 'chrome').browserStep, '');
-  assert.strictEqual(Rules.blockCard('nope', 'chrome'), null);
+test('rules: browsers, codes, bye, chunks, scale', () => {
   assert.strictEqual(Rules.browserOf('Mozilla/5.0 Chrome/120 Safari/537 Edg/120'), 'edge');
   assert.strictEqual(Rules.browserOf('Mozilla/5.0 Version/17 Safari/605'), 'safari');
   assert.strictEqual(Rules.cleanCode(' 483 920 '), '483920');
@@ -96,7 +44,7 @@ test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
 });
 
 test('rules: sharp text, full-size capture and the stats message', () => {
-  for (const o of [Rules.ownTabOptions(), Rules.screenOptions(), Rules.thisTabOptions('chrome'), Rules.thisTabOptions('safari')]) {
+  for (const o of [Rules.screenOptions()]) {
     assert.deepStrictEqual(o.video.width, { ideal: 1920, max: 1920 });
     assert.deepStrictEqual(o.video.height, { ideal: 1080, max: 1080 });
     assert.deepStrictEqual(o.video.frameRate, { ideal: 60, max: 60 });   // S18: asked at 60 once; the sender follows the Mac's ask
@@ -122,141 +70,34 @@ test('rules S13: connecting views', () => {
   assert.strictEqual(Rules.stepStates, undefined);   // the step timeline is gone (S13.6)
 });
 
-test('rules S13: what Stop keeps, and what Start says', () => {
-  assert.strictEqual(Rules.savedAfterStop(null, null, 0, 0, null), null);
-  const pdf = Rules.savedAfterStop('pdf', { name: 'talk.pdf' }, 12, 4, null);
-  assert.deepStrictEqual(pdf, { kind: 'pdf', name: 'talk.pdf', count: 12, at: 4 });
-  const v = Rules.resumeView(pdf, true);
-  assert.strictEqual(v.title, 'Presentation stopped'); assert.match(v.detail, /talk\.pdf . slide 5 of 12/); assert.strictEqual(v.action, 'Start from slide 5');
-  const link = Rules.savedAfterStop('link', null, 0, 0, { original: 'https://www.canva.com/design/1', url: 'https://www.canva.com/design/1' });
-  assert.strictEqual(link.kind, 'link'); assert.strictEqual(link.host, 'canva.com');
-  assert.strictEqual(Rules.savedAfterStop('tab', null, 0, 0, { original: 'https://docs.google.com/presentation/d/x/edit', tab: true }).host, 'docs.google.com');
-  assert.strictEqual(Rules.savedAfterStop('link', null, 0, 0, { deckSrc: 'blob:x', label: 'deck.html' }).host, 'deck.html');
-  assert.strictEqual(Rules.resumeView(link, true).action, 'Present it again');
-  assert.strictEqual(Rules.resumeView(null, false), null);
-  assert.strictEqual(Rules.resumeView(null, true).action, '');
-  assert.strictEqual(Rules.resumeView(Rules.savedAfterStop('pdf', { name: '' }, 3, 99, null), false).detail, 'Your deck \u00b7 slide 3 of 3');
-  assert.deepStrictEqual(Rules.STOP_STEPS, ['tell-mac', 'end-capture', 'leave-fullscreen', 'back-to-choose']);
+test('rules S13: the Ready screen has one button, says Present it again after Stop, and says plainly when the browser cannot capture', () => {
+  const v = Rules.readyView(true, false);
+  assert.strictEqual(v.title, 'Ready to present');
+  assert.strictEqual(v.line, 'Your laptop shows on the room screen, with audience questions on top.');
+  assert.strictEqual(v.button, 'Present on the room screen'); assert.strictEqual(v.note, '');
+  const stopped = Rules.readyView(true, true);
+  assert.strictEqual(stopped.button, 'Present it again'); assert.match(stopped.note, /^Presentation stopped\. Nothing is going to the room screen\.$/);
+  const phone = Rules.readyView(false, false);   // no getDisplayMedia: phones and tablets
+  assert.strictEqual(phone.button, ''); assert.match(phone.line, /needs a laptop browser/);
+  assert.deepStrictEqual(Rules.readyView(false, true).button, '');
+  assert.deepStrictEqual(Rules.STOP_STEPS, ['tell-mac', 'end-capture', 'leave-fullscreen', 'back-to-ready']);
 });
 
-test('rules S13: private decks present from their own tab', () => {
-  assert.strictEqual(Rules.offersOwnTab({ mode: 'blocked', reason: 'google-private' }), true);
-  assert.strictEqual(Rules.offersOwnTab({ mode: 'direct' }), false);
-  assert.strictEqual(Rules.offersOwnTab(null), false);
-  const o = Rules.ownTabOptions();
-  assert.strictEqual(o.video.displaySurface, 'browser'); assert.strictEqual(o.selfBrowserSurface, 'exclude'); assert.strictEqual(o.surfaceSwitching, 'include'); assert.strictEqual(o.audio, false);
-  assert.strictEqual(Rules.thisTabOptions().preferCurrentTab, true);
-  assert.strictEqual(Rules.hostOf('https://www.example.com/a?b'), 'example.com'); assert.strictEqual(Rules.hostOf('nope'), '');
-});
-
-// A minimal zip writer for the tests: stored or deflated entries, optional unix mode.
-function crc32(b) { let c, crc = ~0; for (const x of b) { c = (crc ^ x) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; crc = (crc >>> 8) ^ c; } return ~crc >>> 0; }
-function makeZip(entries) {
-  const parts = [], central = []; let offset = 0;
-  for (const e of entries) {
-    const name = Buffer.from(e.name), raw = Buffer.from(e.data || ''), deflate = e.method !== 0 && !e.dir;
-    const body = deflate ? zlib.deflateRawSync(raw) : raw;
-    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(deflate ? 8 : 0, 8);
-    lh.writeUInt32LE(crc32(raw), 14); lh.writeUInt32LE(body.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(name.length, 26);
-    parts.push(lh, name, body);
-    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(e.flags || 0, 8); ch.writeUInt16LE(deflate ? 8 : 0, 10);
-    ch.writeUInt32LE(crc32(raw), 16); ch.writeUInt32LE(body.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(name.length, 28);
-    ch.writeUInt32LE(e.mode ? (e.mode << 16) >>> 0 : 0, 38); ch.writeUInt32LE(offset, 42);
-    central.push(ch, name);
-    offset += 30 + name.length + body.length;
-  }
-  const cd = Buffer.concat(central);
-  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
-  return new Uint8Array(Buffer.concat([...parts, cd, end]));
-}
-
-test('unzip: lists, inflates and stores; skips macOS junk; finds the entry page', async () => {
-  const zip = makeZip([
-    { name: 'deck/', dir: true }, { name: 'deck/index.html', data: '<h1>hi</h1>'.repeat(50) }, { name: 'deck/css/a.css', data: 'a{}', method: 0 },
-    { name: '__MACOSX/deck/._index.html', data: 'x' }, { name: 'deck/.DS_Store', data: 'x' },
-  ]);
-  const list = U.list(zip);
-  assert.deepStrictEqual(list.map((e) => e.name), ['deck', 'deck/index.html', 'deck/css/a.css']);
-  assert.deepStrictEqual(list.filter((e) => e.dir).map((e) => e.name), ['deck']);
-  const idx = list.find((e) => e.name === 'deck/index.html');
-  assert.strictEqual(Buffer.from(await U.read(zip, idx)).toString(), '<h1>hi</h1>'.repeat(50));
-  assert.strictEqual(Buffer.from(await U.read(zip, list.find((e) => e.name === 'deck/css/a.css'))).toString(), 'a{}');
-  assert.strictEqual(U.commonRoot(list.filter((e) => !e.dir).map((e) => e.name)), 'deck/');
-  assert.strictEqual(U.entryPage(['deck/index.html', 'deck/a/b.html']), 'deck/index.html');
-  assert.strictEqual(U.entryPage(['a/b/x.html', 'y.html']), 'y.html');
-  assert.strictEqual(U.entryPage(['a.css']), null);
-  assert.strictEqual(U.commonRoot(['a/x', 'b/y']), '');
-  assert.strictEqual(U.commonRoot(['x.html']), '');
-});
-
-test('unzip: refuses unsafe zips before unpacking anything', () => {
-  const bad = (entries, re) => assert.throws(() => U.list(makeZip(entries)), re);
-  bad([{ name: '../evil.html', data: 'x' }], /file name/);
-  bad([{ name: '/abs.html', data: 'x' }], /file name/);
-  bad([{ name: 'a/../../b.html', data: 'x' }], /file name/);
-  bad([{ name: 'a\\b.html', data: 'x' }], /file name/);
-  bad([{ name: 'link', data: 'target', mode: 0o120777 }], /symlink/);
-  bad([{ name: 'secret.html', data: 'x', flags: 1 }], /password/);
-  assert.throws(() => U.list(new Uint8Array(100)), /zip/);
-  const many = Array.from({ length: U.MAX_ENTRIES + 1 }, (_, i) => ({ name: 'f' + i, data: '', method: 0 }));
-  bad(many, /too many/);
-});
-
-test('unzip: names, mime types, rewriting root-relative references', () => {
-  assert.strictEqual(U.safeName('a//b/./c.html'), 'a/b/c.html');
-  assert.strictEqual(U.safeName('..'), null);
-  assert.strictEqual(U.mimeFor('x.HTML'), 'text/html; charset=utf-8');
-  assert.strictEqual(U.mimeFor('a/b.woff2'), 'font/woff2');
-  assert.strictEqual(U.mimeFor('noext'), 'application/octet-stream');
-  const p = '/present/deck/ab12/';
-  const html = U.rewriteHtml('<link href="/css/a.css"><script src=/js/x.js></script><img src="img/rel.png"><a href="//cdn.com/x">c</a><a href="https://x.com/">e</a><div style="background:url(/bg.png)">', p);
-  assert.ok(html.includes('href="/present/deck/ab12/css/a.css"'));
-  assert.ok(html.includes('src=/present/deck/ab12/js/x.js'));
-  assert.ok(html.includes('src="img/rel.png"'));
-  assert.ok(html.includes('href="//cdn.com/x"'));
-  assert.ok(html.includes('url(/present/deck/ab12/bg.png)'));
-  assert.strictEqual(U.rewriteCss('@import "/a.css"; b{background:url("/c.png")}', p), '@import "/present/deck/ab12/a.css"; b{background:url("/present/deck/ab12/c.png")}');
-});
-
-test('S13: share asks follow the browser (Chrome/Edge: this tab; Safari/Firefox: this window), and a whole screen is called out', () => {
-  assert.strictEqual(Rules.thisTabOptions('chrome').preferCurrentTab, true);
-  assert.strictEqual(Rules.thisTabOptions('safari').preferCurrentTab, undefined);
-  assert.strictEqual(Rules.thisTabOptions('safari').video.displaySurface, 'window');
-  assert.match(Rules.sharePick('edge'), /This tab/);
-  assert.match(Rules.sharePick('safari'), /Safari window/);
-  assert.match(Rules.sharePick('firefox'), /Firefox window/);
-  assert.strictEqual(Rules.shareButton('chrome'), 'Share this tab');
-  assert.strictEqual(Rules.shareButton('safari'), 'Share this window');
-  assert.match(Rules.surfaceWarning('monitor'), /whole screen/);
-  assert.strictEqual(Rules.surfaceWarning('browser'), null);
-});
-
-test('Share your screen: asks for the whole screen without this page, and the presenting screen says so', () => {
+test('Present on the room screen: asks for the whole screen without this page', () => {
   const o = Rules.screenOptions();
   assert.strictEqual(o.video.displaySurface, 'monitor');
   assert.strictEqual(o.selfBrowserSurface, 'exclude');
   assert.strictEqual(o.audio, false);
-  assert.match(Rules.liveWords(true).title, /screen/);
-  assert.match(Rules.liveWords(false).title, /tab/);
-  assert.strictEqual(Rules.savedAfterStop('tab', null, 0, 0, { tab: true, screen: true, label: 'Your screen' }).host, 'Your screen');
-});
-
-test('Safari and Firefox go full screen before sharing the window; Chrome and Edge share the tab first', () => {
-  assert.strictEqual(Rules.fullscreenBeforeShare('safari'), true);
-  assert.strictEqual(Rules.fullscreenBeforeShare('firefox'), true);
-  assert.strictEqual(Rules.fullscreenBeforeShare('chrome'), false);
-  assert.strictEqual(Rules.fullscreenBeforeShare('edge'), false);
 });
 
 
 test('rules: the share kind that follows hello and stop', () => {
-  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'pdf' }, 'pdf', null), 'pdf');
-  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'link', { url: 'x' }), 'greenroomTab');
-  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'tab', { tab: true }), 'otherTab');
-  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'tab', { tab: true, screen: true }), 'screen');
-  assert.strictEqual(Rules.shareKindFor({ type: 'stop' }, 'tab', { tab: true }), 'none');
-  assert.strictEqual(Rules.shareKindFor({ type: 'goto', slide: 1 }, 'pdf', null), null);
+  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'room'), 'roomScreen');
+  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, null), 'none');
+  assert.strictEqual(Rules.shareKindFor({ type: 'stop' }, 'room'), 'none');
+  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'pdf' }, 'room'), null, 'no PDF hello any more');
+  assert.strictEqual(Rules.shareKindFor({ type: 'goto', slide: 1 }, 'room'), null);
+  assert.strictEqual(Rules.shareKindFor(null, 'room'), null);
 });
 
 // ---------- steady video over the data link (stage-webrtc S15)
@@ -473,12 +314,11 @@ test('an encoder that gives nothing back: other settings twice, then the media t
   assert.ok(Rules.SILENT_MS * Rules.ENCODER_TRIES <= 5000, 'the room never waits long for a picture');
 });
 
-test('capture: small windows are called out, the timing message keeps only the marks it has', () => {
+test('capture: small captures are called out, the timing message keeps only the marks it has', () => {
   assert.strictEqual(Rules.captureSmall(640, 413), true);
   assert.strictEqual(Rules.captureSmall(1280, 720), false);
   assert.strictEqual(Rules.captureSmall(1670, 1080), false);
   assert.strictEqual(Rules.captureSmall(0, 0), false);
-  assert.ok(/small/.test(Rules.SMALL_CAPTURE_LINE) && /whole screen/.test(Rules.SMALL_CAPTURE_LINE));
   assert.deepStrictEqual(Rules.timingMessage({ knock: 120.4, allowed: 3000, hello: 9000.6, bogus: 1 }, { pair: 'host/host' }), { type: 'timing', ms: { knock: 120, allowed: 3000, hello: 9001 }, pair: 'host/host' });
 });
 
@@ -506,8 +346,8 @@ test('check verdict: thresholds', () => {
   assert.strictEqual(Rules.checkVerdict(1.9, 20), 'weak');
   assert.strictEqual(Rules.checkVerdict(50, 301), 'weak');    // laggy is weak whatever the speed
   assert.match(Rules.checkWords('great'), /^Great connection — everything will look sharp$/);
-  assert.match(Rules.checkWords('ok'), /^OK — slides sharp, video may be soft$/);
-  assert.match(Rules.checkWords('weak'), /^Weak connection — upload a PDF for the sharpest slides$/);
+  assert.match(Rules.checkWords('ok'), /^OK — the picture may be a little soft$/);
+  assert.match(Rules.checkWords('weak'), /^Weak connection — move closer to the Wi-Fi, or join the Mac’s Wi-Fi$/);
 });
 
 test('check path: host to host is the same network, anything reflected is the internet', () => {
@@ -537,7 +377,6 @@ test('check numbers: median, Mbps, words and the message to the Mac', () => {
 // ---------- Present on the room screen (owner, 2026-12-15)
 
 test('room screen: the share kind, the option, and how full screen reaches the other display per browser', () => {
-  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'tab', { tab: true, screen: true, room: true }), 'roomScreen');
   assert.strictEqual(Rules.roomAvailable(true), true);
   assert.strictEqual(Rules.roomAvailable(false), false);
   assert.strictEqual(Rules.roomFullscreenWay({ getScreenDetails: true }), 'window-management');   // Chrome, Edge
@@ -545,7 +384,6 @@ test('room screen: the share kind, the option, and how full screen reaches the o
   assert.match(Rules.roomInstruction('drag-and-double-click'), /Drag this tab to the room screen, then double-click the picture to go full screen/);
   assert.strictEqual(Rules.roomInstruction('window-management'), '');
   assert.strictEqual(Rules.roomFsLabel(true), 'Leave full screen');
-  assert.match(Rules.ROOM.sub, /Plug into the room.s screen. We show your laptop there, with questions on top./);
   assert.strictEqual(Rules.ROOM.put, 'Put this on the room screen');
 });
 
@@ -620,6 +458,7 @@ test('room screen: the page, the shell and the css carry the option', () => {
   const dir = path.join(__dirname, '../../short-link/site/present');
   const html = fs.readFileSync(path.join(dir, 'shell.html'), 'utf8'), js = fs.readFileSync(path.join(dir, 'present.js'), 'utf8');
   for (const id of ['roomBtn', 'room', 'roomVideo', 'roomGate', 'roomPut', 'roomStop', 'roomProbe']) assert.ok(html.includes('id="' + id + '"'), id);
+  for (const id of ['ready', 'readyTitle', 'readyLine', 'check', 'errorAgain', 'leaveBtn', 'safariScreenHint']) assert.ok(html.includes('id="' + id + '"'), id);
   assert.match(html, /Present on the room screen/);
   assert.match(js, /requestFullscreen\(opts\)/);
   assert.match(js, /srcObject = s/);
@@ -674,10 +513,10 @@ test('host slide: a few pictures are kept, the least recently used one goes', ()
   assert.strictEqual(Rules.HOST_SLIDE.keep, 4);
 });
 
-test('host slide: where it shows - full bleed on the stage, inside the page on Choose what to present, nowhere before connecting', () => {
-  for (const s of ['deck', 'web', 'room']) assert.strictEqual(Rules.hostSlidePlace(s), 'stage', s);
-  for (const s of ['start', 'tab', 'live']) assert.strictEqual(Rules.hostSlidePlace(s), 'inline', s);
-  for (const s of ['code', 'knock', 'connect', 'nonsense']) assert.strictEqual(Rules.hostSlidePlace(s), 'hidden', s);
+test('host slide: where it shows - full bleed on the room picture, inside the page on Ready to present, nowhere before connecting', () => {
+  assert.strictEqual(Rules.hostSlidePlace('room'), 'stage');
+  assert.strictEqual(Rules.hostSlidePlace('ready'), 'inline');
+  for (const s of ['code', 'knock', 'connect', 'nonsense', 'start', 'deck', 'web', 'tab', 'live']) assert.strictEqual(Rules.hostSlidePlace(s), 'hidden', s);
   assert.strictEqual(Rules.HOST_SLIDE.caption, 'Showing a slide from the host');
 });
 
@@ -711,16 +550,7 @@ test('rules: a whole screen that arrives small is asked for again, twice, then l
   assert.deepStrictEqual(Rules.regrabConstraints({ w: 1673, h: 1080 }, 30), { frameRate: { ideal: 30, max: 30 }, width: { ideal: 1673 }, height: { ideal: 1080 } });
 });
 
-test('rules: the small-picture line says window for a window or tab, and "share again" for a whole screen', () => {
-  assert.strictEqual(Rules.smallLine('window', 640, 413), Rules.SMALL_CAPTURE_LINE);
-  assert.strictEqual(Rules.smallLine('browser', 640, 413), Rules.SMALL_CAPTURE_LINE);
-  assert.strictEqual(Rules.smallLine('monitor', 640, 412), Rules.SMALL_SCREEN_LINE);
-  assert.ok(!/window/i.test(Rules.SMALL_SCREEN_LINE));
-  assert.strictEqual(Rules.smallLine('monitor', 1496, 966), null);
-  assert.strictEqual(Rules.smallLine('window', 0, 0), null);
-});
-
-test('Share your screen: hints for the whole screen, and a tab or window is turned down after the pick', () => {
+test('Present on the room screen: hints for the whole screen, and a tab or window is turned down after the pick', () => {
   const o = Rules.screenOptions();
   assert.strictEqual(o.monitorTypeSurfaces, 'include');   // "exclude" with displaySurface monitor throws
   assert.strictEqual(o.surfaceSwitching, 'exclude');
@@ -731,7 +561,6 @@ test('Share your screen: hints for the whole screen, and a tab or window is turn
   assert.strictEqual(tab.note, 'You shared a tab. Share your entire screen so slides in full screen show.');
   assert.strictEqual(tab.again, 'Share again');
   assert.match(Rules.screenSurfaceVerdict('window').note, /window/);
-  assert.match(Rules.FULLSCREEN_REFUSED, /Start presenting/);
 });
 
 test('room screen: full screen never waits on the screen list or a guard', () => {
@@ -758,7 +587,24 @@ test('room capture: asked at the screen pixels, no 1080p cap, falls back without
   assert.equal(v.width.max, undefined); assert.equal(v.height.max, undefined);
   assert.equal(Rules.roomCaptureVideo({ width: 1280, height: 720, dpr: 1 }).width.ideal, 1920);
   assert.deepEqual(Rules.roomCaptureVideo(null), Rules.captureVideo());
-  assert.equal(Rules.screenOptions(true, { width: 1512, height: 982, dpr: 2 }).video.width.ideal, 3024);
-  assert.equal(Rules.screenOptions(true, { width: 1512, height: 982, dpr: 2 }).video.displaySurface, 'monitor');
+  assert.equal(Rules.screenOptions({ width: 1512, height: 982, dpr: 2 }).video.width.ideal, 3024);
+  assert.equal(Rules.screenOptions({ width: 1512, height: 982, dpr: 2 }).video.displaySurface, 'monitor');
   assert.equal(Rules.screenOptions().video.width.max, 1920);
+});
+
+test('the one way to present: the page, the shell and the bootstrap carry no link, own-tab, screen-share or upload path', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = path.join(__dirname, '../../short-link/site/present');
+  const html = fs.readFileSync(path.join(dir, 'shell.html'), 'utf8'), js = fs.readFileSync(path.join(dir, 'present.js'), 'utf8'), css = fs.readFileSync(path.join(dir, 'present.css'), 'utf8');
+  for (const id of ['pickBtn', 'linkOpen', 'linkForm', 'screenBtn', 'startGate', 'tab', 'live', 'drop', 'file', 'frame', 'deck', 'resume']) assert.ok(!html.includes('id="' + id + '"'), id);
+  assert.ok(!/Choose what to present|Present a link|Upload slides/.test(html));
+  for (const word of ['beginShare', 'shareOwnTab', 'showTabScreen', 'openDeckTab', 'startSavedPdf', 'uploadPdf', 'prepareZipDeck', 'checkLink', 'serviceWorker', '/link"']) assert.ok(!js.includes(word), word);
+  assert.strictEqual((js.match(/getDisplayMedia\(/g) || []).length, 1, 'one capture call, from the room-screen click');
+  assert.match(js, /el\.roomBtn\.addEventListener\("click", \(\) => shareScreen\(\)\)/);
+  assert.ok(!/\.choice|\.linkform|\.steps2|\.gatebox/.test(css));
+  // index.html is a stable bootstrap that never changes: it still loads unzip.js, so that file stays (an empty one).
+  const boot = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  for (const f of ['shell.html', 'present.css', 'rules.js', 'unzip.js', 'present.js']) { assert.ok(boot.includes('/present/' + f), f); assert.ok(fs.existsSync(path.join(dir, f)), f); }
+  assert.ok(!fs.existsSync(path.join(dir, 'deck')), 'the deck service worker is gone');
+  assert.ok(!/function|=>/.test(fs.readFileSync(path.join(dir, 'unzip.js'), 'utf8').replace(/\/\/.*$/gm, '')), 'unzip.js is an empty file now');
 });

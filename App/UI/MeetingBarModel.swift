@@ -49,6 +49,8 @@ struct MeetingBarSnapshot: Equatable {
     var chatOpen = false
     /// The notes bar is open (the Notes icon is lit).
     var notesOpen = false
+    /// Why Notes cannot be opened now (`NotesRules.openBlock`); nil: it may.
+    var notesBlock: String?
     /// The Meeting Views icon is live; with the setting off it is dimmed.
     var hasViews = true
     /// "End Meeting for All" when hosting, "Leave Meeting" otherwise: what End does.

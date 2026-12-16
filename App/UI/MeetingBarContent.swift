@@ -514,6 +514,7 @@ struct MeetingBarContent: View {
     private var notesButton: some View {
         let c = MeetingBarModel.notesCell(open: s.notesOpen, bindings)
         return BarIconButton(symbol: c.symbol, on: c.on, help: c.help, spoken: c.spoken, action: a.toggleNotes)
+            .unavailable(because: s.notesBlock)
     }
 
     private var viewsButton: some View {

@@ -50,6 +50,8 @@ struct MeetingToolbarState {
     /// R99: the stop question is armed: the Record cell reads Confirm until answered.
     var recStopArmed = false
     var notesOn = false
+    /// Why Notes cannot be opened now (`NotesRules.openBlock`); nil: it may.
+    var notesBlock: String?
     /// The drawing tools are open over the shared screen.
     var drawing = false
     /// The recording panel is open.
@@ -283,7 +285,8 @@ struct MeetingToolbarBar: View {
                                      : "Draw on the screen you share (marks show to the meeting and in the recording)",
                  action: actions.toggleDraw)
         case .notes:
-            cell(symbol: "note.text", caption: "Notes", on: state.notesOn, action: actions.toggleNotes)
+            cell(symbol: "note.text", caption: "Notes", on: state.notesOn, help: state.notesBlock, action: actions.toggleNotes)
+                .unavailable(because: state.notesBlock)
         case .shots:
             let base = state.shotsOpen ? "Close Recording" : "Choose the scenes for the recording"
             cell(symbol: "film.stack", caption: "Recording", on: state.shotsOpen,

@@ -459,6 +459,7 @@ final class MeetingControlsModel: ObservableObject {
 
     /// Notes (R1, R2, R10): in the Meeting window it is the side panel; from the Bar, the floating bar.
     func toggleNotes() {
+        if let reason = SessionNotes.shared.openBlockReason { ToastController.show(reason, kind: .info); return }
         let source: SidePanelRules.Source = ParticipantGridWindowController.meetingWindowIsShowing ? .meetingWindow : .bar
         switch SidePanelRules.toggle(.notes, from: source, at: panelsNow) {
         case .bringForward: PoppedPanels.shared.bringForward(.notes)
@@ -662,6 +663,7 @@ struct MeetingToolbarView: View {
         s.recordingPhase = coordinator.recordingPhase   // R115.3
         s.recordClock = MeetingControlsModel.clock(seconds: { _ = model.now; return coordinator.recordingElapsed() ?? 0 }())
         s.notesOn = SidePanelRules.notesOpen(barWanted: SessionNotes.shared.effectiveEnabled, inPanel: SessionNotes.shared.inPanel)
+        s.notesBlock = SessionNotes.shared.openBlockReason
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
         s.shotsOpen = model.sidePanel == .shots || model.poppedOut.contains(.shots)
@@ -1072,6 +1074,7 @@ private struct MeetingControlBarView: View {
         s.canDraw = coordinator.canDraw
         s.chatOpen = model.chatOpen
         s.notesOpen = SidePanelRules.notesOpen(barWanted: notes.effectiveEnabled, inPanel: notes.inPanel)
+        s.notesBlock = notes.openBlockReason
         s.hasViews = MeetingViewPieces.enabled
         s.endName = coordinator.liveExitState.kind == .host ? LiveExitChoice.endMeetingForAll.title
                                                             : LiveExitChoice.leaveMeeting.title

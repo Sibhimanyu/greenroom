@@ -72,7 +72,7 @@
   // Setting #hcode from outside (a script, autofill) fills the boxes.
   input.addEventListener("input", function () { setCodeValue(input.value); say(""); });
   var busyNow = false;
-  function go(raw) {
+  function go(raw, straight) {
     var code = R.cleanCode(raw);
     if (!R.isCode(code)) { say("The code has six digits. It is on the host\u2019s screen in Greenroom.", true); boxesEl.classList.add("bad"); boxes[Math.min(code.length, 5)].focus(); return; }
     if (busyNow) return;
@@ -81,6 +81,8 @@
     window.GreenroomApi.find(code).then(function (f) { return { s: f.status, b: f.body || {} }; }).then(function (r) {
       var n = r.s === 200 ? R.next(r.b.kind, code) : { step: "none" };
       if (n.step === "go") { say("Opening…"); leave(n.path); return; }
+      // A scanned /present/ or /cohost/ link: a team code goes straight to that page, no choice.
+      if (n.step === "choose" && straight) { say("Opening…"); leave(straight); return; }
       busy(false); busyNow = false;
       if (n.step === "choose") {
         $("pickPresent").href = R.pathFor(R.OPTIONS.present, code); $("pickCohost").href = R.pathFor(R.OPTIONS.cohost, code);
@@ -153,8 +155,8 @@
     decode().then(function (raw) {
       if (!scanning) return;
       if (raw) {
-        var c = R.codeFromScan(raw, HOSTS);
-        if (c) { closeScanner(true); setCodeValue(c); go(c); return; }
+        var t = R.scanTarget(raw, HOSTS), c = t.code;
+        if (c) { closeScanner(true); setCodeValue(c); go(c, t.path); return; }
         scanSay("That isn\u2019t a Greenroom code.", true);
         clearTimeout(errTimer); errTimer = setTimeout(function () { if (scanning) scanSay(IDLE); }, 2500);
       }

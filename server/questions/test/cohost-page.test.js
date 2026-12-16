@@ -5,10 +5,141 @@ const assert = require('node:assert');
 const R = require('../../short-link/site/cohost/rules.js');
 const A = require('../appsail/cohost-rules.js');
 
-test('layout breakpoint: 900 px and up is desktop', () => {
-  assert.strictEqual(R.layoutFor(899), 'phone');
-  assert.strictEqual(R.layoutFor(900), 'desktop');
+test('layout breakpoints: phone under 640, tablet 640 to 1099, desktop from 1100', () => {
+  assert.strictEqual(R.layoutFor(260), 'phone');
   assert.strictEqual(R.layoutFor(390), 'phone');
+  assert.strictEqual(R.layoutFor(639), 'phone');
+  assert.strictEqual(R.layoutFor(640), 'tablet');
+  assert.strictEqual(R.layoutFor(673), 'tablet');   // an unfolded foldable, nearly square
+  assert.strictEqual(R.layoutFor(841), 'tablet');
+  assert.strictEqual(R.layoutFor(1099), 'tablet');
+  assert.strictEqual(R.layoutFor(1100), 'desktop');
+  assert.strictEqual(R.layoutFor(1440), 'desktop');
+  assert.strictEqual(R.layoutFor(1180, true), 'tablet');   // iPad landscape: a finger, not a mouse
+  assert.strictEqual(R.layoutFor(1180, false), 'desktop');
+  assert.strictEqual(R.layoutFor(1600, true), 'desktop');
+});
+
+test('demo mode only on localhost and 127.0.0.1 at #demo', () => {
+  assert.ok(R.demoMode('localhost', '#demo')); assert.ok(R.demoMode('127.0.0.1', '#demo'));
+  assert.ok(!R.demoMode('greenroom.onslate.in', '#demo')); assert.ok(!R.demoMode('localhost', '')); assert.ok(!R.demoMode('localhost', '#demo2'));
+  assert.ok(!R.demoMode('evil.localhost.example.com', '#demo'));
+});
+
+test('the presenter link carries the team code, grouped or not', () => {
+  assert.strictEqual(R.presenterLink('205236'), 'https://greenroom.onslate.in/present/#205236');
+  assert.strictEqual(R.presenterLink('205 236'), 'https://greenroom.onslate.in/present/#205236');
+  assert.strictEqual(R.presenterLink('2052'), ''); assert.strictEqual(R.presenterLink(null), '');
+  assert.ok(R.presenterLink('205236').length <= 106, 'fits the QR encoder');
+});
+
+test('tiles: projector, join card, clear (only with a question up), note, marker, Add a presenter; never slide steps', () => {
+  const base = { recording: false, projector: { title: 'Projector', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
+  let t = R.tiles(base);
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'marker', 'addimage', 'presenter']);
+  assert.strictEqual(t.step, null);
+  assert.strictEqual(t.tiles[0].on, false); assert.strictEqual(t.tiles[1].args.on, true);
+  assert.strictEqual(t.tiles.find((x) => x.id === 'marker').enabled, false);
+  t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Projector', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
+    presenter: { slide: { current: 4, count: 12 }, prevTarget: 3, nextTarget: 5 } }));
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'marker', 'addimage', 'presenter']);
+  assert.ok(t.tiles[0].on && t.tiles[1].on && t.tiles.find((x) => x.id === 'marker').enabled);
+  assert.strictEqual(t.step, null, 'no slide steppers: presenting is screen share only');
+  assert.strictEqual(t.tiles.find((x) => x.id === 'note').local, 'noteSheet');
+  assert.strictEqual(R.tiles({ recording: false, presenter: {} }).tiles.find((x) => x.id === 'projector'), undefined);
+});
+
+test('the strip words: recording and presenter', () => {
+  assert.deepStrictEqual(R.recordWords({ recording: false }), { on: false, paused: false, text: 'Not recording' });
+  assert.deepStrictEqual(R.recordWords({ recording: true, paused: true }), { on: true, paused: true, text: 'Paused' });
+  assert.strictEqual(R.recordWords({ recording: false, countingDown: true }).text, 'Starting\u2026');
+  const on = { connected: true, phase: "streaming", text: 'Priya\u2019s MacBook \u00B7 Presenting on the room screen' };
+  assert.strictEqual(R.presenterWords({ presenter: on }), 'Priya\u2019s MacBook \u00B7 on the room screen');
+  assert.ok(!/slide|\d\/\d/i.test(R.presenterWords({ presenter: Object.assign({ slide: { current: 4, count: 12 } }, on) })));
+  assert.strictEqual(R.presenterWords({ presenter: {} }), 'Waiting for a presenter');
+  assert.strictEqual(R.presenterWords({ presenter: { phase: 'waiting', connected: false } }), 'Waiting for a presenter');
+  assert.strictEqual(R.presenterWords({ presenter: { knock: { id: 'k', label: 'Safari on MacBook' }, connected: false } }), 'Safari on MacBook wants to present');
+});
+
+test('presenterShort: the name and a dot state, never slide counts', () => {
+  assert.deepStrictEqual(R.presenterShort({ presenter: { connected: true, phase: 'streaming', text: 'Priya\u2019s MacBook \u00B7 Presenting on the room screen' } }), { text: 'Priya\u2019s MacBook', state: 'live' });
+  assert.deepStrictEqual(R.presenterShort({ presenter: {} }), { text: 'No presenter', state: 'none' });
+  assert.strictEqual(R.presenterShort({ presenter: { knock: { label: 'Safari' }, connected: false } }).state, 'knock');
+});
+
+test('desktop keys: J K and arrows move, Enter or S shows, E edit, R reply, A answered, ? help; modifiers are left to the browser', () => {
+  assert.strictEqual(R.keyAction('j'), 'next'); assert.strictEqual(R.keyAction('ArrowUp'), 'prev'); assert.strictEqual(R.keyAction('K'), 'prev');
+  assert.strictEqual(R.keyAction('Enter'), 'toggleShow'); assert.strictEqual(R.keyAction('s'), 'toggleShow');
+  assert.strictEqual(R.keyAction('e'), 'edit'); assert.strictEqual(R.keyAction('r'), 'reply'); assert.strictEqual(R.keyAction('a'), 'answered');
+  assert.strictEqual(R.keyAction('Escape'), 'cancel'); assert.strictEqual(R.keyAction('?'), 'help'); assert.strictEqual(R.keyAction('/'), 'add');
+  assert.strictEqual(R.keyAction('r', { meta: true }), null); assert.strictEqual(R.keyAction('s', { ctrl: true }), null); assert.strictEqual(R.keyAction('x'), null);
+  assert.ok(R.KEY_HELP.length >= 7);
+});
+
+test('moveSel stays inside the list; nothing selected: down is first, up is last', () => {
+  const ids = ['a', 'b', 'c'];
+  assert.strictEqual(R.moveSel(ids, 'a', 1), 'b'); assert.strictEqual(R.moveSel(ids, 'c', 1), 'c'); assert.strictEqual(R.moveSel(ids, 'a', -1), 'a');
+  assert.strictEqual(R.moveSel(ids, null, 1), 'a'); assert.strictEqual(R.moveSel(ids, 'gone', -1), 'c'); assert.strictEqual(R.moveSel([], 'a', 1), null);
+});
+
+test('hold to confirm: a full hold completes, an early release cancels and says Keep holding, then goes idle', () => {
+  let st = R.holdStart(R.holdIdle(), 1000, 800);
+  assert.strictEqual(st.phase, 'holding'); assert.strictEqual(R.holdProgress(st, 1400), 0.5); assert.strictEqual(R.holdLabel(st, 1000, 'switch'), 'Keep holding\u2026');
+  assert.strictEqual(R.holdTick(st, 1799).phase, 'holding'); assert.strictEqual(R.holdTick(st, 1800).phase, 'done');
+  assert.strictEqual(R.holdProgress(R.holdTick(st, 2000), 2000), 1); assert.strictEqual(R.holdLabel(R.holdTick(st, 1800), 1800, 'switch', 'Switched'), 'Switched');
+  const early = R.holdCancel(st, 1300);
+  assert.strictEqual(early.phase, 'early'); assert.strictEqual(R.holdLabel(early, 1300, 'switch'), 'Keep holding'); assert.strictEqual(R.holdProgress(early, 1300), 0);
+  assert.strictEqual(R.holdTick(early, 2000).phase, 'early'); assert.strictEqual(R.holdTick(early, 2500).phase, 'idle');
+  assert.strictEqual(R.holdStart(early, 1400, 800).phase, 'holding', 'a new hold may begin while "Keep holding" shows');
+  assert.strictEqual(R.holdCancel(R.holdIdle(), 5).phase, 'idle');
+  assert.strictEqual(R.holdStart(R.holdTick(st, 1800), 1900, 800).phase, 'done', 'a finished hold is not restarted');
+  assert.strictEqual(R.holdLabel(R.holdIdle(), 0, 'stop'), 'Hold to stop');
+  assert.match(R.holdLabel(st, 1500, 'stop', '', true), /Keep holding\u2026 0\.3 s/);
+  assert.strictEqual(R.HOLD_MS.danger, 1000); assert.strictEqual(R.HOLD_MS.switch, 800);
+});
+
+test('hold to confirm by keyboard: Space held, repeat ignored, keyup early cancels', () => {
+  let st = R.holdKeyDown(R.holdIdle(), 0, 1000, false);
+  assert.strictEqual(st.phase, 'holding'); assert.strictEqual(st.via, 'key');
+  assert.strictEqual(R.holdKeyDown(st, 100, 1000, true), st, 'auto-repeat changes nothing');
+  assert.strictEqual(R.holdKeyUp(st, 400).phase, 'early');
+  assert.strictEqual(R.holdTick(R.holdKeyDown(R.holdIdle(), 0, 1000, false), 1000).phase, 'done');
+});
+
+test('the second way: press once to arm for 3 s, press again to confirm; a late second press only re-arms', () => {
+  let st = R.pressOnce(R.holdIdle(), 0);
+  assert.strictEqual(st.phase, 'armed'); assert.strictEqual(R.holdLabel(st, 10, 'switch'), 'Press again to switch');
+  assert.strictEqual(R.pressOnce(st, 2999).phase, 'done');
+  assert.strictEqual(R.holdTick(st, 3000).phase, 'idle');
+  assert.strictEqual(R.pressOnce(st, 3500).phase, 'armed');
+  assert.strictEqual(R.holdAnnounce(R.holdIdle(), st), 'armed'); assert.strictEqual(R.holdAnnounce(st, st), null);
+  assert.strictEqual(R.holdAnnounce(R.holdIdle(), R.holdStart(R.holdIdle(), 0, 800)), 'start');
+});
+
+test('dropped files: each is judged on its own, order is kept, a bad one is marked and not sent', () => {
+  const plan = R.dropPlan([{ name: 'a.png', size: 1000, type: 'image/png' }, { name: 'notes.docx', size: 10, type: 'application/msword' }, { name: 'big.pdf', size: 26 * 1024 * 1024, type: 'application/pdf' }, { name: 'p.heic', size: 5, type: '' }, { name: 'empty.jpg', size: 0, type: 'image/jpeg' }]);
+  assert.deepStrictEqual(plan.map((p) => p.name), ['a.png', 'notes.docx', 'big.pdf', 'p.heic', 'empty.jpg']);
+  assert.deepStrictEqual(plan.map((p) => !!p.problem), [false, true, true, false, true]);
+  assert.match(plan[1].problem, /image or a PDF/); assert.match(plan[2].problem, /25 MB/); assert.strictEqual(plan[2].kind, 'pdf'); assert.strictEqual(plan[0].kind, 'image');
+  assert.strictEqual(R.queueNext([{ status: 'rejected' }, { status: 'done' }, { status: 'ready' }, { status: 'ready' }]), 2);
+  assert.strictEqual(R.queueNext([{ status: 'done' }]), -1);
+  assert.strictEqual(R.fileSize(900), '900 B'); assert.strictEqual(R.fileSize(2048), '2 KB'); assert.strictEqual(R.fileSize(1572864), '1.5 MB');
+  assert.strictEqual(R.addedText(1), 'Added 1 slide to Screen'); assert.strictEqual(R.addedText(2), 'Added 2 slides to Screen');
+  assert.deepStrictEqual(R.recvSummary([{ status: 'done' }, { status: 'failed' }, { status: 'adding' }, { status: 'ready' }, { status: 'rejected' }]), { added: 1, failed: 1, busy: 1, waiting: 1, finished: false });
+  assert.strictEqual(R.recvSummary([{ status: 'done' }, { status: 'cancelled' }]).finished, true);
+});
+
+test('dragging over the page: the overlay says what happens from the types alone', () => {
+  assert.deepStrictEqual(R.dragVerdict(['image/png']), { count: 1, ok: true, text: 'Drop to add to Screen', sub: 'image' });
+  assert.strictEqual(R.dragVerdict(['application/pdf']).sub, 'PDF');
+  assert.strictEqual(R.dragVerdict(['image/png', 'application/pdf']).sub, '2 files');
+  assert.strictEqual(R.dragVerdict(['text/plain']).ok, false); assert.strictEqual(R.dragVerdict(['']).ok, true, 'unknown type: let the drop decide');
+});
+
+test('editing a question: cleaned like a new one, 1 to 280 characters', () => {
+  assert.strictEqual(R.editedText('  Whats   the\n difference?  '), 'Whats the difference?');
+  assert.strictEqual(R.editedText('   '), null); assert.strictEqual(R.editedText(''), null);
+  assert.strictEqual(R.editedText('x'.repeat(280)).length, 280); assert.strictEqual(R.editedText('x'.repeat(281)), null);
 });
 
 test('device kind is auto-detected', () => {
@@ -198,7 +329,8 @@ test('Q4.4: the one on screen is its own row with Answered and Hide, and is left
   const c = card([Q('1', 'new'), Q('2', 'shown', { shownAt: NOW - 125000, name: 'Priya' }), Q('3', 'new')]);
   assert.strictEqual(c.onScreen.id, '2');
   assert.deepStrictEqual(c.open.map((r) => r.id), ['3', '1']);
-  assert.deepStrictEqual(c.onScreen.buttons.map((b) => b.action), ['answered', 'hide']);
+  assert.deepStrictEqual(c.onScreen.buttons.map((b) => b.action), ['answered', 'hide', undefined]);
+  assert.strictEqual(c.onScreen.buttons[2].kind, 'edit');
   assert.strictEqual(c.onScreen.buttons[0].prominent, true);
   assert.strictEqual(c.onScreen.meta, 'Priya \u00B7 up 2 min');
   assert.strictEqual(card([Q('1', 'new')]).onScreen, null);
@@ -206,14 +338,15 @@ test('Q4.4: the one on screen is its own row with Answered and Hide, and is left
 
 test('Q1 table: the buttons of an Open row and an Answered row', () => {
   const o = card([Q('1', 'new')]).open[0];
-  assert.deepStrictEqual(o.buttons.map((b) => b.title), ['Show', 'Reply']);
+  assert.deepStrictEqual(o.buttons.map((b) => b.title), ['Show', 'Reply', 'Edit']);
   assert.deepStrictEqual(o.menu.map((b) => b.title), ['Mark answered', 'Delete']);
   assert.deepStrictEqual(o.menu.map((b) => b.action), ['answered', 'remove']);
   assert.strictEqual(card([Q('1', 'new', { reply: 'Thanks' })]).open[0].buttons[1].title, 'Edit reply');
   const a = card([Q('1', 'answered')]).answered[0];
   assert.deepStrictEqual(a.buttons, []);
-  assert.deepStrictEqual(a.menu.map((b) => b.title), ['Reopen', 'Show again', 'Delete']);
-  assert.deepStrictEqual(a.menu.map((b) => b.action), ['reopen', 'show', 'remove']);
+  assert.deepStrictEqual(a.menu.map((b) => b.title), ['Edit', 'Reopen', 'Show again', 'Delete']);
+  assert.strictEqual(a.menu[0].kind, 'edit');
+  assert.deepStrictEqual(a.menu.slice(1).map((b) => b.action), ['reopen', 'show', 'remove']);
 });
 
 test('Q4.7: Open is newest first; by votes only while everyone sees all questions and Top is chosen', () => {

@@ -62,6 +62,16 @@
     return six(u.hash.replace(/^#/, "")) || six(u.searchParams.get("team")) || six(u.searchParams.get("c")) || six(m[1]);
   };
 
+  // What a scan means for the page: the code, and `path` when the link names a page that takes only the team code (/present/ or /cohost/),
+  // so the home page goes there after the usual check (kind must be team) with no Present / Co-host choice. null path: the usual flow.
+  Rules.scanTarget = (text, hosts) => {
+    const code = Rules.codeFromScan(text, hosts);
+    if (!code) return { code: "", path: null };
+    let page = null;
+    try { const m = /^\/(present|cohost)\/?$/.exec(new URL(String(text).trim()).pathname); page = m ? m[1] : null; } catch (e) { /* a bare code */ }
+    return { code, path: page ? Rules.pathFor(Rules.OPTIONS[page], code) : null };
+  };
+
   // A code arriving in the address is checked with the server (GET /api/questions/code/:code) before the page uses it. `wanted` is the
   // kind this page takes ("team" for Present and Co-host, "audience" for Ask). "" when the code fits; else the short error to show.
   Rules.codeProblem = (wanted, status, body) => {

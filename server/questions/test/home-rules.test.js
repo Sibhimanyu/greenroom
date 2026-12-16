@@ -87,3 +87,15 @@ test('the app servers count as ours only when the page passes them', () => {
 test('the Present pick no longer mentions slide links', () => {
   assert.strictEqual(H.OPTIONS.present.line, 'Show your laptop on the room screen, with audience questions on top.');
 });
+
+test('scanTarget: a present or cohost link goes straight to that page; anything else just gives the code', () => {
+  const base = 'https://greenroom.onslate.in';
+  assert.deepStrictEqual(H.scanTarget(base + '/present/#205236'), { code: '205236', path: '/present/#205236' });
+  assert.deepStrictEqual(H.scanTarget(base + '/cohost/#205236'), { code: '205236', path: '/cohost/#205236' });
+  assert.deepStrictEqual(H.scanTarget(base + '/present/#205%20236'), { code: '205236', path: '/present/#205236' });
+  assert.deepStrictEqual(H.scanTarget(base + '/ask/#205236'), { code: '205236', path: null });
+  assert.deepStrictEqual(H.scanTarget(base + '/?team=205236'), { code: '205236', path: null });
+  assert.deepStrictEqual(H.scanTarget('205236'), { code: '205236', path: null });
+  assert.deepStrictEqual(H.scanTarget('https://example.com/present/#205236'), { code: '', path: null });
+  assert.deepStrictEqual(H.scanTarget('hello'), { code: '', path: null });
+});

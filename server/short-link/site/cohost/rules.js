@@ -5,8 +5,12 @@
   const Rules = {};
 
   // ---------- layout and device
-  Rules.BREAKPOINT = 900;
-  Rules.layoutFor = (width) => (width >= Rules.BREAKPOINT ? "desktop" : "phone");
+  // phone < 640, tablet 640 to 1099 (iPad portrait and landscape), desktop >= 1100.
+  Rules.TABLET = 640;
+  Rules.BREAKPOINT = 1100;
+  // `touch`: the main pointer is a finger (iPad landscape is 1180 to 1194 wide): such a screen stays a tablet up to 1399.
+  Rules.TOUCH_TABLET_MAX = 1400;
+  Rules.layoutFor = (width, touch) => (width >= Rules.BREAKPOINT ? (touch && width < Rules.TOUCH_TABLET_MAX ? "tablet" : "desktop") : width >= Rules.TABLET ? "tablet" : "phone");
   // "phone" or "desktop", for the line "Joining from your phone". The server decides the label itself from the user agent.
   Rules.deviceKind = (ua, width, touchPoints) => {
     const s = String(ua || "");
@@ -14,6 +18,8 @@
     if (/iPad|Android/i.test(s) || ((touchPoints || 0) > 1 && /Macintosh/.test(s))) return width >= Rules.BREAKPOINT ? "desktop" : "phone";
     return "desktop";
   };
+  // Demo mode (cohost/demo.js) is for looking at the page on this computer only: localhost or 127.0.0.1, address /cohost/#demo.
+  Rules.demoMode = (hostname, hash) => (hostname === "localhost" || hostname === "127.0.0.1") && hash === "#demo";
 
   // ---------- the session code (the same six digits the audience and presenters use; owner, 2026-12-15) and the name
   Rules.cleanCode = (s) => String(s == null ? "" : s).replace(/[^0-9]/g, "").slice(0, 6);
@@ -28,6 +34,10 @@
     if (body.kind === wanted) return "";
     return body.kind === "audience" ? "That code is for asking questions. Use the team code from Greenroom." : "That code is for the team. Use the audience code to ask a question.";
   };
+  // The link a presenter's laptop reads from the QR on the co-host's screen: the TEAM code, as the home page and /present/ take it.
+  // "" when the code is not six digits.
+  Rules.PRESENT_ORIGIN = "https://greenroom.onslate.in";
+  Rules.presenterLink = (code) => { const c = Rules.cleanCode(code); return c.length === 6 ? Rules.PRESENT_ORIGIN + "/present/#" + c : ""; };
   Rules.groupCode = (s) => { const c = Rules.cleanCode(s); return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c; };
   Rules.cleanName = (s) => String(s || "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
 
@@ -102,6 +112,9 @@
   Rules.REPLY_MAX = 500;
   Rules.replyOk = (text) => String(text || "").trim().length <= Rules.REPLY_MAX;   // empty takes the reply back
   Rules.QUESTION_MAX = 280;   // the audience limit
+  // An edit of a question's words is cleaned like a new one (trim, collapse whitespace); null when it is empty or too long.
+  Rules.cleanQuestion = (text) => String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  Rules.editedText = (text) => { const t = Rules.cleanQuestion(text); return t.length >= 1 && t.length <= Rules.QUESTION_MAX ? t : null; };
   Rules.questionOk = (text) => { const t = String(text || "").trim(); return t.length >= 1 && t.length <= Rules.QUESTION_MAX; };
   Rules.ACK_TIMEOUT_MS = 20000;
   // What to say when the Mac did not answer in time or the server refused.
@@ -138,6 +151,29 @@
     return out;
   };
   Rules.uploadPercent = (done, total) => (total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0);
+
+  // ---------- dropping or picking files: what each one is, and the order they go
+  // files: [{name, size, type}] in the order given -> [{name, size, type, kind: "image" | "pdf", problem: string | null}]. A problem file stays in the list
+  // (marked) and is never sent.
+  Rules.dropPlan = (files) => (files || []).map((f) => {
+    const mime = Rules.uploadMime(f && f.name, f && f.type);
+    return { name: String((f && f.name) || "file"), size: (f && f.size) || 0, type: mime || String((f && f.type) || ""), kind: mime === "application/pdf" ? "pdf" : "image", problem: Rules.uploadProblem(f) };
+  });
+  Rules.fileSize = (n) => (n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (Math.round((n / 1048576) * 10) / 10) + " MB");
+  // The next item to send: the first still "ready" (statuses: ready, rejected, sending, adding, done, failed, cancelled).
+  Rules.queueNext = (items) => (items || []).findIndex((i) => i.status === "ready");
+  Rules.addedText = (n) => "Added " + n + " slide" + (n === 1 ? "" : "s") + " to Screen";
+  Rules.recvSummary = (items) => {
+    const c = (st) => (items || []).filter((i) => i.status === st).length;
+    const added = c("done"), failed = c("failed"), busy = c("sending") + c("adding"), waiting = c("ready");
+    return { added, failed, busy, waiting, finished: busy === 0 && waiting === 0 };
+  };
+  // While a file is dragged over the page only its type is known: { count, ok, text } for the overlay.
+  Rules.dragVerdict = (types) => {
+    const list = types || [], okN = list.filter((t) => !t || MIME_OK.indexOf(String(t).toLowerCase()) >= 0).length;
+    const kind = list.length === 1 ? (/pdf/i.test(list[0]) ? "PDF" : list[0] ? "image" : "file") : list.length + " files";
+    return okN ? { count: list.length, ok: true, text: "Drop to add to Screen", sub: kind } : { count: list.length, ok: false, text: "Only images and PDFs can go on Screen", sub: kind };
+  };
 
   // ---------- the snapshot, as the page shows it (C7.5)
   const pres = (st) => st.presenter || {};
@@ -219,11 +255,11 @@
       id: q.id, text: q.text, isLong: String(q.text || "").length > Rules.QUESTION_LONG,
       meta: line.filter(Boolean).join(" \u00B7 "), reply: q.reply || "", buttons, menu,
     });
-    const onScreen = on ? row(on, [act("answered", "Answered", true), act("hide", "Hide")], [],
+    const onScreen = on ? row(on, [act("answered", "Answered", true), act("hide", "Hide"), btn("edit", "Edit")], [],
       [on.name || "", votes(on), on.shownAt != null ? "up " + Rules.upFor(on.shownAt, nowMs) : ""]) : null;
     const open = live.filter((q) => (q.status === "new" || q.status === "shown") && !(on && q.id === on.id))
       .sort((a, b) => (view.mode === "top" && (a.votes || 0) !== (b.votes || 0) ? (b.votes || 0) - (a.votes || 0) : newer(a, b)))
-      .map((q) => row(q, [act("show", "Show", true), btn("reply", q.reply ? "Edit reply" : "Reply")], [act("answered", "Mark answered"), act("remove", "Delete")],
+      .map((q) => row(q, [act("show", "Show", true), btn("reply", q.reply ? "Edit reply" : "Reply"), btn("edit", "Edit")], [act("answered", "Mark answered"), act("remove", "Delete")],
         [q.name || "", votes(q), Rules.ago(q.created, nowMs)]));
     const answered = live.filter((q) => q.status === "answered")
       .sort((a, b) => {
@@ -233,13 +269,110 @@
         if (x == null && y != null) return 1;
         return newer(a, b);
       })
-      .map((q) => row(q, [], [act("reopen", "Reopen"), act("show", "Show again"), act("remove", "Delete")], [q.name || "", Rules.answeredLabel(q, opts)]));
+      .map((q) => row(q, [], [btn("edit", "Edit"), act("reopen", "Reopen"), act("show", "Show again"), act("remove", "Delete")], [q.name || "", Rules.answeredLabel(q, opts)]));
     return {
       openCount: open.length + (onScreen ? 1 : 0), answeredCount: answered.length, onScreen, open, answered,
       showsSwitch: view.showsSwitch, mode: view.mode, showsVotes: view.showsVotes,
     };
   };
   Rules.questionEmpty = (pile, total) => (total === 0 ? "No questions yet." : pile === "open" ? "No open questions." : "Nothing answered yet.");
+
+  // ---------- the phone and tablet quick controls: the tiles under the program picture (the data, not the markup)
+  // -> { step: null (kept for callers), tiles: [{id, title, sub, on, enabled, act, args, local, kind}] }. `on` is a switch that is on (the tile
+  // shows filled); kind "action" is a press with no state.
+  Rules.tiles = (st) => {
+    const c = Rules.controls(st);
+    if (!c) return { step: null, tiles: [] };
+    const p = pres(st), pj = c.projector, tiles = [];
+    if (pj) tiles.push({ id: "projector", title: pj.title || "Projector", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "toggleProjector", args: {}, help: pj.help || "" });
+    tiles.push({ id: "joincard", title: "Join card", sub: st.showJoinCard ? "On" : "Off", on: !!st.showJoinCard, enabled: true, act: "setJoinCard", args: { on: !st.showJoinCard } });
+    if (st.shownQuestion) tiles.push({ id: "clear", title: "Clear question", sub: String(st.shownQuestion.text || "").slice(0, 40), on: false, enabled: true, act: "clearQuestion", args: {}, kind: "action" });
+    const block = Rules.notesBlock(st);
+    tiles.push({ id: "note", title: "Note", sub: block ? "Needs a recording" : "Write a note", on: false, enabled: true, local: "noteSheet", kind: "action" });
+    tiles.push({ id: "marker", title: "Add marker", sub: block ? "Needs a recording" : "At this moment", on: false, enabled: !block, act: "markMoment", args: {}, kind: "action" });
+    tiles.push({ id: "addimage", title: "Add image", sub: "Photo or PDF", on: false, enabled: true, local: "addSlide", kind: "action" });
+    tiles.push({ id: "presenter", title: "Add a presenter", sub: "Show a QR code", on: false, enabled: true, local: "addPresenter", kind: "action" });
+    // No slide steppers here: presenting is screen share on the room screen only, so there are no slides to step.
+    const step = null;
+    return { step, tiles };
+  };
+  // The presenter in a few words, for the phone's top strip.
+  Rules.presenterWords = (st) => {
+    const p = (st && st.presenter) || {};
+    if (p.knock && !p.connected) return (String(p.knock.label || "").trim() || "Someone") + " wants to present";
+    if (!p.connected || p.phase === "waiting" || p.phase === "stopped" || p.phase === "disconnected") return "Waiting for a presenter";
+    const name = String(p.text || "").split(" \u00B7 ")[0].trim();
+    return (name ? name + " \u00B7 " : "") + "on the room screen";
+  };
+  // The phone strip's short form: the presenter's name and a state for the dot ("live", "knock", "none").
+  Rules.presenterShort = (st) => {
+    const p = (st && st.presenter) || {};
+    if (p.knock && !p.connected) return { text: (String(p.knock.label || "").trim() || "Someone") + " is knocking", state: "knock" };
+    if (!p.connected || p.phase === "waiting" || p.phase === "stopped" || p.phase === "disconnected") return { text: "No presenter", state: "none" };
+    return { text: String(p.text || "").split(" \u00B7 ")[0].trim() || "Presenter", state: "live" };
+  };
+  // The one line the strip shows for the recording: { on, paused, text } (text is "Not recording" or the word before the clock).
+  Rules.recordWords = (st) => (!st || !st.recording ? { on: false, paused: false, text: st && (st.countingDown || st.saving) ? (st.countingDown ? "Starting\u2026" : "Saving\u2026") : "Not recording" } : { on: true, paused: !!st.paused, text: st.paused ? "Paused" : "Recording" });
+
+  // ---------- the desktop keyboard (the Questions workspace): the key -> what it means; the page applies it to the selected question.
+  Rules.KEYS = { ArrowDown: "next", j: "next", ArrowUp: "prev", k: "prev", Enter: "toggleShow", s: "toggleShow", e: "edit", r: "reply", a: "answered", Escape: "cancel", "?": "help", n: "add", "/": "add" };
+  Rules.keyAction = (key, mods) => {
+    if (mods && (mods.meta || mods.ctrl || mods.alt)) return null;
+    const k = String(key == null ? "" : key);
+    return Rules.KEYS[k] || (k.length === 1 ? Rules.KEYS[k.toLowerCase()] : null) || null;
+  };
+  Rules.KEY_HELP = [["\u2191 \u2193  or  J K", "Move between questions"], ["Enter  or  S", "Show on screen (Hide the one that is up)"], ["E", "Edit the words"], ["R", "Reply"], ["A", "Mark answered"], ["N  or  /", "Add a question"], ["Esc", "Cancel"], ["?", "This list"]];
+  // The selection after a move of `delta` (+1 / -1) among `ids`: stays inside the list; with nothing selected, down picks the first and up the last.
+  Rules.moveSel = (ids, cur, delta) => {
+    if (!ids || !ids.length) return null;
+    const i = ids.indexOf(cur);
+    if (i < 0) return delta > 0 ? ids[0] : ids[ids.length - 1];
+    return ids[Math.max(0, Math.min(ids.length - 1, i + delta))];
+  };
+
+  // ---------- hold-to-confirm: ONE state machine for every delicate action (Stop recording, Remove presenter, Start fresh, a new Layout or
+  // Screen). Pure: the caller passes the clock. phases: idle -> holding -> done; a release too soon goes "early" (says "Keep holding" for a
+  // moment) and back to idle; the second deliberate way for screen readers and switch control is press once (armed, 3 s) then press again.
+  Rules.HOLD_MS = { switch: 800, danger: 1000 };
+  Rules.PRESS_AGAIN_MS = 3000;
+  Rules.EARLY_MS = 1200;
+  Rules.holdIdle = () => ({ phase: "idle" });
+  Rules.holdStart = (st, now, ms, via) => (st && (st.phase === "idle" || st.phase === "early") ? { phase: "holding", at: now, ms, via: via || "pointer" } : st);
+  Rules.holdProgress = (st, now) => (!st ? 0 : st.phase === "done" ? 1 : st.phase === "holding" ? Math.max(0, Math.min(1, (now - st.at) / st.ms)) : 0);
+  // The clock moved on: holding that reached its time is done; early and armed fall back to idle when their moment passes.
+  Rules.holdTick = (st, now) => {
+    if (!st) return Rules.holdIdle();
+    if (st.phase === "holding" && now - st.at >= st.ms) return { phase: "done", at: now, via: st.via };
+    if (st.phase === "early" && now - st.at >= Rules.EARLY_MS) return Rules.holdIdle();
+    if (st.phase === "armed" && now - st.at >= Rules.PRESS_AGAIN_MS) return Rules.holdIdle();
+    return st;
+  };
+  Rules.holdCancel = (st, now) => (st && st.phase === "holding" ? { phase: "early", at: now } : st);
+  // Keyboard: Space or Enter held down is a hold; letting go early cancels; auto-repeat does nothing.
+  Rules.holdKeyDown = (st, now, ms, repeat) => (repeat ? st : Rules.holdStart(st, now, ms, "key"));
+  Rules.holdKeyUp = (st, now) => Rules.holdCancel(st, now);
+  // The second path: a plain press (what a screen reader's or switch's activation gives) arms the button; a second one inside 3 s completes it.
+  Rules.pressOnce = (st, now) => {
+    const t = Rules.holdTick(st, now);
+    if (t.phase === "armed") return { phase: "done", at: now, via: "press" };
+    if (t.phase === "done" || t.phase === "holding") return t;
+    return { phase: "armed", at: now };
+  };
+  // The button's words. `verb` is "switch", "stop", ...; reduced: a text countdown replaces the sweep.
+  Rules.holdLabel = (st, now, verb, doneText, reduced) => {
+    const p = st || Rules.holdIdle();
+    if (p.phase === "done") return doneText || "Done";
+    if (p.phase === "early") return "Keep holding";
+    if (p.phase === "armed") return "Press again to " + verb;
+    if (p.phase === "holding") { const left = Math.max(0, Math.ceil((p.ms - (now - p.at)) / 100) / 10); return reduced ? "Keep holding\u2026 " + left.toFixed(1) + " s" : "Keep holding\u2026"; }
+    return "Hold to " + verb;
+  };
+  // Milestones worth announcing to a screen reader: "start", "half", "done", "cancel", "armed"; null when nothing new.
+  Rules.holdAnnounce = (prev, next) => {
+    const a = (prev && prev.phase) || "idle", b = (next && next.phase) || "idle";
+    if (a === b) return null;
+    return b === "holding" ? "start" : b === "done" ? "done" : b === "early" ? "cancel" : b === "armed" ? "armed" : null;
+  };
 
   // The newest snapshot wins; each one is complete, so a gap or a rev that goes backwards just replaces it.
   Rules.takeState = (current, rev, state) => (!current || !Number.isInteger(rev) || rev !== current.rev ? { rev, state } : current);

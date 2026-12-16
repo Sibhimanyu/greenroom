@@ -5,8 +5,11 @@
     <picture><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
   </a>
   <span id="sessionName" class="sname"></span>
+  <span id="hdrPres" class="hpres" hidden></span>
   <span class="grow"></span>
   <span id="who" class="who" hidden></span>
+  <span id="hdrUp" class="hrec" hidden></span>
+  <span id="hdrRec" class="hrec" hidden></span>
   <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="chiptext">Connecting</span></p>
 </header>
 
@@ -47,9 +50,50 @@
 
   <div id="console" hidden>
     <div id="desk" class="desk" hidden></div>
+    <div id="tablet" class="tablet" hidden></div>
     <div id="phone" class="phone" hidden></div>
   </div>
 </main>
+<div id="sheet" class="sheetw" hidden>
+  <div class="sheetbg" data-local="sheetclose"></div>
+  <div id="sheetPanel" class="sheetp" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
+    <div class="grab" aria-hidden="true"></div>
+    <h2 id="sheetTitle" class="sheeth"></h2>
+    <div id="sheetBody" class="sheetb"></div>
+  </div>
+</div>
+<div id="apModal" class="apm" role="dialog" aria-modal="true" aria-labelledby="apTitle" hidden>
+  <div class="apin">
+    <button id="apClose" class="apx" type="button" data-local="apclose" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <h2 id="apTitle" class="aplead">Add a presenter</h2>
+    <svg id="apQr" class="apqr" role="img" aria-label="QR code that lets a presenter join" shape-rendering="crispEdges"><path fill="#101828"/></svg>
+    <p id="apCode" class="apcode"></p>
+    <div class="aplink"><span class="aplt">Or send the presenter the link</span><span class="aplrow"><span id="apLink" class="mono aplu"></span><button id="apCopy" class="b" type="button" data-local="copy">Copy link</button></span></div>
+    <p class="aphint">Hold this up to the presenter&rsquo;s laptop camera. On their laptop: greenroom.onslate.in &rarr; Scan QR code.</p>
+    <p class="aptip">Turn your screen brightness up.</p>
+    <div id="apStatus" class="apstatus" role="status" aria-live="polite"></div>
+  </div>
+</div>
+<div id="hold" class="holdw" hidden>
+  <div class="holdbg" data-local="holdclose"></div>
+  <div id="holdPanel" class="holdp" role="dialog" aria-modal="true" aria-labelledby="holdTitle" aria-describedby="holdHint" tabindex="-1">
+    <h2 id="holdTitle" class="holdh"></h2>
+    <div id="holdBody" class="holdb"></div>
+    <button id="holdBtn" class="hbtn" type="button"><i aria-hidden="true"></i><span id="holdTxt" class="hl"></span></button>
+    <p id="holdHint" class="holdhint">Press and hold. With a screen reader or switch, press once, then again.</p>
+    <button id="holdCancel" class="b big wide" type="button" data-local="holdclose">Cancel</button>
+  </div>
+</div>
+<div id="recv" class="holdw" hidden>
+  <div class="holdbg" data-local="recvclose"></div>
+  <div id="recvPanel" class="holdp recvp" role="dialog" aria-modal="true" aria-labelledby="recvTitle" tabindex="-1">
+    <h2 id="recvTitle" class="holdh"></h2>
+    <div id="recvBody" class="recvb"></div>
+    <div id="recvBtns" class="recvbtns"></div>
+  </div>
+</div>
+<div id="dropOv" class="dropov" hidden aria-hidden="true"><div class="dropbox"><p id="dropT" class="dropt">Drop to add to Screen</p><p id="dropS" class="drops"></p></div></div>
+<span id="holdSay" class="sr" role="status" aria-live="polite"></span>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-<input id="fileIn" type="file" accept="image/*,application/pdf,.pdf,.heic,.heif" hidden>
+<input id="fileIn" type="file" multiple accept="image/*,application/pdf,.pdf,.heic,.heif" hidden>
 </div>

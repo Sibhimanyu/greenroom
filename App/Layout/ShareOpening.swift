@@ -59,6 +59,23 @@ enum ShareOpening {
     static let hiddenWords = "Opens hidden from everyone"
     static let tooltip = "Applies while you share a whole display. Click the eye in the window itself to change it for now."
 
+    /// The settings row in the window's bar: a switch, on = shown to everyone.
+    static let rowTitle = "Shown to everyone"
+    static let rowCaption = "While you share a whole display, this window opens in the share. Off keeps it out."
+    static let hiddenCaption = "Hidden"
+
+    /// How a window's tile is drawn on the canvas. One rule for every tile: the same fill and border, solid
+    /// when the window opens shown, translucent with an eye.slash when it opens hidden from everyone.
+    /// Kinds without the control (other apps, the Browser, the Projector) are always solid.
+    enum TileStyle: Equatable { case solid, translucent }
+
+    static func tileStyle(_ piece: LayoutPiece) -> TileStyle {
+        offersControl(piece.kind) && opensHidden(piece) ? .translucent : .solid
+    }
+
+    /// The tile's fill opacity under that style (the border and the fill colour never vary).
+    static func tileFillOpacity(_ style: TileStyle) -> Double { style == .solid ? 1 : 0.35 }
+
     static func words(opensHidden: Bool) -> String { opensHidden ? hiddenWords : shownWords }
 
     // MARK: When the saved value reaches an open window

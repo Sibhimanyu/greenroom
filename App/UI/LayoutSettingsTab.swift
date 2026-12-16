@@ -1265,7 +1265,7 @@ struct LayoutPageContent: View {
     }
 }
 
-/// How a window opens for everyone, and how to change it (the eye beside the \u{22EF} menu).
+/// How a window opens for everyone, and how to change it (the "Shown to everyone" switch row).
 struct PieceOpening {
     var opensHidden: Bool
     var set: (Bool) -> Void
@@ -1277,42 +1277,49 @@ struct PieceInspectorHeader<Leading: View, MenuContent: View>: View {
     let readout: String
     var readoutHelp: String?
     var tooltip: String?
-    /// "Opens shown to everyone" / "Opens hidden from everyone", for Greenroom's own windows (ShareOpening).
+    /// The "Shown to everyone" switch row, for Greenroom's own windows (ShareOpening).
     var opening: PieceOpening?
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let menu: () -> MenuContent
 
     var body: some View {
-        HStack(spacing: 8) {
-            leading()
-            Text(name)
-                .font(.callout.weight(.semibold))
-            Text(readout)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .help(readoutHelp ?? "")
-            Spacer(minLength: 8)
-            if let opening {
-                Button { opening.set(!opening.opensHidden) } label: {
-                    Label(ShareOpening.words(opensHidden: opening.opensHidden),
-                          systemImage: VisibilitySymbol.everyoneSees(!opening.opensHidden).name)
-                        .font(.caption)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                leading()
+                Text(name)
+                    .font(.callout.weight(.semibold))
+                Text(readout)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .help(readoutHelp ?? "")
+                Spacer(minLength: 8)
+                Menu(content: menu) {
+                    Image(systemName: "ellipsis.circle")
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("More. \u{232B} removes it.")
+                .accessibilityLabel("More for \(name)")
+            }
+            .help(tooltip ?? "")
+            if let opening {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(ShareOpening.rowTitle).font(.callout)
+                        Text(ShareOpening.rowCaption)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Toggle(ShareOpening.rowTitle, isOn: Binding(
+                        get: { !opening.opensHidden }, set: { opening.set(!$0) }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .accessibilityLabel(ShareOpening.rowTitle)
+                }
                 .help(ShareOpening.tooltip)
-                .accessibilityLabel("Opens shown to everyone")
-                .accessibilityValue(opening.opensHidden ? "Off" : "On")
             }
-            Menu(content: menu) {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("More. \u{232B} removes it.")
-            .accessibilityLabel("More for \(name)")
         }
-        .help(tooltip ?? "")
     }
 }

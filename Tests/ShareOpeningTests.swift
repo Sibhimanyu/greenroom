@@ -108,4 +108,26 @@ final class ShareOpeningTests: XCTestCase {
         XCTAssertEqual(ShareOpening.words(opensHidden: true), "Opens hidden from everyone")
         XCTAssertFalse(ShareOpening.tooltip.isEmpty)
     }
+
+    // MARK: Tile style
+
+    func testAWindowOpeningHiddenDrawsTranslucentAndShownDrawsSolid() {
+        XCTAssertEqual(ShareOpening.tileStyle(piece(.recordingPanel)), .translucent, "the panel's default is hidden")
+        XCTAssertEqual(ShareOpening.tileStyle(piece(.recordingPanel, false)), .solid)
+        XCTAssertEqual(ShareOpening.tileStyle(piece(.chat)), .solid)
+        XCTAssertEqual(ShareOpening.tileStyle(piece(.chat, true)), .translucent)
+        XCTAssertEqual(ShareOpening.tileStyle(piece(.view(.gallery, startsHidden: false))), .solid)
+    }
+
+    func testKindsWithoutTheControlAreAlwaysSolid() {
+        for kind in kinds where !ShareOpening.offersControl(kind) {
+            XCTAssertEqual(ShareOpening.tileStyle(piece(kind, true)), .solid)
+        }
+    }
+
+    func testTranslucentIsLessOpaqueButStillLegible() {
+        XCTAssertEqual(ShareOpening.tileFillOpacity(.solid), 1)
+        XCTAssertLessThan(ShareOpening.tileFillOpacity(.translucent), 1)
+        XCTAssertGreaterThan(ShareOpening.tileFillOpacity(.translucent), 0.2)
+    }
 }

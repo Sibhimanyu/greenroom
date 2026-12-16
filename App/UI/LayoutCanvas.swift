@@ -887,9 +887,10 @@ struct LayoutPieceTile: View {
     private var free: CGRect { CGRect(origin: .zero, size: size) }
 
     /// The Meeting window and the views are dark tiles, like a video tile.
-    private var isMeeting: Bool { piece.kind.isMeetingSurface }
-    private var primary: Color { isMeeting ? .white.opacity(0.92) : .primary }
-    private var secondary: Color { isMeeting ? .white.opacity(0.62) : .secondary }
+    /// One fill and border for every tile; only a window that opens hidden from everyone is translucent.
+    private var style: ShareOpening.TileStyle { ShareOpening.tileStyle(piece) }
+    private var primary: Color { .primary }
+    private var secondary: Color { .secondary }
 
     /// How much a piece says, by the room it has. Each step gives up one thing and
     /// never cuts a word: the size line goes first, then the icon shrinks and the
@@ -1031,7 +1032,7 @@ struct LayoutPieceTile: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6)
-                .fill(isMeeting ? Color.black.opacity(0.78) : Color(nsColor: .controlBackgroundColor))
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(ShareOpening.tileFillOpacity(style)))
             content
                 .padding(Self.inset)
                 .frame(width: free.width, height: free.height)
@@ -1046,6 +1047,19 @@ struct LayoutPieceTile: View {
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(Brand.net, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if style == .translucent {
+                HStack(spacing: 3) {
+                    Image(systemName: VisibilitySymbol.everyoneSees(false).name)
+                    if size.width >= 96 { Text(ShareOpening.hiddenCaption) }
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -1064,7 +1078,7 @@ struct LayoutPieceTile: View {
 
     private var border: Color {
         if selected { return Brand.green }
-        return isMeeting ? .white.opacity(0.15) : Color.secondary.opacity(0.35)
+        return Color.secondary.opacity(0.35)
     }
 }
 
@@ -1088,8 +1102,8 @@ struct LayoutThumbnail: View {
                         .insetBy(dx: 1, dy: 1)
                     ZStack {
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(piece.kind.isMeetingSurface ? Color.black.opacity(0.78)
-                                                       : Color(nsColor: .controlBackgroundColor))
+                            .fill(Color(nsColor: .controlBackgroundColor)
+                                .opacity(ShareOpening.tileFillOpacity(ShareOpening.tileStyle(piece))))
                         RoundedRectangle(cornerRadius: 2)
                             .strokeBorder(Color.secondary.opacity(0.35),
                                           style: StrokeStyle(lineWidth: 0.5))

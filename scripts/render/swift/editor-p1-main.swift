@@ -66,6 +66,21 @@ func data(people list: [LaneVoice], open: Bool, settings: VoiceMixSettings, mark
         d.marks = [.init(id: UUID(), start: 620, end: 930, label: "Clip \u{00B7} 5 min"),
                    .init(id: UUID(), start: 1600, end: 1730, label: "Clip \u{00B7} 2m 10s")]
     }
+    if marks {
+        // Made-up questions, overlapping the clips, the cut (1240-1480) and the speed change (1560-1790).
+        func e(_ k: QuestionLogEvent.Kind, _ id: String, _ t: Double, end: QuestionLogEvent.End? = nil, text: String? = nil, name: String? = nil) -> QuestionLogEvent {
+            QuestionLogEvent(t: t, at: "", event: k, id: id, text: text, name: name, by: nil, end: end, before: nil)
+        }
+        let log = [
+            e(.asked, "a", 600, text: "How do I start a new session?", name: "Priya Raman"), e(.shown, "a", 700), e(.offScreen, "a", 860, end: .answered), e(.answered, "a", 860),
+            e(.asked, "b", 900, text: "Is this recorded?", name: "Sam Okafor"), e(.shown, "b", 1200), e(.offScreen, "b", 1300, end: .hidden),
+            e(.asked, "c", 1000, text: "Why a speed change here?"), e(.shown, "c", 1580), e(.offScreen, "c", 1650, end: .replaced),
+            e(.asked, "d", 1100, text: "Can you go back one slide?", name: "Keiko Tanaka"), e(.shown, "d", 1650), e(.offScreen, "d", 1800, end: .answered), e(.answered, "d", 1800),
+            e(.asked, "e", 1900, text: "Thanks, one more thing?"), e(.answered, "e", 2100),
+            e(.shown, "b", 2600),
+        ]
+        d.questions = QuestionLane.placed([.init(offset: 0, duration: 2930, track: QuestionTrack.read(log, takeEnd: 2930))])
+    }
     d.music = .init(start: 38, end: 2860, name: "Calm piano", loops: true)
     if selection { d.selection = 820...1010 }
     if hasVoices { d.voices = .init(people: list, peaks: waves, settings: settings, open: open) }

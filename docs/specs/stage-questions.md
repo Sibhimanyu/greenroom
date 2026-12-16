@@ -1,6 +1,6 @@
 # Questions: the flow, and questions on the recording's timeline
 
-Owner, 2026-12-16. Extends stage-mode.md S9. Status: being built.
+Owner, 2026-12-16. Extends stage-mode.md S9. Status: Q2 and Q3 built (the log, its reading, the editor lane, the session timeline, the report); Q1 and Q4 are the console's and co-host page's work.
 
 ## Q1. The flow
 
@@ -38,6 +38,11 @@ list of states, so nothing is lost when a question is shown twice, reopened, or 
 - Q2.8 An older reader ignores the file; a take without it simply has no Questions lane.
 
 ## Q3. Where it shows
+
+Built, 2026-12-16: `QuestionLog.swift`, `QuestionLogRules.swift` (`events(from:to:by:)`, `seed`, `completing`, reopen/restore changes), `QuestionTrack.swift` (+ `QuestionWords`),
+recorded through `QuestionsService.setQuestions` (the one place its list is replaced) into `SessionRecorder.appendQuestionEvents`. A press is logged at once (the card is on the
+recording at once); a call the service refuses is read back as a roll-back and that is logged too, so the log says what the picture showed. Q3.1 `QuestionLaneRules.swift`,
+Q3.2 `SessionTimelineRules` (`.question`, `duringQuestion`), Q3.3 `ScreenroomReport` / `QuestionWords.reportLines`.
 
 - Q3.1 Editor: a **Questions** lane on the one clock, between Clips and Video. A bar per time on screen; the moment it was answered is a tick at the bar's
   end (or a lone tick for one answered without being shown). Two bars never overlap (Q1.1). Click selects the stretch, like a clip. It follows

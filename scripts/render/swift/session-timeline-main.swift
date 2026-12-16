@@ -23,6 +23,14 @@ let layerEvents = [
 ]
 var edits = TimelineEdits()
 edits.hide(entryID: "chat-3")
+func qe(_ k: QuestionLogEvent.Kind, _ id: String, _ t: Double, end: QuestionLogEvent.End? = nil, text: String? = nil, name: String? = nil) -> QuestionLogEvent {
+    QuestionLogEvent(t: t, at: "", event: k, id: id, text: text, name: name, by: nil, end: end, before: nil)
+}
+let questions = QuestionTrack.read([
+    qe(.asked, "a", 20, text: "How do I start a new session?", name: "Priya Raman"), qe(.shown, "a", 40), qe(.offScreen, "a", 70, end: .answered), qe(.answered, "a", 70),
+    qe(.asked, "b", 300, text: "Is this recorded?", name: "Sam Okafor"), qe(.shown, "b", 330), qe(.offScreen, "b", 360, end: .hidden),
+    qe(.asked, "c", 500, text: "Can you go back one slide?"), qe(.answered, "c", 560),
+], takeEnd: 900)
 func entries(_ edits: TimelineEdits) -> [TimelineEntry] {
     SessionTimelineRules.merge(
         clips: [TimelineClipInput(id: "c-1", at: 300, label: "2 min")],
@@ -32,7 +40,7 @@ func entries(_ edits: TimelineEdits) -> [TimelineEntry] {
                chat("3", "Sam Okafor", "this is boring lol", ms: 754_000),
                chat("4", "Priya Raman", "can you share the slides?", ms: 801_000, priv: true)],
         reactions: [react("r1", "Lena Fischer", "\u{1F44D}", ms: 120_000), react("r2", "Sam Okafor", "\u{1F44F}", ms: 760_000)],
-        layerEvents: layerEvents, edits: edits)
+        layerEvents: layerEvents, edits: edits, questions: questions)
 }
 
 struct Card: View {

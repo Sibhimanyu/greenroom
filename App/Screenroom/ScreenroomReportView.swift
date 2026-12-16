@@ -132,6 +132,7 @@ struct ScreenroomReportView: View {
                 if review.scoring.markedCount > 0 { rubric }
                 if !review.notes.isEmpty { timeline }
                 if !review.notes.isEmpty { noteList }
+                if !review.questionTrack.isEmpty { questionList }
                 if !review.words.isEmpty { transcript }
                 if !review.cohortFindings.isEmpty { consistency }
                 provenance
@@ -1721,6 +1722,33 @@ struct ScreenroomReportView: View {
                     if index < review.notes.count - 1 {
                         Divider().opacity(0.5)
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: The questions (stage-questions Q3.3)
+
+    private var questionList: some View {
+        let items = review.questionTrack.visible.filter { $0.firstTime != nil }.sorted { ($0.firstTime ?? 0) < ($1.firstTime ?? 0) }
+        return section("QUESTIONS FROM THE AUDIENCE") {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(QuestionWords.clock(item.firstTime ?? 0))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(Brand.text)
+                            .frame(width: 44, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            let sub = [QuestionWords.asker(item), QuestionWords.answeredLabel(item) ?? ""].filter { !$0.isEmpty }
+                            if !sub.isEmpty { Text(sub.joined(separator: " \u{00B7} ")).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 8)
+                    if index < items.count - 1 { Divider().opacity(0.5) }
                 }
             }
         }

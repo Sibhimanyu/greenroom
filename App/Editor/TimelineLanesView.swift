@@ -31,6 +31,7 @@ struct LaneTimelineData {
         var current = false
         var tiles = LaneTiles()
     }
+    var questions = QuestionLane.Placed()
     struct Mark: Identifiable { var id: UUID; var start: Double; var end: Double; var label: String; var selected = false }
     /// P6: a join's chip on the Clips row ("Take 2 \u{00B7} 10:34 AM") at its join point, and the rule through every lane.
     struct Chip: Identifiable {
@@ -86,7 +87,7 @@ struct LaneTimelineData {
     }
 
     func plan() -> LanePlan {
-        LanePlan.make(hasClips: !marks.isEmpty || !chips.isEmpty, noteRows: noteRows.count,
+        LanePlan.make(hasClips: !marks.isEmpty || !chips.isEmpty, hasQuestions: !questions.isEmpty, noteRows: noteRows.count,
                       voiceCount: voices?.people.count ?? 0, voicesOpen: voices?.open ?? false,
                       layerRows: layersShown ? (layerRows(in: .screen).count, layerRows(in: .camera).count) : nil)
     }
@@ -124,6 +125,7 @@ struct LaneActions {
     var selectVoice: (String) -> Void = { _ in }
     /// P6: a marked clip, and a join's chip (select, move a place, take out of the edit).
     var selectMark: (UUID) -> Void = { _ in }
+    var selectQuestion: (_ start: Double, _ end: Double) -> Void = { _, _ in }
     var selectJoin: (Int) -> Void = { _ in }
     var moveJoin: (_ index: Int, _ earlier: Bool) -> Void = { _, _ in }
     var takeOutJoin: (Int) -> Void = { _ in }
@@ -225,6 +227,7 @@ struct LaneTimeline: View {
             laneBackgrounds(axis: axis, plan: plan)
             ruler(axis: axis)
             clipsLane(axis: axis, plan: plan)
+            questionsLane(axis: axis, plan: plan)
             videoLane(axis: axis, plan: plan)
             notesLane(axis: axis, plan: plan)
             layerLane(.screen, axis: axis, plan: plan)
@@ -326,6 +329,58 @@ struct LaneTimeline: View {
                 .accessibilityHint("Picks this stretch and shows the clip's page")
             }
             ForEach(data.chips) { chip in joinChip(chip, axis: axis, top: top) }
+        }
+    }
+
+    // MARK: Questions (stage-questions Q3.1)
+
+    /// A bar per time a question was on screen, a tick where it was answered. Tokens only: the green is `Brand.green`.
+    @ViewBuilder
+    private func questionsLane(axis: TimelineAxis, plan: LanePlan) -> some View {
+        if plan.row(.questions) != nil {
+            let top = laneTop(plan, .questions)
+            ForEach(data.questions.bars) { bar in
+                let x0 = axis.x(for: bar.start)
+                let x1 = max(x0 + 8, axis.x(for: bar.end))
+                HStack(spacing: 4) {
+                    Image(systemName: "questionmark.bubble.fill").font(.system(size: 8))
+                    if LaneLayout.showsLabel(barWidth: x1 - x0) {
+                        Text(bar.label).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                    }
+                }
+                .foregroundStyle(Brand.text)
+                .padding(.horizontal, 5)
+                .frame(width: x1 - x0, height: LanePlan.questionsHeight, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Brand.green.opacity(0.16)))
+                .overlay(alignment: .leading) { Rectangle().fill(Brand.green).frame(width: 2) }
+                .overlay(alignment: .trailing) {
+                    if bar.answeredAtEnd { Rectangle().fill(Brand.text).frame(width: 2) }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    actions.selectQuestion(bar.start, bar.end)
+                    actions.announce(LaneWords.picked(bar.start...bar.end))
+                }
+                .offset(x: x0, y: top)
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(QuestionLane.label(bar))
+                .accessibilityValue(QuestionLane.value(bar))
+                .accessibilityHint("Picks this stretch")
+            }
+            ForEach(data.questions.ticks) { tick in
+                Rectangle().fill(Brand.text)
+                    .frame(width: 2, height: LanePlan.questionsHeight)
+                    .padding(.horizontal, 5)
+                    .contentShape(Rectangle())
+                    .onTapGesture { actions.seek(tick.at) }
+                    .offset(x: axis.x(for: tick.at) - 6, y: top)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(QuestionLane.label(tick))
+                    .accessibilityValue(QuestionLane.value(tick))
+                    .accessibilityHint("Goes to this moment")
+            }
         }
     }
 
@@ -1054,6 +1109,10 @@ struct LaneTimeline: View {
             if plan.row(.clips) != nil {
                 plainHeader("Clips", icon: "bookmark", height: LanePlan.clipsHeight, width: header)
                     .offset(y: laneTop(plan, .clips))
+            }
+            if plan.row(.questions) != nil {
+                plainHeader("Questions", icon: "questionmark.bubble", height: LanePlan.questionsHeight, width: header)
+                    .offset(y: laneTop(plan, .questions))
             }
             plainHeader("Video", icon: "film", height: LanePlan.videoHeight, width: header)
                 .offset(y: laneTop(plan, .video))

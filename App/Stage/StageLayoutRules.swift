@@ -92,6 +92,69 @@ enum StageLayoutRules {
         return RecordLayoutRules.presets(combo).map { Layout(id: $0.id, name: $0.title, boxes: map($0, cameras: cams)) }
     }
 
+    // Tighter layouts to try (all after the existing ones, so the starting layout never changes): every box keeps the standard
+    // margin and gap, the screen is 16:9 and centred, the cameras fill the safe-area height. Rights and bottoms are formulas
+    // so they land exactly on `1 - margin` / `1 - marginY`.
+
+    private static let safeH = 1 - 2 * mY
+
+    /// A 16:9 box (equal fractions of the 16:9 canvas) of width `w`, `y` from the top.
+    private static func wide(x: Double, y: Double, w: Double) -> UnitRect { UnitRect(x: x, y: y, w: w, h: w) }
+
+    /// Screen and two cameras: the screen big on the left, the two cameras in a column on the right; or the first
+    /// camera tall on the left with the screen above the second camera.
+    private static var screenWithTwoCamerasTight: [Layout] {
+        let columnW = 486.0 / 1920
+        let camX = 1 - m - columnW
+        let screenW = camX - gap - m
+        let camH = (safeH - gapY) / 2
+        let column = Layout(id: "screenCameraColumn", name: "Camera column", boxes: [
+            Box(slot: .screen, rect: wide(x: m, y: (1 - screenW) / 2, w: screenW)),
+            Box(slot: .camera(0), rect: UnitRect(x: camX, y: mY, w: columnW, h: camH)),
+            Box(slot: .camera(1), rect: UnitRect(x: camX, y: mY + camH + gapY, w: columnW, h: camH))])
+        let tallW = 820.0 / 1920
+        let rightX = m + tallW + gap
+        let rightW = 1 - m - rightX
+        let bottom = 1 - mY
+        let secondY = mY + rightW + gapY
+        let speaker = Layout(id: "speakerLarge", name: "Speaker large", boxes: [
+            Box(slot: .screen, rect: wide(x: rightX, y: mY, w: rightW)),
+            Box(slot: .camera(0), rect: UnitRect(x: m, y: mY, w: tallW, h: safeH)),
+            Box(slot: .camera(1), rect: UnitRect(x: rightX, y: secondY, w: rightW, h: bottom - secondY))])
+        return [column, speaker]
+    }
+
+    /// Screen and one camera: the camera as a tall column beside the screen, or the camera large with the screen smaller.
+    private static var oneCameraBesideScreen: [Layout] {
+        let tallW = 520.0 / 1920
+        let camX = 1 - m - tallW
+        let screenW = camX - gap - m
+        let tall = Layout(id: "screenTallCamera", name: "Tall camera", boxes: [
+            Box(slot: .screen, rect: wide(x: m, y: (1 - screenW) / 2, w: screenW)),
+            Box(slot: .camera(0), rect: UnitRect(x: camX, y: mY, w: tallW, h: safeH))])
+        let bigW = 902.0 / 1920
+        let rightX = m + bigW + gap
+        let rightW = 1 - m - rightX
+        let speaker = Layout(id: "speakerLarge", name: "Speaker large", boxes: [
+            Box(slot: .screen, rect: wide(x: rightX, y: (1 - rightW) / 2, w: rightW)),
+            Box(slot: .camera(0), rect: UnitRect(x: m, y: mY, w: bigW, h: safeH))])
+        return [tall, speaker]
+    }
+
+    /// Two cameras, no screen: both tall, or a main camera with a narrow strip.
+    private static var twoCamerasTall: [Layout] {
+        let half = (1 - 2 * m - gap) / 2
+        let pair = Layout(id: "sideBySideTall", name: "Side by side, tall", boxes: [
+            Box(slot: .camera(0), rect: UnitRect(x: m, y: mY, w: half, h: safeH)),
+            Box(slot: .camera(1), rect: UnitRect(x: m + half + gap, y: mY, w: half, h: safeH))])
+        let mainW = 1300.0 / 1920
+        let stripX = m + mainW + gap
+        let strip = Layout(id: "mainStrip", name: "Main + strip", boxes: [
+            Box(slot: .camera(0), rect: UnitRect(x: m, y: mY, w: mainW, h: safeH)),
+            Box(slot: .camera(1), rect: UnitRect(x: stripX, y: mY, w: 1 - m - stripX, h: safeH))])
+        return [pair, strip]
+    }
+
     /// The pre-made layouts of the set; the first is the starting one. None for an empty set.
     static func presets(_ s: Sources) -> [Layout] {
         let n = s.cameras.count
@@ -104,11 +167,11 @@ enum StageLayoutRules {
         case (false, 1):
             return [Layout(id: "fullCamera", name: "Full camera", boxes: [cam(0, whole)])]
         case (true, 1):
-            return fromRecord(RecordCombo(twoCameras: false, screen: true))
+            return fromRecord(RecordCombo(twoCameras: false, screen: true)) + oneCameraBesideScreen
         case (false, 2):
             let two = fromRecord(RecordCombo(twoCameras: true, screen: false))
             return [two[0].with(id: "sideBySide", name: "Side by side"),
-                    two[1].with(id: "mainCorner", name: "Main + corner")]
+                    two[1].with(id: "mainCorner", name: "Main + corner")] + twoCamerasTall
         case (true, 2):
             let two = fromRecord(RecordCombo(twoCameras: true, screen: true))
             let side = (1 - 2 * m - gap) / 2
@@ -118,7 +181,7 @@ enum StageLayoutRules {
                 cam(1, UnitRect(x: m + side + gap, y: row, w: side, h: side)),
                 Box(slot: .screen, rect: ShotStandard.cornerCamera)])
             return [two[1].with(id: "camerasSide", name: "Cameras on the side"),
-                    two[0].with(id: "cornerCameras", name: "Corner cameras"), large]
+                    two[0].with(id: "cornerCameras", name: "Corner cameras"), large] + screenWithTwoCamerasTight
         default:
             return []   // `Sources` keeps two cameras at most, so nothing else is reachable
         }

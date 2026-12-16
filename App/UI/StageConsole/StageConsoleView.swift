@@ -378,7 +378,7 @@ struct StageConsoleBar: View {
 struct StageConsoleSidebar: View {
     let model: StageConsoleModel
     @State private var confirmingRemove = false
-    @State private var showTeamQR = false
+    @State private var teamQR: QuestionsRules.TeamLinkRole?
     @State private var fullScreen = false
 
     var body: some View {
@@ -423,7 +423,11 @@ struct StageConsoleSidebar: View {
                                                         : "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
                     if let team = model.teamCode {
                         codeRow(QuestionsRules.teamLabel, team, kind: .team, help: QuestionsRules.teamHelp) {
-                            Button(QuestionsRules.showTeamQR) { showTeamQR = true }.controlSize(.small)
+                            HStack(spacing: 6) {
+                                ForEach(QuestionsRules.TeamLinkRole.allCases) { role in
+                                    Button(role.qrButton) { teamQR = role }.controlSize(.small).help(role.qrHelp)
+                                }
+                            }
                         }
                     }
                     CopyHoverButton(label: QuestionsRules.shortAddress, labelFont: .system(size: 12, weight: .medium),
@@ -433,9 +437,9 @@ struct StageConsoleSidebar: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .sheet(isPresented: $showTeamQR) {
+            .sheet(item: $teamQR) { role in
                 if let team = model.teamCode {
-                    TeamCodeJoinSheet(code: team, role: .presenter, newCode: model.actions.newTeamCode) { showTeamQR = false }
+                    TeamCodeJoinSheet(code: team, role: role, newCode: model.actions.newTeamCode) { teamQR = nil }
                 }
             }
         }
@@ -820,7 +824,7 @@ struct StageConsoleContent: View {
 
     /// Two rows, two separate choices (S15.8): the layout the recording is in, and what the screen shows.
     private func layoutsRow(width: CGFloat) -> some View {
-        let screenCount = CGFloat(model.slideCards.count + 1)
+        let screenCount = model.screenOn ? CGFloat(model.slideCards.count + 1) : 0
         let count = max(CGFloat(model.layoutCards.count), screenCount)
         let each = min(160, max(88, (width - (count - 1) * 10) / count))
         return VStack(alignment: .leading, spacing: 8) {
@@ -843,19 +847,25 @@ struct StageConsoleContent: View {
                     .padding(.vertical, 2)
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(OwnSlideRules.rowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(model.slideCards) { card in slideCard(card, width: each) }
-                        addSlideTile(width: each)
+            // The Screen row folds away with "Screen on stage" off: nothing to choose for a slot that is not in the picture.
+            if model.screenOn {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(OwnSlideRules.rowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(model.slideCards) { card in slideCard(card, width: each) }
+                            addSlideTile(width: each)
+                        }
+                        .padding(.vertical, 2)
                     }
-                    .padding(.vertical, 2)
                 }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: model.screenOn)
         .frame(width: width, alignment: .leading)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard model.screenOn else { return false }
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     if let url { DispatchQueue.main.async { model.actions.dropSlides([url]) } }

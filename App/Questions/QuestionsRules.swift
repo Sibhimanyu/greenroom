@@ -248,10 +248,25 @@ enum QuestionsRules {
     static func presentLink(teamCode: String) -> String { pageOrigin + "/present/#" + teamCode }
     static func cohostLink(teamCode: String) -> String { pageOrigin + "/cohost/#" + teamCode }
 
-    /// Who a team link is for: the team sheet's two-way choice.
+    /// Who a team link is for: one button each under the team code, each opening its own QR sheet.
     enum TeamLinkRole: String, CaseIterable, Identifiable {
         case presenter = "Presenter", cohost = "Co-host"
         var id: String { rawValue }
+        /// The console button that opens this role's QR.
+        var qrButton: String { rawValue + " QR" }
+        var qrHelp: String {
+            switch self {
+            case .presenter: return "Show a QR that opens straight into presenting."
+            case .cohost: return "Show a QR that joins as co-host."
+            }
+        }
+        /// The sheet's title.
+        var sheetTitle: String {
+            switch self {
+            case .presenter: return "Invite a presenter"
+            case .cohost: return "Invite a co-host"
+            }
+        }
         var scanLine: String {
             switch self {
             case .presenter: return "Opens straight into presenting."
@@ -271,7 +286,6 @@ enum QuestionsRules {
     /// The team code to show beside the audience's, or nil when the service gave only one code (it does both jobs):
     /// the same number is never shown twice as if it were two.
     static func shownTeamCode(code: String?, teamCode: String?) -> String? { teamCode == code ? nil : teamCode }
-    static let showTeamQR = "Show QR"
 
     // MARK: Copying the codes (the console's banner)
 
@@ -300,7 +314,6 @@ enum QuestionsRules {
     }
     static let copyAddressChoice = CopyChoice(title: "Copy address", text: pageOrigin)
     static let copyAddressHelp = "Copy the site address"
-    static let teamQRTitle = "Join the team"
     static let teamQRStatus = "You will be asked to let them in."
     static let teamHelp = "For presenters and co-hosts only. It is never on the room screen or in the recording."
 

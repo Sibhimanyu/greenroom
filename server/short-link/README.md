@@ -15,7 +15,7 @@ A Catalyst Slate app named `greenroom` in the "greenroom" project (Development).
 | `/cohost/` (`site/cohost/`) | The co-host page (docs/specs/stage-cohost.md C5): `index.html` is a never-edited bootstrap exactly like `/present/` (fetches `shell.html`, `cohost.css`, `rules.js`, `cohost.js` with `?t=<now>`). First screen: the session code (the same six digits as the audience and presenters; one numeric field, shown "483 920") and a name, then knock, then the console over the `/api/cohost` wire protocol (SSE, polling fallback). Two separate layouts: desktop (>= 900 px: sidebar, program still, layouts and slides, questions, notes, bottom Record bar) and phone (< 900 px: tabs Live / Questions / Sources / Notes, pinned Record bar). Pure rules in `rules.js`, tested in `server/questions/test/cohost-page.test.js`. Edit `shell.html`, `cohost.css` and the scripts, never `index.html`. |
 | other paths | Slate's own 404 (`site/404.html` is kept as the forwarder but Slate does not serve it; type the code on `/`). |
 
-The page talks to the AppSail app (`https://greenroom-50047860247.catalystappsail.in/api/stage` (production; development has the same name plus `.development`), see
+The page talks to the AppSail app (`https://greenroom.catalystappsail.in/api/stage` (production; development has the same name plus `.development`), see
 `server/questions/README.md`) only to meet the Mac; slides, uploads, cards and video then go straight to the Mac
 over the local Wi-Fi by WebRTC (STUN only, no TURN).
 

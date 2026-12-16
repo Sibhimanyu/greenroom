@@ -10,7 +10,7 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 - Cross-origin: the page calls this API from greenroom.onslate.in. The gateway answers CORS preflights without CORS headers, so
   the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
   JSON whatever its type.
-- API base: `https://greenroom-50047860247.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*`, nothing in the app names an environment.
+- API base: `https://greenroom.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*`, nothing in the app names an environment.
 - Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, bus.js, body.js, page-link.js}` (no `public/`: the page moved to Slate).
   Other Greenroom web features can live under other paths of the same app.
 

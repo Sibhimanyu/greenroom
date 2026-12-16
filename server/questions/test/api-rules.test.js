@@ -20,8 +20,9 @@ function fake(answers) {
 }
 const A = (p, d) => fake({ [Api.PROD]: p, [Api.DEV]: d });
 
-test('the two origins differ only by ".development"', () => {
-  assert.equal(Api.DEV.replace('.development', ''), Api.PROD);
+test('production is the AppSail app\'s own address, development the project one', () => {
+  assert.equal(Api.PROD, 'https://greenroom.catalystappsail.in');
+  assert.equal(Api.DEV, 'https://greenroom-50047860247.development.catalystappsail.in');
 });
 
 test('a code production knows stays on production and development is not asked', async () => {

@@ -7,7 +7,7 @@
 (function (root) {
   const Api = {};
 
-  Api.PROD = "https://greenroom-50047860247.catalystappsail.in";
+  Api.PROD = "https://greenroom.catalystappsail.in";
   Api.DEV = "https://greenroom-50047860247.development.catalystappsail.in";
 
   // Does an answer from production settle it? 200 (found), 429 (production knows it is being guessed at), and a 404 that says the

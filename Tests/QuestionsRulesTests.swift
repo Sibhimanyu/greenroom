@@ -89,9 +89,8 @@ final class QuestionsRulesTests: XCTestCase {
     }
 
     func testServerFollowsTheBuild() {
-        XCTAssertEqual(QuestionsRules.origin(isDebug: false), "https://greenroom-50047860247.catalystappsail.in")
+        XCTAssertEqual(QuestionsRules.origin(isDebug: false), "https://greenroom.catalystappsail.in")
         XCTAssertEqual(QuestionsRules.origin(isDebug: true), "https://greenroom-50047860247.development.catalystappsail.in")
-        XCTAssertEqual(QuestionsRules.origin(isDebug: true).replacingOccurrences(of: ".development", with: ""), QuestionsRules.productionOrigin)
     }
 
     func testURLs() {

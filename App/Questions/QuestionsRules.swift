@@ -64,7 +64,7 @@ enum QuestionsRules {
     /// THE address of the questions service: one constant, everything else (API base, the QR's direct link) is derived.
     /// Release builds use the Catalyst PRODUCTION AppSail app; Debug (test) builds use the DEVELOPMENT one. The two differ
     /// only by ".development" in the host. The website (server/short-link/site/shared/api.js) serves both.
-    static let productionOrigin = "https://greenroom-50047860247.catalystappsail.in"
+    static let productionOrigin = "https://greenroom.catalystappsail.in"
     static let developmentOrigin = "https://greenroom-50047860247.development.catalystappsail.in"
 
     /// The one decision, pure so it is tested: Debug builds talk to development, everything else to production.

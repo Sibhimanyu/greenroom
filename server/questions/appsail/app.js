@@ -12,6 +12,7 @@ const http = require('node:http');
 const { handle } = require('./core');
 const { storeFor } = require('./store');
 const { makeBus } = require('./bus');
+const { makeViewCache } = require('./viewcache');
 const { makeLimits, clientIp } = require('./limits');
 const { makeStage } = require('./stage');
 const M = require('./mirror-rules');
@@ -21,10 +22,15 @@ const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
 const { serveMirror } = require('./mirror');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
-const bus = makeBus();
+const cache = makeViewCache();
+const bus = makeBus({ payload: (code) => ({ v: cache.version(code) }) });
 const limits = makeLimits();
 const stage = makeStage();
 const cohost = makeCohost();
+// Allow-Origin * is deliberate: the audience page is on greenroom.onslate.in and the host/co-host/presenter pages call from
+// there too. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
+// Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
+// appsail-crossorigin.md). If that is ever wanted, delete this function first.
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -85,7 +91,7 @@ async function api(req, res, url) {
     }
     const result = await handle({
       method: req.method, path: url.pathname, headers: req.headers,
-      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits,
+      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache,
     });
     if (result.stream) {
       res.writeHead(200, {

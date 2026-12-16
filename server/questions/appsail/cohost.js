@@ -370,7 +370,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (!v.ok) return err(v.status, v.error);
         dropUploads(room, me.id);
         const total = [...room.uploads.values()].reduce((n, u) => n + u.size, 0);
-        if (total + v.size > C.MAX_UPLOAD_TOTAL) return err(503, 'The server is busy with other uploads. Try again in a minute.');
+        let all = 0;
+        for (const rm of rooms.values()) for (const u of rm.uploads.values()) all += u.size;
+        if (!C.uploadRoomFor(v.size, total, all)) return err(503, 'The server is busy with other uploads. Try again in a minute.');
         const id = hex(12);
         room.uploads.set(id, { id, cohostId: me.id, name: v.name, size: v.size, mime: v.type, chunks: new Map(), ready: false, at: now, readyAt: 0, buf: null });
         return out(200, { uploadId: id, chunkBytes: C.CHUNK_BYTES, chunks: v.chunks });

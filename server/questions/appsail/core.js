@@ -55,19 +55,28 @@ async function listWithFeatured(store, session, since) {
   return recent.concat((await store.listFeatured(code, opened)).filter((q) => !seen.has(q.id)));
 }
 
-async function liveSession(store, code, now) {
+// The session row, from the in-memory cache when there is one (it is dropped on every change to the row).
+async function sessionRow(store, cache, c) {
+  const hit = cache && cache.session(c);
+  if (hit) return hit;
+  const s = await store.getSession(c);
+  if (s && cache) cache.putSession(c, s);
+  return s;
+}
+
+async function liveSession(store, code, now, cache) {
   const c = R.normalizeCode(code);
   if (!c) return null;
-  const s = await store.getSession(c);
+  const s = await sessionRow(store, cache, c);
   return R.isExpired(s, now) ? null : s;
 }
 
 // A session found by its audience code, live or not: `ended` is a session that exists but is over (ended or expired). Its
 // code is a code someone really had, so a page that still holds it is not guessing (it never counts as a wrong code).
-async function findSession(store, code, now) {
+async function findSession(store, code, now, cache) {
   const c = R.normalizeCode(code);
   if (!c) return { session: null, ended: false };
-  const s = await store.getSession(c);
+  const s = await sessionRow(store, cache, c);
   if (!s) return { session: null, ended: false };
   return R.isExpired(s, now) ? { session: null, ended: true } : { session: s, ended: false };
 }
@@ -79,9 +88,12 @@ function hostOk(session, headers) {
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const [a, b, c] = parts;
+  // Every change bumps the session's version (SSE events carry it) and nudges the listeners. A change to the session row
+  // itself drops the cached copy; the next read rebuilds it from the Data Store.
+  const changed = (code, rowChanged) => { if (cache) { if (rowChanged) cache.drop(code); else cache.bump(code); } notify(code); };
 
   // POST /session
   if (a === 'session' && parts.length === 1 && method === 'POST') {
@@ -123,7 +135,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     // and goes on only if the key is right (the host's own Mac is never locked out by someone else's guesses).
     const blocked = !!(limits && limits.blocked(ip, now));
     if (blocked && typeof headers['x-host-key'] !== 'string') return err(429, TOO_MANY);
-    const { session, ended } = await findSession(store, b, now);
+    const { session, ended } = await findSession(store, b, now, cache);
     if (blocked && !(session && hostOk(session, headers))) return err(429, TOO_MANY);
     if (!session) {
       if (!ended && limits) limits.miss(ip, now);   // an unknown code is a guess; a session that has ended is not
@@ -137,11 +149,14 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       // A closed room shows nothing: the page says it is not taking questions (S12.2).
       const everyone = !!session.everyone_sees;
       const device = R.isValidDeviceId(query.deviceId) ? query.deviceId : null;
-      const qs = session.is_open ? (await listWithFeatured(store, session, null)).filter((q) => q.status !== 'hidden' && R.inVisit(q, session)) : [];
+      const all = !session.is_open ? [] : cache
+        ? await cache.questions(session.code, async () => (await listWithFeatured(store, session, null)).filter((q) => R.inVisit(q, session)))
+        : (await listWithFeatured(store, session, null)).filter((q) => R.inVisit(q, session));
+      const qs = all.filter((q) => q.status !== 'hidden');
       // Private by default (S9.11): without the setting a device sees only its own questions. A reply is only ever sent to its asker.
       const rows = R.publicView(qs, device, everyone).sort((x, y) => R.publicOrder(x.q, y.q))
         .map(({ q, mine }) => ({ ...shape(q), mine, ...(mine && q.reply ? { reply: q.reply } : {}) }));
-      return out(200, { open: !!session.is_open, everyoneSees: everyone, questions: rows });
+      return out(200, { open: !!session.is_open, everyoneSees: everyone, ...(cache ? { v: cache.version(session.code) } : {}), questions: rows });
     }
     if (c === 'question' && method === 'POST') {
       if (!session.is_open) return err(409, 'This session is closed.');
@@ -154,6 +169,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       const id = await store.insertQuestion({
         session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now,
       });
+      if (cache) cache.addQuestion(session.code, { id, session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now, reply: '' });
       notify(session.code);
       return out(201, { id });
     }
@@ -164,7 +180,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     if (c === 'questions' && method === 'GET') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       // The Mac reads this while it is alive: that keeps the session from expiring (an abandoned one ends by itself).
-      if (store.extendSession && Number(session.expires_at) - now < R.SESSION_TTL_MS - R.TOUCH_EVERY_MS) await store.extendSession(session.code, now + R.SESSION_TTL_MS);
+      if (store.extendSession && Number(session.expires_at) - now < R.SESSION_TTL_MS - R.TOUCH_EVERY_MS) { await store.extendSession(session.code, now + R.SESSION_TTL_MS); if (cache) cache.drop(session.code); }
       const since = R.parseSince(query.since);
       const qs = (await listWithFeatured(store, session, since)).filter((q) => R.inVisit(q, session));
       return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, teamCode: session.team_code || null, questions: qs.sort((x, y) => x.created - y.created).map(hostShape) });
@@ -180,20 +196,21 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       }
       if (!fresh) return err(503, 'try again');
       try { await store.setTeamCode(session.code, fresh); } catch (_) { return err(503, 'not available yet'); }
+      if (cache) cache.drop(session.code);
       return out(200, { teamCode: fresh, previous });
     }
     if (c === 'settings' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       if (!body || typeof body.everyoneSees !== 'boolean') return err(400, 'bad request');
       try { await store.setEveryoneSees(session.code, body.everyoneSees); } catch (_) { return err(503, 'not available yet'); }
-      notify(session.code);
+      changed(session.code, true);
       return out(200, { everyoneSees: body.everyoneSees });
     }
     if (c === 'open' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       // Never shortens: an older app's session keeps its 90 days.
       await store.openSession(session.code, now, Math.max(Number(session.expires_at), now + R.SESSION_TTL_MS));
-      notify(session.code);
+      changed(session.code, true);
       return out(200, { open: true, openedAt: now });
     }
     if (c === 'close' && method === 'POST') {
@@ -201,15 +218,16 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       await store.closeSession(session.code);
       // {end: true}: the Stage session is over, so both codes stop working at once (the next session makes fresh ones).
       if (body && body.end === true) await store.endSession(session.code, now);
-      notify(session.code);
+      changed(session.code, true);
       return out(200, { open: false, teamCode: session.team_code || session.code });
     }
     return err(404, 'not found');
   }
 
   if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'unvote' || c === 'status' || c === 'reply') && method === 'POST') {
-    const q = await store.getQuestion(b);
-    const session = q && (await liveSession(store, q.session_code, now));
+    const hit = cache && cache.findQuestion(b);
+    const q = hit ? hit.q : await store.getQuestion(b);
+    const session = q && (await liveSession(store, q.session_code, now, cache));
     if (!q || !session || !R.inVisit(q, session)) return err(404, 'not found');
 
     if (c === 'status') {
@@ -217,6 +235,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       const to = body && body.status;
       if (!R.nextStatusAllowed(q.status, to)) return err(400, 'bad status');
       await store.setStatus(q.id, to);
+      if (cache) cache.patchQuestion(session.code, q.id, { status: to });
       notify(session.code);
       return out(200, { id: q.id, status: to });
     }
@@ -226,6 +245,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       const v = R.cleanReply(body);
       if (!v.ok) return err(400, v.error);
       try { await store.setReply(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }
+      if (cache) cache.patchQuestion(session.code, q.id, { reply: v.text });
       notify(session.code);
       return out(200, { id: q.id, reply: v.text });
     }
@@ -241,6 +261,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
         await store.deleteVote(q.id, deviceId);
         const left = await store.countVotes(q.id);
         await store.setVotes(q.id, left);
+        if (cache) cache.patchQuestion(session.code, q.id, { votes: left });
         notify(session.code);
         return out(200, { votes: left, voted: false });
       }
@@ -248,12 +269,15 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (!session.everyone_sees) return err(403, 'Voting is off.');
     if (await store.hasVote(q.id, deviceId)) return out(200, { votes: q.votes, voted: true });
-    const recent = await store.countRecentVotes(deviceId, now - R.LIMITS.windowMs);
+    // With the cache the per-device vote limit is counted in memory (one instance); without it, in the Data Store.
+    const recent = cache ? cache.voteCount(deviceId, now, R.LIMITS.windowMs, false) : await store.countRecentVotes(deviceId, now - R.LIMITS.windowMs);
     if (!R.rateAllowed('vote', recent)) return err(429, 'Slow down a little, then try again.');
     if (limits && !limits.allow('vote', ip, now)) return err(429, 'Slow down a little, then try again.');
+    if (cache) cache.voteCount(deviceId, now, R.LIMITS.windowMs, true);
     await store.insertVote({ question_id: q.id, device_id: deviceId, created: now });
     const votes = await store.countVotes(q.id);
     await store.setVotes(q.id, votes);
+    if (cache) cache.patchQuestion(session.code, q.id, { votes });
     notify(session.code);
     return out(200, { votes, voted: true });
   }

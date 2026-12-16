@@ -498,3 +498,12 @@ test('an open host stream keeps the room alive past 12 hours (the sweep does not
   c.cohost.sweep(11 * H); c.cohost.sweep(20 * H); c.cohost.sweep(30 * H);
   assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host, now: 30 * H + 1 })).status, 200);
 });
+
+test('uploads: capped per room and across all rooms', () => {
+  const C = require('../appsail/cohost-rules.js');
+  const MB = 1024 * 1024;
+  assert.equal(C.uploadRoomFor(10 * MB, 0, 0), true);
+  assert.equal(C.uploadRoomFor(10 * MB, 75 * MB, 75 * MB), false, 'room full');
+  assert.equal(C.uploadRoomFor(10 * MB, 20 * MB, 155 * MB), false, 'all rooms full');
+  assert.equal(C.uploadRoomFor(5 * MB, 20 * MB, 155 * MB), true);
+});

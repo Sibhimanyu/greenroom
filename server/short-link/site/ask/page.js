@@ -145,13 +145,14 @@
 
   /* ---------- the room ---------- */
   var code = null, timer = null, live = null, sseOpen = false, voted = {}, busy = false, everyone = false;
+  var seenV = null;   // the view version of the last list read (events carry the same number)
   var last = [], order = 'top', ul = $('list'), items = {};
 
   // Stop everything that belongs to the current session: poll, stream, pending list.
   function teardown() {
     clearTimeout(timer); timer = null;
     if (live) { live.close(); live = null; }
-    sseOpen = false; code = null; busy = false;
+    sseOpen = false; code = null; busy = false; seenV = null;
     last = []; Object.keys(items).forEach(function (id) { items[id].li.remove(); delete items[id]; });
   }
 
@@ -206,8 +207,8 @@
 
   function schedule() {
     clearTimeout(timer); timer = null;
-    // Closed: look again every 15 s. Open: polling is the fallback, quick when the live stream is down, a slow safety net when it is up.
-    var wait = body.classList.contains('closed') ? 15000 : sseOpen ? 30000 : 4000;
+    // Closed: look again every 15 s. Open: polling is the fallback, quick when the live stream is down, a slow safety net (2 min) when it is up.
+    var wait = body.classList.contains('closed') ? 15000 : sseOpen ? 120000 : 4000;
     timer = setTimeout(function () { refresh(); schedule(); }, wait);
   }
 
@@ -216,7 +217,13 @@
     live = new EventSource(API + '/api/questions/session/' + code + '/stream');
     live.onopen = function () { sseOpen = true; };
     var mine = live;
-    live.addEventListener('change', function () { if (live === mine) refresh(); });
+    live.addEventListener('change', function (ev) {
+      if (live !== mine) return;
+      // The event carries the session's version. A page that already holds it has nothing new to read.
+      var v = null; try { v = JSON.parse(ev.data).v; } catch (e) {}
+      if (typeof v === 'number' && v === seenV) return;
+      refresh();
+    });
     live.onerror = function () { sseOpen = false; };
   }
 
@@ -240,6 +247,7 @@
       setOffline(false);
       setClosed(!r.body.open);
       everyone = r.body.everyoneSees === true;
+      if (typeof r.body.v === 'number') seenV = r.body.v;
       last = r.body.questions || [];
       render();
     }).catch(function () { if (code === asked) { busy = false; setOffline(true); } });

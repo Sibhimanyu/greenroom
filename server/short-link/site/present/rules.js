@@ -307,6 +307,39 @@
   // A shared window this small is shown small to the room (owner, 2026-12-15: a 640x413 capture). Under 1280x720 worth of pixels.
   Rules.captureSmall = function (w, h) { return w > 0 && h > 0 && w * h < 1280 * 720; };
   Rules.SMALL_CAPTURE_LINE = "Your shared window is small, so the room sees it small. Make it bigger, or share the tab or whole screen.";
+  // A WHOLE screen that arrives small is not a small window (owner, 2026-12-16: Safari gave 1496x966 once and 640x412 the next
+  // time, the same shape, so the whole screen scaled down). "monitor" is the browser's displaySurface for a whole screen.
+  Rules.SMALL_SCREEN_LINE = "The picture is arriving small. Press Stop and share again.";
+  // The warning for a capture of `w` x `h` from `surface`: null when the size is fine. A window or a tab is small because it is
+  // small (make it bigger); a whole screen is small because the browser gave too little (share again).
+  Rules.smallLine = function (surface, w, h) {
+    if (!Rules.captureSmall(w, h)) return null;
+    return surface === "monitor" ? Rules.SMALL_SCREEN_LINE : Rules.SMALL_CAPTURE_LINE;
+  };
+  // The size a whole-screen capture should have: the screen in device pixels, fitted inside 1920x1080, never scaled up.
+  Rules.screenCaptureSize = function (screenW, screenH, dpr) {
+    const pw = screenW * (dpr || 1), ph = screenH * (dpr || 1);
+    if (!(pw > 0 && ph > 0)) return null;
+    const k = Math.min(1, 1920 / pw, 1080 / ph);
+    return { w: Math.round(pw * k), h: Math.round(ph * k) };
+  };
+  Rules.REGRAB_TRIES = 2;       // asks for full size, then quietly nothing
+  Rules.REGRAB_BELOW = 0.75;    // a capture under this share of the expected width is "well under"
+  Rules.REGRAB_WAIT_MS = 2000;  // between asks, so the browser has time to hand over bigger frames
+  // What to do about a capture's size: "ok" (fine, or not a whole screen), "ask" (apply constraints for `size`) or "giveUp"
+  // (asked `tries` times already; say nothing more). `tries` counts asks since the size was last fine.
+  Rules.regrab = function (o) {
+    if (!o || o.surface !== "monitor" || !(o.capW > 0)) return { action: "ok" };
+    const want = Rules.screenCaptureSize(o.screenW, o.screenH, o.dpr);
+    if (!want || o.capW >= want.w * Rules.REGRAB_BELOW) return { action: "ok" };
+    if ((o.tries || 0) >= Rules.REGRAB_TRIES) return { action: "giveUp" };
+    return { action: "ask", size: want };
+  };
+  // The constraints for that ask: the size as the ideal (no max, which Safari reads as a reason to pick a small preset) and the
+  // frame rate that is wanted now.
+  Rules.regrabConstraints = function (size, fps) {
+    return { frameRate: { ideal: fps || 30, max: fps || 30 }, width: { ideal: size.w }, height: { ideal: size.h } };
+  };
   // Which of the first-start marks (ms since the code was entered, or null) are in, in order, as `{"type":"timing"}`.
   Rules.TIMING_MARKS = ["knock", "allowed", "ice", "channels", "picked", "hello", "firstFrame", "config", "firstEncoded"];
   Rules.timingMessage = function (marks, extra) {

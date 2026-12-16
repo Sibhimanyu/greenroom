@@ -116,13 +116,16 @@ final class SessionNotes: ObservableObject {
         // Every published change that can start or end a session, and the
         // switch itself. Coalesced to the next runloop turn: the coordinator
         // flips several of these together and the bar needs the settled state.
-        Publishers.Merge5(
-            coordinator.$isRunning.map { _ in () },
-            coordinator.$stageLive.map { _ in () },
-            coordinator.$isRecording.map { _ in () },
+        Publishers.MergeMany([
+            coordinator.$isRunning.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$stageLive.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$isRecording.map { _ in () }.eraseToAnyPublisher(),
+            // The take's pause and its file closing are part of "may notes be taken" (NotesRules).
+            coordinator.$isRecordingPaused.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$isSavingRecording.map { _ in () }.eraseToAnyPublisher(),
             // Home -> Record: a session with no meeting.
-            coordinator.$recordOnlyActive.map { _ in () },
-            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in () })
+            coordinator.$recordOnlyActive.map { _ in () }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in () }.eraseToAnyPublisher()])
             .receive(on: RunLoop.main)
             .sink { [weak self] in self?.update() }
             .store(in: &bag)
@@ -141,7 +144,34 @@ final class SessionNotes: ObservableObject {
         return coordinator.sessionFolder
     }
 
+    /// Why a note cannot be taken now (`NotesRules.block`, the one rule); nil while a take is open. Every notes surface and
+    /// every action here reads it.
+    @Published private(set) var blockReason: String? = NotesRules.startRecordingReason
+    private var lastPhase = RecordingPhase.idle
+
+    /// The take's state now, for the one rule.
+    private var takePhase: RecordingPhase { coordinator?.recordingPhase ?? .idle }
+
+    /// The same rule read right now (not the published copy), for an action that arrives from outside.
+    var noteBlockNow: String? { NotesRules.block(takePhase) }
+
+    /// Why a button that opens notes cannot (nil: it may; closing is always fine).
+    var openBlockReason: String? { NotesRules.openBlock(takePhase, isOpen: SidePanelRules.notesOpen(barWanted: effectiveEnabled, inPanel: inPanel)) }
+
+    /// A button, key or menu item that opens notes: runs `toggle` when it may, else says why (a toast), so a shortcut
+    /// and a menu item are as plain about it as the faded buttons are.
+    func guardedToggle(_ toggle: () -> Void) {
+        if let reason = openBlockReason { ToastController.show(reason, kind: .info); return }
+        toggle()
+    }
+
     func update() {
+        // The take closed under words that were not sent: they become a note of that take, stamped where typing began.
+        let phase = takePhase
+        if NotesRules.keepsUnsent(was: lastPhase, now: phase, draft: draft) { saveUnsent() }
+        lastPhase = phase
+        let reason = NotesRules.block(phase)
+        if reason != blockReason { blockReason = reason }
         let live = liveFolder
         if live == nil {
             // The session ended: the setting is the default again, and a Notes panel is closed once
@@ -159,7 +189,7 @@ final class SessionNotes: ObservableObject {
         if live != folder {
             // A new session. Pick up anything already written, so turning
             // the switch off and on mid-class does not lose the count.
-            commit()
+            saveUnsent()
             folder = live
             notes = ScreenroomNotesFile.load(in: live)
             clearDraft()
@@ -200,6 +230,7 @@ final class SessionNotes: ObservableObject {
     /// "Mark this moment" (the Stage console): a note with no words but the time, so the moment can be found again in
     /// the report. The draft being typed is left alone.
     func markMoment() {
+        guard NotesRules.block(takePhase) == nil else { return }
         guard let folder = folder ?? liveFolder else { return }   // a co-host can mark it while the console page is not up
         let at = position
         var note = ScreenroomNote(atMs: at.ms, text: Self.markedText, markedAt: Date())
@@ -213,6 +244,7 @@ final class SessionNotes: ObservableObject {
     /// Returns whether it was saved. The draft being typed is left alone.
     @discardableResult
     func addNote(_ text: String, by author: String) -> Bool {
+        guard NotesRules.block(takePhase) == nil else { return false }
         guard let folder = folder ?? liveFolder else { return false }
         let at = position
         var note = ScreenroomNote(atMs: at.ms, text: CoHostRules.noteText(name: author, text: text), markedAt: Date())
@@ -222,8 +254,15 @@ final class SessionNotes: ObservableObject {
         return true
     }
 
-    /// Commits the note being typed. Bound to Return.
+    /// Commits the note being typed. Bound to Return. Only while a take is open (`NotesRules`).
     func commit() {
+        guard NotesRules.block(takePhase) == nil else { return }
+        saveUnsent()
+    }
+
+    /// Writes what is typed as a note, whatever the take's state: the take has just closed (or the session is ending)
+    /// and the words must not be lost. Stamped at the first keystroke, against the take's own clock.
+    private func saveUnsent() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let folder else { clearDraft(); return }
         let at = position
@@ -309,7 +348,7 @@ final class SessionNotes: ObservableObject {
     private func close() {
         // Called on every defaults change while no session runs; nothing to do.
         guard folder != nil || panel?.isVisible == true else { return }
-        commit()
+        saveUnsent()
         folder = nil
         notes = []
         ticker?.invalidate()
@@ -396,6 +435,7 @@ private struct SessionNotesBar: View {
                                count: notes.notes.count,
                                last: notes.notes.last?.text,
                                commit: notes.commit,
+                               blockReason: notes.blockReason,
                                close: notes.toggle)
     }
 }
@@ -408,6 +448,8 @@ struct SessionNotesBarContent: View {
     let count: Int
     let last: String?
     let commit: () -> Void
+    /// Why no note can be typed now (`NotesRules.block`); nil while a take is open.
+    var blockReason: String? = nil
     /// Puts the bar away for this session (the Notes button brings it back).
     var close: () -> Void = {}
     @FocusState private var focused: Bool
@@ -415,17 +457,19 @@ struct SessionNotesBarContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(stamp)
+                // No clock while no take runs: never a "0:00" with nothing recording.
+                Text(blockReason == nil ? stamp : "\u{2013}")
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundStyle(draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
                     .frame(width: 48, alignment: .leading)
                     .help(timingRecording
                           ? "Where this note lands in the recording. It is stamped at your first keystroke."
-                          : "Not recording, so this note is timed from the start of the session.")
-                TextField("Type a note, Return to save", text: $draft)
+                          : "Not recording, so no note can be added.")
+                TextField(blockReason ?? "Type a note, Return to save", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
+                    .disabled(blockReason != nil)
                     .focused($focused)
                     .onSubmit { commit() }
                     // Esc clears a draft; on an empty bar it closes the bar.
@@ -447,8 +491,8 @@ struct SessionNotesBarContent: View {
                 .help("Close the notes bar. Notes in the meeting bar or the menu bar opens it again.")
                 .accessibilityLabel("Close the notes bar")
             }
-            Text(last.map { "Saved: \($0)" }
-                 ?? (timingRecording ? "Timed to the recording" : "Timed from the start of the session"))
+            Text(blockReason ?? last.map { "Saved: \($0)" }
+                 ?? "Timed to the recording")
                 .font(.system(size: 11))
                 // Secondary, not tertiary: tertiary all but vanishes on glass.
                 .foregroundStyle(.secondary)
@@ -524,30 +568,31 @@ struct SessionNotesPanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(notes.stampLabel)
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(notes.draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
-                        .help(notes.timingRecording
-                              ? "Where this note lands in the recording. It is stamped at your first keystroke."
-                              : "Not recording, so this note is timed from the start of the session.")
-                    TextField("Type a note, Return to save", text: $notes.draft)
+                    if notes.blockReason == nil {
+                        Text(notes.stampLabel)
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(notes.draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
+                            .help("Where this note lands in the recording. It is stamped at your first keystroke.")
+                    }
+                    TextField(notes.blockReason ?? "Type a note, Return to save", text: $notes.draft)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
+                        .disabled(notes.blockReason != nil)
                         .focused($focused)
                         .onSubmit { notes.commit() }
                         .onExitCommand { notes.draft = "" }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                Text(notes.timingRecording ? "Timed to the recording" : "Timed from the start of the session")
+                Text(notes.blockReason ?? "Timed to the recording")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             .padding(12)
             Divider()
             if notes.notes.isEmpty {
-                Text("No notes yet. Type one above; it saves with this session.")
+                Text("No notes yet. Type one above; it saves with the recording.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

@@ -61,17 +61,28 @@ enum StageConsoleRules {
                       width: w.rounded(), height: h.rounded())
     }
 
+    // MARK: The sidebar's top
+
+    /// Where the traffic lights end, measured from the window's top (they are 14pt tall and sit about 20pt down; 55 as
+    /// measured in the real window, 2026-12-16).
+    static let trafficLightsBottom: CGFloat = 55
+    /// The gap under the traffic lights (windowed) and the plain margin (full screen, where there are none).
+    static let sidebarTopGap: CGFloat = 12
+    static let sidebarMargin: CGFloat = 14
+
+    /// The sidebar's own top padding. The window already pushes a scroll view's content down by the title bar's safe area
+    /// (`safeTop`); the old fixed 52 was ADDED to that, which left a ~115pt gap. This is the one source: windowed, only
+    /// what is still missing to clear the traffic lights by `sidebarTopGap`; full screen, a normal margin.
+    static func sidebarTopInset(safeTop: CGFloat, fullScreen: Bool) -> CGFloat {
+        if fullScreen { return sidebarMargin }
+        return max(0, trafficLightsBottom + sidebarTopGap - safeTop)
+    }
+
     /// The toolbar's second line: "Stage session · questions open".
     static func subtitle(sessionName: String, questionsOpen: Bool) -> String {
         let state = "Stage session \u{00B7} " + (questionsOpen ? "questions open" : "questions not open yet")
         let name = sessionName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? state : "\(name) \u{00B7} \(state)"
-    }
-
-    /// What the notes box says before anything is typed: where the note will land.
-    static func notesPrompt(clock: String, recording: Bool) -> String {
-        recording ? "Type a note. It is saved with the recording at \(clock)."
-                  : "Type a note. It is saved with this session at \(clock)."
     }
 
     /// The camera row's second line.
@@ -105,25 +116,34 @@ enum StageConsoleRules {
     struct VideoQuality: Equatable {
         var subtitle: String
         var warning: String?
+        /// The numbers behind the subtitle, for the card's facts row (`PresenterCardRules`).
+        var width = 0, height = 0
+        var fps = 0.0
+        var kbps = 0.0
+        var path: PresenterVideoPath?
     }
 
     /// `path` adds "· steady" (H.264 over the data link) or "· adaptive" (the media track) so the owner can see which is live.
     /// `small`: the page says the window it captures is small (owner, 2026-12-15); the amber note then says so, in the page's words.
-    static func videoQuality(width: Int, height: Int, fps: Double, kbps: Double, limit: String?, path: PresenterVideoPath? = nil, small: Bool = false) -> VideoQuality {
+    static func videoQuality(width: Int, height: Int, fps: Double, kbps: Double, limit: String?, path: PresenterVideoPath? = nil, small: Bool = false, surface: String? = nil) -> VideoQuality {
         var subtitle = "\(width)\u{00D7}\(height) \u{00B7} \(Int(fps.rounded())) fps \u{00B7} \(PresenterVideoStatsRules.rate(kbps: kbps))"
         if let path { subtitle += " \u{00B7} \(path.word)" }
         let warning: String?
         switch small ? "small" : limit {
-        case "small": warning = smallCaptureLine
-        case "bandwidth": warning = "Limited by their internet"
-        case "cpu": warning = "Limited by their computer"
-        default: warning = (fps < 10 || height < 720) ? "Picture may look soft" : nil
+        case "small": warning = smallWarning(surface: surface)
+        case "bandwidth": warning = "Their internet is limiting the picture. Ask them to try a stronger connection."
+        case "cpu": warning = "Their computer is limiting the picture. Ask them to close other apps."
+        default: warning = (fps < 10 || height < 720) ? "The picture may look soft. Ask them to share a bigger window or the whole screen." : nil
         }
-        return VideoQuality(subtitle: subtitle, warning: warning)
+        return VideoQuality(subtitle: subtitle, warning: warning, width: width, height: height, fps: fps, kbps: kbps, path: path)
     }
 
     /// Same sentence as the presenter page's (`Rules.SMALL_CAPTURE_LINE`).
     static let smallCaptureLine = "Your shared window is small, so the room sees it small. Make it bigger, or share the tab or whole screen."
+    /// A WHOLE screen that arrives small is not a small window (owner, 2026-12-16): the browser gave too little.
+    static let smallScreenLine = "The picture is arriving small. Ask the presenter to share again."
+    /// The page's `displaySurface` ("monitor" is a whole screen): which of the two sentences is true.
+    static func smallWarning(surface: String?) -> String { surface == "monitor" ? smallScreenLine : smallCaptureLine }
 
     /// S16: the Presenter card's second line while a sharp still is on the screen: the picture's own line plus "sharp still".
     static func presenterSubtitle(quality: VideoQuality?, fallback: String, sharp: Bool) -> String {
@@ -234,7 +254,6 @@ enum StageConsoleRules {
     static let firstSlideReason = "This is the first slide."
     static let lastSlideReason = "This is the last slide."
     static let noNoteReason = "Type a note first."
-    static let notRecordingReason = "Start recording first."
     static func noteReason(draft: String) -> String? {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noNoteReason : nil
     }
@@ -314,7 +333,7 @@ enum StageConsoleRules {
     static let markMomentTitle = "Add marker"
     static func markMomentHelp(recording: Bool) -> String {
         recording ? "Drops a marker at this moment in the recording, so you can find it later in the editor."
-                  : "Starts working once you record."
+                  : NotesRules.startRecordingReason
     }
     static let stopPresenterHelp = "Takes the presenter\u{2019}s slides off the screen."
     static let onTheScreenTitle = "On the screen"

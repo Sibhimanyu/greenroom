@@ -80,8 +80,7 @@ final class StageConsoleRulesTests: XCTestCase {
     }
 
     func testNotesPromptSaysWhereTheNoteLands() {
-        XCTAssertEqual(R.notesPrompt(clock: "12:48", recording: true), "Type a note. It is saved with the recording at 12:48.")
-        XCTAssertEqual(R.notesPrompt(clock: "0:30", recording: false), "Type a note. It is saved with this session at 0:30.")
+        XCTAssertEqual(NotesRules.prompt(clock: "12:48"), "Type a note. It is saved with the recording at 12:48.")
     }
 
     func testCameraDetail() {
@@ -238,16 +237,37 @@ final class StageConsoleRulesTests: XCTestCase {
     func testPresenterQualityLine() {
         let good = StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "none")
         XCTAssertEqual(good.subtitle, "1920\u{00D7}1080 \u{00B7} 30 fps \u{00B7} 4.2 Mbps"); XCTAssertNil(good.warning)
-        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "bandwidth").warning, "Limited by their internet")
-        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "cpu").warning, "Limited by their computer")
-        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 8, kbps: 400, limit: nil).warning, "Picture may look soft")
-        XCTAssertEqual(StageConsoleRules.videoQuality(width: 960, height: 540, fps: 30, kbps: 900, limit: "none").warning, "Picture may look soft")
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "bandwidth").warning, "Their internet is limiting the picture. Ask them to try a stronger connection.")
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "cpu").warning, "Their computer is limiting the picture. Ask them to close other apps.")
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 8, kbps: 400, limit: nil).warning, "The picture may look soft. Ask them to share a bigger window or the whole screen.")
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 960, height: 540, fps: 30, kbps: 900, limit: "none").warning, "The picture may look soft. Ask them to share a bigger window or the whole screen.")
+    }
+
+    func testTheSidebarStartsJustBelowTheTrafficLightsOnceNotTwice() {
+        let r = StageConsoleRules.self
+        // Windowed: the title bar's own inset (63) already clears the lights (55); only the last 4 pt of the 12 pt gap is added.
+        XCTAssertEqual(r.sidebarTopInset(safeTop: 63, fullScreen: false), 4)
+        XCTAssertEqual(r.sidebarTopInset(safeTop: 70, fullScreen: false), 0)
+        // A smaller inset gets only what is missing.
+        XCTAssertEqual(r.sidebarTopInset(safeTop: 40, fullScreen: false), 27)
+        XCTAssertEqual(r.sidebarTopInset(safeTop: 0, fullScreen: false), 67)
+        // Full screen has no traffic lights: a plain margin, whatever the inset.
+        XCTAssertEqual(r.sidebarTopInset(safeTop: 52, fullScreen: true), r.sidebarMargin)
+        XCTAssertEqual(r.sidebarTopInset(safeTop: 0, fullScreen: true), r.sidebarMargin)
+    }
+
+    func testASmallWholeScreenIsNotCalledASmallWindow() {
+        let q = StageConsoleRules.videoQuality(width: 640, height: 412, fps: 19, kbps: 300, limit: "none", path: .data, small: true, surface: "monitor")
+        XCTAssertEqual(q.warning, "The picture is arriving small. Ask the presenter to share again.")
+        XCTAssertFalse(q.warning?.contains("window") ?? true)
+        let w = StageConsoleRules.videoQuality(width: 640, height: 413, fps: 19, kbps: 300, limit: "none", path: .data, small: true, surface: "window")
+        XCTAssertEqual(w.warning, StageConsoleRules.smallCaptureLine)
     }
 
     func testAddMarkerWords() {
         XCTAssertEqual(StageConsoleRules.markMomentTitle, "Add marker")
         XCTAssertEqual(StageConsoleRules.markMomentHelp(recording: true),
                        "Drops a marker at this moment in the recording, so you can find it later in the editor.")
-        XCTAssertEqual(StageConsoleRules.markMomentHelp(recording: false), "Starts working once you record.")
+        XCTAssertEqual(StageConsoleRules.markMomentHelp(recording: false), "Start recording to add notes.")
     }
 }

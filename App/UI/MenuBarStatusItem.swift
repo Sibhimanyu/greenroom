@@ -303,7 +303,8 @@ final class MenuBarStatusItem: NSObject {
         case .quit: NSApp.terminate(nil)
         case .toggleRecording: coordinator.toggleRecording(from: .menuBar)
         case .togglePause: coordinator.togglePauseRecording()
-        case .toggleNotes: if let controls = coordinator.meetingControls { controls.toggleNotes() } else { notes.toggle() }
+        case .toggleNotes:
+            notes.guardedToggle { if let controls = coordinator.meetingControls { controls.toggleNotes() } else { notes.toggle() } }
         case .snapBack: coordinator.snapWindowsBack()
         case .toggleSpeakerTile: coordinator.toggleSpeakerTile()
         case .toggleDrawing: coordinator.toggleDrawing()

@@ -12,6 +12,8 @@ struct QuestionRow: View {
     let perform: (QuestionAction) -> Void
     /// Sends a private reply (S9.11); nil hides the Reply button (a surface that cannot reply).
     var reply: ((String) -> Void)? = nil
+    /// Vote counts show only while everyone sees all questions (`QuestionsRules.listView`).
+    var showsVotes = true
     @State private var replying = false
     @State private var draft = ""
 
@@ -21,8 +23,12 @@ struct QuestionRow: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(q.text).font(.system(size: 12)).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(q.status == .answered ? .secondary : .primary)
-            Text([QuestionsRules.listName(q).isEmpty ? nil : QuestionsRules.listName(q), "\(q.votes) \(q.votes == 1 ? "vote" : "votes")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            let meta = [QuestionsRules.listName(q).isEmpty ? nil : QuestionsRules.listName(q),
+                        showsVotes ? "\(q.votes) \(q.votes == 1 ? "vote" : "votes")" : nil]
+                .compactMap { $0 }.joined(separator: " \u{00B7} ")
+            if !meta.isEmpty {
+                Text(meta).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
             HStack(spacing: 6) {
                 let split = QuestionsRules.rowActions(for: q.status)
                 Spacer(minLength: 0)

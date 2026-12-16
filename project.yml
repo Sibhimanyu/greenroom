@@ -327,6 +327,7 @@ targets:
       - path: App/Stage/StartingScene.swift
       - path: App/Stage/RecordingStartRules.swift
       - path: App/Stage/RecordingPhase.swift
+      - path: App/Recording/NotesRules.swift
       - path: App/Stage/ChatIntakeRules.swift
       - path: App/UI/RecordingPanel/RecordingPanelRules.swift
       - path: App/Stage/ShotTileRules.swift
@@ -480,6 +481,7 @@ targets:
       - path: App/Presentation/CardOwnerRules.swift
       - path: App/Presentation/HostSlideRules.swift
       - path: App/UI/StageConsole/StageConsoleRules.swift
+      - path: App/UI/StageConsole/PresenterCardRules.swift
       - path: App/Stage/OwnSlideRules.swift
       - path: App/UI/StageConsole/StageSessionRules.swift
       - path: App/Questions/QuestionsRules.swift

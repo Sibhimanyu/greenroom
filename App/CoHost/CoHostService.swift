@@ -643,11 +643,14 @@ final class CoHostService: ObservableObject {
         case .declineKnock(let id): a.declineKnock(id)
         case .pickMic(let id): a.pickMic(id)
         case .setMacSound(let on): a.setMacSound(on)
-        case .markMoment: a.markMoment()
+        case .markMoment:
+            if let reason = SessionNotes.shared.noteBlockNow { return reason }   // NotesRules, the one rule
+            a.markMoment()
         case .toggleProjector: a.toggleProjector()
         case .pickSlide(let id): a.pickSlide(id)
         case .removeSlide(let id): a.removeSlide(id)
         case .note(let text):
+            if let reason = SessionNotes.shared.noteBlockNow { return reason }
             if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
         case .addQuestion, .setEveryoneSees, .replyQuestion: break   // `run` answers these after the service has
         case .addSlide: break   // `run` sends it to `importUpload`

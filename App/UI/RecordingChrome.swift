@@ -266,6 +266,7 @@ private struct RecordingControlBarView: View {
                 spoken: notes.effectiveEnabled ? "Close the notes bar" : "Open the notes bar") {
                 notes.toggle()
             }
+            .unavailable(because: notes.openBlockReason)
             BarDivider()
             BarRedButton(title: "End", width: L.recordOnlyStop,
                          help: MeetingBarModel.help("End and save the recording", .toggleRecording, bindings),

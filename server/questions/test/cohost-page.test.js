@@ -217,3 +217,18 @@ test('the confirm fill drains from what is left, on the Mac clock', () => {
   // The page's own two-step: a 3 s window.
   assert.deepStrictEqual(R.drain(8000, 3000, 6500), { from: 50, ms: 1500 });
 });
+
+test('the Top / New switch and vote counts exist only while everyone sees all questions', () => {
+  assert.deepStrictEqual(R.questionView(true, 'top'), { showsSwitch: true, mode: 'top', showsVotes: true });
+  assert.deepStrictEqual(R.questionView(true, 'new'), { showsSwitch: true, mode: 'new', showsVotes: true });
+  assert.deepStrictEqual(R.questionView(false, 'top'), { showsSwitch: false, mode: 'new', showsVotes: false });
+  assert.strictEqual(R.questionView(true, 'top').mode, 'top', 'the last choice comes back');
+});
+
+test('notes and markers need an open take (rolling or paused)', () => {
+  assert.strictEqual(R.notesBlock({ recording: true, paused: false, saving: false }), null);
+  assert.strictEqual(R.notesBlock({ recording: true, paused: true, saving: false }), null);
+  assert.strictEqual(R.notesBlock({ recording: false }), 'Start recording to add notes.');
+  assert.strictEqual(R.notesBlock({ recording: false, saving: true }), 'Start recording to add notes.');
+  assert.strictEqual(R.notesBlock(null), 'Start recording to add notes.');
+});

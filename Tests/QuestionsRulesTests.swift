@@ -19,6 +19,14 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.ordered(list, by: .new).map(\.id), ["2", "1", "3"])
     }
 
+    func testSwitchAndVotesShowOnlyWhenEveryoneSeesAllQuestions() {
+        let on = QuestionsRules.listView(everyoneSees: true, choice: .top)
+        XCTAssertEqual(on, .init(showsSwitch: true, order: .top, showsVotes: true))
+        let off = QuestionsRules.listView(everyoneSees: false, choice: .top)
+        XCTAssertEqual(off, .init(showsSwitch: false, order: .new, showsVotes: false), "newest first, no votes, no switch")
+        XCTAssertEqual(QuestionsRules.listView(everyoneSees: true, choice: .top).order, .top, "the last choice comes back")
+    }
+
     func testShowingReplacesTheShownOne() {
         let list = [q("1", status: .shown), q("2")]
         XCTAssertEqual(QuestionsRules.changes(.show, id: "2", in: list),

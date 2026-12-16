@@ -264,6 +264,11 @@ test('action validation: every type, bad arguments, server-only addSlide, Mac-on
   assert.strictEqual((await act(c, a, 'r2', 'replyQuestion', { questionId: '123456', text: '' })).status, 200);
   assert.strictEqual((await act(c, a, 'r3', 'replyQuestion', { questionId: '123456', text: 'x'.repeat(501) })).status, 400);
   assert.strictEqual((await act(c, a, 'r4', 'replyQuestion', { text: 'no id' })).status, 400);
+  assert.ok(C.ACTION_TYPES.includes('editQuestion'));
+  assert.strictEqual((await act(c, a, 'e1', 'editQuestion', { questionId: '123456', text: '  Fixed   words ' })).status, 200);
+  assert.strictEqual((await act(c, a, 'e2', 'editQuestion', { questionId: '123456', text: '   ' })).status, 400);
+  assert.strictEqual((await act(c, a, 'e3', 'editQuestion', { questionId: '123456', text: 'x'.repeat(281) })).status, 400);
+  assert.strictEqual((await act(c, a, 'e4', 'editQuestion', { text: 'no id' })).status, 400);
   assert.ok(C.ACTION_TYPES.includes('addQuestion'));
   assert.strictEqual((await act(c, a, 'q1', 'addQuestion', { text: '  Why now?  ' })).status, 200);
   assert.strictEqual((await act(c, a, 'q2', 'addQuestion', { text: '   ' })).status, 400);

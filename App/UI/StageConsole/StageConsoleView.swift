@@ -48,6 +48,7 @@ struct StageConsoleActions {
     var perform: (QuestionAction, String) -> Void = { _, _ in }
     var addQuestion: (String) -> Void = { _ in }
     var replyToQuestion: (String, String) -> Void = { _, _ in }
+    var editQuestion: (String, String) -> Void = { _, _ in }
     var setEveryoneSees: (Bool) -> Void = { _ in }
     var startFresh: () -> Void = {}
     var allowKnock: (String) -> Void = { _ in }
@@ -439,9 +440,24 @@ struct StageConsoleSidebar: View {
             }
             .sheet(item: $teamQR) { role in
                 if let team = model.teamCode {
-                    TeamCodeJoinSheet(code: team, role: role, newCode: model.actions.newTeamCode) { teamQR = nil }
+                    TeamCodeJoinSheet(code: team, role: role, knock: sheetKnock(role), newCode: model.actions.newTeamCode) { teamQR = nil }
                 }
             }
+        }
+    }
+
+    /// The oldest knock for the role whose QR is open, so the sheet shows it the moment the scan lands. Allow lets them in
+    /// and closes the sheet (its job is done); Decline keeps it open for the next scan.
+    private func sheetKnock(_ role: QuestionsRules.TeamLinkRole) -> ScanToJoinKnock? {
+        switch role {
+        case .presenter:
+            guard let k = model.knock else { return nil }
+            return ScanToJoinKnock(text: StageKnockRules.wantsToPresent(k.label),
+                                   allow: { model.actions.allowKnock(k.id); teamQR = nil }, decline: { model.actions.declineKnock(k.id) })
+        case .cohost:
+            guard let r = model.cohost.requests.first else { return nil }
+            return ScanToJoinKnock(text: CoHostRules.knockLine(r.label),
+                                   allow: { model.actions.cohostAllow(r.id); teamQR = nil }, decline: { model.actions.cohostDecline(r.id) })
         }
     }
 
@@ -694,7 +710,7 @@ struct StageConsoleSidebar: View {
 /// Someone asks to present or to co-host. The whole sentence on as many lines as it needs, then Allow and Decline. It slides and
 /// fades in (250ms ease-out), and its amber edge breathes about every 2 s until a button is pressed (the row is gone then).
 /// Reduce Motion: no slide, no breathing, a steady edge. Amber is the token `Brand.net`.
-private struct KnockRow: View {
+struct KnockRow: View {
     let text: String
     let allow: () -> Void
     let decline: () -> Void

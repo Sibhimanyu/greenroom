@@ -113,6 +113,15 @@ function cleanReply(body) {
   return { ok: true, text };
 }
 
+// The host's or a co-host's rewording of a question: cleaned like a new question; empty is refused.
+function cleanEdit(body) {
+  if (!body || typeof body !== 'object' || typeof body.text !== 'string') return { ok: false, error: 'bad request' };
+  const text = cleanText(body.text);
+  if (!text) return { ok: false, error: 'A question cannot be empty.' };
+  if (text.length > MAX_QUESTION) return { ok: false, error: `Keep it under ${MAX_QUESTION} characters.` };
+  return { ok: true, text };
+}
+
 // What one audience device may see (S9.11). Everyone-sees ON: every question, and only the asker's own carry their reply.
 // OFF (the default): only the device's own questions. `deviceId` never leaves the server. Hidden ones are already filtered.
 function publicView(questions, deviceId, everyoneSees) {
@@ -121,7 +130,7 @@ function publicView(questions, deviceId, everyoneSees) {
 }
 
 module.exports = {
-  MAX_REPLY, cleanReply, publicView,
+  MAX_REPLY, cleanReply, cleanEdit, publicView,
   CODE_LENGTH, SESSION_TTL_MS, LEGACY_TTL_MS, TOUCH_EVERY_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
   makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,
   isValidRowId, parseSince, isExpired, openedAt, inVisit, cleanText, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,

@@ -7,7 +7,7 @@
 //  a list of states, so nothing is lost when a question is shown twice, reopened, or still on screen when the recording stops.
 //  The files sit beside the take like chat and reactions: a crash-safe `.questions.jsonl` (one line per event, appended as it
 //  happens) and the final `.questions.json` (`{"version":1,"events":[...]}`) written when the take ends.
-//  A private reply is logged as "a reply was sent" and never its words (Q2.7). Foundation only; the tests compile this file.
+//  An edit is logged with the old and the new words. A private reply is logged as "a reply was sent" and never its words (Q2.7). Foundation only; the tests compile this file.
 //
 
 import Foundation
@@ -15,7 +15,7 @@ import Foundation
 /// One thing that happened to one question.
 struct QuestionLogEvent: Codable, Equatable {
     enum Kind: String, Codable, Equatable {
-        case asked, shown, offScreen, answered, reopened, replied, deleted, restored
+        case asked, shown, offScreen, answered, reopened, replied, edited, deleted, restored
     }
 
     /// Why a question left the screen.
@@ -39,6 +39,8 @@ struct QuestionLogEvent: Codable, Equatable {
     var end: End?
     /// `asked` and `shown` written when the recording began: the question was already there.
     var before: Bool?
+    /// `edited` only: the words before this edit (`text` holds the new ones). The log keeps every version, so nothing is lost.
+    var was: String?
 }
 
 /// The two files of a take's questions.

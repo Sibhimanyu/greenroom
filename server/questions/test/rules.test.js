@@ -68,3 +68,12 @@ test('expiry and order', () => {
   ].sort(R.publicOrder);
   assert.deepEqual(qs.map((q) => q.id), ['d', 'c', 'b', 'a']);
 });
+
+test('cleanEdit: cleaned like a new question, empty and over-long refused', () => {
+  assert.deepEqual(R.cleanEdit({ text: '  a\u0007  b\n c ' }), { ok: true, text: 'a b c' });
+  assert.equal(R.cleanEdit({ text: ' \n ' }).ok, false);
+  assert.equal(R.cleanEdit({ text: 'x'.repeat(R.MAX_QUESTION + 1) }).ok, false);
+  assert.equal(R.cleanEdit({ text: 'x'.repeat(R.MAX_QUESTION) }).ok, true);
+  assert.equal(R.cleanEdit({}).ok, false);
+  assert.equal(R.cleanEdit(null).ok, false);
+});

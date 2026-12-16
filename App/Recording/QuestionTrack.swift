@@ -22,7 +22,13 @@ struct QuestionTrack: Equatable {
 
     struct Item: Equatable, Identifiable {
         var id: String
+        /// The latest words (an edit replaces them).
         var text = ""
+        /// The words as first logged, kept when they were edited.
+        var originalText = ""
+        /// When the words were edited (seconds).
+        var editedAt: [Double] = []
+        var wasEdited: Bool { !editedAt.isEmpty }
         /// The asker's name; empty for the host's own or when not known.
         var name = ""
         var by: String?
@@ -74,6 +80,7 @@ struct QuestionTrack: Equatable {
                     items[i].askedAt = e.t
                     items[i].askedBefore = e.before ?? false
                     items[i].text = e.text ?? items[i].text
+                    if items[i].originalText.isEmpty { items[i].originalText = items[i].text }
                     items[i].name = e.name ?? items[i].name
                     items[i].by = e.by
                 }
@@ -89,6 +96,10 @@ struct QuestionTrack: Equatable {
                 items[i].answeredAt = nil
             case .replied:
                 items[i].repliedAt.append(e.t)
+            case .edited:
+                if items[i].originalText.isEmpty { items[i].originalText = e.was ?? items[i].text }
+                if let t = e.text { items[i].text = t }
+                items[i].editedAt.append(e.t)
             case .deleted:
                 close(i, at: e.t, by: .deleted)
                 items[i].deleted = true

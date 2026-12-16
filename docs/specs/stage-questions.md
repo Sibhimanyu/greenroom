@@ -17,6 +17,7 @@ A question is in one of two piles, **Open** or **Answered**. Being on screen is 
 - Q1.1 Only one question is on screen. Showing another puts the first one back in Open; it is not marked answered.
 - Q1.2 Delete has no "are you sure": the row goes and an Undo is offered for a few seconds.
 - Q1.3 A private reply never changes the pile.
+- Q1.9 (owner, 2026-12-16) The host and co-hosts can edit a question's words before or while it is shown (fix spelling, change words they do not like): an Edit control on every row (Open, On screen, and in the menu of Answered ones) turns the words into a field; Return saves, Esc cancels, empty is refused and the field stays. The new words ARE the question: the room card, the recording's card, the Mac card, the co-host list and the audience's own list all show them (`POST /question/:id/edit {text}`, cleaned and limited like asking; co-host action `editQuestion {questionId, text}`). The Mac's question log keeps the old words (Q2.9); the service keeps no copy and no flag, so "Edited" on a row is shown only for edits this Mac saw.
 - Q1.4 Service statuses are unchanged: `new` = Open, `shown` = Open and on screen, `answered` = Answered, `hidden` = deleted.
 
 ## Q2. What is kept, and how
@@ -37,6 +38,7 @@ list of states, so nothing is lost when a question is shown twice, reopened, or 
 - Q2.6 **Notes and questions overlap freely.** They are separate files on the same clock, and neither points at the other. "This note was taken
   while that question was on screen" is worked out from the times when it is shown, so editing or deleting one never breaks the other.
 - Q2.7 Private replies: the log keeps that a reply was sent and when, never its words (a session folder gets shared).
+- Q2.9 An edit is the event `edited` (`text` = the new words, `was` = the old, `by` = who). `QuestionTrack` reads the latest words as the question's text and keeps the first (`originalText`) and when it was edited (`editedAt`). Edits from a co-host are logged too, because the log is written wherever the list changes.
 - Q2.8 An older reader ignores the file; a take without it simply has no Questions lane.
 
 ## Q3. Where it shows

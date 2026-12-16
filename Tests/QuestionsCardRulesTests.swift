@@ -33,10 +33,10 @@ final class QuestionsCardRulesTests: XCTestCase {
         let c = card([q("1"), q("2", .shown), q("3")])
         XCTAssertEqual(c.onScreen?.id, "2")
         XCTAssertEqual(c.open.map(\.id), ["3", "1"])
-        XCTAssertEqual(c.onScreen?.buttons.map(\.title), ["Answered", "Hide"])
+        XCTAssertEqual(c.onScreen?.buttons.map(\.title), ["Answered", "Hide", "Edit"])
         XCTAssertEqual(c.onScreen?.buttons.first?.control, .action(.answered))
         XCTAssertTrue(c.onScreen?.buttons.first?.prominent == true)
-        XCTAssertEqual(c.onScreen?.buttons.last?.control, .action(.hide))
+        XCTAssertEqual(c.onScreen?.buttons.map(\.control), [.action(.answered), .action(.hide), .edit])
         XCTAssertTrue(c.onScreen?.menu.isEmpty == true)
     }
 
@@ -54,8 +54,8 @@ final class QuestionsCardRulesTests: XCTestCase {
     // Q1 table: Open row.
     func testOpenRowButtons() {
         let row = card([q("1")]).open[0]
-        XCTAssertEqual(row.buttons.map(\.title), ["Show", "Reply"])
-        XCTAssertEqual(row.buttons.map(\.control), [.action(.show), .reply])
+        XCTAssertEqual(row.buttons.map(\.title), ["Show", "Reply", "Edit"])
+        XCTAssertEqual(row.buttons.map(\.control), [.action(.show), .reply, .edit])
         XCTAssertTrue(row.buttons[0].prominent)
         XCTAssertEqual(row.menu.map(\.title), ["Mark answered", "Delete"])
         XCTAssertEqual(row.menu.map(\.control), [.action(.answered), .action(.remove)])
@@ -67,12 +67,22 @@ final class QuestionsCardRulesTests: XCTestCase {
         XCTAssertEqual(row.reply, "Thanks")
     }
 
+    // Q1.9: the words can be edited; a row whose words changed says so.
+    func testEveryRowCanBeEditedAndShowsEditedOnlyWhenChanged() {
+        XCTAssertEqual(card([q("1", .shown)]).onScreen?.buttons.last?.control, .edit)
+        XCTAssertEqual(card([q("1")]).open[0].buttons.last?.title, QuestionsRules.editTitle)
+        XCTAssertTrue(card([q("1", .answered)]).answered[0].menu.contains { $0.control == .edit })
+        var changed = q("1"); changed.edited = true
+        XCTAssertTrue(card([changed]).open[0].edited)
+        XCTAssertFalse(card([q("2")]).open[0].edited)
+    }
+
     // Q1 table: Answered row.
     func testAnsweredRowIsQuietWithReopenShowAgainDelete() {
         let row = card([q("1", .answered)]).answered[0]
         XCTAssertTrue(row.buttons.isEmpty)
-        XCTAssertEqual(row.menu.map(\.title), ["Reopen", "Show again", "Delete"])
-        XCTAssertEqual(row.menu.map(\.control), [.action(.reopen), .action(.show), .action(.remove)])
+        XCTAssertEqual(row.menu.map(\.title), ["Edit", "Reopen", "Show again", "Delete"])
+        XCTAssertEqual(row.menu.map(\.control), [.edit, .action(.reopen), .action(.show), .action(.remove)])
     }
 
     // Q4.7

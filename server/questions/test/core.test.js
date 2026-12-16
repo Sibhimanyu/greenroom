@@ -25,6 +25,7 @@ function fakeStore() {
     async countVotes(q) { return s.votes.filter((v) => v.question_id === q).length; },
     async deleteVote(q, d) { s.votes = s.votes.filter((v) => !(v.question_id === q && v.device_id === d)); },
     async setReply(id, text) { s.qs[id].reply = text; },
+    async setText(id, text) { s.qs[id].text = text; },
     async setEveryoneSees(c, on) { s.sessions[c].everyone_sees = on; },
     async setVotes(id, n) { s.qs[id].votes = n; },
     async countSessionQuestions(c) { return Object.values(s.qs).filter((q) => q.session_code === c).length; },
@@ -378,6 +379,27 @@ test('S9.11 settings and reply: bad input, empty reply clears, host key required
   await call('POST', `/api/questions/question/${id}/reply`, { headers: H, body: { text: 'hi' } });
   await call('POST', `/api/questions/question/${id}/reply`, { headers: H, body: { text: '   ' } });
   assert.equal((await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: 'device-aaaa1111' } })).body.questions[0].reply, undefined);
+});
+
+test('edit: host key required, cleaned like asking, empty and too long refused, everyone sees the new words', async () => {
+  const { call, code, hostKey, events } = await setup(1000, { private: true });
+  const H = { 'x-host-key': hostKey };
+  const A = 'device-aaaa1111';
+  const id = (await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'Teh question', deviceId: A } })).body.id;
+  const url = `/api/questions/question/${id}/edit`;
+  assert.equal((await call('POST', url, { body: { text: 'The question' } })).status, 403);
+  assert.equal((await call('POST', url, { headers: { 'x-host-key': 'wrong' }, body: { text: 'The question' } })).status, 403);
+  assert.equal((await call('POST', url, { headers: H, body: { text: '   ' } })).status, 400);
+  assert.equal((await call('POST', url, { headers: H, body: {} })).status, 400);
+  assert.equal((await call('POST', url, { headers: H, body: { text: 'x'.repeat(281) } })).status, 400);
+  const before = events.length;
+  const ok = await call('POST', url, { headers: H, body: { text: '  The\u0007  question\n here ' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.text, 'The question here');
+  assert.ok(events.length > before, 'the change is announced like a status change');
+  assert.equal((await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: A } })).body.questions[0].text, 'The question here');
+  assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: H })).body.questions[0].text, 'The question here');
+  assert.equal((await call('POST', `/api/questions/question/999999999/edit`, { headers: H, body: { text: 'x' } })).status, 404);
 });
 
 test('S9.11 un-vote: takes the one vote back, counts follow, a repeat does nothing', async () => {

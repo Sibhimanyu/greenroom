@@ -282,6 +282,19 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.cleanReply(String(repeating: "a", count: 500)), .ok(String(repeating: "a", count: 500)))
     }
 
+    func testEditRequestAndHelpers() {
+        XCTAssertEqual(QuestionsRules.editURL("123456")?.path, "/api/questions/question/123456/edit")
+        XCTAssertEqual(QuestionsRules.editBody("Hi")["text"] as? String, "Hi")
+        XCTAssertEqual(QuestionsRules.cleanQuestion("  Fixed\n words "), .ok("Fixed words"))
+        let old = [AudienceQuestion(id: "1", text: "Teh", name: "", votes: 0, status: .new, created: "a"),
+                   AudienceQuestion(id: "2", text: "Same", name: "", votes: 0, status: .new, created: "b")]
+        var new = old
+        new = QuestionsRules.editing(id: "1", to: "The", in: new)
+        XCTAssertEqual(new.map(\.text), ["The", "Same"])
+        XCTAssertEqual(QuestionsRules.editedIDs(from: old, to: new), ["1"])
+        XCTAssertEqual(QuestionsRules.markingEdited(new, ["1"]).map(\.edited), [true, false])
+    }
+
     func testReplyAndSettingsRequests() {
         XCTAssertEqual(QuestionsRules.replyURL("123456")?.path, "/api/questions/question/123456/reply")
         XCTAssertEqual(QuestionsRules.settingsURL("483920")?.path, "/api/questions/session/483920/settings")

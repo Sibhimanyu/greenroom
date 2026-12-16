@@ -18,6 +18,7 @@
 //   GET  /session/:code/questions?since=<iso>                    -> {questions}
 //   POST /question/:id/status              {status}
 //   POST /question/:id/reply               {text}                (private reply to the asker; empty takes it back)
+//   POST /question/:id/edit                {text}                (new words for the question; cleaned like asking, empty refused)
 //   POST /session/:code/team-code                               -> {teamCode, previous}  (New code: same session)
 //   POST /session/:code/settings           {everyoneSees: bool}
 //   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
@@ -224,7 +225,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     return err(404, 'not found');
   }
 
-  if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'unvote' || c === 'status' || c === 'reply') && method === 'POST') {
+  if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'unvote' || c === 'status' || c === 'reply' || c === 'edit') && method === 'POST') {
     const hit = cache && cache.findQuestion(b);
     const q = hit ? hit.q : await store.getQuestion(b);
     const session = q && (await liveSession(store, q.session_code, now, cache));
@@ -238,6 +239,16 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (cache) cache.patchQuestion(session.code, q.id, { status: to });
       notify(session.code);
       return out(200, { id: q.id, status: to });
+    }
+
+    if (c === 'edit') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      const v = R.cleanEdit(body);
+      if (!v.ok) return err(400, v.error);
+      try { await store.setText(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }
+      if (cache) cache.patchQuestion(session.code, q.id, { text: v.text });
+      notify(session.code);
+      return out(200, { id: q.id, text: v.text });
     }
 
     if (c === 'reply') {

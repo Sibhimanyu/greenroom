@@ -51,6 +51,8 @@ enum QuestionsCardRules {
     enum Control: Equatable {
         case action(QuestionAction)
         case reply
+        /// The words become an inline field; Return saves them (Q1.9).
+        case edit
     }
 
     struct Button: Equatable {
@@ -69,6 +71,8 @@ enum QuestionsCardRules {
         /// it has been up; for an Answered row "Answered 12:48".
         var meta: String
         var reply: String
+        /// The words were changed by the host or a co-host: a small "Edited" mark.
+        var edited = false
         var buttons: [Button]
         var menu: [Button]
     }
@@ -105,9 +109,10 @@ enum QuestionsCardRules {
         let live = all.filter { $0.status != .hidden }
         let onScreenQ = QuestionsRules.shown(in: live)
 
+        let editButton = Button(control: .edit, title: QuestionsRules.editTitle)
         func row(_ q: AudienceQuestion, _ buttons: [Button], _ menu: [Button], line: [String]) -> Row {
             Row(id: q.id, text: q.text, isLong: q.text.count > longTextLimit,
-                meta: line.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), reply: q.reply, buttons: buttons, menu: menu)
+                meta: line.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), reply: q.reply, edited: q.edited, buttons: buttons, menu: menu)
         }
         func who(_ q: AudienceQuestion) -> String {
             let name = QuestionsRules.listName(q)
@@ -119,7 +124,7 @@ enum QuestionsCardRules {
         if let q = onScreenQ {
             let since = moments.shownSince[q.id]
             onScreen = row(q, [Button(control: .action(.answered), title: "Answered", prominent: true),
-                               Button(control: .action(.hide), title: "Hide")], [],
+                               Button(control: .action(.hide), title: "Hide"), editButton], [],
                            line: [who(q), votes(q), since.map { "up " + upFor(from: $0, now: now) } ?? ""])
         }
 
@@ -130,7 +135,8 @@ enum QuestionsCardRules {
         }
         let open = openSorted.map { q in
             row(q, [Button(control: .action(.show), title: "Show", prominent: true),
-                    Button(control: .reply, title: q.reply.isEmpty ? QuestionsRules.replyTitle : QuestionsRules.editReplyTitle)],
+                    Button(control: .reply, title: q.reply.isEmpty ? QuestionsRules.replyTitle : QuestionsRules.editReplyTitle),
+                    editButton],
                 [Button(control: .action(.answered), title: "Mark answered"), Button(control: .action(.remove), title: "Delete")],
                 line: [who(q), votes(q), ago(created: q.created, now: now)])
         }
@@ -144,7 +150,7 @@ enum QuestionsCardRules {
             }
         }
         let answered = answeredSorted.map { q in
-            row(q, [], [Button(control: .action(.reopen), title: "Reopen"), Button(control: .action(.show), title: "Show again"),
+            row(q, [], [editButton, Button(control: .action(.reopen), title: "Reopen"), Button(control: .action(.show), title: "Show again"),
                         Button(control: .action(.remove), title: "Delete")],
                 line: [who(q), answeredLabel(moments.answered[q.id], locale: locale, zone: zone)])
         }

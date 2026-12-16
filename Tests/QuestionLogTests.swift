@@ -113,6 +113,18 @@ final class QuestionLogRulesTests: XCTestCase {
         XCTAssertEqual(diff([q("a", reply: "one")], [q("a", reply: "")]), [])
     }
 
+    // Q2.9: an edit is logged with the old and the new words, whoever made it.
+    func testAnEditIsLoggedWithOldAndNewWords() {
+        let events = QuestionLogRules.events(from: [q("a", text: "Teh plan?")], to: [q("a", text: "The plan?")], by: "Co-host Ravi")
+        XCTAssertEqual(kinds(events), ["edited a"])
+        XCTAssertEqual(events[0].text, "The plan?")
+        XCTAssertEqual(events[0].was, "Teh plan?")
+        XCTAssertEqual(events[0].by, "Co-host Ravi")
+        XCTAssertEqual(diff([q("a", text: "Same")], [q("a", text: "Same")]), [])
+        let line = QuestionLogStore.jsonLine(events[0]).flatMap { QuestionLogStore.parseLines($0) }
+        XCTAssertEqual(line?.first?.was, "Teh plan?")
+    }
+
     // Start fresh: nobody deleted anything; only the screen clears
     func testStartFreshClearsTheScreenAndDeletesNothing() {
         XCTAssertEqual(diff([q("a", .shown), q("b"), q("c", .answered)], []), ["offScreen a hidden"])
@@ -282,8 +294,8 @@ final class QuestionLogStoreTests: XCTestCase {
 
 final class QuestionTrackTests: XCTestCase {
     private func e(_ kind: QuestionLogEvent.Kind, _ id: String, _ t: Double, end: QuestionLogEvent.End? = nil,
-                   text: String? = nil, name: String? = nil, before: Bool? = nil) -> QuestionLogEvent {
-        QuestionLogEvent(t: t, at: "", event: kind, id: id, text: text, name: name, by: nil, end: end, before: before)
+                   text: String? = nil, name: String? = nil, before: Bool? = nil, was: String? = nil) -> QuestionLogEvent {
+        QuestionLogEvent(t: t, at: "", event: kind, id: id, text: text, name: name, by: nil, end: end, before: before, was: was)
     }
 
     func testSpansAnsweredAndAsked() {
@@ -362,6 +374,16 @@ final class QuestionTrackTests: XCTestCase {
 
     func testRepliedKeepsOnlyWhen() {
         XCTAssertEqual(QuestionTrack.read([e(.asked, "a", 0), e(.replied, "a", 14)], takeEnd: 20).items[0].repliedAt, [14])
+    }
+
+    func testEditedKeepsTheFirstWordsAndUsesTheLatest() {
+        let item = QuestionTrack.read([e(.asked, "a", 0, text: "Teh plan?"), e(.edited, "a", 30, text: "The plan?", was: "Teh plan?"),
+                                       e(.edited, "a", 50, text: "The plan, please?", was: "The plan?")], takeEnd: 60).items[0]
+        XCTAssertEqual(item.text, "The plan, please?")
+        XCTAssertEqual(item.originalText, "Teh plan?")
+        XCTAssertEqual(item.editedAt, [30, 50])
+        XCTAssertTrue(item.wasEdited)
+        XCTAssertFalse(QuestionTrack.read([e(.asked, "a", 0, text: "Hi")], takeEnd: 9).items[0].wasEdited)
     }
 
     // Q2.6: from the times only

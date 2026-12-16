@@ -193,6 +193,10 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(R.decode(type: "replyQuestion", args: ["questionId": "7", "text": " ok "]), .command(.replyQuestion("7", "ok")))
         XCTAssertEqual(R.decode(type: "replyQuestion", args: ["questionId": "7", "text": ""]), .command(.replyQuestion("7", "")))
         XCTAssertEqual(R.decode(type: "replyQuestion", args: ["text": "x"]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "editQuestion", args: ["questionId": "7", "text": " Fixed   words "]), .command(.editQuestion("7", "Fixed words")))
+        XCTAssertEqual(R.decode(type: "editQuestion", args: ["questionId": "7", "text": "  "]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "editQuestion", args: ["questionId": "7", "text": String(repeating: "a", count: 281)]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "editQuestion", args: ["text": "x"]), .refused(R.badArgumentsError))
         XCTAssertEqual(R.decode(type: "addQuestion", args: ["text": "   "]), .refused(R.badArgumentsError))
         XCTAssertEqual(R.decode(type: "addQuestion", args: ["text": String(repeating: "a", count: 281)]), .refused(R.badArgumentsError))
     }

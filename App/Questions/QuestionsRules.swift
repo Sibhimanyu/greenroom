@@ -28,6 +28,8 @@ struct AudienceQuestion: Equatable, Identifiable {
     var author: String = ""
     /// The private reply the host or a co-host sent to whoever asked (only the host's list has it; S9.11).
     var reply: String = ""
+    /// Its words were changed by the host or a co-host while this Mac was watching (the service keeps no flag; see `QuestionsService`).
+    var edited: Bool = false
 }
 
 enum QuestionOrder: String, CaseIterable, Equatable {
@@ -343,6 +345,40 @@ enum QuestionsRules {
     static func settingsURL(_ code: String, base: URL = apiBase) -> URL? { sessionURL(code, "settings", base: base) }
     static func settingsBody(everyoneSees: Bool) -> [String: Any] { ["everyoneSees": everyoneSees] }
     static func replyBody(_ text: String) -> [String: Any] { ["text": text] }
+
+    // MARK: Editing a question's words (Q1.9)
+
+    static let editTitle = "Edit"
+    static let editEmpty = "A question cannot be empty."
+    static let editFailed = "That edit didn\u{2019}t go through. Check the connection."
+    static let editPlaceholder = "The question"
+    static let editedMark = "Edited"
+    static func editURL(_ id: String, base: URL = apiBase) -> URL? { url(base: base, path: ["question", id, "edit"]) }
+    static func editBody(_ text: String) -> [String: Any] { ["text": text] }
+
+    /// The list with one question's words replaced.
+    static func editing(id: String, to text: String, in all: [AudienceQuestion]) -> [AudienceQuestion] {
+        all.map { q in
+            guard q.id == id else { return q }
+            var q = q
+            q.text = text
+            return q
+        }
+    }
+
+    /// Ids whose words differ between two lists (a question in both).
+    static func editedIDs(from old: [AudienceQuestion], to new: [AudienceQuestion]) -> Set<String> {
+        let was = Dictionary(old.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+        return Set(new.filter { q in was[q.id].map { $0 != q.text } ?? false }.map(\.id))
+    }
+
+    static func markingEdited(_ all: [AudienceQuestion], _ ids: Set<String>) -> [AudienceQuestion] {
+        guard !ids.isEmpty else { return all }
+        return all.map { q in
+            guard ids.contains(q.id), !q.edited else { return q }
+            var m = q; m.edited = true; return m
+        }
+    }
 
     /// The line under a question that has a reply, in the host's and co-hosts' lists.
     static func repliedLine(_ reply: String) -> String { "Replied: " + reply }

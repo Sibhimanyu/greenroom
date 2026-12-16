@@ -58,6 +58,12 @@ const ACTIONS = {
     const text = a.text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
     return text.length <= MAX_REPLY ? { questionId, text } : null;   // empty takes the reply back
   },
+  editQuestion: (a) => {
+    const questionId = idv(a.questionId);
+    if (!questionId || typeof a.text !== 'string') return null;
+    const text = a.text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text && text.length <= MAX_QUESTION ? { questionId, text } : null;
+  },
   addQuestion: (a) => {
     if (typeof a.text !== 'string') return null;
     const text = a.text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();

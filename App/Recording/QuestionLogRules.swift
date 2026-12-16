@@ -68,6 +68,12 @@ enum QuestionLogRules {
                 let (off, other) = transition(q, from: was.status, to: q.status, replaced: comingOn, by: by)
                 leaving += off
                 rest += other
+                if q.text != was.text {
+                    var e = event(.edited, q, by: by)
+                    e.text = q.text
+                    e.was = was.text
+                    rest.append(e)
+                }
                 if !q.reply.isEmpty, q.reply != was.reply { rest.append(event(.replied, q, by: by)) }
             } else {
                 guard q.status != .hidden else { continue }

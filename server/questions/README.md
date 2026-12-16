@@ -29,6 +29,7 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 | host | `POST /session/:code/team-code` | New code: `{teamCode, previous}`; the stage and co-host rooms keep who is in (old code = alias for tokens only) |
 | host | `POST /session/:code/settings {everyoneSees}` | the one value for "Everyone sees all questions" (also in `GET .../questions`) |
 | host | `POST /question/:id/reply {text}` | private reply to the asker (500 chars; empty takes it back) |
+| host | `POST /question/:id/edit {text}` | new words for the question (cleaned like asking, same max; empty refused); updates the row and the cache, then notifies like a status change. No `edited` flag is stored (no schema change); the Mac's question log keeps the original |
 | host | `GET /session/:code/questions?since=<iso>` | this visit's questions incl. hidden (`since` filters on creation time) |
 | host | `POST /question/:id/status {status}` | `new`, `shown`, `answered` or `hidden` |
 | host | `POST /session/:code/open` | `{open: true, openedAt}`: opens the room for a new, empty visit (`opened_ms = now`), extends expiry. 403 bad key, 404 unknown or expired (the Mac then makes a new room) |

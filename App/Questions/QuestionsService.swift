@@ -66,6 +66,8 @@ final class QuestionsService: ObservableObject {
     private var qrCache: (code: String, png: Data?)?
     /// Who typed each question the host or a co-host added (question id to author), for this session's list only.
     private var authors: [String: String] = [:]
+    /// Questions whose words changed while this Mac was watching (the "Edited" mark; the service keeps no flag).
+    private var editedIDs: Set<String> = []
     private let hostDeviceId = QuestionsRules.hostDeviceId(UUID().uuidString)
 
     /// The recorder's door for the question log: takes a batch of events, true when a take kept them (false: no take is
@@ -137,6 +139,9 @@ final class QuestionsService: ObservableObject {
     /// came back from the service (a co-host's, or a roll-back) and is not known.
     private func setQuestions(_ new: [AudienceQuestion], by: String?) {
         emit(QuestionLogRules.events(from: questions, to: new, by: by), lookup: questions + new)
+        let changed = QuestionsRules.editedIDs(from: questions, to: new)
+        if !changed.isEmpty { editedIDs.formUnion(changed) }
+        let new = QuestionsRules.markingEdited(new, editedIDs)
         var seen = moments
         seen.observe(from: questions, to: new, take: takeClock?(), now: Date())
         if seen != moments { moments = seen }
@@ -229,7 +234,7 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             switch outcome {
             case .opened:
-                self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]
+                self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]; self.editedIDs = []
                 self.publishCards()
                 _ = await self.refresh(code: code, key: key, generation: mine)
             case .newRoom: self.roomLost(generation: mine)
@@ -244,7 +249,7 @@ final class QuestionsService: ObservableObject {
         ledger.drop()
         emit(QuestionLogRules.sessionEnded(questions), lookup: questions)
         code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0
-        pressedShownID = nil; changeChain = nil; authors = [:]
+        pressedShownID = nil; changeChain = nil; authors = [:]; editedIDs = []
         publishCards()
     }
 
@@ -371,7 +376,7 @@ final class QuestionsService: ObservableObject {
         guard mine == generation, pendingChanges == 0 else { return .ok }   // a button press in flight owns the list until it lands
         isOpen = listing.open
         if pendingSettings == 0 { everyoneSees = listing.everyoneSees }
-        let merged = QuestionsRules.withAuthors(listing.questions, authors)
+        let merged = QuestionsRules.markingEdited(QuestionsRules.withAuthors(listing.questions, authors), editedIDs)
         if merged != questions { setQuestions(merged, by: nil); publishCards() }
         return .ok
     }
@@ -478,6 +483,48 @@ final class QuestionsService: ObservableObject {
         guard mine == generation else { return nil }
         _ = await refresh(code: code, key: key, generation: mine)
         return nil
+    }
+
+    /// New words for a question, from the host or a co-host (docs/specs/stage-questions.md Q1.9). The list takes them at
+    /// once, so the room card, the lists and the log follow; the service confirms in the same press order as the status
+    /// buttons, and a refusal puts the old words back. Returns the words for a refusal, nil when it went in (or changed nothing).
+    @discardableResult
+    func editQuestion(id: String, text raw: String, by author: String? = nil) async -> String? {
+        let text: String
+        switch QuestionsRules.cleanQuestion(raw) {
+        case .empty: return QuestionsRules.editEmpty
+        case .tooLong: return QuestionsRules.addTooLong
+        case .ok(let t): text = t
+        }
+        guard hostKey != nil, let old = questions.first(where: { $0.id == id })?.text else { return QuestionsRules.addNotOpen }
+        guard old != text else { return nil }
+        let mine = generation
+        setQuestions(QuestionsRules.editing(id: id, to: text, in: questions), by: author ?? actor)   // at once; the service confirms below
+        publishCards()
+        pendingChanges += 1
+        let previous = changeChain
+        let run = Task { [weak self] () -> Bool in
+            await previous?.value
+            guard let self else { return false }
+            guard let key = self.hostKey, mine == self.generation,
+                  let url = QuestionsRules.editURL(id, base: self.base),
+                  let (_, status) = try? await self.send(url, method: "POST", key: key, json: QuestionsRules.editBody(text)),
+                  (200..<300).contains(status) else { return false }
+            return true
+        }
+        changeChain = Task { _ = await run.value }
+        let ok = await run.value
+        guard mine == generation else { return nil }
+        pendingChanges -= 1
+        if !ok {
+            if questions.first(where: { $0.id == id })?.text == text {
+                setQuestions(QuestionsRules.editing(id: id, to: old, in: questions), by: nil)
+                publishCards()
+            }
+            problem = QuestionsRules.editFailed
+        }
+        if pendingChanges == 0, let code, let key = hostKey { _ = await refresh(code: code, key: key, generation: mine) }
+        return ok ? nil : QuestionsRules.editFailed
     }
 
     /// "Clear": nothing is shown.

@@ -208,6 +208,7 @@ final class StageConsoleFeed: ObservableObject {
         a.markMoment = { SessionNotes.shared.markMoment() }
         a.addQuestion = { text in Task { @MainActor in await QuestionsService.shared.addQuestion(text) } }
         a.replyToQuestion = { id, text in Task { @MainActor in await QuestionsService.shared.reply(to: id, text) } }
+        a.editQuestion = { id, text in Task { @MainActor in await QuestionsService.shared.editQuestion(id: id, text: text) } }
         a.setEveryoneSees = { on in Task { @MainActor in await QuestionsService.shared.setEveryoneSees(on) } }
         a.cohostAllow = { CoHostService.shared.admit($0, allow: true) }
         a.cohostDecline = { CoHostService.shared.admit($0, allow: false) }

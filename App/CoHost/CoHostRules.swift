@@ -250,6 +250,7 @@ enum CoHostRules {
         case addQuestion(String)
         case setEveryoneSees(Bool)
         case replyQuestion(String, String)
+        case editQuestion(String, String)
         case allowKnock(String), declineKnock(String)
         case pickMic(String)
         case setMacSound(Bool)
@@ -278,6 +279,7 @@ enum CoHostRules {
             case .addQuestion: return "add a question"
             case .setEveryoneSees(let on): return "everyone sees all questions \(on ? "on" : "off")"
             case .replyQuestion: return "reply to a question"
+            case .editQuestion: return "edit a question"
             case .allowKnock: return "allow the presenter"
             case .declineKnock: return "decline the presenter"
             case .pickMic(let id): return id.isEmpty ? "microphone: system default" : "pick microphone"
@@ -348,6 +350,9 @@ enum CoHostRules {
         case "replyQuestion":
             guard let id = word(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanReply(t) else { return .refused(badArgumentsError) }
             return .command(.replyQuestion(id, clean))
+        case "editQuestion":
+            guard let id = word(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
+            return .command(.editQuestion(id, clean))
         case "addQuestion":
             guard let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
             return .command(.addQuestion(clean))
@@ -385,7 +390,7 @@ enum CoHostRules {
         case .goToSlide(let to):
             guard let slide = s.presenter.slide else { return "There are no slides to move through." }
             return (0..<slide.count).contains(to) ? nil : "That slide does not exist."
-        case .replyQuestion(let id, _): return s.questions.contains { $0.id == id } ? nil : "That question is gone."
+        case .replyQuestion(let id, _), .editQuestion(let id, _): return s.questions.contains { $0.id == id } ? nil : "That question is gone."
         case .question(_, let id): return s.questions.contains { $0.id == id } ? nil : "That question is gone."
         case .allowKnock(let id), .declineKnock(let id): return s.presenter.knock?.id == id ? nil : "That presenter is no longer waiting."
         case .pickMic(let id): return id.isEmpty || s.microphones.contains { $0.id == id } ? nil : "That microphone is not available."

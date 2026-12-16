@@ -651,6 +651,11 @@ final class CoHostService: ObservableObject {
                 await ack(action.id, error: error, generation: mine)
                 return
             }
+            if case .editQuestion(let id, let text) = command {
+                let error = await QuestionsService.shared.editQuestion(id: id, text: text, by: QuestionsRules.author(coHostName: name))
+                await ack(action.id, error: error, generation: mine)
+                return
+            }
             let error = QuestionsService.shared.acting(as: QuestionsRules.author(coHostName: name)) { perform(command, by: name) }
             await ack(action.id, error: error, generation: mine)
         }
@@ -697,7 +702,7 @@ final class CoHostService: ObservableObject {
         case .note(let text):
             if let reason = SessionNotes.shared.noteBlockNow { return reason }
             if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
-        case .addQuestion, .setEveryoneSees, .replyQuestion: break   // `run` answers these after the service has
+        case .addQuestion, .setEveryoneSees, .replyQuestion, .editQuestion: break   // `run` answers these after the service has
         case .addSlide: break   // `run` sends it to `importUpload`
         }
         return nil

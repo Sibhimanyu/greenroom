@@ -38,6 +38,9 @@ struct QuestionsCardView: View {
     @State private var addText = ""
     @State private var replyingTo: String?
     @State private var replyText = ""
+    @State private var editingID: String?
+    @State private var editText = ""
+    @State private var editNote: String?
     @State private var expanded: Set<String>
     @State private var undo: QuestionsCardRules.Undo?
 
@@ -166,11 +169,15 @@ struct QuestionsCardView: View {
                 Text(QuestionsCardRules.onScreenLabel.uppercased())
                     .font(.system(size: 9, weight: .semibold, design: .monospaced)).tracking(0.6).foregroundStyle(Brand.link)
             }
-            Text(r.text).font(.system(size: 12.5)).lineLimit(open ? nil : 3).fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(quiet ? .secondary : .primary)
-                .contentShape(Rectangle())
-                .onTapGesture { if r.isLong { toggle(r.id) } }
-            if r.isLong {
+            if editingID == r.id {
+                editBox(r)
+            } else {
+                Text(r.text).font(.system(size: 12.5)).lineLimit(open ? nil : 3).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(quiet ? .secondary : .primary)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if r.isLong { toggle(r.id) } }
+            }
+            if r.isLong, editingID != r.id {
                 Button(open ? "Show less" : "Show all") { toggle(r.id) }
                     .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Brand.link)
             }
@@ -178,6 +185,7 @@ struct QuestionsCardView: View {
                 // A quiet row has no buttons: its "..." sits at the end of the who-and-when line, not on a line of its own.
                 HStack(spacing: 6) {
                     Text(r.meta).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    if r.edited { Text(QuestionsRules.editedMark).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer(minLength: 0)
                     if r.buttons.isEmpty { moreMenu(r) }
                 }
@@ -224,6 +232,26 @@ struct QuestionsCardView: View {
         }
     }
 
+    /// The row's words as a field (Q1.9): Return saves, Esc cancels, empty is refused and the field stays.
+    private func editBox(_ r: QuestionsCardRules.Row) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ConsoleLineField(placeholder: QuestionsRules.editPlaceholder, text: $editText, onSubmit: {
+                switch QuestionsRules.cleanQuestion(editText) {
+                case .empty: editNote = QuestionsRules.editEmpty
+                case .tooLong: editNote = QuestionsRules.addTooLong
+                case .ok(let words):
+                    if words != r.text { model.actions.editQuestion(r.id, words) }
+                    Collapse.animate { editingID = nil; editNote = nil }
+                }
+            }, autofocus: true, onCancel: { Collapse.animate { editingID = nil; editNote = nil } })
+            .onChange(of: editText) { _, new in
+                editNote = nil
+                if new.count > QuestionsRules.maxQuestionLength { editText = String(new.prefix(QuestionsRules.maxQuestionLength)) }
+            }
+            if let note = editNote { Text(note).font(.system(size: 11)).foregroundStyle(.secondary) }
+        }
+    }
+
     private func replyBox(_ r: QuestionsCardRules.Row) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ConsoleLineField(placeholder: QuestionsRules.replyPlaceholder, text: $replyText, onSubmit: {
@@ -245,8 +273,14 @@ struct QuestionsCardView: View {
 
     private func press(_ b: QuestionsCardRules.Button, _ r: QuestionsCardRules.Row) {
         switch b.control {
+        case .edit:
+            editText = r.text
+            editNote = nil
+            if replyingTo == r.id { replyingTo = nil }
+            Collapse.animate { editingID = editingID == r.id ? nil : r.id }
         case .reply:
             replyText = r.reply
+            if editingID == r.id { editingID = nil }
             Collapse.animate { replyingTo = replyingTo == r.id ? nil : r.id }
         case .action(let action):
             if replyingTo == r.id { replyingTo = nil }

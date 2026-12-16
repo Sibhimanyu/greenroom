@@ -114,6 +114,9 @@ function storeFor(req) {
     async setReply(id, reply) {
       await ds.table('Question').updateRow({ ROWID: id, reply });
     },
+    async setText(id, text) {
+      await ds.table('Question').updateRow({ ROWID: id, qbody: text });
+    },
     async setEveryoneSees(code, on) {
       const s = await this.getSession(code);
       if (s) await ds.table('QSession').updateRow({ ROWID: s.id, everyone_sees: on });

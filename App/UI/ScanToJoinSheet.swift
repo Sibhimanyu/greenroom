@@ -18,6 +18,13 @@ struct ScanToJoinAction: Identifiable {
     let run: () -> Void
 }
 
+/// Someone who scanned and now waits at the door: drawn in place of the status row, with Allow and Decline.
+struct ScanToJoinKnock {
+    let text: String
+    let allow: () -> Void
+    let decline: () -> Void
+}
+
 struct ScanToJoinSheet: View {
     let title: String
     /// What the QR encodes. Nil while it is being made (a quiet placeholder shows).
@@ -32,6 +39,8 @@ struct ScanToJoinSheet: View {
     var secondary: [ScanToJoinAction] = []
     /// An optional control drawn above the title (the team sheet's Presenter / Co-host choice).
     var topControl: AnyView?
+    /// A knock from someone who scanned (the team sheets): shown instead of the waiting status until Allow or Decline.
+    var knock: ScanToJoinKnock?
     let done: () -> Void
 
     @State private var qr: NSImage?
@@ -49,7 +58,7 @@ struct ScanToJoinSheet: View {
                     if let topControl { topControl }
                     Text(title).font(.system(size: 28, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     if let bigCode { codeBlock(bigCode) }
-                    StatusRow(status: status)
+                    if let knock { KnockRow(text: knock.text, allow: knock.allow, decline: knock.decline) } else { StatusRow(status: status) }
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(help, id: \.self) { line in
                             Text(line).font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

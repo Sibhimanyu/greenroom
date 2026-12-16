@@ -30,6 +30,15 @@ final class CardOwnerRulesTests: XCTestCase {
                        R.Decision(macDraws: true, pageDraws: false, note: .ownSlideRoomShowsLaptop))
     }
 
+    func testOwnSlideOnAPageThatShowsItIsOneCopyInTheRecordingAndOneOnThePageUnlessTheProjectorIsOpen() {
+        // The Mac always draws its own copy (recording, Projector); the page draws the room's copy over the slide it shows.
+        XCTAssertEqual(R.decide(projectorOpen: true, picture: .ownSlide, pageShowsSlide: true), R.Decision(macDraws: true, pageDraws: false, note: nil))
+        XCTAssertEqual(R.decide(projectorOpen: false, picture: .ownSlide, pageShowsSlide: true), R.Decision(macDraws: true, pageDraws: true, note: nil))
+        for open in [true, false] {   // a page that cannot show it: as before
+            XCTAssertEqual(R.decide(projectorOpen: open, picture: .ownSlide, pageShowsSlide: false), R.decide(projectorOpen: open, picture: .ownSlide))
+        }
+    }
+
     func testGreenroomTabFollowsTheProjector() {
         XCTAssertEqual(R.decide(projectorOpen: true, picture: .presenterVideo(.greenroomTab)), R.Decision(macDraws: true, pageDraws: false, note: nil))
         XCTAssertEqual(R.decide(projectorOpen: false, picture: .presenterVideo(.greenroomTab)), R.Decision(macDraws: false, pageDraws: true, note: nil))

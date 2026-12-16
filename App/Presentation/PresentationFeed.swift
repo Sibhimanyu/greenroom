@@ -63,6 +63,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// S15: a slide of the host's own, put on air from the console. While set it IS the screen slot's picture (the
     /// presenter's slides, their cards and status are kept underneath and come back when it is taken off air).
     private var ownSlide: CIImage?
+    /// Stage S15.10: the presenter page shows the host's slide too (it said so on `control`), and when the slide last came off
+    /// air. Together they say when the presenter's video may hold the slide (`HostSlideRules.ignoresPresenterVideo`).
+    private var pageShowsSlide = false
+    private var ownSlideOffAirAt: TimeInterval?
     /// S16: the page's full-resolution still of the picture that stopped moving. While set it is the presenter-video picture
     /// (the latest video frame is kept underneath), until the page says `motion` (the ONE judge of change: it sees the raw
     /// frames; the Mac never compares video with a still), a new still, a slide, a hello or a stop.
@@ -132,7 +136,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     func cardNote(screenInShot: Bool) -> String? {
         lock.lock(); defer { lock.unlock() }
         return CardOwnerRules.decide(projectorOpen: projectorOpen, picture: pictureKind(), cardsShown: !cards.isEmpty,
-                                     screenInShot: screenInShot).note?.text
+                                     screenInShot: screenInShot, pageShowsSlide: pageShowsSlide).note?.text
     }
 
     /// Under the lock: the picture the cards would sit on.
@@ -140,8 +144,26 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// S15: puts the host's own slide (already decoded, never per frame) in the screen slot, or takes it off (nil).
     func setOwnSlide(_ slide: CIImage?) {
-        lock.lock(); ownSlide = slide; seq &+= 1; lock.unlock()
+        lock.lock()
+        if slide == nil, ownSlide != nil { ownSlideOffAirAt = Self.now() } else if slide != nil { ownSlideOffAirAt = nil }
+        ownSlide = slide; seq &+= 1
+        lock.unlock()
         recompute()
+    }
+
+    /// S15.10: the presenter page can show the host's slide (or its connection is gone: false).
+    func setPageShowsSlide(_ shows: Bool) {
+        lock.lock()
+        guard pageShowsSlide != shows else { lock.unlock(); return }
+        pageShowsSlide = shows; seq &+= 1
+        lock.unlock()
+        recompute()
+    }
+
+    /// Under the lock: the presenter's capture may hold the host's slide now, so its frames and stills are not kept.
+    private func ignoresPresenterVideoLocked() -> Bool {
+        HostSlideRules.ignoresPresenterVideo(ownSlideOnAir: ownSlide != nil, pageShowsSlide: pageShowsSlide,
+                                             clearedAgo: ownSlideOffAirAt.map { Self.now() - $0 })
     }
 
     /// Stores the cards; the picture is new when they change (so a recorder redraws). Returns the old ones.
@@ -168,7 +190,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// the recorder redraws. Any thread.
     func recompute() {
         lock.lock()
-        let d = CardOwnerRules.decide(projectorOpen: projectorOpen, picture: pictureKind(), cardsShown: !cards.isEmpty)
+        let d = CardOwnerRules.decide(projectorOpen: projectorOpen, picture: pictureKind(), cardsShown: !cards.isEmpty, pageShowsSlide: pageShowsSlide)
         decision = d
         let wantPage = d.pageDraws ? cards : StageCards()
         let old = sentToPage
@@ -286,7 +308,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.lock()
         // After a Stop or a lost presenter, frames still in flight must not bring the old picture back over the card
         // (owner, 2026-12-15: "I still see the presentation" after Stop). Only a new `hello` lets video through again.
-        if videoHeld { lock.unlock(); return }
+        if videoHeld || ignoresPresenterVideoLocked() { lock.unlock(); return }
         let before = pictureKind()
         image = frame
         if still != nil { lock.unlock(); return }   // the still stays until the page says motion
@@ -319,7 +341,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// A still that arrives with no video behind it, or while a card or a Mac slide is up, is not shown.
     func offerStill(_ picture: CIImage) {
         lock.lock()
-        guard !videoHeld, statusCard == nil, !slideDrawn, image != nil else { lock.unlock(); return }
+        guard !videoHeld, statusCard == nil, !slideDrawn, image != nil, !ignoresPresenterVideoLocked() else { lock.unlock(); return }
         still = picture; seq &+= 1
         lock.unlock()
         prepareLayer()
@@ -385,7 +407,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; ownSlide = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; questionMotion.snap(to: cards.question.map { .question($0) }); joinMotion.snap(to: cards.join.map { .join($0) }); shareKind = .unknown; seq &+= 1
+        lock.lock(); image = nil; ownSlide = nil; ownSlideOffAirAt = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; questionMotion.snap(to: cards.question.map { .question($0) }); joinMotion.snap(to: cards.join.map { .join($0) }); shareKind = .unknown; seq &+= 1
         let had = dropStillLocked(); let hook = stillHook
         lock.unlock()
         if had { hook?(.gone) }

@@ -610,6 +610,7 @@ final class CoordinatorController: ObservableObject {
         guard stageServicesUp else { return }
         stageServicesUp = false
         wifiCamera.endPresenterSession()
+        HostSlideMirror.shared.set(id: nil, image: nil)   // S15.10: the presenter's page is told before it is let go
         PresenterRTC.shared.stop()
         CoHostService.shared.detach()
         PresentationFeed.shared.clearDeck()

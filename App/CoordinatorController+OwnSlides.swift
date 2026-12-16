@@ -15,6 +15,8 @@ extension CoordinatorController {
     func applyOwnSlide() {
         let slides = OwnSlides.shared
         PresentationFeed.shared.setOwnSlide(slides.onAirImage)
+        // S15.10: the presenter's page shows the same slide (full screen), told over the local data channel.
+        HostSlideMirror.shared.set(id: slides.onAir?.id, image: slides.onAirImage)
         if slides.onAir != nil, shareTarget.kind != .presentation,
            let next = SharePopoutRules.applying(.presentation, to: shareTarget) {
             shareTarget = next

@@ -94,7 +94,7 @@ extension CoordinatorController: RecordSessionHost {
     func prepareTakeFolder() -> URL {
         let startedAt = Date()
         let folder = SessionFolders.uniqueSessionFolder(
-            named: SessionFolders.sessionFolderName(className: className, started: startedAt, fallback: "Recording"),
+            named: SessionFolders.sessionFolderName(className: className, started: startedAt, fallback: sessionMode == .stage ? "Stage" : "Recording"),
             in: SessionFolders.recordingsDirectory)
         holdSessionFolder(folder, startedAt: startedAt)
         return folder
@@ -109,7 +109,7 @@ extension CoordinatorController: RecordSessionHost {
 
     func takeIsRolling(in folder: URL) {
         var metadata = SessionMetadata()
-        metadata.kind = SessionMetadata.Kind.recording.rawValue
+        metadata.kind = (sessionMode == .stage ? SessionMetadata.Kind.stage : SessionMetadata.Kind.recording).rawValue
         metadata.mode = sessionMode == .stage ? "stage" : "record"
         let typed = SessionFolders.sanitizedClassName(className)
         metadata.title = typed.isEmpty ? nil : typed

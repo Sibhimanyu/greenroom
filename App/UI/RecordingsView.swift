@@ -91,27 +91,15 @@ struct RecordingsView: View {
         var editedFrom: EditSource?
         var id: String { folder?.path ?? "__loose__" }
 
-        /// Which half of the app made this.
-        ///
-        /// What the folder SAYS first, what its files suggest second.
-        ///
-        /// The files alone were the whole rule, and they are still the rule
-        /// for every folder made before session.json carried a kind - which
-        /// is why nothing had to be migrated or moved. But a rule read off
-        /// the files says a Screen stops being a Screen the moment somebody
-        /// deletes its 290MB video to get the space back, keeping the notes
-        /// and the report. What a session WAS is not something a deleted file
-        /// gets to decide, so the makers write it down at the start.
-        var source: Source {
-            switch kind {
-            case SessionMetadata.Kind.screen.rawValue: return .screen
-            case SessionMetadata.Kind.recording.rawValue: return .recording
-            case SessionMetadata.Kind.green.rawValue: return .green
-            default:
-                return recordings.contains {
-                    $0.url.lastPathComponent == ScreenroomLibrary.presentationFileName
-                } ? .screen : .green
-            }
+        /// The Home tab's mode the take was made in (session.json), when it says.
+        var mode: String?
+
+        /// Which part of the app made this, and so which Sessions filter it is
+        /// under (SessionKind.of has the rule and the reasons).
+        var sessionKind: SessionKind {
+            SessionKind.of(kind: kind, mode: mode, hasLegacyPresentationFile: recordings.contains {
+                $0.url.lastPathComponent == ScreenroomLibrary.presentationFileName
+            })
         }
 
         /// The take that plays when the session is opened, and the one the
@@ -131,20 +119,6 @@ struct RecordingsView: View {
         var clipCount: Int { recordings.reduce(0) { $0 + $1.clips.count } + clipFiles.count }
         static func == (a: Session, b: Session) -> Bool { a.id == b.id }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
-    }
-
-    /// Which part of the app made a session. Shown as Class, Recording and
-    /// Review (SessionKind); named here for the code that made them.
-    enum Source {
-        case green, screen, recording
-
-        var kind: SessionKind {
-            switch self {
-            case .green: return .classSession
-            case .screen: return .review
-            case .recording: return .recording
-            }
-        }
     }
 
     static let playableExtensions = ["mov", "mp4", "mkv", "m4v"]
@@ -589,7 +563,7 @@ struct RecordingsView: View {
         sessions.map { session in
             SessionCardModel(id: session.id,
                              title: session.displayTitle,
-                             kind: session.source.kind,
+                             kind: session.sessionKind,
                              date: session.date,
                              duration: session.primaryTake.flatMap { take in
                                  thumbnails.duration(for: take.url).flatMap { $0 > 0 ? $0 : nil }
@@ -634,7 +608,7 @@ struct RecordingsView: View {
         let take = selection
         var model = SessionInspectorModel(
             title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle),
-            kind: session.source.kind,
+            kind: session.sessionKind,
             date: session.date,
             duration: take.flatMap { thumbnails.durations[$0.url] }.flatMap { $0 > 0 ? $0 : nil },
             clipCount: session.clipCount,
@@ -863,7 +837,7 @@ struct RecordingsView: View {
             }
         } else {
             VStack(spacing: 8) {
-                Image(systemName: session.source.kind.symbol)
+                Image(systemName: session.sessionKind.symbol)
                     .font(.system(size: 28, weight: .light))
                     .foregroundStyle(.tertiary)
                 Text("No recording here any more. The notes, transcript and report still are.")
@@ -1644,7 +1618,8 @@ struct RecordingsView: View {
                            kind: metadata.kind,
                            isAnalysed: isAnalysed,
                            names: metadata.names ?? [:],
-                           editedFrom: metadata.editedFrom)
+                           editedFrom: metadata.editedFrom,
+                           mode: metadata.mode)
         }
 
         // Everything recorded before sessions had folders.

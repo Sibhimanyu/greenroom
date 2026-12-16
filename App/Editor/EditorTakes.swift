@@ -104,6 +104,7 @@ extension EditorViewModel {
         sessionSources = EditorTakesLoader.session(around: sourceURL)
         otherSources = EditorTakesLoader.others()
         marksByURL = [:]
+        questionEventsByURL = [:]
         loadMissingMarks()
     }
 
@@ -113,6 +114,7 @@ extension EditorViewModel {
         for url in urls where marksByURL[url] == nil {
             marksByURL[url] = SessionClipStore.load(for: url).sorted { $0.startMs < $1.startMs }
         }
+        for url in urls where questionEventsByURL[url] == nil { questionEventsByURL[url] = QuestionLogStore.load(for: url) }
     }
 
     /// What is known about a file: from this session's list, else other recordings, else the disk.
@@ -247,6 +249,24 @@ extension EditorViewModel {
             }
         }
         return ClipRow.placed(marks, pieces: clipPieces)
+    }
+
+    /// The Questions lane (stage-questions Q3.1): every piece's question log read on its own, at its place on the timeline.
+    /// Cuts and speed do not move it: like the Clips row it rides the timeline's clock and the removed bands run through it.
+    var placedQuestions: QuestionLane.Placed {
+        let urls = pieceURLs
+        let pieces = clipPieces.enumerated().map { index, piece in
+            QuestionLane.Piece(offset: piece.offset, duration: piece.duration,
+                               track: QuestionTrack.read(urls.indices.contains(index) ? (questionEventsByURL[urls[index]] ?? []) : [],
+                                                         takeEnd: piece.duration))
+        }
+        return QuestionLane.placed(pieces)
+    }
+
+    /// A click on a question's bar or tick: its stretch is picked, like a clip.
+    func selectQuestion(start: Double, end: Double) {
+        selection = start...max(end, start + 0.1)
+        clearObjectSelections()
     }
 
     /// The name given to the clip file a mark exports to, if any.

@@ -24,6 +24,12 @@ One recording file, made while a session is up. It is **none**, **rolling**,
 the session's state: a meeting can run with no take, and **saving can outlive
 the session** (End Session stops the tape and closes the file in the background).
 
+## Questions
+
+**Question log** (`QuestionLogEvent`, stage-questions Q2): what happened to audience questions during a take (asked, shown, off screen and why, answered, reopened, replied, deleted, restored), one line per event on the take's own clock (seconds from the first frame, pauses removed), in `<take>.questions.jsonl` while recording and `<take>.questions.json` after. A log of facts, never a list of states; read by `QuestionTrack`. It never holds the words of a private reply. _Avoid_: "question history" and a second per-question state kept in the UI.
+
+**Open / Answered** (stage-questions Q1): the two piles a question is in. Being on screen is a state of an open question, not a third pile. Service words: `new` = Open, `shown` = Open and on screen, `answered` = Answered, `hidden` = deleted. _Avoid_: "queue", "dismissed", "hidden" in UI text.
+
 ## Layers
 
 One input of a take's picture saved on its own, beside the MP4, so a later edit

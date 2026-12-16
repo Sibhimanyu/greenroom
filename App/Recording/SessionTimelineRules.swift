@@ -13,7 +13,7 @@ import Foundation
 // MARK: The list
 
 enum TimelineKind: String, Codable, CaseIterable {
-    case clip, note, chat, reaction, scene, share, pause
+    case clip, question, note, chat, reaction, scene, share, pause
 
     /// Order of kinds at the same instant, so the list never flickers.
     var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
@@ -32,6 +32,10 @@ struct TimelineEntry: Identifiable, Equatable {
     var detail: String
     /// R63.4: marked "Remove from the video".
     var isRemoved = false
+    /// A quiet second line: a note taken while a question was on screen says which (stage-questions Q2.6, Q3.2).
+    var context = ""
+    /// Where a click goes when it is not `time` (a question answered later is still found at its first appearance: `time`).
+    var answeredAt: Double?
 }
 
 /// What the view hands over for the take's clips and notes (it owns those types' ids).
@@ -41,13 +45,26 @@ struct TimelineNoteInput: Equatable { var id: String; var atMs: Int; var text: S
 enum SessionTimelineRules {
     static func merge(clips: [TimelineClipInput] = [], notes: [TimelineNoteInput] = [],
                       chat: [ChatLogEntry] = [], reactions: [ReactionLogEntry] = [],
-                      layerEvents: [LayerEvent] = [], edits: TimelineEdits = TimelineEdits()) -> [TimelineEntry] {
+                      layerEvents: [LayerEvent] = [], edits: TimelineEdits = TimelineEdits(),
+                      questions: QuestionTrack = QuestionTrack()) -> [TimelineEntry] {
         var all: [TimelineEntry] = []
         all += clips.map {
             TimelineEntry(id: $0.id, time: $0.at, kind: .clip, title: "Clip", detail: $0.label)
         }
         all += notes.map {
-            TimelineEntry(id: $0.id, time: Double($0.atMs) / 1000, kind: .note, title: "Note", detail: $0.text)
+            let at = Double($0.atMs) / 1000
+            return TimelineEntry(id: $0.id, time: at, kind: .note, title: "Note", detail: $0.text,
+                                 context: duringQuestion(questions, at: at))
+        }
+        // Q3.2: one entry per question, where it first came on screen (or was answered); deleted ones are left out.
+        all += questions.visible.compactMap { item in
+            guard let at = item.firstTime else { return nil }
+            let asker = QuestionWords.asker(item)
+            return TimelineEntry(id: "question-\(item.id)", time: at, kind: .question,
+                                 title: asker.isEmpty ? "Question" : asker,
+                                 detail: [item.text, QuestionWords.answeredLabel(item) ?? ""].filter { !$0.isEmpty }
+                                     .joined(separator: "  \u{00B7}  "),
+                                 answeredAt: item.answeredAt)
         }
         all += chat.map { c in
             let words = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -67,6 +84,11 @@ enum SessionTimelineRules {
             if a.element.kind != b.element.kind { return a.element.kind.rank < b.element.kind.rank }
             return a.offset < b.offset
         }.map(\.element)
+    }
+
+    /// "During a question: How do I start?" for a note taken while one was on screen; empty otherwise. Worked out from the times.
+    static func duringQuestion(_ track: QuestionTrack, at time: Double) -> String {
+        track.onScreen(at: time).map { "During a question: \(QuestionWords.short($0.text))" } ?? ""
     }
 
     /// Scene cuts, share starts and stops and pauses from the take's layer timeline.
@@ -115,12 +137,13 @@ enum SessionTimelineRules {
     // MARK: Filter chips (R63.2)
 
     enum Filter: String, CaseIterable, Equatable {
-        case all = "All", clips = "Clips", notes = "Notes", chat = "Chat", reactions = "Reactions", moments = "Moments"
+        case all = "All", clips = "Clips", questions = "Questions", notes = "Notes", chat = "Chat", reactions = "Reactions", moments = "Moments"
 
         func matches(_ kind: TimelineKind) -> Bool {
             switch self {
             case .all: return true
             case .clips: return kind == .clip
+            case .questions: return kind == .question
             case .notes: return kind == .note
             case .chat: return kind == .chat
             case .reactions: return kind == .reaction

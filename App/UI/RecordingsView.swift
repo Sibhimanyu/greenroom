@@ -1051,7 +1051,8 @@ struct RecordingsView: View {
                 TimelineClipInput(id: "c-\($0.id.uuidString)", at: $0.startSeconds, label: $0.durationLabel)
             },
             notes: notes.map { TimelineNoteInput(id: "n-\($0.id.uuidString)", atMs: $0.atMs, text: $0.text) },
-            chat: takeChat, reactions: takeReactions, layerEvents: takeLayerEvents(), edits: timelineEdits)
+            chat: takeChat, reactions: takeReactions, layerEvents: takeLayerEvents(), edits: timelineEdits,
+            questions: QuestionTrack.read(takeContents?.questions ?? [], takeEnd: duration))
         let exported = Set(clips.filter { clip in selection.map { SessionClipExporter.isExported(clip, from: $0.url) } ?? false }
             .map { "c-\($0.id.uuidString)" })
         return SessionTimelinePanel(

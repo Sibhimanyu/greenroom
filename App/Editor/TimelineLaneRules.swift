@@ -88,13 +88,15 @@ enum TimelineRuler {
 // MARK: - Which lanes, how tall (R15, R16, R17, R19)
 
 enum LaneKind: Equatable {
-    case clips, video, notes, screen, camera, voices, music
+    case clips, questions, video, notes, screen, camera, voices, music
 }
 
 /// The lane stack under the ruler, top to bottom, with a gap between lanes.
 struct LanePlan: Equatable {
     static let ruler: CGFloat = 24
     static let clipsHeight: CGFloat = 20
+    /// The Questions lane (stage-questions Q3.1): a bar per time a question was on screen.
+    static let questionsHeight: CGFloat = 20
     static let videoHeight: CGFloat = 56
     static let noteRowHeight: CGFloat = 20
     /// The Voices lane: the combined lane when collapsed, and its first row when open.
@@ -151,10 +153,11 @@ struct LanePlan: Equatable {
     /// - noteRows: rows for blur / text / arrow bars (0: no lane).
     /// - voiceCount: people with a voice lane (0: none; the take's own sound plays).
     /// - layerRows: the rows of Screen and Camera blocks, or nil when those lanes are not shown (R59).
-    static func make(hasClips: Bool, noteRows: Int, voiceCount: Int, voicesOpen: Bool,
+    static func make(hasClips: Bool, hasQuestions: Bool = false, noteRows: Int, voiceCount: Int, voicesOpen: Bool,
                      layerRows: (screen: Int, camera: Int)? = nil) -> LanePlan {
         var items: [(LaneKind, CGFloat)] = []
         if hasClips { items.append((.clips, clipsHeight)) }
+        if hasQuestions { items.append((.questions, questionsHeight)) }
         items.append((.video, videoHeight))
         if noteRows > 0 { items.append((.notes, noteHeight(rows: noteRows))) }
         if let layerRows {

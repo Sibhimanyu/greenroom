@@ -47,6 +47,7 @@ enum ScreenroomReport {
                          analysis: ScreenroomAnalysis?,
                          metrics: ScreenroomSpeechMetrics? = nil,
                          presence: ScreenroomPresence? = nil,
+                         questions: QuestionTrack = QuestionTrack(),
                          for audience: Audience) -> String {
         var out: [String] = []
 
@@ -142,6 +143,8 @@ enum ScreenroomReport {
             }
             out.append("")
         }
+
+        out += QuestionWords.reportLines(questions, escape: escape)
 
         if audience == .evaluator, let analysis, !analysis.consistency.isEmpty {
             out.append("## For the marker, not the speaker")

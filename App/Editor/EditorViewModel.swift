@@ -76,6 +76,8 @@ final class EditorViewModel: ObservableObject {
     @Published var otherSources: [JoinSource] = []
     /// P6: each piece's marked clips (`<take>.clips.json`), by file.
     @Published var marksByURL: [URL: [SessionClip]] = [:]
+    /// Each piece's question log (`<take>.questions.json`), by file (stage-questions Q3.1).
+    @Published var questionEventsByURL: [URL: [QuestionLogEvent]] = [:]
     /// P6: a take picked in the switcher while there are edits: the page asks to save or discard first.
     @Published var pendingTakeSwitch: URL?
     /// P6: the "Add a take..." list is open (the transport's button, or the joined take's page).
@@ -1618,6 +1620,7 @@ final class EditorViewModel: ObservableObject {
         sessionSources = []
         otherSources = []
         marksByURL = [:]
+        questionEventsByURL = [:]
         clipSaves = [:]
         pendingLayerBlur = false
         redrawLayerBlurID = nil

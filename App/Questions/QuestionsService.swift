@@ -16,6 +16,11 @@
 //  sees (the shown question, the join card) is derived from the list and handed to `PresentationFeed.setCards`.
 //  The decisions are in `QuestionsRules`.
 //
+//  The question log (stage-questions Q2): the list is replaced in ONE place (`setQuestions`), which compares the old and the
+//  new list (`QuestionLogRules.events`) and hands what happened to the recorder through `logEvents`; nothing else keeps a
+//  second count. A button press is logged at once, because the card is on the recording at once; if the service then refuses,
+//  the list is read again, rolls the status back, and that roll-back is logged too. So the log says what the picture showed.
+//
 import Foundation
 
 @MainActor
@@ -60,6 +65,14 @@ final class QuestionsService: ObservableObject {
     private var authors: [String: String] = [:]
     private let hostDeviceId = QuestionsRules.hostDeviceId(UUID().uuidString)
 
+    /// The recorder's door for the question log: takes a batch of events, true when a take kept them (false: no take is
+    /// recording, so nothing is logged, Q2.4). Set once by the coordinator.
+    var logEvents: (([QuestionLogEvent]) -> Bool)?
+    /// The questions this take's log has introduced, so an event about one it has not seen gets its `asked` first.
+    private var loggedIDs: Set<String> = []
+    /// Who is pressing: the host, or a co-host while their command runs (`acting(as:)`).
+    private var actor = QuestionsRules.hostAuthor
+
     private let base: URL
     private let session: URLSession
     private let streamSession: URLSession
@@ -86,6 +99,37 @@ final class QuestionsService: ObservableObject {
     var joinLink: String? { code.map { QuestionsRules.joinLink(code: $0, base: base) } }
     var joinAddress: String? { code.map { QuestionsRules.joinAddress(code: $0, base: base) } }
     var shown: AudienceQuestion? { QuestionsRules.shown(in: questions, preferring: pressedShownID) }
+
+    // MARK: The question log
+
+    /// A take begins (Q2.3): what is open now, written as already there, and `shown` for the one on screen. Called as the
+    /// take is prepared; the recorder writes it at second 0.
+    func beginTakeLog() -> [QuestionLogEvent] {
+        let seed = QuestionLogRules.seed(questions)
+        loggedIDs = Set(seed.map(\.id))
+        return seed
+    }
+
+    /// Runs `body` with a co-host's name as the one who pressed (their command goes through the same buttons as the host's).
+    func acting<T>(as name: String, _ body: () -> T) -> T {
+        let before = actor
+        actor = name
+        defer { actor = before }
+        return body()
+    }
+
+    private func emit(_ events: [QuestionLogEvent], lookup: [AudienceQuestion]) {
+        guard !events.isEmpty, let logEvents else { return }
+        let full = QuestionLogRules.completing(events, known: loggedIDs, lookup: lookup)
+        if logEvents(full.events) { loggedIDs = full.known }
+    }
+
+    /// THE one place the list is replaced: what changed is logged, then the list is swapped. `by` is nil when the change
+    /// came back from the service (a co-host's, or a roll-back) and is not known.
+    private func setQuestions(_ new: [AudienceQuestion], by: String?) {
+        emit(QuestionLogRules.events(from: questions, to: new, by: by), lookup: questions + new)
+        questions = new
+    }
 
     // MARK: Lifecycle
 
@@ -170,7 +214,7 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             switch outcome {
             case .opened:
-                self.questions = []; self.pressedShownID = nil; self.problem = nil; self.authors = [:]
+                self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]
                 self.publishCards()
                 _ = await self.refresh(code: code, key: key, generation: mine)
             case .newRoom: self.roomLost(generation: mine)
@@ -183,6 +227,7 @@ final class QuestionsService: ObservableObject {
         generation += 1
         loop?.cancel(); loop = nil
         ledger.drop()
+        emit(QuestionLogRules.sessionEnded(questions), lookup: questions)
         code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0
         pressedShownID = nil; changeChain = nil; authors = [:]
         publishCards()
@@ -304,7 +349,7 @@ final class QuestionsService: ObservableObject {
         isOpen = listing.open
         if pendingSettings == 0 { everyoneSees = listing.everyoneSees }
         let merged = QuestionsRules.withAuthors(listing.questions, authors)
-        if merged != questions { questions = merged; publishCards() }
+        if merged != questions { setQuestions(merged, by: nil); publishCards() }
         return .ok
     }
 
@@ -403,10 +448,16 @@ final class QuestionsService: ObservableObject {
     /// "Clear": nothing is shown.
     func clear() { apply(QuestionsRules.clearChanges(in: questions)) }
 
+    /// Reopen: an answered question goes back to Open (not on screen).
+    func reopen(_ id: String) { apply(QuestionLogRules.reopenChanges(id: id, in: questions)) }
+
+    /// Restore: a deleted question goes back to Open (the Undo of Delete).
+    func restore(_ id: String) { apply(QuestionLogRules.restoreChanges(id: id, in: questions)) }
+
     private func apply(_ changes: [QuestionStatusChange]) {
         guard !changes.isEmpty, hostKey != nil else { return }
         let mine = generation
-        questions = QuestionsRules.applying(changes, to: questions)   // at once; the service confirms below
+        setQuestions(QuestionsRules.applying(changes, to: questions), by: actor)   // at once; the service confirms below
         for change in changes {
             if change.status == .shown { pressedShownID = change.id }
             else if change.id == pressedShownID { pressedShownID = nil }

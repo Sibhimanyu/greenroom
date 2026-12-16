@@ -982,7 +982,15 @@ extension ScreenroomReviewController {
                                          analysis: analysis,
                                          metrics: metrics,
                                          presence: presence,
+                                         questions: questionTrack,
                                          for: audience)
+    }
+
+    /// What happened to audience questions in the selected take (stage-questions Q3.3); empty for a take without a log.
+    var questionTrack: QuestionTrack {
+        guard let recording = selected?.recording else { return QuestionTrack() }
+        let end = Double(metrics?.durationMs ?? 0) / 1000
+        return QuestionTrack.read(QuestionLogStore.load(for: recording), takeEnd: end)
     }
 
     /// Says what just happened, on whichever surface is watching.

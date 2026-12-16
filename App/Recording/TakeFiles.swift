@@ -4,7 +4,7 @@
 //
 //  The one place that knows the NAMES of a take's files (part of `TakeFolder`, the owner of a take's files). A take is its MP4
 //  plus sidecars beside it, two companion folders and two files in the session folder; every store (`ChatLogStore`,
-//  `ReactionLogStore`, `ProgramLayoutStore`, `TakeArrangementStore`, `TimelineEditsStore`, `SessionClipStore`, `RecordingEvents`,
+//  `ReactionLogStore`, `QuestionLogStore`, `ProgramLayoutStore`, `TakeArrangementStore`, `TimelineEditsStore`, `SessionClipStore`, `RecordingEvents`,
 //  `LayerStore`, `VoiceStore`) asks this file for its path. Names inside the layers folder stay with `LayerStore`, inside the
 //  voices folder with `VoiceStore`. Foundation only and no other dependency, so the stand-alone tool builds can compile it.
 //
@@ -18,6 +18,8 @@ enum TakeFiles {
     enum Sidecar: CaseIterable {
         case chatText, chatJSON, chatLines
         case reactionsJSON, reactionsLines
+        /// The question log (stage-questions Q2): live `.jsonl` and the final `.json`.
+        case questionsJSON, questionsLines
         case layoutJSON, layoutLines
         /// The ONE edit document of the take (`TakeEditDocument`): everything a person decides.
         case edit
@@ -37,6 +39,8 @@ enum TakeFiles {
             case .chatLines: return "chat.jsonl"
             case .reactionsJSON: return "reactions.json"
             case .reactionsLines: return "reactions.jsonl"
+            case .questionsJSON: return "questions.json"
+            case .questionsLines: return "questions.jsonl"
             case .layoutJSON: return "layout.json"
             case .layoutLines: return "layout.jsonl"
             case .edit: return "edit.json"
@@ -71,7 +75,7 @@ enum TakeFiles {
 
     /// What a take that never got a picture leaves behind while recording (the MP4 is removed by the recorder itself).
     static let writtenWhileRecording: [Sidecar] = [.chatText, .chatJSON, .chatLines, .reactionsJSON, .reactionsLines,
-                                                   .layoutJSON, .layoutLines]
+                                                   .questionsJSON, .questionsLines, .layoutJSON, .layoutLines]
 
     static func recordingLeftovers(of take: URL) -> [URL] {
         [voicesFolder(for: take), layersFolder(for: take)] + writtenWhileRecording.map { url($0, for: take) }

@@ -20,6 +20,7 @@ import re, sys, pathlib
 # callback name -> why it only ever fires on the main thread (the callee is @MainActor, a window/control, a main-queue
 # timer or notification, or a Zoom SDK delegate, which the SDK calls on main).
 MAIN_ONLY = {
+    "logEvents": "QuestionsService is @MainActor and calls it from its own methods (the one place its list is replaced)",
     # Recorder: hops to main itself before calling these.
     "onMicState": "SessionRecorder.setMicState dispatches to main before calling it",
     "onRecordingStarted": "SessionRecorder hops to main (@MainActor closure type)",

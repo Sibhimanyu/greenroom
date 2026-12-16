@@ -33,6 +33,7 @@ enum TakeFolder {
         contents.chat = ChatLogStore.load(for: take)
         contents.voices = VoiceStore.load(for: take, fileManager: fm)
         contents.reactions = ReactionLogStore.load(for: take)
+        contents.questions = QuestionLogStore.load(for: take)
         contents.layout = layout
         contents.layersDocument = document
         if let plan = capabilities.availability.plan, let timeline = layout ?? adapted, let document {

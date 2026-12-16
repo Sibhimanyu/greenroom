@@ -188,6 +188,7 @@ struct SessionTimelinePanel: View {
     private static func glyph(_ kind: TimelineKind) -> String {
         switch kind {
         case .clip: return "film"
+        case .question: return "questionmark.bubble"
         case .note: return "note.text"
         case .chat: return "bubble.left"
         case .reaction: return "face.smiling"
@@ -244,11 +245,16 @@ struct SessionTimelinePanel: View {
                     .onExitCommand { editingID = nil }
                     .onChange(of: editFocused) { _, now in if !now { commitEdit(entry) } }
             } else {
-                (Text(entry.title).font(.callout.weight(.semibold))
-                    + Text(entry.detail.isEmpty ? "" : "  " + entry.detail).font(.callout).foregroundColor(.secondary))
-                    .lineLimit(entry.kind == .chat || isNote ? 3 : 1)
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    (Text(entry.title).font(.callout.weight(.semibold))
+                        + Text(entry.detail.isEmpty ? "" : "  " + entry.detail).font(.callout).foregroundColor(.secondary))
+                        .lineLimit(entry.kind == .chat || entry.kind == .question || isNote ? 3 : 1)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !entry.context.isEmpty {
+                        Text(entry.context).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
             Spacer(minLength: 0)
             trailing(entry)
@@ -263,7 +269,7 @@ struct SessionTimelinePanel: View {
         .onTapGesture { onSeek(entry.time) }
         .help(helpText(entry))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(SessionDetailRules.clock(entry.time)), \(entry.title) \(entry.detail)\(entry.isRemoved ? ", removed from the video" : "")")
+        .accessibilityLabel("\(SessionDetailRules.clock(entry.time)), \(entry.title) \(entry.detail)\(entry.context.isEmpty ? "" : ", " + entry.context)\(entry.isRemoved ? ", removed from the video" : "")")
         .accessibilityAddTraits(current ? .isSelected : [])
         .contextMenu {
             if isNote {
@@ -317,6 +323,7 @@ struct SessionTimelinePanel: View {
     private func helpText(_ entry: TimelineEntry) -> String {
         switch entry.kind {
         case .clip: return "Play from the start of this clip"
+        case .question: return "Go to when this question came on screen"
         case .note: return "Play from this note. Double-click to edit."
         default: return "Go to \(SessionDetailRules.clock(entry.time))"
         }

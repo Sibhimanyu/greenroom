@@ -31,6 +31,8 @@ struct TakeSettings {
     var voiceNameLookup: (UInt32, @escaping (String?) -> Void) -> Void = { _, done in done(nil) }
     var recordsChat = false
     var recordsReactions = false
+    /// What was open when the take began (stage-questions Q2.3), written at second 0.
+    var questionSeed: [QuestionLogEvent] = []
     var recordsLayers = false
     /// R78: the pieces the take's first frame waits for.
     var firstFramePieces = FirstFramePieces.none

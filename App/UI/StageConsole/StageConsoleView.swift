@@ -376,7 +376,7 @@ struct StageConsoleBar: View {
 struct StageConsoleSidebar: View {
     let model: StageConsoleModel
     @State private var confirmingRemove = false
-    @State private var showTeamQR = false
+    @State private var teamQR: QuestionsRules.TeamLinkRole?
     @State private var fullScreen = false
 
     var body: some View {
@@ -421,7 +421,11 @@ struct StageConsoleSidebar: View {
                                                         : "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
                     if let team = model.teamCode {
                         codeRow(QuestionsRules.teamLabel, team, kind: .team, help: QuestionsRules.teamHelp) {
-                            Button(QuestionsRules.showTeamQR) { showTeamQR = true }.controlSize(.small)
+                            HStack(spacing: 6) {
+                                ForEach(QuestionsRules.TeamLinkRole.allCases) { role in
+                                    Button(role.qrButton) { teamQR = role }.controlSize(.small).help(role.qrHelp)
+                                }
+                            }
                         }
                     }
                     CopyHoverButton(label: QuestionsRules.shortAddress, labelFont: .system(size: 12, weight: .medium),
@@ -431,9 +435,9 @@ struct StageConsoleSidebar: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .sheet(isPresented: $showTeamQR) {
+            .sheet(item: $teamQR) { role in
                 if let team = model.teamCode {
-                    TeamCodeJoinSheet(code: team, role: .presenter, newCode: model.actions.newTeamCode) { showTeamQR = false }
+                    TeamCodeJoinSheet(code: team, role: role, newCode: model.actions.newTeamCode) { teamQR = nil }
                 }
             }
         }

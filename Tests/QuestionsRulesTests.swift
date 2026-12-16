@@ -125,6 +125,8 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.cohostLink(teamCode: "481903"), "https://greenroom.onslate.in/cohost/#481903")
         XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.link(teamCode: "481903"), QuestionsRules.cohostLink(teamCode: "481903"))
         XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter, .cohost], "Presenter is the default, first")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases.map(\.qrButton), ["Presenter QR", "Co-host QR"], "one button per role, no switch")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.sheetTitle, "Invite a co-host")
         XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
     }
 

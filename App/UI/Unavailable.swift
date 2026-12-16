@@ -53,6 +53,7 @@ private struct UnavailableModifier: ViewModifier {
                         .onTapGesture { show(reason) }
                         .help(reason)
                         .focusable()
+                        .focusEffectDisabled()   // a square accent ring round a rounded button reads as a bug; the popover is the feedback
                         .onKeyPress(.return) { show(reason); return .handled }
                         .onKeyPress(.space) { show(reason); return .handled }
                         .accessibilityHidden(true)

@@ -21,7 +21,7 @@
   let previewN = 0, previewAt = 0, previewBusy = false, previewAgain = false;
   let lastAck = 0, attempt = 0, streamGen = 0, knockGen = 0;
   let es = null, esOpen = false, pollTimer = 0, reopenTimer = 0, dead = false;
-  let layout = null, tab = "live", qMode = "top", armed = null, upload = null, shownConsole = false;
+  let layout = null, tab = "live", qMode = "top", qPile = "open", qAdd = false, qMenu = false, qReply = null, qDraft = "", qAddDraft = "", qUndo = null, qOpen = new Set(), armed = null, upload = null, shownConsole = false;
   const pending = new Map();                // action id -> {key, type, timer}
   let toastTimer = 0;
 
@@ -175,7 +175,8 @@
     if (!a.ok) toast(a.error || "The Mac could not do that.", true);
     else if (p.type === "note") { const n = $("noteBox"); if (n) n.value = ""; toast("Note saved"); noteStat(); }
     else if (p.type === "addSlide") toast("Slide added");
-    else if (p.type === "addQuestion") { const b = $("qAddBox"); if (b) b.value = ""; }
+    else if (p.type === "addQuestion") { qAddDraft = ""; const b = $("qAddBox"); if (b) b.value = ""; }
+    else if (p.type === "replyQuestion") { qReply = null; qDraft = ""; }
     update();
   }
 
@@ -315,18 +316,45 @@
       return card("Screen", '<div class="cards" role="group" aria-label="Screen">' + sl + up + "</div>");
     },
     questions(st) {
-      const qv = R.questionView(!!st.everyoneSees, qMode);
-      const list = R.sortQuestions(st.questions, qv.mode);
-      let h = '<div class="line">' + (qv.showsSwitch ? '<div class="tabs2" role="group" aria-label="Order"><button data-local="qmode" data-val="top" aria-pressed="' + (qv.mode === "top") + '">Top</button><button data-local="qmode" data-val="new" aria-pressed="' + (qv.mode === "new") + '">New</button></div>' : "") + '<span class="grow"></span>' +
-        B("Start fresh", { act: "startFresh", two: true, sure: "Sure? Clear all" }) + "</div>";
-      h += Sw("Everyone sees all questions", !!st.everyoneSees, "setEveryoneSees", { on: !st.everyoneSees });
-      if (st.questionsLink) h += '<div class="linkbox">' + esc(st.questionsLink) + '</div><div class="line">' + B("Copy link", { local: "copy", val: st.questionsLink }) + "</div>";
+      const nowMs = Date.now() + offset;
+      const c = R.questionCard(st, qMode, nowMs);
+      const rows = qPile === "open" ? c.open : c.answered;
+      const total = c.openCount + c.answeredCount;
+      const onScreen = qPile === "open" ? c.onScreen : null;
+      const ctl = (b, r) => b.kind === "reply"
+        ? B(b.title, { local: "reply", val: r.id })
+        : B(b.title, { act: "question", args: { action: b.action, questionId: r.id }, cls: b.prominent ? "pri" : "" });
+      const more = (r) => (r.menu.length ? '<details class="more"><summary class="b" aria-label="More actions">\u2026</summary><div class="pop">' +
+        r.menu.map((b) => B(b.title, { act: "question", args: { action: b.action, questionId: r.id }, cls: b.action === "remove" ? "dangerlink" : "" })).join("") + "</div></details>" : "");
+      const rowHtml = (r, on) => {
+        const open = qOpen.has(r.id);
+        const quiet = qPile === "answered";
+        let h = '<div class="qrow' + (on ? " shown" : "") + (quiet ? " quiet" : "") + '" data-qid="' + esc(r.id) + '">';
+        if (on) h += '<div class="qflag">On screen</div>';
+        h += '<div class="qtext' + (open ? "" : " clamp") + '">' + esc(r.text) + "</div>";
+        if (r.isLong) h += '<button class="linkbtn" data-local="expand" data-val="' + esc(r.id) + '">' + (open ? "Show less" : "Show all") + "</button>";
+        if (r.meta || !r.buttons.length) h += '<div class="qmeta"><span class="grow">' + esc(r.meta) + "</span>" + (r.buttons.length ? "" : more(r)) + "</div>";
+        if (r.reply && qReply !== r.id) h += '<div class="small">Replied: ' + esc(r.reply) + "</div>";
+        if (qReply === r.id) h += '<input id="qReplyBox" class="note" type="text" maxlength="' + R.REPLY_MAX + '" autocomplete="off" enterkeyhint="send" placeholder="Reply to the person who asked" aria-label="Reply" value="' + esc(qDraft) + '"><p class="small">Only the person who asked sees this reply. Empty takes it back.</p>';
+        if (r.buttons.length) h += '<div class="qacts">' + r.buttons.map((b) => ctl(b, r)).join("") + more(r) + "</div>";
+        return h + "</div>";
+      };
+      let h = '<div class="qhead"><h2>Questions</h2><span class="grow"></span>' +
+        '<button class="b" data-local="qadd" aria-pressed="' + qAdd + '">' + (qAdd ? "Close" : "+ Add") + "</button>" +
+        '<span class="qmenu"><button class="b" data-local="qmenu" aria-label="More about questions" aria-expanded="' + qMenu + '">\u2026</button>' +
+        (qMenu ? '<div class="pop">' + Sw("Everyone sees all questions", !!st.everyoneSees, "setEveryoneSees", { on: !st.everyoneSees }) +
+          (st.questionsLink ? B("Copy link", { local: "copy", val: st.questionsLink }) : "") +
+          B("Start fresh", { act: "startFresh", two: true, sure: "Sure? Clear all" }) + "</div>" : "") + "</span></div>";
+      if (qAdd) h += '<input id="qAddBox" class="note" type="text" maxlength="' + R.QUESTION_MAX + '" autocomplete="off" enterkeyhint="send" placeholder="Add a question" aria-label="Add a question" value="' + esc(qAddDraft) + '">';
       if (st.questionsNote) h += '<p class="small">' + esc(st.questionsNote) + "</p>";
       if (st.questionsProblem) h += '<p class="small err-t">' + esc(st.questionsProblem) + "</p>";
-      h += '<div class="qlist">' + (list.map((q) => '<div class="qrow ' + esc(q.status) + '"><div class="qtext">' + esc(q.text) + '</div><div class="qmeta"><span>' + esc(q.name || "Anonymous") + "</span>" + (qv.showsVotes ? "<span>" + (q.votes || 0) + " vote" + (q.votes === 1 ? "" : "s") + "</span>" : "") +
-        (q.status !== "new" ? '<span class="badge' + (q.status === "shown" ? "" : " muted") + '">' + esc(q.status === "shown" ? "On screen" : q.status === "answered" ? "Answered" : "Hidden") + "</span>" : "") + '</div>' + (q.reply ? '<div class="small">Replied: ' + esc(q.reply) + "</div>" : "") + '<div class="qacts">' + B(q.reply ? "Edit reply" : "Reply", { local: "reply", val: q.id }) +
-        R.questionButtons(q).map((b) => B(b.label, { act: "question", args: { action: b.action, questionId: q.id }, two: b.action === "remove", sure: "Sure?", cls: b.action === "show" ? "pri" : "" })).join("") + "</div></div>").join("") || '<p class="small">No questions yet.</p>') + "</div>";
-      return card("Questions", '<div class="stack">' + h + "</div>");
+      h += '<div class="qpiles"><div class="tabs2" role="group" aria-label="Piles">' +
+        ["open", "answered"].map((p) => '<button data-local="qpile" data-val="' + p + '" aria-pressed="' + (qPile === p) + '">' + (p === "open" ? "Open " + c.openCount : "Answered " + c.answeredCount) + "</button>").join("") + "</div>" +
+        (c.showsSwitch && qPile === "open" ? '<div class="tabs2" role="group" aria-label="Order"><button data-local="qmode" data-val="top" aria-pressed="' + (c.mode === "top") + '">Top</button><button data-local="qmode" data-val="new" aria-pressed="' + (c.mode === "new") + '">New</button></div>' : "") + "</div>";
+      h += '<div class="qlist">' + (onScreen ? rowHtml(onScreen, true) : "") + rows.map((r) => rowHtml(r, false)).join("") +
+        (!rows.length && !onScreen ? '<p class="small">' + esc(R.questionEmpty(qPile, total)) + "</p>" : "") + "</div>";
+      if (qUndo && qUndo.until > Date.now()) h += '<div class="undo"><span class="grow">Question deleted</span>' + B("Undo", { act: "question", args: { action: "restore", questionId: qUndo.id } }) + "</div>";
+      return '<div class="qwrap">' + h + "</div>";
     },
     bar(st, o) {
       const c = R.controls(st), compact = o && o.compact;
@@ -356,7 +384,6 @@
     },
   };
 
-  const QADD = '<div class="card"><div class="stack"><input id="qAddBox" class="note" type="text" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="Add a question" aria-label="Add a question"></div></div>';
   const NOTES = '<div class="card"><h2>Notes</h2><p class="small" id="noteReason" hidden></p><div class="stack" id="noteBody"><textarea id="noteBox" class="note" maxlength="2000" placeholder="Write a note for this moment" aria-label="Note"></textarea>' +
     '<div class="line"><button class="b pri" id="noteSave" data-local="noteSave">Save note</button><button class="b" data-act="markMoment">Add marker</button><span class="grow"></span></div><p id="noteStat" class="small"></p></div></div>';
   const PREVIEW = '<div><div class="prog"><img id="progImg" alt="Program picture" hidden><div class="none" id="progNone">The picture shows up here once the Mac sends it.</div></div><p class="ago" id="progAgo"></p></div>';
@@ -372,13 +399,13 @@
     if (want === "desktop") {
       $("desk").innerHTML = '<aside class="side" aria-label="Controls">' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + "</aside>" +
         '<section class="centre" aria-label="Program">' + PREVIEW + sec("layouts", "card") + sec("slides", "card") + "</section>" +
-        '<aside class="rightc" aria-label="Questions and notes">' + sec("questions", "card") + QADD + NOTES + "</aside>" +
+        '<aside class="rightc" aria-label="Questions and notes">' + sec("questions", "card") + NOTES + "</aside>" +
         '<footer class="bottom">' + sec("bar", "grow", ' style="min-width:0"') + "</footer>";
     } else {
       const tabs = [["live", "Live"], ["questions", "Questions"], ["sources", "Sources"], ["notes", "Notes"]];
       $("phone").innerHTML =
         '<div class="pane" data-pane="live">' + PREVIEW + sec("layouts", "card") + sec("slides", "card") + "</div>" +
-        '<div class="pane" data-pane="questions" hidden>' + sec("questions", "card") + QADD + "</div>" +
+        '<div class="pane" data-pane="questions" hidden>' + sec("questions", "card") + "</div>" +
         '<div class="pane" data-pane="sources" hidden>' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + sec("projector", "card") + "</div>" +
         '<div class="pane" data-pane="notes" hidden>' + NOTES + "</div>" +
         '<div class="pbottom"><div class="rbarwrap" data-sec="bar"></div><nav class="tabbar" role="tablist">' + tabs.map((t) => '<button role="tab" data-local="tab" data-val="' + t[0] + '" aria-selected="false">' + t[1] + '<span class="n" data-n="' + t[0] + '" hidden></span></button>').join("") + "</nav></div>";
@@ -411,6 +438,7 @@
     }
     applyLevels(); noteStat();
   }
+  function focusBox(id) { const e = $(id); if (e) { e.focus({ preventScroll: false }); const n = e.value.length; try { e.setSelectionRange(n, n); } catch (_) {} } }
   // Notes fold to their title and one quiet line while no take is open (R.notesBlock).
   function noteFold() {
     const why = state ? R.notesBlock(state) : R.NOTES_BLOCK;
@@ -443,22 +471,26 @@
     if (state.endAsk) { const l = R.askLeft(state.endAsk, offset, Date.now()); document.querySelectorAll("[data-askleft]").forEach((e) => { e.textContent = l + "s"; }); }
     const a = $("progAgo"); if (a) a.textContent = R.agoText(previewAt, Date.now());
     if (armed && armed.until <= Date.now()) { armed = null; update(); }
+    if (qUndo && qUndo.until <= Date.now()) { qUndo = null; update(true); }
     if (levelsAt && Date.now() - levelsAt > 1500) applyLevels();
   }, 250);
 
   // ---------- events
   document.addEventListener("click", (ev) => {
+    if (qMenu && !ev.target.closest(".qmenu")) { qMenu = false; update(true); }
     const el = ev.target.closest("[data-act],[data-local]"); if (!el || el.disabled) return;
     if (el.dataset.local) {
       const v = el.dataset.val;
       if (el.dataset.local === "tab") return showTab(v);
       if (el.dataset.local === "qmode") { qMode = v; return update(true); }
+      if (el.dataset.local === "qpile") { qPile = v; return update(true); }
+      if (el.dataset.local === "qadd") { qAdd = !qAdd; update(true); if (qAdd) focusBox("qAddBox"); return; }
+      if (el.dataset.local === "qmenu") { qMenu = !qMenu; return update(true); }
+      if (el.dataset.local === "expand") { if (qOpen.has(v)) qOpen.delete(v); else qOpen.add(v); return update(true); }
       if (el.dataset.local === "reply") {
         const q = ((state && state.questions) || []).find((x) => x.id === v); if (!q) return;
-        const t = window.prompt("Reply to " + (q.name || "the person who asked") + " (only they will see it). Leave empty to take a reply back.", q.reply || "");
-        if (t === null) return;
-        if (!R.replyOk(t)) return toast("Keep it under " + R.REPLY_MAX + " characters.", true);
-        return send("replyQuestion", { questionId: v, text: t.trim() });
+        if (qReply === v) { qReply = null; return update(true); }
+        qReply = v; qDraft = q.reply || ""; update(true); focusBox("qReplyBox"); return;
       }
       if (el.dataset.local === "addSlide") return $("fileIn").click();
       if (el.dataset.local === "copy") { try { navigator.clipboard.writeText(v).then(() => toast("Link copied"), () => toast("Copy it by hand from the box", true)); } catch (_) { toast("Copy it by hand from the box", true); } return; }
@@ -473,6 +505,11 @@
     }
     let args = {}; try { args = el.dataset.args ? JSON.parse(el.dataset.args) : {}; } catch (_) {}
     const act = el.dataset.act, key = R.actionKey(act, args);
+    // Delete has no "are you sure": the row goes and Undo shows for about 5 seconds (Q1.2).
+    if (act === "question" && args.action === "remove") { qUndo = { id: args.questionId, until: Date.now() + R.UNDO_MS }; }
+    else if (act === "question" && args.action === "restore") qUndo = null;
+    if (act === "question" && qReply === args.questionId) qReply = null;
+    qMenu = false;
     if (el.dataset.two && !(armed && armed.key === key && armed.until > Date.now())) { armed = { key, until: Date.now() + ARM_MS }; return update(true); }
     armed = null;
     send(act, args);
@@ -482,13 +519,25 @@
     if (t && t.dataset && t.dataset.pick === "pickMic") send("pickMic", { micId: t.value });
     if (t && t.id === "fileIn") { const f = t.files && t.files[0]; t.value = ""; if (f) startUpload(f); }
   });
+  document.addEventListener("input", (ev) => {
+    const t = ev.target;
+    if (t && t.id === "qAddBox") qAddDraft = t.value;
+    if (t && t.id === "qReplyBox") qDraft = t.value;
+  });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Enter" || !ev.target || ev.target.id !== "qAddBox") return;
+    const id = ev.target && ev.target.id;
+    if (id !== "qAddBox" && id !== "qReplyBox") return;
+    if (ev.key === "Escape") { ev.preventDefault(); if (id === "qAddBox") { qAdd = false; qAddDraft = ""; } else { qReply = null; qDraft = ""; } return update(true); }
+    if (ev.key !== "Enter") return;
     ev.preventDefault();
     const t = (ev.target.value || "").trim();
+    if (id === "qReplyBox") {
+      if (!R.replyOk(t)) return toast("Keep it under " + R.REPLY_MAX + " characters.", true);
+      return send("replyQuestion", { questionId: qReply, text: t });
+    }
     if (!t) return;
     if (!R.questionOk(t)) return toast("Keep it under " + R.QUESTION_MAX + " characters.", true);
-    send("addQuestion", { text: t });
+    send("addQuestion", { text: t });   // the box stays open for the next one
   });
   document.addEventListener("error", (ev) => { const t = ev.target; if (t && t.classList && t.classList.contains("thumbimg")) t.style.visibility = "hidden"; }, true);
   let rz = 0;

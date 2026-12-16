@@ -184,14 +184,79 @@ test('the "Are you sure?" mirrors the Mac ask and confirms the right action', ()
   assert.strictEqual(R.controls(snap()).askConfirmType, null);
 });
 
-test('questions sort Top by votes and New by time; buttons fit the status', () => {
-  const qs = [{ id: 'a', votes: 1, created: '2026-12-15T10:00:00Z', status: 'new' }, { id: 'b', votes: 5, created: '2026-12-15T09:00:00Z', status: 'new' }, { id: 'c', votes: 5, created: '2026-12-15T11:00:00Z', status: 'shown' }];
-  assert.deepStrictEqual(R.sortQuestions(qs, 'top').map((q) => q.id), ['c', 'b', 'a']);
-  assert.deepStrictEqual(R.sortQuestions(qs, 'new').map((q) => q.id), ['c', 'a', 'b']);
-  assert.deepStrictEqual(R.questionButtons(qs[2]).map((b) => b.action), ['hide', 'answered', 'remove']);
-  assert.deepStrictEqual(R.questionButtons(qs[0]).map((b) => b.action), ['show', 'answered', 'remove']);
-  assert.deepStrictEqual(R.questionButtons({ status: 'answered' }).map((b) => b.action), ['show', 'remove']);
-  for (const b of ['show', 'hide', 'answered', 'remove']) assert.ok(A.validateAction(R.makeAction('question', { action: b, questionId: 'q' }, 1, 'i1')).ok, b);
+const Q = (id, status, o) => Object.assign({ id, text: 'Question ' + id, name: '', votes: 0, status, created: '2026-12-16T10:0' + id + ':00Z', reply: '' }, o || {});
+const NOW = Date.parse('2026-12-16T10:30:00Z');
+const card = (qs, everyone, mode) => R.questionCard({ questions: qs, everyoneSees: !!everyone }, mode || 'top', NOW, { locale: 'en-US', timeZone: 'UTC' });
+
+test('Q4.3: the piles count new + shown as Open and answered as Answered; deleted is neither', () => {
+  const c = card([Q('1', 'new'), Q('2', 'shown'), Q('3', 'answered'), Q('4', 'hidden'), Q('5', 'new')]);
+  assert.strictEqual(c.openCount, 3);
+  assert.strictEqual(c.answeredCount, 1);
+});
+
+test('Q4.4: the one on screen is its own row with Answered and Hide, and is left out of the Open rows', () => {
+  const c = card([Q('1', 'new'), Q('2', 'shown', { shownAt: NOW - 125000, name: 'Priya' }), Q('3', 'new')]);
+  assert.strictEqual(c.onScreen.id, '2');
+  assert.deepStrictEqual(c.open.map((r) => r.id), ['3', '1']);
+  assert.deepStrictEqual(c.onScreen.buttons.map((b) => b.action), ['answered', 'hide']);
+  assert.strictEqual(c.onScreen.buttons[0].prominent, true);
+  assert.strictEqual(c.onScreen.meta, 'Priya \u00B7 up 2 min');
+  assert.strictEqual(card([Q('1', 'new')]).onScreen, null);
+});
+
+test('Q1 table: the buttons of an Open row and an Answered row', () => {
+  const o = card([Q('1', 'new')]).open[0];
+  assert.deepStrictEqual(o.buttons.map((b) => b.title), ['Show', 'Reply']);
+  assert.deepStrictEqual(o.menu.map((b) => b.title), ['Mark answered', 'Delete']);
+  assert.deepStrictEqual(o.menu.map((b) => b.action), ['answered', 'remove']);
+  assert.strictEqual(card([Q('1', 'new', { reply: 'Thanks' })]).open[0].buttons[1].title, 'Edit reply');
+  const a = card([Q('1', 'answered')]).answered[0];
+  assert.deepStrictEqual(a.buttons, []);
+  assert.deepStrictEqual(a.menu.map((b) => b.title), ['Reopen', 'Show again', 'Delete']);
+  assert.deepStrictEqual(a.menu.map((b) => b.action), ['reopen', 'show', 'remove']);
+});
+
+test('Q4.7: Open is newest first; by votes only while everyone sees all questions and Top is chosen', () => {
+  const qs = [Q('1', 'new', { votes: 9 }), Q('2', 'new', { votes: 0 }), Q('3', 'new', { votes: 5 })];
+  const off = card(qs, false, 'top');
+  assert.deepStrictEqual(off.open.map((r) => r.id), ['3', '2', '1']);
+  assert.strictEqual(off.showsSwitch, false);
+  assert.ok(!off.open[0].meta.includes('vote'));
+  const top = card(qs, true, 'top');
+  assert.deepStrictEqual(top.open.map((r) => r.id), ['1', '3', '2']);
+  assert.strictEqual(top.showsSwitch, true);
+  assert.ok(top.open[0].meta.includes('9 votes'));
+  assert.deepStrictEqual(card(qs, true, 'new').open.map((r) => r.id), ['3', '2', '1']);
+  assert.deepStrictEqual(card([Q('1', 'new', { votes: 2 }), Q('2', 'new', { votes: 2 })], true, 'top').open.map((r) => r.id), ['2', '1']);
+});
+
+test('Q4.6: Answered is latest answered first, in recording time when a take ran, else time of day', () => {
+  const c = card([Q('1', 'answered', { answeredAt: NOW - 300000, answeredTake: 10 }), Q('2', 'answered', { answeredAt: NOW - 60000, answeredTake: 768, name: 'Maya' }), Q('3', 'answered')]);
+  assert.deepStrictEqual(c.answered.map((r) => r.id), ['2', '1', '3']);
+  assert.strictEqual(c.answered[0].meta, 'Maya \u00B7 Answered 12:48');
+  assert.strictEqual(c.answered[2].meta, 'Answered');
+  assert.strictEqual(R.answeredLabel({ answeredAt: NOW }, { locale: 'en-US', timeZone: 'UTC' }).replace(/\s/g, ' '), 'Answered 10:30 AM');
+  assert.strictEqual(R.answeredLabel({ answeredTake: 3723 }), 'Answered 1:02:03');
+});
+
+test('the card words: asked ago, long text, empty states', () => {
+  assert.strictEqual(R.ago('2026-12-16T10:29:40Z', NOW), 'just now');
+  assert.strictEqual(R.ago('2026-12-16T10:27:00Z', NOW), '3 min ago');
+  assert.strictEqual(R.ago('2026-12-16T08:29:00.123Z', NOW), '2 h ago');
+  assert.strictEqual(R.ago('2026-12-14T10:30:00Z', NOW), '2 d ago');
+  assert.strictEqual(R.ago('nonsense', NOW), '');
+  const c = card([Q('1', 'new', { text: 'word '.repeat(40) }), Q('2', 'new', { text: 'Short?' })]);
+  assert.strictEqual(c.open.find((r) => r.id === '1').isLong, true);
+  assert.strictEqual(c.open.find((r) => r.id === '2').isLong, false);
+  assert.strictEqual(R.questionEmpty('open', 0), 'No questions yet.');
+  assert.strictEqual(R.questionEmpty('open', 3), 'No open questions.');
+  assert.strictEqual(R.questionEmpty('answered', 3), 'Nothing answered yet.');
+  assert.strictEqual(R.UNDO_MS, 5000);
+});
+
+test('every question action the card sends is accepted by the server, and the console decodes the same names', () => {
+  for (const b of ['show', 'hide', 'answered', 'remove', 'reopen', 'restore']) assert.ok(A.validateAction(R.makeAction('question', { action: b, questionId: 'q' }, 1, 'i1')).ok, b);
+  assert.ok(!A.validateAction(R.makeAction('question', { action: 'purge', questionId: 'q' }, 1, 'i2')).ok);
 });
 
 test('the newest snapshot replaces the current one, even when rev goes backwards', () => {

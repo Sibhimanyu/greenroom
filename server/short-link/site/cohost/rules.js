@@ -162,14 +162,6 @@
     };
   };
 
-  // Top = most votes first; New = newest first. Removed questions are not in the snapshot; hidden ones stay listed, muted.
-  Rules.sortQuestions = (qs, mode) => {
-    const list = (qs || []).slice();
-    const t = (q) => Date.parse(q.created) || 0;
-    if (mode === "top") list.sort((a, b) => (b.votes || 0) - (a.votes || 0) || t(b) - t(a));
-    else list.sort((a, b) => t(b) - t(a));
-    return list;
-  };
   // What the Questions card shows (owner, 2026-12-16; the Mac's QuestionsRules.listView): only while everyone sees all
   // questions can people vote, so only then are there a Top / New switch and vote counts. Off: newest first, no votes.
   Rules.questionView = (everyoneSees, mode) => everyoneSees
@@ -179,15 +171,65 @@
   Rules.NOTES_BLOCK = "Start recording to add notes.";
   Rules.notesBlock = (st) => (st && st.recording && !st.saving ? null : Rules.NOTES_BLOCK);
 
-  // Which of Show / Hide / Answered / Remove apply to a row, with the label of each.
-  Rules.questionButtons = (q) => {
-    const out = [];
-    if (q.status === "shown") out.push({ action: "hide", label: "Hide" });
-    else out.push({ action: "show", label: "Show" });
-    if (q.status !== "answered") out.push({ action: "answered", label: "Answered" });
-    out.push({ action: "remove", label: "Remove" });
-    return out;
+  // ---------- the Questions card (docs/specs/stage-questions.md Q1 and Q4): the same rules as the Mac's QuestionsCardRules.
+  // Open = new + shown, Answered = answered, deleted ("hidden") is neither. The one on screen is its own row on top of Open.
+  Rules.QUESTION_LONG = 120;     // more than this many characters: clamp to 3 lines, a click shows all
+  Rules.UNDO_MS = 5000;          // Undo after a delete
+  const stamp = (q) => String(q.created || "");
+  const newer = (a, b) => (stamp(a) !== stamp(b) ? (stamp(a) < stamp(b) ? 1 : -1) : (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  Rules.upFor = (sinceMs, nowMs) => {
+    const s = Math.max(0, (nowMs - sinceMs) / 1000);
+    return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h";
   };
+  Rules.ago = (createdIso, nowMs) => {
+    const t = Date.parse(createdIso);
+    if (!Number.isFinite(t)) return "";
+    const s = Math.max(0, (nowMs - t) / 1000);
+    return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
+  };
+  // "Answered 12:48" in recording time when a take ran, else the time of day, else just "Answered".
+  Rules.answeredLabel = (q, opts) => {
+    if (q.answeredTake != null) return "Answered " + Rules.formatClock(q.answeredTake * 1000);
+    if (q.answeredAt != null) {
+      const o = opts || {};
+      return "Answered " + new Date(q.answeredAt).toLocaleTimeString(o.locale, { hour: "numeric", minute: "2-digit", timeZone: o.timeZone });
+    }
+    return "Answered";
+  };
+  // st: the snapshot (questions, everyoneSees). mode: the person's last "top" / "new". nowMs: the Mac's clock.
+  Rules.questionCard = (st, mode, nowMs, opts) => {
+    const view = Rules.questionView(!!st.everyoneSees, mode);
+    const live = ((st && st.questions) || []).filter((q) => q.status !== "hidden");
+    const shownList = live.filter((q) => q.status === "shown");
+    const on = shownList.sort(newer)[0] || null;
+    const btn = (kind, title, extra) => Object.assign({ kind, title }, extra);
+    const act = (action, title, prominent) => btn("action", title, { action, prominent: !!prominent });
+    const votes = (q) => (view.showsVotes ? (q.votes || 0) + " vote" + (q.votes === 1 ? "" : "s") : "");
+    const row = (q, buttons, menu, line) => ({
+      id: q.id, text: q.text, isLong: String(q.text || "").length > Rules.QUESTION_LONG,
+      meta: line.filter(Boolean).join(" \u00B7 "), reply: q.reply || "", buttons, menu,
+    });
+    const onScreen = on ? row(on, [act("answered", "Answered", true), act("hide", "Hide")], [],
+      [on.name || "", votes(on), on.shownAt != null ? "up " + Rules.upFor(on.shownAt, nowMs) : ""]) : null;
+    const open = live.filter((q) => (q.status === "new" || q.status === "shown") && !(on && q.id === on.id))
+      .sort((a, b) => (view.mode === "top" && (a.votes || 0) !== (b.votes || 0) ? (b.votes || 0) - (a.votes || 0) : newer(a, b)))
+      .map((q) => row(q, [act("show", "Show", true), btn("reply", q.reply ? "Edit reply" : "Reply")], [act("answered", "Mark answered"), act("remove", "Delete")],
+        [q.name || "", votes(q), Rules.ago(q.created, nowMs)]));
+    const answered = live.filter((q) => q.status === "answered")
+      .sort((a, b) => {
+        const x = a.answeredAt, y = b.answeredAt;
+        if (x != null && y != null && x !== y) return y - x;
+        if (x != null && y == null) return -1;
+        if (x == null && y != null) return 1;
+        return newer(a, b);
+      })
+      .map((q) => row(q, [], [act("reopen", "Reopen"), act("show", "Show again"), act("remove", "Delete")], [q.name || "", Rules.answeredLabel(q, opts)]));
+    return {
+      openCount: open.length + (onScreen ? 1 : 0), answeredCount: answered.length, onScreen, open, answered,
+      showsSwitch: view.showsSwitch, mode: view.mode, showsVotes: view.showsVotes,
+    };
+  };
+  Rules.questionEmpty = (pile, total) => (total === 0 ? "No questions yet." : pile === "open" ? "No open questions." : "Nothing answered yet.");
 
   // The newest snapshot wins; each one is complete, so a gap or a rev that goes backwards just replaces it.
   Rules.takeState = (current, rev, state) => (!current || !Number.isInteger(rev) || rev !== current.rev ? { rev, state } : current);

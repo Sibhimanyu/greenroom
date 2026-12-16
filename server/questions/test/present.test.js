@@ -464,6 +464,10 @@ test('encoder settings: sharp text first (quality latency, variable bitrate), ha
   assert.strictEqual(c.length, 12);
 });
 
+test('a question dims the picture like the join card does, and both dim it once', () => {
+  assert.deepStrictEqual([{}, { question: true }, { join: true }, { question: true, join: true }, { question: false, join: false }].map(Rules.dims), [false, true, true, true, false]);
+});
+
 test('an encoder that gives nothing back: other settings twice, then the media track', () => {
   assert.deepStrictEqual([1, 2, 3, 4].map(Rules.silentEncoder), ['next', 'next', 'track', 'track']);
   assert.ok(Rules.SILENT_MS * Rules.ENCODER_TRIES <= 5000, 'the room never waits long for a picture');

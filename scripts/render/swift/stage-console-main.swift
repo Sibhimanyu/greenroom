@@ -51,6 +51,7 @@ func baseModel() -> StageConsoleModel {
     m.phase = .slides(current: 4, count: 12)
     m.presentation = StageConsoleRules.presentationTile(m.phase, isSource: true)
     m.layoutCards = cards()
+    m.slideCards = [OwnSlideRules.Card(id: "s1", title: "Intro \u{00B7} 1", onAir: false), OwnSlideRules.Card(id: "s2", title: "Intro \u{00B7} 2", onAir: false)]
     m.questions = sampleQuestions
     m.hasQuestionsLink = true
     m.cameras = StageConsoleRules.cameraTiles(sources: [CameraSource(id: "a", name: "MacBook Pro Camera", kind: .builtIn), CameraSource(id: "b", name: "Sam\u{2019}s iPhone", kind: .continuity)], selected: ["a"])

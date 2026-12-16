@@ -468,6 +468,9 @@ struct StageCards: Equatable {
 enum StageCardLayout {
     // Scrim behind the join card: the whole slot, black at this alpha (the slide stays faintly visible).
     static let scrimAlpha: CGFloat = 0.55
+    /// How dark the picture behind the cards is now: a question and the join card dim it alike (owner, 2026-12-16), once, not
+    /// twice, with both up; and one question crossing into the next (two half-seen cards) keeps it dark, with no blink.
+    static func scrim(cardAlphas: [CGFloat]) -> CGFloat { scrimAlpha * min(1, cardAlphas.reduce(0, +)) }
 
     // Question card: bottom centre, white, a lime bar on the left edge.
     static let questionWidth: CGFloat = 0.64        // of W

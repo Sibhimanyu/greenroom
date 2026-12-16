@@ -388,6 +388,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// Set by Stop or a lost presenter, cleared by the presenter's next `hello`: video frames are ignored meanwhile.
     private var videoHeld = false
 
+    /// A PDF page the Mac drew is in the slot, with no card over it.
+    var isShowingDeckSlide: Bool { lock.lock(); defer { lock.unlock() }; return slideDrawn && image != nil && statusCard == nil }
+
     /// The presenter's connection closed (bye, link lost): the screen slot shows the disconnected card.
     func presenterDisconnected() { holdVideo(); resetShareKind(); showCard(.disconnected) }
 
@@ -426,6 +429,20 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Under the lock.
     private func clearCard() { statusCard = nil; statusCardKind = nil }
+
+    /// The session is over or a new one begins: nothing of the last presenter stays (picture, still, slides, status card), and the
+    /// state is "nobody yet", not "disconnected". The host's own slide and the cards are theirs, so they stay. Frames still in
+    /// flight are ignored until the next presenter's `hello`.
+    func presenterCleared() {
+        forgetDeck()
+        lock.lock()
+        image = nil; slideDrawn = false; clearCard(); videoHeld = true; shareKind = .unknown; seq &+= 1
+        let had = dropStillLocked(); let hook = stillHook
+        lock.unlock()
+        if had { hook?(.gone) }
+        recompute()
+        publish(.waiting, resetShown: true)
+    }
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {

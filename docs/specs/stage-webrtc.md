@@ -113,6 +113,8 @@ Not verified: a real Mac, `getDisplayMedia` video (needs a visible tab share), H
 - Slide pictures: the page keeps one `slide` request in flight; the Mac answers `{"type":"png","n","size"}` then binary chunks summing to `size`; `{"type":"error","message"}` fails that request.
 - Quality caps (stream mode): `contentHint = "detail"`, `maxBitrate 6 Mbps`, `maxFramerate 30`, `scaleResolutionDownBy = max(1, w/1920, h/1080)` re-applied every 2 s.
 
+A session that ends takes its presenter with it (owner, 2026-12-16: Home said "Disconnected" over the last session's picture): the picture, the still, the PDF and the status card are dropped and the state is "nobody yet" (`PresentationFeed.presenterCleared`), also when a new pair of codes begins. "Disconnected", with its card, is only for a presenter lost DURING a session: they left, were removed, the connection failed, or the service lost the code. The chip and the picture can then never disagree.
+
 ### Deviations from the contract (and why)
 - **Presenter codes live in memory**, not in the Data Store (no new table): a restart of the AppSail app drops them. The Mac must call `POST /api/stage/session` again when a stream/signal answers 404.
 - **Browsers send the presenter token as `?t=`** on `signal`, `signals` and `link` too (header `X-Presenter-Token` still works): AppSail's gateway answers `OPTIONS` itself without CORS headers, so any custom header

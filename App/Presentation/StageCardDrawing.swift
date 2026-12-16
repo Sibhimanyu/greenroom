@@ -78,8 +78,9 @@ enum StageCardDrawing {
         }
         var out = base
         let joins = sprites.filter(isJoin)
-        if let scrim = joins.map(\.alpha).max(), scrim > 0.001 {
-            let colour = CIColor(red: 0, green: 0, blue: 0, alpha: StageCardLayout.scrimAlpha * scrim)
+        let scrim = StageCardLayout.scrim(cardAlphas: sprites.map { CGFloat($0.alpha) })
+        if scrim > 0.001 {
+            let colour = CIColor(red: 0, green: 0, blue: 0, alpha: scrim)
             out = CIImage(color: colour).cropped(to: e).composited(over: out)
         }
         for s in joins + sprites.filter({ !isJoin($0) }) {

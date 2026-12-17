@@ -37,18 +37,18 @@ final class CardMotionRulesTests: XCTestCase {
         for (p, want) in zip([0.25, 0.5, 0.75], [0.0625, 0.5, 0.9375] as [Double]) { XCTAssertEqual(CardEase.inOut(p), want, accuracy: 1e-12) }
         XCTAssertEqual(CardCurve.out.apply(0), 0); XCTAssertEqual(CardCurve.out.apply(1), 1); XCTAssertEqual(CardCurve.inOut.apply(-1), 0)
     }
-
+   // the card comes from ABOVE: y is mirrored (owner, 2026-12-17)
     func testTheHopMatchesTheCurveAndWhatThePageSamples() {
-        do { let h = R.cardHop(0); XCTAssertEqual(h.y, 24.0, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.0, accuracy: 1e-9) }
-        do { let h = R.cardHop(0.3); XCTAssertEqual(h.y, -2.25, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.984375, accuracy: 1e-9) }
-        do { let h = R.cardHop(0.6); XCTAssertEqual(h.y, -6.0, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
-        do { let h = R.cardHop(0.9); XCTAssertEqual(h.y, -0.3749999999999991, accuracy: 1e-9); XCTAssertEqual(h.sy, 0.9960546875, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
-        do { let h = R.cardHop(1); XCTAssertEqual(h.y, 0.0, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
-        do { let h = R.hopPlayed(0.05); XCTAssertEqual(h.y, 17.357426303854872, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.31202168367346944, accuracy: 1e-9) }
-        do { let h = R.hopPlayed(0.3); XCTAssertEqual(h.y, -2.1528182701652074, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.9810951166180758, accuracy: 1e-9) }
-        do { let h = R.hopPlayed(0.77); XCTAssertEqual(h.y, -4.00331632653061, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
-        do { let h = R.hopPlayed(0.9); XCTAssertEqual(h.y, -0.5193148688046658, accuracy: 1e-9); XCTAssertEqual(h.sy, 0.9969943740889213, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
-        XCTAssertEqual(R.cardHop(0), .init(y: 24, sy: 1, a: 0)); XCTAssertEqual(R.cardHop(1), .init(y: 0, sy: 1, a: 1))
+        do { let h = R.cardHop(0); XCTAssertEqual(h.y, -24.0, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.0, accuracy: 1e-9) }
+        do { let h = R.cardHop(0.3); XCTAssertEqual(h.y, 2.25, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.984375, accuracy: 1e-9) }
+        do { let h = R.cardHop(0.6); XCTAssertEqual(h.y, 6.0, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
+        do { let h = R.cardHop(0.9); XCTAssertEqual(h.y, 0.3749999999999991, accuracy: 1e-9); XCTAssertEqual(h.sy, 0.9960546875, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
+        do { let h = R.cardHop(1); XCTAssertEqual(h.y, -0.0, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
+        do { let h = R.hopPlayed(0.05); XCTAssertEqual(h.y, -17.357426303854872, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.31202168367346944, accuracy: 1e-9) }
+        do { let h = R.hopPlayed(0.3); XCTAssertEqual(h.y, 2.1528182701652074, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 0.9810951166180758, accuracy: 1e-9) }
+        do { let h = R.hopPlayed(0.77); XCTAssertEqual(h.y, 4.00331632653061, accuracy: 1e-9); XCTAssertEqual(h.sy, 1.0, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
+        do { let h = R.hopPlayed(0.9); XCTAssertEqual(h.y, 0.5193148688046658, accuracy: 1e-9); XCTAssertEqual(h.sy, 0.9969943740889213, accuracy: 1e-9); XCTAssertEqual(h.a, 1.0, accuracy: 1e-9) }
+        XCTAssertEqual(R.cardHop(0), .init(y: -24, sy: 1, a: 0)); XCTAssertEqual(R.cardHop(1), .init(y: 0, sy: 1, a: 1))
         XCTAssertEqual(CardMotion.hopMs, CardMotion.questionInMs)
     }
 
@@ -224,7 +224,7 @@ final class CardMotionRulesTests: XCTestCase {
         XCTAssertEqual(both.minX, 0.71 * 1920, accuracy: 1e-6); XCTAssertEqual(both.minY, 0.05 * 1080, accuracy: 1e-6)
         XCTAssertEqual(both.width, 0.26 * 1920, accuracy: 1e-6); XCTAssertEqual(both.height, full * 26 / 32, accuracy: 1e-6)
         let q = R.questionRect(w: 1, size: size, height: 200), side = R.joinRect(w: 1, size: size)
-        XCTAssertLessThan(q.maxX, side.minX, "no overlap"); XCTAssertEqual(q.minY, side.minY, "bottoms line up"); XCTAssertEqual(1920 - side.maxX, q.minX, accuracy: 1e-6, "equal margins")
+        XCTAssertLessThan(q.maxX, side.minX, "no overlap"); XCTAssertEqual(q.maxY, 1080 * 0.97, accuracy: 1e-6, "the question is at the top"); XCTAssertLessThan(side.maxY, q.minY + 200 + 1e-6 + 1080, "the panel sits at the bottom right"); XCTAssertEqual(1920 - side.maxX, q.minX, accuracy: 1e-6, "equal margins")
         XCTAssertEqual(R.questionRect(w: 0, size: size, height: 200).minX, StageCardLayout.questionRect(in: size, contentHeight: 0).minX, accuracy: 1e-9, "a lone question is where it always was")
         let was = StageCardLayout.joinRect(in: size), now = R.joinRect(w: 0, size: size)
         close([now.minX, now.minY, now.width, now.height].map(Double.init), [was.minX, was.minY, was.width, was.height].map(Double.init), 1e-6, "a lone join card is where it always was")
@@ -241,11 +241,11 @@ final class CardMotionRulesTests: XCTestCase {
         tl.setQuestion(qA, at: 100, reduced: false, lineCount: lines3)
         let first = tl.frame(at: 100)
         XCTAssertTrue(first.moving); XCTAssertTrue(first.questions.isEmpty, "the hop starts invisible")
-        // 60% of the hop: it is a few px above its place and fully there
+        // 60% of the hop: it is a few px below its place (it overshoots, coming from above) and fully there
         let up = try XCTUnwrap(tl.frame(at: 100.336).questions.first)
-        XCTAssertEqual(up.dy, -6, accuracy: 0.6); XCTAssertEqual(up.alpha, 1, accuracy: 1e-9); XCTAssertEqual(up.sy, 1, accuracy: 1e-9)
-        // early on it is still low
-        XCTAssertGreaterThan(try XCTUnwrap(tl.frame(at: 100.03).questions.first).dy, 12)
+        XCTAssertEqual(up.dy, 6, accuracy: 0.6); XCTAssertEqual(up.alpha, 1, accuracy: 1e-9); XCTAssertEqual(up.sy, 1, accuracy: 1e-9)
+        // early on it is still high up
+        XCTAssertLessThan(try XCTUnwrap(tl.frame(at: 100.03).questions.first).dy, -12)
         // the bar wipes down from 280 ms; the lines unveil 90 ms apart from 340 ms; the name comes after the last
         let wipe = try XCTUnwrap(tl.frame(at: 100.45).questions.first)
         XCTAssertGreaterThan(wipe.barScale, 0); XCTAssertLessThan(wipe.barScale, 1); XCTAssertTrue(wipe.barFromTop)
@@ -302,7 +302,7 @@ final class CardMotionRulesTests: XCTestCase {
         tl.setQuestion(qA, at: 100, reduced: false, lineCount: lines3)
         tl.setQuestion(nil, at: 101, reduced: false, lineCount: lines3)
         let mid = try XCTUnwrap(tl.frame(at: 101.13).questions.first)
-        XCTAssertLessThan(mid.alpha, 1); XCTAssertGreaterThan(mid.dy, 0); XCTAssertLessThan(mid.dy, 8)
+        XCTAssertLessThan(mid.alpha, 1); XCTAssertLessThan(mid.dy, 0); XCTAssertGreaterThan(mid.dy, -8, "it leaves upward")
         XCTAssertTrue(tl.frame(at: 101.261).questions.isEmpty); XCTAssertFalse(tl.isAnimating(at: 101.261)); XCTAssertFalse(tl.isVisible(at: 101.261))
         XCTAssertEqual(tl.frame(at: 101.261).scrim, 0, accuracy: 1e-9)
         // hidden in the middle of its entrance: it fades from where it is and ends hidden

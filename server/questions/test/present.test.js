@@ -503,7 +503,7 @@ test('motion: question plans: in ~0.9 s, switch ~1 s, out 260 ms, reduced is a 1
   const out = Rules.questionPlan('switchOut', 0, false), sw = Rules.questionPlan('switchIn', 3, false);
   assert.strictEqual(out.text.ms, 220); assert.strictEqual(sw.height.ms, 340);
   const sTotal = out.total + sw.total; assert.ok(sTotal >= 900 && sTotal <= 1100, 'switch total ' + sTotal);
-  assert.deepStrictEqual(Rules.questionPlan('out', 0, false), { ms: 260, drop: 8 });
+  assert.deepStrictEqual(Rules.questionPlan('out', 0, false), { ms: 260, drop: 8 });   // (it leaves upward)
   assert.deepStrictEqual(Rules.questionPlan('out', 0, true), { ms: 150, drop: 0 });
   const r = Rules.questionPlan('in', 3, true); assert.strictEqual(r.card.rise, 0); assert.strictEqual(r.lines.length, 0); assert.strictEqual(r.bar, null);
   assert.strictEqual(Rules.questionPlan('switchIn', 3, true).height, null);
@@ -511,12 +511,12 @@ test('motion: question plans: in ~0.9 s, switch ~1 s, out 260 ms, reduced is a 1
 });
 
 test('motion: the hop: 24 px low, one overshoot of 6 px, lands on 0; fades in early; squash is subtle', () => {
-  assert.deepStrictEqual(Rules.cardHop(0), { y: 24, sy: 1, a: 0 });
+  assert.deepStrictEqual(Rules.cardHop(0), { y: -24, sy: 1, a: 0 });   // it comes from above
   assert.deepStrictEqual(Rules.cardHop(1), { y: 0, sy: 1, a: 1 });
-  assert.ok(Math.abs(Rules.cardHop(.6).y + 6) < 1e-9);
-  let min = 99, minAt = 0, crossings = 0, prev = Rules.cardHop(0).y, minSy = 1;
-  for (let i = 1; i <= 560; i++) { const h = Rules.cardHop(i / 560); if (h.y < min) { min = h.y; minAt = i / 560; } if ((prev > 0) !== (h.y > 0) && h.y !== 0) crossings++; prev = h.y; minSy = Math.min(minSy, h.sy); assert.ok(h.a >= 0 && h.a <= 1); }
-  assert.ok(Math.abs(min + 6) < .2 && Math.abs(minAt - .6) < .02); assert.strictEqual(crossings, 1);   // one overshoot only
+  assert.ok(Math.abs(Rules.cardHop(.6).y - 6) < 1e-9);
+  let max = -99, maxAt = 0, crossings = 0, prev = Rules.cardHop(0).y, minSy = 1;
+  for (let i = 1; i <= 560; i++) { const h = Rules.cardHop(i / 560); if (h.y > max) { max = h.y; maxAt = i / 560; } if ((prev > 0) !== (h.y > 0) && h.y !== 0) crossings++; prev = h.y; minSy = Math.min(minSy, h.sy); assert.ok(h.a >= 0 && h.a <= 1); }
+  assert.ok(Math.abs(max - 6) < .2 && Math.abs(maxAt - .6) < .02); assert.strictEqual(crossings, 1);   // one overshoot only
   assert.ok(minSy >= .995 && minSy < 1); assert.strictEqual(Rules.cardHop(.4).a, 1);
   assert.strictEqual(Rules.CARD_HOP.ms, Rules.CARD_MOTION.question.in.ms);
 });
@@ -530,12 +530,12 @@ test('motion: a line unveils left to right behind a feathered edge, rising 4 px'
   const f = Rules.foldLines(l(9)); assert.strictEqual(f.length, 6); assert.strictEqual(f[5].length, 4);
 });
 
-test('motion: layouts: a lone question low and wide, a lone join card centred, both side by side', () => {
+test('motion: layouts: a lone question at the top, wide, a lone join card centred, both side by side', () => {
   assert.deepStrictEqual(Rules.cardLayout({}), { question: null, join: null, scrim: 0 });
-  assert.deepStrictEqual(Rules.cardLayout({ question: true }).question, { x: 18, w: 64, bottom: 5 });
+  assert.deepStrictEqual(Rules.cardLayout({ question: true }).question, { x: 18, w: 64, top: 3 });
   const j = Rules.cardLayout({ join: true }); assert.strictEqual(j.join.anchor, 'center'); assert.strictEqual(j.join.x + j.join.w / 2, 50); assert.strictEqual(j.join.scale, 1);
   const b = Rules.cardLayout({ question: true, join: true });
-  assert.strictEqual(b.question.x, 3); assert.strictEqual(b.join.anchor, 'bottom'); assert.strictEqual(b.question.bottom, b.join.bottom);
+  assert.strictEqual(b.question.x, 3); assert.strictEqual(b.join.anchor, 'bottom'); assert.strictEqual(b.question.top, 3); assert.ok(b.join.bottom > 0);
   assert.ok(b.question.x + b.question.w < b.join.x, 'no overlap'); assert.ok(b.join.x + b.join.w <= 100 - b.question.x + 1e-9, 'equal margins');
   assert.ok(Math.abs(b.join.w - 32 * b.join.scale) < 1e-9);   // the panel is the lone card, scaled
   assert.ok(b.scrim < j.scrim && b.scrim > 0);
@@ -727,4 +727,17 @@ test('set-up: the page, the shell and the css carry the steps, and nothing previ
   assert.match(css, /#stage:not\(:fullscreen\)[^}]*visibility: hidden/, 'the laptop never shows the picture');
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[^@]*\.ex-cable \{ animation/, 'the plug-in animation only runs without reduced motion');
   assert.ok(!/roomProbe|probeVerdict/.test(js));
+});
+
+test('slide room: the slide scales into the space below the question card at the top, aspect kept, never under the card', () => {
+  const top = Rules.CARD_LAYOUT.question.top, gap = Rules.SLIDE_ROOM.gap;
+  assert.deepStrictEqual(Rules.slideRoom(.2, 0), { scale: 1, y: 0 });
+  const r = Rules.slideRoom(.2), band = (top + gap) / 100 + .2;
+  assert.ok(Math.abs(r.y - band) < 1e-9 && Math.abs(r.scale - (1 - band)) < 1e-9, 'band = margin + card + gap');
+  assert.ok(Math.abs(r.y + r.scale - 1) < 1e-9, 'the slide ends at the bottom edge, so it fills what is left');
+  const mid = Rules.slideRoom(.2, .5); assert.ok(mid.scale < 1 && mid.scale > r.scale && mid.y > 0 && mid.y < r.y);
+  assert.ok(Rules.slideRoom(.3).scale < Rules.slideRoom(.15).scale, 'a taller card takes more room');
+  assert.strictEqual(Rules.slideRoom(2).scale, Rules.SLIDE_ROOM.minScale, 'never tiny');
+  assert.ok(Rules.slideRoom(.1).y * 100 > top + .1 * 100, 'the slide starts below the card bottom');
+  assert.strictEqual(Rules.CARD_MOTION.room.inMs, Rules.CARD_MOTION.question.in.ms); assert.strictEqual(Rules.CARD_MOTION.room.outMs, Rules.CARD_MOTION.question.out.ms);
 });

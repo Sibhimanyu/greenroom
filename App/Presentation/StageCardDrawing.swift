@@ -56,6 +56,18 @@ enum StageCardDrawing {
     struct Overlay {
         var scrim: Double
         var images: [CIImage]
+        /// How the slide sits while it makes room for the question card at the top (`QuestionPlacement`); full size when no card.
+        var slide: QuestionPlacement.Pose = .full
+    }
+
+    /// The slide's pose for one instant: the band follows the question card's real height, including while a switch moves it.
+    static func slidePose(_ frame: CardsFrame, layer: Layer) -> QuestionPlacement.Pose {
+        guard frame.room > 0.001, let card = frame.roomCard, let parts = layer.questionParts(card) else { return .full }
+        var h = Double(parts.m.height)
+        if let paint = frame.questions.last(where: { $0.card == card }), let from = paint.heightFrom, let f = layer.questionParts(from) {
+            h = Double(f.m.height) + (h - Double(f.m.height)) * paint.heightProgress
+        }
+        return QuestionPlacement.slide(cardHeight: h, pictureHeight: Double(layer.size.height), presence: frame.room)
     }
 
     /// The slide size cards are drawn at, or nil when it is too small to draw on.
@@ -110,7 +122,7 @@ enum StageCardDrawing {
         var images: [CIImage] = []
         for j in frame.joins { if let p = layer.piece(for: .join(j.card), w: j.w) { images.append(p.image) } }
         for q in frame.questions { if let p = layer.piece(for: .question(q.card), w: q.w) { images.append(p.image) } }
-        return Overlay(scrim: frame.scrim, images: images)
+        return Overlay(scrim: frame.scrim, images: images, slide: slidePose(frame, layer: layer))
     }
 
     /// `base` with the cards over it (cheap and lazy: fine under a lock). A layer made for another size is scaled to fit; every
@@ -121,6 +133,15 @@ enum StageCardDrawing {
         let k = e.width / layerSize.width
         let t = CGAffineTransform(scaleX: k, y: k).concatenating(CGAffineTransform(translationX: e.origin.x, y: e.origin.y))
         var out = base
+        if overlay.slide != .full {
+            // The slide eases down and scales into the space below the card's band, centred, over the plain backdrop.
+            let r = QuestionPlacement.slideRect(overlay.slide, size: CGSize(width: e.width, height: e.height))
+            let s = CGFloat(overlay.slide.scale)
+            let place = CGAffineTransform(translationX: -e.minX, y: -e.minY).scaledBy(x: s, y: s)
+                .concatenating(CGAffineTransform(translationX: e.minX + r.minX, y: e.minY + r.minY))
+            let black = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue)).cropped(to: e)
+            out = base.transformed(by: place).cropped(to: e).composited(over: black)
+        }
         if overlay.scrim > 0.001 {
             out = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: overlay.scrim)).cropped(to: e).composited(over: out)
         }

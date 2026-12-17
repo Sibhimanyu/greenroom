@@ -499,6 +499,7 @@ targets:
       - path: App/Questions/QuestionsRules.swift
       - path: App/Questions/QuestionsCardRules.swift
       - path: App/Questions/CardMotionRules.swift
+      - path: App/Questions/QuestionPlacementRules.swift
       - path: App/Questions/SessionCodeLedger.swift
       - path: App/Presentation/StageRTCRules.swift
       - path: App/Network/NetworkChangeRules.swift

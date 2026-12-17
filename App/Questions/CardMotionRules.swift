@@ -125,13 +125,13 @@ enum CardMotion {
     static let referenceWidth = 1920.0
 
     // layout, percent of the picture (rules.js CARD_LAYOUT)
-    static let questionLoneX = 18.0, questionBothX = 3.0, questionW = 64.0, questionBottom = 5.0
+    static let questionLoneX = 18.0, questionBothX = 3.0, questionW = 64.0, questionTop = 3.0
     static let joinLoneX = 34.0, joinBothX = 71.0, joinW = 32.0, joinBothScale = 26.0 / 32.0, joinBottom = 5.0
     static let scrimOne = 0.55, scrimBoth = 0.32
 
     // the hop (rules.js CARD_HOP): [progress, value, ease to the next key]
     static let hopMs = 560.0
-    static let hopY: [(Double, Double, String)] = [(0, 24, "out"), (0.6, -6, "inOut"), (1, 0, "")]
+    static let hopY: [(Double, Double, String)] = [(0, -24, "out"), (0.6, 6, "inOut"), (1, 0, "")]
     static let hopSy: [(Double, Double, String)] = [(0, 1, "inOut"), (0.85, 1, "inOut"), (0.93, 0.995, "inOut"), (1, 1, "")]
     static let hopA: [(Double, Double, String)] = [(0, 0, "out"), (0.4, 1, ""), (1, 1, "")]
     /// How many segments the page samples the hop into (overlay.js `hopFrames`, N = 14).
@@ -432,8 +432,7 @@ enum CardMotionRules {
     static func questionLeft(_ w: Double) -> Double { CardMotion.questionLoneX + (CardMotion.questionBothX - CardMotion.questionLoneX) * w }
 
     static func questionRect(w: Double, size: CGSize, height: CGFloat) -> CGRect {
-        CGRect(x: CGFloat(questionLeft(w) / 100) * size.width, y: CGFloat(CardMotion.questionBottom / 100) * size.height,
-               width: CGFloat(CardMotion.questionW / 100) * size.width, height: height)
+        QuestionPlacement.cardRect(x: questionLeft(w), w: CardMotion.questionW, size: size, height: height)
     }
 
     /// The join card between its lone place (centred, full size) and its side-by-side place (bottom right, 26/32 the size): every
@@ -521,8 +520,11 @@ struct CardsFrame {
     var joins: [JoinPaint]
     /// False when everything is at rest: draw the plain static cards.
     var moving: Bool
+    /// How far the slide has made room for the question card at the top (0 none ... 1 fully), and the card whose height sets the band.
+    var room: Double = 0
+    var roomCard: StageCards.Question?
 
-    var isEmpty: Bool { questions.isEmpty && joins.isEmpty && scrim < 0.001 }
+    var isEmpty: Bool { questions.isEmpty && joins.isEmpty && scrim < 0.001 && room < 0.001 }
 }
 
 // MARK: - The timeline
@@ -578,6 +580,8 @@ struct CardsTimeline {
         var ghostText: (card: StageCards.Question, a: Chan)?
         var heightFrom: (card: StageCards.Question, c: Chan)?
         var pending: Pending?
+        /// 0 ... 1: how far the slide has made room for the card (`QuestionPlacement`). Moves with the card, jumps under Reduce Motion.
+        var room = Chan.hold(0)
         var end = 0.0
 
         func alpha(at t: Double) -> Double { drawn == nil ? 0 : pose.eval(at: t).a }
@@ -670,7 +674,7 @@ struct CardsTimeline {
     /// The cards simply are there, at rest, no motion (the Mac starts drawing cards the room already has).
     mutating func snap(question: StageCards.Question?, join: StageCards.Join?) {
         q = QState(); j = JState(); scrim = .hold(CardMotionRules.scrim(questionUp: question != nil, joinUp: join != nil))
-        if let question { q.logical = question; q.drawn = question; q.pose = .shown; q.w = .hold(join != nil ? 1 : 0) }
+        if let question { q.logical = question; q.drawn = question; q.pose = .shown; q.room = .hold(1); q.w = .hold(join != nil ? 1 : 0) }
         if let join { j.logical = join; j.drawn = join; j.pose = .shown; j.w = .hold(question != nil ? 1 : 0) }
     }
 
@@ -678,7 +682,7 @@ struct CardsTimeline {
 
     func isAnimating(at now: TimeInterval) -> Bool {
         let t = now * 1000
-        return t < max(q.end, j.end, scrim.end, q.pose.end, j.pose.end, q.w.end, j.w.end)
+        return t < max(q.end, j.end, scrim.end, q.pose.end, j.pose.end, q.w.end, j.w.end, q.room.end)
     }
 
     /// True when something is up or on its way in or out.
@@ -733,7 +737,7 @@ struct CardsTimeline {
                                        addressAlpha: j.addr?.value(at: t) ?? 1))
             }
         }
-        return CardsFrame(scrim: scrim.value(at: t), questions: questions, joins: joins, moving: moving)
+        return CardsFrame(scrim: scrim.value(at: t), questions: questions, joins: joins, moving: moving, room: s.room.value(at: t), roomCard: s.drawn)
     }
 
     // MARK: The steps (overlay.js, one function each)
@@ -754,8 +758,9 @@ struct CardsTimeline {
         } else {
             let start = t + plan.cardDelay
             q.pose = .tween(a: Chan(from: op, to: 1, start: start, ms: plan.cardMs, curve: .soft),
-                            dy: Chan(from: plan.cardRise * (1 - op), to: 0, start: start, ms: plan.cardMs, curve: .soft))
+                            dy: Chan(from: -plan.cardRise * (1 - op), to: 0, start: start, ms: plan.cardMs, curve: .soft))
         }
+        q.room = Chan(from: q.room.value(at: t), to: 1, start: t + plan.cardDelay, ms: reduced ? 0 : CardMotion.questionInMs, curve: .soft)
         if let b = plan.bar { q.bar = (Chan(from: 0, to: 1, start: t + b.delay, ms: b.ms, curve: .out), true) }
         q.lines = plan.lines.map { Chan(from: 0, to: 1, start: t + $0.delay, ms: $0.ms, curve: .out) }
         if let n = plan.name, !card.name.isEmpty { q.name = Chan(from: 0, to: 1, start: t + n.delay, ms: n.ms, curve: .out) }
@@ -765,7 +770,8 @@ struct CardsTimeline {
     private mutating func questionOut(at t: Double, reduced: Bool) {
         let op = q.alpha(at: t), plan = CardMotionRules.questionOut(reduced: reduced)
         q.clearContent()
-        q.pose = .tween(a: Chan(from: op, to: 0, start: t, ms: plan.ms, curve: .easeIn), dy: Chan(from: 0, to: plan.drop, start: t, ms: plan.ms, curve: .easeIn))
+        q.pose = .tween(a: Chan(from: op, to: 0, start: t, ms: plan.ms, curve: .easeIn), dy: Chan(from: 0, to: -plan.drop, start: t, ms: plan.ms, curve: .easeIn))   // it leaves upward
+        q.room = Chan(from: q.room.value(at: t), to: 0, start: t, ms: reduced ? 0 : plan.ms, curve: .easeIn)
         q.end = t + plan.ms
     }
 

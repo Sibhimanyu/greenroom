@@ -37,7 +37,7 @@
       const n = nodes[kind];
       if (!lay) return;
       if (kind === "question") {
-        n.style.left = lay.x + "vw"; n.style.width = lay.w + "vw"; n.style.bottom = lay.bottom + "vh";
+        n.style.left = lay.x + "vw"; n.style.width = lay.w + "vw"; n.style.top = lay.top + "vh"; n.style.bottom = "auto";
       } else {
         n.style.left = lay.x + "vw"; n.style.setProperty("--u", lay.scale + "vw");
         if (lay.anchor === "center") { n.style.top = "50%"; n.style.bottom = "auto"; n.style.translate = "0 -50%"; }
@@ -55,6 +55,31 @@
       const a = play(n, [{ opacity: cur }, { opacity: target }], { ms: Rules.scrimPlan(reduced()).ms, easing: E.out }, SC.a);
       if (!target) done(a, function () { if (SC.gen === gen) { n.hidden = true; cancelAll(SC.a); } });
     }
+
+    // ---------- the slide makes room for the question card at the top (rules.js slideRoom): it eases down and scales into the space
+    // below the card, and back to full size when the card goes. The nodes are the pictures under the cards (el.slideNodes).
+    const SL = { gen: 0, a: [] };
+    const poseStr = (p) => "translateY(" + (p.y * 100) + "%) scale(" + p.scale + ")";
+    function poseOf(n) {
+      const m = /^matrix\(([^)]+)\)$/.exec(getComputedStyle(n).transform || ""), h = n.offsetHeight || 1;
+      if (!m) return { scale: 1, y: 0 };
+      const v = m[1].split(",").map(parseFloat);
+      return { scale: v[0], y: v[5] / h };
+    }
+    // on: make room for a card `cardH` tall (fraction of the picture); off: back to full size. Reduced motion: no movement at all.
+    function roomTo(on, cardH, o) {
+      const nodes = el.slideNodes || [], target = on ? Rules.slideRoom(cardH) : { scale: 1, y: 0 }, gen = ++SL.gen;
+      const poses = nodes.map(poseOf);
+      cancelAll(SL.a);
+      nodes.forEach(function (n, i) {
+        n.style.transformOrigin = "50% 0";
+        n.style.transform = on ? poseStr(target) : "";
+        if (reduced() || !o.ms) return;
+        play(n, [{ transform: poseStr(poses[i]) }, { transform: poseStr(target) }], o, SL.a);
+      });
+      if (!on) done(SL.a[0] || null, function () { if (SL.gen === gen) cancelAll(SL.a); });
+    }
+    const cardFrac = () => el.ovQuestion.offsetHeight / (root.innerHeight || 1);
 
     // ---------- the question: words in spans, so lines can be measured and revealed one by one
     function setWords(text, name) {
@@ -112,7 +137,7 @@
     // still fading out, a plain fade from where it is.
     function hopFrames() {
       const out = [], N = 14;
-      for (let i = 0; i <= N; i++) { const h = Rules.cardHop(i / N); out.push({ opacity: h.a, transform: "translateY(" + h.y + "px) scaleY(" + h.sy + ")", transformOrigin: "50% 100%" }); }
+      for (let i = 0; i <= N; i++) { const h = Rules.cardHop(i / N); out.push({ opacity: h.a, transform: "translateY(" + h.y + "px) scaleY(" + h.sy + ")", transformOrigin: "50% 0" }); }
       return out;
     }
     function questionIn(card, nextLayout, extra) {
@@ -122,9 +147,10 @@
       const words = setWords(String(card.text || ""), String(card.name || ""));
       n.hidden = false; n.classList.add("show");
       const rows = toLines(words), plan = Rules.questionPlan("in", rows.length, red, extra);
+      roomTo(true, cardFrac(), { ms: Rules.CARD_MOTION.room.inMs, delay: plan.card.delay, easing: E.soft });
       let a;
       if (!red && op < .05) a = play(n, hopFrames(), { ms: plan.card.ms, delay: plan.card.delay, easing: "linear" }, Q.card_a);
-      else a = play(n, [{ opacity: op, transform: "translateY(" + plan.card.rise * (1 - op) + "px)" }, { opacity: 1, transform: "translateY(0)" }], Object.assign({}, plan.card, { easing: E.soft }), Q.card_a);
+      else a = play(n, [{ opacity: op, transform: "translateY(" + -plan.card.rise * (1 - op) + "px)" }, { opacity: 1, transform: "translateY(0)" }], Object.assign({}, plan.card, { easing: E.soft }), Q.card_a);
       done(a, function () { if (a) a.cancel(); });
       wipeBar(plan);
       revealText(rows, plan, Q.content_a);
@@ -132,7 +158,8 @@
     function questionOut() {
       const n = el.ovQuestion, op = opacityOf(n), gen = ++Q.gen, plan = Rules.questionPlan("out", 0, reduced());
       cancelAll(Q.card_a); cancelAll(Q.content_a);
-      const a = play(n, [{ opacity: op, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(" + plan.drop + "px)" }], { ms: plan.ms, easing: E.in }, Q.card_a);
+      const a = play(n, [{ opacity: op, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(" + -plan.drop + "px)" }], { ms: plan.ms, easing: E.in }, Q.card_a);
+      roomTo(false, 0, { ms: Rules.CARD_MOTION.room.outMs, easing: E.in });
       done(a, function () {
         if (Q.gen !== gen) return;
         n.classList.remove("show"); n.hidden = true; cancelAll(Q.card_a);
@@ -153,6 +180,7 @@
         cancelAll(Q.content_a);
         const words = setWords(String(card.text || ""), String(card.name || ""));
         const lines = toLines(words), h1 = n.offsetHeight, plan = Rules.questionPlan("switchIn", lines.length, red);
+        roomTo(true, cardFrac(), { ms: Rules.CARD_MOTION.room.heightMs, easing: E.inOut });
         if (plan.fade) play(qtext, [{ opacity: 0 }, { opacity: 1 }], { ms: plan.fade.ms }, Q.content_a);
         else {
           if (h0 !== h1) play(n, [{ height: h0 + "px" }, { height: h1 + "px" }], { ms: plan.height.ms, easing: E.inOut }, Q.content_a);

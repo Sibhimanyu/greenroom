@@ -135,7 +135,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
             overlay = StageCardDrawing.restOverlay(timeline.frame(at: now), layer: layer)
             restOverlay = overlay
         }
-        guard !overlay.images.isEmpty || overlay.scrim > 0.001 else { return slotPicture }
+        guard !overlay.images.isEmpty || overlay.scrim > 0.001 || overlay.slide != .full else { return slotPicture }
         return StageCardDrawing.compose(slotPicture ?? Self.backdrop, layerSize: layer.size, overlay: overlay)
     }
 

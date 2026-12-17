@@ -16,9 +16,16 @@ func backdrop() -> CIImage {
     let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [CGColor(red: 0.17, green: 0.19, blue: 0.22, alpha: 1), CGColor(red: 0.11, green: 0.125, blue: 0.145, alpha: 1)] as CFArray, locations: [0, 1])!
     c.drawLinearGradient(g, start: CGPoint(x: 0, y: size.height), end: .zero, options: [])
     let W = size.width, H = size.height
-    c.setFillColor(CGColor(red: 0.91, green: 0.925, blue: 0.918, alpha: 1)); c.fill(CGRect(x: 0.08 * W, y: 0.48 * H, width: 0.46 * W, height: 0.42 * H))
+    c.setFillColor(CGColor(red: 0.91, green: 0.925, blue: 0.918, alpha: 1)); c.fill(CGRect(x: 0.08 * W, y: 0.3 * H, width: 0.46 * W, height: 0.45 * H))
     c.setFillColor(CGColor(red: 0.08, green: 0.095, blue: 0.12, alpha: 0.55))
     c.fillEllipse(in: CGRect(x: 0.62 * W, y: 0.12 * H, width: 0.1 * W, height: 0.5 * H)); c.fillEllipse(in: CGRect(x: 0.76 * W, y: 0.12 * H, width: 0.09 * W, height: 0.42 * H))
+    // A slide title at the very top, where most slides have one: the card must never cover it.
+    let gc = NSGraphicsContext(cgContext: c, flipped: false)
+    let prev = NSGraphicsContext.current; NSGraphicsContext.current = gc
+    let title = NSAttributedString(string: "Group project: how it is graded", attributes: [.font: NSFont.systemFont(ofSize: 0.045 * W, weight: .bold), .foregroundColor: NSColor.white])
+    title.draw(at: CGPoint(x: 0.05 * W, y: H - 0.1 * W * 0.9))
+    NSAttributedString(string: "Slide title sits at the top", attributes: [.font: NSFont.systemFont(ofSize: 0.016 * W), .foregroundColor: NSColor(white: 1, alpha: 0.6)]).draw(at: CGPoint(x: 0.05 * W, y: H - 0.1 * W * 0.9 - 0.025 * W))
+    NSGraphicsContext.current = prev
     return CIImage(cgImage: c.makeImage()!)
 }
 let base = backdrop()
@@ -57,6 +64,7 @@ func frame(_ name: String, at now: TimeInterval) {
 }
 func at(_ t0: TimeInterval, _ names: [(String, Double)]) { for (n, dt) in names { frame(n, at: t0 + dt) } }
 
+write(base, "slide-alone")
 // 1. A question comes in: the hop, the bar, the lines.
 tl.setQuestion(qA, at: 100, reduced: false, lineCount: lines); prepare(at: 100)
 at(100, [("q-in-100ms", 0.1), ("q-in-200ms", 0.2), ("q-in-336ms-hop-top", 0.336), ("q-in-450ms-bar", 0.45), ("q-in-520ms-lines", 0.52), ("q-in-700ms", 0.7), ("q-in-rest", 1.2)])

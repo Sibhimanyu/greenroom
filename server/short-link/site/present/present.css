@@ -11,7 +11,7 @@
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
 body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: hidden; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -22,7 +22,8 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); 
 .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; min-height: 52px;
   padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
 .brand, .logo { display: block; }
-.logo { height: 28px; width: auto; }
+.brand { flex: none; overflow: visible; }
+.logo { height: 28px; width: 116px; max-width: none; object-fit: contain; object-position: left center; }
 .grow { flex: 1; }
 .chip { margin: 0; display: inline-flex; align-items: center; padding: 8px; }
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
@@ -110,6 +111,69 @@ input:disabled { opacity: .6; }
 @media (prefers-reduced-motion: reduce) { .spin, .orb::before, .chip[data-state="connecting"] .dot, .check[data-state="busy"] .dot { animation-duration: 3s; } .mark.pulse { animation: none; } .orb[data-s="done"] { animation: none; } }
 @media (prefers-reduced-motion: no-preference) { .btn, .boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; } }
 
+/* ---- the guided set-up (2026-12-17): one big line, a flat picture, one button, a thin step indicator. Same calm column as above. */
+.steps { display: flex; justify-content: center; gap: 6px; margin: 0 0 20px; }
+.steps i { width: 28px; height: 4px; border-radius: 2px; background: var(--line-strong); }
+.steps i[data-s="done"] { background: var(--ink); }
+.steps i[data-s="now"] { background: var(--green); }
+.pic { margin: 0 auto 20px; display: flex; justify-content: center; }
+.pic { width: 100%; }
+.pic svg { display: block; width: 100%; max-width: 380px; aspect-ratio: 16 / 9; height: auto; }
+.pic .k { stroke: var(--ink); stroke-width: 3; fill: none; stroke-linejoin: round; }
+.pic .f { fill: var(--soft); }
+.pic .t { fill: var(--line-strong); stroke: none; }
+.pic .g { fill: var(--green); stroke: none; }   /* the lime is a FILL here, never text (DESIGN.md) */
+.pic .esc { fill: var(--ink); font: 700 15px var(--sans); }
+.pic .live-dot { fill: var(--ink); stroke: none; }
+.btnrow { margin-top: 24px; display: grid; justify-items: center; gap: 10px; }
+.livestatus { margin: 16px 0 0; }
+#ready .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; color: var(--body); }
+#ready .pill .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+#ready .pill[data-state="live"] .dot { background: var(--green); }
+#ready .pill[data-state="connecting"] .dot { background: var(--warn-text); }
+#ready .pill[data-state="problem"] .dot { background: var(--danger); }
+/* Every picture's resting state is its LAST frame (reduced motion shows just that); the loops only run without reduced motion. */
+.pic svg { overflow: hidden; }
+.pic .lbl { fill: var(--ink); font: 700 11px var(--sans); text-anchor: middle; stroke: none; }
+.pic .ptr { fill: var(--ink); stroke: var(--soft); stroke-width: 1.5; stroke-linejoin: round; }
+.pic .sel { stroke: var(--green); stroke-width: 4; }
+.pic .dim { opacity: .45; }
+.ex-dialog, .ex-mirror, .ex-ptr, .ex-pick, .al-pick { opacity: 0; }
+.al-pick { opacity: 1; }
+.ex-ptr { display: none; }
+.al-ptr { transform: translate(160px, 92px); }
+.sh-ptr { transform: translate(70px, 62px); }
+.go-page { transform: translateX(170px); }
+@media (prefers-reduced-motion: no-preference) {
+  .ex-all { animation: ex-all 5.5s ease-in-out infinite; }
+  .ex-cable { animation: ex-cable 5.5s cubic-bezier(.22, 1, .36, 1) infinite; }
+  .ex-mirror { animation: ex-mirror 5.5s ease-in-out infinite; }
+  .ex-dialog { animation: ex-dialog 5.5s ease-in-out infinite; }
+  .ex-pick { animation: ex-pick 5.5s ease-in-out infinite; }
+  .ex-ptr { display: block; animation: ex-ptr 5.5s ease-in-out infinite; }
+  .ex-win { animation: ex-win 5.5s cubic-bezier(.45, 0, .2, 1) infinite; }
+  .al-pick { animation: al-pick 3s ease-in-out infinite; }
+  .al-ptr { animation: al-ptr 3s ease-in-out infinite; }
+  .sh-ptr { animation: sh-ptr 3.2s ease-in-out infinite; }
+  .sh-pick .sel { animation: sh-sel 3.2s ease-in-out infinite; }
+  .go-page { animation: go-page 3s cubic-bezier(.45, 0, .2, 1) infinite; }
+  .go-trail { animation: go-trail 3s ease-in-out infinite; }
+  .live-dot { animation: blink 1.6s ease-in-out infinite; }
+}
+@keyframes ex-all { 0% { opacity: 0; } 4%, 94% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ex-cable { 0%, 6% { transform: translateX(46px); } 24%, 100% { transform: translateX(0); } }
+@keyframes ex-mirror { 0%, 22% { opacity: 0; } 28%, 60% { opacity: 1; } 68%, 100% { opacity: 0; } }
+@keyframes ex-dialog { 0%, 32% { opacity: 0; transform: translateY(6px); } 38%, 62% { opacity: 1; transform: none; } 68%, 100% { opacity: 0; } }
+@keyframes ex-pick { 0%, 52% { opacity: 0; } 56%, 62% { opacity: 1; } 68%, 100% { opacity: 0; } }
+@keyframes ex-ptr { 0%, 36% { opacity: 0; transform: translate(206px, 124px); } 42% { opacity: 1; transform: translate(206px, 124px); } 52%, 62% { opacity: 1; transform: translate(196px, 82px); } 68%, 100% { opacity: 0; transform: translate(196px, 82px); } }
+@keyframes ex-win { 0%, 66% { opacity: 0; transform: translateX(0); } 70% { opacity: 1; transform: translateX(0); } 90%, 100% { opacity: 1; transform: translateX(196px); } }
+@keyframes al-pick { 0%, 55% { opacity: 0; } 65%, 100% { opacity: 1; } }
+@keyframes al-ptr { 0%, 10% { transform: translate(190px, 125px); } 40%, 60% { transform: translate(160px, 92px); } 66% { transform: translate(160px, 95px); } 100% { transform: translate(160px, 92px); } }
+@keyframes sh-ptr { 0%, 10% { transform: translate(190px, 118px); } 35%, 55% { transform: translate(70px, 62px); } 80%, 100% { transform: translate(176px, 112px); } }
+@keyframes sh-sel { 0%, 30% { stroke: var(--line-strong); } 40%, 100% { stroke: var(--green); } }
+@keyframes go-page { 0%, 15% { transform: translateX(0); } 55%, 100% { transform: translateX(170px); } }
+@keyframes go-trail { 0%, 15% { opacity: 0; } 30%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
 /* ---- the stage: the room picture, the control strip and the cards the Mac puts over it. Dark by
    design (it is shown to a room). It uses the dark-mode tokens of DESIGN.md whatever the system theme is. */
 #stage { --green: #78C000; --green-text: #9BD05A; --on-green: #101828; --stage-bg: #000; --panel: rgba(28, 28, 30, .94); --text: #F2F4F7; --muted: #B4BCC8;
@@ -118,30 +182,13 @@ body.staging { overflow: hidden; background: #000; }
 .stagescreen { position: fixed; inset: 0; height: 100vh; height: 100dvh; }
 
 
-/* Present on the room screen: the capture, full bleed, on black. The set-up card sits at the bottom so the picture stays clickable
-   (a double-click on it goes full screen where the browser has no screen API). */
+/* The big screen: the capture, full bleed, on black. #stage is the element that goes full screen on the external display. On the
+   laptop (not full screen) it is out of sight and out of the way: the laptop shows presenter controls only, never a picture of
+   the share (that would be an endless mirror). */
 .room { background: #000; }
 #roomVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-.roomgate { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; z-index: 5; width: min(92%, 600px); background: var(--panel);
-  padding: 16px 20px; border: 1px solid rgba(255,255,255,.14); border-radius: var(--r); text-align: center; }
-.roomgate .gtext { font-size: 16px; line-height: 1.45; margin: 0 0 12px; }
-.roomgate .hrow { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.roomprobe { position: fixed; left: 0; top: 0; width: 24px; height: 24px; z-index: 9; image-rendering: pixelated; }
-
-/* The control strip: shows on first look and when the mouse moves, then hides (also in full screen). */
-.controls { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 5;
-  display: flex; align-items: center; gap: 10px; background: var(--panel); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  padding: 8px 8px 8px 14px; border-radius: 999px; transition: opacity .2s; }
-.controls.idle { opacity: 0; pointer-events: none; }
-.pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
-.pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
-.pill[data-state="live"] .dot { background: var(--green); }
-.pill[data-state="connecting"] .dot { background: var(--warn); }
-.pill[data-state="problem"] .dot { background: var(--danger); }
-.ctl { font: inherit; color: var(--text); border: 0; cursor: pointer; min-height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(255,255,255,.14); font-weight: 600; font-size: 14px; }
-.ctl.stop { background: #B42318; color: #fff; }
-.ctl.primary { background: var(--green); color: var(--on-green); }
-.ctl:active { filter: brightness(.85); }
+#stage:not(:fullscreen) { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; pointer-events: none; }
+#stage:fullscreen { background: #000; }
 #stage :focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
 
 /* The top layer: cards the Mac puts over the room picture (a generic card, an audience question, the join card). Above the
@@ -201,7 +248,7 @@ body.staging { overflow: hidden; background: #000; }
 .jaddr { font-size: calc(1.5 * var(--u)); line-height: 1.3; height: calc(1.95 * var(--u)); overflow: hidden; white-space: nowrap; color: var(--sec); margin-bottom: calc(.8 * var(--u)); }
 .jcode { font-size: calc(4.2 * var(--u)); line-height: 1.1; font-weight: 700; letter-spacing: .08em; padding-left: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .jcode .d { display: inline-block; }
-@media (prefers-reduced-motion: reduce) { .controls, .ocard { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ocard { transition: none; } }
 
 
 /* DARK MODE (2026-12-17). The page declares `color-scheme: light dark`, so Safari's adaptive dark mode leaves it alone, and follows the

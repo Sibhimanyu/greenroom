@@ -44,7 +44,7 @@ test('rules: browsers, codes, bye, chunks, scale', () => {
 });
 
 test('rules: sharp text, full-size capture and the stats message', () => {
-  for (const o of [Rules.screenOptions()]) {
+  for (const o of [Rules.shareOptions()]) {
     assert.deepStrictEqual(o.video.width, { ideal: 1920, max: 1920 });
     assert.deepStrictEqual(o.video.height, { ideal: 1080, max: 1080 });
     assert.deepStrictEqual(o.video.frameRate, { ideal: 60, max: 60 });   // S18: asked at 60 once; the sender follows the Mac's ask
@@ -69,27 +69,6 @@ test('rules S13: connecting views', () => {
   assert.strictEqual(Rules.connectView('connecting').line, '');
   assert.strictEqual(Rules.stepStates, undefined);   // the step timeline is gone (S13.6)
 });
-
-test('rules S13: the Ready screen has one button, says Present it again after Stop, and says plainly when the browser cannot capture', () => {
-  const v = Rules.readyView(true, false);
-  assert.strictEqual(v.title, 'Ready to present');
-  assert.strictEqual(v.line, 'Your laptop shows on the room screen, with audience questions on top.');
-  assert.strictEqual(v.button, 'Present on the room screen'); assert.strictEqual(v.note, '');
-  const stopped = Rules.readyView(true, true);
-  assert.strictEqual(stopped.button, 'Present it again'); assert.match(stopped.note, /^Presentation stopped\. Nothing is going to the room screen\.$/);
-  const phone = Rules.readyView(false, false);   // no getDisplayMedia: phones and tablets
-  assert.strictEqual(phone.button, ''); assert.match(phone.line, /needs a laptop browser/);
-  assert.deepStrictEqual(Rules.readyView(false, true).button, '');
-  assert.deepStrictEqual(Rules.STOP_STEPS, ['tell-mac', 'end-capture', 'leave-fullscreen', 'back-to-ready']);
-});
-
-test('Present on the room screen: asks for the whole screen without this page', () => {
-  const o = Rules.screenOptions();
-  assert.strictEqual(o.video.displaySurface, 'monitor');
-  assert.strictEqual(o.selfBrowserSurface, 'exclude');
-  assert.strictEqual(o.audio, false);
-});
-
 
 test('rules: the share kind that follows hello and stop', () => {
   assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'room'), 'roomScreen');
@@ -376,17 +355,6 @@ test('check numbers: median, Mbps, words and the message to the Mac', () => {
 
 // ---------- Present on the room screen (owner, 2026-12-15)
 
-test('room screen: the share kind, the option, and how full screen reaches the other display per browser', () => {
-  assert.strictEqual(Rules.roomAvailable(true), true);
-  assert.strictEqual(Rules.roomAvailable(false), false);
-  assert.strictEqual(Rules.roomFullscreenWay({ getScreenDetails: true }), 'window-management');   // Chrome, Edge
-  assert.strictEqual(Rules.roomFullscreenWay({}), 'drag-and-double-click');                         // Safari, Firefox
-  assert.match(Rules.roomInstruction('drag-and-double-click'), /Drag this tab to the room screen, then double-click the picture to go full screen/);
-  assert.strictEqual(Rules.roomInstruction('window-management'), '');
-  assert.strictEqual(Rules.roomFsLabel(true), 'Leave full screen');
-  assert.strictEqual(Rules.ROOM.put, 'Put this on the room screen');
-});
-
 test('room screen: the room screen is another display than the tab, an external one first', () => {
   const laptop = { isPrimary: true, isInternal: true, width: 1512, height: 982 };
   const tv = { isPrimary: false, isInternal: false, width: 1920, height: 1080 };
@@ -397,72 +365,6 @@ test('room screen: the room screen is another display than the tab, an external 
   const mon = { isPrimary: false, isInternal: false }, tv2 = { isPrimary: false, isInternal: false };
   assert.strictEqual(Rules.pickRoomScreen([laptop, mon, tv2], 0), 1);
   assert.strictEqual(Rules.pickRoomScreen([laptop, { isPrimary: true, isInternal: false }, { isPrimary: false, isInternal: true }], 0), 1);
-});
-
-test('room screen: which screen a capture shows', () => {
-  const laptop = { width: 1512, height: 982 }, tv = { width: 1920, height: 1080 };
-  assert.strictEqual(Rules.capturedScreenIndex({ width: 3024, height: 1964 }, [laptop, tv], 2), 0);
-  assert.strictEqual(Rules.capturedScreenIndex({ width: 1920, height: 1080 }, [laptop, tv], 1), 1);
-  // two displays of one shape: the size decides, else it cannot be told
-  assert.strictEqual(Rules.capturedScreenIndex({ width: 1920, height: 1080 }, [{ width: 1920, height: 1080 }, { width: 2560, height: 1440 }], 1), 0);
-  assert.strictEqual(Rules.capturedScreenIndex({ width: 1920, height: 1080 }, [{ width: 1920, height: 1080 }, { width: 1920, height: 1080 }], 1), -1);
-  assert.strictEqual(Rules.capturedScreenIndex(null, [laptop], 1), -1);
-});
-
-test('room screen: the guards', () => {
-  assert.strictEqual(Rules.roomGuard({ count: 2, target: 1, captured: 0 }), null);
-  assert.strictEqual(Rules.roomGuard({ count: 2, target: 1, captured: -1 }), null);   // unknown: the visual check decides later
-  const m = Rules.roomGuard({ count: 2, target: 1, captured: 1 });
-  assert.strictEqual(m.kind, 'mirror');
-  assert.strictEqual(m.text, 'You picked the room screen. Stop and pick your laptop screen instead.');
-  for (const o of [{ count: 1, target: -1, captured: 0 }, { count: 0, target: -1, captured: -1 }, { count: 2, target: -1, captured: 0 }]) {
-    const e = Rules.roomGuard(o);
-    assert.strictEqual(e.kind, 'extended');
-    assert.strictEqual(e.text, 'Set the room screen to extended in your display settings.');
-  }
-  assert.strictEqual(Rules.roomMirroredDisplays({ isExtended: false }), true);
-  assert.strictEqual(Rules.roomMirroredDisplays({ isExtended: true }), false);
-  assert.strictEqual(Rules.roomMirroredDisplays({}), false);
-});
-
-test('room screen: the hall of mirrors, seen by a tiny pattern in the corner (only when size and shape could not tell)', () => {
-  const rgbaOf = (w, h, grey) => { const a = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const g = grey(x, y), i = (y * w + x) * 4; a[i] = a[i + 1] = a[i + 2] = g; a[i + 3] = 255; } return a; };
-  const want = Rules.probePattern();
-  assert.strictEqual(want.length, 16);
-  assert.strictEqual(want[Rules.PROBE.MARK_AT], Rules.PROBE.MARK);
-  assert.ok(Rules.PROBE.PX <= 24 && Math.max(...want.filter((_, i) => i !== Rules.PROBE.MARK_AT)) <= 40);   // near-black cells and one mid-grey
-  const at = (w, h) => rgbaOf(w, h, (x, y) => want[Math.floor(y * 4 / h) * 4 + Math.floor(x * 4 / w)]);
-  for (const [w, h] of [[24, 24], [48, 48], [12, 12]]) assert.strictEqual(Rules.probeMatch(Rules.patternCells(at(w, h), w, h)), true, w + 'x' + h);
-  const noisy = Rules.patternCells(at(24, 24), 24, 24).map((v, i) => v + (i % 2 ? 6 : -5));   // codec noise
-  assert.strictEqual(Rules.probeMatch(noisy), true);
-  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, () => 0), 24, 24)), false);           // black: not on the capture
-  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, () => 200), 24, 24)), false);         // a white desktop
-  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, (x) => x * 10), 24, 24)), false);     // a gradient
-  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? 40 : 10), 24, 24)), false);   // a checker without the mid-grey cell
-  assert.strictEqual(Rules.probeMatch(null), false);
-  assert.strictEqual(Rules.probeMatch([1, 2, 3]), false);
-  assert.strictEqual(Rules.patternCells(null, 24, 24), null);
-  // the capture lags: one of several samples is enough
-  const blank = Rules.patternCells(rgbaOf(24, 24, () => 0), 24, 24), hit = Rules.patternCells(at(24, 24), 24, 24);
-  assert.strictEqual(Rules.probeVerdict([blank, blank, hit]), true);
-  assert.strictEqual(Rules.probeVerdict([blank, blank]), false);
-  assert.strictEqual(Rules.probeVerdict([]), false);
-  // the probe decides only when the size/shape match is unsure
-  assert.strictEqual(Rules.needsProbe(-1), true);
-  assert.strictEqual(Rules.needsProbe(0), false);
-  assert.strictEqual(Rules.needsProbe(1), false);
-});
-
-test('room screen: the page, the shell and the css carry the option', () => {
-  const fs = require('node:fs'), path = require('node:path');
-  const dir = path.join(__dirname, '../../short-link/site/present');
-  const html = fs.readFileSync(path.join(dir, 'shell.html'), 'utf8'), js = fs.readFileSync(path.join(dir, 'present.js'), 'utf8');
-  for (const id of ['roomBtn', 'room', 'roomVideo', 'roomGate', 'roomPut', 'roomStop', 'roomProbe']) assert.ok(html.includes('id="' + id + '"'), id);
-  for (const id of ['ready', 'readyTitle', 'readyLine', 'check', 'errorAgain', 'leaveBtn', 'safariScreenHint']) assert.ok(html.includes('id="' + id + '"'), id);
-  assert.match(html, /Present on the room screen/);
-  assert.match(js, /requestFullscreen\(opts\)/);
-  assert.match(js, /srcObject = s/);
-  assert.match(js, /getScreenDetails/);
 });
 
 // ---- the host's slide on the presenter's full screen (docs/specs/stage-webrtc.md, stage-mode.md S15)
@@ -550,46 +452,15 @@ test('rules: a whole screen that arrives small is asked for again, twice, then l
   assert.deepStrictEqual(Rules.regrabConstraints({ w: 1673, h: 1080 }, 30), { frameRate: { ideal: 30, max: 30 }, width: { ideal: 1673 }, height: { ideal: 1080 } });
 });
 
-test('Present on the room screen: hints for the whole screen, and a tab or window is turned down after the pick', () => {
-  const o = Rules.screenOptions();
-  assert.strictEqual(o.monitorTypeSurfaces, 'include');   // "exclude" with displaySurface monitor throws
-  assert.strictEqual(o.surfaceSwitching, 'exclude');
-  assert.strictEqual(Rules.screenSurfaceVerdict('monitor').ok, true);
-  assert.strictEqual(Rules.screenSurfaceVerdict(undefined).ok, true);   // Safari may not report it
-  const tab = Rules.screenSurfaceVerdict('browser');
-  assert.strictEqual(tab.ok, false);
-  assert.strictEqual(tab.note, 'You shared a tab. Share your entire screen so slides in full screen show.');
-  assert.strictEqual(tab.again, 'Share again');
-  assert.match(Rules.screenSurfaceVerdict('window').note, /window/);
-});
-
-test('room screen: full screen never waits on the screen list or a guard', () => {
-  const laptop = { isPrimary: true, isInternal: true, width: 1440, height: 900 }, tv = { isPrimary: false, isInternal: false, width: 1920, height: 1080 };
-  // list not loaded: full screen right here, nothing to move to yet
-  assert.deepStrictEqual(Rules.roomFullscreenPlan({ detailsKnown: false }), { now: 'current', target: -1, offerMove: false, note: null });
-  // one display: full screen here, no warning
-  const one = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop], current: 0, captured: 0 });
-  assert.strictEqual(one.now, 'current'); assert.strictEqual(one.note, null);
-  // two displays, list known: straight to the room display
-  const two = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop, tv], current: 0, captured: 0 });
-  assert.strictEqual(two.now, 'target'); assert.strictEqual(two.target, 1);
-  // already full screen here when the list arrives: offer the move
-  const late = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop, tv], current: 0, captured: 0, already: true });
-  assert.strictEqual(late.now, 'current'); assert.strictEqual(late.offerMove, true);
-  // the room display is the one captured: still full screen, with a note
-  const mir = Rules.roomFullscreenPlan({ detailsKnown: true, screens: [laptop, tv], current: 0, captured: 1 });
-  assert.strictEqual(mir.now, 'current'); assert.strictEqual(mir.note, Rules.ROOM.mirror); assert.strictEqual(mir.offerMove, false);
-});
-
 test('room capture: asked at the screen pixels, no 1080p cap, falls back without a reading', () => {
   const v = Rules.roomCaptureVideo({ width: 1512, height: 982, dpr: 2 });
   assert.equal(v.width.ideal, 3024); assert.equal(v.height.ideal, 1964);
   assert.equal(v.width.max, undefined); assert.equal(v.height.max, undefined);
   assert.equal(Rules.roomCaptureVideo({ width: 1280, height: 720, dpr: 1 }).width.ideal, 1920);
   assert.deepEqual(Rules.roomCaptureVideo(null), Rules.captureVideo());
-  assert.equal(Rules.screenOptions({ width: 1512, height: 982, dpr: 2 }).video.width.ideal, 3024);
-  assert.equal(Rules.screenOptions({ width: 1512, height: 982, dpr: 2 }).video.displaySurface, 'monitor');
-  assert.equal(Rules.screenOptions().video.width.max, 1920);
+  assert.equal(Rules.shareOptions({ width: 1512, height: 982, dpr: 2 }).video.width.ideal, 3024);
+  assert.equal(Rules.shareOptions({ width: 1512, height: 982, dpr: 2 }).video.displaySurface, 'monitor');
+  assert.equal(Rules.shareOptions().video.width.max, 1920);
 });
 
 test('the one way to present: the page, the shell and the bootstrap carry no link, own-tab, screen-share or upload path', () => {
@@ -599,8 +470,8 @@ test('the one way to present: the page, the shell and the bootstrap carry no lin
   for (const id of ['pickBtn', 'linkOpen', 'linkForm', 'screenBtn', 'startGate', 'tab', 'live', 'drop', 'file', 'frame', 'deck', 'resume']) assert.ok(!html.includes('id="' + id + '"'), id);
   assert.ok(!/Choose what to present|Present a link|Upload slides/.test(html));
   for (const word of ['beginShare', 'shareOwnTab', 'showTabScreen', 'openDeckTab', 'startSavedPdf', 'uploadPdf', 'prepareZipDeck', 'checkLink', 'serviceWorker', '/link"']) assert.ok(!js.includes(word), word);
-  assert.strictEqual((js.match(/getDisplayMedia\(/g) || []).length, 1, 'one capture call, from the room-screen click');
-  assert.match(js, /el\.roomBtn\.addEventListener\("click", \(\) => shareScreen\(\)\)/);
+  assert.strictEqual((js.match(/getDisplayMedia\(/g) || []).length, 1, 'one capture call, from the Share window click');
+  assert.match(js, /el\.stepBtn\.addEventListener\("click"/);
   assert.ok(!/\.choice|\.linkform|\.steps2|\.gatebox/.test(css));
   // index.html is a stable bootstrap that never changes: it still loads unzip.js, so that file stays (an empty one).
   const boot = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
@@ -735,4 +606,125 @@ test('motion: the digits flip like a split-flap, left to right, whole at the end
   const seen = new Set();
   for (let t = D.start; t < D.start + D.ms; t += 6) { const e = Rules.digitFrame(g, seed, t, D)[0]; seen.add(e.ch); assert.ok(/^\d$/.test(e.ch)); if (e.sy < .5) assert.ok(e.a < 1); }
   assert.ok(seen.size >= 2, 'rolls through other digits'); assert.ok(Array.from({ length: 50 }, (_, i) => Rules.digitFrame(g, seed, D.start + i * 6, D)[0].sy).some((s) => s < .2), 'goes edge-on');
+});
+
+// ---------- The guided set-up (owner, 2026-12-17)
+
+const ready = { canCapture: true, hasScreenDetails: true, isExtended: true, permission: 'granted', shared: true, surface: 'monitor', fullscreen: true, currentIsInternal: false };
+
+test('set-up: one step at a time, in order, and steps already satisfied are skipped', () => {
+  const step = (o) => Rules.setupStep({ ...ready, ...o });
+  assert.strictEqual(step({ canCapture: false }), 'laptop');                       // a phone or tablet
+  assert.strictEqual(step({ hasScreenDetails: false }), 'browser');                // Safari, Firefox
+  assert.strictEqual(step({ isExtended: false }), 'extend');                       // mirrored or unplugged: one step
+  assert.strictEqual(step({ isExtended: undefined }), 'extend');
+  assert.strictEqual(step({ permission: 'prompt' }), 'allow');
+  assert.strictEqual(step({ permission: 'denied' }), 'allow');
+  assert.strictEqual(step({ shared: false, surface: '' }), 'share');
+  assert.strictEqual(step({ shared: true, surface: 'window' }), 'share', 'only a whole screen counts as shared');
+  assert.strictEqual(step({ fullscreen: false }), 'go');
+  assert.strictEqual(step({}), 'live');
+  // from nothing to live: each satisfied step moves on, extended and permission already given skip straight ahead
+  assert.strictEqual(step({ isExtended: true, permission: 'granted', shared: false, surface: '', fullscreen: false }), 'share');
+});
+
+test('set-up: the big screen is told by isInternal, then by size, and asked once when the sizes are equal', () => {
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: false }), 'yes');
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: true }), 'no');
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: undefined, sameSize: false, currentIsTarget: true }), 'yes');
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: undefined, sameSize: false, currentIsTarget: false }), 'no');
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: undefined, sameSize: true }), 'ask');
+  const step = (o) => Rules.setupStep({ ...ready, ...o });
+  assert.strictEqual(step({ currentIsInternal: undefined, sameSize: true }), 'confirm');
+  assert.strictEqual(step({ currentIsInternal: undefined, sameSize: true, asked: 'yes' }), 'live', 'asked once');
+  assert.strictEqual(step({ currentIsInternal: true }), 'go', 'full screen on the laptop is not the big screen');
+  assert.strictEqual(step({ currentIsInternal: true, wasLive: true }), 'back');
+  assert.strictEqual(step({ fullscreen: false, wasLive: true }), 'back', 'the slides took the big screen');
+  assert.strictEqual(Rules.sameSize({ width: 1920, height: 1080 }, { width: 1920, height: 1080 }), true);
+  assert.strictEqual(Rules.sameSize({ width: 1920, height: 1080 }, { width: 2560, height: 1440 }), false);
+  assert.strictEqual(Rules.sameSize(null, { width: 1, height: 1 }), false);
+});
+
+test('set-up: the target screen is an external one that is not this one, and a refused one is tried last', () => {
+  const laptop = { isPrimary: true, isInternal: true }, tv = { isPrimary: false, isInternal: false }, tv2 = { isPrimary: false, isInternal: false };
+  assert.strictEqual(Rules.pickRoomScreen([laptop, tv], 0, []), 1);
+  assert.strictEqual(Rules.pickRoomScreen([laptop, tv, tv2], 0, [1]), 2, 'No tries the other screen');
+  assert.strictEqual(Rules.pickRoomScreen([laptop, tv], 1, [1]), 0, 'two screens: the other one');
+  assert.strictEqual(Rules.pickRoomScreen([laptop, tv], 0, [1]), 1, 'nothing else left: the tried one again');
+  assert.strictEqual(Rules.pickRoomScreen([laptop], 0, []), -1);
+});
+
+test('set-up: the words of each step, the platform hint and the indicator', () => {
+  const t = (step, ctx) => Rules.stepView(step, ctx);
+  assert.strictEqual(t('browser').title, 'Open this in Chrome');
+  assert.strictEqual(t('browser').button, 'Copy link');
+  assert.match(t('browser').line, /Chrome, Edge and Ulaa/); assert.match(t('browser').line, /Brave/);
+  assert.match(t('extend', { platform: 'mac' }).line, /System Settings \u203A Displays and choose Extended/);
+  assert.match(t('extend', { platform: 'windows' }).line, /Win\+P and choose Extend/);
+  assert.match(t('extend', { platform: 'other' }).line, /display settings/);
+  assert.strictEqual(t('allow').button, 'Allow screens'); assert.match(t('extend').title, /extended display/); assert.strictEqual(t('go').title, 'Put Greenroom on the big screen');
+  assert.strictEqual(t('keynote').title, '');
+  assert.strictEqual(t('share').button, 'Share screen');
+  assert.strictEqual(t('go').button, 'Go');
+  assert.deepStrictEqual([t('confirm').title, t('confirm').button, t('confirm').no], ['Is the slide on the big screen?', 'Yes', 'No']);
+  assert.strictEqual(t('back').title, 'Your slides took over the big screen. Press Esc, then go back to the big screen.');
+  assert.strictEqual(t('back').button, 'Go full screen on the big screen');
+  assert.strictEqual(t('live').title, 'You\u2019re live');
+  assert.match(t('laptop').line, /laptop/);
+  assert.strictEqual(Rules.platformOf('macOS', ''), 'mac');
+  assert.strictEqual(Rules.platformOf('Windows', ''), 'windows');
+  assert.strictEqual(Rules.platformOf('Linux', 'Windows'), 'other');
+  assert.strictEqual(Rules.platformOf('', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'mac');
+  assert.strictEqual(Rules.platformOf(undefined, 'Mozilla/5.0 (Windows NT 10.0)'), 'windows');
+  assert.strictEqual(Rules.platformOf(undefined, 'Mozilla/5.0 (X11; Linux)'), 'other');
+  assert.deepStrictEqual(Rules.stepIndicator('allow').map((i) => i.state), ['done', 'now', 'todo', 'todo']);
+  assert.deepStrictEqual(Rules.stepIndicator('live').map((i) => i.state), ['done', 'done', 'done', 'done']);
+  assert.deepStrictEqual(Rules.stepIndicator('confirm').map((i) => i.state), ['done', 'done', 'done', 'now']);
+  assert.deepStrictEqual(Rules.stepIndicator('browser'), []);
+});
+
+test('set-up: the share asks for the whole laptop screen only, and anything else is turned down after the pick', () => {
+  const o = Rules.shareOptions({ width: 1512, height: 982, dpr: 2 });
+  assert.strictEqual(o.video.displaySurface, 'monitor');
+  assert.strictEqual(o.monitorTypeSurfaces, 'include');
+  assert.strictEqual(o.selfBrowserSurface, 'exclude');
+  assert.strictEqual(o.surfaceSwitching, 'exclude');
+  assert.strictEqual(o.audio, false);
+  const laptop = { isInternal: true, width: 1512, height: 982 }, tv = { isInternal: false, width: 1920, height: 1080 };
+  const v = (surface, w, h) => Rules.shareVerdict({ surface, settings: { width: w, height: h }, screens: [laptop, tv], dpr: 2 });
+  assert.strictEqual(v('monitor', 3024, 1964).ok, true, 'the laptop screen');
+  for (const bad of ['window', 'browser', undefined, '']) { const r = v(bad, 3024, 1964); assert.strictEqual(r.ok, false, String(bad)); assert.strictEqual(r.note, 'Pick your laptop screen'); assert.strictEqual(r.again, 'Share again'); }
+  const big = v('monitor', 1920, 1080);
+  assert.strictEqual(big.ok, false); assert.match(big.note, /big screen/); assert.strictEqual(big.again, 'Share again');
+  assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1920, height: 1080 }, screens: [laptop, { isInternal: false, width: 1920, height: 1080 }, { isInternal: true, width: 1920, height: 1080 }], dpr: 1 }).ok, true, 'cannot be told by size: accepted');
+});
+
+test('set-up: the Mac is told when the big screen loses the slides and when it is back, once per change', () => {
+  assert.strictEqual(Rules.roomState({ hidden: false, fullscreen: true, onBig: true }), 'ok');
+  assert.strictEqual(Rules.roomState({ hidden: true, fullscreen: true, onBig: true }), 'lost');
+  assert.strictEqual(Rules.roomState({ hidden: false, fullscreen: false, onBig: true }), 'lost');
+  assert.strictEqual(Rules.roomState({ hidden: false, fullscreen: true, onBig: false }), 'lost');
+  assert.deepStrictEqual(Rules.roomMessage('lost'), { type: 'room', state: 'lost' });
+  assert.deepStrictEqual(Rules.roomMessage('ok'), { type: 'room', state: 'ok' });
+  assert.strictEqual(Rules.roomMessage('x'), null);
+  assert.deepStrictEqual(Rules.roomTransition('ok', 'lost'), { type: 'room', state: 'lost' });
+  assert.deepStrictEqual(Rules.roomTransition('lost', 'ok'), { type: 'room', state: 'ok' });
+  assert.strictEqual(Rules.roomTransition('ok', 'ok'), null);
+  assert.strictEqual(Rules.shareKindFor({ type: 'room', state: 'lost' }, 'room'), null, 'a room message is not a share change');
+});
+
+test('set-up: the page, the shell and the css carry the steps, and nothing previews the share on the laptop', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = path.join(__dirname, '../../short-link/site/present');
+  const html = fs.readFileSync(path.join(dir, 'shell.html'), 'utf8'), js = fs.readFileSync(path.join(dir, 'present.js'), 'utf8'), css = fs.readFileSync(path.join(dir, 'present.css'), 'utf8');
+  for (const id of ['ready', 'readyTitle', 'readyLine', 'pic', 'steps', 'stepBtn', 'stepNo', 'check', 'errorAgain', 'leaveBtn', 'room', 'roomVideo', 'stage']) assert.ok(html.includes('id="' + id + '"'), id);
+  for (const pic of ['browser', 'extend', 'allow', 'share', 'go', 'confirm', 'back', 'live']) assert.ok(html.includes('data-pic="' + pic + '"'), pic);
+  for (const gone of ['roomProbe', 'roomGate', 'roomPut', 'controls', 'fsBtn', 'safariScreenHint']) assert.ok(!html.includes('id="' + gone + '"'), gone);
+  assert.match(js, /requestFullscreen\(opts\)/);
+  assert.match(js, /getScreenDetails/);
+  assert.match(js, /Rules\.shareOptions/);
+  assert.match(js, /demo-setup/);
+  assert.match(css, /#stage:not\(:fullscreen\)[^}]*visibility: hidden/, 'the laptop never shows the picture');
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[^@]*\.ex-cable \{ animation/, 'the plug-in animation only runs without reduced motion');
+  assert.ok(!/roomProbe|probeVerdict/.test(js));
 });

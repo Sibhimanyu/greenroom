@@ -49,6 +49,8 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// How the presenter page says it shares (`share` on `control`); `.unknown` until it says, and again after a new
     /// `hello` or a lost presenter.
     private var shareKind: CardOwnerRules.ShareKind = .unknown
+    /// The presenter's tab lost the big screen (`room` `lost`); false again on `ok`, a new `hello`, a stop or a lost presenter.
+    private var roomLost = false
     /// What `CardOwnerRules` decided last, and whether the Mac is drawing now (it lags the decision by the handover).
     private var decision = CardOwnerRules.Decision(macDraws: false, pageDraws: false, note: nil)
     private var macOn = false
@@ -154,9 +156,12 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The console's Presenter line while the presenter's laptop plays the picture on the room screen.
     var roomScreenLine: String? {
         lock.lock(); defer { lock.unlock() }
-        if case .presenterVideo(.roomScreen) = pictureKind() { return PresenterCardRules.roomLine }
+        if case .presenterVideo(.roomScreen) = pictureKind() { return PresenterCardRules.roomStatus(lost: roomLost) }
         return nil
     }
+
+    /// The presenter's page says its tab lost (or got back) the big screen (`{"type":"room","state":...}` on `control`).
+    func presenterRoom(lost: Bool) { lock.lock(); roomLost = lost; lock.unlock() }
 
     /// Under the lock: the Mac composites the cards over the picture `latestPicture()` would return (S9.9). A card
     /// that is going out is still drawn until its motion ends.
@@ -391,7 +396,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     func presenterShares(_ kind: CardOwnerRules.ShareKind) {
         lock.lock()
         guard shareKind != kind else { lock.unlock(); return }
-        shareKind = kind; seq &+= 1
+        shareKind = kind; roomLost = false; seq &+= 1
         lock.unlock()
         recompute()
     }
@@ -533,7 +538,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     func presenterCleared() {
         forgetDeck()
         lock.lock()
-        image = nil; slideDrawn = false; clearCard(); videoHeld = true; shareKind = .unknown; seq &+= 1
+        image = nil; slideDrawn = false; clearCard(); videoHeld = true; shareKind = .unknown; roomLost = false; seq &+= 1
         let had = dropStillLocked(); let hook = stillHook
         lock.unlock()
         if had { hook?(.gone) }

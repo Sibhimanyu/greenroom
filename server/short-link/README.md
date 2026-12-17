@@ -44,14 +44,7 @@ your connection and reload." Put every change in `shell.html`, `present.css` and
 ## Presenter page states (S13)
 
 Enter code, Asking the host (waiting bar, Cancel, Try again after a decline or 2 minutes), Connecting to the Mac (checklist; one failed
-try shows Try again), Connected (steady, then moves on after 1 s), Ready to present (one button, "Present on the room screen", called straight from the click
-because browsers only allow `getDisplayMedia` from a user click; the connection-check line above it; "Click the screen you want to share."
-on Safari; a plain "needs a laptop browser" line instead of the button when the browser cannot capture), Presenting (the room stage: the
-capture full bleed, the overlay cards on top), Stopped (the Ready screen again, "Presentation stopped", the button says Present it
-again). Stop sends `{"type":"stop"}` on `control`, ends the capture track, leaves full screen and keeps the WebRTC link (no bye, no new
-offer). The page sends `hello` with `mode: "stream"` followed by `share` kind `roomScreen`, and `share` kind `none` after Stop. The
-whole screen is asked for (`displaySurface: 'monitor'`, `selfBrowserSurface: 'exclude'`, `surfaceSwitching: 'exclude'`); a tab or
-window pick is turned down with "Share again".
+try shows Try again), Connected (steady, then moves on after 1 s), the guided set-up, one step per screen (one big line, a flat SVG picture, one button, a thin step indicator; `rules.js` `setupStep` picks it from {hasScreenDetails, isExtended, permission, shared, surface, fullscreen, currentIsInternal, sameSize}, steps already satisfied are skipped): Open this in Chrome (no `getScreenDetails`; Copy link), Plug in the big screen (done when `screen.isExtended`; Displays settings on macOS, Win+P on Windows), Allow screens, Share your laptop screen (`getDisplayMedia`, `displaySurface: "monitor"`; anything but a whole screen is turned down with "Pick your laptop screen", and so is a capture that matches the external screen's size, `Rules.shareVerdict`), Go (`requestFullscreen({screen})` on the external screen), then You're live. Same-size screens ask once "Is the slide on the big screen?". The laptop never previews the share; the capture plays only in `#stage`, which is hidden until it is full screen on the big screen. Losing the big screen (tab hidden or full screen left) sends `{"type":"room","state":"lost"|"ok"}` on `control` and shows "Your slides took over the big screen. Press Esc, then go back to the big screen.". Stop sends `{"type":"stop"}`, ends the capture, leaves full screen and keeps the WebRTC link. The page sends `hello` with `mode: "stream"` then `share` kind `roomScreen`, and `share` kind `none` after Stop. Localhost only: `/present/#demo-setup` walks the real steps with no network and sends nothing; `?step=<browser|extend|allow|share|go|confirm|back|live>` shows one screen.
 
 ## Production and development (shared/api.js)
 

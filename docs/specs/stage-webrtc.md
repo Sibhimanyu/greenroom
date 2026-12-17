@@ -21,6 +21,21 @@ fallback until this is proven live, then goes.
   - Sites that refuse to be framed are mirrored by the AppSail app (same S8.4 rules: public
     hosts only, one origin per presenter session, no cookies, size caps), not the Mac.
 
+> **Update, owner 2026-12-17 (S13 guided set-up; whole laptop screen share).** After "Connected" the page walks one step at a time,
+> each one big line and a flat picture, moving on by itself (`rules.js` `setupStep` decides): (1) browser check: no `getScreenDetails`
+> (Safari, Firefox) shows "Open this in Chrome" and Copy link (Chrome, Edge and Ulaa work; Brave may change screen values through Shields);
+> (2) plug in and extend, one step (the page cannot tell mirrored from unplugged), with the Displays settings hint on macOS or Win+P on
+> Windows, done when `screen.isExtended` is true (`screen.onchange` plus a 1 s poll); (3) Allow screens, one button calling
+> `getScreenDetails()`, skipped when the `window-management` permission is granted; (4) Share screen: `getDisplayMedia` with `displaySurface: "monitor"`, `selfBrowserSurface`/`surfaceSwitching: "exclude"`; the track's
+> `displaySurface` must be `monitor` and the capture must be the laptop's own screen (not the size of the external one), else it says
+> "Pick your laptop screen" with Share again; the capture goes to the Mac as before (`hello` stream, `share` `roomScreen`); (5) Go: `requestFullscreen({screen})` on the non-current, external screen; live when the tab is full screen
+> and `currentScreen.isInternal` is false. Two screens of one size cannot be told apart, so it asks once "Is the slide on the big screen?"
+> (No tries the other screen). The laptop never shows a preview of the share (it would be an endless mirror), only controls. If the tab
+> hides or leaves full screen while live the page sends `{"type":"room","state":"lost"}` on `control` (`ok` when back) and shows "Your slides
+> took over the big screen. Press Esc, then go back to the big screen." with one button; the Mac's Stage console says "The room screen lost the slides"
+> (`PresenterCardRules.roomStatus`). The hall-of-mirrors probe is gone. Localhost only: `/present/#demo-setup` walks the real steps with
+> no network and nothing sent (`?step=<name>` shows one screen).
+
 > **Update, owner 2026-12-16: the room screen is the only way to present.** The presenter page no longer offers a choice. After
 > "Connected" it shows one "Ready to present" screen with one button, "Present on the room screen" (the laptop screen is captured with
 > `getDisplayMedia` from that click, played full bleed on the room display and streamed to the Mac; after Stop the same screen says

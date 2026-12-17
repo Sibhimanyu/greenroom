@@ -311,6 +311,8 @@ enum StageControlMessage: Equatable {
     case goTo(Int)
     /// S13.4: the presenter pressed Stop.
     case stop
+    /// The presenter's tab lost (or got back) the big screen while it shows the slides: `{"type":"room","state":"lost"|"ok"}`.
+    case room(lost: Bool)
     /// How the page shares (`kind`: greenroomTab, otherTab, screen, pdf, none); see `CardOwnerRules`.
     case share(CardOwnerRules.ShareKind)
     /// What the page's encoder is doing (every 5 s while it sends video).
@@ -336,6 +338,12 @@ enum StageControlMessage: Equatable {
             let n = (obj["slide"] as? Int) ?? Int((obj["slide"] as? Double) ?? -1)
             return n >= 0 && n < 100_000 ? .goTo(n) : .unknown
         case "stop": return .stop
+        case "room":
+            switch obj["state"] as? String {
+            case "lost": return .room(lost: true)
+            case "ok": return .room(lost: false)
+            default: return .unknown
+            }
         case "share": return .share(CardOwnerRules.ShareKind(wire: obj["kind"] as? String ?? ""))
         case "stats": return .stats(StagePageStats(obj))
         case "video":

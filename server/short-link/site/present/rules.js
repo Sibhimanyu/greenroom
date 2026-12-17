@@ -439,34 +439,102 @@
     return { title: "Connecting to the Mac\u2026", line: "", busy: true, again: false };
   };
 
-  // The Ready screen (the only screen before presenting). `stopped` is true right after Stop: the button then says Present it again
-  // and a quiet line says nothing is going out. A phone or tablet has no screen capture: no button, only the plain reason.
-  Rules.READY_LINE = "Your laptop shows on the room screen, with audience questions on top.";
-  Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop browser (Chrome, Edge, Safari or Firefox). Open this page on your laptop and enter the code again." };
-  Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the room screen.";
-  Rules.readyView = function (canCapture, stopped) {
-    if (!Rules.roomAvailable(canCapture)) return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "", note: "" };
-    return { title: "Ready to present", line: Rules.READY_LINE, button: stopped ? "Present it again" : Rules.ROOM.title, note: stopped ? Rules.STOPPED_LINE : "" };
+  // ---------- The guided set-up (owner, 2026-12-17; docs/specs/stage-webrtc.md S13)
+  // A presenter opens the link and is set up with no help: one big line and a picture per step, and the page moves on by itself.
+  // Every decision is here: which step shows, the words, the hints, what to ask the browser for, and what to tell the Mac.
+  Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop with Chrome, Edge or Ulaa. Open this page on your laptop and enter the code again." };
+  Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the big screen.";
+  Rules.SETUP_STEPS = ["extend", "allow", "share", "go"];   // the thin step indicator; "live" is all of them done
+  // Which screen to show, from what the page knows. Steps already satisfied are skipped by this order:
+  //   canCapture        getDisplayMedia exists (a phone or tablet has none: "laptop")
+  //   hasScreenDetails  `getScreenDetails` exists (Chrome, Edge, Ulaa; not Safari or Firefox: "browser")
+  //   isExtended        `screen.isExtended` (one wide desktop; false when mirrored or when only one screen is plugged in)
+  //   permission        "granted" once the window management permission is given (the screen list is loaded)
+  //   shared            the laptop screen is being captured; surface: what `track.getSettings().displaySurface` said
+  //   fullscreen        document.fullscreenElement is set; wasLive: the page was live before (so leaving is a loss)
+  //   currentIsInternal / sameSize / currentIsTarget / asked: see bigScreenVerdict
+  Rules.setupStep = function (o) {
+    o = o || {};
+    if (o.canCapture === false) return "laptop";
+    if (!o.hasScreenDetails) return "browser";
+    if (o.isExtended !== true) return "extend";
+    if (o.permission !== "granted") return "allow";
+    if (!o.shared || o.surface !== "monitor") return "share";
+    if (!o.fullscreen) return o.wasLive ? "back" : "go";
+    const v = Rules.bigScreenVerdict(o);
+    if (v === "no") return o.wasLive ? "back" : "go";
+    if (v === "ask") return o.asked === "yes" ? "live" : "confirm";
+    return "live";
   };
-
-  // Owner, 2026-12-15: the whole laptop screen (Keynote, PowerPoint, anything on it). This page is left out of the list.
-  // The picture goes on the room display too: `screen` = { width, height, dpr } of this display, capture not capped to 1080p.
-  Rules.screenOptions = function (screen) {
+  // Is the full-screen tab on the big screen? `isInternal` false is the answer (true: still the laptop). Where the browser gives no
+  // answer (it is not a boolean), the screens' sizes decide, unless the two are the same size: then they cannot be told apart and
+  // the presenter is asked once ("ask"). `currentIsTarget`: the screen the tab is on is the one it was sent to.
+  Rules.bigScreenVerdict = function (o) {
+    o = o || {};
+    if (o.currentIsInternal === false) return "yes";
+    if (o.currentIsInternal === true) return "no";
+    if (o.sameSize) return "ask";
+    return o.currentIsTarget ? "yes" : "no";
+  };
+  // The thin indicator: each of SETUP_STEPS as done, now or todo for the step that shows.
+  Rules.stepIndicator = function (step) {
+    const at = step === "live" ? Rules.SETUP_STEPS.length : step === "confirm" || step === "back" ? Rules.SETUP_STEPS.indexOf("go") : Rules.SETUP_STEPS.indexOf(step);
+    if (at < 0 && step !== "live") return [];
+    return Rules.SETUP_STEPS.map((name, i) => ({ name, state: i < at ? "done" : i === at ? "now" : "todo" }));
+  };
+  // The presenter's computer: "mac", "windows" or "other". `platform` is navigator.userAgentData.platform (may be empty).
+  Rules.platformOf = function (platform, ua) {
+    const p = String(platform || "").toLowerCase(), u = String(ua || "");
+    if (/mac/.test(p)) return "mac";
+    if (/win/.test(p)) return "windows";
+    if (p) return "other";
+    if (/Windows/.test(u)) return "windows";
+    if (/Macintosh|Mac OS X/.test(u)) return "mac";
+    return "other";
+  };
+  Rules.EXTEND_HINTS = {
+    mac: "If both screens show the same thing, open System Settings \u203A Displays and choose Extended.",
+    windows: "If both screens show the same thing, press Win+P and choose Extend.",
+    other: "If both screens show the same thing, open your display settings and choose Extend.",
+  };
+  Rules.extendHint = function (platform) { return Rules.EXTEND_HINTS[platform] || Rules.EXTEND_HINTS.other; };
+  // The words of each step: `title` is the one big line, `line` the quiet line under it, `button` the one button ("" none).
+  // `ctx` = { platform }. "confirm" has two buttons (yes, no); "browser" copies the link.
+  Rules.stepView = function (step, ctx) {
+    ctx = ctx || {};
+    switch (step) {
+      case "laptop": return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "" };
+      case "browser": return { title: "Open this in Chrome", line: "Chrome, Edge and Ulaa can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
+      case "extend": return { title: "Plug in the big screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
+      case "allow": return { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow. If you missed it, press the button again.", button: "Allow screens" };
+      case "share": return { title: "Share your laptop screen", line: "In the list, pick your laptop screen, not the big screen, then press Share. Picked the wrong one? Press Share again.", button: "Share screen" };
+      case "go": return { title: "Put Greenroom on the big screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go" };
+      case "confirm": return { title: "Is the slide on the big screen?", line: "", button: "Yes", no: "No" };
+      case "back": return { title: "Your slides took over the big screen. Press Esc, then go back to the big screen.", line: "Press Esc to leave the slideshow, then press the button.", button: "Go full screen on the big screen" };
+      case "live": return { title: "You’re live", line: "The slides are on the big screen, with audience questions on top.", button: "Stop presenting" };
+      default: return { title: "", line: "", button: "" };
+    }
+  };
+  // What to ask getDisplayMedia for: the whole laptop screen, never this tab, no switching to another surface afterwards. The picture
+  // goes to the big screen too, so it is asked for at the screen's own pixels (`screen` = { width, height, dpr }).
+  Rules.shareOptions = function (screen) {
     return {
       video: Rules.roomCaptureVideo(screen, { displaySurface: "monitor" }),
-      // All hints (MDN getDisplayMedia: they cannot limit the user's choices): screens listed first, no tabs to swap to.
       // monitorTypeSurfaces must stay "include": "exclude" together with displaySurface "monitor" throws a TypeError.
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false,
     };
   };
-  // The picker only hints, so after the pick the track says what was really shared (track.getSettings().displaySurface).
-  // Only a whole screen is right ("monitor"); a browser that does not report the surface (Safari may not) is trusted.
-  Rules.WRONG_SURFACE_NOTE = "You shared a tab. Share your entire screen so slides in full screen show.";
-  Rules.WRONG_SURFACE_NOTE_WINDOW = "You shared a window. Share your entire screen so slides in full screen show.";
+  // The picker only hints, so after the pick the track says what was really shared: only a whole screen ("monitor"), and it must be
+  // the laptop's own (internal) screen, never the big screen. o = { surface, settings: {width,height}, screens (plain copies), dpr }.
+  Rules.PICK_SCREEN_NOTE = "Pick your laptop screen";
+  Rules.BIG_SCREEN_PICKED_NOTE = "That is the big screen. Pick your laptop screen";
   Rules.SHARE_AGAIN = "Share again";
-  Rules.screenSurfaceVerdict = function (displaySurface) {
-    if (!displaySurface || displaySurface === "monitor") return { ok: true, note: null };
-    return { ok: false, note: displaySurface === "browser" ? Rules.WRONG_SURFACE_NOTE : Rules.WRONG_SURFACE_NOTE_WINDOW, again: Rules.SHARE_AGAIN };
+  Rules.shareVerdict = function (o) {
+    o = o || {};
+    if (o.surface !== "monitor") return { ok: false, note: Rules.PICK_SCREEN_NOTE, again: Rules.SHARE_AGAIN };
+    const idx = Rules.capturedScreenIndex(o.settings, o.screens, o.dpr), sc = idx >= 0 && o.screens ? o.screens[idx] : null;
+    if (sc && sc.isInternal === false) return { ok: false, note: Rules.BIG_SCREEN_PICKED_NOTE, again: Rules.SHARE_AGAIN };
+    return { ok: true, note: null };
   };
   // What Stop does, in order, so the page and the tests agree: the Mac is told first, then the capture ends.
   Rules.STOP_STEPS = ["tell-mac", "end-capture", "leave-fullscreen", "back-to-ready"];
@@ -481,42 +549,31 @@
     return mode === "room" ? "roomScreen" : "none";
   };
 
-  // ---------- Present on the room screen (owner, 2026-12-15)
-  // The laptop is plugged into the room display (extended). The presenter picks their LAPTOP screen; this page plays that capture
-  // full screen on the room display, and the same capture goes to the Mac like "Share your screen" (kind `roomScreen`).
-  Rules.ROOM = {
-    title: "Present on the room screen",
-    put: "Put this on the room screen",
-    manual: "Drag this tab to the room screen, then double-click the picture to go full screen.",
-    mirror: "You picked the room screen. Stop and pick your laptop screen instead.",
-    extended: "Set the room screen to extended in your display settings.",
-    denied: "Your browser did not let this page see your screens. Drag this tab to the room screen, then double-click the picture to go full screen.",
-    again: "Press the button once more.",
-    leave: "Leave full screen", enter: "Full screen",
-    label: "Your laptop screen",
-  };
-  // Needs the browser's screen capture; a phone or tablet has none.
-  Rules.roomAvailable = function (canCapture) { return !!canCapture; };
-  // How the picture reaches the other display. Chrome and Edge have the Window Management API (`getScreenDetails`, then
-  // `requestFullscreen({screen})`, after a permission prompt); Safari and Firefox do not, so the tab is dragged over by hand and
-  // a double-click on the picture goes full screen there.
-  Rules.roomFullscreenWay = function (env) { return env && env.getScreenDetails ? "window-management" : "drag-and-double-click"; };
-  Rules.roomInstruction = function (way) { return way === "window-management" ? "" : Rules.ROOM.manual; };
+  // ---------- The big screen (owner, 2026-12-17)
+  // The tab goes full screen on the external screen; the laptop shows only presenter controls (never a picture of the share,
+  // which would be an endless mirror). The share is the whole laptop screen.
+  Rules.ROOM = { leave: "Leave full screen", enter: "Full screen" };
   Rules.roomFsLabel = function (isFullscreen) { return isFullscreen ? Rules.ROOM.leave : Rules.ROOM.enter; };
   // screens: [{ isPrimary, isInternal, left, top, width, height }] (plain copies of ScreenDetailed); current: the index of the screen
-  // this tab sits on. The room screen is not the one the tab is on: an external one first, then a non-primary one, then the
-  // first other. -1 when there is no other screen (mirrored, or only one display).
-  Rules.pickRoomScreen = function (screens, current) {
-    let best = -1, bestScore = -1;
-    (screens || []).forEach((sc, i) => {
-      if (i === current) return;
-      const score = (sc && sc.isInternal === false ? 2 : 0) + (sc && !sc.isPrimary ? 1 : 0);
-      if (score > bestScore) { best = i; bestScore = score; }
-    });
-    return best;
+  // this tab sits on. The big screen is not the one the tab is on: an external one first, then a non-primary one, then the first
+  // other. `tried`: indexes already sent to that did not turn out to be the big screen (asked second, they are skipped unless
+  // nothing else is left). -1 when there is no other screen.
+  Rules.pickRoomScreen = function (screens, current, tried) {
+    const skip = new Set(tried || []);
+    const pick = (avoid) => {
+      let best = -1, bestScore = -1;
+      (screens || []).forEach((sc, i) => {
+        if (i === current || (avoid && skip.has(i))) return;
+        const score = (sc && sc.isInternal === false ? 2 : 0) + (sc && !sc.isPrimary ? 1 : 0);
+        if (score > bestScore) { best = i; bestScore = score; }
+      });
+      return best;
+    };
+    const fresh = pick(true);
+    return fresh >= 0 ? fresh : pick(false);
   };
   // Which screen a capture shows, from its size: the one screen whose shape (and, if several share it, size) matches. -1 when
-  // that cannot be told (two displays of the same size and shape): the visual check decides then.
+  // that cannot be told (two displays of the same size and shape).
   Rules.capturedScreenIndex = function (settings, screens, dpr) {
     const w = settings && settings.width, h = settings && settings.height;
     if (!(w > 0 && h > 0) || !screens || !screens.length) return -1;
@@ -527,68 +584,15 @@
     const exact = shape.filter((i) => Math.round(screens[i].width * scale) === w && Math.round(screens[i].height * scale) === h);
     return exact.length === 1 ? exact[0] : -1;
   };
-  // The guards, before the picture goes to the other display (needs the screen list). Returns null (go on) or
-  // { kind: "extended" | "mirror", text }.
-  //   count: displays seen; target: the index chosen for the room; captured: the index the capture shows (-1: unknown).
-  Rules.roomGuard = function (o) {
-    if (!o) return null;
-    if (!(o.count >= 2) || !(o.target >= 0)) return { kind: "extended", text: Rules.ROOM.extended };
-    if (o.captured >= 0 && o.captured === o.target) return { kind: "mirror", text: Rules.ROOM.mirror };
-    return null;
-  };
-  // Going full screen never waits on the screen list or on a guard. `detailsKnown`: the screen list is already loaded (permission
-  // granted earlier); `already`: the page is full screen on the tab's own display. Returns { now, target, offerMove, note }:
-  //   now "target": full screen on that display in the click; "current": full screen where the tab is, right away.
-  //   offerMove: show "Move to the room screen" (a fresh click moves a full-screen page to another display).
-  //   note: a line to show (mirror), never a reason to stay out of full screen.
-  Rules.roomFullscreenPlan = function (o) {
-    o = o || {};
-    const known = !!o.detailsKnown && Array.isArray(o.screens) && o.screens.length > 0;
-    if (!known) return { now: "current", target: -1, offerMove: false, note: null };
-    const target = Rules.pickRoomScreen(o.screens, o.current);
-    if (!(target >= 0)) return { now: "current", target: -1, offerMove: false, note: null };   // one display: here is the room
-    if (o.captured >= 0 && o.captured === target) return { now: "current", target, offerMove: false, note: Rules.ROOM.mirror };
-    return { now: o.already ? "current" : "target", target, offerMove: !!o.already, note: null };
-  };
-  // Without the screen list, Chrome still says whether the displays are extended (`screen.isExtended`); false means mirrored or one.
-  Rules.roomMirroredDisplays = function (screenObj) { return !!screenObj && screenObj.isExtended === false; };
-  // The hall of mirrors, seen without the room noticing. Only when the size and shape match could not tell. On the way into full
-  // screen, while the picture is still black (the video is hidden), a tiny pattern (4 x 4 cells of 6 px: a checker of two
-  // near-blacks and one mid-grey cell) is drawn in the top-left corner for about 200 ms. If the capture holds this page, the same
-  // pattern shows up in the captured frame's top-left corner, scaled by capture px per page px.
-  Rules.PROBE = { PX: 24, CELL: 6, DARK: 10, LIGHT: 40, MARK: 160, MARK_AT: 6 };   // MARK_AT: the mid-grey cell's index (row 1, col 2)
-  Rules.probePattern = function () {
-    const P = Rules.PROBE, out = [];
-    for (let i = 0; i < 16; i++) out.push(i === P.MARK_AT ? P.MARK : ((i % 4) + Math.floor(i / 4)) % 2 ? P.LIGHT : P.DARK);
-    return out;
-  };
-  // The 16 grey cell averages of an RGBA picture (w x h) cut from its top-left corner `side` px square (a captured frame holds the
-  // pattern scaled up or down; the page draws it to a 24 px canvas first, so w = h = 24 usually).
-  Rules.patternCells = function (rgba, w, h) {
-    if (!rgba || !(w >= 4 && h >= 4) || rgba.length < w * h * 4) return null;
-    const out = [];
-    for (let cy = 0; cy < 4; cy++) for (let cx = 0; cx < 4; cx++) {
-      const x0 = Math.floor(cx * w / 4), x1 = Math.floor((cx + 1) * w / 4), y0 = Math.floor(cy * h / 4), y1 = Math.floor((cy + 1) * h / 4);
-      let sum = 0, n = 0;
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; sum += (299 * rgba[i] + 587 * rgba[i + 1] + 114 * rgba[i + 2]) / 1000; n++; }
-      out.push(n ? sum / n : 0);
-    }
-    return out;
-  };
-  // Is the pattern there? The mid-grey cell stands out from the rest, and the 16 cells follow the pattern closely (a flat picture,
-  // a gradient or ordinary screen content does not).
-  Rules.probeMatch = function (cells) {
-    if (!cells || cells.length !== 16) return false;
-    const want = Rules.probePattern(), P = Rules.PROBE;
-    let err = 0; for (let i = 0; i < 16; i++) err += Math.abs(cells[i] - want[i]);
-    if (err / 16 > 14) return false;
-    const others = cells.filter((_, i) => i !== P.MARK_AT);
-    return cells[P.MARK_AT] - Math.max.apply(null, others) > 60;
-  };
-  // Any of several samples taken while the pattern is up (the capture lags the page by a little).
-  Rules.probeVerdict = function (samples) { return (samples || []).some(Rules.probeMatch); };
-  // Only a capture whose screen could not be told by size and shape needs the probe.
-  Rules.needsProbe = function (capturedIndex) { return !(capturedIndex >= 0); };
+  // Two screens of one size and shape cannot be told apart by comparing sizes.
+  Rules.sameSize = function (a, b) { return !!a && !!b && a.width > 0 && a.height > 0 && a.width === b.width && a.height === b.height; };
+  // What the Mac is told on `control` when the tab loses the big screen (hidden, or left full screen) and when it is back.
+  Rules.roomState = function (o) { o = o || {}; return !o.hidden && !!o.fullscreen && o.onBig !== false ? "ok" : "lost"; };
+  Rules.roomMessage = function (state) { return state === "lost" || state === "ok" ? { type: "room", state } : null; };
+  // The message to send when the state changed from `prev` to `next` (null: nothing changed, or not live yet).
+  Rules.roomTransition = function (prev, next) { return prev === next ? null : Rules.roomMessage(next); };
+  // Never a preview of the share on the laptop: only the big screen's own view (the full-screen element) holds the picture.
+  Rules.showsPreview = function () { return false; };
 
   // ---------- The host's slide on this page (docs/specs/stage-webrtc.md "The host's slide", stage-mode.md S15)
   // While the Mac has one of the host's own slides on air it sends it over `control`: `{"type":"hostslide","id":X}` (show X) or the

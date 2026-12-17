@@ -256,6 +256,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             firstPicture.withLock { $0.hello(now: ProcessInfo.processInfo.systemUptime) }
             work.async { PresentationFeed.shared.presenterHello() }
         case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
+        case .room(let lost): log("room screen \(lost ? "lost the slides" : "has the slides")"); work.async { PresentationFeed.shared.presenterRoom(lost: lost) }
         case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
         case .video(let path): setVideoPath(path)

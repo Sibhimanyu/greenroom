@@ -37,4 +37,9 @@ final class PresenterCardRulesTests: XCTestCase {
             XCTAssertFalse(PresenterCardRules.showsFacts(phase), "\(phase)")
         }
     }
+
+    func testTheRoomLineSaysWhenTheBigScreenLostTheSlides() {
+        XCTAssertEqual(PresenterCardRules.roomStatus(lost: false), "Showing on the presenter\u{2019}s laptop")
+        XCTAssertEqual(PresenterCardRules.roomStatus(lost: true), "The room screen lost the slides")
+    }
 }

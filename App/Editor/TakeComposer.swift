@@ -124,8 +124,19 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
                                            mode: background, background: image)
             }
         }
+        // Follow person: Camera 1 cropped to the person, in the shape of its box. The look was applied to the whole picture
+        // first, so the crop is of the finished picture; the person mask is of the whole picture, so a Cutout falls back to
+        // Rounded for the stretch (the drawing's own rule for a missing mask).
+        var personMask = f.mask1
+        if let crop = edited.cameraCrops[.camera1], let raw = f.camera1,
+           let box = layout.boxes.first(where: { LayerEditRules.layer(of: $0) == .camera1 }) {
+            let whole = look ?? Self.picture(raw)
+            look = FollowCropDrawing.apply(crop, to: whole, boxSize: CGSize(width: box.rect.width, height: box.rect.height),
+                                           circle: box.shape == LayerShape.circle.rawValue)
+            personMask = nil
+        }
         let layers = StageLayerFrame(time: .zero, screen: screen, screenSeq: 0, marks: nil, camera: f.camera1, cameraPTS: nil,
-                                     mask: nil, scene: Self.neutralScene, cameraLook: look, personMask: f.mask1,
+                                     mask: nil, scene: Self.neutralScene, cameraLook: look, personMask: personMask,
                                      camera2: f.camera2, camera2Mask: f.mask2)
         let sources = DirectorSources(people: [], ownerCameraOn: f.camera1 != nil, ownerScreenOn: screen != nil, shareOn: false,
                                       speaker: nil, recent: [], sharer: nil, chatOn: false, reactionsOn: false,

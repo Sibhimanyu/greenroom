@@ -39,6 +39,9 @@ struct TakeEditFrame: Equatable {
     /// The layout with the arrangement and the timed edits laid over it.
     var layout: ProgramLayoutSnapshot
     var screen: ScreenEdits
+    /// R21: a camera cropped to the person it follows: the crop of its own picture now (fractions, top-left), made for the box
+    /// shape of the analysis; the drawer adapts it to the box's shape now (`FollowRules.adapted`).
+    var cameraCrops: [ComposePiece: FollowBox] = [:]
 }
 
 enum TakeEditRules {
@@ -95,6 +98,14 @@ enum TakeEditRules {
             layout.boxes = layout.boxes.filter { !drawsCamera($0) }
         }
 
+        var crops: [ComposePiece: FollowBox] = [:]
+        for piece in ComposePiece.allCases where piece != .screen {
+            if let edit = active.last(where: { $0.kind == .followPerson && $0.target == piece }), let track = edit.follow,
+               let crop = FollowRules.crop(at: t, in: track.keys) {
+                crops[piece] = crop
+            }
+        }
+
         var screen = ScreenEdits()
         screen.blurs = active.filter { $0.kind == .blurRegion }.compactMap { edit in
             edit.region.map { ScreenBlur(region: $0, strength: min(1, max(0, edit.strength)), style: edit.style) }
@@ -102,7 +113,7 @@ enum TakeEditRules {
         if let edit = active.last(where: { $0.kind == .screenZoom }), let rect = edit.rect(at: t) {
             screen.zoom = LayerEditMath.zoomRect(rect)
         }
-        return TakeEditFrame(layout: layout, screen: screen)
+        return TakeEditFrame(layout: layout, screen: screen, cameraCrops: crops)
     }
 
     // MARK: Where a blur lands on the screen picture

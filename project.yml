@@ -438,6 +438,7 @@ targets:
       - path: App/Editor/ViewerDirectRules.swift
       - path: App/Editor/TakeJoinRules.swift
       - path: App/Editor/TakeEditRules.swift
+      - path: App/Editor/FollowRules.swift
       - path: App/Editor/ScreenEdits.swift
       - path: App/Editor/LegacyLayerAdapter.swift
       - path: App/Editor/LayerCompositor.swift

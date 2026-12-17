@@ -621,6 +621,7 @@ struct LaneTimeline: View {
         case .cameraPlacement: "arrow.up.left.and.arrow.down.right"
         case .blurRegion: VisibilitySymbol.blur.name
         case .screenZoom: "plus.magnifyingglass"
+        case .followPerson: "figure.walk"
         }
     }
 

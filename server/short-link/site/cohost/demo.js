@@ -48,7 +48,7 @@
       takeStartedAt: null, pausedAt: null, pausedTotalMs: 0, endAsk: null, recordHelp: "", pauseHelp: "", endHelp: "",
       projector: { title: "Projector", compactTitle: "Projector on", lit: false, enabled: true, help: "" },
       showJoinCard: false, everyoneSees: true, questionsLink: "https://greenroom.onslate.in/ask/#483920",
-      notesSaved: 0, noteStamp: "", cameraNote: "", questionsNote: "", questionsProblem: "",
+      notesSaved: 0, noteStamp: "", clip: { available: true, reason: null }, cameraNote: "", questionsNote: "", questionsProblem: "",
       presenter: { phase: "streaming", text: "Priya’s MacBook · Presenting on the room screen", tone: "live", code: null, slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false, tile: "", connected: true, stats: null },
       layoutCards: [{ id: "slide", title: "Screen only", selected: false, thumb: "slide" }, { id: "pip", title: "Screen and you", selected: true, thumb: "pip" }, { id: "side", title: "Side by side", selected: false, thumb: "side" }, { id: "cutout", title: "Cut-out", selected: false, thumb: "cutout" }, { id: "cam", title: "Just you", selected: false, thumb: "cam" }],
       slideCards: [{ id: "presenter", title: "Priya’s screen", isPresenter: true, onAir: true, thumb: "presenter" }, { id: "slide1", title: "Welcome", onAir: false, thumb: "slide1" }, { id: "slide2", title: "Agenda", onAir: false, thumb: "slide2" }],
@@ -72,7 +72,7 @@
 
   // ---------- an action from the page: do it on the fake state, then acknowledge it like the Mac would
   function handle(id, type, a) {
-    let ok = true, error = "";
+    let ok = true, error = "", message = "";
     const p = st.presenter;
     switch (type) {
       case "record": st.recording = true; st.paused = false; st.takeStartedAt = now(); st.pausedAt = null; st.pausedTotalMs = 0; break;
@@ -87,7 +87,8 @@
       case "toggleProjector": st.projector.lit = !st.projector.lit; break;
       case "setJoinCard": st.showJoinCard = !!a.on; break;
       case "clearQuestion": { const s = st.questions.find((x) => x.status === "shown"); if (s) s.status = "new"; st.shownQuestion = null; nudge(); break; }
-      case "markMoment": case "note": st.notesSaved++; st.noteStamp = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); break;
+      case "note": st.notesSaved++; st.noteStamp = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); break;
+      case "clip": message = "Clipped the last " + a.minutes + " min. " + (st.recording ? "It\u2019s in Recordings after the session." : "It\u2019s saved with this session."); break;
       case "pickLayout": st.layoutCards.forEach((c) => { c.selected = c.id === a.preset; }); nudge(); break;
       case "pickSlide": st.slideCards.forEach((c) => { c.onAir = c.id === a.slideId; }); nudge(); break;
       case "removeSlide": st.slideCards = st.slideCards.filter((c) => c.id !== a.slideId); break;
@@ -117,7 +118,7 @@
       default: break;
     }
     push();
-    setTimeout(() => hooks.onAck({ id, seq: ++seq, ok, error }), 220);
+    setTimeout(() => hooks.onAck({ id, seq: ++seq, ok, error, message }), 220);
   }
 
   let upN = 0;

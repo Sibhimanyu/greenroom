@@ -227,19 +227,6 @@ final class SessionNotes: ObservableObject {
         }
     }
 
-    /// "Mark this moment" (the Stage console): a note with no words but the time, so the moment can be found again in
-    /// the report. The draft being typed is left alone.
-    func markMoment() {
-        guard NotesRules.block(takePhase) == nil else { return }
-        guard let folder = folder ?? liveFolder else { return }   // a co-host can mark it while the console page is not up
-        let at = position
-        var note = ScreenroomNote(atMs: at.ms, text: Self.markedText, markedAt: Date())
-        note.timedFrom = at.timedFrom
-        if ScreenroomNotesFile.append(note, in: folder), folder == self.folder { notes.append(note) }
-    }
-
-    static let markedText = "Marked moment"
-
     /// A note from a co-host's browser (stage-cohost C4), saved at the current moment with its author's name in the words.
     /// Returns whether it was saved. The draft being typed is left alone.
     @discardableResult

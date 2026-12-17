@@ -333,11 +333,6 @@ enum StageConsoleRules {
     static let soundTitle = "Sound"
     static let addCameraTitle = "+ Add camera"
     static let changeMicTitle = "Change mic"
-    static let markMomentTitle = "Add marker"
-    static func markMomentHelp(recording: Bool) -> String {
-        recording ? "Drops a marker at this moment in the recording, so you can find it later in the editor."
-                  : NotesRules.startRecordingReason
-    }
     static let stopPresenterHelp = "Takes the presenter\u{2019}s slides off the screen."
     static let onTheScreenTitle = "On the screen"
     static let nothingShownText = "Nothing on the presenter\u{2019}s screen but the slides."

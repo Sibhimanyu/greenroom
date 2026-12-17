@@ -125,6 +125,7 @@ final class StageConsoleFeed: ObservableObject {
         m.noteStamp = notes.stampLabel
         m.notesSaved = notes.notes.count
         m.notesBlock = NotesRules.block(coordinator.recordingPhase)
+        m.clip = coordinator.clipAvailability
 
         let share = coordinator.shareTarget
         m.presentation = StageConsoleRules.presentationTile(phase, isSource: share.kind == .presentation)
@@ -205,7 +206,7 @@ final class StageConsoleFeed: ObservableObject {
         a.setMacSound = { coordinator.recordSystemAudio = $0 }
         a.commitNote = { SessionNotes.shared.commit() }
         a.toggleProjector = { coordinator.toggleProjector() }
-        a.markMoment = { SessionNotes.shared.markMoment() }
+        a.clip = { minutes in await coordinator.clip(minutes: minutes) }
         a.addQuestion = { text in Task { @MainActor in await QuestionsService.shared.addQuestion(text) } }
         a.replyToQuestion = { id, text in Task { @MainActor in await QuestionsService.shared.reply(to: id, text) } }
         a.editQuestion = { id, text in Task { @MainActor in await QuestionsService.shared.editQuestion(id: id, text: text) } }

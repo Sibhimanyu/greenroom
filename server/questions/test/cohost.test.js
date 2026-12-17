@@ -238,6 +238,11 @@ test('actions reach the Mac in arrival order, with who sent them; acks go back t
   assert.strictEqual(poll.acks.length, 1);
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { ...b.q, ack: '0' } })).body.acks.length, 0);
   assert.strictEqual((await c.call('POST', `/${c.code}/ack`, { headers: c.host, body: { id: 'nope', ok: true } })).status, 404);
+  // an ack of a clip carries what happened, to the sender's stream and poll
+  await act(c, a, 'a2', 'clip', { minutes: 2 });
+  assert.strictEqual((await c.call('POST', `/${c.code}/ack`, { headers: c.host, body: { id: 'a2', ok: true, message: 'Clipped the last 2 min. It\u2019s in Recordings after the session.' } })).status, 200);
+  assert.match(ra.text(), /"id":"a2","ok":true,"message":"Clipped the last 2 min/);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { ...a.q, ack: '1' } })).body.acks[0].message, 'Clipped the last 2 min. It\u2019s in Recordings after the session.');
   // the Mac's own stream gets them too, in order
   const hr = fakeRes();
   const hs = await c.call('GET', `/${c.code}/host/stream`, { headers: c.host });

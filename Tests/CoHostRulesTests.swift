@@ -51,6 +51,9 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertTrue(state["endAsk"] is NSNull)
         XCTAssertEqual(state["pausedTotalMs"] as? Int, 0)
         XCTAssertNotNil(state["projector"])
+        let clip = try XCTUnwrap(state["clip"] as? [String: Any])
+        XCTAssertEqual(clip["available"] as? Bool, true)
+        XCTAssertTrue(clip["reason"] is NSNull)
     }
 
     func testALongListStaysUnderTheServersLimit() throws {
@@ -103,6 +106,29 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(CoHostRules.Command.removePresenter.logName, "remove the presenter")
         XCTAssertEqual(R.decode(type: "note", args: ["text": "  hi "]), .command(.note("hi")))
         XCTAssertEqual(R.decode(type: "record", args: [:]), .command(.record))
+    }
+
+    func testClipTakesOneTwoOrFiveMinutesAndNothingElse() {
+        for m in [1, 2, 5] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": m]), .command(.clip(m))) }
+        for bad: Any in [0, 3, 10, -1, "2", 2.5, true] { XCTAssertEqual(R.decode(type: "clip", args: ["minutes": bad]), .refused(R.badArgumentsError), "\(bad)") }
+        XCTAssertEqual(R.decode(type: "clip", args: [:]), .refused(R.badArgumentsError))
+        // Straight from JSON: `true` is not 1 minute.
+        let json = try? JSONSerialization.jsonObject(with: Data(#"{"minutes":true}"#.utf8)) as? [String: Any]
+        XCTAssertEqual(R.decode(type: "clip", args: json ?? [:]), .refused(R.badArgumentsError))
+        let two = try? JSONSerialization.jsonObject(with: Data(#"{"minutes":2}"#.utf8)) as? [String: Any]
+        XCTAssertEqual(R.decode(type: "clip", args: two ?? [:]), .command(.clip(2)))
+        XCTAssertEqual(R.Command.clip(2).logName, "clip the last 2 min")
+        // The add-marker action is gone: the Mac no longer knows it.
+        XCTAssertEqual(R.decode(type: "markMoment", args: [:]), .refused(R.unknownActionError))
+    }
+
+    func testClipIsRefusedWithTheReasonWhenItCannotWork() {
+        var i = input()
+        XCTAssertNil(R.check(.clip(2), against: R.snapshot(i, clock: nil, nowMs: 0, thumbs: [:])))
+        i.clip = ClipRules.availability(hasSession: true, recording: false, bufferArmed: false)
+        let s = R.snapshot(i, clock: nil, nowMs: 0, thumbs: [:])
+        XCTAssertEqual(R.check(.clip(2), against: s), ClipRules.bufferOffReason)
+        XCTAssertEqual(s.clip, R.Clip(available: false, reason: ClipRules.bufferOffReason))
     }
 
     func testBadAndMacOnlyActionsAreRefusedWithWords() {

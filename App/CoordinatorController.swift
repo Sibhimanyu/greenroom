@@ -3012,61 +3012,73 @@ final class CoordinatorController: ObservableObject {
     /// Ends AT the keypress rather than straddling it: "the last five minutes"
     /// should mean the last five minutes.
     func markClip(minutes: Int) {
-        Task {
-            guard let folder = sessionFolder else {
-                log("Nothing to clip \u{2014} start a session first.")
-                ToastController.show("No session running",
-                                     detail: "Start the meeting first.", kind: .failure)
-                return
-            }
-            // Recording wins when it is available: marking the master costs
-            // nothing and cuts losslessly from the real file. The buffer is for
-            // when there is no master to mark.
-            guard isRecording else {
-                await clipFromBuffer(minutes: minutes, into: folder)
-                return
-            }
-            guard let position = recorder?.elapsedMilliseconds else {
-                log("Couldn't clip \u{2014} the recording hasn't written a picture yet. Try again in a moment.")
-                return
-            }
+        Task { _ = await clip(minutes: minutes) }
+    }
 
-            let end = position
-            // Clamps at the start of the file: asking for the last five minutes
-            // two minutes in gives you two minutes, which is what you meant.
-            let start = max(0, end - minutes * 60_000)
-            let clip = SessionClip(startMs: start, endMs: end, markedAt: Date())
-            guard SessionClipStore.appendPending(clip, in: folder) else {
-                log("Couldn't clip \u{2014} the mark could not be written to \(folder.lastPathComponent).")
-                return
-            }
+    /// Whether a clip can be made now, and if not why (`ClipRules.availability`). The console's Clip control and the
+    /// co-host page's Clip tile read it.
+    var clipAvailability: ClipRules.Availability {
+        ClipRules.availability(hasSession: sessionFolder != nil, recording: isRecording,
+                               bufferArmed: recorder?.isClipBufferArmed ?? false)
+    }
 
-            let clipped = clip.durationLabel
-            log("Clipped the last \(clipped) (\(Self.offsetLabel(start)) to \(Self.offsetLabel(end))).")
-            // Confirmed out loud: the teacher is mid-class looking at the shared
-            // screen, not at Greenroom, and a mark that gave no sign of landing
-            // would be pressed again and again.
-            ToastController.show("Clipped the last \(clipped)",
-                                 detail: "Marked in \(folder.lastPathComponent) \u{2014} in Recordings after the meeting.")
+    /// `markClip`, saying how it went: the shortcuts ignore the answer, the console and the co-host page show its words
+    /// (`ClipRules.sentence`). The toasts and log lines are the same as ever.
+    @discardableResult
+    func clip(minutes: Int) async -> ClipOutcome {
+        guard let folder = sessionFolder else {
+            log("Nothing to clip \u{2014} start a session first.")
+            ToastController.show("No session running",
+                                 detail: "Start the meeting first.", kind: .failure)
+            return .noSession
         }
+        // Recording wins when it is available: marking the master costs
+        // nothing and cuts losslessly from the real file. The buffer is for
+        // when there is no master to mark.
+        guard isRecording else {
+            return await clipFromBuffer(minutes: minutes, into: folder)
+        }
+        guard let position = recorder?.elapsedMilliseconds else {
+            log("Couldn't clip \u{2014} the recording hasn't written a picture yet. Try again in a moment.")
+            return .notReady
+        }
+
+        let end = position
+        // Clamps at the start of the file: asking for the last five minutes
+        // two minutes in gives you two minutes, which is what you meant.
+        let start = max(0, end - minutes * 60_000)
+        let clip = SessionClip(startMs: start, endMs: end, markedAt: Date())
+        guard SessionClipStore.appendPending(clip, in: folder) else {
+            log("Couldn't clip \u{2014} the mark could not be written to \(folder.lastPathComponent).")
+            return .failed("The mark could not be saved.")
+        }
+
+        let clipped = clip.durationLabel
+        log("Clipped the last \(clipped) (\(Self.offsetLabel(start)) to \(Self.offsetLabel(end))).")
+        // Confirmed out loud: the teacher is mid-class looking at the shared
+        // screen, not at Greenroom, and a mark that gave no sign of landing
+        // would be pressed again and again.
+        ToastController.show("Clipped the last \(clipped)",
+                             detail: "Marked in \(folder.lastPathComponent) \u{2014} in Recordings after the meeting.")
+        return .marked(clipped)
     }
 
     /// Writes the rolling buffer out and trims it to the minutes asked for.
     ///
     /// Unlike marking, this produces a finished clip there and then - there is
     /// no master to cut from later, so the file has to exist now.
-    private func clipFromBuffer(minutes: Int, into folder: URL) async {
+    private func clipFromBuffer(minutes: Int, into folder: URL) async -> ClipOutcome {
         guard clipBufferEnabled else {
-            log("Nothing to clip \u{2014} the clip buffer is off (Settings \u{2192} Devices) and nothing is recording.")
+            log("Nothing to clip \u{2014} the clip buffer is off and nothing is recording.")
             ToastController.show("Nothing to clip",
-                                 detail: "Turn on the clip buffer in Settings, or press Record.", kind: .failure)
-            return
+                                 detail: "Press Record to capture from here.", kind: .failure)
+            return .bufferOff
         }
         guard let recorder, recorder.isClipBufferArmed else {
             log("Nothing to clip \u{2014} the clip buffer is not running. Press Record (\(ShortcutStore.phrase(.toggleRecording))) to capture from here.")
             ToastController.show("Clip buffer not running",
                                  detail: "Press Record to capture from here instead.", kind: .failure)
-            return
+            return .bufferOff
         }
 
         ToastController.show("Saving the last \(minutes) min\u{2026}",
@@ -3078,7 +3090,7 @@ final class CoordinatorController: ObservableObject {
         } catch {
             log("Couldn't clip \u{2014} \(error.localizedDescription)")
             ToastController.show("Clip failed", detail: error.localizedDescription, kind: .failure)
-            return
+            return .failed(error.localizedDescription)
         }
 
         do {
@@ -3087,6 +3099,7 @@ final class CoordinatorController: ObservableObject {
             log("Clipped the last \(export.requested.durationLabel) from the buffer \u{2014} \(export.url.lastPathComponent).")
             ToastController.show("Clipped the last \(export.requested.durationLabel)",
                                  detail: "Saved to \(folder.lastPathComponent)")
+            return .cutFromBuffer(export.requested.durationLabel)
         } catch {
             // If the buffer file cannot be trimmed, keeping
             // the whole buffer under its own name beats losing the moment, and
@@ -3100,9 +3113,11 @@ final class CoordinatorController: ObservableObject {
                 ToastController.show("Clipped the whole buffer",
                                      detail: "Couldn't trim to \(minutes) min, so all of it was kept.",
                                      kind: .failure)
+                return .keptWholeBuffer(minutes: minutes)
             } else {
                 log("Couldn't clip \u{2014} \(error.localizedDescription)")
                 ToastController.show("Clip failed", detail: error.localizedDescription, kind: .failure)
+                return .failed(error.localizedDescription)
             }
         }
     }

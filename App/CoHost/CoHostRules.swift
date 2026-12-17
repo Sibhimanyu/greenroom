@@ -108,6 +108,11 @@ enum CoHostRules {
         if let s = any as? String { return Int(s) }
         return nil
     }
+    /// A JSON number with no fraction: not a string, not a boolean (JSON `true` arrives as an NSNumber that reads as 1).
+    private static func wholeNumber(_ any: Any?) -> Int? {
+        guard let n = any as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue == n.doubleValue.rounded() else { return nil }
+        return n.intValue
+    }
     private static func int64(_ any: Any?) -> Int64? { int(any).map(Int64.init) }
     private static func text(_ any: Any?, max: Int = 80) -> String? {
         guard let s = any as? String, !s.isEmpty, s.count <= max else { return nil }
@@ -254,7 +259,9 @@ enum CoHostRules {
         case allowKnock(String), declineKnock(String)
         case pickMic(String)
         case setMacSound(Bool)
-        case markMoment, toggleProjector
+        case toggleProjector
+        /// Clip the last 1, 2 or 5 minutes (`ClipRules`): marks the recording, or cuts from the clip buffer.
+        case clip(Int)
         case pickSlide(String), removeSlide(String)
         case note(String)
         case addSlide(uploadId: String, name: String, size: Int, mime: String)
@@ -284,7 +291,7 @@ enum CoHostRules {
             case .declineKnock: return "decline the presenter"
             case .pickMic(let id): return id.isEmpty ? "microphone: system default" : "pick microphone"
             case .setMacSound(let on): return "Mac sound \(on ? "on" : "off")"
-            case .markMoment: return "add a marker"
+            case .clip(let minutes): return "clip the last \(minutes) min"
             case .toggleProjector: return "projector on or off"
             case .pickSlide: return "pick slide"
             case .removeSlide: return "remove slide"
@@ -362,7 +369,10 @@ enum CoHostRules {
             guard let id = args["micId"] as? String, id.count <= 400 else { return .refused(badArgumentsError) }
             return .command(.pickMic(id))
         case "setMacSound": return some((args["on"] as? Bool).map { .setMacSound($0) })
-        case "markMoment": return .command(.markMoment)
+        case "clip":
+            // Only the lengths the Mac offers: anything else is refused here, as the server refuses it too.
+            guard let minutes = wholeNumber(args["minutes"]), ClipRules.isAllowed(minutes: minutes) else { return .refused(badArgumentsError) }
+            return .command(.clip(minutes))
         case "toggleProjector": return .command(.toggleProjector)
         case "pickSlide": return some(word(args, "slideId").map { .pickSlide($0) })
         case "removeSlide": return some(word(args, "slideId").map { .removeSlide($0) })
@@ -387,6 +397,7 @@ enum CoHostRules {
             return s.layoutCards.contains { $0.id == id } ? nil : "That layout is not here any more."
         case .toggleCamera(let id): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
         case .removePresenter: return s.presenter.connected ? nil : "There is no presenter to remove."
+        case .clip: return s.clip.available ? nil : (s.clip.reason ?? ClipRules.bufferOffReason)
         case .goToSlide(let to):
             guard let slide = s.presenter.slide else { return "There are no slides to move through." }
             return (0..<slide.count).contains(to) ? nil : "That slide does not exist."
@@ -552,6 +563,17 @@ enum CoHostRules {
         var help: String
     }
 
+    /// Whether the Clip tile works now and, when it does not, why (`ClipRules.availability`).
+    struct Clip: Codable, Equatable {
+        var available: Bool
+        var reason: String?
+
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            try c.encode(available, forKey: .available); try c.encode(reason, forKey: .reason)
+        }
+    }
+
     struct Snapshot: Codable, Equatable {
         var macNow: Int64
         var sessionName: String
@@ -582,6 +604,7 @@ enum CoHostRules {
         var projector: Projector
         var notesSaved: Int
         var noteStamp: String
+        var clip: Clip
 
         /// Whether two snapshots show the same thing (the Mac's clock reading is not a change).
         func sameAs(_ other: Snapshot) -> Bool {
@@ -611,6 +634,7 @@ enum CoHostRules {
             try c.encode(phoneMic, forKey: .phoneMic)
             try c.encode(projector, forKey: .projector)
             try c.encode(notesSaved, forKey: .notesSaved); try c.encode(noteStamp, forKey: .noteStamp)
+            try c.encode(clip, forKey: .clip)
         }
     }
 
@@ -645,6 +669,7 @@ enum CoHostRules {
         var projector = StageConsoleRules.projectorButton(open: false, displays: 1, mirrored: false)
         var notesSaved = 0
         var noteStamp = "0:00"
+        var clip = ClipRules.Availability.ready
     }
 
     struct EndAskInput {
@@ -716,7 +741,7 @@ enum CoHostRules {
             macSound: i.macSound, recordsMacSound: i.recordsMacSound, phoneMic: i.phoneMic,
             projector: Projector(title: i.projector.title, compactTitle: i.projector.compactTitle, lit: i.projector.lit,
                                  enabled: i.projector.enabled, help: i.projector.help),
-            notesSaved: i.notesSaved, noteStamp: i.noteStamp)
+            notesSaved: i.notesSaved, noteStamp: i.noteStamp, clip: Clip(available: i.clip.available, reason: i.clip.reason))
     }
 
     /// The JSON body of `POST /state` for a snapshot, under the server's 64 KB: the oldest questions go first when it is long.

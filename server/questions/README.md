@@ -131,7 +131,7 @@ token as `?t=` and POST `text/plain` (no preflight); the Mac uses headers.
 | host | `POST /<code>/state {rev, state}` | full snapshot, `rev` must rise (409 `stale` otherwise), at most 64 KB |
 | host | `POST /<code>/levels {levels}`, `POST /<code>/preview` (raw JPEG <= 150 KB), `POST /<code>/thumb/<key>` (raw JPEG <= 20 KB) | levels at most 4/s and only while someone watches; latest preview only |
 | host | `GET /<code>/host/stream?after=` (SSE `host` events: knock, knock-gone, joined, watching, action), `GET /<code>/host/actions?after=` | actions in arrival order |
-| host | `POST /<code>/ack {id, ok, error?}`, `GET /<code>/upload/<id>`, `POST /<code>/upload/<id>/delete` | ack goes to the sender; fetch then delete the uploaded file |
+| host | `POST /<code>/ack {id, ok, error?, message?}`, `GET /<code>/upload/<id>`, `POST /<code>/upload/<id>/delete` | ack goes to the sender; fetch then delete the uploaded file |
 | browser | `POST /join {code, name, device?, cohostToken?}` | `{code, id, knockId?, cohostToken}`; `code` is the session code (digits); pending until allowed; an allowed token rejoins without knocking |
 | browser | `GET /<code>/knock`, `GET /<code>/stream` (SSE: state, preview, cohosts, levels, ack, bye), `GET /<code>/poll?rev=&ack=` | the polling fallback |
 | browser | `GET /<code>/preview`, `GET /<code>/thumb/<key>` | JPEGs |

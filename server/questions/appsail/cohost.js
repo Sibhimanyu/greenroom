@@ -13,7 +13,7 @@
 //   POST /api/cohost/<code>/preview       raw JPEG <= 150 KB       -> {n, watching}
 //   POST /api/cohost/<code>/thumb/<key>   raw JPEG <= 20 KB        -> {ok, rev}
 //   GET  /api/cohost/<code>/host/stream?after=   SSE, event "host"   |   GET .../host/actions?after= polling
-//   POST /api/cohost/<code>/ack           {id, ok, error?}        -> {ok}
+//   POST /api/cohost/<code>/ack           {id, ok, error?, message?} -> {ok}
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
 //   POST /api/cohost/join                 {code, name, device?, cohostToken?} -> {code, id, knockId?, cohostToken}   (the code is the session code, digits; no invite link)
@@ -54,7 +54,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
   // room: { code, hostHash, expiresAt, box (host mailbox), hostStreams:Set, streams:Set (co-host),
   //         cohosts: Map<id, cohost>, state:{rev, state}|null, stateAt, preview:{n, buf, at}|null, thumbs: Map<key,{rev,buf}>,
-  //         uploads: Map<id, upload>, owners: Map<actionId, cohostId>, acks: [{seq,to,id,ok,error}], ackSeq, levelsAt, lastWatching }
+  //         uploads: Map<id, upload>, owners: Map<actionId, cohostId>, acks: [{seq,to,id,ok,error,message}], ackSeq, levelsAt, lastWatching }
   // cohost: { id, name, kind, label, tokenHash, state: pending|allowed|declined|expired, at, joinedAt, rate:{...} }
 
   const hex = (n) => randomBytes(n).toString('hex');
@@ -295,9 +295,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (!owner) return err(404, 'unknown action');
           const item = { seq: ++room.ackSeq, to: owner, id, ok: body.ok === true };
           if (!item.ok) item.error = typeof body.error === 'string' ? body.error.slice(0, 200) : 'failed';
+          else if (typeof body.message === 'string' && body.message) item.message = body.message.slice(0, 200);   // what happened, for actions that report (clip)
           room.acks.push(item);
           while (room.acks.length > C.ACK_KEEP) room.acks.shift();
-          send(room, 'ack', { seq: item.seq, id: item.id, ok: item.ok, error: item.error }, { id: item.seq, only: owner });
+          send(room, 'ack', { seq: item.seq, id: item.id, ok: item.ok, error: item.error, message: item.message }, { id: item.seq, only: owner });
           return out(200, { ok: true });
         }
         if (b === 'host' && c === 'stream' && method === 'GET') return { status: 200, body: null, stream: { kind: 'host', room, after: C.parseAfter(query, headers) } };
@@ -337,7 +338,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const ack = parseInt(query.ack, 10) || 0;
         const res = {
           rev: room.state ? room.state.rev : 0, previewN: room.preview ? room.preview.n : 0,
-          acks: room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error })),
+          acks: room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
           lastAck: room.ackSeq, cohosts: publicList(room),
         };
         if (room.state && room.state.rev > rev) res.state = room.state.state;
@@ -439,7 +440,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     // What this side has not seen yet: the latest state and preview, the list, and the acks after Last-Event-ID.
     if (room.state) res.write(C.frame('state', room.state));
     if (room.preview) res.write(C.frame('preview', { n: room.preview.n }));
-    for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error }, x.seq));
+    for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
     announce(room, now);
     return true;
   }

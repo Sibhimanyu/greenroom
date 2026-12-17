@@ -58,7 +58,8 @@ struct StageConsoleActions {
     var setMacSound: (Bool) -> Void = { _ in }
     /// Saves the note being typed, at the moment its first key was pressed.
     var commitNote: () -> Void = {}
-    var markMoment: () -> Void = {}
+    /// Clip the last N minutes (1, 2 or 5; `ClipRules`): marks the recording, or cuts from the clip buffer. Says how it went.
+    var clip: (Int) async -> ClipOutcome = { _ in .noSession }
     /// The Projector button (S10.8): opens or closes the Projector on the extended display.
     var toggleProjector: () -> Void = {}
     /// S15: the Add slide button (opens the file picker) and files dropped on the layouts row.
@@ -144,6 +145,8 @@ struct StageConsoleModel {
     var notesSaved = 0
     /// Why no note can be taken now (`NotesRules.block`, the one rule); nil while a take is open.
     var notesBlock: String? = nil
+    /// Whether Clip works now, and why not (`ClipRules.availability`).
+    var clip = ClipRules.Availability.ready
 
     // Sources
     var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
@@ -973,16 +976,26 @@ struct StageConsoleContent: View {
 
     // MARK: Notes
 
+    /// Clip: "Clip last 1 \u{00B7} 2 \u{00B7} 5 min", one click each. Clipping never changes the room and takes nothing away,
+    /// so there is no confirmation; it fades with the reason when it cannot work (`ClipRules.availability`).
+    private var clipControl: some View {
+        HStack(spacing: 8) {
+            Text("Clip last").font(.system(size: 12)).foregroundStyle(.secondary)
+            ForEach(ClipRules.lengths, id: \.self) { minutes in
+                ConsoleLinkButton(title: "\(minutes) min",
+                                  help: "\(ClipRules.menuTitle(minutes: minutes)). \(ClipRules.help)",
+                                  reason: model.clip.reason) {
+                    Task { _ = await model.actions.clip(minutes) }
+                }
+            }
+        }
+    }
+
     private var notesCard: some View {
         let block = model.notesBlock
         return ConsoleCard {
             VStack(alignment: .leading, spacing: 8) {
-                ConsoleEyebrow(title: "Notes", minHeight: 22) {
-                    if block == nil {
-                        ConsoleLinkButton(title: StageConsoleRules.markMomentTitle,
-                                          help: StageConsoleRules.markMomentHelp(recording: true), reason: nil) { model.actions.markMoment() }
-                    }
-                }
+                ConsoleEyebrow(title: "Notes", minHeight: 22) { clipControl }
                 if let block {
                     // Not recording: the card folds to its title and this one quiet line (NotesRules).
                     Text(block).font(.system(size: 12)).foregroundStyle(.secondary)

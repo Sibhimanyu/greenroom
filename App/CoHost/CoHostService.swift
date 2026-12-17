@@ -641,6 +641,14 @@ final class CoHostService: ObservableObject {
                 await ack(action.id, error: error, generation: mine)
                 return
             }
+            if case .clip(let minutes) = command {
+                // The Mac's own clip, and the ack says how it went (`ClipRules.sentence`), so the page shows what the Mac's toast says.
+                guard let feed else { await ack(action.id, error: "The session is not running.", generation: mine); return }
+                let outcome = await feed.actions.clip(minutes)
+                let words = ClipRules.sentence(outcome)
+                await ack(action.id, error: outcome.succeeded ? nil : words, message: outcome.succeeded ? words : nil, generation: mine)
+                return
+            }
             if case .setEveryoneSees(let on) = command {
                 let error = await QuestionsService.shared.setEveryoneSees(on)
                 await ack(action.id, error: error, generation: mine)
@@ -693,16 +701,13 @@ final class CoHostService: ObservableObject {
         case .declineKnock(let id): a.declineKnock(id)
         case .pickMic(let id): a.pickMic(id)
         case .setMacSound(let on): a.setMacSound(on)
-        case .markMoment:
-            if let reason = SessionNotes.shared.noteBlockNow { return reason }   // NotesRules, the one rule
-            a.markMoment()
         case .toggleProjector: a.toggleProjector()
         case .pickSlide(let id): a.pickSlide(id)
         case .removeSlide(let id): a.removeSlide(id)
         case .note(let text):
             if let reason = SessionNotes.shared.noteBlockNow { return reason }
             if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
-        case .addQuestion, .setEveryoneSees, .replyQuestion, .editQuestion: break   // `run` answers these after the service has
+        case .addQuestion, .setEveryoneSees, .replyQuestion, .editQuestion, .clip: break   // `run` answers these after the service has
         case .addSlide: break   // `run` sends it to `importUpload`
         }
         return nil
@@ -740,10 +745,12 @@ final class CoHostService: ObservableObject {
     // MARK: Network
 
     /// `POST /ack`: every action gets one answer (ok, or the words the co-host's page shows).
-    private func ack(_ id: String, error: String?, generation mine: Int) async {
+    /// `message` is what happened when it worked (a clip says which), shown by the page in place of its fixed line.
+    private func ack(_ id: String, error: String?, message: String? = nil, generation mine: Int) async {
         guard mine == generation, let code = runCode, let key = runKey else { return }
         var body: [String: Any] = ["id": id, "ok": error == nil]
         if let error { body["error"] = error }
+        else if let message { body["message"] = message }
         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
         _ = await call(code: code, key: key, path: ["ack"], json: data)
     }
@@ -799,6 +806,7 @@ extension StageConsoleModel {
         i.phoneMic = sounds.first { $0.kind == .phoneMic }?.name
         i.projector = projector
         i.notesSaved = notesSaved; i.noteStamp = noteStamp
+        i.clip = clip
         return i
     }
 }

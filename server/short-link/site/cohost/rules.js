@@ -104,7 +104,7 @@
   // Two presses of the same control are one pending thing: the key names the control.
   Rules.actionKey = (type, args) => {
     const a = args || {};
-    const parts = [type, a.action, a.cameraId, a.preset, a.slideId, a.questionId, a.knockId, a.micId, a.on !== undefined ? String(a.on) : undefined, a.to !== undefined ? String(a.to) : undefined];
+    const parts = [type, a.action, a.cameraId, a.preset, a.slideId, a.questionId, a.knockId, a.micId, a.on !== undefined ? String(a.on) : undefined, a.to !== undefined ? String(a.to) : undefined, a.minutes !== undefined ? String(a.minutes) : undefined];
     return parts.filter((x) => x !== undefined && x !== "").join(":");
   };
   Rules.NOTE_MAX = 2000;
@@ -222,9 +222,26 @@
   Rules.questionView = (everyoneSees, mode) => everyoneSees
     ? { showsSwitch: true, mode: mode === "new" ? "new" : "top", showsVotes: true }
     : { showsSwitch: false, mode: "new", showsVotes: false };
-  // Notes and markers need a take that is open, rolling or paused (the Mac's NotesRules.block). The reason, or null.
+  // Notes need a take that is open, rolling or paused (the Mac's NotesRules.block). The reason, or null.
   Rules.NOTES_BLOCK = "Start recording to add notes.";
   Rules.notesBlock = (st) => (st && st.recording && !st.saving ? null : Rules.NOTES_BLOCK);
+
+  // ---------- Clip (owner, 2026-12-17; the Mac's ClipRules): save the last 1, 2 or 5 minutes. Recording: marked now and cut after the
+  // session (it shows in Recordings). Not recording: cut from the Mac's clip buffer. The Mac says whether it can, and why not.
+  Rules.CLIP_MINUTES = [1, 2, 5];
+  Rules.CLIP_SUB = "Save the last few minutes";
+  Rules.CLIP_OLD_MAC = "Update Greenroom on the Mac to clip from here.";
+  Rules.clipButtons = () => Rules.CLIP_MINUTES.map((minutes) => ({ minutes, label: "Last " + minutes + " min" }));
+  Rules.clipOk = (minutes) => Rules.CLIP_MINUTES.indexOf(minutes) >= 0;
+  // The snapshot's `clip: {available, reason}`. A Mac from before Clip sends none: say so instead of offering a button that fails.
+  Rules.clipState = (st) => {
+    const c = st && st.clip;
+    if (!c || typeof c.available !== "boolean") return { available: false, reason: Rules.CLIP_OLD_MAC };
+    return c.available ? { available: true, reason: "" } : { available: false, reason: String(c.reason || "Clipping isn\u2019t available right now.") };
+  };
+  // What the toast says once the Mac answered a clip: its own sentence (the ack's `message`), else a fixed line.
+  Rules.CLIP_DONE = "Clipped. It\u2019s in Recordings after the session.";
+  Rules.clipDone = (ack) => (ack && typeof ack.message === "string" && ack.message ? ack.message : Rules.CLIP_DONE);
 
   // ---------- the Questions card (docs/specs/stage-questions.md Q1 and Q4): the same rules as the Mac's QuestionsCardRules.
   // Open = new + shown, Answered = answered, deleted ("hidden") is neither. The one on screen is its own row on top of Open.
@@ -298,7 +315,8 @@
     if (st.shownQuestion) tiles.push({ id: "clear", title: "Clear question", sub: String(st.shownQuestion.text || "").slice(0, 40), on: false, enabled: true, act: "clearQuestion", args: {}, kind: "action" });
     const block = Rules.notesBlock(st);
     tiles.push({ id: "note", title: "Note", sub: block ? "Needs a recording" : "Write a note", on: false, enabled: true, local: "noteSheet", kind: "action" });
-    tiles.push({ id: "marker", title: "Add marker", sub: block ? "Needs a recording" : "At this moment", on: false, enabled: !block, act: "markMoment", args: {}, kind: "action" });
+    const clip = Rules.clipState(st);
+    tiles.push({ id: "clip", title: "Clip", sub: clip.available ? Rules.CLIP_SUB : clip.reason, help: clip.reason || "", on: false, enabled: clip.available, local: "clipSheet", kind: "action" });
     tiles.push({ id: "addimage", title: "Add image", sub: "Photo or PDF", on: false, enabled: true, local: "addSlide", kind: "action" });
     tiles.push({ id: "pasteimage", title: "Paste image", sub: "Copied image", on: false, enabled: true, local: "pasteImage", kind: "action" });
     tiles.push({ id: "presenter", title: "Add a presenter", sub: "Show a QR code", on: false, enabled: true, local: "addPresenter", kind: "action" });

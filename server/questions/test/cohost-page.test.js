@@ -33,17 +33,19 @@ test('the presenter link carries the team code, grouped or not', () => {
   assert.ok(R.presenterLink('205236').length <= 106, 'fits the QR encoder');
 });
 
-test('tiles: projector, join card, clear (only with a question up), note, marker, Add a presenter; never slide steps', () => {
-  const base = { recording: false, projector: { title: 'Projector', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
+test('tiles: projector, join card, clear (only with a question up), note, Clip, Add a presenter; never slide steps', () => {
+  const base = { recording: false, clip: { available: true, reason: null }, projector: { title: 'Projector', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
   let t = R.tiles(base);
-  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'marker', 'addimage', 'pasteimage', 'presenter']);
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'clip', 'addimage', 'pasteimage', 'presenter']);
   assert.strictEqual(t.step, null);
   assert.strictEqual(t.tiles[0].on, false); assert.strictEqual(t.tiles[1].args.on, true);
-  assert.strictEqual(t.tiles.find((x) => x.id === 'marker').enabled, false);
+  assert.strictEqual(t.tiles.find((x) => x.id === 'marker'), undefined, 'Add marker is gone');
+  const clipTile = t.tiles.find((x) => x.id === 'clip');
+  assert.deepStrictEqual([clipTile.title, clipTile.sub, clipTile.enabled, clipTile.local, clipTile.act], ['Clip', 'Save the last few minutes', true, 'clipSheet', undefined]);
   t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Projector', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
     presenter: { slide: { current: 4, count: 12 }, prevTarget: 3, nextTarget: 5 } }));
-  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'marker', 'addimage', 'pasteimage', 'presenter']);
-  assert.ok(t.tiles[0].on && t.tiles[1].on && t.tiles.find((x) => x.id === 'marker').enabled);
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'clip', 'addimage', 'pasteimage', 'presenter']);
+  assert.ok(t.tiles[0].on && t.tiles[1].on && t.tiles.find((x) => x.id === 'clip').enabled);
   assert.strictEqual(t.step, null, 'no slide steppers: presenting is screen share only');
   assert.strictEqual(t.tiles.find((x) => x.id === 'note').local, 'noteSheet');
   assert.strictEqual(R.tiles({ recording: false, presenter: {} }).tiles.find((x) => x.id === 'projector'), undefined);
@@ -228,7 +230,7 @@ test('actions: shape fits the server rules, and args cannot override id/rev/type
   assert.strictEqual(R.makeAction('record', null, undefined, 'i').rev, 0);
   assert.strictEqual(R.makeAction('record', {}, 1, 'a b/c!' + 'z'.repeat(80)).id.length, 64);
   // every type the page sends is one the server accepts
-  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'end', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'markMoment', 'toggleProjector', 'toggleSlideCamera', 'removePresenter']) {
+  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'end', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'toggleProjector', 'toggleSlideCamera', 'removePresenter']) {
     assert.ok(A.validateAction(R.makeAction(t, {}, 1, 'i1')).ok, t);
   }
   const good = [['toggleCamera', { cameraId: 'c1' }], ['pickLayout', { preset: 'p' }], ['goToSlide', { to: 2 }], ['setJoinCard', { on: true }], ['setMacSound', { on: false }],
@@ -423,12 +425,43 @@ test('the Top / New switch and vote counts exist only while everyone sees all qu
   assert.strictEqual(R.questionView(true, 'top').mode, 'top', 'the last choice comes back');
 });
 
-test('notes and markers need an open take (rolling or paused)', () => {
+test('notes need an open take (rolling or paused)', () => {
   assert.strictEqual(R.notesBlock({ recording: true, paused: false, saving: false }), null);
   assert.strictEqual(R.notesBlock({ recording: true, paused: true, saving: false }), null);
   assert.strictEqual(R.notesBlock({ recording: false }), 'Start recording to add notes.');
   assert.strictEqual(R.notesBlock({ recording: false, saving: true }), 'Start recording to add notes.');
   assert.strictEqual(R.notesBlock(null), 'Start recording to add notes.');
+});
+
+test('Clip: the tile says why it is off, a Mac without Clip says so, and the sheet offers 1, 2 and 5 minutes', () => {
+  const off = { available: false, reason: 'The clip buffer isn\u2019t running. Start recording to clip.' };
+  const tile = (clip) => R.tiles({ recording: false, clip, presenter: {} }).tiles.find((x) => x.id === 'clip');
+  assert.deepStrictEqual([tile(off).enabled, tile(off).sub, tile(off).help], [false, off.reason, off.reason]);
+  assert.strictEqual(tile(undefined).enabled, false, 'a Mac from before Clip sends no field');
+  assert.strictEqual(tile(undefined).sub, R.CLIP_OLD_MAC);
+  assert.deepStrictEqual(R.clipState({ clip: { available: false } }), { available: false, reason: 'Clipping isn\u2019t available right now.' });
+  assert.deepStrictEqual(R.clipState({ clip: { available: true, reason: null } }), { available: true, reason: '' });
+  assert.deepStrictEqual(R.clipButtons().map((b) => [b.minutes, b.label]), [[1, 'Last 1 min'], [2, 'Last 2 min'], [5, 'Last 5 min']]);
+  assert.ok(R.clipOk(5) && !R.clipOk(3) && !R.clipOk('2'));
+  // the toast is the Mac's sentence when the ack carries one
+  assert.strictEqual(R.clipDone({ ok: true, message: 'Clipped the last 2 min. It\u2019s in Recordings after the session.' }), 'Clipped the last 2 min. It\u2019s in Recordings after the session.');
+  assert.strictEqual(R.clipDone({ ok: true }), R.CLIP_DONE);
+  // two clip lengths are two different controls (so a tap on 1 min is not swallowed by a pending 2 min)
+  assert.notStrictEqual(R.actionKey('clip', { minutes: 1 }), R.actionKey('clip', { minutes: 2 }));
+});
+
+test('clip is an action the server accepts for 1, 2 and 5 minutes only', () => {
+  for (const m of [1, 2, 5]) {
+    const v = A.validateAction(R.makeAction('clip', { minutes: m }, 3, 'i1'));
+    assert.ok(v.ok, String(m));
+    assert.deepStrictEqual(v.action, { id: 'i1', rev: 3, type: 'clip', minutes: m });
+  }
+  for (const bad of [0, 3, 10, -1, '2', 2.5, null, undefined, true, [2]]) assert.ok(!A.validateAction(R.makeAction('clip', { minutes: bad }, 1, 'i1')).ok, String(bad));
+  assert.ok(!A.validateAction(R.makeAction('clip', {}, 1, 'i1')).ok);
+  assert.ok(!A.validateAction(R.makeAction('markMoment', {}, 1, 'i1')).ok, 'Add marker is no longer an action');
+  assert.ok(!A.ACTION_TYPES.includes('markMoment'));
+  // extra arguments do not travel
+  assert.deepStrictEqual(A.validateAction({ id: 'i1', rev: 1, type: 'clip', minutes: 2, path: '/etc' }).action, { id: 'i1', rev: 1, type: 'clip', minutes: 2 });
 });
 
 test('only the host ends the session: a co-host sees the host ending, with no button to confirm it', () => {

@@ -332,6 +332,7 @@ targets:
       - path: App/Stage/RecordingStartRules.swift
       - path: App/Stage/RecordingPhase.swift
       - path: App/Recording/NotesRules.swift
+      - path: App/Recording/ClipRules.swift
       - path: App/Stage/ChatIntakeRules.swift
       - path: App/UI/RecordingPanel/RecordingPanelRules.swift
       - path: App/Stage/ShotTileRules.swift

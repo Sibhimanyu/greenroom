@@ -49,7 +49,8 @@ console."
 | Questions (the same piles and flow as the console, stage-questions Q1/Q4): show, hide, answered, remove, reopen, restore (Undo), reply, add, start fresh; join card on/off; clear | yes |
 | Projector on/off | yes (it opens on the Mac's second screen) |
 | Cameras on/off, microphone pick, Mac sound | yes |
-| Notes: write a note, Add marker | yes (saved with the co-host's name) |
+| Notes: write a note | yes (saved with the co-host's name) |
+| Clip: save the last 1, 2 or 5 minutes (C4.1) | yes (the Mac's own clip; it never changes the room) |
 | Add camera (pair a phone) | no: it needs the Mac's screen; the page says so |
 | Copy questions link | shown as text on the page instead |
 
@@ -115,7 +116,7 @@ code (six digits). In memory only: after a server restart the Mac calls `open` a
 | `POST /<code>/thumb/<key>` | raw JPEG | `{ok, rev}`; <= 20 KB, `<key>` = `A-Za-z0-9_-` up to 64 chars, at most 48 keys. Layout cards use key `layout-<id>`, slides `slide-<id>`. |
 | `GET /<code>/host/stream?after=<seq>` | | SSE (below) |
 | `GET /<code>/host/actions?after=<seq>` | | `{events:[{seq,type,data,at}], last}`, the polling fallback (poll every 1 s when the stream is down) |
-| `POST /<code>/ack` | `{id, ok, error?}` | `{ok}`; `id` is an action id; 404 for an unknown one. Delivered to the sender only. |
+| `POST /<code>/ack` | `{id, ok, error?, message?}` | `{ok}`; `id` is an action id; 404 for an unknown one. Delivered to the sender only. |
 | `GET /<code>/upload/<uploadId>` | | the file bytes (`Content-Type` = the real type, `X-File-Name` = percent-encoded name); 404 until finished |
 | `POST /<code>/upload/<uploadId>/delete` | | `{ok}`; the Mac fetches, imports, then deletes. The server drops unfetched files 10 minutes after finish. |
 
@@ -133,7 +134,7 @@ first, `: keep-alive` every 20 s, 2 streams per room (a newer one drops the olde
 | `POST /join` | `{code, name, device?, cohostToken?}` | `code` is the session code (digits; spaces and dashes forgiven). New: `{code, id, knockId, cohostToken}` (the token is **pending**; `name` required, cleaned to 40 chars; `device` `phone`\|`desktop`, else from the User-Agent). With an allowed `cohostToken`: `{code, id, cohostToken}` and no knock (reload, from `sessionStorage`). Unknown, expired, rotated or letters code: 404. 6th pending knock: 429. 10 joins/min/IP, and a code-miss limit (15 a minute, 100 an hour per IP, 429). |
 | `GET /<code>/knock?t=` | | `{state: pending\|allowed\|declined\|expired, id}`; poll every 2 s |
 | `GET /<code>/stream?t=&after=<ackSeq>` | | SSE (below) |
-| `GET /<code>/poll?t=&rev=<lastRev>&ack=<lastAckSeq>` | | `{rev, state?, previewN, acks:[{seq,id,ok,error?}], lastAck, cohosts}`; `state` only when newer than `rev`. Every 1 s when the stream is down. 120/min per token. |
+| `GET /<code>/poll?t=&rev=<lastRev>&ack=<lastAckSeq>` | | `{rev, state?, previewN, acks:[{seq,id,ok,error?,message?}], lastAck, cohosts}`; `state` only when newer than `rev`. Every 1 s when the stream is down. 120/min per token. |
 | `GET /<code>/preview?t=` | | latest JPEG, header `X-Preview-N`; 404 before the first |
 | `GET /<code>/thumb/<key>?t=&v=<rev>` | | JPEG, header `X-Thumb-Rev` |
 | `POST /<code>/action?t=` | `{id, rev, type, ...args}` | `{ok, seq}` (or `{ok, duplicate:true}` for an id already sent). 120/min per token. |
@@ -143,7 +144,7 @@ first, `: keep-alive` every 20 s, 2 streams per room (a newer one drops the olde
 
 Co-host SSE: `retry: 3000`, then, in order, the latest `state`, the latest `preview`, `cohosts`, and any `ack` after `after`.
 Events: `state` `{rev, state}`; `preview` `{n}` (then GET `/preview`); `cohosts` `{cohosts:[{id,name,kind,label,joinedAt,connected}]}`
-(also when someone connects or leaves); `levels` `{levels, t}`; `ack` `{seq,id,ok,error?}` with `id: <seq>`; `bye` `{reason}` with
+(also when someone connects or leaves); `levels` `{levels, t}`; `ack` `{seq,id,ok,error?,message?}` with `id: <seq>`; `bye` `{reason}` with
 `reason` = `rotated` \| `removed` \| `closed` (the questions room closed or expired), after which the server ends the stream and the page
 shows why and stops retrying. `: keep-alive` every 20 s. 2 streams per co-host (newer drops oldest), 8 per IP, 400 in all.
 
@@ -172,13 +173,31 @@ never collide with those three. The server checks the type and arguments, adds `
 | `allowKnock`, `declineKnock` | `knockId` (the **presenter** knock in the snapshot) | same names |
 | `pickMic` | `micId` (`""` = system default) | `pickMic` |
 | `setMacSound` | `on` | `setMacSound` |
-| `markMoment`, `toggleProjector` | none | same names |
+| `toggleProjector` | none | same name |
+| `clip` | `minutes` = `1`\|`2`\|`5` (anything else: 400 "bad arguments"; the Mac refuses it too) | `CoordinatorController.clip(minutes:)`; the ack's `message` is the outcome sentence (C4.1) |
 | `pickSlide`, `removeSlide` | `slideId` (`pickSlide` with `presenter` = the presenter's screen; it cannot be removed) | same names. `toggleSlideCamera` is retired (S15.8): the server still accepts it, the Mac refuses it |
 | `note` | `text` (1 to 2000 chars) | saved as a note at the current time with the co-host's name (replaces `commitNote`) |
 | `addSlide` | `uploadId, name, size, mime` | **server-made only**, queued when an upload finishes (a co-host sending it gets 400). The Mac fetches `GET /upload/<uploadId>` (X-Host-Key), imports it like a dropped file (`dropSlides`), deletes it, then acks `id` `up-<uploadId>`. |
 
 Not available to co-hosts (the server answers 400 "unknown action"): `copyQuestionsLink` (the page shows the link as text
 from `questionsLink`), `addCamera`, `commitNote`, `dropSlides`.
+
+### C4.1 Clip (owner, 2026-12-17)
+
+"Add marker" / "Mark this moment" is gone everywhere (the console, the co-host page, the `markMoment` action and
+`SessionNotes.markMoment`); **Clip** replaces it. Clip is the Mac's own clipping (the clip shortcuts, `CoordinatorController.clip(minutes:)`,
+which returns a `ClipOutcome`): recording, it bookmarks the last N minutes of the master (cut later, losslessly, in Recordings);
+not recording, it cuts from the rolling clip buffer; with no session it says so. The words of every outcome are `ClipRules.sentence`
+(`App/Recording/ClipRules.swift`, `ClipRulesTests`): the console's toast, the ack and so the co-host page's toast are one sentence.
+
+- Action `clip {minutes: 1|2|5}`. The ack is `{ok:true, message:"Clipped the last 2 min. It's in Recordings after the session."}`, or
+  `{ok:false, error:"<the reason>"}` (no buffer, no session, the recording has no picture yet, a failure). The page shows `message`
+  (else "Clipped. It's in Recordings after the session.") or the error as its toast.
+- State field `clip {available, reason}` (`ClipRules.availability`: a clip works while recording or while the clip buffer is armed; the
+  buffer is on for every session, there is no Settings switch). The Clip tile is greyed with the reason when `available` is false.
+- Console: the Notes card's header says "Clip last 1 · 2 · 5 min", three one-click links; faded with the reason as help when unavailable.
+- Page: the Clip tile ("Save the last few minutes") opens the sheet (bottom sheet on a phone, a centred card on wider screens) with
+  Last 1 min, Last 2 min, Last 5 min; one tap sends `clip` and closes the sheet.
 
 ### C7.5 State snapshot (`state`)
 
@@ -211,7 +230,8 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   "microphones": [{"id","name"}], "micSelection": "", "micName": "System default",
   "macSound": false, "recordsMacSound": false,
   "projector": {"title","compactTitle","lit","enabled","help"},
-  "notesSaved": 2, "noteStamp": "12:31"
+  "notesSaved": 2, "noteStamp": "12:31",
+  "clip": {"available": true, "reason": null}   // reason: why Clip is off ("The clip buffer isn't running. Start recording to clip."); a Mac without Clip sends no field and the page says to update it
 }
 ```
 

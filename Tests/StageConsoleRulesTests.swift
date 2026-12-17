@@ -271,11 +271,4 @@ final class StageConsoleRulesTests: XCTestCase {
         let w = StageConsoleRules.videoQuality(width: 640, height: 413, fps: 19, kbps: 300, limit: "none", path: .data, small: true, surface: "window")
         XCTAssertEqual(w.warning, StageConsoleRules.smallCaptureLine)
     }
-
-    func testAddMarkerWords() {
-        XCTAssertEqual(StageConsoleRules.markMomentTitle, "Add marker")
-        XCTAssertEqual(StageConsoleRules.markMomentHelp(recording: true),
-                       "Drops a marker at this moment in the recording, so you can find it later in the editor.")
-        XCTAssertEqual(StageConsoleRules.markMomentHelp(recording: false), "Start recording to add notes.")
-    }
 }

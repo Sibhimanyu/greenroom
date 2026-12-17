@@ -73,7 +73,8 @@ const ACTIONS = {
   declineKnock: (a) => { const knockId = idv(a.knockId); return knockId ? { knockId } : null; },
   pickMic: (a) => (typeof a.micId === 'string' && a.micId.length <= 200 ? { micId: a.micId } : null),
   setMacSound: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
-  markMoment: none, toggleProjector: none,
+  toggleProjector: none,
+  clip: (a) => (a.minutes === 1 || a.minutes === 2 || a.minutes === 5 ? { minutes: a.minutes } : null),   // clipping: the last 1, 2 or 5 minutes, nothing else
   pickSlide: (a) => { const slideId = idv(a.slideId); return slideId ? { slideId } : null; },
   toggleSlideCamera: none,
   removeSlide: (a) => { const slideId = idv(a.slideId); return slideId ? { slideId } : null; },

@@ -183,7 +183,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     items (nobody could tell the dot from the Projector glyph). Left to right: the Record group, Projector, a spacer, then
     End session alone at the right end (red). Record group: idle = red dot + "Record"; rolling = red dot + the time (mm:ss, h:mm:ss
     from an hour) + "Pause" + "Stop"; paused = "Resume" + "Stop" with the time read as "Paused 04:07". The Projector button names its
-    state: "Projector: off", "Projector: on \u00B7 <display name>" (`NSScreen.localizedName`; Brand green while on), disabled as
+    state: "Projector: off", "Projector: on · <display name>" (`NSScreen.localizedName`; Brand green while on), disabled as
     "Projector: no second screen" / "Projector: screen is mirrored"; help text as in S10.8. At a narrow width the display's name drops
     (`ViewThatFits`). The Stop and End questions (`EndAsk`) take the bar's place in the same row. The top toolbar keeps only the Back
     button, the session name and subtitle and whatever else the window has (the share eye). Words and state: `StageConsoleRules`
@@ -196,7 +196,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     Co-hosts get the same button (`removePresenter`, stage-cohost C4/C7).
   - S10.18 (owner, 2026-12-15) **Cameras list is the Record list.** The console's CAMERAS and Home's Record Camera pop-out draw ONE list
     (`RecordCameraRules.sources`): the Mac's cameras, then every paired phone/browser that is **connected right now** (socket live,
-    sending or ready) as "<name> \u00B7 Wi-Fi" with its state (Connected / In the picture) and the same switch. A phone that is
+    sending or ready) as "<name> · Wi-Fi" with its state (Connected / In the picture) and the same switch. A phone that is
     away has no row (no "Waiting for the phone"; pairing and managing stays in "+ Add camera"), on Home's pop-out too. If it was
     switched on, the choice is remembered, nothing shows meanwhile (the picture just lacks it), and it is on again when the phone
     reconnects. The list redraws when a phone connects or drops or a camera is plugged in or out.
@@ -208,6 +208,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     saves a time-only note ("Marked moment") at the take's current time, which the editor lists on the timeline for jumping or
     cutting a clip. Help: "Drops a marker at this moment in the recording, so you can find it later in the editor."; disabled
     while not recording with help "Starts working once you record." Same name on the co-host page.
+  - S10.29 (owner, 2026-12-17) **Add marker is replaced by Clip.** The Notes card's "Add marker" (S10.4, S10.19), `StageConsoleActions.markMoment`, `StageConsoleRules.markMomentTitle/markMomentHelp`, `SessionNotes.markMoment` and the "Marked moment" note are removed; the card's header now says "Clip last 1 · 2 · 5 min" (`StageConsoleActions.clip`, one click each, never confirms: clipping changes nothing in the room). Same as the clip shortcuts (`CoordinatorController.clip(minutes:)`, `ClipRules`); faded with the reason when no session / no buffer. Co-host: docs/specs/stage-cohost.md C4.1.
   - S10.20 (owner, 2026-12-15) **The sound meters move before Record.** The SOUND meters read one source
     (`CoordinatorController.liveMicLevelDB()`, `LiveLevelRules`): a read holds the recorder's microphone open (a 2 s lease), so a
     sound check works with no take and with a take paused. A connected Wi-Fi phone adds a row "<phone> mic" with the note
@@ -373,7 +374,7 @@ Two separate choices, in two rows of the console (and of the co-host page): the 
   PNG, JPG and HEIC pictures and PDFs are accepted; anything else is ignored. A PDF becomes one slide per page, drawn by PDFKit on
   white and fitted inside 1920 x 1080 with the page's own shape.
 - S15.2 Each slide is its own card with its picture and a clean name: a random hash prefix and the extension are dropped
-  ("32210dd9f484-IMG_1586.png" is "IMG_1586"; a PDF of several pages is "Intro \u00B7 1", "Intro \u00B7 2"); a name that means nothing is
+  ("32210dd9f484-IMG_1586.png" is "IMG_1586"; a PDF of several pages is "Intro · 1", "Intro · 2"); a name that means nothing is
   "Slide 1", "Slide 2" by its place. (`OwnSlideRules.displayTitle`)
 - S15.3 Exactly one card of the screen row is lit: the **screen source**. Pressing a slide makes it the source; pressing the
   presenter's card makes the presenter's screen the source. The layout row (Corner camera, Side by side, Camera large, ...) lights

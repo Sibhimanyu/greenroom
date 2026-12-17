@@ -220,6 +220,7 @@
     else if (p.type === "replyQuestion" && a.ok && sheet && sheet.kind === "reply") closeSheet();
     if (!a.ok) toast(a.error || "The Mac could not do that.", true);
     else if (p.type === "note") { noteDraft = ""; const n = $("noteBox"); if (n) n.value = ""; toast("Note saved"); noteStat(); if (sheet && sheet.kind === "note") closeSheet(); }
+    else if (p.type === "clip") toast(R.clipDone(a));
     else if (p.type === "addQuestion") { qAddDraft = ""; const b = $("qAddBox"); if (b) b.value = ""; }
     else if (p.type === "replyQuestion") { qReply = null; qDraft = ""; }
     update();
@@ -509,7 +510,7 @@
     projector: '<rect x="3" y="7" width="18" height="9" rx="2.5"/><circle cx="14.5" cy="11.5" r="2.4"/><path d="M6.5 11.5h2.5M7 16v2.5M17 16v2.5"/>',
     joincard: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7.5 9h4M7.5 12h3M7.5 15h5"/><rect x="14" y="9" width="3.5" height="3.5" rx=".6"/>',
     clear: '<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>',
-    marker: '<path d="M6 21V4M6 4.5h11l-2.2 3.7L17 12H6"/>',
+    clip: '<circle cx="6" cy="6.5" r="2.6"/><circle cx="6" cy="17.5" r="2.6"/><path d="M8.2 8l11.3 8.6M8.2 16l11.3-8.6"/>',
     presenter: '<circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 20c.4-3.7 3-5.8 6.5-5.8M18 12.5v6M15 15.5h6"/>',
     prev: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
     next: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
@@ -839,7 +840,12 @@
     if (sheet.kind === "note") {
       const why = R.notesBlock(state);
       if (why) return { title: "Note", html: '<p class="small">' + esc(why) + "</p>" };
-      return { title: "Note", html: '<textarea id="noteBox" class="note qedit" maxlength="2000" rows="6" placeholder="Write a note for this moment" aria-label="Note">' + esc(noteDraft) + '</textarea><div class="editbtns"><button class="b pri big" id="noteSave" data-local="noteSave">Save note</button><button class="b big" data-act="markMoment">Add marker</button></div><p id="noteStat" class="small"></p>' };
+      return { title: "Note", html: '<textarea id="noteBox" class="note qedit" maxlength="2000" rows="6" placeholder="Write a note for this moment" aria-label="Note">' + esc(noteDraft) + '</textarea><div class="editbtns"><button class="b pri big" id="noteSave" data-local="noteSave">Save note</button></div><p id="noteStat" class="small"></p>' };
+    }
+    if (sheet.kind === "clip") {
+      const c = R.clipState(state);
+      if (!c.available) return { title: "Clip", html: '<p class="small">' + esc(c.reason) + "</p>" };
+      return { title: "Clip", html: '<p class="small">Saves the last few minutes. It never changes the room.</p>' + R.clipButtons().map((b) => B(b.label, { act: "clip", args: { minutes: b.minutes }, cls: "wide big" + (b.minutes === 2 ? " pri" : "") })).join("") };
     }
     if (sheet.kind === "qmenu") {
       return { title: "Questions", html: Sw("Everyone sees all questions", !!state.everyoneSees, "setEveryoneSees", { on: !state.everyoneSees }) + '<p class="small">Off: only you see them, newest first.</p>' +
@@ -978,6 +984,7 @@
       if (el.dataset.local === "holdclose") return closeConfirm();
       if (el.dataset.local === "recsheet") return openSheet({ kind: "rec" });
       if (el.dataset.local === "noteSheet") return openSheet({ kind: "note" });
+      if (el.dataset.local === "clipSheet") return openSheet({ kind: "clip" });
       if (el.dataset.local === "apclose") return closeAP();
       if (el.dataset.local === "sheetclose") return closeSheet();
       if (el.dataset.local === "qsheet") return openSheet({ kind: "q", id: v });

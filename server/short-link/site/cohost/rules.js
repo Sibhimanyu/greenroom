@@ -168,6 +168,15 @@
     const added = c("done"), failed = c("failed"), busy = c("sending") + c("adding"), waiting = c("ready");
     return { added, failed, busy, waiting, finished: busy === 0 && waiting === 0 };
   };
+  // ---------- pasting images (keyboard paste, the Paste image button, the paste target)
+  // list: [{kind?, type}] (DataTransferItems, files or clipboard item types) -> the indexes that are images. Only image/* counts; text, html and the rest are left alone.
+  Rules.pickImages = (list) => { const out = []; (list || []).forEach((x, i) => { if (x && (x.kind == null || x.kind === "file") && /^image\//i.test(String(x.type || ""))) out.push(i); }); return out; };
+  const PASTE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif" };
+  // "Pasted image 3.png": n is 1-based; the type is kept (an unknown image type falls back to png).
+  Rules.pasteName = (type, n) => "Pasted image " + n + "." + (PASTE_EXT[String(type || "").toLowerCase()] || "png");
+  Rules.PASTE_NONE = "Nothing to paste. Copy an image first.";
+  // After the clipboard was read: what to do. count = images found; failed = the read was refused or is missing.
+  Rules.pasteOutcome = (count, failed) => (count > 0 ? "add" : failed ? "target" : "none");
   // While a file is dragged over the page only its type is known: { count, ok, text } for the overlay.
   Rules.dragVerdict = (types) => {
     const list = types || [], okN = list.filter((t) => !t || MIME_OK.indexOf(String(t).toLowerCase()) >= 0).length;
@@ -291,6 +300,7 @@
     tiles.push({ id: "note", title: "Note", sub: block ? "Needs a recording" : "Write a note", on: false, enabled: true, local: "noteSheet", kind: "action" });
     tiles.push({ id: "marker", title: "Add marker", sub: block ? "Needs a recording" : "At this moment", on: false, enabled: !block, act: "markMoment", args: {}, kind: "action" });
     tiles.push({ id: "addimage", title: "Add image", sub: "Photo or PDF", on: false, enabled: true, local: "addSlide", kind: "action" });
+    tiles.push({ id: "pasteimage", title: "Paste image", sub: "Copied image", on: false, enabled: true, local: "pasteImage", kind: "action" });
     tiles.push({ id: "presenter", title: "Add a presenter", sub: "Show a QR code", on: false, enabled: true, local: "addPresenter", kind: "action" });
     // No slide steppers here: presenting is screen share on the room screen only, so there are no slides to step.
     const step = null;

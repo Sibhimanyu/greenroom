@@ -36,13 +36,13 @@ test('the presenter link carries the team code, grouped or not', () => {
 test('tiles: projector, join card, clear (only with a question up), note, marker, Add a presenter; never slide steps', () => {
   const base = { recording: false, projector: { title: 'Projector', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
   let t = R.tiles(base);
-  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'marker', 'addimage', 'presenter']);
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'marker', 'addimage', 'pasteimage', 'presenter']);
   assert.strictEqual(t.step, null);
   assert.strictEqual(t.tiles[0].on, false); assert.strictEqual(t.tiles[1].args.on, true);
   assert.strictEqual(t.tiles.find((x) => x.id === 'marker').enabled, false);
   t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Projector', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
     presenter: { slide: { current: 4, count: 12 }, prevTarget: 3, nextTarget: 5 } }));
-  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'marker', 'addimage', 'presenter']);
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'marker', 'addimage', 'pasteimage', 'presenter']);
   assert.ok(t.tiles[0].on && t.tiles[1].on && t.tiles.find((x) => x.id === 'marker').enabled);
   assert.strictEqual(t.step, null, 'no slide steppers: presenting is screen share only');
   assert.strictEqual(t.tiles.find((x) => x.id === 'note').local, 'noteSheet');
@@ -437,4 +437,19 @@ test('only the host ends the session: a co-host sees the host ending, with no bu
   assert.strictEqual(ending.askConfirmType, null);
   assert.strictEqual(R.controls(snap({ recording: true, endAsk: { kind: 'stopRecording', title: 'Stop?', startedAt: 5, timeoutSec: 8 } })).askConfirmType, 'stopRecording');
   assert.strictEqual('endEnabled' in R.controls(snap()), false);
+});
+
+test('paste: only image items are picked, named by type, and the outcome is decided', () => {
+  assert.deepStrictEqual(R.pickImages([{ kind: 'string', type: 'text/plain' }, { kind: 'file', type: 'image/png' }, { kind: 'file', type: 'application/pdf' }, { kind: 'file', type: 'IMAGE/jpeg' }]), [1, 3]);
+  assert.deepStrictEqual(R.pickImages([{ type: 'image/heic' }, { type: 'text/html' }]), [0]);
+  assert.deepStrictEqual(R.pickImages([{ kind: 'string', type: 'image/png' }]), []);
+  assert.deepStrictEqual(R.pickImages(null), []);
+  assert.strictEqual(R.pasteName('image/png', 1), 'Pasted image 1.png');
+  assert.strictEqual(R.pasteName('image/jpeg', 2), 'Pasted image 2.jpg');
+  assert.strictEqual(R.pasteName('image/heic', 3), 'Pasted image 3.heic');
+  assert.strictEqual(R.pasteName('image/x-weird', 4), 'Pasted image 4.png');
+  assert.strictEqual(R.pasteOutcome(2, false), 'add');
+  assert.strictEqual(R.pasteOutcome(0, false), 'none');
+  assert.strictEqual(R.pasteOutcome(0, true), 'target');
+  assert.strictEqual(R.PASTE_NONE, 'Nothing to paste. Copy an image first.');
 });

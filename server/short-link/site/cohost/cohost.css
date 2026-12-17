@@ -638,3 +638,9 @@ body.hc-open .toast { z-index: 70; }
 .hbtn.done > i { display: none; }
 .hrow { position: relative; }
 .dks [data-sec="lrow"] .hrow { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+
+/* paste target: the fallback when the clipboard cannot be read from a tap */
+.pastebox { min-height: 84px; margin-top: 10px; padding: 14px; border: 2px dashed var(--line-strong, #9aa59a); border-radius: var(--r-md, 10px); background: var(--surface, #fff); color: var(--ink, #0b1220); font-size: 16px; display: grid; place-items: center; text-align: center; outline: none; caret-color: transparent; -webkit-user-select: text; user-select: text; }
+.pastebox:empty::before { content: attr(data-ph); color: var(--body, #4a5568); font-weight: 600; }
+.pastebox:focus { border-color: var(--green-text, #2F6118); box-shadow: 0 0 0 3px rgba(95,168,60,.25); }
+.pmsg { margin: 10px 0 0; font-weight: 600; }

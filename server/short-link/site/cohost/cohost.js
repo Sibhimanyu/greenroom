@@ -257,7 +257,7 @@
     const items = plan.map((p, i) => ({ file: files[i], name: p.name, size: p.size, kind: p.kind, problem: p.problem, status: p.problem ? "rejected" : "ready", pct: 0, url: !p.problem && p.kind === "image" && !/hei[cf]/i.test(p.type) ? URL.createObjectURL(files[i]) : "", slideId: null, error: "" }));
     if (recv && (recv.phase === "review" || recv.phase === "uploading")) { recv.items = recv.items.concat(items); if (recv.phase === "uploading") runQueue(); }
     else { if (recv) recvFree(); recv = { phase: "review", items, hidden: false, running: false }; }
-    recv.hidden = false; recvOpen();
+    recv.hidden = false; recv.pasteBox = false; recv.msg = ""; recvOpen();
   }
   const recvFree = () => { if (recv) recv.items.forEach((i) => { if (i.url) URL.revokeObjectURL(i.url); }); recv = null; };
   function recvOpen() { const w = $("recv"); w.hidden = false; $("main").inert = true; renderRecv(); const f = $("recvPanel").querySelector("button:not([disabled])"); if (f && !w._open) f.focus({ preventScroll: true }); w._open = true; }
@@ -362,7 +362,7 @@
     if (ph === "review") {
       const n = items.filter((x) => x.status === "ready").length;
       title = "Add to Screen"; lead = "These go in your Screen row. They will not show on the room screen until you switch to them.";
-      btns = '<button class="b pri big wide" type="button" data-local="recvadd"' + (n ? "" : " disabled") + ">" + (n > 1 ? "Add " + n + " to Screen" : "Add to Screen") + '</button><button class="b big wide" type="button" data-local="recvcancel">Cancel</button>';
+      btns = '<button class="b pri big wide" type="button" data-local="recvadd"' + (n ? "" : " disabled") + ">" + (n > 1 ? "Add " + n + " to Screen" : "Add to Screen") + '</button><button class="b big wide" type="button" data-local="pasteImage">Paste image</button><button class="b big wide" type="button" data-local="recvcancel">Cancel</button>';
     } else if (ph === "uploading") {
       title = "Adding to Screen…"; lead = sm.waiting + sm.busy > 1 ? "One after another. You can close this; it keeps going." : "You can close this; it keeps going.";
       btns = '<button class="b big wide" type="button" data-local="recvcancel"' + (sm.waiting ? "" : " disabled") + ">Cancel the rest</button><button class=\"b big wide\" type=\"button\" data-local=\"recvclose\">Close</button>";
@@ -373,14 +373,58 @@
       btns = (sm.added === 1 && one.length === 1 ? '<button class="b pri big wide" type="button" data-local="recvshow" data-val="' + esc(one[0].slideId) + '">Show it now…</button>' : "") + '<button class="b big wide" type="button" data-local="recvdone">Done</button>';
     }
     $("recvTitle").innerHTML = (ph === "done" && sm.added ? '<span class="rcheck" aria-hidden="true">' + icon("check") + "</span>" : "") + esc(title);
-    const body = (lead ? '<p class="holdmsg">' + esc(lead) + "</p>" : "") + '<ul class="rlist">' + items.map(row).join("") + "</ul>";
+    const body = (lead ? '<p class="holdmsg">' + esc(lead) + "</p>" : "") + (items.length ? '<ul class="rlist">' + items.map(row).join("") + "</ul>" : "")
+      + (recv.pasteBox && ph === "review" ? '<div id="pasteBox" class="pastebox" contenteditable="true" role="textbox" aria-label="Paste an image here" spellcheck="false" autocapitalize="off" data-ph="Touch and hold here, then tap Paste"></div>' : "")
+      + (recv.msg ? '<p class="rprob pmsg" role="status">' + esc(recv.msg) + "</p>" : "");
     const rb = $("recvBody"); if (rb._h !== body) { rb._h = body; rb.innerHTML = body; }
     const bb = $("recvBtns"); if (bb._h !== btns) { bb._h = btns; bb.innerHTML = btns; }
     $("recvPanel").dataset.phase = ph;
+    if (recv.pasteBox && ph === "review" && !w.hidden) { const pb = $("pasteBox"); if (pb && document.activeElement !== pb) pb.focus({ preventScroll: true }); }
     if (!w.hidden) hcSayRecv(ph, sm);
   }
   let lastRecvSay = "";
   function hcSayRecv(ph, sm) { const t = ph === "done" ? R.addedText(sm.added) : ph === "uploading" ? "Adding to Screen" : "Add to Screen"; if (t !== lastRecvSay) { lastRecvSay = t; $("holdSay").textContent = t; } }
+
+  // ---------- pasting images: Cmd/Ctrl+V anywhere, the Paste image button (clipboard.read from the tap), or the paste target when that is refused
+  let pasteN = 0;
+  const asPasted = (blob) => new File([blob], R.pasteName(blob.type, ++pasteN), { type: blob.type });
+  function clipFiles(dt) {
+    if (!dt) return [];
+    const fs = [...(dt.files || [])], viaFiles = R.pickImages(fs.map((f) => ({ kind: "file", type: f.type }))).map((i) => fs[i]);
+    if (viaFiles.length) return viaFiles.map(asPasted);
+    const its = [...(dt.items || [])], out = [];
+    R.pickImages(its.map((i) => ({ kind: i.kind, type: i.type }))).forEach((i) => { const f = its[i].getAsFile && its[i].getAsFile(); if (f) out.push(asPasted(f)); });
+    return out;
+  }
+  const pasteLive = () => shownConsole && !hc && !apOpen && !!state;
+  function pasteNote(text) { if (recv && !recv.hidden) { recv.msg = text; renderRecv(); } else toast(text, true); }
+  function openPasteTarget() {
+    if (!recv || recv.phase !== "review") { if (recv) recvFree(); recv = { phase: "review", items: [], hidden: false, running: false }; }
+    recv.pasteBox = true; recv.msg = ""; recv.hidden = false; recvOpen(); const b = $("pasteBox"); if (b) b.focus({ preventScroll: true });
+  }
+  async function pasteFromClipboard() {
+    if (!pasteLive()) return;
+    let files = [], failed = false;
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) throw new Error("no read");
+      const items = await navigator.clipboard.read();
+      for (const it of items) { for (const t of it.types) if (/^image\//i.test(t)) { files.push(asPasted(await it.getType(t))); break; } }
+    } catch (e) { failed = true; }
+    const o = R.pasteOutcome(files.length, failed);
+    if (o === "add") { if (recv) recv.msg = ""; return receive(files); }
+    if (o === "target") return openPasteTarget();
+    if (!recv) { toast(R.PASTE_NONE, true); return; }
+    pasteNote(R.PASTE_NONE);
+  }
+  document.addEventListener("paste", (ev) => {
+    const box = ev.target && ev.target.id === "pasteBox";
+    if (!pasteLive()) return;
+    const files = clipFiles(ev.clipboardData);
+    if (box) { ev.preventDefault(); if (files.length) { if (recv) recv.msg = ""; receive(files); } else pasteNote(R.PASTE_NONE); return; }
+    if (!files.length) return; // text only: a normal paste
+    ev.preventDefault(); if (recv) recv.msg = ""; receive(files);
+  });
+  document.addEventListener("input", (ev) => { if (ev.target && ev.target.id === "pasteBox") ev.target.textContent = ""; });
 
   // ---------- dropping files on the page (desktop and tablet): an overlay says what will happen; a stray drop never navigates away
   (() => {
@@ -472,6 +516,8 @@
     check: '<path d="m5 12.5 4.6 4.6L19 7.6"/>',
     more: '<circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    addimage: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/>',
+    pasteimage: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5v-1h6v1M9 13l2 2 4-4.5"/>',
   };
   const icon = (n, cls) => '<svg class="ic ' + (cls || "") + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (IC[n] || "") + "</svg>";
   // Opens the shared hold-to-confirm dialog (Stop recording, Remove presenter, Start fresh, a new Layout or Screen): a tap here only asks.
@@ -960,6 +1006,7 @@
         qReply = v; qDraft = q.reply || ""; update(true); focusBox("qReplyBox"); return;
       }
       if (el.dataset.local === "addSlide") return $("fileIn").click();
+      if (el.dataset.local === "pasteImage") return pasteFromClipboard();
       if (el.dataset.local === "recvclose") return recvHide();
       if (el.dataset.local === "recvadd") return recvGo();
       if (el.dataset.local === "recvcancel") return recvCancel();

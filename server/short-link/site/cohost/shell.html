@@ -1,8 +1,9 @@
+<meta name="color-scheme" content="light dark">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
   </a>
   <span id="sessionName" class="sname"></span>
   <span id="hdrPres" class="hpres" hidden></span>
@@ -15,7 +16,7 @@
 
 <main id="main">
   <section id="joinScreen" class="screen" aria-labelledby="joinTitle" hidden>
-    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="joinTitle" tabindex="-1">Co-host this session</h1>
     <p id="joinLede" class="lede">Enter the session code and your name. The host lets you in, then you can run the recording from this <span id="deviceWord">device</span>.</p>
     <form id="joinForm" class="form" autocomplete="off" novalidate>
@@ -30,21 +31,21 @@
   </section>
 
   <section id="knockScreen" class="screen" hidden aria-labelledby="knockHead">
-    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
     <p class="quiet"><span id="knockName"></span></p>
     <div class="row"><button id="knockCancel" class="textbtn" type="button">Cancel</button></div>
   </section>
 
   <section id="endScreen" class="screen" hidden aria-labelledby="endHead">
-    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="endHead" tabindex="-1"></h1>
     <p id="endText" class="lede"></p>
     <div class="row"><button id="endAgain" class="btn primary wide" type="button" hidden>Try again</button></div>
   </section>
 
   <section id="connectScreen" class="screen" hidden aria-label="Connecting">
-    <div class="orb" data-s="spin"><img class="mark" src="/mark.svg" alt="" width="40" height="42"></div>
+    <div class="orb" data-s="spin"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="40" height="42"></picture></div>
     <h1>Connecting&hellip;</h1>
   </section>
 

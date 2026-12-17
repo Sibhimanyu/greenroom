@@ -6,6 +6,7 @@
   --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
   --deep: #2F6118; --green: #78C000; --green-text: #2F6118; --on-green: #101828; --lime-tint: #EEF6DC;
   --warn-bg: #FEF6E7; --warn-text: #96600A; --danger: #B42318; --on-danger: #fff;
+  --band: #F4F5EF; --on-green-text: #fff; --warn-line: #F1D9A8; --danger-fill: #B42318; --danger-bg: #FEF3F2; --danger-line: #F1B3AC; --sel-bg: #101828; --sel-fg: #fff; --sel-sub: #D0D5DD; --toast-bg: #101828; --toast-fg: #fff; --focus-bg: #fff; --wash: rgba(0, 0, 0, .05); --scrim: rgba(16, 24, 40, .45); --scrim-hi: rgba(16, 24, 40, .5); --apm-bg: #fff;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
@@ -63,7 +64,7 @@ h1:focus { outline: none; }
 .namefield { display: grid; gap: 6px; width: 100%; max-width: 360px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); }
 .namefield em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: 4px; }
 input.text, .namefield input { width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 10px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); font: inherit; font-size: 16px; font-weight: 400; }
-input.text:focus, .namefield input:focus { outline: none; border-color: var(--green-text); background: #fff; }
+input.text:focus, .namefield input:focus { outline: none; border-color: var(--green-text); background: var(--focus-bg); }
 input::placeholder { color: var(--faint); }
 input:disabled { opacity: .6; }
 
@@ -167,7 +168,7 @@ body.staging { overflow: hidden; background: #000; }
    Mac's own drawing (StageCardLayout): white, ink text, the logo's lime as a FILL only. Their motion is overlay.js (the numbers
    are rules.js); where they sit is rules.js `cardLayout`, which overlay.js writes as inline left/width/bottom (question) and
    left/--u/top|bottom (join). The values here are the lone layout, for before the script has run. */
-.qcard, .jcard { --ink: #101828; --sec: #475467; --lime: #78C000; background: #fff; border: 0; color: var(--ink);
+.qcard, .jcard { color-scheme: light; --ink: #101828; --sec: #475467; --lime: #78C000; background: #fff; border: 0; color: var(--ink);
   -webkit-backdrop-filter: none; backdrop-filter: none; }
 .gmark { display: block; width: auto; flex: none; }
 .gm-g { fill: var(--ink); } .gm-h { fill: var(--lime); }
@@ -201,6 +202,28 @@ body.staging { overflow: hidden; background: #000; }
 .jcode { font-size: calc(4.2 * var(--u)); line-height: 1.1; font-weight: 700; letter-spacing: .08em; padding-left: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .jcode .d { display: inline-block; }
 @media (prefers-reduced-motion: reduce) { .controls, .ocard { transition: none; } }
+
+
+/* DARK MODE (2026-12-17). The page declares `color-scheme: light dark`, so Safari's adaptive dark mode leaves it alone, and follows the
+   device setting with its own redesigned surfaces (DESIGN.md "Dark mode"). Same palette on every page of this site:
+     page #0F1115, raised #171A20, higher #1F232B, band #13161B, lines #2A2F38 / strong #3A404B
+     ink #F2F4F7 (17.2:1 on the page), body #C5CBD5 (11.6), faint #98A2B3 (7.3)
+     lime FILL #72B60C (the logo lime, 12% less saturated), text on it #101828 (7.1); green TEXT #8FD14F (10.3 on the page)
+     red text #F97066, red fill #B42318 with white text, amber text #F0B24A, tints #1E2A12 (green) #2B2210 (amber) #2A1514 (red)
+   QR codes stay black on a white tile. Images and video are never recoloured. */
+:root { color-scheme: light dark; }
+html { background: var(--bg); }
+@media (prefers-color-scheme: dark) {
+  :root {
+  --bg: #0F1115; --soft: #171A20; --soft2: #1F232B; --band: #13161B; --ink: #F2F4F7; --body: #C5CBD5; --faint: #98A2B3; --line: #2A2F38; --line-strong: #3A404B;
+    --deep: #8FD14F; --green: #72B60C; --green-text: #8FD14F; --on-green: #101828; --on-green-text: #101828; --lime-tint: #1E2A12; --lime-fill: #72B60C;
+    --warn-bg: #2B2210; --warn-text: #F0B24A; --net-text: #F0B24A; --warn-line: #4A3A18;
+    --danger: #F97066; --danger-fill: #B42318; --danger-bg: #2A1514; --danger-line: #5A2824; --on-danger: #fff;
+    --sel-bg: #F2F4F7; --sel-fg: #101828; --sel-sub: #475467; --toast-bg: #2A2F38; --toast-fg: #F2F4F7; --focus-bg: #1F232B; --wash: rgba(255, 255, 255, .06);
+    --scrim: rgba(0, 0, 0, .62); --scrim-hi: rgba(0, 0, 0, .7); --apm-bg: #0F1115;
+  }
+  /* The room-screen cards (#stage: question card, join card with its QR) are NOT themed: white cards, black QR on white, in both modes. */
+}
 
 /* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
 #app { visibility: visible !important; }

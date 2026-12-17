@@ -2,7 +2,7 @@
    one centered 420px column, lime only as a fill, green text via --green-text. Light only. */
 :root {
   --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
-  --green: #78C000; --green-text: #2F6118;
+  --green: #78C000; --green-text: #2F6118; --on-green: #101828; --danger: #B42318;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -35,9 +35,9 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 .boxes input:focus { outline: none; border-color: var(--green-text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-text) 28%, transparent); }
 .boxes input:nth-child(3) { margin-right: 10px; } /* 483 920 */
 .boxes input.has { border-color: var(--ink); }
-.boxes.bad input { border-color: #B42318; }
+.boxes.bad input { border-color: var(--danger); }
 @media (max-width: 359px) { .boxes { gap: 6px; } .boxes input:nth-child(3) { margin-right: 6px; } .boxes input { width: 42px; height: 54px; font-size: 24px; } }
-.hgo { font: inherit; font-weight: 700; width: 100%; max-width: 336px; min-height: 48px; padding: 0 18px; color: var(--ink); background: var(--green); border: 0; border-radius: 12px; cursor: pointer; }
+.hgo { font: inherit; font-weight: 700; width: 100%; max-width: 336px; min-height: 48px; padding: 0 18px; color: var(--on-green); background: var(--green); border: 0; border-radius: 12px; cursor: pointer; }
 .hgo:disabled { opacity: .6; cursor: default; }
 .scan-wrap { max-width: 336px; margin: 0 auto; }
 .scanbtn { font: inherit; font-weight: 600; width: 100%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 18px; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line-strong); border-radius: 12px; cursor: pointer; }
@@ -56,12 +56,33 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 .sheet .cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 32px); width: auto; min-width: 160px; color: #fff; background: rgba(0,0,0,.45); border-color: rgba(255,255,255,.7); }
 .sheet .cancel:active { transform: translateX(-50%) translateY(1px); }
 .hmsg { min-height: 1.5em; margin: 0 0 8px; color: var(--body); font-size: 15px; }
-.hmsg.err { color: #B42318; }
+.hmsg.err { color: var(--danger); }
 /* The team view replaces the code box and the full list: only what a team code opens. */
 .back { font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: none; border: 0; min-height: 44px; padding: 8px 12px; margin: 4px auto 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 h1:focus { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
+
+
+/* DARK MODE (2026-12-17). The page declares `color-scheme: light dark`, so Safari's adaptive dark mode leaves it alone, and follows the
+   device setting with its own redesigned surfaces (DESIGN.md "Dark mode"). Same palette on every page of this site:
+     page #0F1115, raised #171A20, higher #1F232B, band #13161B, lines #2A2F38 / strong #3A404B
+     ink #F2F4F7 (17.2:1 on the page), body #C5CBD5 (11.6), faint #98A2B3 (7.3)
+     lime FILL #72B60C (the logo lime, 12% less saturated), text on it #101828 (7.1); green TEXT #8FD14F (10.3 on the page)
+     red text #F97066, red fill #B42318 with white text, amber text #F0B24A, tints #1E2A12 (green) #2B2210 (amber) #2A1514 (red)
+   QR codes stay black on a white tile. Images and video are never recoloured. */
+:root { color-scheme: light dark; }
+html { background: var(--bg); }
+@media (prefers-color-scheme: dark) {
+  :root {
+  --bg: #0F1115; --soft: #171A20; --soft2: #1F232B; --band: #13161B; --ink: #F2F4F7; --body: #C5CBD5; --faint: #98A2B3; --line: #2A2F38; --line-strong: #3A404B;
+    --deep: #8FD14F; --green: #72B60C; --green-text: #8FD14F; --on-green: #101828; --on-green-text: #101828; --lime-tint: #1E2A12; --lime-fill: #72B60C;
+    --warn-bg: #2B2210; --warn-text: #F0B24A; --net-text: #F0B24A; --warn-line: #4A3A18;
+    --danger: #F97066; --danger-fill: #B42318; --danger-bg: #2A1514; --danger-line: #5A2824; --on-danger: #fff;
+    --sel-bg: #F2F4F7; --sel-fg: #101828; --sel-sub: #475467; --toast-bg: #2A2F38; --toast-fg: #F2F4F7; --focus-bg: #1F232B; --wash: rgba(255, 255, 255, .06);
+    --scrim: rgba(0, 0, 0, .62); --scrim-hi: rgba(0, 0, 0, .7); --apm-bg: #0F1115;
+  }
+}
 
 /* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
 #app { visibility: visible !important; }

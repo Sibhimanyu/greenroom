@@ -1,13 +1,14 @@
+<meta name="color-scheme" content="light dark">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
   </a>
 </header>
 <main id="main">
   <section class="screen" aria-labelledby="homeTitle">
-    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="homeTitle" tabindex="-1">What brings you here?</h1>
     <p id="homeLede" class="lede">Type the code shown in Greenroom.</p>
     <form id="hform" class="hform" autocomplete="off" novalidate>

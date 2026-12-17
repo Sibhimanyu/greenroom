@@ -130,10 +130,48 @@ to `--net-text`.
 | `--bg-soft` | `#F9FAFB` | Alternating section bands |
 | surface | `#FFFFFF` | Cards, diagram frames, page |
 
-**Dark mode:** not implemented on the site and not planned. The app inherits
-macOS appearance through system colours. If the site ever gains dark mode,
-redesign the surfaces rather than inverting, and drop `--accent-lime`
-saturation 10-15%.
+**Dark mode (site: the short-link pages only).** The pages at greenroom.onslate.in
+(home, audience, co-host, presenter) declare `color-scheme: light dark` on `:root`
+in their CSS and follow the device setting with a redesigned surface set, never an
+inversion. A page whose used colour scheme includes dark counts as dark-aware, so
+Safari's adaptive dark mode no longer recolours it. Dark tokens override the same
+custom properties inside `@media (prefers-color-scheme: dark)`, one identical
+block per page. The marketing site in `docs/` is still light only. The app
+inherits macOS appearance through system colours.
+
+| Token | Dark | Contrast |
+|-------|------|----------|
+| page `--bg` | `#0F1115` | n/a |
+| raised `--soft` / higher `--soft2` / band `--band` | `#171A20` / `#1F232B` / `#13161B` | n/a |
+| `--line` / `--line-strong` | `#2A2F38` / `#3A404B` | borders only |
+| `--ink` | `#F2F4F7` | 17.2 on the page |
+| `--body` | `#C5CBD5` | 11.6 on the page, 10.7 on raised |
+| `--faint` | `#98A2B3` | 7.3 on the page, 6.1 on higher |
+| `--green` (lime FILL) | `#72B60C`, the logo lime 12% less saturated | text on it `#101828`, 7.1 |
+| `--green-text` | `#8FD14F` | 10.3 on the page, 9.5 on raised, 8.2 on the green tint |
+| `--danger` text / fill | `#F97066` / `#B42318` with white text | text 6.8 on the page, white on the fill 6.6 |
+| `--warn-text`, `--net-text` | `#F0B24A` on `#2B2210` | 8.3 on the amber tint, 10.1 on the page |
+
+Rules for the dark set:
+- Lime stays a fill. Text on a lime fill is always `#101828`, never blue-grey and
+  never white. Green text is the lighter `--green-text`. Switch tracks use the
+  fill with a dark knob.
+- Selected segments and "on" tiles are a light chip (`--sel-bg` `#F2F4F7`, text
+  `#101828`), not the page ink as a fill. Toasts and undo bars are `#2A2F38`.
+- Shadows are darker and backed by a 1px `--line-strong` ring, because a shadow
+  alone disappears on a dark page. Scrims are black at 62 to 70%.
+- QR codes stay black on a white tile (co-host Add a presenter, audience invite,
+  the join card). Images, thumbnails and video are never recoloured.
+- The logo and mark swap to `logo-dark.svg` and `mark-dark.svg` through
+  `<picture><source media="(prefers-color-scheme: dark)">` in each `shell.html`.
+  The mark's lime dot stays `#78C000`.
+- The room-screen cards that `present/overlay.js` draws (question card, join
+  card) are what the room and the recording see. They stay white with a black QR
+  in both modes (`color-scheme: light` is pinned on them), and so does the stage.
+- Each page's `index.html` is a year-cached bootstrap and is not edited. Its
+  `<meta name="color-scheme" content="light">` is overridden by the CSS property
+  (CSS wins over the meta), and its inline light ground is overridden by
+  `html { background: var(--bg) }` in each stylesheet.
 
 ## Spacing
 
@@ -639,3 +677,4 @@ Ranked by user-visible impact. None of these block anything today.
 | 2026-12-12 | A fixed deep-green fill, `Brand.labelFill` (`--brand-green` #2F6118), for surfaces that carry a white label (the Studio panel's "is sharing · Cut to it" button) | The button was `Brand.green` (#5FA83C) with white text, about 2.9 contrast, which this document forbids for text on lime-family fills. `buttonFill` is only about 4.1; `Brand.text` turns lime in dark mode, which white cannot sit on. #2F6118 measures 7.38 against white in both modes. The chat and reactions overlays on the recording (R21) use white text on a black 70% plate and no green at all. |
 | 2026-12-14 | Every Meeting side panel (Chat, Participants, Studio, Notes) draws on one surface, `MeetingSidePanelSurface`, in every host (the Meeting window's column, a popped-out window, the Bar's floating Chat and Participants windows). The panel paints nothing: what is behind it is the window's own backdrop, the frost while only you see the window and the solid #1A1A1A sheet while the class does (2026-11-17/25), the same as behind the top bar and the toolbar. Not glass: side panels are content (Glass rules above), so no material is added either. Inner controls (search, message box, rows on hover) are `MeetingTheme.raised` / `hover`, white at 9 to 10%. Amends 2026-11-12 (Zoom-like meeting window): the window is no longer an opaque dark slab | Owner, in a live meeting: the Chat column was an opaque near-black slab while the top bar and toolbar around it were the transparent look, and Participants "sometimes opens" as a whole dark grey window. Causes: Chat laid `MeetingTheme.window` over the frost (the `meetingZoomChat` flag, set only for the docked and popped-out chat); the column itself was a `.hudWindow` material view; and each host set its own appearance and solid colour (the Bar's Chat window was system light/dark with a system-grey sheet; its Participants window and the popped-out ones were dark with #1A1A1A). The dark grey Participants window is the solid sheet: a window marked "show to everyone" (the default for what a layout places) while a whole display is shared goes solid by design, so the class sees a legible window. One rule now (`SidePanelSurfaceRules`, tested), one window setup (`MeetingSidePanelWindow.install`), so hosts differ only in what they hold. |
 | 2026-12-15 | The site home page is a scroll-driven walkthrough of one meeting: a centred hero with faded, floating pieces of real Greenroom UI and the Home window peeking from the bottom; then one pinned MacBook stage where a virtual camera zooms to each step while a cursor operates the app (Start, setup with Raj San Mode tiling, one picture, looks, drawing, Record, slide show, Cues, End), with focus-dim and anchored callout cards. Off-white, system fonts, GSAP ScrollTrigger, transform/opacity only, static stills under reduced motion. No photos of people: one drawn presenter. | Owner asked to rebuild the whole page: a traditional flow, every animation showing what the app really does, no green gradients, no meaningless ornaments, and a story that starts and ends a meeting. The app's motion rules are unchanged. |
+| 2026-12-17 | The four short-link pages (home, audience, co-host, presenter) follow the device's light or dark setting with their own dark design; the room-screen cards stay light | Owner: Safari's adaptive dark mode garbled the pages (the Continue button turned lime with blue-grey text, the logo mark turned mint) because they declared no colour scheme. Each stylesheet now sets `color-scheme: light dark` and a redesigned dark token set (see Colour > Dark mode), so Safari treats the page as dark-aware and leaves it alone. Lime stays a fill with dark text, green text uses the lighter `#8FD14F`, QR codes stay black on white. The question and join cards the room and recording see are unchanged. Supersedes "dark mode not planned" for the short-link site; the marketing site in `docs/` is still light only. |

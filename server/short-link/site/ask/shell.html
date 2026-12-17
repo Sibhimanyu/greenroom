@@ -1,6 +1,7 @@
+<meta name="color-scheme" content="light dark">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <header class="top">
-  <picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg">
     <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
   </picture>
   <button type="button" class="iconbtn" id="invite" aria-label="Invite someone: show this session's code and QR code">
@@ -10,7 +11,7 @@
 
 <main>
   <section id="enter" hidden>
-    <picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg">
       <img class="mark" src="/mark.svg" alt="" width="56" height="58">
     </picture>
     <h1>Ask the speaker a question</h1>

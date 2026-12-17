@@ -1,8 +1,9 @@
+<meta name="color-scheme" content="light dark">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg">
       <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
     </picture>
   </a>
@@ -12,7 +13,7 @@
 
 <main id="main">
   <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
-    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="codeTitle">Present on the big screen</h1>
     <p class="lede">Enter the code from Greenroom.</p>
     <form id="codeForm" class="form" autocomplete="off" novalidate>
@@ -26,7 +27,7 @@
   </section>
 
   <section id="knock" class="screen" hidden aria-labelledby="knockHead">
-    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
     <p class="quiet"><span id="knockCode" class="mono"></span> &middot; <span id="knockName"></span></p>
     <div class="row">
@@ -37,7 +38,7 @@
 
   <section id="connect" class="screen" hidden aria-labelledby="connectTitle">
     <div id="orb" class="orb" data-s="busy" aria-hidden="true">
-      <img class="mark" src="/mark.svg" alt="" width="56" height="58">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
       <svg class="tick" viewBox="0 0 24 24" width="36" height="36"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </div>
     <h1 id="connectTitle" tabindex="-1">Connecting to the Mac&hellip;</h1>
@@ -49,7 +50,7 @@
   </section>
 
   <section id="ready" class="screen" hidden aria-labelledby="readyTitle">
-    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="readyTitle" tabindex="-1">Ready to present</h1>
     <p id="readyLine" class="lede">Your laptop shows on the room screen, with audience questions on top.</p>
 

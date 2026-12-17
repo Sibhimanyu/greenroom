@@ -655,6 +655,9 @@
       switchOut: { ms: 220, rise: 6 }, height: { ms: 340 }, barRetract: { ms: 220 }, barRewipe: { ms: 280 }, switchBase: 160,
       out: { ms: 260, drop: 8 },
     },
+    // The slide making room for the question card at the top (owner, 2026-12-17): it eases down and scales into the space below the
+    // card's band. Plays with the card: in over the hop's time, out over the card's exit, and follows a switch's height change.
+    room: { inMs: 560, outMs: 260, heightMs: 340 },
     // The join card. Its QR comes in as a "Flip board" (owner, 2026-12-17: chosen from four): every module is a pale tile on a departure
     // board; the tiles flip over, a diagonal cascade, to show their true colour, and the code's digits flip like a split-flap. Every
     // time below is ms from `qrStart`, and alone; `quick` (a question is already up, so the card is the small side panel) plays
@@ -685,13 +688,13 @@
   };
 
   // Where the cards sit, as fractions of the room picture (the Mac's StageCardLayout takes the same numbers). x and w are percent of
-  // the picture's width, bottom is percent of its height; heights follow the contents. A lone question sits low and wide, a lone join
+  // the picture's width, top (question) / bottom (join) is percent of its height; heights follow the contents. A lone question sits at the TOP, wide (owner, 2026-12-17: the back rows could not see it at the bottom), a lone join
   // card in the middle; with both up they go side by side, bottom aligned: the question on the left, a compact join panel on the right
   // (scale = the lone join card's size, times this). `scrim` is the picture's dimming (0..1): lighter with both so the room still reads.
   Rules.CARD_LAYOUT = {
-    question: { x: 18, w: 64, bottom: 5 },
+    question: { x: 18, w: 64, top: 3 },
     join: { x: 34, w: 32, scale: 1 },
-    both: { question: { x: 3, w: 64, bottom: 5 }, join: { x: 71, w: 26, scale: 26 / 32, bottom: 5 } },
+    both: { question: { x: 3, w: 64, top: 3 }, join: { x: 71, w: 26, scale: 26 / 32, bottom: 5 } },
     scrim: { one: .55, both: .32 },
   };
   Rules.cardLayout = function (up) {
@@ -700,6 +703,17 @@
     if (q) return { question: Object.assign({}, L.question), join: null, scrim: L.scrim.one };
     if (j) return { question: null, join: Object.assign({ anchor: "center" }, L.join), scrim: L.scrim.one };
     return { question: null, join: null, scrim: 0 };
+  };
+  // The slide makes room for the question card at the top: the band is the card's top margin, its REAL height and a gap; the slide
+  // (aspect kept, centred) scales into what is left below. `cardH` is the card's height as a fraction of the picture's height.
+  // Returns the pose of the slide: `scale` and `y` (the fraction of the picture's height it moves down; the origin is its top centre).
+  // `p` (0..1, default 1) is how far the room is made. Never smaller than SLIDE_ROOM.minScale, whatever the card.
+  Rules.SLIDE_ROOM = { gap: 2, minScale: .4 };
+  Rules.slideRoom = function (cardH, p) {
+    const top = Rules.CARD_LAYOUT.question.top, q = p == null ? 1 : Math.min(1, Math.max(0, p));
+    const band = (top + Rules.SLIDE_ROOM.gap) / 100 + Math.max(0, cardH || 0);
+    const scale = Math.max(Rules.SLIDE_ROOM.minScale, 1 - band);
+    return { scale: 1 + (scale - 1) * q, y: band * q };
   };
   // A card that stays up while the layout changes glides to its new place; same place, nothing to do.
   Rules.layoutMoved = function (a, b) { return !!a && !!b && JSON.stringify(a) !== JSON.stringify(b); };
@@ -749,12 +763,12 @@
     return a;
   };
 
-  // The question card's entrance, a hop and landing: it starts 24 px low and clear, rises 6 px past its place (60% of the time),
-  // settles down onto it with a barely-there vertical squash (1 -> .995 -> 1) at touchdown. Keyframed curves, no physics: each
+  // The question card's entrance, a hop and landing: it starts 24 px HIGH and clear (it comes from the top), drops 6 px past its place (60% of the time),
+  // settles back onto it with a barely-there vertical squash (1 -> .995 -> 1) at touchdown. Keyframed curves, no physics: each
   // channel is [progress, value, ease to the next key]. cardHop(p) -> { y (px, down is +), sy (vertical scale, about the card's
-  // bottom edge), a (opacity) } for p in 0..1 of CARD_HOP.ms.
+  // top edge), a (opacity) } for p in 0..1 of CARD_HOP.ms.
   Rules.CARD_HOP = { ms: 560,
-    y: [[0, 24, "out"], [.6, -6, "inOut"], [1, 0]],
+    y: [[0, -24, "out"], [.6, 6, "inOut"], [1, 0]],
     sy: [[0, 1, "inOut"], [.85, 1, "inOut"], [.93, .995, "inOut"], [1, 1]],
     a: [[0, 0, "out"], [.4, 1], [1, 1]] };
   Rules.cardHop = function (p) {

@@ -597,9 +597,9 @@ enum StageCardLayout {
     /// twice, with both up; and one question crossing into the next (two half-seen cards) keeps it dark, with no blink.
     static func scrim(cardAlphas: [CGFloat]) -> CGFloat { scrimAlpha * min(1, cardAlphas.reduce(0, +)) }
 
-    // Question card: bottom centre, white, a lime bar on the left edge.
+    // Question card: top centre (owner, 2026-12-17), white, a lime bar on the left edge.
     static let questionWidth: CGFloat = 0.64        // of W
-    static let questionBottom: CGFloat = 0.05       // of H
+    static let questionTop: CGFloat = 0.03          // of H
     static let questionPadX: CGFloat = 0.02         // of W
     static let questionPadY: CGFloat = 0.02         // of W
     static let questionBar: CGFloat = 0.005         // of W, the lime bar inside the left edge
@@ -650,8 +650,7 @@ enum StageCardLayout {
     /// The question card for a text that needs `contentHeight` points (text plus name line).
     static func questionRect(in size: CGSize, contentHeight: CGFloat) -> CGRect {
         let w = questionWidth * size.width
-        return CGRect(x: (size.width - w) / 2, y: questionBottom * size.height, width: w,
-                      height: questionHeader * size.width + questionHeaderGap * size.width + contentHeight
-                          + 2 * questionPadY * size.width)
+        let h = questionHeader * size.width + questionHeaderGap * size.width + contentHeight + 2 * questionPadY * size.width
+        return CGRect(x: (size.width - w) / 2, y: size.height - questionTop * size.height - h, width: w, height: h)
     }
 }

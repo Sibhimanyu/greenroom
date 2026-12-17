@@ -455,6 +455,7 @@
   // The top layer: cards the Mac pushes over the slides (or the framed page); a null card clears that kind. Text only,
   // never HTML. Kinds are independent: a question and the join card can both be up. The look is present.css.
   // The motion and layout are overlay.js (numbers in rules.js); the same code runs in motion.html.
+  el.slideNodes = [el.roomVideo, el.hsStage];   // the pictures that make room for the question card at the top
   const Overlay = window.GreenroomOverlay.create(el);
   const setOverlay = Overlay.set;
   // ---------- The host's slide (stage-webrtc.md "The host's slide"): the Mac has one of its own slides on air. It shows full bleed above

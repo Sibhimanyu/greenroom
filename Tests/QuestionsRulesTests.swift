@@ -157,7 +157,7 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertTrue(slot.contains(question))
         XCTAssertEqual(question.midX, size.width / 2, accuracy: 0.01)
         XCTAssertEqual(question.width, size.width * 0.64, accuracy: 0.01)
-        XCTAssertEqual(question.minY, size.height * 0.05, accuracy: 0.01)
+        XCTAssertEqual(question.maxY, size.height * 0.97, accuracy: 0.01, "the question card is at the top")
     }
 
     func testCardMessages() {

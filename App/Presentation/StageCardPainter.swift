@@ -39,12 +39,12 @@ final class StageCardPainter {
         let k = W / CGFloat(CardMotion.referenceWidth)
         let e = L.shadowBlur * W + L.shadowOffset * W
         let bounds = CGRect(origin: .zero, size: size)
-        // The most a question can cover: both layouts' x, the tallest card (six lines and a name), the hop's room below and above.
+        // The most a question can cover: both layouts' x, the tallest card (six lines and a name), the hop's room above and below.
         let tall = L.questionHeader * W + L.questionHeaderGap * W + CGFloat(L.questionMaxLines) * L.questionFont * W * L.lineHeight
             + L.questionNameGap * W + L.questionNameFont * W * L.lineHeight + 2 * L.questionPadY * W
         let qLeft = CGFloat(CardMotion.questionBothX / 100) * W, qRight = CGFloat((CardMotion.questionLoneX + CardMotion.questionW) / 100) * W
-        let qBottom = CGFloat(CardMotion.questionBottom / 100) * H
-        questionRegion = CGRect(x: qLeft - e, y: qBottom - 26 * k - e, width: qRight - qLeft + 2 * e, height: tall + 26 * k + 2 * e + 12 * k + e)
+        let qTop = H - CGFloat(CardMotion.questionTop / 100) * H
+        questionRegion = CGRect(x: qLeft - e, y: qTop - tall - 12 * k - e, width: qRight - qLeft + 2 * e, height: tall + 12 * k + e + 26 * k + e)
             .intersection(bounds).integral
         let a = Rules.joinRect(w: 0, size: size), b = Rules.joinRect(w: 1, size: size)
         joinRegion = a.union(b).insetBy(dx: -(e + 14 * k), dy: -(e + 14 * k)).intersection(bounds).integral
@@ -77,7 +77,7 @@ final class StageCardPainter {
             NSGraphicsContext.current = previous
             if let image = Self.picture(ctx, questionRegion) { images.append(image) }
         }
-        return StageCardDrawing.Overlay(scrim: frame.scrim, images: images)
+        return StageCardDrawing.Overlay(scrim: frame.scrim, images: images, slide: StageCardDrawing.slidePose(frame, layer: layer))
     }
 
     private static func picture(_ ctx: CGContext, _ region: CGRect) -> CIImage? {
@@ -98,10 +98,10 @@ final class StageCardPainter {
         ctx.setAlpha(CGFloat(p.alpha))
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
         defer { ctx.endTransparencyLayer() }
-        // The hop: down by dy, squashed about the card's bottom edge. Then the card's own coordinates, origin at its lower left.
-        ctx.translateBy(x: 0, y: rect.minY - CGFloat(p.dy) * k)
+        // The hop: down by dy, squashed about the card's TOP edge. Then the card's own coordinates, origin at its lower left.
+        ctx.translateBy(x: 0, y: rect.maxY - CGFloat(p.dy) * k)
         ctx.scaleBy(x: 1, y: CGFloat(p.sy))
-        ctx.translateBy(x: rect.minX, y: 0)
+        ctx.translateBy(x: rect.minX, y: -height)
         let local = CGRect(x: 0, y: 0, width: rect.width, height: height)
         StageCardDrawing.card(local, radius: L.cornerRadius * W, width: W)
 

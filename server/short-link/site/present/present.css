@@ -174,7 +174,7 @@ body.staging { overflow: hidden; background: #000; }
 .gm-g { fill: var(--ink); } .gm-h { fill: var(--lime); }
 /* The dimming: black, its strength set from the script (lighter when the join card and a question are both up). */
 .scrim { position: fixed; inset: 0; background: #000; opacity: 0; }
-.qcard { left: 18vw; width: 64vw; bottom: 5vh; box-sizing: border-box; padding: 2vw 2vw 2vw 2.5vw; border-radius: 1.4vw;
+.qcard { left: 18vw; width: 64vw; top: 3vh; box-sizing: border-box; padding: 2vw 2vw 2vw 2.5vw; border-radius: 1.4vw;
   overflow: hidden; box-shadow: 0 .6vw 2.5vw rgba(0, 0, 0, .25); }
 .qbar { position: absolute; left: 0; top: 0; bottom: 0; width: .5vw; background: var(--lime); transform-origin: 50% 0; }
 .qhead { display: flex; align-items: center; height: 1.9vw; gap: .6vw; margin-bottom: 1vw; }

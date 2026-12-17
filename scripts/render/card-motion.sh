@@ -5,9 +5,9 @@
 # Usage: scripts/render/card-motion.sh [outdir] [width]   (default $TMPDIR/greenroom-render/card-motion, 1920)
 NAME=card-motion; source "$(dirname "$0")/lib.sh"
 cp scripts/render/swift/card-motion-main.swift "$STAGE/main.swift"
-printf 'enum StageKnockRules { static let codeLine = "" }\n' > "$STAGE/Stub.swift"
+printf 'enum StageKnockRules { static let codeLine = "" }\nenum StageFrame { static let ink = (red: 16.0 / 255, green: 24.0 / 255, blue: 40.0 / 255) }\n' > "$STAGE/Stub.swift"
 swiftc -O -o "$STAGE/card-motion" "$STAGE/main.swift" "$STAGE/Stub.swift" App/Presentation/StageCardDrawing.swift App/Presentation/StageCardPainter.swift \
-  App/Questions/QuestionsRules.swift App/Questions/CardMotionRules.swift App/Presentation/PresentationRules.swift App/WifiCam/QRCodeImage.swift \
+  App/Questions/QuestionsRules.swift App/Questions/CardMotionRules.swift App/Questions/QuestionPlacementRules.swift App/Presentation/PresentationRules.swift App/WifiCam/QRCodeImage.swift \
   App/Recording/QuestionLogRules.swift App/Recording/QuestionLog.swift App/Recording/TakeFiles.swift 2>"$STAGE/err.txt" || { cat "$STAGE/err.txt"; exit 1; }
 "$STAGE/card-motion" "$OUT" "${2:-1920}"
 echo "$OUT"

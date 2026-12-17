@@ -105,7 +105,7 @@
     var png = c.toDataURL("image/png");
     var $ = function (id) { return document.getElementById(id); };
     var ov = GreenroomOverlay.create({ ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
-      ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode") });
+      ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"), slideNodes: [document.querySelector(".room-fake")] });
     window.addEventListener("message", function (e) {
       var m = e.data || {};
       if (m.cmd === "set") { var cd = m.card; if (cd && m.kind === "join") cd = Object.assign({ qr: png }, cd); ov.set(m.kind, cd); }

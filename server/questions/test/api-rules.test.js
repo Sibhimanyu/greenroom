@@ -75,3 +75,42 @@ test('find remembers where a code was found, and originFor then does not look ag
   await Api.find('333444', A(404, 404));
   assert.equal(Api.recall('333444'), null, 'nothing remembered for a code nobody knows');
 });
+
+test('pin: only the two AppSail origins pin a page to themselves', () => {
+  assert.equal(Api.pin(Api.PROD), Api.PROD);
+  assert.equal(Api.pin(Api.DEV), Api.DEV);
+  for (const o of ['https://greenroom.onslate.in', 'http://localhost:8080', '', null, undefined, Api.PROD + '/']) assert.equal(Api.pin(o), null, String(o));
+  assert.equal(Api.PINNED, null, 'under node there is no location');
+  assert.equal(Api.DEFAULT, Api.PROD);
+});
+
+test('a pinned page asks only its own server, whatever it answers', async () => {
+  for (const pin of [Api.PROD, Api.DEV]) {
+    const other = pin === Api.PROD ? Api.DEV : Api.PROD;
+    for (const answer of [404, 'down', 503]) {
+      const f = fake({ [pin]: answer, [other]: 200 });
+      const r = await Api.lookup('483920', f, { pin });
+      assert.equal(f.asked.length, 1, 'no fallback'); assert.ok(f.asked[0].startsWith(pin));
+      assert.equal(r.origin, pin); assert.notEqual(r.status, 200);
+    }
+    const f = fake({ [pin]: [200, { kind: 'team' }], [other]: 404 });
+    const r = await Api.lookup('483920', f, { pin });
+    assert.equal(r.origin, pin); assert.equal(r.status, 200); assert.equal(r.body.kind, 'team');
+  }
+});
+
+test('a page that is not pinned (Slate, localhost) keeps production first', async () => {
+  const r = await Api.lookup('483920', A(404, 200), { pin: null });
+  assert.equal(r.origin, Api.DEV);
+});
+
+test('the site address links use: the page\'s own AppSail origin, else Slate', () => {
+  assert.equal(Api.ONSLATE, 'https://greenroom.onslate.in');
+  assert.equal(Api.siteOrigin(Api.PROD), Api.PROD);
+  assert.equal(Api.siteOrigin(Api.DEV), Api.DEV);
+  for (const o of ['https://greenroom.onslate.in', 'http://localhost:8080', '', null, undefined]) assert.equal(Api.siteOrigin(o), Api.ONSLATE, String(o));
+  assert.equal(Api.siteHost(Api.PROD), 'greenroom.catalystappsail.in');
+  assert.equal(Api.siteHost(Api.DEV), 'greenroom-50047860247.development.catalystappsail.in');
+  assert.equal(Api.siteHost('https://elsewhere.example'), 'greenroom.onslate.in');
+  assert.equal(Api.SITE, Api.ONSLATE, 'under node there is no location');
+});

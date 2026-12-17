@@ -45,8 +45,8 @@
 
   // What a scanned QR (or pasted link) holds -> a six-digit code, or "". Any Greenroom link: /ask/#CODE, /present/#CODE, /cohost/#CODE,
   // /?team=CODE, /?c=CODE, /#CODE, the old /<CODE>; or a bare code. `hosts` are the extra hosts that count as ours (the page's own host
-  // and the app servers); greenroom.onslate.in always does. A URL on any other host is not ours.
-  Rules.HOSTS = ["greenroom.onslate.in"];
+  // and the app servers); Slate and both AppSail apps always do. A URL on any other host is not ours.
+  Rules.HOSTS = ["greenroom.onslate.in", "greenroom.catalystappsail.in", "greenroom-50047860247.development.catalystappsail.in"];
   Rules.codeFromScan = (text, hosts) => {
     const t = String(text == null ? "" : text).trim();
     if (!t || t.length > 2048) return "";

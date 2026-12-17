@@ -21,7 +21,7 @@
   const $ = (id) => document.getElementById(id);
   const Api = window.GreenroomApi;
   // Production unless the code is only known to development (shared/api.js); set before any call with a code.
-  let API = Api.PROD;
+  let API = Api.DEFAULT;
   let STAGE = API + "/api/stage";
   const useOrigin = (o) => { API = o; STAGE = o + "/api/stage"; };
   const ICE_SERVERS = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];

@@ -11,20 +11,20 @@ final class QuestionsRulesTests: XCTestCase {
     func testAudienceCopyChoices() {
         XCTAssertEqual(QuestionsRules.copyChoices(.audience, code: "143 969"), [
             .init(title: "Copy code", text: "143969"),
-            .init(title: "Copy link", text: "https://greenroom.onslate.in/ask/#143969")])
+            .init(title: "Copy link", text: QuestionsRules.serviceOrigin + "/ask/#143969")])
     }
 
     func testTeamCopyChoices() {
         XCTAssertEqual(QuestionsRules.copyChoices(.team, code: "375 168"), [
             .init(title: "Copy code", text: "375168"),
-            .init(title: "Copy presenter link", text: "https://greenroom.onslate.in/present/#375168"),
-            .init(title: "Copy co-host link", text: "https://greenroom.onslate.in/cohost/#375168")])
+            .init(title: "Copy presenter link", text: QuestionsRules.serviceOrigin + "/present/#375168"),
+            .init(title: "Copy co-host link", text: QuestionsRules.serviceOrigin + "/cohost/#375168")])
     }
 
     func testCopyLabelsAndAddress() {
         XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.audience), "Copy audience code")
         XCTAssertEqual(QuestionsRules.copyAccessibilityLabel(.team), "Copy team code")
-        XCTAssertEqual(QuestionsRules.copyAddressChoice.text, "https://greenroom.onslate.in")
+        XCTAssertEqual(QuestionsRules.copyAddressChoice.text, QuestionsRules.serviceOrigin)
     }
 
     private func q(_ id: String, votes: Int = 0, status: QuestionStatus = .new, created: String = "2026-12-15T10:00:00.000Z") -> AudienceQuestion {
@@ -104,9 +104,11 @@ final class QuestionsRulesTests: XCTestCase {
     }
 
     func testJoinLinkIsOnTheOnslatePageAndTheShortAddressIsShown() {
-        XCTAssertEqual(QuestionsRules.joinLink(code: "483920"), "https://greenroom.onslate.in/ask/#483920")
-        XCTAssertEqual(QuestionsRules.joinAddress(code: "483920"), "greenroom.onslate.in/ask")
-        XCTAssertEqual(QuestionsRules.shortAddress, "greenroom.onslate.in")
+        XCTAssertEqual(QuestionsRules.joinLink(code: "483920"), QuestionsRules.serviceOrigin + "/ask/#483920")
+        XCTAssertEqual(QuestionsRules.joinAddress(code: "483920"), QuestionsRules.shortAddress + "/ask")
+        XCTAssertEqual(QuestionsRules.host(ofOrigin: "https://greenroom.catalystappsail.in"), "greenroom.catalystappsail.in")
+        XCTAssertEqual(QuestionsRules.host(ofOrigin: QuestionsRules.developmentOrigin), "greenroom-50047860247.development.catalystappsail.in")
+        XCTAssertEqual(QuestionsRules.shortAddress, QuestionsRules.host(ofOrigin: QuestionsRules.serviceOrigin))
     }
 
     func testDecoding() {
@@ -121,8 +123,8 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k"}"#.utf8))?.teamCode, "483920", "an older service: one code")
         XCTAssertNil(QuestionsRules.shownTeamCode(code: "483920", teamCode: "483920"), "one code is not shown as two")
         XCTAssertEqual(QuestionsRules.shownTeamCode(code: "483920", teamCode: "481903"), "481903")
-        XCTAssertEqual(QuestionsRules.presentLink(teamCode: "481903"), "https://greenroom.onslate.in/present/#481903")
-        XCTAssertEqual(QuestionsRules.cohostLink(teamCode: "481903"), "https://greenroom.onslate.in/cohost/#481903")
+        XCTAssertEqual(QuestionsRules.presentLink(teamCode: "481903"), QuestionsRules.serviceOrigin + "/present/#481903")
+        XCTAssertEqual(QuestionsRules.cohostLink(teamCode: "481903"), QuestionsRules.serviceOrigin + "/cohost/#481903")
         XCTAssertEqual(QuestionsRules.TeamLinkRole.cohost.link(teamCode: "481903"), QuestionsRules.cohostLink(teamCode: "481903"))
         XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter, .cohost], "Presenter is the default, first")
         XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases.map(\.qrButton), ["Presenter QR", "Co-host QR"], "one button per role, no switch")

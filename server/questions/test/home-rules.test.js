@@ -78,10 +78,16 @@ test('a scan that is not a Greenroom code gives nothing', () => {
   }
 });
 
-test('the app servers count as ours only when the page passes them', () => {
-  const u = 'https://greenroom.catalystappsail.in/483920';
-  assert.strictEqual(H.codeFromScan(u), '');
-  assert.strictEqual(H.codeFromScan(u, ['greenroom.catalystappsail.in']), '483920');
+test('links on the AppSail production and development hosts are ours, like Slate', () => {
+  for (const h of ['greenroom.catalystappsail.in', 'greenroom-50047860247.development.catalystappsail.in']) {
+    for (const u of ['/483920', '/483920/', '/ask/#483920', '/present/#483920', '/cohost/#483920', '/?team=483920']) {
+      assert.strictEqual(H.codeFromScan('https://' + h + u), '483920', h + u);
+    }
+    assert.strictEqual(H.codeFromScan('https://' + h + '/other/#483920'), '');
+  }
+  assert.strictEqual(H.codeFromScan('https://greenroom.catalystappsail.in.evil.example/483920'), '');
+  assert.strictEqual(H.codeFromScan('https://other.catalystappsail.in/483920'), '', 'only our two apps');
+  assert.strictEqual(H.codeFromScan('https://greenroom.catalystappsail.in/483920', ['x.example']), '483920');
 });
 
 test('the Present pick no longer mentions slide links', () => {

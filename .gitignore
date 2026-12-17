@@ -47,3 +47,6 @@ apptics-config.plist
 # impeccable design hook: per-session cache (config.json is shared)
 .impeccable/hook.cache.json
 .build/
+
+# AppSail copy of the site (scripts/appsail-site.sh)
+server/questions/appsail/public/

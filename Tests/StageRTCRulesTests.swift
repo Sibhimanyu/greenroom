@@ -318,7 +318,7 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(StageKnockRules.wantsToPresent("Maya"), "Maya wants to present")
         XCTAssertEqual(StageKnockRules.chipValue(base: "Waiting", knocks: []), "Waiting")
         XCTAssertEqual(StageKnockRules.chipValue(base: "Waiting", knocks: [Knock(id: "a", label: "A")]), "Knocking")
-        XCTAssertEqual(StageKnockRules.codeLine, "Presenters and the audience use this code at greenroom.onslate.in.")
+        XCTAssertEqual(StageKnockRules.codeLine, "Presenters and the audience use this code at \(QuestionsRules.shortAddress).")
         XCTAssertEqual(StageKnockRules.renewTitle, "Make a new code?")
         XCTAssertEqual(StageKnockRules.renewMessage, "The old code stops working for anyone new. Presenters and co-hosts already let in stay.")
     }

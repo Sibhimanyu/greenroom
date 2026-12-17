@@ -18,7 +18,7 @@ import Foundation
 final class PresenterRTC: ObservableObject {
     static let shared = PresenterRTC()
 
-    /// The code the presenter types on greenroom.onslate.in (nil until the service gave one).
+    /// The code the presenter types at the service address, QuestionsRules.shortAddress (nil until the service gave one).
     @Published private(set) var presenterCode: String?
     @Published private(set) var link: StageHostLink.State = .noCode
     /// One short line when something is wrong (service unreachable, direct connection not made); nil when all is well.

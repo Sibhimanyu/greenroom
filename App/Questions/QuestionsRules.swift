@@ -65,7 +65,9 @@ enum QuestionsRules {
 
     /// THE address of the questions service: one constant, everything else (API base, the QR's direct link) is derived.
     /// Release builds use the Catalyst PRODUCTION AppSail app; Debug (test) builds use the DEVELOPMENT one. The two differ
-    /// only by ".development" in the host. The website (server/short-link/site/shared/api.js) serves both.
+    /// only by ".development" in the host. The same app serves the web pages too (server/questions/appsail/static.js), so
+    /// this origin is also where the audience, presenter and co-host pages live.
+    /// The website's own lookup is server/short-link/site/shared/api.js.
     static let productionOrigin = "https://greenroom.catalystappsail.in"
     static let developmentOrigin = "https://greenroom-50047860247.development.catalystappsail.in"
 
@@ -116,19 +118,21 @@ enum QuestionsRules {
     }
     static func statusURL(_ id: String, base: URL = apiBase) -> URL? { url(base: base, path: ["question", id, "status"]) }
 
-    /// The short address shown as text (the audience page on Slate, /ask/): "Go to greenroom.onslate.in and enter <CODE>".
-    static let shortAddress = "greenroom.onslate.in"
-
-    /// Where people see the audience page: static hosting on Slate. The AppSail app (`serviceOrigin`) is only its API.
-    static let pageOrigin = "https://greenroom.onslate.in"
-
-    /// What the QR code encodes: the page on `pageOrigin`, with the code after the `#` (Slate has no per-code paths).
-    /// `base` is unused now; it stays so callers did not have to change.
-    static func joinLink(code: String, base: URL = apiBase) -> String {
-        pageOrigin + "/ask/#" + code
+    /// The host of an origin, as shown to people: "https://greenroom.catalystappsail.in" -> "greenroom.catalystappsail.in".
+    static func host(ofOrigin origin: String) -> String {
+        origin.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
     }
 
-    /// The address text on the join card: the short one with the audience page's path (`greenroom.onslate.in/ask`); the
+    /// The short address shown as text (the audience page, /ask/): "Go to <host> and enter <CODE>". The service's own host.
+    static let shortAddress = host(ofOrigin: serviceOrigin)
+
+    /// What the QR code encodes: the audience page on the service's own origin, with the code after the `#`.
+    /// `base` is unused now; it stays so callers did not have to change.
+    static func joinLink(code: String, base: URL = apiBase) -> String {
+        serviceOrigin + "/ask/#" + code
+    }
+
+    /// The address text on the join card: the short one with the audience page's path (`<host>/ask`); the
     /// code is shown separately in big letters.
     static func joinAddress(code: String = "", base: URL = apiBase) -> String { shortAddress + "/ask" }
 
@@ -247,8 +251,8 @@ enum QuestionsRules {
     // MARK: The team code (S9.14)
 
     /// What the console's Team QR carries, one link per role: each goes straight in (the person still knocks).
-    static func presentLink(teamCode: String) -> String { pageOrigin + "/present/#" + teamCode }
-    static func cohostLink(teamCode: String) -> String { pageOrigin + "/cohost/#" + teamCode }
+    static func presentLink(teamCode: String) -> String { serviceOrigin + "/present/#" + teamCode }
+    static func cohostLink(teamCode: String) -> String { serviceOrigin + "/cohost/#" + teamCode }
 
     /// Who a team link is for: one button each under the team code, each opening its own QR sheet.
     enum TeamLinkRole: String, CaseIterable, Identifiable {
@@ -314,7 +318,7 @@ enum QuestionsRules {
                     CopyChoice(title: "Copy co-host link", text: cohostLink(teamCode: digits))]
         }
     }
-    static let copyAddressChoice = CopyChoice(title: "Copy address", text: pageOrigin)
+    static let copyAddressChoice = CopyChoice(title: "Copy address", text: serviceOrigin)
     static let copyAddressHelp = "Copy the site address"
     static let teamQRStatus = "You will be asked to let them in."
     static let teamHelp = "For presenters and co-hosts only. It is never on the room screen or in the recording."

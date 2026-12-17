@@ -44,6 +44,7 @@
   var QA = { text: "How does the grading work for the group project?", name: "Priya" };
   var QB = { text: "Could you walk us through how the final grade is worked out, and whether the group project counts for more than the individual assignments or the same?", name: "Daniel Okonkwo" };
 
+  var site = /\.catalystappsail\.in$/.test(location.hostname) ? location.origin : "https://greenroom.onslate.in";   // this page's own address
   if (!stage) {
     document.body.className = "motion";
     document.body.innerHTML = '<div class="m-wrap"><div class="m-bar" id="bar"></div><iframe class="m-frame" id="frame" src="motion.html?stage=1" title="Room screen preview"></iframe>' +
@@ -53,7 +54,7 @@
     var card = function (kind, c) { send({ cmd: "set", kind: kind, card: c }); };
     var slow = 1;
     var later = function (ms, fn) { timers.push(setTimeout(fn, ms * slow)); };
-    var join = { code: "483920", address: "greenroom.onslate.in/ask" };
+    var join = { code: "483920", address: site.replace(/^https:\/\//, "") + "/ask" };
     var sequences = [
       ["Show question A", function () { card("question", QA); }],
       ["Show question B (long, 3 lines)", function () { card("question", QB); }],
@@ -98,7 +99,7 @@
     wrap.appendChild(document.importNode(doc.getElementById("overlay"), true));
     document.body.appendChild(wrap);
     // A real QR as a PNG data URL, like the Mac sends: 12 px modules, 4 module quiet zone.
-    var qr = GRQR.encode("https://greenroom.onslate.in/ask/483920"), N = qr.size, S = 12, Q = 4, c = document.createElement("canvas");
+    var qr = GRQR.encode(site + "/ask/483920"), N = qr.size, S = 12, Q = 4, c = document.createElement("canvas");
     c.width = c.height = (N + 2 * Q) * S; var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
     for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) if (qr.get(x, y)) g.fillRect((x + Q) * S, (y + Q) * S, S, S);
     var png = c.toDataURL("image/png");

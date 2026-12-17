@@ -11,24 +11,22 @@
 //   POST /api/stage/<pc>/signal        {to,type,data}  X-Host-Key | X-Presenter-Token (browsers: ?t=)   -> {seq}
 //   GET  /api/stage/<pc>/stream?role=host|presenter[&t=<token>][&after=<seq>]   SSE, event "signal"
 //   GET  /api/stage/<pc>/signals?role=...&after=<seq>                            polling fallback
-//   POST /api/stage/link               X-Presenter-Token (browsers: ?t=), {url}      -> probe answer (and a mirror at /m/)
+//   POST /api/stage/link               410 {error:'gone'}: presenting links were removed (2026-12-16)
 //
 // handle() returns { status, body } or { stream: {...} } (app.js hands that to subscribe()).
 
 const crypto = require('node:crypto');
 const R = require('./rules');
 const S = require('./stage-rules');
-const M = require('./mirror-rules');
 const { hashKey, sameHash } = require('./core');
 const { findTeamSession } = require('./team');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
 
-function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval: setIv = setInterval, sseHeartbeatMs = 20000 } = {}) {
+function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000 } = {}) {
   const sessions = new Map();     // the one code (questions code = presenter code) -> state
   const byToken = new Map();      // sha256(presenterToken) -> state
-  const byMirror = new Map();     // mirror key -> state
   // S12: one code per Mac, so a stage room can be made again under the same code. Its signal numbers carry on from
   // the last room's, so a host that remembers "after = 57" never misses the new room's first signals.
   const lastSeqByCode = new Map();
@@ -39,7 +37,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
   let streamTotal = 0;
   const perIp = new Map();
 
-  // state: { sessionCode, presenterCode, expiresAt, hostHash, tokenHash, box, streams:Set<entry>, mirror:{key, origin}|null,
+  // state: { sessionCode, presenterCode, expiresAt, hostHash, tokenHash, box, streams:Set<entry>,
   //          knocks: Map<id, {id, label, tokenHash, at, state}> }   (state: pending | allowed | declined | expired)
 
   function frame(item) { return S.sseFrame(item); }
@@ -57,11 +55,6 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     if (tellPresenter) endStreams(state, 'presenter', { say: frame(byeItem(state, now, reason)) });
     if (state.tokenHash) byToken.delete(state.tokenHash);
     state.tokenHash = null;
-    dropMirror(state);
-  }
-  function dropMirror(state) {
-    if (state.mirror) byMirror.delete(state.mirror.key);
-    state.mirror = null;
   }
   function destroy(state, now, tell = true, reason = 'rotated') {
     rememberSeq(state.sessionCode, state.box.seq);
@@ -163,7 +156,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
       const state = {
         sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        codes: new Set([code]), tokenHash: null, box: { ...S.newMailbox(), seq: lastSeqByCode.get(code) || 0 }, streams: new Set(), mirror: null, knocks: new Map(),
+        codes: new Set([code]), tokenHash: null, box: { ...S.newMailbox(), seq: lastSeqByCode.get(code) || 0 }, streams: new Set(), knocks: new Map(),
       };
       sessions.set(code, state);
       return out(200, { presenterCode: code });
@@ -193,20 +186,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       return out(200, { knockId: id, presenterToken: token });
     }
 
-    if (a === 'link' && parts.length === 1 && method === 'POST') {
-      const token = headers['x-presenter-token'] || query.t;   // browsers send ?t= (a header would need a CORS preflight, which the gateway answers without CORS headers)
-      const st = typeof token === 'string' && token ? byToken.get(hashKey(token)) : null;
-      if (!st || st.expiresAt <= now || !presenterOk(st, token)) return err(403, 'forbidden');
-      if (limits && !limits.allow('link', ip, now)) return err(429, 'Slow down a little, then try again.');
-      const url = body && body.url;
-      if (typeof url !== 'string' || url.length > 2000) return out(200, { mode: 'invalid', error: 'That does not look like a link.' });
-      const answer = await (probe || require('./mirror').probeLink)(url, M.PRESENTER_ORIGIN);
-      if (answer.mode !== 'mirror') return out(200, answer);
-      dropMirror(st);
-      const key = randomBytes(24).toString('hex');
-      st.mirror = { key, origin: new URL(answer.origin) }; byMirror.set(key, st);
-      return out(200, { mode: 'mirror', src: M.enterPathAndQuery(key, answer.target) });
-    }
+    if (a === 'link' && parts.length === 1 && method === 'POST') return err(410, 'gone');
 
     if (a && b && parts.length === 2) {
       const hk = headers['x-host-key'];
@@ -297,16 +277,9 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     return true;
   }
 
-  // The mirror a cookie key opens: { origin } or null.
-  function mirrorFor(key, now = Date.now()) {
-    const st = key && byMirror.get(key);
-    if (!st || !st.mirror || st.expiresAt <= now) return null;
-    return { origin: st.mirror.origin };
-  }
-
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  return { handle, subscribe, mirrorFor, sweep, closeRoom, rotate, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
 }
 
 module.exports = { makeStage };

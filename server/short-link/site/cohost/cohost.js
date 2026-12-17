@@ -13,7 +13,8 @@
   const R = window.CohostRules;
   const Api = window.GreenroomApi;
   // Production unless the code is only known to development (shared/api.js); set before any call with a code.
-  let API = Api.PROD;
+  let API = Api.DEFAULT;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-site-host]"), function (el) { el.textContent = Api.siteHost(Api.SITE); });
   let BASE = API + "/api/cohost";
   const useOrigin = (o) => { API = o; BASE = o + "/api/cohost"; };
   const $ = (id) => document.getElementById(id);
@@ -943,7 +944,7 @@
   function openAP() {
     if (apOpen) return;
     apOpen = true; apFrom = document.activeElement;
-    const link = R.presenterLink(code), m = $("apModal");
+    const link = R.presenterLink(code, Api.SITE), m = $("apModal");
     $("apCode").textContent = R.groupCode(code);
     $("apLink").textContent = link.replace(/^https:\/\//, ""); $("apCopy").dataset.val = link;
     m.hidden = false; $("main").inert = true; document.body.classList.add("ap-open");

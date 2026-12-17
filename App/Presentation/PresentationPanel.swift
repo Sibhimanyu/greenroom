@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  Stage mode's Presentation source, as the Presenter pop-out shows it (StagePopouts.swift) (docs/specs/stage-mode.md S3, S5; stage-webrtc.md
-//  S11.1): "Go to greenroom.onslate.in, choose I'm presenting, type this code" with the big presenter code, Copy and
+//  S11.1): "Go to the service address (QuestionsRules.shortAddress), choose I'm presenting, type this code" with the big presenter code, Copy and
 //  New code, then one status line. The old same-Wi-Fi page (QR code and link) sits under a small disclosure. It reads
 //  `PresentationFeed` and `PresenterRTC`; the words are in `PresentationRules` and `StageHostLink`.
 //

@@ -1,10 +1,11 @@
 'use strict';
-// Greenroom audience questions: one AppSail app (Node 20, node:http).
-//   /, /<CODE>   302 to the audience page on Slate: https://greenroom.onslate.in/ask/ (and /ask/#<CODE>)
+// Greenroom audience questions: one AppSail app (Node 20, node:http). It serves the web pages AND their API, so each
+// environment (development, production) has its own pages talking to its own API.
+//   /, /ask/, /present/, /cohost/, ...  the pages (static.js; files copied into ./public by scripts/appsail-site.sh)
+//   /<CODE>      302 to /ask/#<CODE> (the old audience links)
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE
 //   /api/stage/...      the presenter path: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
-//   /m/...              mirrored sites for frame-refusing links (mirror.js), reached through /m/__enter
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
 
@@ -15,11 +16,9 @@ const { makeBus } = require('./bus');
 const { makeViewCache } = require('./viewcache');
 const { makeLimits, clientIp } = require('./limits');
 const { makeStage } = require('./stage');
-const M = require('./mirror-rules');
-const { pageRedirect } = require('./page-link');
+const { serveStatic } = require('./static');
 const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
-const { serveMirror } = require('./mirror');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
@@ -27,8 +26,8 @@ const bus = makeBus({ payload: (code) => ({ v: cache.version(code) }) });
 const limits = makeLimits();
 const stage = makeStage();
 const cohost = makeCohost();
-// Allow-Origin * is deliberate: the audience page is on greenroom.onslate.in and the host/co-host/presenter pages call from
-// there too. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
+// Allow-Origin * is deliberate: the Mac app calls from no origin at all, and the pages still on Slate (greenroom.onslate.in)
+// call this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
 // Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
 // appsail-crossorigin.md). If that is ever wanted, delete this function first.
 function cors(res) {
@@ -122,37 +121,13 @@ async function api(req, res, url) {
   }
 }
 
-// /m/__enter?k=<key>&to=<path> trades the key for a cookie and lands the frame on the mirrored site; every other /m/ GET
-// needs that cookie. The mirror is the one origin the presenter pasted (stage.js keeps it), never a host from the request.
-function mirror(req, res, url) {
-  const p = url.pathname;
-  if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
-  if (p === M.MOUNT + '/__enter') {
-    const key = url.searchParams.get('k');
-    const to = M.enterTarget(url.searchParams.get('to'));
-    if (!key || !stage.mirrorFor(key)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('This link is not valid.'); }
-    if (to === null) { res.writeHead(400, { 'Content-Type': 'text/plain' }); return res.end('Bad address.'); }
-    res.writeHead(302, { Location: M.MOUNT + to, 'Set-Cookie': M.setCookieValue(key), 'Cache-Control': 'no-store' });
-    return res.end();
-  }
-  const m = stage.mirrorFor(M.cookieKey(req.headers.cookie));
-  if (!m) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('This link is not valid.'); }
-  const rest = p.slice(M.MOUNT.length) || '/';
-  return serveMirror(req, res, m.origin, rest, url.search);
-}
-
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   if (p === '/health') return json(res, 200, { status: 'ok' });
   if (p === '/api' || p.startsWith('/api/')) return api(req, res, url);
-  if (p === M.MOUNT || p.startsWith(M.MOUNT + '/')) return mirror(req, res, url);
-  // Old audience links: "/" and "/K7P2QM" (also "/K7P2QM/") now open the page on greenroom.onslate.in.
-  if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
-  const to = pageRedirect(p);
-  if (!to) return json(res, 404, { error: 'not found' });
-  res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
-  res.end();
+  // Everything else is a page (static.js): GET and HEAD only, /<CODE> redirects to /ask/#<CODE>.
+  serveStatic(req, res, url);
 });
 
 process.on('SIGTERM', () => server.close(() => process.exit(0)));

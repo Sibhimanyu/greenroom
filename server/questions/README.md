@@ -2,16 +2,22 @@
 
 Stage mode lets the audience send questions from their phones. One Catalyst
 AppSail app (Node 20, `node:http`, only `zcatalyst-sdk-node`) named `greenroom`
-serves the JSON API (and redirects the old audience links), and keeps everything in the Data Store.
+serves the JSON API AND the web pages (audience, presenter, co-host, chooser), and keeps everything in the Data Store.
 
-- Audience page: `https://greenroom.onslate.in/ask/` (static, on Slate: `server/short-link/site/ask/`), straight in with
-  `/ask/#<CODE>` or `/ask/?c=<CODE>`. People only ever see that address. This app answers `GET /` and `GET /<CODE>` with a
-  `302` to it (`/ask/` and `/ask/#<CODE>`), so old QR codes and links still land on the new page.
-- Cross-origin: the page calls this API from greenroom.onslate.in. The gateway answers CORS preflights without CORS headers, so
+- Web pages: the same files that live on Slate (`server/short-link/site/`) are served from this app, so each environment has its
+  own pages talking to its own API: `https://greenroom.catalystappsail.in/` (production) and
+  `https://greenroom-50047860247.development.catalystappsail.in/` (development). A page on one of these addresses uses ONLY its own
+  API (`site/shared/api.js`); a page still on Slate keeps the production-first lookup. The audience page is `/ask/`, straight in
+  with `/ask/#<CODE>` or `/ask/?c=<CODE>`; the old links `GET /<CODE>` (and `/<CODE>/`) answer `302` to `/ask/#<CODE>`.
+  Code: `appsail/static.js` (GET and HEAD, streams files from `appsail/public/`, ETag and `304`, `404.html` for unknown paths,
+  `nosniff` and no-referrer headers) and pure `appsail/static-rules.js` (which file an address means, `301` for a folder without
+  its slash, traversal refused); tests in `test/static-rules.test.js`. Everything is sent with `Cache-Control: no-cache`.
+- `appsail/public/` is a copy, not in git: `scripts/appsail-site.sh` rsyncs `server/short-link/site/` into it. Run it before every deploy.
+- Cross-origin: the Mac app and the pages still on Slate call this API from another origin. The gateway answers CORS preflights without CORS headers, so
   the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
   JSON whatever its type.
 - API base: `https://greenroom.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*` (set in `app.js`; do not also turn on Catalyst Authorized Domains for this app, the header would be sent twice and browsers refuse it), nothing in the app names an environment.
-- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, bus.js, viewcache.js, body.js, page-link.js}`, `functions/cleanup/` (the nightly Job function) (no `public/`: the page moved to Slate).
+- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, bus.js, viewcache.js, body.js, static.js, static-rules.js, stage.js, stage-rules.js}`, `appsail/public/` (copy of the site, git-ignored), `functions/cleanup/` (the nightly Job function).
   Other Greenroom web features can live under other paths of the same app.
 
 ## Endpoints (JSON; host = header `X-Host-Key: <hostKey>`)
@@ -90,33 +96,27 @@ catalyst deploy --only functions:cleanup -ni
    `cleanup`, the pool above, 1 retry with a 60 s interval.
 3. Run it once by hand and read the log line `cleanup {"sessions":...}`.
 
-## Stage presenter path (`/api/stage`, `/m/`)
+## Stage presenter path (`/api/stage`)
 
-Spec: `docs/specs/stage-webrtc.md`. The presenter's browser (`https://greenroom.onslate.in/present/`) and the Mac meet here;
+Spec: `docs/specs/stage-webrtc.md`. The presenter's browser (`/present/` on this app) and the Mac meet here;
 video, slides, uploads and cards then go over the local Wi-Fi by WebRTC. In memory only (a restart means both sides rejoin;
 the Mac calls `POST /api/stage/session` again when a stream answers 404). Code: `appsail/stage.js`, pure rules
-`appsail/stage-rules.js`, `appsail/mirror-rules.js`, network side `appsail/mirror.js`.
+`appsail/stage-rules.js`. Presenting links (pasted sites shown in a frame, the old `/m/` mirror) were removed on 2026-12-16: `/m/` is gone and `POST /api/stage/link` answers `410 {"error":"gone"}`. Mirrored sites used to run on this origin; that is why they had to go once the pages moved here.
 
 | Who | Call | Answer |
 |---|---|---|
 | host (`X-Host-Key` of the questions session) | `POST /api/stage/session {code}` | `{presenterCode}`: the presenter code IS the questions code (S12.10). Calling again resets the stage state for that code: a live presenter gets `bye` with `data.reason: "rotated"`, knocks are cleared. Expires with the questions session. |
 | presenter | `POST /api/stage/join {presenterCode, name?}` | `{knockId, presenterToken}`: the token is **pending** and opens nothing. The host hears `knock` `{id, label}` (`label` = the name cleaned to 40 characters, else "Chrome on Windows" from the User-Agent). Never drops an allowed presenter. At most 5 pending per code (the 6th: 429 "The host already has people waiting. Try again in a minute."); a knock unanswered for 2 minutes expires (host hears `knock-gone` `{id}`). |
 | presenter | `POST /api/stage/join {presenterCode, presenterToken}` | with a still-valid **allowed** token: `{presenterToken}` (same token, no knock, host hears `joined`), so a reload resumes. Any other token knocks as above. |
-| presenter | `GET /api/stage/<pc>/knock?t=<token>` | `{state: "pending"\|"allowed"\|"declined"\|"expired"}`; the page polls it every 2 s (limited as `signal`). 403 for an unknown token. A pending token is refused by signals, streams, polling and `link`. |
+| presenter | `GET /api/stage/<pc>/knock?t=<token>` | `{state: "pending"\|"allowed"\|"declined"\|"expired"}`; the page polls it every 2 s (limited as `signal`). 403 for an unknown token. A pending token is refused by signals, streams and polling. |
 | host | `POST /api/stage/<pc>/admit {id, allow}` (`X-Host-Key`) | `{ok: true}`. Allow: the knock's token becomes THE presenter token (an existing presenter hears `bye` `replaced`), the host hears `joined`, other knocks stay pending. Decline: state `declined`. Unknown, answered or expired id: 404. |
 | either | `POST /api/stage/<pc>/signal {to, type, data}` | `{seq}`. `to`: the other side; `type`: `offer`, `answer`, `ice`, `bye`, `joined` (`knock` and `knock-gone` are made by the server only; a client may not send them); `data` an object up to 32 KB. Host sends `X-Host-Key`, presenter `X-Presenter-Token`. |
 | either | `GET /api/stage/<pc>/stream?role=host\|presenter[&t=<token>][&after=<seq>]` | SSE: `retry: 3000`, then `id: <seq>` + `event: signal` + `data: {seq,to,type,data}` for what is addressed to that role (backlog first; `Last-Event-ID` or `after` skips seen ones), `: keep-alive` every 20 s. The browser uses `?t=`. |
 | either | `GET /api/stage/<pc>/signals?role=...&after=<seq>` | `{signals: [...], last}`, the polling fallback. |
-| presenter | `POST /api/stage/link {url}` (`X-Presenter-Token`) | `{mode: "invalid", error}`, `{mode: "direct", src}`, `{mode: "blocked", reason, src}` (a known player wants a sign-in: `google-private`, `zoho-private`, `powerpoint-private`) or `{mode: "mirror", src}` where `src` is `/m/__enter?k=<key>&to=<path>` on this app. |
-| the frame | `GET /m/__enter?k=<key>&to=<path>` then `GET /m/<path>` | Sets an HttpOnly `gr_mirror` cookie (Path `/m`, Secure, SameSite=None) and serves the pasted site's one origin under `/m/`; root-relative `href/src/action/srcset/url()` in HTML and CSS are rewritten to `/m/...`; framing and cookie headers are dropped, nothing is forwarded upstream except Accept, Accept-Language, User-Agent, Range; responses are streamed up to 300 MB; HTML/CSS up to 8 MB are rewritten. |
+| presenter | `POST /api/stage/link {url}` | `410 {error: "gone"}` (presenting links were removed). |
 
-Limits: per IP joins 10/min, signals and polls 600/min, `session` calls 20/min, link checks 20/min; at most 2000 presenter sessions, 200 signals and 512 KB
-queued per session, signals expire after 5 min, 2 SSE streams per role per session (a newer one drops the oldest), 8 per IP, 1000 in all; 64 mirror
-requests in flight. Mirror rules (stage-mode S8.4, moved from the Mac): http/https only; no IP literals, `localhost`, `*.local`, `*.internal`, bare names; every
-connection's DNS answer must be public (loopback, private, 100.64/10, link-local, multicast, IPv6 ULA/link-local, mapped/6to4/NAT64 IPv4 are refused, checked inside
-the connect so the checked address is the one used); redirects only to the same host (www. forgiven); one mirrored origin per presenter session. AppSail's gateway adds
-`X-Frame-Options: DENY` to everything, so mirror answers carry `Content-Security-Policy: frame-ancestors https://greenroom.onslate.in`, which browsers prefer over it.
-Mirrored pages run on this app's origin: it holds no secrets (the host key never reaches a browser), but a mirrored page can call the public audience API.
+Limits: per IP joins 10/min, signals and polls 600/min, `session` calls 20/min; at most 2000 presenter sessions, 200 signals and 512 KB
+queued per session, signals expire after 5 min, 2 SSE streams per role per session (a newer one drops the oldest), 8 per IP, 1000 in all.
 
 ## Co-host path (`/api/cohost`)
 
@@ -175,3 +175,9 @@ npm test    # node --test, no dependencies
   Values reaching a ZCQL string are validated first (codes, digit ids, device ids).
 - No personal data beyond an optional typed name. Rooms stop answering when they expire; the cleanup job
   (above) deletes sessions a week after that, with their questions and votes. Until it is scheduled, nothing is purged.
+
+## Deploying
+
+`scripts/appsail-deploy-dev.sh` copies the site into `appsail/public/`, runs `npm test`, then `catalyst deploy --only appsail:greenroom -ni`
+from `server/questions`. The CLI deploys to the Development environment only; production is a step in the Catalyst console.
+Check `https://greenroom-50047860247.development.catalystappsail.in/` after the deploy.

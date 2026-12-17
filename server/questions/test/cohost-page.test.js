@@ -29,6 +29,9 @@ test('demo mode only on localhost and 127.0.0.1 at #demo', () => {
 test('the presenter link carries the team code, grouped or not', () => {
   assert.strictEqual(R.presenterLink('205236'), 'https://greenroom.onslate.in/present/#205236');
   assert.strictEqual(R.presenterLink('205 236'), 'https://greenroom.onslate.in/present/#205236');
+  assert.strictEqual(R.presenterLink('205236', 'https://greenroom.catalystappsail.in'), 'https://greenroom.catalystappsail.in/present/#205236');
+  assert.strictEqual(R.presenterLink('205236', 'https://greenroom-50047860247.development.catalystappsail.in'), 'https://greenroom-50047860247.development.catalystappsail.in/present/#205236');
+  assert.strictEqual(R.presenterLink('2052', 'https://greenroom.catalystappsail.in'), '');
   assert.strictEqual(R.presenterLink('2052'), ''); assert.strictEqual(R.presenterLink(null), '');
   assert.ok(R.presenterLink('205236').length <= 106, 'fits the QR encoder');
 });

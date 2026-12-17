@@ -1,5 +1,10 @@
 # greenroom.onslate.in (short address: audience questions and the presenter page)
 
+Note (2026-12-17): the same files in `site/` are now also served by the AppSail app (`server/questions/appsail/static.js`, copied in by
+`scripts/appsail-site.sh`), at the production and development AppSail addresses. Edit them here, nowhere else. A page on an AppSail
+address talks only to its own API and writes its own address into links and QR codes; on Slate nothing changes. Slate is retired
+once production is confirmed.
+
 A Catalyst Slate app named `greenroom` in the "greenroom" project (Development). Slate gave it
 `https://greenroom.onslate.in`. Static files only (Slate cannot set response headers).
 
@@ -20,7 +25,7 @@ over the local Wi-Fi by WebRTC (STUN only, no TURN).
 
 Security notes: a single `.html` deck plays in a sandboxed frame with no `allow-same-origin` (its own opaque origin, no access to the page's
 token). A `.zip` deck needs `allow-same-origin` so the service worker can serve its sub-files, so it shares the page's origin: only open decks you trust.
-Mirrored sites are on the AppSail origin (a different origin from this page).
+Presenting links and the `/m/` mirror were removed on 2026-12-16, so no third-party site runs on the AppSail origin now.
 
 Deploy: `catalyst init --project 53069000044891291 --org 60083782173 -ni`, then
 `catalyst deploy --only slate:greenroom -ni` from this folder (`source` is `site`). Slate builds for about a minute after the CLI says it

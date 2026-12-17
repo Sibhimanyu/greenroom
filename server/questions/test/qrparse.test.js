@@ -55,3 +55,16 @@ test('layoutFor: everyone sees -> Top/New and votes; private -> "Your questions"
   }
   assert.equal(group('483920'), '483 920');
 });
+
+test('joinLink uses the origin the page gives, Slate when none', () => {
+  const { joinLink, SITE_HOSTS, parseQr } = require('../../short-link/site/ask/qrparse.js');
+  assert.equal(joinLink('483920'), 'https://greenroom.onslate.in/ask/#483920');
+  assert.equal(joinLink('483 920', 'https://greenroom.catalystappsail.in'), 'https://greenroom.catalystappsail.in/ask/#483920');
+  assert.equal(joinLink('483920', 'https://greenroom-50047860247.development.catalystappsail.in'), 'https://greenroom-50047860247.development.catalystappsail.in/ask/#483920');
+  for (const h of SITE_HOSTS) {
+    assert.equal(parseQr('https://' + h + '/ask/#483920', SITE_HOSTS), '483920', h);
+    assert.equal(parseQr('https://' + h + '/483920', SITE_HOSTS), '483920', h);
+    assert.equal(parseQr(joinLink('483920', 'https://' + h), SITE_HOSTS), '483920', h);
+  }
+  assert.equal(SITE_HOSTS.length, 3);
+});

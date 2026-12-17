@@ -37,6 +37,7 @@ struct ViewerDirectLayer: View {
         ZStack(alignment: .topLeading) {
             if live {
                 ViewerLayerBoxes(space: space)
+                ViewerFollowPick(follow: vm.follow, space: space)
                 if let edit = vm.selectedLayerEdit, edit.kind == .blurRegion, let region = edit.region {
                     ViewerBlurBox(space: space, id: edit.id, region: region,
                                   insideRange: edit.start <= LayerEditTimes.recording(vm.playhead, videoStart: vm.takeCompose.videoStart)

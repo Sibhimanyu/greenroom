@@ -356,6 +356,7 @@ private struct ThisVideoSections: View {
     private var showsPicture: Bool { vm.takeCompose.showsLayerControls || InspectorRules.showsRecordedInput(hasEvents: vm.hasRecordedEvents) }
 
     var body: some View {
+        if let piece = vm.selectedLayer, piece.isCamera, vm.takeCompose.showsLayerControls { FollowSection(follow: vm.follow, piece: piece) }
         let rows = InspectorRules.editRows(facts)
         InspectorSection(title: "Edits") {
             if rows.isEmpty {

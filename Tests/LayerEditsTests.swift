@@ -142,6 +142,10 @@ final class LayerEditsTests: XCTestCase {
         var zoom = LayerEdit.zoom([RectKeyframe(t: 21, rect: NormRect(x: 0.1, y: 0.05, width: 0.5, height: 0.5))], start: 21, end: 24)
         zoom.enabled = false
         set.add(zoom)
+        var track = FollowTrack(seedT: 25, seed: FollowBox(x: 0.4, y: 0.2, w: 0.14, h: 0.6), sourceW: 1920, sourceH: 1080, aspect: 1.5, outputWidth: 400)
+        track.keys = [FollowKey(t: 25, x: 0.2, y: 0.1, w: 0.5, h: 0.5)]
+        track.done = true
+        set.add(.followPerson(track, start: 25, end: 30))
         return set
     }
 

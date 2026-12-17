@@ -168,6 +168,8 @@ final class EditorViewModel: ObservableObject {
     /// composes every take that has layers, new or old (an old one through `LegacyLayerAdapter`). The preview and the export
     /// both read what they draw from here.
     let takeCompose = EditorTakeCompose()
+    /// Follow person (editor-layers R20 to R27): the switch, the people to click, the analysis.
+    lazy var follow = EditorFollow(vm: self)
 
     /// The switch changed: the one preview item is built again, with or without the layer tracks (R2.4).
     private func layersChanged() {
@@ -1601,6 +1603,7 @@ final class EditorViewModel: ObservableObject {
     /// Closes the editing session entirely — back to the empty "Load a video"
     /// state. Callers confirm first when hasUnsavedEdits.
     func closeVideo() {
+        follow.reset()
         saveEditDocument()
         documentReady = false
         player.pause()

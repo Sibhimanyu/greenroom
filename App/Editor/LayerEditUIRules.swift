@@ -201,7 +201,7 @@ enum LayerBlocks {
     static func lane(for kind: LayerEditKind) -> LayerLane {
         switch kind {
         case .blurRegion, .screenZoom: .screen
-        case .hideCamera, .cameraPlacement: .camera
+        case .hideCamera, .cameraPlacement, .followPerson: .camera
         }
     }
 
@@ -210,6 +210,7 @@ enum LayerBlocks {
         switch edit.kind {
         case .hideCamera: return "Hidden"
         case .cameraPlacement: return "Moved"
+        case .followPerson: return "Following"
         case .blurRegion: return "Blur"
         case .screenZoom: return "Zoom"
         }
@@ -220,6 +221,7 @@ enum LayerBlocks {
         switch kind {
         case .hideCamera: "Camera hidden"
         case .cameraPlacement: "Camera moved"
+        case .followPerson: "Following a person"
         case .blurRegion: "Blur on the screen"
         case .screenZoom: "Screen zoom"
         }

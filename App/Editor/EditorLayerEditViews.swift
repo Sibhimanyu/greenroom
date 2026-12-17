@@ -83,6 +83,7 @@ struct LayerEditSections: View {
         switch edit.kind {
         case .blurRegion: "Delete blur"
         case .hideCamera: "Delete, show the camera"
+        case .followPerson: "Delete, show the whole camera"
         default: "Delete this change"
         }
     }
@@ -122,6 +123,8 @@ struct LayerEditSections: View {
                 }
                 footnote(LayerWords.zoomNote)
             }
+        case .followPerson:
+            FollowSection(follow: vm.follow, piece: edit.target)
         case .cameraPlacement:
             EmptyView()
         }
@@ -189,6 +192,7 @@ struct CameraChangeSections: View {
                 }
             }
         }
+        if change.piece.isCamera, compose.showsLayerControls { FollowSection(follow: vm.follow, piece: change.piece) }
         InspectorSection(title: "How it moves") {
             GreenroomSegmented("How it moves", selection: Binding(get: { change.glide ? Way.glide : Way.jump },
                                                                    set: { vm.setCameraChangeStyle(id: change.id, glide: $0 == .glide, duration: change.duration) }),

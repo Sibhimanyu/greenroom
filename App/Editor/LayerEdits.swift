@@ -69,6 +69,8 @@ struct RectKeyframe: Codable, Equatable {
 
 enum LayerEditKind: String, Codable, CaseIterable, Equatable {
     case cameraPlacement, hideCamera, blurRegion, screenZoom
+    /// R20: the camera cropped to one person, by the crops saved in `follow`.
+    case followPerson
 }
 
 enum BlurStyle: String, Codable, Equatable {
@@ -100,6 +102,8 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     var region: NormRect?
     var strength: Double = 0.6
     var style: BlurStyle = .blur
+    /// `followPerson`: the person and the crops (`FollowRules`); the camera it crops is `piece` (nil is Camera 1).
+    var follow: FollowTrack?
 
     init(id: UUID = UUID(), kind: LayerEditKind, start: Double, end: Double, enabled: Bool = true) {
         self.id = id; self.kind = kind; self.start = start; self.end = end; self.enabled = enabled
@@ -136,6 +140,13 @@ struct LayerEdit: Codable, Equatable, Identifiable {
                      id: UUID = UUID()) -> LayerEdit {
         var e = LayerEdit(id: id, kind: .blurRegion, start: start, end: end)
         e.region = region; e.strength = strength; e.style = style
+        return e
+    }
+
+    static func followPerson(_ track: FollowTrack, start: Double, end: Double, piece: ComposePiece = .camera1, id: UUID = UUID()) -> LayerEdit {
+        var e = LayerEdit(id: id, kind: .followPerson, start: start, end: end)
+        e.follow = track
+        e.piece = piece == .camera1 ? nil : piece.rawValue
         return e
     }
 
@@ -177,7 +188,7 @@ struct LayerEdit: Codable, Equatable, Identifiable {
     // MARK: Codable (every field but the identity and the kind may be missing: a later version adds some)
 
     private enum Key: String, CodingKey {
-        case id, kind, start, end, enabled, keyframes, ease, piece, shape, stack, region, strength, style
+        case id, kind, start, end, enabled, keyframes, ease, piece, shape, stack, region, strength, style, follow
     }
 
     init(from decoder: Decoder) throws {
@@ -195,6 +206,7 @@ struct LayerEdit: Codable, Equatable, Identifiable {
         region = try c.decodeIfPresent(NormRect.self, forKey: .region)
         strength = try c.decodeIfPresent(Double.self, forKey: .strength) ?? 0.6
         style = (try? c.decodeIfPresent(BlurStyle.self, forKey: .style)) ?? .blur
+        follow = try? c.decodeIfPresent(FollowTrack.self, forKey: .follow)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -212,6 +224,7 @@ struct LayerEdit: Codable, Equatable, Identifiable {
         try c.encodeIfPresent(region, forKey: .region)
         try c.encode(strength, forKey: .strength)
         try c.encode(style, forKey: .style)
+        try c.encodeIfPresent(follow, forKey: .follow)
     }
 }
 

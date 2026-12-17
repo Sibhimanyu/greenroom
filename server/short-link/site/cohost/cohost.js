@@ -97,9 +97,12 @@
     const cc = $("ccode");
     { const fromLink = (location.hash || "").replace(/^#/, ""); if (R.isCode(fromLink)) cc.value = R.groupCode(fromLink); }   // /cohost/#CODE: from the home page or the team QR
     cc.addEventListener("input", () => { const g = R.groupCode(cc.value); if (cc.value !== g) cc.value = g; });
-    if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
+    // A saved co-host place resumes, unless the link carries a different code: a new QR or link always wins over an old session.
+    const linked = fromHash();
+    if (s && s.token && R.isCode(s.code) && (!R.isCode(linked) || linked === s.code)) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
     else { forget(); if (R.isCode(R.cleanCode(cc.value)) && R.isCode(fromHash())) checkLink(R.cleanCode(cc.value)); else showJoin(); }
   }
+  function restart() { const c = R.cleanCode($("ccode").value); if (R.isCode(c) && R.isCode(fromHash())) checkLink(c); else showJoin(); }
   function fromHash() { return (location.hash || "").replace(/^#/, "").replace(/[^0-9]/g, ""); }
   // A link or QR to /cohost/#CODE: check the code with the server, then ask only for the name. A wrong-kind or ended code says so.
   async function checkLink(c) {
@@ -144,8 +147,10 @@
     for (;;) {
       const r = await call("GET", "/" + code + "/knock");
       if (gen !== knockGen) return;
+      // Resuming a saved place whose session is gone: start over at the join screen (with the link's code, if any), not a dead end.
+      if (r.status === 404 && resume) { forget(); return restart(); }
       if (r.status === 404) return endScreen("The session ended", "The host closed this session, or the code no longer works.", false);
-      if (r.status === 403) { forget(); return resume ? showJoin() : endScreen("You are no longer on the list", "Ask the host for the code.", false); }
+      if (r.status === 403) { forget(); return resume ? restart() : endScreen("You are no longer on the list", "Ask the host for the code.", false); }
       const st = r.ok && r.body && r.body.state;
       if (st === "allowed") {
         if (resume) call("POST", "/join", { code, cohostToken: token }, { noToken: true });   // tells the Mac we are back; failure is harmless

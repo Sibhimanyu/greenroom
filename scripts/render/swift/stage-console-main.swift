@@ -58,8 +58,8 @@ func sampleMoments() -> QuestionMoments {
     return m
 }
 
-func cards(twoCameras: Bool = false) -> [RecordLayoutRules.Card] {
-    RecordLayoutRules.cards(RecordArrangement(), RecordCombo(twoCameras: twoCameras, screen: true))
+func cards(twoCameras: Bool = false) -> [StageLayoutRules.Card] {
+    StageLayoutRules.cards(.init(screen: true, cameras: twoCameras ? ["a", "b"] : ["a"]), chosen: nil, overrides: StageLayoutRules.Overrides())
 }
 
 func baseModel() -> StageConsoleModel {
@@ -68,10 +68,11 @@ func baseModel() -> StageConsoleModel {
     m.elapsed = { _ in 768 }
     m.code = "202222"
     m.teamCode = "481903"
-    m.phase = .slides(current: 4, count: 12)
+    m.phase = .streaming   // presenting is a screen share on the room screen: no slides
     m.presentation = StageConsoleRules.presentationTile(m.phase, isSource: true)
     m.layoutCards = cards()
-    m.slideCards = [OwnSlideRules.Card(id: "s1", title: "Intro \u{00B7} 1", onAir: false), OwnSlideRules.Card(id: "s2", title: "Intro \u{00B7} 2", onAir: false)]
+    m.slideCards = [OwnSlideRules.Card(id: OwnSlideRules.presenterID, title: OwnSlideRules.presenterTitle, onAir: true, isPresenter: true), OwnSlideRules.Card(id: "s1", title: "Intro \u{00B7} 1", onAir: false), OwnSlideRules.Card(id: "s2", title: "Intro \u{00B7} 2", onAir: false)]
+    m.presenterThumbnail = sampleScreen()   // the presenter card's live picture (a drawn stand-in, never a real frame)
     m.questions = sampleQuestions
     m.moments = sampleMoments()
     m.hasQuestionsLink = true
@@ -189,4 +190,17 @@ MainActor.assumeIsolated {
         ending.endAsk = .init(kind: .endSession, title: StageSessionRules.endSessionWords(recording: true).title, keep: "Keep going", confirm: "End session", detail: "", startedAt: Date(), timeout: 6)
         render(page(ending), size: size, dark: dark, "console-end-asked-\(tag)-1512x945")
     }
+}
+
+/// A made-up presenter screen: a dark editor with a few coloured lines.
+func sampleScreen() -> CGImage? {
+    let w = 320, h = 180
+    guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    c.setFillColor(CGColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    let lines: [(CGFloat, CGFloat, CGFloat, CGColor)] = [(28, 140, 70, CGColor(red: 0.47, green: 0.75, blue: 0, alpha: 1)), (40, 124, 110, CGColor(red: 0.49, green: 0.83, blue: 0.99, alpha: 1)),
+                                                      (40, 108, 84, CGColor(red: 0.99, green: 0.9, blue: 0.54, alpha: 1)), (28, 92, 50, CGColor(red: 0.47, green: 0.75, blue: 0, alpha: 1)),
+                                                      (40, 76, 130, CGColor(red: 0.49, green: 0.83, blue: 0.99, alpha: 1)), (40, 60, 96, CGColor(red: 0.98, green: 0.66, blue: 0.83, alpha: 1))]
+    for (x, y, len, color) in lines { c.setFillColor(color); c.fill(CGRect(x: x, y: y, width: len, height: 6)) }
+    return c.makeImage()
 }

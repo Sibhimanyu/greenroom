@@ -36,7 +36,7 @@ test('the presenter link carries the team code, grouped or not', () => {
 test('tiles: projector, join card, clear (only with a question up), note, Clip, Add a presenter; never slide steps', () => {
   const base = { recording: false, clip: { available: true, reason: null }, projector: { title: 'Projector', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
   let t = R.tiles(base);
-  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'clip', 'addimage', 'pasteimage', 'presenter']);
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'clip', 'addslide', 'presenter']);
   assert.strictEqual(t.step, null);
   assert.strictEqual(t.tiles[0].on, false); assert.strictEqual(t.tiles[1].args.on, true);
   assert.strictEqual(t.tiles.find((x) => x.id === 'marker'), undefined, 'Add marker is gone');
@@ -44,7 +44,7 @@ test('tiles: projector, join card, clear (only with a question up), note, Clip, 
   assert.deepStrictEqual([clipTile.title, clipTile.sub, clipTile.enabled, clipTile.local, clipTile.act], ['Clip', 'Save the last few minutes', true, 'clipSheet', undefined]);
   t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Projector', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
     presenter: { slide: { current: 4, count: 12 }, prevTarget: 3, nextTarget: 5 } }));
-  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'clip', 'addimage', 'pasteimage', 'presenter']);
+  assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'clip', 'addslide', 'presenter']);
   assert.ok(t.tiles[0].on && t.tiles[1].on && t.tiles.find((x) => x.id === 'clip').enabled);
   assert.strictEqual(t.step, null, 'no slide steppers: presenting is screen share only');
   assert.strictEqual(t.tiles.find((x) => x.id === 'note').local, 'noteSheet');
@@ -485,4 +485,21 @@ test('paste: only image items are picked, named by type, and the outcome is deci
   assert.strictEqual(R.pasteOutcome(0, false), 'none');
   assert.strictEqual(R.pasteOutcome(0, true), 'target');
   assert.strictEqual(R.PASTE_NONE, 'Nothing to paste. Copy an image first.');
+});
+
+test('presenterThumb: the live picture when there is one, else why there is none', () => {
+  const card = (o) => ({ id: 'presenter', isPresenter: true, ...o });
+  const st = (connected, c) => ({ presenter: { connected }, slideCards: [c] });
+  const live = R.presenterThumb(st(true, card({ thumb: 'slide-presenter', thumbRev: 4 })));
+  assert.deepStrictEqual(live, { has: true, key: 'slide-presenter', rev: 4, label: '' });
+  assert.strictEqual(R.presenterThumb(st(true, card({ thumb: null, thumbRev: 0 }))).label, 'Waiting for the picture');
+  assert.strictEqual(R.presenterThumb(st(false, card({ thumb: null }))).label, 'No presenter yet');
+  assert.strictEqual(R.presenterThumb({ slideCards: [] }).has, false);
+});
+
+test('presenterThumbSig: changes with each new picture and when the picture appears or goes', () => {
+  const a = R.presenterThumbSig({ has: true, key: 'k', rev: 1, label: '' });
+  assert.notStrictEqual(a, R.presenterThumbSig({ has: true, key: 'k', rev: 2, label: '' }));
+  assert.strictEqual(a, R.presenterThumbSig({ has: true, key: 'k', rev: 1, label: '' }));
+  assert.notStrictEqual(a, R.presenterThumbSig({ has: false, key: '', rev: 0, label: 'No presenter yet' }));
 });

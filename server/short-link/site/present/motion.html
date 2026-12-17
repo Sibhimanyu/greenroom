@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Room-screen card motion (preview)</title>
+<!-- DEV ONLY, linked from nowhere. Previews the motion of the question card and the join card (QR) over the room picture. It runs the
+     same overlay.js and rules.js as the presenter page. The page is two things in one file: the controls (this) and, in the 16:9 frame,
+     the same file again with ?stage=1: a fake room picture with the real overlay markup (from shell.html), driven by postMessage. -->
+<link rel="stylesheet" href="present.css">
+<style>
+  body.motion { background: #14161a; color: #F2F4F7; min-height: 0; overflow: auto; }
+  .m-wrap { max-width: 1280px; margin: 0 auto; padding: 16px 20px 28px; }
+  .m-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+  .m-bar button { font: 600 14px var(--sans); color: #F2F4F7; background: rgba(255,255,255,.12); border: 0; border-radius: 999px; min-height: 38px; padding: 0 16px; cursor: pointer; }
+  .m-bar button:hover { background: rgba(255,255,255,.2); }
+  .m-bar button[aria-pressed="true"] { background: #78C000; color: #101828; }
+  .m-bar .sp { width: 14px; }
+  .m-bar .lbl { font: 700 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: #B4BCC8; margin-right: 2px; }
+  .m-frame { display: block; width: min(100%, calc((100vh - 150px) * 16 / 9)); aspect-ratio: 16 / 9; border: 0; border-radius: 10px; background: #000; margin: 0 auto; }
+  .m-note { color: #B4BCC8; font-size: 13.5px; margin: 12px 0 0; text-align: center; }
+  /* stage mode: the fake room */
+  body.mstage { background: #000; overflow: hidden; }
+  .room-fake { position: fixed; inset: 0; background:
+    radial-gradient(60% 50% at 30% 35%, #5b6a55 0%, transparent 70%),
+    radial-gradient(50% 60% at 78% 55%, #3a4658 0%, transparent 70%),
+    linear-gradient(180deg, #2c3138 0%, #1d2025 100%); }
+  .room-fake i { position: absolute; background: rgba(255,255,255,.1); border-radius: 6px; }
+  .room-fake .board { left: 8%; top: 10%; width: 46%; height: 42%; background: #e9ecea; border-radius: 4px; }
+  .room-fake .board::after { content: "Fake room picture"; position: absolute; left: 6%; top: 8%; font: 700 3.2vw var(--sans); color: #3b4a3a; }
+  .room-fake .p1 { left: 62%; top: 38%; width: 10%; height: 50%; border-radius: 40% 40% 6px 6px; background: rgba(20,24,30,.55); }
+  .room-fake .p2 { left: 76%; top: 46%; width: 9%; height: 42%; border-radius: 40% 40% 6px 6px; background: rgba(20,24,30,.45); }
+  .room-fake .desk { left: 0; right: 0; bottom: 0; height: 16%; border-radius: 0; background: rgba(0,0,0,.35); }
+</style>
+</head>
+<body>
+<script>
+(function () {
+  var stage = /[?&]stage=1/.test(location.search);
+  var t = "?t=" + Date.now();
+  function load(src) { return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src + t; s.onload = ok; s.onerror = no; document.body.appendChild(s); }); }
+
+  var QA = { text: "How does the grading work for the group project?", name: "Priya" };
+  var QB = { text: "Could you walk us through how the final grade is worked out, and whether the group project counts for more than the individual assignments or the same?", name: "Daniel Okonkwo" };
+
+  if (!stage) {
+    document.body.className = "motion";
+    document.body.innerHTML = '<div class="m-wrap"><div class="m-bar" id="bar"></div><iframe class="m-frame" id="frame" src="motion.html?stage=1" title="Room screen preview"></iframe>' +
+      '<p class="m-note">The room picture is fake; the cards are the real overlay code. "Slow motion" plays everything 4 times slower.</p></div>';
+    var frame = document.getElementById("frame"), bar = document.getElementById("bar"), timers = [];
+    var send = function (m) { frame.contentWindow.postMessage(m, "*"); };
+    var card = function (kind, c) { send({ cmd: "set", kind: kind, card: c }); };
+    var slow = 1;
+    var later = function (ms, fn) { timers.push(setTimeout(fn, ms * slow)); };
+    var join = { code: "483920", address: "greenroom.onslate.in/ask" };
+    var sequences = [
+      ["Show question A", function () { card("question", QA); }],
+      ["Show question B (long, 3 lines)", function () { card("question", QB); }],
+      ["Clear question", function () { card("question", null); }],
+      ["sp"],
+      ["Show join card", function () { card("join", join); }],
+      ["Hide join card", function () { card("join", null); }],
+      ["sp"],
+      ["Both", function () { card("join", join); card("question", QA); }],
+      ["Both: QR first, then question", function () { card("join", join); later(1800, function () { card("question", QA); }); }],
+      ["Both: question first, then QR", function () { card("question", QA); later(1800, function () { card("join", join); }); }],
+      ["Clear all", function () { card("question", null); card("join", null); }],
+    ];
+    sequences.forEach(function (s) {
+      if (s[0] === "sp") { var sp = document.createElement("span"); sp.className = "sp"; bar.appendChild(sp); return; }
+      var b = document.createElement("button"); b.type = "button"; b.textContent = s[0];
+      b.onclick = function () { timers.splice(0).forEach(clearTimeout); s[1](); };
+      bar.appendChild(b);
+    });
+    function toggle(label, key, on) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", "false");
+      b.onclick = function () { var v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(v)); on(v); };
+      bar.appendChild(b); return b;
+    }
+    var spc = document.createElement("span"); spc.className = "sp"; bar.appendChild(spc);
+    toggle("Slow motion ×4", "slow", function (v) { slow = v ? 4 : 1; send({ cmd: "slow", v: slow }); });
+    toggle("Reduced motion", "reduced", function (v) { send({ cmd: "reduced", on: v }); });
+    // Handy for a screenshot or a script: ?do=<index> runs that button after the frame has loaded.
+    var m = /[?&]do=(\d+)/.exec(location.search);
+    if (m) frame.onload = function () { setTimeout(function () { bar.querySelectorAll("button")[+m[1]].click(); }, 300); };
+    return;
+  }
+
+  // ---- stage mode: the fake room and the real overlay
+  document.body.className = "mstage staging";
+  load("rules.js").then(function () { return load("overlay.js"); }).then(function () { return load("../ask/qrencode.js"); }).then(function () {
+    return fetch("shell.html" + t).then(function (r) { return r.text(); });
+  }).then(function (html) {
+    var doc = new DOMParser().parseFromString(html, "text/html");
+    var wrap = document.createElement("div"); wrap.id = "stage";
+    wrap.innerHTML = '<div class="room-fake"><i class="board"></i><i class="p1"></i><i class="p2"></i><i class="desk"></i></div>';
+    wrap.appendChild(document.importNode(doc.getElementById("overlay"), true));
+    document.body.appendChild(wrap);
+    // A real QR as a PNG data URL, like the Mac sends: 12 px modules, 4 module quiet zone.
+    var qr = GRQR.encode("https://greenroom.onslate.in/ask/483920"), N = qr.size, S = 12, Q = 4, c = document.createElement("canvas");
+    c.width = c.height = (N + 2 * Q) * S; var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
+    for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) if (qr.get(x, y)) g.fillRect((x + Q) * S, (y + Q) * S, S, S);
+    var png = c.toDataURL("image/png");
+    var $ = function (id) { return document.getElementById(id); };
+    var ov = GreenroomOverlay.create({ ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
+      ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode") });
+    window.addEventListener("message", function (e) {
+      var m = e.data || {};
+      if (m.cmd === "set") { var cd = m.card; if (cd && m.kind === "join") cd = Object.assign({ qr: png }, cd); ov.set(m.kind, cd); }
+      else if (m.cmd === "slow") GreenroomOverlay.timeScale = m.v;
+      else if (m.cmd === "reduced") document.documentElement.classList.toggle("sim-reduced", !!m.on);
+    });
+  });
+})();
+</script>
+</body>
+</html>

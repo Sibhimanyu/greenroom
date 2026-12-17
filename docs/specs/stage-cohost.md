@@ -283,3 +283,19 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
    inbox → `StageConsoleActions`; the session code shown for co-hosting and the co-host list in the console.
 3. Desktop page. 4. Phone page. 5. Slide upload, notes, sound levels.
 Each step checked with `scripts/check.sh` and the server's `npm test`; publishing the website asks first.
+
+## Note 2026-12-17: Add slide opens our dialog; the presenter's screen is live
+
+- **Add slide.** The Screen row's dashed card and the one "Add slide" tile (it replaces the Add image and Paste image tiles) open the
+  "Add to Screen" dialog empty, never the system picker. It is a drop zone (a drop anywhere on it works, clicking it opens the picker) with
+  three choices: Photo library (`image/*`, no capture), Paste (one tap reads the clipboard; the touch-and-hold target only when reading is
+  missing or refused; Cmd/Ctrl+V also works) and Files (images and PDFs). Files move it to the review step as before.
+- **Presenter thumbnail.** The presenter's card carries a live picture like a host image does. The Mac makes a 320 px-wide JPEG (the existing
+  thumb budget: 20 KB, server cap `MAX_THUMB_BYTES`) from `PresentationFeed.presenterPicture()` (the presenter's own picture, never the host's
+  slide on air or the cards over it) and uploads it under the key `slide-presenter`; the server needed no change (one key, replaced each time,
+  `rev` bumps). Cadence: looked at once a second, made at most every 3 s and only when the picture moved, only while a co-host is in (and, for
+  the console's own copy, while the console is open); never on the main thread for scaling or JPEG. When the presenter or the picture goes,
+  the thumb is dropped from the snapshot and the page shows the icon with "No presenter yet" / "Waiting for the picture". The Stage console's
+  presenter card shows the same image locally, with no network.
+- **Change the screen?** On the page the dialog's "Room screen will show" is the large current presenter picture with a Live tag, and it
+  swaps as each new `thumbRev` arrives while the dialog is open. "Now:" is what is on air.

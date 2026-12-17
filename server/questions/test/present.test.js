@@ -608,3 +608,131 @@ test('the one way to present: the page, the shell and the bootstrap carry no lin
   assert.ok(!fs.existsSync(path.join(dir, 'deck')), 'the deck service worker is gone');
   assert.ok(!/function|=>/.test(fs.readFileSync(path.join(dir, 'unzip.js'), 'utf8').replace(/\/\/.*$/gm, '')), 'unzip.js is an empty file now');
 });
+
+// ---- the motion of the room-screen cards (rules.js "Motion of the room-screen cards")
+const { encode: qrEncode } = require('../../short-link/site/ask/qrencode.js');
+const qrMatrix = (text) => { const q = qrEncode(text); const dark = new Uint8Array(q.size * q.size); for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) dark[y * q.size + x] = q.get(x, y) ? 1 : 0; return { n: q.size, dark }; };
+
+test('motion: what a change needs is in, switch, out or none', () => {
+  const k = (t) => Rules.cardKey('question', t === null ? null : { text: t, name: 'A' });
+  assert.deepStrictEqual([[null, null], [null, 'x'], ['x', null], ['x', 'x'], ['x', 'y']].map(([a, b]) => Rules.cardTransition(a === null ? null : k(a), b === null ? null : k(b))), ['none', 'in', 'out', 'none', 'switch']);
+  assert.notStrictEqual(Rules.cardKey('question', { text: 'a', name: 'x' }), Rules.cardKey('question', { text: 'a', name: 'y' }));
+  assert.strictEqual(Rules.cardKey('join', null), null);
+});
+
+test('motion: question plans: in ~0.9 s, switch ~1 s, out 260 ms, reduced is a 150 ms fade', () => {
+  const inn = Rules.questionPlan('in', 3, false);
+  assert.strictEqual(inn.card.ms, 560); assert.strictEqual(inn.card.rise, 24);
+  assert.ok(inn.bar.delay >= 200 && inn.bar.delay < inn.lines[0].delay);
+  assert.deepStrictEqual(inn.lines.map((l) => l.delay - inn.lines[0].delay), [0, 90, 180]);
+  assert.ok(inn.lines.every((l) => l.ms === 380 && l.rise === 4));
+  assert.ok(inn.name.delay >= inn.lines[2].delay && inn.name.ms === 200);
+  assert.ok(inn.total >= 850 && inn.total <= 1000, 'in total ' + inn.total);
+  assert.strictEqual(Rules.questionPlan('in', 20, false).lines.length, 6);   // the card shows at most six lines
+  const out = Rules.questionPlan('switchOut', 0, false), sw = Rules.questionPlan('switchIn', 3, false);
+  assert.strictEqual(out.text.ms, 220); assert.strictEqual(sw.height.ms, 340);
+  const sTotal = out.total + sw.total; assert.ok(sTotal >= 900 && sTotal <= 1100, 'switch total ' + sTotal);
+  assert.deepStrictEqual(Rules.questionPlan('out', 0, false), { ms: 260, drop: 8 });
+  assert.deepStrictEqual(Rules.questionPlan('out', 0, true), { ms: 150, drop: 0 });
+  const r = Rules.questionPlan('in', 3, true); assert.strictEqual(r.card.rise, 0); assert.strictEqual(r.lines.length, 0); assert.strictEqual(r.bar, null);
+  assert.strictEqual(Rules.questionPlan('switchIn', 3, true).height, null);
+  assert.strictEqual(Rules.questionPlan('in', 2, false, 80).card.delay, 80);   // a question that waits for the join card to settle
+});
+
+test('motion: the hop: 24 px low, one overshoot of 6 px, lands on 0; fades in early; squash is subtle', () => {
+  assert.deepStrictEqual(Rules.cardHop(0), { y: 24, sy: 1, a: 0 });
+  assert.deepStrictEqual(Rules.cardHop(1), { y: 0, sy: 1, a: 1 });
+  assert.ok(Math.abs(Rules.cardHop(.6).y + 6) < 1e-9);
+  let min = 99, minAt = 0, crossings = 0, prev = Rules.cardHop(0).y, minSy = 1;
+  for (let i = 1; i <= 560; i++) { const h = Rules.cardHop(i / 560); if (h.y < min) { min = h.y; minAt = i / 560; } if ((prev > 0) !== (h.y > 0) && h.y !== 0) crossings++; prev = h.y; minSy = Math.min(minSy, h.sy); assert.ok(h.a >= 0 && h.a <= 1); }
+  assert.ok(Math.abs(min + 6) < .2 && Math.abs(minAt - .6) < .02); assert.strictEqual(crossings, 1);   // one overshoot only
+  assert.ok(minSy >= .995 && minSy < 1); assert.strictEqual(Rules.cardHop(.4).a, 1);
+  assert.strictEqual(Rules.CARD_HOP.ms, Rules.CARD_MOTION.question.in.ms);
+});
+
+test('motion: a line unveils left to right behind a feathered edge, rising 4 px', () => {
+  const a = Rules.lineReveal(0), b = Rules.lineReveal(.5), c = Rules.lineReveal(1);
+  assert.deepStrictEqual([a.edge, a.rise], [0, 4]); assert.ok(b.edge > 0 && b.edge < c.edge && b.rise < 4);
+  assert.strictEqual(c.edge, 1 + Rules.REVEAL.feather); assert.strictEqual(c.rise, 0);
+  const l = (n) => Array.from({ length: n }, (_, i) => [i]);
+  assert.strictEqual(Rules.foldLines(l(3)).length, 3);
+  const f = Rules.foldLines(l(9)); assert.strictEqual(f.length, 6); assert.strictEqual(f[5].length, 4);
+});
+
+test('motion: layouts: a lone question low and wide, a lone join card centred, both side by side', () => {
+  assert.deepStrictEqual(Rules.cardLayout({}), { question: null, join: null, scrim: 0 });
+  assert.deepStrictEqual(Rules.cardLayout({ question: true }).question, { x: 18, w: 64, bottom: 5 });
+  const j = Rules.cardLayout({ join: true }); assert.strictEqual(j.join.anchor, 'center'); assert.strictEqual(j.join.x + j.join.w / 2, 50); assert.strictEqual(j.join.scale, 1);
+  const b = Rules.cardLayout({ question: true, join: true });
+  assert.strictEqual(b.question.x, 3); assert.strictEqual(b.join.anchor, 'bottom'); assert.strictEqual(b.question.bottom, b.join.bottom);
+  assert.ok(b.question.x + b.question.w < b.join.x, 'no overlap'); assert.ok(b.join.x + b.join.w <= 100 - b.question.x + 1e-9, 'equal margins');
+  assert.ok(Math.abs(b.join.w - 32 * b.join.scale) < 1e-9);   // the panel is the lone card, scaled
+  assert.ok(b.scrim < j.scrim && b.scrim > 0);
+  assert.ok(Rules.layoutMoved(j.join, b.join) && !Rules.layoutMoved(j.join, Rules.cardLayout({ join: true }).join) && !Rules.layoutMoved(null, b.join));
+  assert.strictEqual(Rules.glidePlan(false).ms, 320); assert.strictEqual(Rules.glidePlan(true).crossfade, true);
+});
+
+test('motion: join plan: 1.2 to 1.8 s alone, quicker (0.65) in the side panel, reduced is a plain fade with the QR whole', () => {
+  const lone = Rules.joinPlan(false, false), quick = Rules.joinPlan(false, true);
+  assert.strictEqual(Rules.joinPlan.length, 2, 'no variant any more');
+  assert.ok(lone.total >= 1200 && lone.total <= 1800, 'lone ' + lone.total); assert.ok(quick.total < lone.total && quick.total >= 700 && quick.total <= 1200, 'quick ' + quick.total);
+  assert.ok(Math.abs(quick.qr.total / lone.qr.total - .65) < 1e-9); assert.ok(quick.digits.each < lone.digits.each && quick.digits.rolls === lone.digits.rolls);
+  assert.ok(Math.abs(quick.qr.gap - lone.qr.gap) < 1e-12 && quick.qr.shade === lone.qr.shade, 'shape numbers are never scaled');
+  assert.ok(lone.digits.total <= lone.qr.total + 400, 'the digits follow the QR closely');
+  assert.strictEqual(Rules.joinPlan(true, false).qr, null); assert.strictEqual(Rules.joinPlan(true, false).card.ms, 150); assert.strictEqual(Rules.joinPlan(true, true).digits, null);
+  assert.strictEqual(lone.out.ms, 250); assert.deepStrictEqual([lone.qr.total, lone.qrStart, lone.digits.start, lone.addr.start, lone.card.ms], [1300, 80, 800, 1000, 480]);
+  assert.strictEqual(Rules.QR_VARIANTS, undefined); assert.strictEqual(Rules.EASE.back, undefined);
+});
+
+test('motion: qr grid size from the finder pattern', () => {
+  assert.strictEqual(Rules.qrGridSize(29 * 12, 7 * 12), 29); assert.strictEqual(Rules.qrGridSize(21, 7), 21);
+  assert.strictEqual(Rules.qrGridSize(100, 0), 0); assert.strictEqual(Rules.qrGridSize(23, 7), 0);
+});
+
+// "settled" = a dark module drawn exactly as in the real code
+const settled = (f, i) => f.a[i] === 1 && f.sx[i] === 1 && f.sy[i] === 1 && f.face[i] === 1 && f.shade[i] === 0;
+test('motion: QR entrance (flip board): deterministic, starts empty, ends on the true QR', () => {
+  const m = qrMatrix('https://greenroom.onslate.in/ask/483920'), seed = Rules.seedOf('483920'), T = Rules.joinPlan(false, false).qr, n = m.n, k = n * n;
+  assert.strictEqual(Rules.seedOf('483920'), Rules.seedOf('483920')); assert.notStrictEqual(Rules.seedOf('483920'), Rules.seedOf('483921'));
+  const f = (t, out) => Rules.qrFrame(m, seed, t, T, out), snap = (fr) => JSON.stringify(['on', 'a', 'sx', 'sy', 'face', 'shade'].map((p) => Array.from(fr[p])));
+  // before 0: nothing; at 0: nothing whole yet
+  assert.ok(Array.from(f(-1).a).every((a) => a === 0));
+  { const z = f(0); let whole = 0; for (let i = 0; i < k; i++) if (m.dark[i] && settled(z, i)) whole++; assert.strictEqual(whole, 0, 'nothing whole at 0'); assert.ok(!z.done); }
+  // pure: the same inputs, the same picture (also with a reused buffer, dirty from another time)
+  for (const t of [150, 400, 700, 1000, T.total - 10]) assert.strictEqual(snap(f(t)), snap(f(t)), 'at ' + t);
+  const buf = Rules.qrBuffers(n); f(900, buf); f(50, buf); assert.strictEqual(snap(f(700, buf)), snap(f(700)));
+  assert.notStrictEqual(snap(Rules.qrFrame(m, Rules.seedOf('111111'), 400, T)), snap(f(400)), 'the seed matters');
+  // the end: exactly the real code, whole; nothing is drawn where the code is light
+  const e = f(T.total); assert.ok(e.done && !f(T.total - 1).done && f(T.total + 500).done);
+  assert.deepStrictEqual(Array.from(e.on), Array.from(m.dark));
+  for (let i = 0; i < k; i++) { if (m.dark[i]) assert.ok(settled(e, i), 'module ' + i); else assert.strictEqual(e.a[i], 0); }
+  // always sane
+  for (let t = 0; t <= T.total; t += 37) {
+    const fr = f(t); for (let i = 0; i < k; i++) { assert.ok(fr.a[i] >= 0 && fr.a[i] <= 1 + 1e-6 && Number.isFinite(fr.sx[i] + fr.sy[i]) && fr.sx[i] >= 0 && fr.sy[i] >= 0, t + ' ' + i); assert.ok(fr.shade[i] >= 0 && fr.shade[i] <= 1); }
+  }
+  // it takes time: part-way through, some modules are whole and some are not
+  const mid = f(T.total * .6); let whole = 0, dark = 0; for (let i = 0; i < k; i++) if (m.dark[i]) { dark++; if (settled(mid, i)) whole++; }
+  assert.ok(whole > 0 && whole < dark, 'mid-way ' + whole + '/' + dark);
+  // the quick one has the same shape, sooner
+  const Q = Rules.joinPlan(false, true).qr; { const qa = Rules.qrFrame(m, seed, Q.total * .6, Q), la = f(T.total * .6); for (const p of ['a', 'sx', 'sy']) for (let i = 0; i < k; i++) assert.ok(Math.abs(qa[p][i] - la[p][i]) < 1e-3, p + ' ' + i); }
+});
+test('motion: flap: a pale tile board, each tile flips (scaleY through 0) to its true colour, diagonal cascade', () => {
+  const m = qrMatrix('https://greenroom.onslate.in/ask/483920'), seed = Rules.seedOf('483920'), T = Rules.joinPlan(false, false).qr, n = m.n;
+  const board = Rules.qrFrame(m, seed, T.flipStart - 5, T); assert.ok(Array.from(board.face).every((v) => v === 0) && Math.abs(board.sx[0] - T.gap) < 1e-6 && board.a[0] > .5, 'a board of pale back faces, with gaps');
+  const flipAt = (x, y) => { for (let t = 0; t < T.total; t += 4) if (Rules.qrFrame(m, seed, t, T).face[y * n + x] === 1) return t; return Infinity; };
+  assert.ok(flipAt(0, 0) < flipAt(n - 1, n - 1) - 400 && Math.abs(flipAt(n - 1, 0) - flipAt(0, n - 1)) < 250, 'top-left first, bottom-right last');
+  // mid-flip a tile is thin and shaded
+  let thin = 0; for (let t = 0; t < T.total; t += 8) { const f = Rules.qrFrame(m, seed, t, T); for (let i = 0; i < n * n; i++) if (f.sy[i] < .3) { thin++; assert.ok(f.shade[i] > .15 && f.shade[i] <= T.shade); } }
+  assert.ok(thin > 50);
+});
+
+test('motion: the digits flip like a split-flap, left to right, whole at the end', () => {
+  const seed = Rules.seedOf('483920'), g = '483 920', D = Rules.joinPlan(false, false).digits;
+  const empty = Rules.digitFrame(g, seed, 0, D); assert.strictEqual(empty.length, 6); assert.ok(empty.every((e) => e.a === 0));
+  const part = Rules.digitFrame(g, seed, D.start + D.each * 2 + D.ms * .5, D); assert.ok(part[0].a > 0 && part[5].a === 0, 'left to right');
+  assert.deepStrictEqual(Rules.digitFrame(g, seed, D.start + D.each * 2 + D.ms * .5, D), part);
+  assert.deepStrictEqual(Rules.digitFrame(g, seed, D.total, D), ['4', '8', '3', '9', '2', '0'].map((ch) => ({ ch, a: 1, sy: 1 })));
+  const seen = new Set();
+  for (let t = D.start; t < D.start + D.ms; t += 6) { const e = Rules.digitFrame(g, seed, t, D)[0]; seen.add(e.ch); assert.ok(/^\d$/.test(e.ch)); if (e.sy < .5) assert.ok(e.a < 1); }
+  assert.ok(seen.size >= 2, 'rolls through other digits'); assert.ok(Array.from({ length: 50 }, (_, i) => Rules.digitFrame(g, seed, D.start + i * 6, D)[0].sy).some((s) => s < .2), 'goes edge-on');
+});

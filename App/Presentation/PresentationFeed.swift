@@ -79,9 +79,14 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The finished card pictures for the cards up (and those on their way in or out) at some slide size, made on
     /// `overlayQueue` and swapped in under the lock.
     private var layer: StageCardDrawing.Layer?
-    /// S9.10: the motion of each place. Pure values; the Mac's drawing reads them at its own clock (`CardMotion`).
-    private var questionMotion = CardTrack<StageCardItem>()
-    private var joinMotion = CardTrack<StageCardItem>()
+    /// S9.10: the motion of the cards, one pure value (`CardsTimeline`, the Mac's copy of the presenter page's motion). The
+    /// Mac's drawing reads it at its own clock.
+    private var timeline = CardsTimeline()
+    /// The motion's last painted frame (made by the clock's tick, off the lock) and the cards at rest as they were last drawn,
+    /// which is what a reader sees in the moment between a change and the first painted frame.
+    private var dynamicOverlay: StageCardDrawing.Overlay?
+    private var restOverlay: StageCardDrawing.Overlay?
+    private var painter: StageCardPainter?
     /// Ticks the picture's sequence while a card moves, so the Projector and the recorder draw each frame of it.
     private var motionClock: DispatchSourceTimer?
     private let motionQueue = DispatchQueue(label: "greenroom.stage.cards.clock", qos: .userInteractive)
@@ -102,15 +107,34 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         return (pictureWithCardsLocked(), seq)
     }
 
+    /// The presenter's own picture (their video, or a still of it), without the host's slide on air or any cards drawn over it,
+    /// for the small live thumbnail in the Screen row. Nil when there is none: nothing arrived yet, or a Stop / lost link card
+    /// is up. `seq` is the same counter `latestPicture` uses, so a caller can tell whether anything moved.
+    func presenterPicture() -> (image: CIImage?, seq: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        if statusCard != nil { return (nil, seq) }
+        return (still ?? image, seq)
+    }
+
     /// The slot's picture while no presenter has shared yet (stage-mode S2.6), made once.
     private static let noPresenterCard: CIImage? = StageCardDrawing.noPresenterCard()
 
     /// Under the lock. The question and join cards are on top of WHATEVER the slot holds (owner, 2026-12-16: "those are
     /// master"): a slide of the host's, the presenter's picture, a status card, or nothing yet (then a plain backdrop).
     private func pictureWithCardsLocked() -> CIImage? {
-        let sprites = macOn ? motionSprites(at: Self.now()) : []
-        guard !sprites.isEmpty, let layer else { return slotPicture }
-        return StageCardDrawing.compose(slotPicture ?? Self.backdrop, layer: layer, sprites: sprites)
+        guard macOn, let layer else { return slotPicture }
+        let now = Self.now()
+        let overlay: StageCardDrawing.Overlay
+        if timeline.isAnimating(at: now) {
+            // In motion: the clock's last painted frame (until its first one, the cards as they were at rest).
+            guard let o = dynamicOverlay ?? restOverlay else { return slotPicture }
+            overlay = o
+        } else {
+            overlay = StageCardDrawing.restOverlay(timeline.frame(at: now), layer: layer)
+            restOverlay = overlay
+        }
+        guard !overlay.images.isEmpty || overlay.scrim > 0.001 else { return slotPicture }
+        return StageCardDrawing.compose(slotPicture ?? Self.backdrop, layerSize: layer.size, overlay: overlay)
     }
 
     /// Under the lock: the one picture in the slot, without cards.
@@ -136,11 +160,26 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Under the lock: the Mac composites the cards over the picture `latestPicture()` would return (S9.9). A card
     /// that is going out is still drawn until its motion ends.
-    private func macDrawsCards() -> Bool { macOn && !motionSprites(at: Self.now()).isEmpty }
+    private func macDrawsCards() -> Bool { macOn && timeline.isVisible(at: Self.now()) }
 
-    /// Under the lock: every card to draw at `now`, back to front (the join card's first).
-    private func motionSprites(at now: TimeInterval) -> [CardSprite<StageCardItem>] {
-        joinMotion.sprites(at: now) + questionMotion.sprites(at: now)
+    /// Under the lock: what the layer must hold. Every card on the picture now (parts, for the motion) and every card the motion
+    /// ends on (its finished picture, for the rest).
+    private func wantedCards(at now: TimeInterval) -> [StageCardDrawing.Want] {
+        var out: [StageCardDrawing.Want] = []
+        func add(_ item: StageCardItem, _ w: Double, rest: Bool) {
+            if let i = out.firstIndex(where: { $0.item == item && abs($0.w - w) < 1e-6 }) { out[i].rest = out[i].rest || rest }
+            else { out.append(.init(item: item, w: w, rest: rest)) }
+        }
+        let current = timeline.frame(at: now), settled = timeline.frame(at: now + 3600)
+        for (frame, rest) in [(current, !current.moving), (settled, true)] {
+            for j in frame.joins { add(.join(j.card), j.w, rest: rest) }
+            for q in frame.questions {
+                add(.question(q.card), q.w, rest: rest)
+                if let from = q.heightFrom { add(.question(from), q.w, rest: false) }
+                for t in q.texts { add(.question(t.card), q.w, rest: false) }
+            }
+        }
+        return out
     }
 
     /// Under the lock: what the screen slot holds, for `CardOwnerRules`.
@@ -200,8 +239,16 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         cards = new
         let now = Self.now()
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        questionMotion.set(new.question.map { .question($0) }, at: now, reduceMotion: reduce)
-        joinMotion.set(new.join.map { .join($0) }, at: now, reduceMotion: reduce)
+        let width = StageCardDrawing.drawSize(of: cardBase)?.width ?? StageFrame.output.width
+        let lines: (StageCards.Question) -> Int = { StageCardDrawing.lineCount($0, width: width) }
+        // A question going away goes first; otherwise the join card goes first, so the question can wait for it to settle (the page's order too).
+        if new.question == nil {
+            timeline.setQuestion(nil, at: now, reduced: reduce, lineCount: lines)
+            timeline.setJoin(new.join, at: now, reduced: reduce)
+        } else {
+            timeline.setJoin(new.join, at: now, reduced: reduce)
+            timeline.setQuestion(new.question, at: now, reduced: reduce, lineCount: lines)
+        }
         seq &+= 1
         startMotionClockLocked()
         lock.unlock()
@@ -234,8 +281,8 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         macOn = mac
         if flipped {
             // The Mac starts (or stops) drawing cards the room already has: they are simply there, no entrance (S9.10).
-            questionMotion.snap(to: cards.question.map { .question($0) })
-            joinMotion.snap(to: cards.join.map { .join($0) })
+            timeline.snap(question: cards.question, join: cards.join)
+            dynamicOverlay = nil; restOverlay = nil
             seq &+= 1
         }
         lock.unlock()
@@ -256,14 +303,14 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     private func prepareLayer() {
         lock.lock()
         let now = Self.now()
-        let items = motionSprites(at: now).map(\.card)
-        guard macOn, !items.isEmpty, let size = StageCardDrawing.drawSize(of: cardBase) else { lock.unlock(); return }
-        if let layer, layer.size == size, items.allSatisfy({ layer.piece(for: $0) != nil }) { lock.unlock(); return }
+        let wants = wantedCards(at: now)
+        guard macOn, !wants.isEmpty, let size = StageCardDrawing.drawSize(of: cardBase) else { lock.unlock(); return }
+        if let layer, layer.size == size, wants.allSatisfy({ layer.holds($0) }) { lock.unlock(); return }
         layerGeneration += 1
         let generation = layerGeneration, previous = layer
         lock.unlock()
         overlayQueue.async { [weak self] in
-            let made = StageCardDrawing.makeLayer(items, size: size, reusing: previous)
+            let made = StageCardDrawing.makeLayer(wants, size: size, reusing: previous)
             guard let self else { return }
             self.lock.lock()
             if self.layerGeneration == generation {
@@ -278,7 +325,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// draw the next frame of the motion); when the motion ends it ticks once more for the picture at rest, frees the
     /// pictures nothing needs, and stops.
     private func startMotionClockLocked() {
-        guard macOn, motionClock == nil, questionMotion.isAnimating(at: Self.now()) || joinMotion.isAnimating(at: Self.now()) else { return }
+        guard macOn, motionClock == nil, timeline.isAnimating(at: Self.now()) else { return }
         let timer = DispatchSource.makeTimerSource(queue: motionQueue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(16), leeway: .milliseconds(2))
         timer.setEventHandler { [weak self] in self?.motionTick() }
@@ -286,16 +333,37 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         timer.resume()
     }
 
+    /// One tick of the clock, on `motionQueue`: paints the frame of the motion for `now` (off the lock: this is where the cost
+    /// is), then publishes it. Readers only ever pick up the finished picture.
     private func motionTick() {
         lock.lock()
         let now = Self.now()
-        let moving = macOn && (questionMotion.isAnimating(at: now) || joinMotion.isAnimating(at: now))
-        if !moving {
+        let frame = macOn && timeline.isAnimating(at: now) ? timeline.frame(at: now) : nil
+        let layer = self.layer
+        var painter = self.painter
+        lock.unlock()
+        var overlay: StageCardDrawing.Overlay?
+        if let frame, let layer {
+            if painter?.size != layer.size { painter = StageCardPainter(size: layer.size) }
+            overlay = painter?.overlay(for: frame, layer: layer)
+        }
+        lock.lock()
+        self.painter = painter
+        let after = Self.now()
+        if macOn && timeline.isAnimating(at: after) {
+            if let overlay { dynamicOverlay = overlay }
+        } else {
+            // The motion is over: the cards are at rest (their finished pictures), the motion's memory is freed, one last tick.
             motionClock?.cancel(); motionClock = nil
-            questionMotion.prune(at: now); joinMotion.prune(at: now)
-            if let kept = layer {
-                let wanted = motionSprites(at: now).map(\.card)
-                layer = wanted.isEmpty ? nil : StageCardDrawing.Layer(size: kept.size, pieces: kept.pieces.filter { p in wanted.contains(p.item) })
+            dynamicOverlay = nil
+            self.painter = nil
+            if let kept = self.layer {
+                let wants = wantedCards(at: after)
+                self.layer = wants.isEmpty ? nil : StageCardDrawing.Layer(
+                    size: kept.size,
+                    pieces: kept.pieces.filter { p in wants.contains { $0.rest && $0.item == p.item && abs($0.w - p.w) < 1e-6 } },
+                    questions: kept.questions.filter { p in wants.contains { $0.item == .question(p.question) } },
+                    joins: kept.joins.filter { p in wants.contains { $0.item == .join(p.join) } })
             }
         }
         seq &+= 1
@@ -475,7 +543,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; ownSlide = nil; ownSlideOffAirAt = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; questionMotion.snap(to: cards.question.map { .question($0) }); joinMotion.snap(to: cards.join.map { .join($0) }); shareKind = .unknown; seq &+= 1
+        lock.lock(); image = nil; ownSlide = nil; ownSlideOffAirAt = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; timeline.snap(question: cards.question, join: cards.join); dynamicOverlay = nil; restOverlay = nil; shareKind = .unknown; seq &+= 1
         let had = dropStillLocked(); let hook = stillHook
         lock.unlock()
         if had { hook?(.gone) }

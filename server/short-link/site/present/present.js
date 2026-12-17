@@ -7,10 +7,15 @@
 "use strict";
 (function () {
   // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
-  if (window.GreenroomApi) return main();
-  var s = document.createElement("script"); s.src = "/shared/api.js?t=" + Date.now(); s.onload = main;
-  s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
-  document.body.appendChild(s);
+  // Also overlay.js (the cards' look and motion, shared with motion.html), loaded the same way.
+  var pending = ["/shared/api.js", "/present/overlay.js"].filter(function (src) { return !(src.indexOf("api") > 0 ? window.GreenroomApi : window.GreenroomOverlay); });
+  if (!pending.length) return main();
+  var left = pending.length;
+  pending.forEach(function (src) {
+    var s = document.createElement("script"); s.src = src + "?t=" + Date.now(); s.onload = function () { if (--left === 0) main(); };
+    s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
+    document.body.appendChild(s);
+  });
   function main() {
   const Rules = window.GreenroomRules;
   const $ = (id) => document.getElementById(id);
@@ -449,33 +454,9 @@
 
   // The top layer: cards the Mac pushes over the slides (or the framed page); a null card clears that kind. Text only,
   // never HTML. Kinds are independent: a question and the join card can both be up. The look is present.css.
-  function setShown(node, on) {
-    clearTimeout(node._hideTimer);
-    if (on) { node.hidden = false; void node.offsetWidth; node.classList.add("show"); }
-    else {
-      node.classList.remove("show");
-      const wait = reduceMotion && reduceMotion.matches ? 0 : 280;
-      node._hideTimer = setTimeout(() => { node.hidden = true; }, wait);
-    }
-  }
-  const cardsUp = { question: false, join: false };
-  function setOverlay(kind, card) {
-    if (kind in cardsUp) { cardsUp[kind] = !!card; setShown(el.ovScrim, Rules.dims(cardsUp)); }
-    if (kind === "question") {
-      if (card) { el.qText.textContent = String(card.text || ""); el.qName.textContent = String(card.name || ""); }
-      setShown(el.ovQuestion, !!card);
-    } else if (kind === "join") {
-      if (card) {
-        el.jAddr.textContent = String(card.address || ""); el.jCode.textContent = Rules.groupCode(card.code || "");
-        const qr = String(card.qr || "");
-        if (qr.indexOf("data:image/png;base64,") === 0) el.jQr.src = qr; else el.jQr.removeAttribute("src");
-      }
-      setShown(el.ovJoin, !!card);
-    } else {
-      if (card) { el.ovTitle.textContent = String(card.title || ""); el.ovTitle.hidden = !card.title; el.ovBody.textContent = String(card.body || ""); }
-      setShown(el.ovCard, !!card);
-    }
-  }
+  // The motion and layout are overlay.js (numbers in rules.js); the same code runs in motion.html.
+  const Overlay = window.GreenroomOverlay.create(el);
+  const setOverlay = Overlay.set;
   // ---------- The host's slide (stage-webrtc.md "The host's slide"): the Mac has one of its own slides on air. It shows full bleed above
   // the room picture (below the cards), or, on the Ready screen, small inside the page with one line. Pictures
   // arrive on `control`, once each (kept by id: a few); the newest wish wins and a half-sent older picture never shows.
@@ -534,7 +515,7 @@
     el.hsInline.hidden = !(place === "inline" && url);
     el.hsCaption.textContent = Rules.HOST_SLIDE.caption;
   }
-  function clearOverlays() { setOverlay("card", null); setOverlay("question", null); setOverlay("join", null); }
+  function clearOverlays() { Overlay.clear(); }
 
   // ---------- leaving a presentation
   // Everything on the stage goes quiet: no capture, no full screen, no cards.

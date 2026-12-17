@@ -640,6 +640,226 @@
   };
   Rules.hostSlideFade = function (reduced) { return reduced ? 0 : Rules.HOST_SLIDE.fadeMs; };
 
+  // ---------- Motion of the room-screen cards (owner, 2026-12-17: "questions coming in", a QR that assembles, a calm switch).
+  // Everything here is a number or a pure function of time, so the Mac's drawing (StageCardDrawing) can play the same curves
+  // frame by frame: opacity, translate, scale, wipe and per-module timing only. No blur, no physics. Times are milliseconds.
+  Rules.EASE = {
+    out: function (p) { p = Math.min(1, Math.max(0, p)); return 1 - Math.pow(1 - p, 3); },
+    inOut: function (p) { p = Math.min(1, Math.max(0, p)); return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; },
+  };
+  // CSS spellings of the same curves, for the page.
+  Rules.EASE_CSS = { soft: "cubic-bezier(.22, 1, .36, 1)", out: "cubic-bezier(.215, .61, .355, 1)", inOut: "cubic-bezier(.645, .045, .355, 1)", in: "cubic-bezier(.55, .055, .675, .19)" };
+  Rules.CARD_MOTION = {
+    question: {
+      in: { ms: 560, rise: 24 }, bar: { delay: 280, ms: 380 }, lineBase: 340, lineStagger: 90, lineMs: 380, lineRise: 4, nameGap: 220, nameMs: 200, maxLines: 6,
+      switchOut: { ms: 220, rise: 6 }, height: { ms: 340 }, barRetract: { ms: 220 }, barRewipe: { ms: 280 }, switchBase: 160,
+      out: { ms: 260, drop: 8 },
+    },
+    // The join card. Its QR comes in as a "Flip board" (owner, 2026-12-17: chosen from four): every module is a pale tile on a departure
+    // board; the tiles flip over, a diagonal cascade, to show their true colour, and the code's digits flip like a split-flap. Every
+    // time below is ms from `qrStart`, and alone; `quick` (a question is already up, so the card is the small side panel) plays
+    // everything in 0.65 of the time. t: the QR's own timing; k: unitless shape numbers (never scaled); digits: the code's,
+    // left to right; addr: the address fade.
+    join: { card: { ms: 480, rise: 12 }, qrStart: 80, out: { ms: 250, drop: 8 }, quick: .65,
+      t: { boardIn: 160, flipStart: 120, flipSpan: 760, jitter: 80, flipMs: 340, total: 1300 },
+      k: { gap: .88, shade: .3 },
+      digits: { start: 800, each: 80, ms: 300, rolls: 2 }, addr: { start: 1000, ms: 320 } },
+    scrim: { inMs: 250, outMs: 250 },
+    glide: { ms: 320, questionDelay: 80, textFadeOut: 160, textFadeIn: 220, textFadeInDelay: 90 },
+    reducedMs: 150,
+  };
+
+  // What a card's contents are, as one string (null = nothing up). Two cards with the same key are the same card.
+  Rules.cardKey = function (kind, card) {
+    if (!card) return null;
+    if (kind === "question") return "q\n" + String(card.text || "") + "\n" + String(card.name || "");
+    if (kind === "join") return "j\n" + String(card.code || "") + "\n" + String(card.address || "") + "\n" + String(card.qr || "").length;
+    return "c\n" + String(card.title || "") + "\n" + String(card.body || "");
+  };
+  // What a change needs: "in" (nothing -> a card), "switch" (a card -> other contents; the card itself stays), "out", or "none".
+  Rules.cardTransition = function (prevKey, nextKey) {
+    if (prevKey == null && nextKey == null) return "none";
+    if (prevKey == null) return "in";
+    if (nextKey == null) return "out";
+    return prevKey === nextKey ? "none" : "switch";
+  };
+
+  // Where the cards sit, as fractions of the room picture (the Mac's StageCardLayout takes the same numbers). x and w are percent of
+  // the picture's width, bottom is percent of its height; heights follow the contents. A lone question sits low and wide, a lone join
+  // card in the middle; with both up they go side by side, bottom aligned: the question on the left, a compact join panel on the right
+  // (scale = the lone join card's size, times this). `scrim` is the picture's dimming (0..1): lighter with both so the room still reads.
+  Rules.CARD_LAYOUT = {
+    question: { x: 18, w: 64, bottom: 5 },
+    join: { x: 34, w: 32, scale: 1 },
+    both: { question: { x: 3, w: 64, bottom: 5 }, join: { x: 71, w: 26, scale: 26 / 32, bottom: 5 } },
+    scrim: { one: .55, both: .32 },
+  };
+  Rules.cardLayout = function (up) {
+    const q = !!(up && up.question), j = !!(up && up.join), L = Rules.CARD_LAYOUT;
+    if (q && j) return { question: Object.assign({}, L.both.question), join: Object.assign({ anchor: "bottom" }, L.both.join), scrim: L.scrim.both };
+    if (q) return { question: Object.assign({}, L.question), join: null, scrim: L.scrim.one };
+    if (j) return { question: null, join: Object.assign({ anchor: "center" }, L.join), scrim: L.scrim.one };
+    return { question: null, join: null, scrim: 0 };
+  };
+  // A card that stays up while the layout changes glides to its new place; same place, nothing to do.
+  Rules.layoutMoved = function (a, b) { return !!a && !!b && JSON.stringify(a) !== JSON.stringify(b); };
+
+  // The plan for a question card: every delay is from the start of that step (plus `extra`, ms). kind: "in", "switchOut", "switchIn",
+  // "out". With reduced motion each is a plain 150 ms crossfade. Lines reveal one after another, capped so a long question is not slow.
+  Rules.questionPlan = function (kind, lines, reduced, extra) {
+    const M = Rules.CARD_MOTION.question, d = extra || 0, R = Rules.CARD_MOTION.reducedMs;
+    const n = Math.min(Math.max(0, lines | 0), M.maxLines);
+    const lineList = function (base) {
+      const out = [];
+      for (let i = 0; i < n; i++) out.push({ delay: base + i * M.lineStagger, ms: M.lineMs, rise: M.lineRise });
+      return out;
+    };
+    const nameAt = function (base) { return base + (Math.max(n, 1) - 1) * M.lineStagger + M.nameGap; };
+    if (kind === "in") {
+      if (reduced) return { card: { delay: d, ms: R, rise: 0 }, bar: null, lines: [], name: null, total: d + R };
+      const lines2 = lineList(d + M.lineBase), name = { delay: nameAt(d + M.lineBase), ms: M.nameMs };
+      return { card: { delay: d, ms: M.in.ms, rise: M.in.rise }, bar: { delay: d + M.bar.delay, ms: M.bar.ms }, lines: lines2, name, total: Math.max(name.delay + name.ms, d + M.in.ms) };
+    }
+    if (kind === "switchOut") {
+      if (reduced) return { text: { ms: R, rise: 0 }, bar: null, total: R };
+      return { text: { ms: M.switchOut.ms, rise: M.switchOut.rise }, bar: { ms: M.barRetract.ms }, total: M.switchOut.ms };
+    }
+    if (kind === "switchIn") {
+      if (reduced) return { height: null, bar: null, lines: [], name: null, fade: { ms: R }, total: R };
+      const name = { delay: nameAt(M.switchBase), ms: M.nameMs };
+      return { height: { ms: M.height.ms }, bar: { delay: 0, ms: M.barRewipe.ms }, lines: lineList(M.switchBase), name, fade: null, total: name.delay + name.ms };
+    }
+    if (kind === "out") return reduced ? { ms: R, drop: 0 } : { ms: M.out.ms, drop: M.out.drop };
+    return null;
+  };
+  // A line's reveal as a time curve: a soft edge sweeps left to right behind a feathered mask. `p` is 0..1 of the line's time; the
+  // result: `edge` (where the soft edge is, in line widths, 0 .. 1 + feather; a pixel at x, in line widths, has opacity
+  // clamp((edge - x) / feather)), `feather` (line widths) and `rise` (px, 4 -> 0). The page does it with mask-position (overlay.js).
+  Rules.REVEAL = { feather: .25 };
+  Rules.lineReveal = function (p, rise) {
+    const e = Rules.EASE.out(p), f = Rules.REVEAL.feather;
+    return { edge: e * (1 + f), feather: f, rise: (rise == null ? Rules.CARD_MOTION.question.lineRise : rise) * (1 - e) };
+  };
+  // Lines that do not fit the card are folded into the last one, which then ends in an ellipsis.
+  Rules.foldLines = function (lines) {
+    const max = Rules.CARD_MOTION.question.maxLines, a = lines.slice();
+    if (a.length <= max) return a;
+    const rest = a.splice(max - 1);
+    a.push(rest.reduce(function (acc, l) { return acc.concat(l); }, []));
+    return a;
+  };
+
+  // The question card's entrance, a hop and landing: it starts 24 px low and clear, rises 6 px past its place (60% of the time),
+  // settles down onto it with a barely-there vertical squash (1 -> .995 -> 1) at touchdown. Keyframed curves, no physics: each
+  // channel is [progress, value, ease to the next key]. cardHop(p) -> { y (px, down is +), sy (vertical scale, about the card's
+  // bottom edge), a (opacity) } for p in 0..1 of CARD_HOP.ms.
+  Rules.CARD_HOP = { ms: 560,
+    y: [[0, 24, "out"], [.6, -6, "inOut"], [1, 0]],
+    sy: [[0, 1, "inOut"], [.85, 1, "inOut"], [.93, .995, "inOut"], [1, 1]],
+    a: [[0, 0, "out"], [.4, 1], [1, 1]] };
+  Rules.cardHop = function (p) {
+    p = Math.min(1, Math.max(0, p));
+    const at = function (keys) {
+      for (let i = 0; i < keys.length - 1; i++) {
+        const a = keys[i], b = keys[i + 1];
+        if (p <= b[0]) { const u = b[0] === a[0] ? 1 : (p - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * Rules.EASE[a[2] || "out"](u); }
+      }
+      return keys[keys.length - 1][1];
+    };
+    const H = Rules.CARD_HOP;
+    return { y: at(H.y), sy: at(H.sy), a: at(H.a) };
+  };
+
+  // The plan for the join card; `quick` plays it in 0.65 of the time. `qr` is the QR entrance's timing (what Rules.qrFrame takes),
+  // `digits` the code's, `addr` the address's, all from `qrStart`. Reduced motion: the card crossfades in with the QR whole.
+  Rules.joinPlan = function (reduced, quick) {
+    const J = Rules.CARD_MOTION.join, R = Rules.CARD_MOTION.reducedMs;
+    if (reduced) return { card: { ms: R, rise: 0 }, qrStart: 0, qr: null, digits: null, addr: null, out: { ms: R, drop: 0 }, total: R };
+    const q = quick ? J.quick : 1, scaled = function (o, keep) {
+      const r = {}; Object.keys(o).forEach(function (k) { r[k] = typeof o[k] === "number" && !(keep && keep.indexOf(k) >= 0) ? o[k] * q : o[k]; }); return r;
+    };
+    const qr = Object.assign(scaled(J.t), J.k);
+    const digits = scaled(J.digits, ["rolls"]); digits.total = digits.start + 5 * digits.each + digits.ms + 1;
+    const addr = scaled(J.addr), qrStart = J.qrStart * q, card = { ms: J.card.ms * q, rise: J.card.rise };
+    return { card, qrStart, qr, digits, addr, out: { ms: J.out.ms, drop: J.out.drop },
+      total: Math.max(card.ms, qrStart + Math.max(qr.total, digits.total, addr.start + addr.ms)) };
+  };
+  Rules.glidePlan = function (reduced) {
+    const G = Rules.CARD_MOTION.glide;
+    return reduced ? { ms: Rules.CARD_MOTION.reducedMs, crossfade: true } : { ms: G.ms, crossfade: false, textFadeOut: G.textFadeOut, textFadeIn: G.textFadeIn, textFadeInDelay: G.textFadeInDelay };
+  };
+  Rules.scrimPlan = function (reduced) { const S = Rules.CARD_MOTION.scrim; return reduced ? { ms: Rules.CARD_MOTION.reducedMs } : { ms: S.inMs }; };
+
+  // The QR's grid: modules per side from the dark area's width and the width of the first finder pattern (7 modules). 0 = not a QR
+  // we can take apart (the code then just shows whole).
+  Rules.qrGridSize = function (totalPx, finderPx) {
+    if (!(totalPx > 0) || !(finderPx > 0)) return 0;
+    const n = Math.round(totalPx / (finderPx / 7));
+    return n >= 21 && n <= 177 && (n - 17) % 4 === 0 ? n : 0;
+  };
+  // ---- the QR entrance. Every frame is a pure function of the elapsed time, the code's seed and the true QR, so the Mac can draw
+  // the same frame. Integer hash, no Math.random.
+  Rules.hash32 = function (a, b, c, d) {
+    let h = (a | 0) ^ Math.imul(b | 0, 0x9E3779B1) ^ Math.imul(c | 0, 0x85EBCA77) ^ Math.imul(d | 0, 0xC2B2AE3D);
+    h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
+    return h >>> 0;
+  };
+  Rules.rand01 = function (a, b, c, d) { return Rules.hash32(a, b, c, d) / 4294967296; };
+  // The seed from the code text (FNV-1a).
+  Rules.seedOf = function (text) {
+    let h = 0x811c9dc5; const s = String(text || "");
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return h >>> 0;
+  };
+  // ---- one entrance frame. Pure: (the true QR, the code's seed, ms since qrStart, the plan's `qr`) -> what to draw for every module.
+  // `matrix` = { n, dark: n*n of 0/1 }. The result (arrays of n*n, row by row) says, per module, in module units from its home:
+  //   a (opacity), sx / sy (width / height as a fraction of a module, about its centre), face (0 = the pale back of a tile, 1 = its
+  //   true colour: `on` is dark, else white), shade (0..1 black laid over it, a tile's edge as it turns), and `done`.
+  // A module with a = 0 draws nothing. At T.total and after, every dark module is whole (a = sx = sy = face = 1, no shade) and the
+  // rest draw nothing: exactly the real code. Before t = 0 nothing at all. Pass `out` (from qrBuffers) to reuse the arrays.
+  Rules.qrBuffers = function (n) {
+    const k = n * n;
+    return { n, on: new Uint8Array(k), face: new Uint8Array(k), a: new Float32Array(k), sx: new Float32Array(k), sy: new Float32Array(k), shade: new Float32Array(k), done: false };
+  };
+  const qrPut = function (o, i, on, a, sx, sy, face, shade) { o.on[i] = on; o.a[i] = a; o.sx[i] = sx; o.sy[i] = sy; o.face[i] = face; o.shade[i] = shade; };
+  const E = Rules.EASE;
+  // Flap: pale tiles in a board, each flips over (scaleY 1 -> 0 -> 1, the back then the front) in a diagonal cascade.
+  Rules.qrFrame = function (matrix, seed, t, T, out) {
+    const o = out || Rules.qrBuffers(matrix.n), n = matrix.n, k = n * n;
+    o.done = false;
+    if (!(t >= 0)) { o.on.fill(0); o.a.fill(0); o.sx.fill(1); o.sy.fill(1); o.face.fill(1); o.shade.fill(0); return o; }
+    if (t >= T.total) {
+      for (let i = 0; i < k; i++) qrPut(o, i, matrix.dark[i], matrix.dark[i] ? 1 : 0, 1, 1, 1, 0);
+      o.done = true; return o;
+    }
+    const ga = E.out(t / T.boardIn);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = y * n + x, on = matrix.dark[i], p = (t - (T.flipStart + (x + y) / (2 * (n - 1)) * T.flipSpan + Rules.rand01(seed, x, y, 13) * T.jitter)) / T.flipMs;
+      if (!(p > 0)) { qrPut(o, i, on, ga, T.gap, T.gap, 0, 0); continue; }
+      if (p >= 1) { qrPut(o, i, on, 1, 1, 1, 1, 0); continue; }
+      const c = Math.cos(E.inOut(p) * Math.PI), w = T.gap + (1 - T.gap) * p;
+      qrPut(o, i, on, 1, w, Math.max(.02, Math.abs(c)) * w, c > 0 ? 0 : 1, (1 - Math.abs(c)) * T.shade);
+    }
+    return o;
+  };
+  // The code's digits at `t` (D = the plan's `digits`, grouped = "483 920"): one entry per digit (spaces skipped), { ch, a (opacity),
+  // sy (vertical scale) }. A split-flap: each rolls through `rolls` seeded digits before landing, left to right.
+  Rules.digitFrame = function (grouped, seed, t, D) {
+    const out = []; let k = 0;
+    String(grouped || "").split("").forEach(function (ch) {
+      if (ch === " ") return;
+      const u = (t - D.start - k * D.each) / D.ms; let e = { ch, a: 1, sy: 1 };
+      if (!(u > 0)) e.a = 0;
+      else if (u < 1) {
+        const ph = u * D.rolls, idx = Math.min(D.rolls - 1, Math.floor(ph)), f = ph - idx, th = E.inOut(f) * Math.PI, c = Math.cos(th);
+        const face = function (j) { return j >= D.rolls ? ch : String(Rules.hash32(seed, 1000 + k, j, 41) % 10); };
+        e = { ch: face(c > 0 ? idx : idx + 1), a: (1 - .35 * (1 - Math.abs(c))) * Math.min(1, u * 8), sy: Math.max(.02, Math.abs(c)) };
+      }
+      out.push(e); k++;
+    });
+    return out;
+  };
+
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;
 })(typeof window !== "undefined" ? window : globalThis);

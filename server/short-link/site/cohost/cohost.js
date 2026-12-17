@@ -260,6 +260,14 @@
     else { if (recv) recvFree(); recv = { phase: "review", items, hidden: false, running: false }; }
     recv.hidden = false; recv.pasteBox = false; recv.msg = ""; recvOpen();
   }
+  // "Add slide": OUR dialog first (a drop zone and three choices), never the system picker straight away.
+  function openAddSlide() {
+    if (!state) return;
+    if (recv && (recv.phase === "review" || recv.phase === "uploading")) return recvShow();
+    if (recv) recvFree();
+    recv = { phase: "review", items: [], hidden: false, running: false, pasteBox: false, msg: "" }; recvOpen();
+  }
+  const coarsePointer = () => { try { return matchMedia("(pointer: coarse)").matches; } catch (_) { return false; } };
   const recvFree = () => { if (recv) recv.items.forEach((i) => { if (i.url) URL.revokeObjectURL(i.url); }); recv = null; };
   function recvOpen() { const w = $("recv"); w.hidden = false; $("main").inert = true; renderRecv(); const f = $("recvPanel").querySelector("button:not([disabled])"); if (f && !w._open) f.focus({ preventScroll: true }); w._open = true; }
   function recvHide() {
@@ -359,8 +367,11 @@
       }
       return '<li class="rfile' + (it.problem || it.status === "failed" ? " bad" : "") + '">' + thumb(it) + '<span class="rmid"><span class="rname ellip">' + esc(it.name) + "</span>" + mid + "</span>" + right + "</li>";
     };
-    let title, lead = "", btns;
-    if (ph === "review") {
+    let title, lead = "", btns, empty = false;
+    if (ph === "review" && !items.length) {
+      empty = true; title = "Add to Screen"; lead = "These go in your Screen row. They will not show on the room screen until you switch to them.";
+      btns = '<button class="b big wide" type="button" data-local="recvcancel">Cancel</button>';
+    } else if (ph === "review") {
       const n = items.filter((x) => x.status === "ready").length;
       title = "Add to Screen"; lead = "These go in your Screen row. They will not show on the room screen until you switch to them.";
       btns = '<button class="b pri big wide" type="button" data-local="recvadd"' + (n ? "" : " disabled") + ">" + (n > 1 ? "Add " + n + " to Screen" : "Add to Screen") + '</button><button class="b big wide" type="button" data-local="pasteImage">Paste image</button><button class="b big wide" type="button" data-local="recvcancel">Cancel</button>';
@@ -374,12 +385,17 @@
       btns = (sm.added === 1 && one.length === 1 ? '<button class="b pri big wide" type="button" data-local="recvshow" data-val="' + esc(one[0].slideId) + '">Show it now…</button>' : "") + '<button class="b big wide" type="button" data-local="recvdone">Done</button>';
     }
     $("recvTitle").innerHTML = (ph === "done" && sm.added ? '<span class="rcheck" aria-hidden="true">' + icon("check") + "</span>" : "") + esc(title);
-    const body = (lead ? '<p class="holdmsg">' + esc(lead) + "</p>" : "") + (items.length ? '<ul class="rlist">' + items.map(row).join("") + "</ul>" : "")
+    const touch = coarsePointer(), key = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "\u2318V" : "Ctrl+V";
+    const choice = (loc, ic, text) => '<button class="rchoice" type="button" data-local="' + loc + '">' + icon(ic) + "<span>" + text + "</span></button>";
+    const zone = empty ? '<div class="dz" role="button" tabindex="0" data-local="pickfiles" aria-label="Choose files, or drop them here">' + icon("upload", "dzi") + "<b>" + (touch ? "Add photos or a PDF" : "Drop images or a PDF here") + "</b>" +
+      (touch ? "" : "<span>or click to choose. " + key + " pastes.</span>") + '</div><div class="rchoices">' + choice("pickphoto", "photos", "Photo library") + choice("pasteImage", "pasteimage", "Paste") + choice("pickfiles", "folder", "Files") + "</div>" : "";
+    const body = (lead ? '<p class="holdmsg">' + esc(lead) + "</p>" : "") + zone + (items.length ? '<ul class="rlist">' + items.map(row).join("") + "</ul>" : "")
       + (recv.pasteBox && ph === "review" ? '<div id="pasteBox" class="pastebox" contenteditable="true" role="textbox" aria-label="Paste an image here" spellcheck="false" autocapitalize="off" data-ph="Touch and hold here, then tap Paste"></div>' : "")
       + (recv.msg ? '<p class="rprob pmsg" role="status">' + esc(recv.msg) + "</p>" : "");
     const rb = $("recvBody"); if (rb._h !== body) { rb._h = body; rb.innerHTML = body; }
     const bb = $("recvBtns"); if (bb._h !== btns) { bb._h = btns; bb.innerHTML = btns; }
     $("recvPanel").dataset.phase = ph;
+    w.classList.toggle("empty", empty);
     if (recv.pasteBox && ph === "review" && !w.hidden) { const pb = $("pasteBox"); if (pb && document.activeElement !== pb) pb.focus({ preventScroll: true }); }
     if (!w.hidden) hcSayRecv(ph, sm);
   }
@@ -425,6 +441,7 @@
     if (!files.length) return; // text only: a normal paste
     ev.preventDefault(); if (recv) recv.msg = ""; receive(files);
   });
+  document.addEventListener("keydown", (ev) => { const z = ev.target && ev.target.classList && ev.target.classList.contains("dz"); if (z && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); $("fileIn").click(); } });
   document.addEventListener("input", (ev) => { if (ev.target && ev.target.id === "pasteBox") ev.target.textContent = ""; });
 
   // ---------- dropping files on the page (desktop and tablet): an overlay says what will happen; a stray drop never navigates away
@@ -433,22 +450,26 @@
     const hasFiles = (ev) => ev.dataTransfer && [...(ev.dataTransfer.types || [])].indexOf("Files") >= 0;
     const hide = () => { depth = 0; $("dropOv").hidden = true; };
     const live = () => shownConsole && layout && layout !== "phone" && !hc && !apOpen;
+    // With the empty Add to Screen dialog open the zone lights up instead of the page-wide overlay; a drop anywhere takes the files.
+    const zoneOpen = () => !!(recv && !recv.hidden && recv.phase === "review" && !recv.items.length);
+    const over = (on) => $("recv").classList.toggle("dragging", on);
     window.addEventListener("dragenter", (ev) => {
       if (!hasFiles(ev)) return; ev.preventDefault(); depth++;
       if (!live()) return;
+      if (zoneOpen()) { over(true); return; }
       const types = [...(ev.dataTransfer.items || [])].filter((i) => i.kind === "file").map((i) => i.type), v = R.dragVerdict(types.length ? types : [""]);
       $("dropT").textContent = v.text; $("dropS").textContent = v.sub ? v.sub[0].toUpperCase() + v.sub.slice(1) : ""; $("dropOv").className = "dropov" + (v.ok ? "" : " no"); $("dropOv").hidden = false;
     });
     window.addEventListener("dragover", (ev) => { if (hasFiles(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = live() ? "copy" : "none"; } });
-    window.addEventListener("dragleave", (ev) => { if (!hasFiles(ev)) return; depth = Math.max(0, depth - 1); if (!depth) $("dropOv").hidden = true; });
+    window.addEventListener("dragleave", (ev) => { if (!hasFiles(ev)) return; depth = Math.max(0, depth - 1); if (!depth) { $("dropOv").hidden = true; over(false); } });
     window.addEventListener("drop", (ev) => {
-      if (!hasFiles(ev)) return; ev.preventDefault(); hide();
+      if (!hasFiles(ev)) return; ev.preventDefault(); hide(); over(false);
       const fs = [...(ev.dataTransfer.files || [])];
       if (live() && fs.length) receive(fs);
     });
   })();
   // ---------- html helpers
-  const thumbUrl = (key, v) => demo ? demo.thumb(key) : BASE + "/" + code + "/thumb/" + enc(key) + "?t=" + enc(token) + "&v=" + (v || 0);
+  const thumbUrl = (key, v) => demo ? demo.thumb(key, v) : BASE + "/" + code + "/thumb/" + enc(key) + "?t=" + enc(token) + "&v=" + (v || 0);
   // A button that sends an action. Pending (same control) shows busy and ignores presses.
   function B(label, o) {
     o = o || {};
@@ -518,6 +539,10 @@
     more: '<circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     addimage: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/>',
+    display: '<rect x="3" y="4.5" width="18" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/>',
+    photos: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    upload: '<path d="M12 16V4.5M7.5 9 12 4.5 16.5 9M4.5 15v3.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V15"/>',
     pasteimage: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5v-1h6v1M9 13l2 2 4-4.5"/>',
   };
   const icon = (n, cls) => '<svg class="ic ' + (cls || "") + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (IC[n] || "") + "</svg>";
@@ -529,6 +554,8 @@
   const knockHtml = (c) => c.knock ? '<div class="knockb" role="alert"><div class="kt"><b class="ellip">' + esc(c.knock.label) + '</b><span>wants to present</span></div><div class="kbtn">' +
     B("Allow", { cls: "pri big", act: "allowKnock", args: { knockId: c.knock.id } }) + B("Decline", { cls: "big", act: "declineKnock", args: { knockId: c.knock.id } }) + "</div></div>" : "";
   const seg = (items, label) => '<div class="seg" role="group" aria-label="' + esc(label) + '">' + items.map((i) => '<button type="button" data-local="' + i.local + '" data-val="' + i.val + '" aria-pressed="' + i.on + '">' + i.text + "</button>").join("") + "</div>";
+  // The presenter's card picture: the Mac's live thumbnail (a new URL per revision), else the monitor with the reason there is none.
+  const presImg = (st, c) => { const th = R.presenterThumb(st, c); return th.has ? '<img class="thumbimg" data-pres alt="" src="' + thumbUrl(th.key, th.rev) + '">' : '<span class="thumbimg pres">' + icon("display") + '<span class="pl">' + esc(th.label) + "</span></span>"; };
   const thumbBox = (inner, on) => '<span class="tb">' + inner + (on ? '<span class="ck">' + icon("check") + "</span>" : "") + "</span>";
 
   // ---------- the phone and tablet sections (the desktop's are above)
@@ -565,12 +592,12 @@
     srow(st) {
       const cards = (st.slideCards || []).map((c) => '<div class="chip wrapchip' + (c.onAir ? " on" : "") + (flashId === c.id ? " flash" : "") + '" data-sid="' + esc(c.id) + '">' +
         '<button class="chipb" data-local="confirm" data-val="screen:' + esc(c.id) + '" aria-pressed="' + !!c.onAir + '"' + (isBusy("pickSlide", { slideId: c.id }) ? ' aria-busy="true" disabled' : "") + ">" +
-        thumbBox(c.isPresenter ? '<span class="thumbimg pres">' + (demo ? '<img class="thumbimg" alt="" src="' + thumbUrl(c.thumb || "presenter", 0) + '">' : "Presenter") + "</span>" : '<img class="thumbimg" alt="" loading="lazy" src="' + thumbUrl(c.thumb, c.thumbRev) + '">', c.onAir) +
+        thumbBox(c.isPresenter ? presImg(st, c) : '<img class="thumbimg" alt="" loading="lazy" src="' + thumbUrl(c.thumb, c.thumbRev) + '">', c.onAir) +
         '<span class="ct ellip">' + esc(c.title) + '</span><span class="cs">' + (c.onAir ? "Showing" : "Tap to show") + "</span></button>" +
         (c.isPresenter ? "" : '<button class="chipmore" data-local="slidesheet" data-val="' + esc(c.id) + '" aria-label="More for ' + esc(c.title) + '">' + icon("more") + "</button>") + "</div>").join("");
       let up;
       if (upload) up = '<div class="chip addchip"><span class="ct ellip">' + esc(upload.name) + '</span><span class="bar2"><i style="width:' + upload.pct + '%"></i></span><span class="cs">' + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>";
-      else up = '<button class="chip addchip" data-local="addSlide">' + icon("plus") + '<span class="ct">Add slide</span><span class="cs">Image or PDF</span></button>';
+      else up = '<button class="chip addchip" data-local="addSlide">' + icon("plus") + '<span class="ct">Add slide</span><span class="cs">Photo, PDF or paste</span></button>';
       return '<h3 class="rh">Screen</h3><div class="hrow" role="group" aria-label="Screen">' + cards + up + "</div>";
     },
     tiles(st) {
@@ -777,7 +804,7 @@
   // Each section is replaced only when its html changed, and never while something inside it has focus (an open mic picker).
   function update(all) {
     if (!state || !layout) return;
-    claimSlides();
+    claimSlides(); hcLive();
     const hu = $("hdrUp"), uh = layout !== "phone" ? SEC.upchip() : "";
     if (hu._h !== uh) { hu._h = uh; hu.innerHTML = uh; } hu.hidden = !uh;
     const hr = $("hdrRec"), hh = layout !== "phone" ? SEC.recpill(state) : "";
@@ -1012,7 +1039,9 @@
         if (qReply === v) { qReply = null; return update(true); }
         qReply = v; qDraft = q.reply || ""; update(true); focusBox("qReplyBox"); return;
       }
-      if (el.dataset.local === "addSlide") return $("fileIn").click();
+      if (el.dataset.local === "addSlide") return openAddSlide();
+      if (el.dataset.local === "pickphoto") return $("photoIn").click();
+      if (el.dataset.local === "pickfiles") return $("fileIn").click();
       if (el.dataset.local === "pasteImage") return pasteFromClipboard();
       if (el.dataset.local === "recvclose") return recvHide();
       if (el.dataset.local === "recvadd") return recvGo();
@@ -1048,7 +1077,7 @@
   document.addEventListener("change", (ev) => {
     const t = ev.target;
     if (t && t.dataset && t.dataset.pick === "pickMic") send("pickMic", { micId: t.value });
-    if (t && t.id === "fileIn") { const fs = [...(t.files || [])]; t.value = ""; if (fs.length) receive(fs); }
+    if (t && (t.id === "fileIn" || t.id === "photoIn")) { const fs = [...(t.files || [])]; t.value = ""; if (fs.length) receive(fs); }
   });
   document.addEventListener("input", (ev) => {
     const t = ev.target;
@@ -1078,7 +1107,7 @@
   // ---------- the shared hold-to-confirm dialog (Rules.hold*): Stop recording, Remove presenter, Start fresh, a new Layout, a new Screen.
   // A tap only asks; the change happens after a hold (or press, then press again for screen readers and switches).
   let hc = null, hcTimer = 0, hcPtr = 0;
-  const thumbFor = (c, screen) => screen && c.isPresenter ? (demo ? '<img class="thumbimg" alt="" src="' + thumbUrl(c.thumb || "presenter", 0) + '">' : '<span class="thumbimg pres">Presenter</span>') : '<img class="thumbimg" alt="" src="' + thumbUrl(c.thumb, c.thumbRev) + '">';
+  const thumbFor = (c, screen) => screen && c.isPresenter ? presImg(state, c) : '<img class="thumbimg" alt="" src="' + thumbUrl(c.thumb, c.thumbRev) + '">';
   function confirmCfg(key) {
     const i = key.indexOf(":"), kind = i < 0 ? key : key.slice(0, i), id = i < 0 ? "" : key.slice(i + 1);
     const msg = (t) => '<p class="holdmsg">' + esc(t) + "</p>";
@@ -1087,11 +1116,18 @@
     if (kind === "startFresh") return { title: "Start fresh?", body: msg("This clears every question for everyone."), verb: "clear", done: "Cleared", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("startFresh", {}) };
     if ((kind === "layout" || kind === "screen") && state) {
       const scr = kind === "screen", cards = (scr ? state.slideCards : state.layoutCards) || [];
-      const to = cards.find((c) => c.id === id), cur = cards.find((c) => (scr ? c.onAir : c.selected));
-      if (!to || to === cur) return null;
-      const body = '<p class="hlab">Room screen will show</p><div class="hbig tb">' + thumbFor(to, scr) + '</div><p class="hname">' + esc(to.title) + "</p>" +
-        (cur ? '<div class="hnow"><span class="hsmall tb">' + thumbFor(cur, scr) + "</span><span>Now: " + esc(cur.title) + "</span></div>" : "");
-      return { title: scr ? "Change what is on the screen?" : "Change the layout?", body, verb: "switch", done: "Switched", ms: R.HOLD_MS.switch, tone: "", run: () => send(scr ? "pickSlide" : "pickLayout", scr ? { slideId: id } : { preset: id }) };
+      const to0 = cards.find((c) => c.id === id), cur0 = cards.find((c) => (scr ? c.onAir : c.selected));
+      if (!to0 || to0 === cur0) return null;
+      // Built from the newest state each time, so the presenter's preview can be redrawn while the dialog is open.
+      const build = () => {
+        const cs = (scr ? state.slideCards : state.layoutCards) || [], to = cs.find((c) => c.id === id) || to0, cur = cs.find((c) => (scr ? c.onAir : c.selected));
+        const live = scr && to.isPresenter && R.presenterThumb(state, to).has ? '<span class="livetag"><i></i>Live</span>' : "";
+        return '<p class="hlab">Room screen will show</p><div class="hbig tb">' + thumbFor(to, scr) + live + '</div><p class="hname">' + esc(to.title) + "</p>" +
+          (cur ? '<div class="hnow"><span class="hsmall tb">' + thumbFor(cur, scr) + "</span><span>Now: " + esc(cur.title) + "</span></div>" : "");
+      };
+      const sig = () => { const cs = state.slideCards || [], pc = cs.find((c) => c.isPresenter), on = cs.find((c) => c.onAir); return { pt: pc ? R.presenterThumbSig(R.presenterThumb(state, pc)) : "", has: !!(pc && pc.thumb), on: on ? on.id : "" }; };
+      const body = build();
+      return { title: scr ? "Change what is on the screen?" : "Change the layout?", body, rebody: scr ? build : null, sig: scr ? sig : null, verb: "switch", done: "Switched", ms: R.HOLD_MS.switch, tone: "", run: () => send(scr ? "pickSlide" : "pickLayout", scr ? { slideId: id } : { preset: id }) };
     }
     return null;
   }
@@ -1122,10 +1158,24 @@
     const next = R.holdTick(hc.st, now);
     if (next !== hc.st) hcSet(next); else renderHold();
   }
+  // While "Change the screen?" is open the presenter's picture keeps moving: a new revision swaps the image once it has loaded (no flash);
+  // a change of whether there is a picture, or of what is on air, redraws the body.
+  function hcLive() {
+    if (!hc || !hc.cfg.sig || hc.closeAt) return;
+    const n = hc.cfg.sig(), o = hc.sig; if (!o || (n.pt === o.pt && n.on === o.on)) return;
+    hc.sig = n;
+    const imgs = [...$("holdBody").querySelectorAll("img[data-pres]")], th = R.presenterThumb(state);
+    if (n.has && o.has && n.on === o.on && imgs.length && th.has) {
+      const url = thumbUrl(th.key, th.rev), pre = new Image();
+      pre.onload = () => { if (hc) $("holdBody").querySelectorAll("img[data-pres]").forEach((i) => { i.src = url; }); };
+      pre.src = url; return;
+    }
+    $("holdBody").innerHTML = hc.cfg.rebody();
+  }
   function openConfirm(key) {
     const cfg = confirmCfg(key); if (!cfg || hc) return;
     if (sheet) { const w = $("sheet"); sheet = null; w.classList.remove("open"); w.hidden = true; }
-    hc = { cfg, st: R.holdIdle(), from: document.activeElement, half: false, closeAt: 0 };
+    hc = { cfg, st: R.holdIdle(), from: document.activeElement, half: false, closeAt: 0, sig: cfg.sig ? cfg.sig() : null };
     $("holdTitle").textContent = cfg.title; $("holdBody").innerHTML = cfg.body;
     const w = $("hold"); w.hidden = false; $("main").inert = true; document.body.classList.add("hc-open");
     renderHold(); $("holdBtn").focus({ preventScroll: true });

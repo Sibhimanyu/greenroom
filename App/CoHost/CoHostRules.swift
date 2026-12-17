@@ -36,6 +36,33 @@ enum CoHostRules {
     /// JPEG qualities tried in turn until a picture fits its size.
     static let jpegQualities: [Double] = [0.7, 0.55, 0.4, 0.3, 0.2]
 
+    // MARK: The presenter's live thumbnail (2026-12-17)
+
+    /// How often the presenter's picture is looked at, and so the fastest a new thumbnail can be made.
+    static let presenterThumbInterval: TimeInterval = 3
+    /// The card the thumbnail belongs to (`OwnSlideRules.presenterID`): its key is `slide-presenter`.
+    static let presenterThumbKey = thumbKey("slide", OwnSlideRules.presenterID)
+
+    enum PresenterThumbStep: Equatable {
+        /// Do nothing (nobody wants it, nothing new, or too soon).
+        case wait
+        /// Make a new thumbnail from the picture now.
+        case make
+        /// The picture is gone: drop the thumbnail so the card goes back to its labelled icon.
+        case clear
+    }
+
+    /// One look at the presenter's picture. `wanted`: a console is showing it or a co-host is in (otherwise no work at all).
+    /// `seq`: the feed's picture sequence; `lastSeq`/`lastAt`: what the last thumbnail was made from, and when (uptime seconds).
+    static func presenterThumbStep(wanted: Bool, hasPicture: Bool, haveThumb: Bool, seq: UInt64, lastSeq: UInt64?,
+                                   lastAt: TimeInterval?, now: TimeInterval) -> PresenterThumbStep {
+        guard wanted else { return .wait }
+        guard hasPicture else { return haveThumb ? .clear : .wait }
+        if let lastSeq, lastSeq == seq, haveThumb { return .wait }   // nothing changed
+        if let lastAt, now - lastAt < presenterThumbInterval, haveThumb { return .wait }
+        return .make
+    }
+
     // MARK: Addresses
 
     /// `<origin>/api/cohost/<code>/<path...>`, each part percent-encoded.

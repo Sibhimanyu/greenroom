@@ -264,4 +264,44 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(CoHostRules.decode(type: "end", args: [:]), .refused("Only the host can end the session."))
         XCTAssertEqual(CoHostRules.decode(type: "stopRecording", args: [:]), .command(.stopRecording), "a co-host still stops a recording")
     }
+
+    // MARK: The presenter's live thumbnail
+
+    private func step(wanted: Bool = true, picture: Bool = true, have: Bool = true, seq: UInt64 = 2, last: UInt64? = 1, lastAt: TimeInterval? = 0,
+                      now: TimeInterval = 10) -> R.PresenterThumbStep {
+        R.presenterThumbStep(wanted: wanted, hasPicture: picture, haveThumb: have, seq: seq, lastSeq: last, lastAt: lastAt, now: now)
+    }
+
+    func testPresenterThumbMakesOnlyWhenWantedChangedAndDue() {
+        XCTAssertEqual(step(), .make)
+        XCTAssertEqual(step(wanted: false), .wait, "no console and no co-host: no work")
+        XCTAssertEqual(step(seq: 1), .wait, "the picture did not change")
+        XCTAssertEqual(step(lastAt: 8, now: 10), .wait, "changed, but a thumbnail was made less than 3 s ago")
+        XCTAssertEqual(step(lastAt: 7, now: 10), .make)
+    }
+
+    func testPresenterThumbFirstOneIsMadeAtOnce() {
+        XCTAssertEqual(step(have: false, last: nil, lastAt: nil, now: 0.5), .make)
+        XCTAssertEqual(step(have: false, seq: 1, last: 1, lastAt: 9.9, now: 10), .make, "no thumbnail yet: not held back by the cadence")
+    }
+
+    func testPresenterThumbClearsWhenThePictureGoes() {
+        XCTAssertEqual(step(picture: false), .clear)
+        XCTAssertEqual(step(picture: false, have: false), .wait)
+        XCTAssertEqual(step(wanted: false, picture: false), .wait)
+    }
+
+    func testPresenterThumbRidesTheSnapshotOnThePresenterCard() {
+        let key = R.presenterThumbKey
+        XCTAssertEqual(key, "slide-presenter")
+        XCTAssertEqual(R.thumbWidth, 320)
+        var i = input(); i.presenterConnected = true
+        let with = R.snapshot(i, clock: nil, nowMs: 5, thumbs: [key: 4])
+        let card = with.slideCards.first { $0.isPresenter }
+        XCTAssertEqual(card?.thumb, key)
+        XCTAssertEqual(card?.thumbRev, 4)
+        let without = R.snapshot(i, clock: nil, nowMs: 5, thumbs: [:])
+        XCTAssertNil(without.slideCards.first { $0.isPresenter }?.thumb)
+        XCTAssertFalse(with.sameAs(R.snapshot(i, clock: nil, nowMs: 5, thumbs: [key: 5])), "a new revision is a new snapshot")
+    }
 }

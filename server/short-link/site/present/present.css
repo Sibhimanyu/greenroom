@@ -157,43 +157,50 @@ body.staging { overflow: hidden; background: #000; }
 .hsinline .hsl { aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
 .hsinline figcaption { margin-top: 8px; color: var(--faint); font-size: 14.5px; line-height: 1.5; }
 .ocard, .qcard, .jcard { position: fixed; background: rgba(20, 20, 20, .9); border: 1px solid rgba(255,255,255,.18);
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; }
+.ocard { transition: opacity .25s ease; }
 .overlay .show { opacity: 1; }
 .ocard { left: 50%; bottom: 6vh; transform: translateX(-50%); max-width: min(1100px, 90vw); border-radius: 20px; padding: 2.2vh 2.4vw; }
 .ocard h2 { font-size: clamp(18px, 2.6vw, 40px); margin: 0 0 .4em; color: var(--text); }
 .ocard p { font-size: clamp(16px, 2.2vw, 34px); line-height: 1.35; margin: 0; white-space: pre-wrap; color: var(--text); }
 /* The question and join cards are light and warm (DESIGN.md; docs/specs/stage-mode.md S9.8), the same proportions as the
-   Mac's own drawing (StageCardLayout): white, ink text, the logo's lime as a FILL only. */
+   Mac's own drawing (StageCardLayout): white, ink text, the logo's lime as a FILL only. Their motion is overlay.js (the numbers
+   are rules.js); where they sit is rules.js `cardLayout`, which overlay.js writes as inline left/width/bottom (question) and
+   left/--u/top|bottom (join). The values here are the lone layout, for before the script has run. */
 .qcard, .jcard { --ink: #101828; --sec: #475467; --lime: #78C000; background: #fff; border: 0; color: var(--ink);
-  -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 .6vw 2.5vw rgba(0, 0, 0, .25);
-  transition: opacity .22s ease, transform .22s ease; }
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
 .gmark { display: block; width: auto; flex: none; }
 .gm-g { fill: var(--ink); } .gm-h { fill: var(--lime); }
-.scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .22s ease; }
-.qcard { left: 50%; bottom: 5vh; width: 64vw; margin-left: -32vw; box-sizing: border-box; padding: 2vw 2vw 2vw 2.5vw; border-radius: 1.4vw;
-  overflow: hidden; transform: translateY(8px); }
-.qcard::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .5vw; background: var(--lime); }
-.qcard.show, .jcard.show { transform: none; }
+/* The dimming: black, its strength set from the script (lighter when the join card and a question are both up). */
+.scrim { position: fixed; inset: 0; background: #000; opacity: 0; }
+.qcard { left: 18vw; width: 64vw; bottom: 5vh; box-sizing: border-box; padding: 2vw 2vw 2vw 2.5vw; border-radius: 1.4vw;
+  overflow: hidden; box-shadow: 0 .6vw 2.5vw rgba(0, 0, 0, .25); }
+.qbar { position: absolute; left: 0; top: 0; bottom: 0; width: .5vw; background: var(--lime); transform-origin: 50% 0; }
 .qhead { display: flex; align-items: center; height: 1.9vw; gap: .6vw; margin-bottom: 1vw; }
 .qhead .gmark { height: 1.6vw; aspect-ratio: 965 / 1000; }
 .qpill { height: 1.9vw; line-height: 1.9vw; padding: 0 .7vw; border-radius: 999px; background: var(--lime); color: var(--ink);
   font-size: 1.1vw; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .qcard p { margin: 0; font-size: 2.4vw; font-weight: 600; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+.qwords { display: block; }
+/* One block per wrapped line; overlay.js sets the feathered mask each line is unveiled behind. */
+.qln { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
 .qname { margin-top: .6vw; font-size: 1.4vw; font-weight: 500; line-height: 1.3; color: var(--sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qname:empty { display: none; }
 .qname::before { content: "\2014\00a0"; }
-.jcard { left: 50%; top: 50%; width: 32vw; box-sizing: border-box; padding: 2.4vw; border-radius: 1.6vw; text-align: center;
-  margin-left: -16vw; transform: translateY(calc(-50% + 8px)); }
-.jcard.show { transform: translateY(-50%); }
-.jhead { display: flex; align-items: center; justify-content: center; height: 2.8vw; gap: .8vw; margin-bottom: .8vw; }
-.jhead .gmark { height: 2.8vw; aspect-ratio: 965 / 1000; }
-.jlabel { font-size: 2.4vw; font-weight: 700; line-height: 2.8vw; white-space: nowrap; }
+/* The join card is sized in --u (1vw lone; smaller beside a question), so scaling it is one number. */
+.jcard { --u: 1vw; left: 34vw; top: 50%; translate: 0 -50%; width: calc(32 * var(--u)); box-sizing: border-box; padding: calc(2.4 * var(--u)); border-radius: calc(1.6 * var(--u));
+  text-align: center; box-shadow: 0 calc(.6 * var(--u)) calc(2.5 * var(--u)) rgba(0, 0, 0, .25); }
+.jhead { display: flex; align-items: center; justify-content: center; height: calc(2.8 * var(--u)); gap: calc(.8 * var(--u)); margin-bottom: calc(.8 * var(--u)); }
+.jhead .gmark { height: calc(2.8 * var(--u)); aspect-ratio: 965 / 1000; }
+.jlabel { font-size: calc(2.4 * var(--u)); font-weight: 700; line-height: calc(2.8 * var(--u)); white-space: nowrap; }
 /* The PNG has its own white quiet zone: it bleeds out over the card padding so the code spans the inner width. */
-.jcard img { display: block; width: calc(100% + 4.8vw); aspect-ratio: 1; image-rendering: pixelated; background: #fff; margin: -2.4vw -2.4vw -1.6vw; position: relative; z-index: -1; }
-.jaddr { font-size: 1.5vw; line-height: 1.3; height: 1.95vw; overflow: hidden; white-space: nowrap; color: var(--sec); margin-bottom: .8vw; }
-.jcode { font-size: 4.2vw; line-height: 1.1; font-weight: 700; letter-spacing: .08em; padding-left: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .controls, .ocard, .qcard, .jcard, .scrim { transition: none; transform: none; } .jcard { transform: translateY(-50%); } }
+.jcard img { display: block; width: calc(100% + 4.8 * var(--u)); aspect-ratio: 1; image-rendering: pixelated; background: #fff; margin: calc(-2.4 * var(--u)) calc(-2.4 * var(--u)) calc(-1.6 * var(--u)); position: relative; z-index: -1; }
+.jqrcv { position: absolute; z-index: -1; image-rendering: pixelated; pointer-events: none; }
+.jaddr { font-size: calc(1.5 * var(--u)); line-height: 1.3; height: calc(1.95 * var(--u)); overflow: hidden; white-space: nowrap; color: var(--sec); margin-bottom: calc(.8 * var(--u)); }
+.jcode { font-size: calc(4.2 * var(--u)); line-height: 1.1; font-weight: 700; letter-spacing: .08em; padding-left: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.jcode .d { display: inline-block; }
+@media (prefers-reduced-motion: reduce) { .controls, .ocard { transition: none; } }
 
 /* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
 #app { visibility: visible !important; }

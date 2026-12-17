@@ -155,30 +155,19 @@ enum StageConsoleRules {
     // MARK: Sources
 
     struct PresentationTile: Equatable {
-        /// "Slide 3 of 12", "Waiting for the presenter", ...
+        /// "Waiting for the presenter", ...
         var detail: String
-        /// Previous / next exist only for a PDF deck (slides the Mac draws).
-        var stepping: Bool
-        var canPrevious: Bool
-        var canNext: Bool
         /// The Presentation fills the recording's screen slot right now.
         var isSource: Bool
         var tone: Tone
     }
 
     static func presentationTile(_ phase: PresentationRules.Phase, isSource: Bool) -> PresentationTile {
-        let tone = presenter(phase).tone
-        switch phase {
-        case .slides(let current, let count):
-            return PresentationTile(detail: PresentationRules.statusText(phase), stepping: count > 1,
-                                    canPrevious: current > 1, canNext: current < count, isSource: isSource, tone: tone)
-        default:
-            return PresentationTile(detail: PresentationRules.statusText(phase), stepping: false,
-                                    canPrevious: false, canNext: false, isSource: isSource, tone: tone)
-        }
+        PresentationTile(detail: PresentationRules.statusText(phase), isSource: isSource, tone: presenter(phase).tone)
     }
 
-    /// The 0-based slide the previous / next button goes to; nil when it would leave the deck.
+    /// The 0-based slide before or after the current one; nil when it would leave the deck or nothing is a deck. The console has no
+    /// slide buttons any more (presenting is a screen share); the co-host page's snapshot still carries the targets.
     static func slideTarget(_ phase: PresentationRules.Phase, delta: Int) -> Int? {
         guard case .slides(let current, let count) = phase else { return nil }
         let target = current - 1 + delta
@@ -254,8 +243,6 @@ enum StageConsoleRules {
 
     static let connectScreenReason = "Connect a second screen first."
     static let extendScreenReason = "Set the room display to extended (not mirrored) first."
-    static let firstSlideReason = "This is the first slide."
-    static let lastSlideReason = "This is the last slide."
     static let noNoteReason = "Type a note first."
     static func noteReason(draft: String) -> String? {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noNoteReason : nil
@@ -333,7 +320,6 @@ enum StageConsoleRules {
     static let soundTitle = "Sound"
     static let addCameraTitle = "+ Add camera"
     static let changeMicTitle = "Change mic"
-    static let stopPresenterHelp = "Takes the presenter\u{2019}s slides off the screen."
     static let onTheScreenTitle = "On the screen"
     static let nothingShownText = "Nothing on the presenter\u{2019}s screen but the slides."
     static let joinCardTitle = "Join card"

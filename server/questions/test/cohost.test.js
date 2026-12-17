@@ -374,6 +374,17 @@ test('thumbnails: host puts small JPEGs, co-hosts read them', async () => {
   assert.strictEqual((await c.call('POST', `/${c.code}/thumb/k`, { raw: JPEG() })).status, 403);
 });
 
+test('thumbnails: the presenter\'s live picture is one key that is replaced again and again, its rev bumping each time', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const put = () => c.call('POST', `/${c.code}/thumb/slide-presenter`, { headers: c.host, raw: JPEG() });
+  for (let i = 1; i <= 5; i++) assert.strictEqual((await put()).body.rev, i);
+  const got = await c.call('GET', `/${c.code}/thumb/slide-presenter`, { query: a.q });
+  assert.strictEqual(got.status, 200);
+  assert.strictEqual(got.headers['X-Thumb-Rev'], '5');
+  assert.strictEqual(C.MAX_THUMB_BYTES, 20 * 1024);
+});
+
 const PDF = (len) => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(len - 9, 0x20)]);
 async function upload(c, a, buf, type = 'application/pdf', name = 'deck.pdf') {
   const st = await c.call('POST', `/${c.code}/upload`, { query: a.q, body: { name, size: buf.length, type } });

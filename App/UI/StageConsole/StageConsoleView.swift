@@ -119,6 +119,8 @@ struct StageConsoleModel {
     /// S15: the host's own slides, after the layout cards, and their small pictures.
     var slideCards: [OwnSlideRules.Card] = []
     var slideThumbnails: [String: CGImage] = [:]
+    /// The presenter's screen right now (small, about every 3 s); nil while there is no picture.
+    var presenterThumbnail: CGImage?
 
     // On the screen
     var showJoinCard = false
@@ -482,8 +484,9 @@ struct StageConsoleSidebar: View {
 
     // MARK: Presenter
 
-    /// One card for every state (S10.27): the title row (dot, state, Stop for slides, a quiet Remove), then only what the state
-    /// has: its detail, the three facts while a picture streams, one amber warning, where it shows, the slide buttons, a knock.
+    /// One card for every state (S10.27): the title row (dot, state, a quiet Remove), then only what the state has: its detail, the
+    /// three facts while a picture streams, one amber warning, where it shows, a knock. Presenting is a screen share only, so there
+    /// are no slide buttons.
     private var presenterSection: some View {
         let p = StageConsoleRules.presenter(model.phase)
         let tile = model.presentation
@@ -500,7 +503,6 @@ struct StageConsoleSidebar: View {
                     if let line = model.presenterRoomLine {
                         Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    if tile.stepping { slideStepper(tile) }
                     if !tile.isSource {
                         Button("Put the slides in the recording") { model.actions.usePresentation() }
                             .controlSize(.small)
@@ -519,7 +521,7 @@ struct StageConsoleSidebar: View {
         }
     }
 
-    /// Status dot, the state in words, and at the right Stop (slides only) and Remove, both quiet. Remove asks first.
+    /// Status dot, the state in words, and at the right a quiet Remove. Remove asks first.
     private func presenterTitleRow(_ p: StageConsoleRules.Presenter) -> some View {
         HStack(spacing: 8) {
             Circle().fill(p.tone == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary)).frame(width: 7, height: 7)
@@ -531,27 +533,10 @@ struct StageConsoleSidebar: View {
             } else {
                 Text(p.text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if case .slides = model.phase {
-                    Button("Stop") { model.actions.stopPresenting() }.help(StageConsoleRules.stopPresenterHelp)
-                }
                 if model.presenterConnected {
                     ConsoleQuietButton(title: StageConsoleRules.removePresenterTitle, help: StageConsoleRules.removePresenterHelp) { confirmingRemove = true }
                 }
             }
-        }
-        .controlSize(.small)
-    }
-
-    private func slideStepper(_ tile: StageConsoleRules.PresentationTile) -> some View {
-        HStack(spacing: 6) {
-            Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: -1) { model.actions.goToSlide(to) } } label: {
-                Label("Previous", systemImage: "chevron.left").labelStyle(.iconOnly).frame(maxWidth: .infinity)
-            }
-            .unavailable(because: tile.canPrevious ? nil : StageConsoleRules.firstSlideReason).help("Previous slide").accessibilityLabel("Previous slide")
-            Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: 1) { model.actions.goToSlide(to) } } label: {
-                Label("Next", systemImage: "chevron.right").labelStyle(.iconOnly).frame(maxWidth: .infinity)
-            }
-            .unavailable(because: tile.canNext ? nil : StageConsoleRules.lastSlideReason).help("Next slide").accessibilityLabel("Next slide")
         }
         .controlSize(.small)
     }
@@ -926,7 +911,9 @@ struct StageConsoleContent: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(Color(.sRGB, red: PictureLook.backdrop.red, green: PictureLook.backdrop.green, blue: PictureLook.backdrop.blue))
-                    if card.isPresenter {
+                    if card.isPresenter, let live = model.presenterThumbnail {
+                        Image(decorative: live, scale: 1).resizable().scaledToFit()
+                    } else if card.isPresenter {
                         Image(systemName: "display").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary)
                     } else if let thumb = model.slideThumbnails[card.id] {
                         Image(decorative: thumb, scale: 1).resizable().scaledToFit()

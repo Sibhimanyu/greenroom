@@ -317,13 +317,24 @@
     tiles.push({ id: "note", title: "Note", sub: block ? "Needs a recording" : "Write a note", on: false, enabled: true, local: "noteSheet", kind: "action" });
     const clip = Rules.clipState(st);
     tiles.push({ id: "clip", title: "Clip", sub: clip.available ? Rules.CLIP_SUB : clip.reason, help: clip.reason || "", on: false, enabled: clip.available, local: "clipSheet", kind: "action" });
-    tiles.push({ id: "addimage", title: "Add image", sub: "Photo or PDF", on: false, enabled: true, local: "addSlide", kind: "action" });
-    tiles.push({ id: "pasteimage", title: "Paste image", sub: "Copied image", on: false, enabled: true, local: "pasteImage", kind: "action" });
+    tiles.push({ id: "addslide", title: "Add slide", sub: "Photo, PDF or paste", on: false, enabled: true, local: "addSlide", kind: "action" });
     tiles.push({ id: "presenter", title: "Add a presenter", sub: "Show a QR code", on: false, enabled: true, local: "addPresenter", kind: "action" });
     // No slide steppers here: presenting is screen share on the room screen only, so there are no slides to step.
     const step = null;
     return { step, tiles };
   };
+  // The presenter's card in the Screen row and the "Room screen will show" preview: the Mac's live thumbnail when it sent one (`thumb` and
+  // a `thumbRev` that bumps with each new picture), else a labelled placeholder that says why there is no picture.
+  Rules.PRES_NONE = "No presenter yet";
+  Rules.PRES_WAITING = "Waiting for the picture";
+  Rules.presenterThumb = (st, card) => {
+    const p = pres(st), c = card || ((st && st.slideCards) || []).find((x) => x.isPresenter) || {};
+    if (c.thumb) return { has: true, key: c.thumb, rev: c.thumbRev || 0, label: "" };
+    return { has: false, key: "", rev: 0, label: p.connected ? Rules.PRES_WAITING : Rules.PRES_NONE };
+  };
+  // A change of what the open "Change the screen?" dialog must redraw: "" when the picture is the same.
+  Rules.presenterThumbSig = (th) => (th.has ? th.key + "@" + th.rev : "none:" + th.label);
+
   // The presenter in a few words, for the phone's top strip.
   Rules.presenterWords = (st) => {
     const p = (st && st.presenter) || {};

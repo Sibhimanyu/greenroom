@@ -57,6 +57,8 @@ final class StageConsoleFeed: ObservableObject {
         .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()
         changes.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
+        // The presenter card's live picture redraws the console when a new one is made (about every 3 s).
+        PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         // The cameras list is the Record list: a paired phone that appears, connects, drops or is removed, and a camera that is
         // plugged in or unplugged, redraw it (the list was only read when the page opened, so a new phone never showed).
         coordinator.wifiCamera.$state.map(\.devices).removeDuplicates()
@@ -109,6 +111,7 @@ final class StageConsoleFeed: ObservableObject {
         m.arrangeItems = coordinator.stageArrangeItems()
         m.slideCards = OwnSlideRules.cards(slides.items, onAir: slides.onAir)
         m.slideThumbnails = slides.thumbnails
+        m.presenterThumbnail = PresenterThumbnail.shared.image
         m.cameraShape = coordinator.recordingCameraShape
 
         m.showJoinCard = questions.showJoinCard
@@ -306,10 +309,12 @@ struct StageConsolePage: View {
                 feed.refreshDevices()
                 feed.coordinator.setProgramViewer(.console, present: true)
                 notes.setInConsole(true)
+                PresenterThumbnail.shared.want("console", true)
             }
             .onDisappear {
                 feed.coordinator.setProgramViewer(.console, present: false)
                 notes.setInConsole(false)
+                PresenterThumbnail.shared.want("console", false)
             }
             .onReceive(tick) { _ in feed.poll() }
             .phonePairingSheet(isPresented: $feed.phonePairing, coordinator: feed.coordinator)

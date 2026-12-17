@@ -98,31 +98,19 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertEqual(R.presenter(.disconnected), .init(text: "Presenter disconnected", tone: .quiet))
     }
 
-    func testPresentationTileForADeck() {
-        let first = R.presentationTile(.slides(current: 1, count: 12), isSource: true)
-        XCTAssertEqual(first.detail, "Slide 1 of 12")
-        XCTAssertTrue(first.stepping)
-        XCTAssertFalse(first.canPrevious)
-        XCTAssertTrue(first.canNext)
-        let last = R.presentationTile(.slides(current: 12, count: 12), isSource: true)
-        XCTAssertTrue(last.canPrevious)
-        XCTAssertFalse(last.canNext)
-    }
-
-    func testPresentationTileHasNoStepsOffADeck() {
+    func testPresentationTileCarriesTheWordsAndWhetherItIsTheSource() {
+        let deck = R.presentationTile(.slides(current: 1, count: 12), isSource: true)
+        XCTAssertEqual(deck.detail, "Slide 1 of 12")
+        XCTAssertTrue(deck.isSource)
+        XCTAssertEqual(deck.tone, .live)
         for phase in [PresentationRules.Phase.waiting, .streaming, .stopped, .disconnected] {
             let t = R.presentationTile(phase, isSource: false)
-            XCTAssertFalse(t.stepping)
-            XCTAssertFalse(t.canNext)
-            XCTAssertFalse(t.canPrevious)
+            XCTAssertEqual(t.detail, PresentationRules.statusText(phase))
             XCTAssertFalse(t.isSource)
         }
     }
 
-    func testOneSlideDeckDoesNotStep() {
-        XCTAssertFalse(R.presentationTile(.slides(current: 1, count: 1), isSource: true).stepping)
-    }
-
+    /// The console shows no slide buttons any more, but the co-host page's snapshot still carries the neighbours.
     func testSlideTargetIsZeroBasedAndBounded() {
         XCTAssertEqual(R.slideTarget(.slides(current: 3, count: 12), delta: 1), 3)
         XCTAssertEqual(R.slideTarget(.slides(current: 3, count: 12), delta: -1), 1)

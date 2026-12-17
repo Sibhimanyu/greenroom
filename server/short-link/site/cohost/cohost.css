@@ -644,3 +644,25 @@ body.hc-open .toast { z-index: 70; }
 .pastebox:empty::before { content: attr(data-ph); color: var(--body, #4a5568); font-weight: 600; }
 .pastebox:focus { border-color: var(--green-text, #2F6118); box-shadow: 0 0 0 3px rgba(95,168,60,.25); }
 .pmsg { margin: 10px 0 0; font-weight: 600; }
+
+/* the empty Add to Screen dialog: a drop zone, then three one-tap choices */
+.dz { display: grid; place-items: center; align-content: center; gap: 6px; height: clamp(132px, 26dvh, 240px); padding: 12px; text-align: center; border: 2px dashed var(--line-strong, #9aa59a); border-radius: 14px; background: var(--surface, #fff); color: var(--ink); cursor: pointer; transition: border-color .12s, background-color .12s; outline: none; }
+.dz b { font-size: 17px; font-weight: 700; }
+.dz span { font-size: 13.5px; color: var(--body); }
+.dz .dzi { width: 34px; height: 34px; color: var(--green-text); }
+.dz:hover, .dz:focus-visible, #recv.dragging .dz { border-color: var(--green-text); background: var(--lime-tint); }
+#recv.dragging .dz { border-style: solid; box-shadow: 0 0 0 3px rgba(95, 168, 60, .25); }
+.rchoices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rchoice { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 68px; padding: 8px 4px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface, #fff); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.rchoice .ic { width: 24px; height: 24px; color: var(--green-text); }
+.rchoice:hover { border-color: var(--faint); }
+@media (max-width: 639px) { .dz { height: clamp(120px, 24dvh, 220px); } .dz b { font-size: 16px; } }
+
+/* the presenter's live picture: the card, the dialog preview and its Live tag */
+.thumbimg.pres { align-content: center; justify-items: center; gap: 2px; padding: 4px; text-align: center; }
+.thumbimg.pres .ic { width: 22px; height: 22px; color: var(--faint); }
+.thumbimg.pres .pl { font-size: 11px; line-height: 1.2; color: var(--body); font-weight: 600; }
+.hbig .thumbimg.pres .ic { width: 34px; height: 34px; }
+.hbig .thumbimg.pres .pl { font-size: 14px; }
+.livetag { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; border-radius: 999px; background: rgba(16, 24, 40, .78); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.livetag i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-lime, #78C000); }

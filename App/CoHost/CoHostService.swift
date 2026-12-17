@@ -64,6 +64,9 @@ final class CoHostService: ObservableObject {
     private struct Thumb { var content: String; var rev: Int }
     private var thumbs: [String: Thumb] = [:]
     private var thumbsRefused: Set<String> = []
+    /// The presenter thumbnail last uploaded (by identity: `PresenterThumbnail` makes a new one only when the picture moved).
+    private var presenterThumbSent: CGImage?
+    private var lastPresenterJPEG: Data?
 
     // Actions
     private var actionChain: Task<Void, Never>?
@@ -97,6 +100,8 @@ final class CoHostService: ObservableObject {
         guard self.feed == nil else { return }
         self.feed = feed
         feed.changes.sink { [weak self] in self?.changed() }.store(in: &bag)
+        // A new presenter thumbnail (about every 3 s while the picture moves) goes out with the next snapshot.
+        PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.changed() }.store(in: &bag)
         changed()
     }
 
@@ -157,13 +162,16 @@ final class CoHostService: ObservableObject {
         actionChain?.cancel(); actionChain = nil
         roomReady = false
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
-        thumbs = [:]; thumbsRefused = []
+        thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
+        PresenterThumbnail.shared.want("cohost", false)
         requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0
         setWatching(0)
         runCode = nil; runKey = nil
     }
 
     private func updatePanel() {
+        // The presenter's live picture is only made while a co-host is in (no work for nobody).
+        PresenterThumbnail.shared.want("cohost", running && roomReady && !people.isEmpty)
         let next = CoHostRules.Panel(code: runCode, ready: roomReady, requests: requests, people: people, problem: problem)
         if next != panel { panel = next }
     }
@@ -232,7 +240,7 @@ final class CoHostService: ObservableObject {
             guard mine == generation else { return }
             failures = 0
             roomReady = true; problem = nil; failingSince = nil
-            lastPublished = nil; thumbs = [:]; thumbsRefused = []
+            lastPublished = nil; thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
             updatePanel()
             await refreshListing(generation: mine)
             schedulePublish(force: true)
@@ -554,13 +562,36 @@ final class CoHostService: ObservableObject {
             await upload(jpeg, key: thumbKey, content: content, code: code, hostKey: key, generation: mine)
             guard mine == generation else { return }
         }
-        for card in input.slideCards {
+        await uploadPresenterThumb(code: code, key: key, generation: mine)
+        guard mine == generation else { return }
+        for card in input.slideCards where !card.isPresenter {
             let thumbKey = CoHostRules.thumbKey("slide", card.id)
             guard needs(thumbKey, card.id), let image = OwnSlides.shared.thumbnails[card.id] else { continue }   // not decoded yet: no thumb for now
             guard let jpeg = JPEGFit.data(image, maxWidth: CoHostRules.thumbWidth, maxBytes: CoHostRules.thumbMaxBytes) else { thumbsRefused.insert(thumbKey + card.id); continue }
             await upload(jpeg, key: thumbKey, content: card.id, code: code, hostKey: key, generation: mine)
             guard mine == generation else { return }
         }
+    }
+
+    /// The presenter's screen as a thumbnail under `slide-presenter`: uploaded when `PresenterThumbnail` has a new one, dropped (so the
+    /// page shows its labelled icon) when the picture is gone. The JPEG is made off the main thread; a picture that comes out the
+    /// same bytes as the last one is not sent again.
+    private func uploadPresenterThumb(code: String, key: String, generation mine: Int) async {
+        let thumbKey = CoHostRules.presenterThumbKey
+        guard !people.isEmpty else { return }
+        guard let image = PresenterThumbnail.shared.image else {
+            if thumbs[thumbKey] != nil { thumbs[thumbKey] = nil; presenterThumbSent = nil; lastPresenterJPEG = nil }
+            return
+        }
+        guard image !== presenterThumbSent, thumbs[thumbKey] != nil || thumbs.count < CoHostRules.maxThumbs else { return }
+        let jpeg = await Task.detached(priority: .utility) {
+            JPEGFit.data(image, maxWidth: CoHostRules.thumbWidth, maxBytes: CoHostRules.thumbMaxBytes)
+        }.value
+        guard mine == generation, let jpeg else { presenterThumbSent = image; return }
+        presenterThumbSent = image
+        if jpeg == lastPresenterJPEG, thumbs[thumbKey] != nil { return }
+        await upload(jpeg, key: thumbKey, content: "live", code: code, hostKey: key, generation: mine)
+        if mine == generation, thumbs[thumbKey] != nil { lastPresenterJPEG = jpeg }
     }
 
     /// The picture is not up there yet (or changed), the service has room for it, and it has not already failed.

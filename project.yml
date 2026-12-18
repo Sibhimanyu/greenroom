@@ -310,6 +310,7 @@ targets:
       - path: App/Stage/RecordTileRules.swift
       - path: App/WifiCam/WifiCamWire.swift
       - path: App/WifiCam/PhoneMicRules.swift
+      - path: App/Recording/ExtraMicRules.swift
       - path: App/WifiCam/WifiFeedRules.swift
       - path: App/WifiCam/WifiCamDecoder.swift
       - path: App/WifiCam/WifiDeviceRules.swift

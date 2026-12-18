@@ -61,6 +61,15 @@ final class EditorVoices: ObservableObject {
     /// sound and the recording's sound is kept. When people's voices are there too, they carry the whole meeting as before.
     var besideRecordingSound: Bool { VoiceLaneOrder.besideRecordingSound(entries) }
 
+    /// Several microphones (docs/specs/multiple-mics.md E2): the Main choices, empty when the take has no extra microphone.
+    var mainChoices: [MainMicChoice] { MainMicRules.choices(entries) }
+    /// The file that is Main now (nil: the recording's own sound).
+    var mainFile: String? { MainMicRules.current(settings, entries: entries) }
+    /// E4: the recording's own sound as a volume in the audio mix (1 unless another track is Main).
+    var activeRecordingVolume: Float { isActive ? MainMicRules.recordingVolume(settings, entries: entries) : 1 }
+    /// E3: makes one track Main for the whole take.
+    func makeMain(_ file: String?) { settings = MainMicRules.choosing(file, in: settings, entries: entries) }
+
     /// One volume per active file (R2, R3.3).
     var activeVolumes: [Float] { isActive ? settings.volumes(for: entries.map(\.file)) : [] }
 

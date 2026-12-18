@@ -65,7 +65,7 @@ enum VersionRender {
             speedRanges: timeline.speedRanges,
             voiceURLs: voices.activeURLs,
             voicesBesideRecordingSound: voices.besideRecordingSound,
-            voiceVolumes: voices.activeVolumes,
+            voiceVolumes: voices.activeVolumes, recordingVolume: voices.activeRecordingVolume,
             effects: effects(document: d, clips: clips, sequence: sequence, timeline: timeline, crop: crop),
             program: program,
             arrangement: d.arrangement)

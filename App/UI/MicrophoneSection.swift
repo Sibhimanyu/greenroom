@@ -20,7 +20,16 @@ struct MicrophoneSection: View {
         MicrophoneContent(
             microphones: microphones,
             selection: coordinator.micDeviceUID,
+            systemDefaultUID: MicrophoneTap.systemDefaultUID,
+            extras: coordinator.extraMicUIDs,
+            setExtra: { uid, on in
+                coordinator.extraMicUIDs = ExtraMicRules.toggled(coordinator.extraMicUIDs, uid: uid, on: on)
+            },
             choose: { uid in
+                // A device made Main leaves the extras; the old Main becomes one (it keeps recording, on its own track).
+                coordinator.extraMicUIDs = ExtraMicRules.makingMain(uid, oldMain: coordinator.micDeviceUID,
+                                                                    systemDefaultUID: MicrophoneTap.systemDefaultUID,
+                                                                    enabled: coordinator.extraMicUIDs)
                 coordinator.micDeviceUID = uid
                 coordinator.previewCamerasChanged()
             },
@@ -33,12 +42,43 @@ struct MicrophoneContent: View {
     let microphones: [LocalDeviceResolver.Microphone]
     /// Empty: the system's input.
     let selection: String
+    /// The system's input uid, to tell which row is Main while "System default" is chosen.
+    var systemDefaultUID: String? = nil
+    /// docs/specs/multiple-mics.md: the microphones turned on besides Main.
+    var extras: [String] = []
+    var setExtra: (String, Bool) -> Void = { _, _ in }
     let choose: (String) -> Void
     let refresh: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            mainRow
+            if microphones.count > 1 { alsoRecord }
+        }
+    }
+
+    /// The other inputs, each one a switch. Quiet: a caption and plain switches, no card.
+    private var alsoRecord: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Also record on their own tracks")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(microphones.filter { !ExtraMicRules.isMain($0.id, main: selection, systemDefaultUID: systemDefaultUID) }) { mic in
+                Toggle(isOn: Binding(get: { ExtraMicRules.isOn(mic.id, enabled: extras) },
+                                     set: { setExtra(mic.id, $0) })) {
+                    Label(mic.name, systemImage: Self.symbol(for: mic))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+            Text("The Main microphone goes into the recording and the meeting. The others are saved as separate tracks, and in the editor you can switch which one is Main. Takes pick up changes when they start.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var mainRow: some View {
         HStack(spacing: 8) {
-            Picker("Input", selection: Binding(get: { selection }, set: choose)) {
+            Picker(microphones.count > 1 ? "Main" : "Input", selection: Binding(get: { selection }, set: choose)) {
                 Label("System default", systemImage: "gearshape").tag("")
                 ForEach(microphones) { mic in
                     Label(mic.name, systemImage: Self.symbol(for: mic)).tag(mic.id)

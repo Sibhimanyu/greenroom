@@ -77,6 +77,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     var recordsOwnShareTrack = false
     /// R122: a Wi-Fi phone is paired: the take opens its separate voices so the phone's microphone has a file.
     var recordsPhoneMic = false
+    /// Several microphones (docs/specs/multiple-mics.md): the enabled devices besides Main, each recorded as its own voice
+    /// file for the take. Frozen at the take's start.
+    var extraMics: [ExtraMicRules.Pick] = []
+    private let extraMicTaps = ExtraMicTaps()
     /// The owner's name for "<name> (you).m4a", and their Zoom user id for `voices.json`.
     var voiceOwnerName = ""
     var voiceOwnerUserID: UInt32 = 0
@@ -332,7 +336,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         // Async, never sync: this is called from the main thread, and the
         // queue may be busy. Frames only start once `recordingActive` is set
         // below, and their handlers queue behind this block.
-        let wantsVoices = (recordsVoices && recordsMeetingAudio) || recordsOwnShareTrack || recordsPhoneMic
+        let wantsVoices = (recordsVoices && recordsMeetingAudio) || recordsOwnShareTrack || recordsPhoneMic || !extraMics.isEmpty
         let wantsChat = recordsChat
         let wantsReactions = recordsReactions
         let seed = questionSeed
@@ -395,6 +399,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         layerSinkAdded = joinsLayerFeed
         lock.unlock()
         beginTakeSoundCheck()
+        startExtraMics()
         refreshMicAtTakeStart()
         syncPlumbing()
         if joinsLayerFeed { layerSource?.addLayerSink(self) }
@@ -432,6 +437,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             return (was, recordingURL_)
         }
         guard was else { return nil }
+        extraMicTaps.stop()
         defer { lock.withLock { stopping = false } }
         guard let url else { await announceEnd(nil); return nil }
         let soundFacts = endTakeSoundCheck()
@@ -744,6 +750,15 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
     }
 
+    /// Opens the take's extra microphones; their blocks go to their own voice files, moved by the take's pauses like the rest.
+    private func startExtraMics() {
+        let picks = extraMics
+        guard !picks.isEmpty else { return }
+        extraMicTaps.start(picks, deliver: { [weak self] pick, samples, time in
+            self?.appendTrack(.extraMic(uid: pick.uid, name: pick.name), samples, at: time)
+        }, log: log)
+    }
+
     /// The current state, for callers that want it now.
     var currentMicState: MicState { lock.withLock { micState } }
 
@@ -1052,7 +1067,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         queue.async { [weak self] in
             guard let self else { return }
             // R122: the phone's microphone keeps its voices open; only the meeting's people and the owner's file go.
-            guard !self.recordsPhoneMic else { return }
+            guard !self.recordsPhoneMic, self.extraMics.isEmpty else { return }
             self.voiceTimer?.cancel(); self.voiceTimer = nil
             self.voices?.discard()
             self.voices = nil
@@ -1282,6 +1297,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
 
     private func endUnexpectedly(_ message: String, encoder: StageEncoder) {
         lock.lock(); recordingActive = false; lock.unlock()
+        extraMicTaps.stop()
         let detached = detachTake()
         closePause()
         log(message)

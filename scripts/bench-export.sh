@@ -35,7 +35,7 @@ SWIFT
   App/Editor/LayerEditUIRules.swift \
   App/Editor/ViewerDirectRules.swift \
   App/Editor/TimelineLaneRules.swift \
-  App/Editor/VoiceTracksRules.swift \
+  App/Editor/VoiceTracksRules.swift App/Recording/ExtraMicRules.swift \
   App/Recording/LayerRules.swift \
   App/Recording/LayerTimeline.swift \
   App/Recording/TakeLayerManifest.swift \

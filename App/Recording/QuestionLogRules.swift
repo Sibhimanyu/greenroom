@@ -36,7 +36,7 @@ enum QuestionLogRules {
     }
 
     private static func asked(_ q: AudienceQuestion, before: Bool) -> QuestionLogEvent {
-        var e = event(.asked, q, by: q.author.isEmpty ? nil : q.author)
+        var e = event(.asked, q, by: q.author.isEmpty ? (q.addedBy.isEmpty ? nil : q.addedBy) : q.author)
         e.text = q.text
         e.name = q.name
         if before { e.before = true }

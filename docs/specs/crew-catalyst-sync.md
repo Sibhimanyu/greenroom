@@ -138,6 +138,8 @@ Every success also sends the crew stream a `question` event `{action, by:{id,nam
 page can update its list at once, before the Mac's next snapshot. A crew-added question shows on the Mac as an audience question
 (the Mac keeps authors only for questions it added itself).
 
+**Who added it (built 2026-12-18).** The server remembers the crew author of a question in memory, per store (the Data Store has no column; the device id `crew-<id>` is what persists): a trusted add carries `author {id, name, role}`, the host's question list rows then carry `author` (never set from an audience request), and the crew `question` event for `add` carries it too. The Mac reads `author` into `AudienceQuestion.addedBy` ("Meera S · Moderator"), keeps it for the session when the server forgets it (restart), and lists the question as "Added by Meera S · Moderator" instead of the audience name; the card on the screen still draws no name.
+
 ## K9 Audience reactions (owner, 2026-12-18)
 
 The audience sends reactions from the ask page (stage-mode.md S9 "Audience reactions"). They are not notes. The server counts them;
@@ -164,7 +166,7 @@ The crew page UI: a picker of five slots (tap a slot, pick an emoji, no duplicat
 true when there are more; call again with `after = last`). `take` is seconds into the take at the bucket's start (null when no take was
 running). `open` is the bucket still filling (`{t, take, counts}` or null): read it once at End session and save it too. Buckets are
 read from the Data Store as well as memory, so a server restart loses at most the open bucket. Save them into the session folder as
-`reactions.json` (`{buckets: [...]}`, keyed by `t`, merge by `t`), for the editor's timeline and the report. Call it when a
+`reactions.json` (`{buckets: [...], lastT, set?: {enabled, emoji}}`, keyed by `t`, merge by `t`; `lastT` is the newest closed bucket, the open one saved at End never moves it; `set` is the chosen five, from `reaction-set` on connect and the `reactionSet` nudge), for the editor's timeline and the report. Call it when a
 `{type:"reactions"}` nudge arrives, on connect, and at End session.
 
 **K9.4 Host stream nudges.** The host stream (`event: host`) carries frames with `seq: 0` and NO SSE id, so they never move the Mac's
@@ -172,7 +174,7 @@ action position (the same as `record`):
 `{type: "reactions", data: {}}` (at most every 5 s, after a bucket closed: pull K9.3),
 `{type: "reactionSet", data: {enabled, emoji}}` (the crew changed the five or the switch: mirror it in the Mac's console),
 `{type: "title", data: {title, by}}` (K10).
-Ignore unknown types.
+Ignore unknown types. Built on the Mac 2026-12-18 (`ReactionsRules`, `ReactionStore`, `CoHostService`); the session page shows the totals read-only ("AUDIENCE REACTIONS"). Not tried against a deployed server.
 
 ## K10 The session's name (owner, 2026-12-18)
 
@@ -184,6 +186,7 @@ token 403; 429 past 10 a minute. It writes `QSession.title` (the existing column
 The host can also set it with its own key: `POST /api/questions/session/<audience code>/title {title}`.
 Pushed to: the ask pages (change event `title`, and `title` in the polling answers), every crew stream as event
 `title` `{title, by: {id, name}}`, and the Mac's host stream as the nudge `{type:"title", data:{title, by}}`: the Mac sets the
-session's name from it (`by.id` is `host` when the Mac's own host key did it). The crew page shows the current title as an editable
+session's name from it (`by.id` is `host` when the Mac's own host key did it, and the Mac ignores that echo).
+The other way round (built 2026-12-18): when the host renames the session on the Mac (`className`), `CoHostService.sendTitleIfRenamed` posts `/api/cohost/<code>/title` with the host key (a name the service already has, or one that arrived from it, is not sent; a failed call is tried again at the next change), so the ask page and the crew page follow. Nudges have seq 0 and are now handled before the action-position check; before, the Mac dropped every `title` nudge. The crew page shows the current title as an editable
 field for operators (read-only for moderators); its current value comes from the `state` snapshot's title if the Mac sends one, else the
 last `title` event.

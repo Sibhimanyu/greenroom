@@ -26,6 +26,9 @@ struct AudienceQuestion: Equatable, Identifiable {
     /// Set on this Mac for a question the host or a co-host typed in (the service keeps no author): "Host" or the co-host's
     /// name. Empty for the audience. Shown in the lists; never on a card (the card draws `name`, which is empty for these).
     var author: String = ""
+    /// Set when someone on the crew added it from their page (K8): "Meera S · Moderator". The service tells (`author`); the Mac keeps
+    /// it for the rest of the session. Empty for the audience and for the host's own. The lists read "Added by Meera S · Moderator".
+    var addedBy: String = ""
     /// The private reply the host or a co-host sent to whoever asked (only the host's list has it; S9.11).
     var reply: String = ""
     /// Its words were changed by the host or a co-host while this Mac was watching (the service keeps no flag; see `QuestionsService`).
@@ -168,7 +171,7 @@ enum QuestionsRules {
             let votes = (r["votes"] as? Int) ?? Int((r["votes"] as? Double) ?? 0)
             return AudienceQuestion(id: id, text: text, name: (r["name"] as? String) ?? "", votes: max(votes, 0),
                                     status: (r["status"] as? String).flatMap(QuestionStatus.init(rawValue:)) ?? .new,
-                                    created: (r["created"] as? String) ?? "", reply: (r["reply"] as? String) ?? "")
+                                    created: (r["created"] as? String) ?? "", addedBy: addedByLabel(r["author"]), reply: (r["reply"] as? String) ?? "")
         }
         return Listing(open: (o["open"] as? Bool) ?? true, questions: qs, everyoneSees: (o["everyoneSees"] as? Bool) ?? false)
     }
@@ -236,8 +239,28 @@ enum QuestionsRules {
         }
     }
 
-    /// Who is shown in the lists: the author when the host or a co-host typed it, else the audience name.
-    static func listName(_ q: AudienceQuestion) -> String { q.author.isEmpty ? q.name : q.author }
+    /// "Meera S · Moderator" from the service's `author` `{id, name, role}`; empty when there is none or no name.
+    static func addedByLabel(_ any: Any?) -> String {
+        guard let o = any as? [String: Any], let name = (o["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return "" }
+        return name + " \u{00B7} " + (o["role"] as? String == "operator" ? "Operator" : "Moderator")
+    }
+
+    /// Who is shown in the lists: "Added by Meera S · Moderator" for a crew question, the author when the host typed it, else the audience name.
+    static func listName(_ q: AudienceQuestion) -> String {
+        if !q.addedBy.isEmpty { return "Added by " + q.addedBy }
+        return q.author.isEmpty ? q.name : q.author
+    }
+
+    /// Fills `addedBy` from what this Mac already learned (the service forgets authors when it restarts) and returns what it knows now.
+    static func withCrewAuthors(_ all: [AudienceQuestion], known: [String: String]) -> (list: [AudienceQuestion], known: [String: String]) {
+        var known = known
+        let list = all.map { q -> AudienceQuestion in
+            var m = q
+            if !q.addedBy.isEmpty { known[q.id] = q.addedBy } else if let k = known[q.id] { m.addedBy = k }
+            return m
+        }
+        return (list, known)
+    }
 
     /// The list as the service sent it, with the authors this Mac knows.
     static func withAuthors(_ all: [AudienceQuestion], _ authors: [String: String]) -> [AudienceQuestion] {

@@ -524,6 +524,7 @@ struct StageConsoleSidebar: View {
                         Button("Put the slides in the recording") { model.actions.usePresentation() }
                             .controlSize(.small)
                     }
+                    PresenterStatusLines()
                     if let knock = model.knock { knockRow(knock) }
                     // S17: the screen slot is one of the sources of the layout; off leaves it out of every layout.
                     HStack(spacing: 10) {
@@ -1071,6 +1072,24 @@ struct ConsoleMeter: NSViewRepresentable {
     }
 
     func updateNSView(_ view: LevelMeterView, context: Context) { view.level = level }
+}
+
+/// The Projector's state and "No new picture from the presenter for 10 s" (S27), amber small text (`Brand.netText`, DESIGN.md). A
+/// once-a-second clock re-reads them, because "quiet for 10 s" begins with the passing of time, not with a change.
+private struct PresenterStatusLines: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let feed = PresentationFeed.shared
+            let lines = StageConsoleRules.presenterStatusLines(projector: feed.projectorLine, quiet: feed.quietNote)
+            if !lines.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(lines, id: \.self) { line in
+                        Text(line).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The Presenter card while a picture streams (S10.27): three labelled facts in a fixed grid (so a changing value never moves

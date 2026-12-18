@@ -725,4 +725,4 @@ S13 is unchanged.
 - Pictures: the share-only steps reuse the existing share and live renders (a Mac laptop); the pointers round the picker use the Mac,
   Windows and Linux words (`pickerStepsShareOnly`). No new renders were made.
 - E7 to E9, E13, E15 and E16 on the Mac side rest on existing cards; the console line strings are exposed as
-  `PresentationFeed.projectorLine` and `quietNote` and are not yet shown in the console (App/UI is another agent's).
+  `PresentationFeed.projectorLine` and `quietNote`. The console shows both as amber small text (`Brand.netText`) under the Presenter card's state (`PresenterStatusLines` in `StageConsoleView.swift`, re-read every second; `StageConsoleRules.presenterStatusLines`, tested). Built 2026-12-18; not looked at in a live session.

@@ -529,6 +529,7 @@ targets:
       - path: App/Network/KickGate.swift
       - path: App/CoHost/CoHostRules.swift
       - path: App/CoHost/CrewRules.swift
+      - path: App/CoHost/ReactionsRules.swift
       - path: App/Screenroom/NoteByline.swift
       - path: App/UI/StageConsole/CrewMessagesRules.swift
       - path: App/Presentation/PresenterVideoRules.swift

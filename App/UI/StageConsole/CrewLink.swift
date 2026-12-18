@@ -63,7 +63,7 @@ final class CrewLink: ObservableObject {
     /// An operator renamed the session (host stream event `title`): the name the host's own editing writes (`className`, shown in the
     /// console and used for what is saved next) becomes the new one, and the log says so. `CoHostService.handle` calls this.
     func handleTitle(_ event: CoHostRules.HostEvent, coordinator: CoordinatorController?) {
-        guard let change = event.title, let coordinator, coordinator.className != change.title else { return }
+        guard let change = event.title, !change.byHost, let coordinator, coordinator.className != change.title else { return }
         coordinator.className = change.title
         coordinator.log(CoHostRules.renameLog(title: change.title, by: change.by))
     }

@@ -49,6 +49,26 @@ function shape(q) {
 // The host's and co-hosts' rows also carry the private reply.
 const hostShape = (q) => ({ ...shape(q), reply: q.reply || '' });
 
+// Who on the crew added a question (crew-catalyst-sync.md K8): {id, name, role}, kept in memory per store (the Data Store has no
+// column for it; the question's device id `crew-<id>` is what persists). Only trusted calls (a crew call whose role was checked) set it.
+const authorsOf = new WeakMap();
+const MAX_AUTHORS = 2000;
+function cleanAuthor(a) {
+  if (!a || typeof a !== 'object') return null;
+  const id = typeof a.id === 'string' ? a.id.slice(0, 64) : '';
+  const name = typeof a.name === 'string' ? a.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+  if (!id || !name) return null;
+  return { id, name, role: a.role === 'operator' ? 'operator' : 'moderator' };
+}
+function rememberAuthor(store, questionId, author) {
+  if (!author) return;
+  let m = authorsOf.get(store);
+  if (!m) { m = new Map(); authorsOf.set(store, m); }
+  m.set(String(questionId), author);
+  while (m.size > MAX_AUTHORS) m.delete(m.keys().next().value);
+}
+const withAuthor = (store) => (q) => { const a = (authorsOf.get(store) || new Map()).get(String(q.id)); return a ? { ...hostShape(q), author: a } : hostShape(q); };
+
 // The newest 300 plus everything on screen and the top 100 by votes, so a flood
 // of new questions cannot push the ones that matter out of the list.
 async function listWithFeatured(store, session, since) {
@@ -182,6 +202,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
         session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now,
       });
       if (cache) cache.addQuestion(session.code, { id, session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now, reply: '' });
+      if (trusted === true) rememberAuthor(store, id, cleanAuthor(body && body.author));
       notify(session.code);
       return out(201, { id });
     }
@@ -195,7 +216,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (store.extendSession && Number(session.expires_at) - now < R.SESSION_TTL_MS - R.TOUCH_EVERY_MS) { await store.extendSession(session.code, now + R.SESSION_TTL_MS); if (cache) cache.drop(session.code); }
       const since = R.parseSince(query.since);
       const qs = (await listWithFeatured(store, session, since)).filter((q) => R.inVisit(q, session));
-      return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, teamCode: session.team_code || null, questions: qs.sort((x, y) => x.created - y.created).map(hostShape) });
+      return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, teamCode: session.team_code || null, questions: qs.sort((x, y) => x.created - y.created).map(withAuthor(store)) });
     }
     if (c === 'team-code' && method === 'POST') {
       // "New code": a new way in for presenters and co-hosts, on the SAME session. Who is already in stays (app.js re-keys the rooms).

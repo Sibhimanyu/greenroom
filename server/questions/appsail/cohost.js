@@ -337,11 +337,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (call.action === 'add') {
       const key = me.id + ':' + call.cid;
       if (room.qcids.has(key)) return out(200, { ok: true, id: room.qcids.get(key), duplicate: true });
-      const r = await run('POST', `/session/${aud}/question`, { text: call.text, name: '', deviceId: 'crew-' + me.id });
+      const r = await run('POST', `/session/${aud}/question`, { text: call.text, name: '', deviceId: 'crew-' + me.id, author: { id: me.id, name: me.name, role: me.role || C.DEFAULT_ROLE } });
       if (r.status !== 201) return fail(r);
       room.qcids.set(key, r.body.id);
       while (room.qcids.size > 500) room.qcids.delete(room.qcids.keys().next().value);
-      tell({ id: r.body.id, text: C.cleanQuestionText(call.text), status: 'new' });
+      tell({ id: r.body.id, text: C.cleanQuestionText(call.text), status: 'new', author: { id: me.id, name: me.name, role: me.role || C.DEFAULT_ROLE } });
       return out(201, { ok: true, id: r.body.id, status: 'new' });
     }
     if (call.action === 'everyoneSees') {

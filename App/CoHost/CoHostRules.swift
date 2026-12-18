@@ -194,6 +194,10 @@ enum CoHostRules {
             case action(Incoming)
             /// A crew note or message was written at the service (K3): the Mac pulls `records?after=`.
             case record
+            /// A bucket of audience reactions closed (K9.4): the Mac pulls `reactions?after=`.
+            case reactions
+            /// The crew changed the five reactions or the switch (K9.4).
+            case reactionSet(ReactionsRules.ChosenSet)
             case other
         }
         var seq: Int
@@ -208,6 +212,15 @@ enum CoHostRules {
     struct TitleChange: Equatable {
         var title: String
         var by: String
+        /// The Mac's own host key made this change (`by.id == "host"`): the server echoing the Mac's rename back. Not applied again.
+        var byHost = false
+    }
+
+    /// The name to send to the service after the host renamed the session on the Mac (K10): nil when nothing changed (the service
+    /// already has it, or it came from there) or the name is blank.
+    static func titleToSend(name: String, synced: String) -> String? {
+        guard let t = renamedTitle(name), t != synced else { return nil }
+        return t
     }
 
     /// The new session name from a title event: trimmed, at most 80 characters, nil when blank.
@@ -246,6 +259,8 @@ enum CoHostRules {
         case "joined": payload = person(d).map { .joined($0) } ?? .other
         case "watching": payload = .watching(max(0, int(d["count"]) ?? 0))
         case "record": payload = .record
+        case "reactions": payload = .reactions
+        case "reactionSet": payload = ReactionsRules.decodeSet(d).map { .reactionSet($0) } ?? .other
         case "action":
             guard let id = text(d["id"], max: 64), let kind = d["type"] as? String else { payload = .other; break }
             let from = (d["from"] as? [String: Any]) ?? [:]
@@ -257,8 +272,9 @@ enum CoHostRules {
         case "title":
             payload = .other
             guard let raw = d["title"] as? String, let title = renamedTitle(raw) else { break }
-            let by = (d["by"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "a co-host"
-            return HostEvent(seq: seq, at: at, payload: .other, title: TitleChange(title: title, by: by))
+            let who = d["by"] as? [String: Any]
+            let name = ((who?["name"] as? String) ?? (d["by"] as? String)).flatMap { $0.isEmpty ? nil : $0 } ?? "a co-host"
+            return HostEvent(seq: seq, at: at, payload: .other, title: TitleChange(title: title, by: name, byHost: who?["id"] as? String == "host"))
         default: payload = .other
         }
         return HostEvent(seq: seq, at: at, payload: payload)

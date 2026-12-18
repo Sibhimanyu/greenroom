@@ -133,6 +133,7 @@ struct ScreenroomReportView: View {
                 if !review.notes.isEmpty { timeline }
                 if !review.notes.isEmpty { noteList }
                 if !review.crewMessages.isEmpty { messageList }
+                if let reactions = review.reactionSummary { reactionList(reactions) }
                 if !review.questionTrack.isEmpty { questionList }
                 if !review.words.isEmpty { transcript }
                 if !review.cohortFindings.isEmpty { consistency }
@@ -1757,6 +1758,23 @@ struct ScreenroomReportView: View {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: What the audience tapped (read only, from reactions.json)
+
+    private func reactionList(_ summary: ReactionsRules.Summary) -> some View {
+        section("AUDIENCE REACTIONS", trailing: "\(summary.total) \(summary.total == 1 ? "tap" : "taps")") {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 14) {
+                    ForEach(summary.totals, id: \.emoji) { item in
+                        Text("\(item.emoji) \(item.count)").font(.callout).monospacedDigit()
+                    }
+                }
+                if let at = summary.busiestAt {
+                    Text("Busiest around \(QuestionWords.clock(at))").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

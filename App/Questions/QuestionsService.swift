@@ -66,6 +66,7 @@ final class QuestionsService: ObservableObject {
     private var qrCache: (code: String, png: Data?)?
     /// Who typed each question the host or a co-host added (question id to author), for this session's list only.
     private var authors: [String: String] = [:]
+    private var crewAuthors: [String: String] = [:]
     /// Questions whose words changed while this Mac was watching (the "Edited" mark; the service keeps no flag).
     private var editedIDs: Set<String> = []
     private let hostDeviceId = QuestionsRules.hostDeviceId(UUID().uuidString)
@@ -234,7 +235,7 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             switch outcome {
             case .opened:
-                self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]; self.editedIDs = []
+                self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]; self.crewAuthors = [:]; self.editedIDs = []
                 self.publishCards()
                 _ = await self.refresh(code: code, key: key, generation: mine)
             case .newRoom: self.roomLost(generation: mine)
@@ -249,7 +250,7 @@ final class QuestionsService: ObservableObject {
         ledger.drop()
         emit(QuestionLogRules.sessionEnded(questions), lookup: questions)
         code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0
-        pressedShownID = nil; changeChain = nil; authors = [:]; editedIDs = []
+        pressedShownID = nil; changeChain = nil; authors = [:]; crewAuthors = [:]; editedIDs = []
         publishCards()
     }
 
@@ -376,7 +377,9 @@ final class QuestionsService: ObservableObject {
         guard mine == generation, pendingChanges == 0 else { return .ok }   // a button press in flight owns the list until it lands
         isOpen = listing.open
         if pendingSettings == 0 { everyoneSees = listing.everyoneSees }
-        let merged = QuestionsRules.markingEdited(QuestionsRules.withAuthors(listing.questions, authors), editedIDs)
+        let crew = QuestionsRules.withCrewAuthors(listing.questions, known: crewAuthors)
+        crewAuthors = crew.known
+        let merged = QuestionsRules.markingEdited(QuestionsRules.withAuthors(crew.list, authors), editedIDs)
         if merged != questions { setQuestions(merged, by: nil); publishCards() }
         return .ok
     }

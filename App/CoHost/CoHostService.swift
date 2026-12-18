@@ -53,6 +53,11 @@ final class CoHostService: ObservableObject {
     private var failingSince: TimeInterval?
     private var watching = 0
     private var skew = CoHostRules.ClockSkew()
+    /// The session name the service has (K10): what it was made with, what the Mac last sent, or what a crew rename brought.
+    private let reactionStore = ReactionStore()
+    private var reactionsPulling = false
+    private var reactionsAgain = false
+    private var titleSynced = QuestionsRules.defaultTitle
 
     // Publishing
     private var rev = 0
@@ -146,12 +151,30 @@ final class CoHostService: ObservableObject {
             // Another session (a different host key) is a new room. A new team code on the SAME session keeps everyone who is in:
             // the service keeps the room, so the loop is only pointed at the new code.
             if running, QuestionsRules.teamCodeChange(heldKey: runKey, heldCode: runCode, nowKey: creds.hostKey, nowCode: creds.teamCode) != .none { stop() }
-            if !running { start(code: creds.teamCode, key: creds.hostKey) }
+            if !running {
+                titleSynced = QuestionsRules.sessionTitle(feed.coordinator.className)
+                start(code: creds.teamCode, key: creds.hostKey)
+            }
+            sendTitleIfRenamed(code: creds.teamCode, key: creds.hostKey, name: feed.coordinator.className)
             schedulePublish()
         } else if running {
             stop()
         }
         updatePanel()
+    }
+
+    /// The host renamed the session on the Mac: tell the service so the ask page and the crew page follow (K10). The service's
+    /// echo (`by.id == "host"`) is ignored, so there is no loop; a failed call is tried again at the next change.
+    private func sendTitleIfRenamed(code: String, key: String, name: String) {
+        guard let title = CoHostRules.titleToSend(name: name, synced: titleSynced) else { return }
+        titleSynced = title
+        let mine = generation
+        Task { [weak self] in
+            guard let self, let body = try? JSONSerialization.data(withJSONObject: ["title": title]) else { return }
+            let r = await self.call(code: code, key: key, path: ["title"], json: body)
+            guard mine == self.generation else { return }
+            if r == nil || !(200..<300).contains(r!.1), self.titleSynced == title { self.titleSynced = "" }   // try again next time
+        }
     }
 
     private func start(code: String, key: String) {
@@ -302,6 +325,7 @@ final class CoHostService: ObservableObject {
             await refreshListing(generation: mine)
             schedulePublish(force: true)
             requestPull()
+            requestReactionsPull(readSet: true)
             // 2. what the co-hosts do: the stream, then polling while it is down
             var heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             // The other end closes a healthy stream about once a minute: open it again at once (it replays from `lastSeq`),
@@ -506,6 +530,22 @@ final class CoHostService: ObservableObject {
             requestPull()
             return
         }
+        // Nudges carry seq 0 and no SSE id (K9.4, K10): they never move the action position, so they are handled before the check.
+        switch event.payload {
+        case .reactions:
+            requestReactionsPull()
+            return
+        case .reactionSet(let chosen):
+            reactionStore.use(folder: feed?.coordinator.sessionFolder)
+            reactionStore.set(chosen)
+            return
+        default: break
+        }
+        if event.title != nil {
+            if let change = event.title, !change.byHost { titleSynced = change.title }   // the service has it: do not send it back
+            CrewLink.shared.handleTitle(event, coordinator: feed?.coordinator)
+            return
+        }
         guard event.seq > lastSeq else { return }
         lastSeq = event.seq
         skew.observe(macNow: Self.nowMs, serverAt: event.at)
@@ -522,7 +562,7 @@ final class CoHostService: ObservableObject {
             Task { [weak self] in await self?.refreshListing(generation: mine) }
         case .action(let incoming):
             enqueue(incoming, generation: mine)
-        case .record, .other: CrewLink.shared.handleTitle(event, coordinator: feed?.coordinator)   // a crew rename (C10) arrives as .other with a title
+        case .record, .reactions, .reactionSet, .other: break   // a crew rename (C10) arrives as .other with a title
         }
     }
 
@@ -973,6 +1013,48 @@ final class CoHostService: ObservableObject {
         return total
     }
 
+    // MARK: Audience reactions (K9.3, K9.4)
+
+    /// A pull of the closed buckets, soon. Pulls run one at a time; one asked for meanwhile runs again once when it ends.
+    private func requestReactionsPull(readSet: Bool = false) {
+        guard running, roomReady else { return }
+        if reactionsPulling { reactionsAgain = true; return }
+        reactionsPulling = true
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            if readSet { await self.readReactionSet(generation: mine) }
+            repeat {
+                self.reactionsAgain = false
+                await self.pullReactions(generation: mine, final: false)
+            } while self.reactionsAgain && mine == self.generation
+            self.reactionsPulling = false
+        }
+    }
+
+    private func readReactionSet(generation mine: Int) async {
+        guard let code = runCode, let key = runKey,
+              let (data, status) = await call(code: code, key: key, path: ["reaction-set"], method: "GET"),
+              mine == generation, (200..<300).contains(status),
+              let chosen = ReactionsRules.decodeSet((try? JSONSerialization.jsonObject(with: data))) else { return }
+        reactionStore.use(folder: feed?.coordinator.sessionFolder)
+        reactionStore.set(chosen)
+    }
+
+    /// Pulls `reactions?after=lastT` until the answer says there is no more, saving after each; at End session also the open bucket.
+    private func pullReactions(generation mine: Int, final: Bool) async {
+        guard let code = runCode, let key = runKey, let feed else { return }
+        reactionStore.use(folder: feed.coordinator.sessionFolder)
+        var rounds = 0
+        while rounds < ReactionsRules.maxRounds {
+            guard let (data, status) = await call(code: code, key: key, path: ["reactions"], query: ReactionsRules.query(after: reactionStore.file.lastT), method: "GET"),
+                  mine == generation, (200..<300).contains(status), let answer = ReactionsRules.decodeAnswer(data) else { return }
+            rounds += 1
+            reactionStore.apply(answer.buckets, last: answer.last, open: (final && !answer.more) ? answer.open : nil)
+            if !answer.more { return }
+        }
+    }
+
     /// A note the host wrote on this Mac, sent to the service (it comes back through the pull). False when it did not go through,
     /// so the caller keeps it itself.
     func postHostNote(_ text: String, take: Double?) async -> Bool {
@@ -998,6 +1080,7 @@ final class CoHostService: ObservableObject {
         repeat {
             count = await pullOnce(generation: mine)
         } while mine == generation && CrewRules.endPullContinues(lastCount: count, elapsed: Date().timeIntervalSince(started))
+        await pullReactions(generation: mine, final: true)
         guard mine == generation, let body = CrewRules.doneBody(seq: crew.lastSeq) else { return }
         _ = await call(code: code, key: key, path: ["records", "done"], json: body)
         log("crew records saved up to \(crew.lastSeq)")

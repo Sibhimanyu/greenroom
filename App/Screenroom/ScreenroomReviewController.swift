@@ -25,6 +25,8 @@ final class ScreenroomReviewController: ObservableObject {
     @Published private(set) var notes: [ScreenroomNote] = []
     /// The host's private messages with the crew, read only, from the session folder's `crew.json` (K7.2).
     @Published private(set) var crewMessages: [CrewRules.Message] = []
+    /// What the audience tapped, read only, from the session folder's `reactions.json` (K9.3); nil when nobody tapped.
+    @Published private(set) var reactionSummary: ReactionsRules.Summary?
     @Published var scoring: ScreenroomScoring = ScreenroomScoring(rubric: ScreenroomRubricStore.current())
     @Published private(set) var analysis: ScreenroomAnalysis?
     @Published private(set) var cohortFindings: [ScreenroomCohort.Finding] = []
@@ -372,6 +374,7 @@ final class ScreenroomReviewController: ObservableObject {
         guard let presentation else {
             notes = []
             crewMessages = []
+            reactionSummary = nil
             analysis = nil
             metrics = nil
             presence = nil
@@ -384,6 +387,7 @@ final class ScreenroomReviewController: ObservableObject {
         }
 
         notes = presentation.notes()
+        reactionSummary = ReactionsRules.summary(ReactionsRules.decode(try? Data(contentsOf: presentation.folder.appendingPathComponent(ReactionsRules.fileName))))
         crewMessages = CrewMessagesRules.hostMessages(
             CrewRules.decode(try? Data(contentsOf: presentation.folder.appendingPathComponent(CrewRules.fileName))).messages)
         // An existing rubric is this presentation's own snapshot. A new one

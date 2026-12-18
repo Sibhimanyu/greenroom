@@ -305,6 +305,12 @@ enum StageConsoleRules {
     // MARK: Words
 
     static let consoleTitle = "Stage console"
+    /// The status lines under the Presenter card's state (stage-webrtc.md S27, E1 to E9): where the Projector stands while the presenter
+    /// shares, then "No new picture from the presenter for 10 s". Both come from `PresentationFeed`; empty when there is nothing to say.
+    static func presenterStatusLines(projector: String?, quiet: String?) -> [String] {
+        [projector, quiet].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
     static let presenterTitle = "Presenter"
     /// S10.17 (C4): a presenter is connected in any phase (even before it shares), so the card offers Remove.
     static func presenterConnected(_ phase: PresentationRules.Phase, link: StageHostLink.State) -> Bool {

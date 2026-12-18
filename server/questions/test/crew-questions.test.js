@@ -296,3 +296,28 @@ test('store.js: a missing CrewNote/CrewMessage table or column returns false and
   const t = loadStore({});
   try { assert.ok(t.isUnknownTable(new Error('invalid table name')) && !t.isUnknownTable(new Error('network down')) && !t.isUnknownTable(null)); } finally { t.restore(); }
 });
+
+test('a crew-added question carries its author (name and role) to the host list and the crew stream; an audience question has none', async () => {
+  const c = await setup();
+  const op = await joined(c, 'Meera S', 'operator');
+  const mod = await joined(c, 'Ana', 'moderator');
+  const stream = await crewStream(c, mod);
+  const a = (await qcall(c, op, { cid: 'a1', action: 'add', text: 'From the operator' })).body.id;
+  const b = (await qcall(c, mod, { cid: 'b1', action: 'add', text: 'From the moderator' })).body.id;
+  const own = (await handle({ method: 'POST', path: `/api/questions/session/${c.aud}/question`, body: { text: 'From the room', name: 'Zed', deviceId: 'device-abcdef12' }, store: c.store, now: 2500 })).body.id;
+  const list = await hostList(c);
+  const by = (id) => list.find((q) => q.id === id);
+  assert.deepStrictEqual(by(a).author, { id: op.id, name: 'Meera S', role: 'operator' });
+  assert.deepStrictEqual(by(b).author, { id: mod.id, name: 'Ana', role: 'moderator' });
+  assert.strictEqual(by(own).author, undefined);
+  assert.strictEqual(by(own).name, 'Zed');
+  assert.strictEqual(by(a).name, '', 'the card still shows no name');
+  assert.deepStrictEqual(qEvents(stream).filter((e) => e.action === 'add').map((e) => e.author.role), ['operator', 'moderator']);
+});
+
+test('an audience call cannot claim a crew author', async () => {
+  const c = await setup();
+  const r = await handle({ method: 'POST', path: `/api/questions/session/${c.aud}/question`, body: { text: 'Sneaky', name: '', deviceId: 'device-abcdef12', author: { id: 'x', name: 'The Boss', role: 'operator' } }, store: c.store, now: 2500 });
+  assert.strictEqual(r.status, 201);
+  assert.strictEqual((await hostList(c)).find((q) => q.id === r.body.id).author, undefined);
+});

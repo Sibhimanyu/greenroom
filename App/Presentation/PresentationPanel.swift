@@ -45,7 +45,7 @@ struct PresentationPanel: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
-            ForEach(rtc.knocks) { knock in
+            ForEach(StageKnockRules.presenters(rtc.knocks)) { knock in
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(StageKnockRules.wantsToPresent(knock.label)).font(.system(size: 12, weight: .medium)).lineLimit(2)

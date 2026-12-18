@@ -44,7 +44,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     enum Event { case connected, disconnected, failed, deckCountWanted }
 
     /// One factory for the process (it owns libwebrtc's threads).
-    private static let factory: RTCPeerConnectionFactory = {
+    static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
         return RTCPeerConnectionFactory()
     }()

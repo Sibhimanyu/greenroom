@@ -104,6 +104,7 @@ enum RoomScreen {
     /// `trigger` (R45): an explicit pass (Start, a workspace, Snap Back) puts a Projector the owner moved
     /// back; any other pass leaves it as the owner left it.
     static func place(frame: NSRect, rect: UnitRect, screenID: String, hidden: Bool, trigger: PlacementTrigger = .start) {
+        guard !HopProjector.shared.blocksWindow else { return }   // the Projector is on a hop device: never both (stage-hop.md)
         guard DisplayResolver.screen(forUUID: screenID) != nil else { close(waiting: waitingForDisplay); return }
         roomScreenID = screenID
         let win = window ?? makeWindow()
@@ -144,12 +145,21 @@ enum RoomScreen {
     /// The program was made (a session runs) or let go: the picture comes from it, or is the placeholder.
     static func setProgram(_ program: ProgramCompositor?) {
         Self.program = program
+        HopProjector.shared.setProgram(program)   // the hop device's picture is drawn from the same program
         syncSource()
+    }
+
+    /// The host chose "On a hop device": the window closes, and stays closed (the owner's close, so no layout reopens it).
+    static func closeForHop() {
+        guard isOpen || waitingForDisplay else { return }
+        OwnerClosed.ledger.ownerClosed(.projector)
+        close()
     }
 
     /// R88.2: the Views menu's Projector item. Open: closes it. Closed: opens it filling the first display that is not
     /// the main one (nothing when there is none). A layout that places a Projector takes it over on its next apply.
     static func toggleOnSecondDisplay() {
+        if HopProjector.shared.blocksWindow { return }
         if isOpen || waitingForDisplay { OwnerClosed.ledger.ownerClosed(.projector); close(); return }
         guard !DisplayResolver.hasMirroredDisplay(),
               let screen = DisplayResolver.firstSecondaryScreen(),

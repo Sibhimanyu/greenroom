@@ -51,6 +51,8 @@ struct StageConsoleActions {
     var editQuestion: (String, String) -> Void = { _, _ in }
     var setEveryoneSees: (Bool) -> Void = { _ in }
     var startFresh: () -> Void = {}
+    var setProjectorPlace: (HopRules.Place) -> Void = { _ in }
+    var removeHop: () -> Void = {}
     var allowKnock: (String) -> Void = { _ in }
     var declineKnock: (String) -> Void = { _ in }
     var copyQuestionsLink: () -> Void = {}
@@ -116,6 +118,11 @@ struct StageConsoleModel {
     var teamCode: String?
     /// The presenter waiting longest at the door (S12.4); the rest wait behind it.
     var knock: Knock?
+    /// The Projector's place and the hop device's state, its knock waiting at the door, and the code its link carries (docs/specs/stage-hop.md).
+    var hopKnock: Knock?
+    var hopPlace: HopRules.Place = .thisMac
+    var hopLink: HopRules.Link = .off
+    var hopCode: String?
 
     // Program
     var layoutCards: [StageLayoutRules.Card] = []
@@ -399,6 +406,7 @@ struct StageConsoleSidebar: View {
     let model: StageConsoleModel
     @State private var confirmingRemove = false
     @State private var teamQR: QuestionsRules.TeamLinkRole?
+    @State private var hopQR = false
     @State private var fullScreen = false
 
     var body: some View {
@@ -415,6 +423,7 @@ struct StageConsoleSidebar: View {
             VStack(alignment: .leading, spacing: 18) {
                 codeBanner
                 presenterSection
+                projectorSection
                 cohostSection
                 camerasSection
                 soundSection
@@ -474,6 +483,10 @@ struct StageConsoleSidebar: View {
             return ScanToJoinKnock(text: StageKnockRules.wantsToPresent(k.label),
                                    detail: StageKnockRules.browserLine(label: k.label, browser: k.browser),
                                    allow: { model.actions.allowKnock(k.id); teamQR = nil }, decline: { model.actions.declineKnock(k.id) })
+        case .hop:
+            guard let k = model.hopKnock else { return nil }
+            return ScanToJoinKnock(text: HopRules.wantsToProject, detail: HopRules.knockDetail(label: k.label, browser: k.browser),
+                                   allow: { model.actions.allowKnock(k.id); hopQR = false }, decline: { model.actions.declineKnock(k.id) })
         case .cohost:
             guard let r = model.cohost.requests.first else { return nil }
             return ScanToJoinKnock(text: CoHostRules.knockLine(r.label),
@@ -563,6 +576,54 @@ struct StageConsoleSidebar: View {
         KnockRow(text: StageKnockRules.wantsToPresent(knock.label),
                  detail: StageKnockRules.browserLine(label: knock.label, browser: knock.browser),
                  allow: { model.actions.allowKnock(knock.id) }, decline: { model.actions.declineKnock(knock.id) })
+    }
+
+    // MARK: Projector (docs/specs/stage-hop.md)
+
+    /// Where the Projector shows: on this Mac (its button in the bar below) or on a hop device (a laptop at the room screen).
+    /// Never both. With the hop device: its state, the link and QR, a knock to Allow, a quiet Remove.
+    private var projectorSection: some View {
+        let link = model.hopLink
+        return VStack(alignment: .leading, spacing: 8) {
+            ConsoleEyebrow(title: HopRules.sectionTitle) {}
+            ConsoleCard(radius: 10, padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker(HopRules.pickerLabel, selection: Binding(get: { model.hopPlace }, set: { model.actions.setProjectorPlace($0) })) {
+                        ForEach(HopRules.Place.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                    .help(model.hopPlace.help)
+                    if model.hopPlace == .thisMac {
+                        Text(HopRules.thisMacLine).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        HStack(spacing: 8) {
+                            Circle().fill(link == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary)).frame(width: 7, height: 7)
+                            Text(HopRules.statusLine(link)).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            if link.isPaired {
+                                ConsoleQuietButton(title: HopRules.removeTitle, help: HopRules.removeHelp) { model.actions.removeHop() }
+                            }
+                        }
+                        if let detail = HopRules.detailLine(link) {
+                            Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let k = model.hopKnock {
+                            KnockRow(text: HopRules.wantsToProject, detail: HopRules.knockDetail(label: k.label, browser: k.browser),
+                                     allow: { model.actions.allowKnock(k.id) }, decline: { model.actions.declineKnock(k.id) })
+                        }
+                        if model.hopCode != nil {
+                            Button(HopRules.showQRTitle) { hopQR = true }.controlSize(.small).help(HopRules.showQRHelp)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .sheet(isPresented: $hopQR) {
+            if let code = model.hopCode {
+                TeamCodeJoinSheet(code: code, role: .hop, knock: sheetKnock(.hop), newCode: model.actions.newTeamCode) { hopQR = false }
+            }
+        }
     }
 
     // MARK: Co-hosts (docs/specs/stage-cohost.md C2)

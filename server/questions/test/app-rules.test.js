@@ -82,7 +82,7 @@ test('lists: mine / shared / all, text filter over title, owner and crew, sort b
   assert.deepEqual(R.view(LIST, { q: 'week review' }).map((s) => s.id), [], 'every word must match');
   assert.deepEqual(R.view(LIST, { q: '  ' }).length, 3);
   assert.deepEqual(R.view(null, {}), []);
-  assert.deepEqual(R.counts(LIST), { mine: 2, shared: 1 });
+  assert.deepEqual(R.counts(LIST), { mine: 2, shared: 1, cloud: 0 });
   assert.equal(R.recent(LIST, 'mine', 1)[0].id, '1');
   assert.equal(LIST[0].id, '1', 'the input list is not reordered');
 });
@@ -150,4 +150,23 @@ test('last used words', () => {
   assert.equal(R.lastSeenLabel(0, NOW), 'Never used');
   assert.equal(R.lastSeenLabel(at(2026, 12, 18, 9), NOW), 'Last used today');
   assert.equal(R.lastSeenLabel(at(2026, 12, 13), NOW), 'Last used 13 Dec');
+});
+
+test('cloud: cloudInfo labels, the cloud filter and count, the Mac link, sizes, cloud-only', () => {
+  const mineShared = { mine: true, sharedCount: 2, owner: { name: 'Ada' }, cloud: { versions: 3 } };
+  assert.deepEqual(R.cloudInfo(mineShared), { label: 'In the cloud', versionsLabel: '3 versions', sharedLabel: 'Shared with 2 people', storedIn: 'Stored in your WorkDrive' });
+  assert.equal(R.cloudInfo({ mine: true, sharedCount: 1, cloud: { versions: 1 } }).sharedLabel, 'Shared with 1 person');
+  assert.equal(R.cloudInfo({ mine: true, sharedCount: 1, cloud: { versions: 1 } }).versionsLabel, '1 version');
+  const other = R.cloudInfo({ mine: false, owner: { name: 'Meera Iyer' }, cloud: { versions: 0 } });
+  assert.deepEqual([other.versionsLabel, other.sharedLabel, other.storedIn], ['', '', 'Stored in Meera Iyer’s WorkDrive']);
+  assert.equal(R.cloudInfo({ mine: true, sharedCount: 0, cloud: { versions: 0 } }).sharedLabel, 'Not shared');
+  assert.equal(R.cloudInfo({ mine: true }), null);
+  const L = LIST.map((s) => (s.id === '2' ? { ...s, hasPackage: true } : s));
+  assert.deepEqual(R.view(L, { cloud: true }).map((s) => s.id), ['2']);
+  assert.equal(R.counts(L).cloud, 1);
+  assert.equal(R.openInMacLink('12'), 'greenroom://session?id=12');
+  assert.equal(R.sizeLabel(12345), '12 KB'); assert.equal(R.sizeLabel(5200000), '5.2 MB'); assert.equal(R.sizeLabel(3400000000), '3.4 GB');
+  assert.equal(R.cloudOnly({ cloud: {}, crewCount: 0, youtubeId: '', noteCount: 0 }), true);
+  assert.equal(R.cloudOnly({ cloud: {}, noteCount: 2 }), false);
+  assert.equal(R.cloudOnly({ crewCount: 0 }), false);
 });

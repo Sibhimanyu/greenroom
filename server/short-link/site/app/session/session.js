@@ -48,6 +48,9 @@
     player.seekTo(sec, true); player.playVideo();
   }
 
+  // A saved cloud session with no live room: no notes, questions or video to show.
+  const cloudOnly = () => R.cloudOnly({ ...d.session, noteCount: d.notes.length, questionCount: d.questions.length, crewCount: (d.session.crew || []).length });
+
   // ---- the header and Share
   const heading = (text) => el("h2", null, text);
   function people() {
@@ -63,6 +66,7 @@
       const b = el("button", { class: "btn primary", type: "button" }, ctx.icon("share"), "Share");
       b.addEventListener("click", () => shareDialog(b)); acts.append(b);
     } else acts.append(el("span", { class: "badge" }, s.hasPackage ? R.roleLabel(s.you.role) : "Shared with you"));
+    if (s.cloud) acts.prepend(Sh.cloudBadge(s));
     const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title);
     return el("div", null,
       el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: s.mine ? "/app/sessions/" : "/app/shared/" }, s.mine ? "Sessions" : "Shared with me"), ctx.icon("chev"), el("span", null, "Session")),
@@ -119,6 +123,12 @@
   function videoPanel() {
     const s = d.session, owner = d.session.you.role === "owner";
     const box = el("section", { "aria-label": "Video" });
+    if (cloudOnly() && !s.youtubeId) {
+      box.append(el("div", { class: "novideo mac" }, el("b", null, "A saved, editable session"),
+        el("p", { class: "muted" }, "Editing and downloading happen in the Greenroom Mac app."),
+        el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app")));
+      return box;
+    }
     const editRow = (placeholder, label) => {
       const input = el("input", { class: "field", type: "text", placeholder, "aria-label": "YouTube link" });
       const save = el("button", { class: "btn primary", type: "button" }, label);
@@ -146,11 +156,44 @@
     }
     return box;
   }
+  function removeDialog(opener) {
+    const only = cloudOnly();
+    Sh.dialog(only ? "Delete from the cloud" : "Delete the cloud copy", (body, close) => {
+      const msg = el("p", { class: "msg", role: "status" });
+      const go = el("button", { class: "btn danger", type: "button" }, only ? "Delete from the cloud" : "Delete the cloud copy");
+      const cancel = el("button", { class: "btn", type: "button" }, "Cancel");
+      cancel.addEventListener("click", close);
+      go.addEventListener("click", async () => {
+        go.disabled = true;
+        const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/package/remove", "POST", { deleteCopy: true });
+        if (r.status !== 200) { go.disabled = false; msg.textContent = (r.body && r.body.error) || "Couldn’t delete. Try again."; msg.className = "msg err"; return; }
+        if (only) { location.href = "/app/sessions/"; return; }
+        close(); versions = null; await reload(); render(); Sh.toast("The cloud copy is deleted.");
+      });
+      body.append(el("p", null, only ? "This deletes the saved copy from your WorkDrive and everyone’s access. The session on your Mac is not touched." : "This deletes the saved copy from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here."), msg, el("div", { class: "row" }, cancel, go));
+      setTimeout(() => cancel.focus(), 0);
+    }, opener);
+  }
+  function cloudPanel() {
+    const s = d.session, c = s.cloud, info = R.cloudInfo(s), now = Date.now();
+    const rows = [];
+    if (c.ready) { if (c.size) rows.push(["Size", R.sizeLabel(c.size)]); if (c.updated) rows.push(["Last updated", R.dateTime(c.updated, now)]); } else rows.push(["Status", "Waiting for the Mac app to finish uploading"]);
+    rows.push(["Versions", String(c.versions)]);
+    if (info.sharedLabel) rows.push(["Sharing", info.sharedLabel === "Not shared" ? "Only you" : info.sharedLabel]);
+    const dl = el("dl", null);
+    for (const [k, v] of rows) dl.append(el("dt", null, k), el("dd", null, v));
+    const acts = el("div", { class: "acts" }, el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app"));
+    if (s.mine) {
+      const del = el("button", { class: "btn danger", type: "button" }, cloudOnly() ? "Delete from the cloud" : "Delete the cloud copy");
+      del.addEventListener("click", () => removeDialog(del)); acts.append(del);
+    }
+    return el("section", { class: "panel cloudcard", "aria-label": "Cloud copy" }, el("h2", null, info.storedIn), dl, acts, el("p", { class: "hint" }, "Editing and downloading happen in the Greenroom Mac app."));
+  }
   function versionsPanel() {
     const box = el("section", { class: "panel", "aria-label": "Versions" }, heading("Versions"));
     const body = el("div", null, el("p", { class: "muted pad" }, "Loading…")); box.append(body);
     const draw = () => {
-      if (!versions || !versions.length) { body.replaceChildren(el("p", { class: "none muted" }, "No one has saved a version yet. When someone with Can edit saves in the Greenroom Mac editor, it appears here.")); return; }
+      if (!versions || !versions.length) { body.replaceChildren(el("p", { class: "none muted" }, "No one has saved a version yet. When someone with Can edit saves in the Greenroom Mac app, it appears here.")); return; }
       const ul = el("ul", { class: "list" });
       const now = Date.now();
       for (const v of versions) ul.append(el("li", null, Sh.avatar(v.by, ""), el("div", { class: "grow" }, el("b", null, v.name || "Saved version"), el("span", null, (v.by || "Someone") + " saved · " + R.dateTime(v.at, now)))));
@@ -204,6 +247,7 @@
     return wrap;
   }
   function tabsPanel() {
+    if (cloudOnly()) return el("section", { class: "panel", "aria-label": "Session content" }, el("div", { class: "tabbody" }, el("p", { class: "none" }, "This session has no live-room notes or questions; it is a saved editable session.")));
     const tabs = R.tabs(d);
     if (!tabs.some((t) => t.id === activeTab)) activeTab = "timeline";
     const bar = el("div", { class: "tabsbar", role: "tablist", "aria-label": "Session content" });
@@ -231,7 +275,7 @@
     const c = ctx.content;
     document.title = d.session.title + " - Greenroom";
     const left = el("div", { class: "left" }, videoPanel());
-    if (d.session.hasPackage) left.append(versionsPanel());
+    if (d.session.cloud) left.append(cloudPanel(), versionsPanel());
     c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));
   }
   async function reload() { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id)); if (r.status === 200) d = r.body; return r.status; }

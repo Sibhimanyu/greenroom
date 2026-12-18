@@ -29,8 +29,6 @@ final class SessionsSidebarModel: ObservableObject {
         var warningIsCritical: Bool?
     }
     @Published var snapshot = Snapshot()
-    /// The sidebar's "Shared in Greenroom" item is picked: the account's shared page stands in for the grid.
-    @Published var showAccountShared = false
 }
 
 // MARK: - The column
@@ -39,28 +37,31 @@ struct SessionsSidebar: View {
     @ObservedObject var model: SessionsSidebarModel
     @EnvironmentObject private var coordinator: CoordinatorController
     @AppStorage("sessionsShow") private var show: SessionsShow = .everything
+    /// The Library choice: all, on this Mac, in the cloud, shared with me.
+    @AppStorage("sessionsPlace") private var place: CloudPlace = .all
     /// The NEEDS YOU choice ("" for none), read by the list (SessionsLayout).
     @AppStorage("sessionsNeed") private var needRaw = ""
     @ObservedObject private var index = SessionsIndex.shared
 
-    private enum Item: Hashable { case show(SessionsShow), need(SessionsNeed), account }
-    @ObservedObject private var account = AccountStore.shared
+    private enum Item: Hashable { case place(CloudPlace), show(SessionsShow), need(SessionsNeed) }
 
     var body: some View {
         let query = SessionsQuery(cards: index.enrich(model.snapshot.cards))
-        let selected: Item = model.showAccountShared ? .account : (SessionsNeed(rawValue: needRaw).map(Item.need) ?? .show(show))
+        let selected: Item = SessionsNeed(rawValue: needRaw).map(Item.need) ?? (show != .everything ? .show(show) : .place(place))
         List(selection: Binding<Item?>(get: { selected }, set: choose)) {
             Section("Library") {
-                ForEach(SessionsShow.allCases) { option in
+                ForEach(CloudPlace.allCases) { option in
+                    Label(option.rawValue, systemImage: option.symbol)
+                        .badge(query.count(for: option))
+                        .tag(Item.place(option))
+                }
+            }
+            Section("Kind") {
+                ForEach(SessionsShow.allCases.filter { $0 != .everything }) { option in
                     Label(option.rawValue, systemImage: option.symbol)
                         .badge(query.count(for: option))
                         .tag(Item.show(option))
                 }
-            }
-            Section("Shared") {
-                // Sessions other people shared with this Greenroom account, editable ones included (the page asks to sign in).
-                Label("Shared in Greenroom", systemImage: "person.crop.circle.badge.checkmark")
-                    .tag(Item.account)
             }
             Section("Needs you") {
                 ForEach(SessionsNeed.allCases) { option in
@@ -89,9 +90,9 @@ struct SessionsSidebar: View {
     private func choose(_ value: Item?) {
         guard let value else { return }
         switch value {
-        case .show(let option): show = option; needRaw = ""; model.showAccountShared = false
-        case .need(let option): show = .everything; needRaw = option.rawValue; model.showAccountShared = false
-        case .account: model.showAccountShared = true
+        case .place(let option): place = option; show = .everything; needRaw = ""
+        case .show(let option): show = option; place = .all; needRaw = ""
+        case .need(let option): show = .everything; place = .all; needRaw = option.rawValue
         }
         if case .sessions = coordinator.mainPage { return }
         if !coordinator.mainPage.isHome { coordinator.mainPage = .sessions }

@@ -8,6 +8,7 @@
 //   POST   /api/library/sessions/<id>/unshare        {email}   the host only (also DELETE /api/library/sessions/<id>/share/<email>)
 //   POST   /api/library/sessions/<id>/video          {youtube}  owner: a YouTube id or link
 //   share takes an optional role: 'view' (default) or 'edit' (LibAccess.role 'invited' or 'editor'); rows say hasPackage and canEdit.
+//   GET    /api/library/packages                     -> {packages: [...]}   the caller's own cloud packages
 //   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
 //   LibSession (code, owner_id, owner_name, owner_email, title, started, ended, youtube_id, crew)
@@ -103,6 +104,17 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     return out(200, { id, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
+  // The cloud facts a row carries: the key only for the owner (it names the WorkDrive folder's package), never for anyone else.
+  async function cloudOf(lib, p, mine) {
+    const versions = (await lib.select('LibVersion', { session: String(p.session) })).length;
+    return { key: mine ? String(p.pkg_key || '') : '', folderId: mine ? String(p.folder_id || '') : '', ready: !!p.folder_id, size: num(p.size), lengthSeconds: num(p.length_s), updated: num(p.updated), versions };
+  }
+  // How many people besides the owner can open a session.
+  async function sharedCountOf(lib, id, me) {
+    const own = normEmail(me.email);
+    return (await lib.select('LibAccess', { session: String(id) })).filter((a) => a.role !== 'owner' && a.email !== own).length;
+  }
+
   async function list({ lib, me, store }) {
     const mine = await lib.select('LibSession', { owner_id: me.userId });
     const rows = mine.map((r) => summary(r, true, 'owner'));
@@ -120,6 +132,8 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       const p = (await lib.select('LibPackage', { session: r.id }))[0];
       r.hasPackage = !!(p && p.folder_id);
       r.canEdit = PR.canEdit(r.role);
+      if (p) r.cloud = await cloudOf(lib, p, r.mine);
+      if (r.mine) r.sharedCount = await sharedCountOf(lib, r.id, me);
     }
     rows.sort((a, b) => b.started - a.started);
     // The web app's cards show how many notes and questions a session has: counted for the newest few only (each count is a lookup).
@@ -178,6 +192,8 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     };
     const pk = (await lib.select('LibPackage', { session: String(row.id) }))[0];
     body.session.hasPackage = !!(pk && pk.folder_id); body.session.canEdit = PR.canEdit(role);
+    if (pk) body.session.cloud = await cloudOf(lib, pk, role === 'owner');
+    if (role === 'owner') body.session.sharedCount = await sharedCountOf(lib, row.id, me);
     if (canShare) body.people = (await lib.select('LibAccess', { session: row.id })).map((a) => ({ email: a.email, role: a.role, canEdit: PR.canEdit(a.role), mine: String(a.invited_by) === me.userId }));
     return out(200, body);
   }
@@ -191,7 +207,12 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
     const lib = libFor(req);
-    if (isPk) return !packages ? err(404, 'not found') : method === 'POST' ? await packages.create({ lib, me, body: body || {}, headers, now }) : err(405, 'method not allowed');
+    if (isPk) {
+      if (!packages) return err(404, 'not found');
+      if (method === 'POST') return await packages.create({ lib, me, body: body || {}, headers, now });
+      if (method === 'GET') { try { return await packages.mine({ lib, me }); } catch (e) { console.error('library error', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); } }
+      return err(405, 'method not allowed');
+    }
     const parts = (m[1] || '').split('/').filter(Boolean);
     try {
       if (parts.length === 0) {

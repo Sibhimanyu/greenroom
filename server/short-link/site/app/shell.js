@@ -29,6 +29,7 @@
     user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z|M4 20c.8-3.6 3.9-6 8-6s7.2 2.4 8 6",
     plus: "M12 5v14|M5 12h14",
     link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1|M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+    cloud: "M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 8.5z",
     mic: "M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3z|M6 11a6 6 0 0 0 12 0|M12 17v4",
   };
   Shell.icon = (name) => {
@@ -186,6 +187,8 @@
     if (url) { const img = el("img", { src: url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); img.addEventListener("error", () => img.remove()); box.append(img); }
     return box;
   };
+  // The small "In the cloud" badge (icon and words, so colour is never the only signal); null for a session with no cloud copy.
+  Shell.cloudBadge = (s) => (s && s.cloud ? el("span", { class: "badge cloud" }, icon("cloud"), R.cloudInfo(s).label) : null);
   Shell.card = (s, now) => {
     const thumb = Shell.thumb(s);
     const len = R.lengthLabel(s.started, s.ended);
@@ -194,6 +197,7 @@
     if (s.noteCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.noteCount, "note") }, icon("note"), String(s.noteCount), el("span", { class: "sr" }, s.noteCount === 1 ? " note" : " notes")));
     if (s.questionCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.questionCount, "question") }, icon("help"), String(s.questionCount), el("span", { class: "sr" }, s.questionCount === 1 ? " question" : " questions")));
     if (s.hasPackage) chips.append(el("span", { class: "badge" }, s.canEdit ? "Can edit" : "Can view"));
+    if (s.cloud) chips.append(Shell.cloudBadge(s));
     const people = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
     return el("a", { class: "scard", href: "/app/session/?id=" + encodeURIComponent(s.id) }, thumb,
       el("div", { class: "sbody" }, el("div", { class: "stitle" }, s.title), el("div", { class: "facts" }, R.facts(s, now)), el("div", { class: "chips" }, Shell.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", ")), chips)));

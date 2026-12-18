@@ -68,7 +68,7 @@ Read `DESIGN.md` before any visual change.
 | Colours, glass, fonts | ui + `DESIGN.md` | `Brand` in `App/GreenroomApp.swift`, `App/UI/Glass.swift` |
 | Building, tests, adding a testable file | build-test-release | `project.yml` (`GreenroomTests.sources`) |
 | A crash report through Heresay's own prompt, Greenroom's logs in it, redacting logs | app-core | `App/CrashReport/AppLog.swift`, `LogSeverityRules.swift`, `LogRedaction.swift`; spec `docs/specs/crash-reports.md` |
-| Sharing a full editable session between Greenroom accounts (WorkDrive as the hidden carrier: Connect WorkDrive, the share sheet, "Shared in Greenroom", Open in editor, saved versions from editors, the Zoho client on the server) | share, ui | `App/Share/ShareController.swift`, `CarrierClient.swift`, `CarrierRules.swift`, `ShareEngine.swift`, `ShareReceiver.swift`, `App/UI/AccountSharedPage.swift`; server `server/questions/appsail/workdrive.js`, `packages.js`; spec `docs/specs/workdrive-sharing.md` W70 to W99 |
+| Sessions library with the cloud (Save to cloud, cloud/shared symbols, Versions, Remove from this Mac) and sharing a full editable session between Greenroom accounts (WorkDrive as the hidden carrier: Connect WorkDrive, the share sheet, "Shared in Greenroom", Open in editor, saved versions from editors, the Zoho client on the server) | share, ui | `App/Share/ShareController.swift`, `CarrierClient.swift`, `CarrierRules.swift`, `ShareEngine.swift`, `ShareReceiver.swift`, `App/UI/AccountSharedPage.swift`; server `server/questions/appsail/workdrive.js`, `packages.js`; spec `docs/specs/workdrive-sharing.md` W70 to W99 |
 | Releasing, appcast, website | build-test-release | `scripts/release.sh`, `docs/` |
 
 ## Rules that bite everywhere

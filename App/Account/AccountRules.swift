@@ -120,6 +120,25 @@ enum AccountRules {
         var hasPackage = false
         /// The person may edit it (Can edit); false is Can view.
         var canEdit = false
+        /// The cloud copy (the service's `cloud` object), when the session has a package.
+        var cloud: CloudInfo?
+        /// People the owner shared it with (the owner's own rows only).
+        var sharedCount = 0
+    }
+
+    static func cloudInfo(_ v: Any?) -> CloudInfo? {
+        guard let o = v as? [String: Any] else { return nil }
+        func n(_ x: Any?) -> Int64 { (x as? Int64) ?? (x as? Int).map(Int64.init) ?? (x as? Double).map(Int64.init) ?? 0 }
+        let upd = n(o["updated"])
+        let len = (o["lengthSeconds"] as? Double) ?? (o["lengthSeconds"] as? Int).map(Double.init)
+        return CloudInfo(key: o["key"] as? String ?? "", folderID: o["folderId"] as? String ?? "", ready: o["ready"] as? Bool ?? false,
+                         size: n(o["size"]), lengthSeconds: (len ?? 0) > 0 ? len : nil,
+                         updated: upd > 0 ? Date(timeIntervalSince1970: Double(upd) / 1000) : nil, versions: Int(n(o["versions"])))
+    }
+
+    static func info(_ r: Row) -> LibraryRowInfo {
+        LibraryRowInfo(id: r.id, title: r.title, started: r.started, ownerName: r.ownerName, mine: r.mine, hasPackage: r.hasPackage,
+                       canEdit: r.canEdit, cloud: r.cloud, sharedCount: r.sharedCount)
     }
 
     static func decodeList(_ data: Data) -> [Row]? {
@@ -129,7 +148,8 @@ enum AccountRules {
             return Row(id: id, title: (r["title"] as? String) ?? "Untitled session", started: date(r["started"]),
                        ownerName: ((r["owner"] as? [String: Any])?["name"] as? String) ?? "", mine: r["mine"] as? Bool ?? false,
                        youtubeID: r["youtubeId"] as? String ?? "", hasPackage: r["hasPackage"] as? Bool ?? false,
-                       canEdit: r["canEdit"] as? Bool ?? false)
+                       canEdit: r["canEdit"] as? Bool ?? false, cloud: cloudInfo(r["cloud"]),
+                       sharedCount: r["sharedCount"] as? Int ?? 0)
         }
     }
 

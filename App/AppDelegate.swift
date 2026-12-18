@@ -86,6 +86,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for url in urls where url.scheme?.lowercased() == "greenroom" {
                 // greenroom://oauth/zoho is the Zoho sign-in coming back; the sign-in session reads it itself.
                 if url.host?.lowercased() == "oauth" { continue }
+                // greenroom://session?id=<library session id>: the web page's "Open in the Mac app".
+                if url.host?.lowercased() == "session" {
+                    let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value ?? ""
+                    if id.range(of: "^m?[0-9]{1,24}$", options: .regularExpression) != nil {
+                        ShareController.shared.pendingLibraryOpen = id
+                        NSApp.activate(ignoringOtherApps: true)
+                        CoordinatorController.shared?.mainPage = .sessions
+                        NotificationCenter.default.post(name: .openLibrarySession, object: id)
+                    }
+                    continue
+                }
                 CoordinatorController.shared?.handleZoomURL(url)
             }
         }

@@ -74,6 +74,7 @@ Owner feedback: the first `/app/` (a centred column of cards, "Back to Greenroom
 - CSP on `/app/*` (`static-rules.js`): scripts from self, `static.zohocdn.com` and `www.youtube.com`; frames from self, the account origins, `www.youtube-nocookie.com` and `www.youtube.com`; images also `i.ytimg.com`.
 - Site home (`/`): the code box stays the main thing (no account needed); "Sign in" top right, or "Your sessions" and an avatar menu when signed in; the team's second choice is now "Join the crew" (was Co-host).
 - Demo: on localhost, open `/app/#demo` (`site/app/demo.js`, remembered for the tab): a pretend account with sample sessions on every page. Tests: `test/app-rules.test.js` (pure rules `site/app/rules.js`), `account-pages.test.js`, `signin.test.js`, `library.test.js`.
+- Cloud sessions (2026-12-18): Sessions has an All / In the cloud filter, cloud badge, versions count and "Shared with N" / "Only you"; the session page has the "Stored in <owner>'s WorkDrive" panel, Versions, Open in the Mac app (`greenroom://session?id=`) and, for the owner, Delete from the cloud. Spec: `docs/specs/workdrive-sharing.md` W100 to W119.
 - Not done: search over note and question text (titles, owners and crew only), delete a session, delete my account and data, renaming a person's access in place (Remove and add again), pasting a WorkDrive link.
 
 ## A8 Data (Data Store, new tables)
@@ -92,4 +93,4 @@ Owner feedback: the first `/app/` (a centred column of cards, "Back to Greenroom
 ## A10 The editable session and WorkDrive (2026-12-18, built, untested live)
 - `LibAccess.role` gains `editor` (invited with Can edit); `invited` stays Can view. `/share` takes `role: view|edit`; the library list and detail carry `hasPackage` and `canEdit`. New tables `WorkDriveLink`, `LibPackage`, `LibVersion` (columns in `server/questions/README.md`).
 - A package-only library session (made by a Mac sharing a Record-mode session) has an empty `code`: it has no notes, questions or reactions and the nightly cleanup does not touch it.
-- "Shared in Greenroom" on the Mac is the one list: the old WorkDrive "Shared with me" page is retired. Settings > Account holds Connect WorkDrive (the sharer's one-time step).
+- (Superseded 2026-12-18: the Mac has no separate page; shared sessions are rows of the Sessions list, filter "Shared with me", W110.) "Shared in Greenroom" on the Mac was the one list: the old WorkDrive "Shared with me" page is retired. Settings > Account holds Connect WorkDrive (the sharer's one-time step).

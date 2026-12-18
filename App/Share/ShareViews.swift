@@ -149,7 +149,7 @@ struct ShareCardSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider().padding(.vertical, 2)
-            if let record = controller.record(for: folderPath) {
+            if let record = controller.record(for: folderPath), !record.recipients.isEmpty {
                 managed(record)
             } else {
                 Button(action: openSheet) {
@@ -191,8 +191,8 @@ struct ShareCardSection: View {
         }
         .controlSize(.small)
         .confirmationDialog("Stop sharing \u{201C}\(record.title)\u{201D}?", isPresented: $confirmingStop, titleVisibility: .visible) {
-            Button("Stop sharing and delete the shared copy", role: .destructive) { controller.stopSharing(record, deleteCopy: true) }
-            Button("Stop sharing, keep the shared copy") { controller.stopSharing(record, deleteCopy: false) }
+            Button("Stop sharing, keep it in my cloud") { controller.stopSharingKeepCloud(record) }
+            Button("Stop sharing and delete the cloud copy", role: .destructive) { controller.stopSharing(record, deleteCopy: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("People lose access. Copies they already downloaded stay with them. Your session on this Mac is never deleted.")

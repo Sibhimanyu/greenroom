@@ -86,11 +86,34 @@
     return words.every((w) => hay.includes(w));
   };
   // view: "mine" (owned), "shared" (not mine), "all". dir: "new" (default) or "old".
-  R.view = (list, { view = "all", q = "", dir = "new" } = {}) => {
-    const keep = (list || []).filter((s) => (view === "mine" ? s.mine : view === "shared" ? !s.mine : true) && R.matches(s, q));
+  R.view = (list, { view = "all", q = "", dir = "new", cloud = false } = {}) => {
+    const keep = (list || []).filter((s) => (view === "mine" ? s.mine : view === "shared" ? !s.mine : true) && (!cloud || s.hasPackage) && R.matches(s, q));
     return keep.sort((a, b) => (dir === "old" ? a.started - b.started : b.started - a.started));
   };
-  R.counts = (list) => ({ mine: (list || []).filter((s) => s.mine).length, shared: (list || []).filter((s) => !s.mine).length });
+  R.counts = (list) => ({ mine: (list || []).filter((s) => s.mine).length, shared: (list || []).filter((s) => !s.mine).length, cloud: (list || []).filter((s) => s.hasPackage).length });
+  // The cloud facts of a session (a saved editable copy in the owner's WorkDrive); null when it has none.
+  R.cloudInfo = (s) => {
+    const c = s && s.cloud;
+    if (!c) return null;
+    const v = Number(c.versions) || 0;
+    return {
+      label: "In the cloud",
+      versionsLabel: v > 0 ? R.plural(v, "version") : "",
+      sharedLabel: s.mine ? (Number(s.sharedCount) > 0 ? "Shared with " + R.plural(Number(s.sharedCount), "person", "people") : "Not shared") : "",
+      storedIn: s.mine ? "Stored in your WorkDrive" : "Stored in " + ((s.owner && s.owner.name) || "the owner") + "’s WorkDrive",
+    };
+  };
+  R.openInMacLink = (id) => "greenroom://session?id=" + encodeURIComponent(id);
+  // A file size in words: 12345 -> "12 KB", 5200000 -> "5.2 MB".
+  R.sizeLabel = (n) => {
+    const b = Number(n) || 0;
+    if (b < 1000) return b + " B";
+    if (b < 1e6) return Math.round(b / 1e3) + " KB";
+    if (b < 1e9) return (Math.round(b / 1e5) / 10) + " MB";
+    return (Math.round(b / 1e8) / 10) + " GB";
+  };
+  // A saved cloud session has no live room: nothing to show in the notes and questions tabs.
+  R.cloudOnly = (s) => !!(s && s.cloud) && !(s.crewCount > 0) && !s.youtubeId && !(s.noteCount > 0) && !(s.questionCount > 0);
   R.recent = (list, view, n) => R.view(list, { view }).slice(0, n);
   // A line of small facts under a title.
   R.facts = (s, now) => [R.dayLabel(s.started, now), R.lengthLabel(s.started, s.ended), s.mine ? "" : "by " + ((s.owner && s.owner.name) || "someone")].filter(Boolean).join(" · ");

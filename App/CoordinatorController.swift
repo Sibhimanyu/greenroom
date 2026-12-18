@@ -2462,7 +2462,13 @@ final class CoordinatorController: ObservableObject {
     func releaseSessionFolder() {
         sessionStartedAt = nil
         discardEmptySessionFolder()
+        announceFinished(sessionFolder)
         sessionFolder = nil
+    }
+    /// A session folder that kept something is done: "Save new sessions to the cloud automatically" listens (ShareController).
+    private func announceFinished(_ folder: URL?) {
+        guard let folder, FileManager.default.fileExists(atPath: folder.path) else { return }
+        NotificationCenter.default.post(name: .sessionFolderFinished, object: folder)
     }
     /// A meeting start's layout: the card chosen in Settings right now, held for the whole meeting.
     func holdMeetingLayout(_ template: LayoutTemplate?) {
@@ -3559,6 +3565,7 @@ final class CoordinatorController: ObservableObject {
     func finishTake() async -> String? {
         let saved = await sessionRun.stopTake(.recordTake)
         discardEmptySessionFolder()
+        announceFinished(sessionFolder)
         sessionFolder = nil
         sessionStartedAt = nil
         return saved

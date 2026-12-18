@@ -1,6 +1,6 @@
 # App/Share
 
-Sharing a session with other Greenroom accounts, in its editable form (spec `docs/specs/workdrive-sharing.md`, W1 to W99). Zoho WorkDrive is a HIDDEN carrier: the package sits in the sharer's own WorkDrive, the Greenroom service (`server/questions/appsail/workdrive.js`, `packages.js`) holds the one Zoho client and its secret, and people only see "Share" with emails and "Shared in Greenroom". Big files go straight Mac to WorkDrive and WorkDrive to Mac, never through the service.
+Sharing a session with other Greenroom accounts, in its editable form (spec `docs/specs/workdrive-sharing.md`, W1 to W119). Zoho WorkDrive is a HIDDEN carrier: the package sits in the sharer's own WorkDrive, the Greenroom service (`server/questions/appsail/workdrive.js`, `packages.js`) holds the one Zoho client and its secret, and people only see "Share" with emails and "Shared in Greenroom". Big files go straight Mac to WorkDrive and WorkDrive to Mac, never through the service.
 
 ## Files
 
@@ -18,9 +18,12 @@ Sharing a session with other Greenroom accounts, in its editable form (spec `doc
 | `ShareReceiver.swift` | Receiver, no UI: download from the service's addresses into `Shared/<title> (from <name>)/` with `.part` resume; installs other people's saved versions | `ShareReceiver`, `ShareReceivedState`, `ShareVersionFiles` |
 | `ShareController.swift` | The one app-side owner: WorkDrive connection state, records, the running job, the Shared list and downloads, saved versions going out (`.takeVersionSaved`, retry file `pending-versions.json`) and coming in | `ShareController`, `ShareRequest` |
 | `ShareViews.swift` | The Share sheet, the card under the Watch Share popover (people, versions, Stop sharing with the "delete the shared copy" question), the pill | `ShareSheet`, `ShareCardSection`, `SharedPeopleList`, `SharedVersionsList`, `SharePill` |
+| `CloudRules.swift` | Pure (tested): where a session is kept (`CloudStatus`, symbol, words), the Library filter (`CloudPlace`), which buttons a session offers and why one is off (`CloudRules.actions`), the auto-save rule, the merged Versions list (`VersionRows`), the library rows against this Mac's folders (`CloudMerge`, `RemoteSession`) | `CloudStatus`, `CloudPlace`, `CloudAction`, `VersionRows`, `CloudMerge` |
+| `CloudParts.swift` | The drawn cloud pieces with plain inputs (so the render draws the real thing): status symbol, Cloud card, Versions list; render `scripts/render/sessions-cloud.sh` | `CloudSymbol`, `CloudCardView`, `VersionsListView` |
+| `CloudViews.swift` | The controllers feed those pieces: the Cloud card and Versions on a session's page, `CloudSessionPage` (a session not on this Mac), the auto-save toggle, `CloudHooks` (confirmations, library refresh, `greenroom://session`) | `CloudCardSection`, `VersionsSection`, `CloudSessionPage`, `CloudHooks` |
 | `WorkDriveDebugTest.swift` | DEBUG only: live check of the WorkDrive calls (button in Settings > Account) | `WorkDriveDebugTest` |
 
-The list of shared sessions is `App/UI/AccountSharedPage.swift` (sidebar "Shared in Greenroom"); the WorkDrive connect button is in `App/UI/AccountSettingsTab.swift`.
+Shared sessions are rows of the Sessions list (sidebar Library > Shared with me; `CloudSessionPage` for one not on this Mac; the old `AccountSharedPage` is gone); the WorkDrive connect button is in `App/UI/AccountSettingsTab.swift`.
 
 ## Where it plugs in
 
@@ -34,3 +37,10 @@ The list of shared sessions is `App/UI/AccountSharedPage.swift` (sidebar "Shared
 - Only small version files travel as versions; recordings are never uploaded again by an editor.
 - `ShareProblem.adminBlock` is matched on words ("restricted", "administrator"); the real Zoho text is unknown until used live.
 - A received copy's edits stay local until saved as a version (Can edit); nothing else is written back.
+
+## Cloud without sharing (W100 to W119)
+
+- Save to cloud = `ShareController.saveToCloud`: the sharing engine with no people. `ShareController` also owns `stopSharingKeepCloud`, `deleteEverywhere`, `removeFromThisMac`, `downloadOwn`, the auto-save on `.sessionFolderFinished` (posted by `CoordinatorController.releaseSessionFolder` / `finishTake`) and `cloudStatus(forFolder:rows:)`, which the grid and the page both use.
+- The library rows (`LibraryClient.rows`, with `cloud` and `sharedCount`) are matched to folders by this Mac's record, else by the folder name's key (`CarrierRules.packageKey`), so a second Mac finds the same session.
+- `greenroom://session?id=` is read in `AppDelegate.application(_:open:)`; `ShareController.pendingLibraryOpen` holds it until the Sessions page is up.
+- Gotcha: a record whose folder was removed from this Mac must never run an update (it would read as every file deleted); `start` and `refreshChangeState` guard it.

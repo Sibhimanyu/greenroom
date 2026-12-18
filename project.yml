@@ -533,6 +533,7 @@ targets:
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift
       - path: App/Share/ZohoRules.swift
+      - path: App/Share/CloudRules.swift
       - path: App/Share/ShareProblem.swift
       - path: App/Share/ShareManifestRules.swift
       - path: App/Share/ShareStateRules.swift

@@ -78,11 +78,19 @@ struct SessionsLayout<CardMenu: View>: View {
     @ObservedObject private var index = SessionsIndex.shared
     /// The sidebar's NEEDS YOU choice ("" for none).
     @AppStorage("sessionsNeed") private var needRaw = ""
+    /// The sidebar's Library choice.
+    @AppStorage("sessionsPlace") private var place: CloudPlace = .all
+    /// Whether this Greenroom account is signed in and has WorkDrive connected, for the empty states' words.
+    var cloudSignedIn = false
+    var cloudConnected = false
+    /// "Sign in" and "Connect WorkDrive" in the empty states.
+    var onSignIn: () -> Void = {}
+    var onConnect: () -> Void = {}
 
     private var query: SessionsQuery {
         SessionsQuery(cards: index.enrich(cards), show: show, status: status,
                       need: SessionsNeed(rawValue: needRaw), search: search,
-                      transcriptHits: index.hits(for: search), sort: sort, now: now)
+                      transcriptHits: index.hits(for: search), sort: sort, place: place, now: now)
     }
 
     /// The detail column's content. The sidebar is the window's own column
@@ -273,7 +281,17 @@ struct SessionsLayout<CardMenu: View>: View {
     private func empty(_ q: SessionsQuery) -> some View {
         if q.isSearching {
             ContentUnavailableView.search(text: search)
-        } else if status != nil || needRaw != "" {
+        } else if place != .all, status == nil, needRaw == "", show == .everything {
+            VStack(spacing: 12) {
+                ContentUnavailableView(place.emptyTitle, systemImage: place.symbol,
+                                       description: Text(place.emptyHint(signedIn: cloudSignedIn, connected: cloudConnected)))
+                if place.needsAccount, !cloudSignedIn {
+                    Button("Sign in to Greenroom", action: onSignIn).buttonStyle(.borderedProminent)
+                } else if place == .inTheCloud, !cloudConnected {
+                    Button("Connect WorkDrive", action: onConnect).buttonStyle(.borderedProminent)
+                }
+            }
+        } else if status != nil || needRaw != "" || place != .all {
             ContentUnavailableView("Nothing matches",
                                    systemImage: "line.3.horizontal.decrease.circle",
                                    description: Text("Choose All sessions in the sidebar to see more."))
@@ -350,6 +368,8 @@ struct SessionThumbnail: View {
     let image: NSImage?
     let kind: SessionKind
     var radius: CGFloat = 10
+    /// A glyph in place of the kind's (a session that is not on this Mac shows its cloud).
+    var symbol: String?
 
     var body: some View {
         Color.secondary.opacity(0.12)
@@ -360,7 +380,7 @@ struct SessionThumbnail: View {
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                 } else {
-                    Image(systemName: kind.symbol)
+                    Image(systemName: symbol ?? kind.symbol)
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.tertiary)
                 }
@@ -443,6 +463,10 @@ struct SessionInspectorModel {
     var canEdit: Bool = false
     /// The session folder, for sharing through WorkDrive (nil for loose recordings).
     var folderPath: String?
+    /// The take on the page, whose saved versions the Versions section lists.
+    var takeURL: URL?
+    /// The saved version Watch is showing now, when it is not the latest.
+    var watchingVersion: String?
     var youtubeConnected: Bool = false
     /// The last upload of this take did not go through: plain words and buttons.
     var youtubeProblem: YouTubeProblem?
@@ -480,6 +504,14 @@ struct SessionInspectorActions {
     var edit: () -> Void = {}
     /// Opens the Share sheet for WorkDrive (docs/specs/workdrive-sharing.md).
     var shareToGreenroom: () -> Void = {}
+    /// "Save to cloud" (the same upload as sharing, with nobody added).
+    var saveToCloud: () -> Void = {}
+    /// The editor, with one saved version of the edit opened as the working draft.
+    var editVersion: (String) -> Void = { _ in }
+    /// Watch shows one saved version.
+    var watchVersion: (String) -> Void = { _ in }
+    var removeFromMac: () -> Void = {}
+    var deleteEverywhere: () -> Void = {}
     /// Opens Settings on the YouTube tab.
     var connectYouTube: () -> Void = {}
     /// A button under an upload problem.

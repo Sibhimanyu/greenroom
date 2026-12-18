@@ -88,7 +88,7 @@ struct AccountSettingsTab: View {
     /// Where sharing keeps the sessions: the account's own Zoho WorkDrive, connected once. People shared with never see it.
     @ViewBuilder private var workDriveSection: some View {
         Section("WorkDrive") {
-            Text("Shared sessions are stored in your own Zoho WorkDrive, so recordings go straight there and never through Greenroom\u{2019}s servers. Connect it once. The people you share with only need a Greenroom sign-in.")
+            Text("Sessions you save to the cloud or share are stored in your own Zoho WorkDrive, so recordings go straight there and never through Greenroom\u{2019}s servers. Connect it once. The people you share with only need a Greenroom sign-in.")
                 .font(.callout).foregroundStyle(.secondary)
             switch share.connection {
             case .connected(let region):
@@ -111,6 +111,7 @@ struct AccountSettingsTab: View {
                 Label(p.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            CloudAutoSaveToggle()
             #if DEBUG
             Button(testing ? "Testing\u{2026}" : "Test WorkDrive") {
                 testing = true

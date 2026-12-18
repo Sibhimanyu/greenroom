@@ -553,7 +553,7 @@
     ctx = ctx || {};
     switch (step) {
       case "laptop": return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "" };
-      case "browser": return { title: "Open this in Chrome", line: "Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
+      case "browser": return { title: "Open this in Ulaa or Chrome", line: "Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
       case "extend": return { title: "Plug in the big screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
       case "lost": return { title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.", button: "" };
       case "allow": return { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow. If you missed it, press the button again.", button: "Allow screens" };

@@ -23,7 +23,7 @@ fallback until this is proven live, then goes.
 
 > **Update, owner 2026-12-17 (S13 guided set-up; whole laptop screen share).** After "Connected" the page walks one step at a time,
 > each one big line and a flat picture, moving on by itself (`rules.js` `setupStep` decides): (1) browser check: no `getScreenDetails`
-> (Safari, Firefox, or a phone or tablet) shows "Open this in Chrome" and Copy link, which copies `<origin>/present/#CODE`; this check runs BEFORE the knock (code, browser check, knock, allowed, then the steps), so the host never sees a knock from a browser that cannot present; each knock carries `browser` ("Chrome 131 on macOS", 40 chars) and `canPresent: true` (Ulaa, Chrome and Edge work; Brave may change screen values through Shields);
+> (Safari, Firefox, or a phone or tablet) shows "Open this in Ulaa or Chrome" and Copy link, which copies `<origin>/present/#CODE`; this check runs BEFORE the knock (code, browser check, knock, allowed, then the steps), so the host never sees a knock from a browser that cannot present; each knock carries `browser` ("Chrome 131 on macOS", 40 chars) and `canPresent: true` (Ulaa, Chrome and Edge work; Brave may change screen values through Shields);
 > (2) plug in and extend, one step (the page cannot tell mirrored from unplugged), with the Displays settings hint on macOS or Win+P on
 > Windows, done when `screen.isExtended` is true (`screen.onchange` plus a 1 s poll); (3) Allow screens, one button calling
 > `getScreenDetails()`, skipped when the `window-management` permission is granted; (4) Share screen: `getDisplayMedia` with `displaySurface: "monitor"`, `selfBrowserSurface`/`surfaceSwitching: "exclude"`; the track's
@@ -572,7 +572,7 @@ So the presenter page runs in a popup of its own before it ever goes to the big 
   internal screen (getScreenDetails when already granted), else the current screen's available area. The popup knocks, connects, shares and goes;
   the tab never knocks or connects (a saved token is dropped first, and `resume()` runs only in an own window or a tab that chose to stay).
 - Own window: `ownWindowVerdict({name, toolbarVisible, opener})` is "own" when `window.name === 'greenroom-present'` (the popup also sets the name
-  and a `gr.own` sessionStorage flag) or `toolbar.visible === false`. An unsupported browser gets "Open this in Chrome" in the tab and nothing opens.
+  and a `gr.own` sessionStorage flag) or `toolbar.visible === false`. An unsupported browser gets "Open this in Ulaa or Chrome" in the tab and nothing opens.
 - The original tab shows "Greenroom is in its own window" / "So only that window moves to the big screen. Your other tabs stay here." with
   "Show the Greenroom window" (focuses the stored reference, or `window.open` with the same name, which focuses it or reopens it) and a quiet
   "Present from this tab instead" (continues in the tab, `gr.intab` flag, with a one-line note that Go moves the whole window).

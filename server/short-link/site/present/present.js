@@ -50,7 +50,7 @@
   const uad = navigator.userAgentData || {};
   const BROWSER = Rules.browserLabel({ brands: uad.brands, platform: uad.platform, ua: navigator.userAgent, brave: !!(navigator.brave && navigator.brave.isBrave) });
   const CAN_PRESENT = Rules.canPresentHere({ hasScreenDetails: typeof window.getScreenDetails === "function", canCapture, mobile: uad.mobile, ua: navigator.userAgent });
-  let blocked = false, blockedCode = "";   // the code of a visit that cannot present here: the page shows "Open this in Chrome" and never knocks
+  let blocked = false, blockedCode = "";   // the code of a visit that cannot present here: the page shows "Open this in Ulaa or Chrome" and never knocks
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
 
   // ---------- Greenroom in its own window (S13.9). Full screen moves the WHOLE browser window with all its tabs, so the page first runs in a

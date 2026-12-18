@@ -656,7 +656,7 @@ test('set-up: the target screen is an external one that is not this one, and a r
 
 test('set-up: the words of each step, the platform hint and the indicator', () => {
   const t = (step, ctx) => Rules.stepView(step, ctx);
-  assert.strictEqual(t('browser').title, 'Open this in Chrome');
+  assert.strictEqual(t('browser').title, 'Open this in Ulaa or Chrome');
   assert.strictEqual(t('browser').button, 'Copy link');
   assert.match(t('browser').line, /Ulaa, Chrome and Edge/); assert.match(t('browser').line, /Brave/);
   assert.match(t('extend', { platform: 'mac' }).line, /System Settings \u203A Displays and choose Extended/);

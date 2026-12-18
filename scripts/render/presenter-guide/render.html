@@ -31,12 +31,8 @@ function noShadow(g) { g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadow
 
 // ================= screen contents =================
 // macOS-like desktop: soft wallpaper, a menu bar, and the notch drawn black over its middle.
-function wallpaper(g, w, h, dim) {
-  const bg = g.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, "#7FB6A0"); bg.addColorStop(0.5, "#5F8FB5"); bg.addColorStop(1, "#8A7FB8");
-  g.fillStyle = bg; g.fillRect(0, 0, w, h);
-  const r = g.createRadialGradient(w * 0.25, h * 0.2, 0, w * 0.25, h * 0.2, w * 0.6);
-  r.addColorStop(0, "rgba(255,255,255,.35)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, w, h);
+function wallpaper(g, w, h, dim) {   // a calm neutral charcoal, no hue
+  g.fillStyle = "#2B2D31"; g.fillRect(0, 0, w, h);
   if (dim) { g.fillStyle = `rgba(0,0,0,${dim})`; g.fillRect(0, 0, w, h); }
 }
 function menubar(g, w, h, notch) {
@@ -66,10 +62,10 @@ function greenroomPage(g, x, y, w, h, v) {   // the presenter page, inside a bro
   if (d.button) { const bw = 360 * s; fillRR(g, cx - bw / 2, by, bw, 84 * s, 18 * s, d.btnFill || C.lime); txt(g, d.button, cx, by + 42 * s, 30 * s, 700, C.ink, "center"); }
 }
 function chromeWindow(g, w, h, v) {   // a Chrome-like browser window filling the screen below the menu bar
-  const mh = h * 0.034, x = w * 0.02, y = mh + h * 0.02, ww = w * 0.96, wh = h - y - h * 0.02;
-  shadow(g, w * 0.02, w * 0.008, 0.35); fillRR(g, x, y, ww, wh, w * 0.008, "#fff"); noShadow(g);
+  const mh = h * 0.034, x = 0, y = mh, ww = w, wh = h - mh;   // maximised: edge to edge below the menu bar, no wallpaper showing
+  fillRR(g, x, y, ww, wh, 0, "#fff");
   const tb = wh * 0.058, ab = wh * 0.085;
-  g.save(); rr(g, x, y, ww, wh, w * 0.008); g.clip();
+  g.save(); rr(g, x, y, ww, wh, 0); g.clip();
   g.fillStyle = "#DEE1E6"; g.fillRect(x, y, ww, tb);
   fillRR(g, x + ww * 0.1, y + tb * 0.22, ww * 0.2, tb * 0.78, tb * 0.3, "#fff");
   txt(g, "Greenroom", x + ww * 0.13, y + tb * 0.62, tb * 0.34, 500, C.ink);
@@ -114,7 +110,7 @@ function sharePicker(g, w, h, lit) {   // Chrome's "Choose what to share" dialog
   [["Built-in Retina Display", 0], ["Extended display", 1]].forEach(([name, i]) => {
     const cx = x + 40 * s + i * (cw + 28 * s), on = i === 0;
     fillRR(g, cx, cy, cw, chh, 16 * s, "#fff", on ? "#1A73E8" : C.line2, on ? 6 * s : 2 * s);
-    const th = g.createLinearGradient(cx, cy, cx + cw, cy + chh); th.addColorStop(0, "#7FB6A0"); th.addColorStop(1, "#8A7FB8");
+    const th = "#4A4D53";
     fillRR(g, cx + 14 * s, cy + 14 * s, cw - 28 * s, chh - 78 * s, 10 * s, i ? "#1D2433" : th);
     txt(g, name, cx + cw / 2, cy + chh - 30 * s, 22 * s, on ? 700 : 500, C.ink, "center");
     if (on) { g.fillStyle = "#1A73E8"; g.beginPath(); g.arc(cx + cw - 30 * s, cy + 30 * s, 17 * s, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4 * s; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath(); g.moveTo(cx + cw - 38 * s, cy + 30 * s); g.lineTo(cx + cw - 31 * s, cy + 37 * s); g.lineTo(cx + cw - 22 * s, cy + 23 * s); g.stroke(); }
@@ -171,7 +167,7 @@ function macBar(g, w, h, k) {   // menu bar; returns the Control Center icon's b
   fillRR(g, x - 26 * k, mh / 2 - 6 * k, 25 * k, 12 * k, 3 * k, null, "#fff", 1.5 * k); fillRR(g, x - 24 * k, mh / 2 - 4 * k, 17 * k, 8 * k, 1.5 * k, "#fff"); g.fillStyle = "#fff"; g.fillRect(x - 0.6 * k, mh / 2 - 2 * k, 2 * k, 4 * k);   // battery
   return cc;
 }
-function macDesk(g, w, h) { g.fillStyle = "#5F8DB8"; g.fillRect(0, 0, w, h); return macBar(g, w, h, w / 1512); }   // a plain generic wallpaper (flat colours compress well)
+function macDesk(g, w, h) { g.fillStyle = "#2B2D31"; g.fillRect(0, 0, w, h); return macBar(g, w, h, w / 1512); }   // a plain generic wallpaper (flat colours compress well)
 function ccTile(g, x, y, w, h, r, label, k, on) { fillRR(g, x, y, w, h, r, on ? "#2F7FF0" : "rgba(255,255,255,.92)"); if (label) txt(g, label, x + w / 2, y + h - 11 * k, 12 * k, 600, C.ink, "center"); }
 function drawMac(g, w, h, frame) {
   const k = w / 1512, cc = macDesk(g, w, h);
@@ -206,7 +202,7 @@ function drawMac(g, w, h, frame) {
   g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(mx + 16 * k, my + 268 * k, mw - 32 * k, 1 * k); txt(g, "Display Settings…", mx + 24 * k, my + 290 * k, 14.5 * k, 500, C.ink);
 }
 function drawWin(g, w, h) {   // Windows: the Win+P "Project" panel at the right, Extend ringed
-  const k = w / 1512; g.fillStyle = "#6E9BD1"; g.fillRect(0, 0, w, h);
+  const k = w / 1512; g.fillStyle = "#2B2D31"; g.fillRect(0, 0, w, h);
   g.fillStyle = "rgba(240,244,250,.92)"; g.fillRect(0, h - 48 * k, w, 48 * k);
   for (let i = 0; i < 6; i++) fillRR(g, w / 2 - 138 * k + i * 46 * k, h - 38 * k, 28 * k, 28 * k, 7 * k, i === 0 ? "#2F7FF0" : "rgba(16,24,40,.28)");
   txt(g, "9:41", w - 34 * k, h - 30 * k, 12 * k, 600, C.ink, "center");
@@ -237,11 +233,11 @@ scene.environmentIntensity = P("env", 1.0);
 const DARK = (q.get("bg") || "").toUpperCase() === "0F1115";
 const silver = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x42454b, metalness: 1, roughness: 0.55, envMapIntensity: 0.24 })
                     : new THREE.MeshPhysicalMaterial({ color: 0xc4c7cc, metalness: 1, roughness: 0.32, clearcoat: 0.05, clearcoatRoughness: 0.45, envMapIntensity: 0.95 });
-const rimMat = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x373a40, metalness: 1, roughness: 0.6, envMapIntensity: 0.16 })
-                    : new THREE.MeshPhysicalMaterial({ color: 0xb4b7bd, metalness: 1, roughness: 0.4, envMapIntensity: 0.8 });
+const rimMat = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x373a40, metalness: 1, roughness: 0.7, envMapIntensity: 0.1 })
+                    : new THREE.MeshPhysicalMaterial({ color: 0xaeb1b7, metalness: 1, roughness: 0.55, envMapIntensity: 0.35 });
 const padMat = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x50535a, metalness: 1, roughness: 0.52, envMapIntensity: 0.24 })
                     : new THREE.MeshPhysicalMaterial({ color: 0xd3d6db, metalness: 1, roughness: 0.34, envMapIntensity: 0.9 });
-const glass = new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.1, clearcoat: 0.3, clearcoatRoughness: 0.2, envMapIntensity: DARK ? 0.02 : 0.08 });
+const glass = new THREE.MeshBasicMaterial({ color: 0x050506 });   // flat, even black: no lighting, so no reflection streak
 const black = new THREE.MeshStandardMaterial({ color: 0x040405, roughness: 0.85, metalness: 0 });
 const keyMat = new THREE.MeshPhysicalMaterial({ color: 0x08080a, roughness: 0.62, metalness: 0, clearcoat: 0.08, clearcoatRoughness: 0.5, envMapIntensity: DARK ? 0.1 : 0.14 });
 // the cable and the overmould: black plastic on the light page (diffuse only, so it stays black); matte white, like Apple's cables, on the dark page
@@ -259,7 +255,7 @@ const mesh = (geo, mat, cast = true) => { const m = new THREE.Mesh(geo, mat); m.
 
 // ================= the MacBook Pro 14 (no logo) =================
 const LW = 312.6, LD = 221.2, LH = 10.4, LT = 4.6;   // width, depth, base height, lid thickness
-const DISP_W = 302.5, DISP_H = 196.5;
+const DISP_W = 301.4, DISP_H = 200.9;   // even black bezel: 5.6 mm at the sides, 6.2 at the top, about 12 at the bottom
 const PORT_Y = 4.6, Z_USBC = -76, Z_HDMI = -50, Z_SD = -17;   // from the back: USB-C, HDMI, SDXC
 
 function keyboard(group) {
@@ -348,7 +344,7 @@ function laptop(o) {   // o = { open (deg), screen (canvas|null), sidePorts (boo
   const LB = LD - 2, lid = new THREE.Group(); lid.position.set(0, hy + 0.6, hz); lid.rotation.x = -THREE.MathUtils.degToRad(o.open == null ? 110 : o.open); g.add(lid);
   const body = mesh(new RoundedBoxGeometry(LW, LT, LB, 6, 1.8), rimMat); body.position.set(0, LT / 2, LB / 2); lid.add(body);
   const bez = new THREE.Mesh(new THREE.ShapeGeometry(roundedShape(LW - 2.4, LB - 2.4, 5)), glass); bez.rotation.x = Math.PI / 2; bez.position.set(0, -0.08, LB / 2); lid.add(bez);
-  const dz = 14 + DISP_H / 2;
+  const dz = 12.1 + DISP_H / 2;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(DISP_W, DISP_H), o.screen ? screenMat(o.screen) : new THREE.MeshPhysicalMaterial({ color: 0x08090b, roughness: 0.08, clearcoat: 1 })); scr.rotation.x = Math.PI / 2; scr.position.set(0, -0.14, dz); lid.add(scr);
   g.userData.lid = lid;
   return g;
@@ -407,9 +403,12 @@ function groundPoint(nx, ny, y) { const ray = new THREE.Raycaster(); ray.setFrom
 // ================= the shots =================
 let PORT_PT = null;   // where the HDMI port lands in the picture (0..1), for the amber dot
 let badge = false;
+function panelCorners(g, w, h) {   // the panel has rounded top corners (the bezel's black shows through them)
+  g.save(); g.fillStyle = "#000"; g.beginPath(); g.rect(0, 0, w, h); g.roundRect(0, 0, w, h, [30, 30, 0, 0]); g.fill("evenodd"); g.restore();
+}
 function laptopScreen(kind, tw) {
-  const [c0, g] = mk(2016, 1310), w = 2016, h = 1310; const c = c0;
-  if (kind.startsWith("fix-")) { if (kind === "fix-win") drawWin(g, w, h); else drawMac(g, w, h, +kind.slice(4)); return c; }
+  const [c0, g] = mk(2016, 1344), w = 2016, h = 1344; const c = c0;
+  if (kind.startsWith("fix-")) { if (kind === "fix-win") drawWin(g, w, h); else drawMac(g, w, h, +kind.slice(4)); panelCorners(g, w, h); return c; }
   wallpaper(g, w, h); menubar(g, w, h, true);
   if (kind === "browser") chromeWindow(g, w, h, { button: "Ask to present" });
   else if (kind === "allow-a" || kind === "allow-b") { const win = chromeWindow(g, w, h, { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow.", boxes: false, top: 0.6, button: "Allow screens" }); allowBubble(g, win, kind === "allow-b"); }
@@ -420,6 +419,7 @@ function laptopScreen(kind, tw) {
   else if (kind === "desk") { }
   else if (kind === "fix-1" || kind === "fix-2" || kind === "fix-3") drawMac(g, w, h, +kind.slice(4));
   else if (kind === "fix-win") drawWin(g, w, h);
+  panelCorners(g, w, h);
   return tw ? shrink(c, tw) : c;
 }
 function shrink(c, tw) { const [o, g] = mk(tw, Math.round(tw * c.height / c.width)); g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, o.width, o.height); return o; }

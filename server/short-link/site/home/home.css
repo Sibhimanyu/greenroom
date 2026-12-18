@@ -62,6 +62,17 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 h1:focus { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
+.grow { flex: 1; }
+.acct { display: flex; align-items: center; gap: 8px; position: relative; }
+.signin, .yours { font: inherit; font-weight: 700; font-size: 15px; color: var(--ink); text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--soft); }
+.signin:hover, .yours:hover { border-color: var(--faint); }
+.avbtn { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--lime-tint, #EEF6DC); color: var(--ink); font: 800 13px var(--sans); cursor: pointer; }
+.amenu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 9; min-width: 220px; padding: 6px; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(16, 24, 40, .14); }
+.amenu b, .amenu span { display: block; padding: 6px 10px; overflow-wrap: anywhere; line-height: 1.3; }
+.amenu span { color: var(--faint); font-size: 13px; padding-top: 0; border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 8px; }
+.amenu a { display: flex; align-items: center; min-height: 38px; padding: 0 10px; border-radius: 8px; color: var(--ink); font-weight: 600; text-decoration: none; }
+.amenu a:hover { background: var(--bg); }
+@media (max-width: 479px) { .yours { display: none; } }
 
 
 /* DARK MODE (2026-12-17). The page declares `color-scheme: light dark`, so Safari's adaptive dark mode leaves it alone, and follows the

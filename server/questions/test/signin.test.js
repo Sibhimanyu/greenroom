@@ -43,7 +43,7 @@ test('the /app/ pages are served with a strict CSP; other pages are not', () => 
   const h = SR.extraHeaders('app/signin/index.html')['Content-Security-Policy'];
   assert.ok(h);
   assert.match(h, /default-src 'none'/);
-  assert.match(h, /script-src 'self' https:\/\/static\.zohocdn\.com(;|$)/);
+  assert.match(h, /script-src 'self' https:\/\/static\.zohocdn\.com https:\/\/www\.youtube\.com(;|$)/);
   assert.doesNotMatch(h, /script-src[^;]*unsafe-(inline|eval)/);
   assert.match(h, /frame-ancestors 'none'/);
   assert.match(h, /frame-src 'self' [^;]*zoho/);
@@ -56,7 +56,7 @@ test('the /app/ pages are served with a strict CSP; other pages are not', () => 
 });
 
 test('the /app/ pages load only scripts the CSP allows (no inline script, no inline handler, only same-origin files)', () => {
-  for (const f of ['app/index.html', 'app/signin/index.html']) {
+  for (const f of ['app/index.html', 'app/signin/index.html', 'app/sessions/index.html', 'app/shared/index.html', 'app/account/index.html', 'app/session/index.html', 'app/link/index.html']) {
     const html = fs.readFileSync(path.join(SITE, f), 'utf8');
     assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/i, f + ' has an inline script');
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i, f + ' has an inline handler');

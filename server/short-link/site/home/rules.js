@@ -7,17 +7,25 @@
 
   Rules.cleanCode = (s) => String(s == null ? "" : s).replace(/[^0-9]/g, "").slice(0, 6);
   Rules.isCode = (s) => /^[0-9]{6}$/.test(String(s || ""));
+  // "Ada Lovelace" -> "AL"; one word -> its first two letters; nothing -> the email's first letter.
+  Rules.initials = (name, email) => {
+    const w = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (w.length >= 2) return (w[0][0] + w[w.length - 1][0]).toUpperCase();
+    if (w.length === 1) return w[0].slice(0, 2).toUpperCase();
+    const e = String(email || "").trim();
+    return e ? e[0].toUpperCase() : "?";
+  };
   Rules.groupCode = (s) => { const c = Rules.cleanCode(s); return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c; };
 
   // The ways in. `needsName` is true only where the page cannot go on without one (the co-host page: the host must know who knocks).
   Rules.OPTIONS = {
     ask:    { id: "ask",    title: "Ask a question", line: "Send a question to the speaker from your phone or laptop.", path: "/ask/",    needsName: false },
     present:{ id: "present",title: "Present",        line: "Show your laptop on the room screen, with audience questions on top.", path: "/present/", needsName: false },
-    cohost: { id: "cohost", title: "Co-host",        line: "Help run the session: layouts, slides, questions and recording.", path: "/cohost/", needsName: true },
+    cohost: { id: "cohost", title: "Join the crew", line: "Help run the session: layouts, slides, questions and recording.", path: "/cohost/", needsName: true },
   };
 
   // What the server says a code is for (GET /api/questions/code/:code -> kind) and the ways in it allows: the audience's code
-  // opens Ask only; the team's code opens Present and Co-host only. Anything else opens nothing.
+  // opens Ask only; the team's code opens Present and Join the crew only. Anything else opens nothing.
   Rules.optionsFor = (kind) => (kind === "audience" ? [Rules.OPTIONS.ask] : kind === "team" ? [Rules.OPTIONS.present, Rules.OPTIONS.cohost] : []);
   Rules.pathFor = (option, code) => option.path + "#" + Rules.cleanCode(code);
 

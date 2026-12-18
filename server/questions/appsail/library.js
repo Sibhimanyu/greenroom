@@ -21,6 +21,7 @@ const PR = require('./packages-rules');
 const MAX_PEOPLE = 50;
 const MAX_CREW = 30;
 const GRACE_MS = 10 * 60 * 1000;
+const COUNT_ROWS = 12;
 const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
 const ID_RE = /^m?[0-9]{1,24}$/;
 const YT_RE = /^[A-Za-z0-9_-]{6,20}$/;
@@ -53,7 +54,7 @@ function summary(row, mine, role) {
   return {
     id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended),
     owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '',
-    crewCount: parseCrew(row.crew).length,
+    crewCount: parseCrew(row.crew).length, crew: parseCrew(row.crew).slice(0, 6).map((c) => ({ name: clean(c && c.name, 40), role: roleOf(c && c.role) })).filter((c) => c.name),
   };
 }
 
@@ -102,16 +103,17 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     return out(200, { id, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
-  async function list({ lib, me }) {
+  async function list({ lib, me, store }) {
     const mine = await lib.select('LibSession', { owner_id: me.userId });
     const rows = mine.map((r) => summary(r, true, 'owner'));
+    const raw = new Map(mine.map((r) => [String(r.id), r]));
     const email = normEmail(me.email);
     if (email) {
       const grants = await lib.select('LibAccess', { email });
       for (const g of grants) {
         if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
         const r = (await lib.select('LibSession', { id: g.session }))[0];
-        if (r) rows.push(summary(r, false, g.role));
+        if (r) { rows.push(summary(r, false, g.role)); raw.set(String(r.id), r); }
       }
     }
     for (const r of rows) {
@@ -120,6 +122,16 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       r.canEdit = PR.canEdit(r.role);
     }
     rows.sort((a, b) => b.started - a.started);
+    // The web app's cards show how many notes and questions a session has: counted for the newest few only (each count is a lookup).
+    for (const r of rows.slice(0, COUNT_ROWS)) {
+      const row = raw.get(String(r.id));
+      if (!row || !row.code || !store) continue;
+      const from = num(row.started), to = num(row.ended) + GRACE_MS;
+      try {
+        if (typeof store.listQuestions === 'function') r.questionCount = (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden').length;
+        if (typeof store.listCrewRecords === 'function') r.noteCount = latest(await store.listCrewRecords(row.code)).filter((x) => x.kind === 'note' && !x.deleted && x.at >= from && x.at <= to).length;
+      } catch (_) { /* a count that cannot be had is left out */ }
+    }
     return out(200, { sessions: rows });
   }
 
@@ -151,12 +163,18 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       .map((r) => ({ id: r.id, from: r.from.name, to: nameOf(r.to), text: r.text, at: r.at }));
     const buckets = !noRoom && typeof store.listReactionBuckets === 'function' ? await safe(() => store.listReactionBuckets(code, from - 1), []) : [];
     const totals = {};
+    const series = [];
     let total = 0;
-    for (const b of buckets) { if (b.t > to) continue; for (const [k, n] of Object.entries(b.counts || {})) { totals[k] = (totals[k] || 0) + num(n); total += num(n); } }
+    for (const b of buckets) {
+      if (b.t > to) continue;
+      let here = 0;
+      for (const [k, n] of Object.entries(b.counts || {})) { totals[k] = (totals[k] || 0) + num(n); total += num(n); here += num(n); }
+      if (here > 0 && series.length < 600) series.push({ t: b.t, take: b.take == null ? null : b.take, n: here });
+    }
     const canShare = role === 'owner' || crewRole(row, me) === 'operator';
     const body = {
       session: { ...summary(row, role === 'owner', role), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
-      notes, questions, messages, reactions: { total, byEmoji: totals }, canShare,
+      notes, questions, messages, reactions: { total, byEmoji: totals, buckets: series }, canShare,
     };
     const pk = (await lib.select('LibPackage', { session: String(row.id) }))[0];
     body.session.hasPackage = !!(pk && pk.folder_id); body.session.canEdit = PR.canEdit(role);
@@ -177,7 +195,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const parts = (m[1] || '').split('/').filter(Boolean);
     try {
       if (parts.length === 0) {
-        if (method === 'GET') return await list({ lib, me });
+        if (method === 'GET') return await list({ lib, me, store });
         if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, me, body: body || {}, headers, store, now }); }
         return err(405, 'method not allowed');
       }

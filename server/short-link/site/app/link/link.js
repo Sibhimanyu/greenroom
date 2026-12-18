@@ -16,7 +16,7 @@
     const r = await S.api("/api/account/link/" + d + "?peek=1");
     if (r.status === 404) { $("lede").textContent = "This link has expired. Start again from Greenroom on your Mac (Settings, Account, Sign in)."; return; }
     if (r.status !== 200) { $("lede").textContent = "Couldn’t check the link. Reload to try again."; return; }
-    if (r.body.state === "approved") { $("lede").textContent = "That Mac is linked. You can go back to Greenroom."; return; }
+    if (r.body.state === "approved") { $("lede").textContent = "That Mac is linked. You can close this tab."; return; }
     $("lede").textContent = S.signedInAs(me) + ".";
     $("device").textContent = "Link “" + (r.body.name || "this Mac") + "” to your account?";
     $("code").textContent = r.body.userCode ? "Greenroom on your Mac shows the code " + r.body.userCode + "." : "";
@@ -26,7 +26,7 @@
       const a = await S.api("/api/account/link/" + d + "/approve", "POST", {});
       if (a.status === 200) {
         $("ask").hidden = true; $("title").textContent = "Linked";
-        $("lede").textContent = "You can go back to Greenroom. This Mac is signed in now.";
+        $("lede").textContent = "This Mac is signed in now. You can close this tab.";
       } else if (a.status === 404) { $("ask").hidden = true; $("lede").textContent = "This link has expired. Start again from Greenroom on your Mac."; }
       else { $("link").disabled = false; say(a.body.error || "Couldn’t link. Check your connection and try again.", true); }
     });

@@ -4,26 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FAFAF7">
 <title>Sign in - Greenroom</title>
 <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/site.css">
 <link rel="stylesheet" href="/app/app.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/" aria-label="Greenroom home"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></a>
-</header>
-<main class="shell">
-  <img class="mark" src="/mark.svg" alt="" width="56" height="58">
-  <h1 id="title" tabindex="-1">Sign in</h1>
-  <p id="lede" class="lede">Use your Zoho or Google account. Greenroom never sees your password.</p>
-  <div class="panel"><div id="signinBox" class="signin-box" aria-live="polite"></div></div>
-  <p id="msg" class="msg" role="status"></p>
-  <p class="fine"><a href="/">Back to Greenroom</a></p>
-</main>
+<div class="gate">
+  <section class="hero" aria-label="About Greenroom">
+    <a class="brand" href="/" aria-label="Greenroom home"><picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></picture></a>
+    <h2>Run the session. Keep the record.</h2>
+    <p>Greenroom runs your Zoom sessions from one Mac: your screen, camera and slides, with your crew and the audience’s questions in the room.</p>
+    <ul>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg><span>Every session is saved with its video, notes, questions and reactions.</span></li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg><span>Share a session with your team by email, to view or to edit.</span></li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg><span>Operators and moderators sign in so the host knows who is running the show.</span></li>
+    </ul>
+  </section>
+  <main class="form">
+    <div class="box">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="52" height="54"></picture>
+      <h1 id="title" tabindex="-1">Sign in to Greenroom</h1>
+      <p id="lede" class="lede">Use your Zoho or Google account. Greenroom never sees your password.</p>
+      <div id="signinBox" class="signin-box" aria-live="polite"></div>
+      <p id="msg" class="msg" role="status"></p>
+      <p class="fine">Joining a session with a code? <a href="/">Enter it here</a>, no account needed.</p>
+    </div>
+  </main>
+</div>
 <script src="/shared/signin.js"></script>
+<script src="/app/rules.js"></script>
 <script src="/app/signin/signin.js"></script>
 </body>
 </html>

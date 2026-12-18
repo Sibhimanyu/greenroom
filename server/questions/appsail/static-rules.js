@@ -21,24 +21,24 @@ const TYPES = {
 };
 
 // The folders of the site (server/short-link/site/). A bare name that is one of these gets a trailing slash.
-const DIRS = ['app', 'app/signin', 'app/link', 'app/session', 'ask', 'cohost', 'home', 'hop', 'present', 'shared'];
+const DIRS = ['app', 'app/signin', 'app/link', 'app/session', 'app/sessions', 'app/shared', 'app/account', 'ask', 'cohost', 'home', 'hop', 'present', 'shared'];
 
 // Pages are revalidated every time: the bootstraps add ?t= to their scripts anyway, and a 304 is cheap.
 const CACHE_CONTROL = 'no-cache';
 
 // The sign-in pages (/app/) run Catalyst's SDK and embed its form, so they are the one place with a Content-Security-Policy: scripts only
-// from here and Catalyst's CDN, frames only from here and the Zoho / Catalyst account origins, no framing of these pages by anyone.
+// from here, Catalyst's CDN and YouTube's player API (www.youtube.com/iframe_api, so a note can seek the video), images also from YouTube's thumbnails (i.ytimg.com), frames only from here and the Zoho / Catalyst account origins, no framing of these pages by anyone.
 // (Styles allow inline because the SDK writes a style on its frame.) Other pages are unchanged.
 const ACCOUNT_ORIGINS = ['https://*.zoho.com', 'https://*.zoho.in', 'https://*.zoho.eu', 'https://*.zoho.com.au', 'https://*.zoho.jp', 'https://*.zohoportal.com', 'https://*.zohoportal.in',
   'https://*.catalystserverless.com', 'https://*.catalystserverless.in', 'https://*.catalystappsail.com', 'https://*.catalystappsail.in'];
 const APP_CSP = [
   "default-src 'none'",
-  "script-src 'self' https://static.zohocdn.com",
+  "script-src 'self' https://static.zohocdn.com https://www.youtube.com",
   "style-src 'self' 'unsafe-inline' https://static.zohocdn.com",
-  "img-src 'self' data: https://static.zohocdn.com",
+  "img-src 'self' data: https://static.zohocdn.com https://i.ytimg.com",
   "font-src 'self' https://static.zohocdn.com",
   "connect-src 'self' " + ACCOUNT_ORIGINS.join(' '),
-  "frame-src 'self' https://www.youtube-nocookie.com " + ACCOUNT_ORIGINS.join(' '),
+  "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com " + ACCOUNT_ORIGINS.join(' '),
   "form-action 'self' " + ACCOUNT_ORIGINS.join(' '),
   "base-uri 'none'",
   "frame-ancestors 'none'",

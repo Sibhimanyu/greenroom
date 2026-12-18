@@ -1,103 +1,252 @@
-// /app/session/?id=<id>: one saved session (docs/specs/accounts.md A7, v0): the video if there is one, what the audience reacted with,
-// the notes and questions in order, the chats the reader was in, and (owner, operators) who it is shared with.
+// /app/session/?id=<id>: one saved session (docs/specs/accounts.md A5, A6, A7; workdrive-sharing.md W90 to W92). Header with people and Share; the video on the
+// left (YouTube IFrame API, so a note can seek it); on the right Timeline, Questions, Notes, Messages (only my chats) and Reactions; versions if the session is a package.
 "use strict";
 (function () {
-  const S = window.GreenroomSignin;
-  const $ = (id) => document.getElementById(id);
-  const el = S.el;
+  const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
-  const say = (text, bad) => { $("msg").textContent = text; $("msg").className = "msg" + (bad ? " err" : ""); };
+  let ctx = null, d = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
 
-  function heading(text) { return el("h2", { class: "sec" }, text); }
+  // ---- the YouTube player (IFrame API from www.youtube.com, the frame itself from youtube-nocookie.com). Without the API the plain embed still plays; notes just do not seek.
+  let apiPromise = null;
+  const youtubeApi = () => {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    if (!apiPromise) apiPromise = new Promise((ok, no) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { if (prev) prev(); ok(); };
+      const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; s.onerror = () => { apiPromise = null; no(new Error("youtube")); };
+      document.head.append(s); setTimeout(() => no(new Error("slow")), 12000);
+    });
+    return apiPromise;
+  };
+  function mountPlayer(host, videoId) {
+    stopTick(); player = null; playerReady = false;
+    const slot = el("div"); host.append(slot);
+    youtubeApi().then(() => {
+      player = new window.YT.Player(slot, {
+        videoId, host: "https://www.youtube-nocookie.com", width: "100%", height: "100%",
+        playerVars: { rel: 0, playsinline: 1, modestbranding: 1, origin: location.origin },
+        events: {
+          onReady: () => { playerReady = true; },
+          onStateChange: (e) => { if (e.data === 1) startTick(); else stopTick(); },
+        },
+      });
+    }).catch(() => {
+      slot.replaceWith(el("iframe", { src: "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(videoId), title: "Session video", allow: "encrypted-media; picture-in-picture", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" }));
+    });
+  }
+  const startTick = () => { stopTick(); tickTimer = setInterval(markNow, 500); };
+  const stopTick = () => { clearInterval(tickTimer); tickTimer = 0; };
+  function markNow() {
+    if (!player || !playerReady || !player.getCurrentTime) return;
+    const t = player.getCurrentTime();
+    let hit = null;
+    for (const x of nowItems) if (x.seek <= t) hit = x;
+    for (const x of nowItems) x.node.classList.toggle("now", x === hit);
+  }
+  function seek(sec) {
+    if (!player || !playerReady) { Sh.toast("The video is still loading."); return; }
+    player.seekTo(sec, true); player.playVideo();
+  }
 
-  function videoSection(d) {
-    const box = $("video"); box.replaceChildren(heading("Video"));
-    if (d.session.youtubeId) {
-      box.append(el("div", { class: "frame" }, el("iframe", { src: "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(d.session.youtubeId), title: "Session video", allow: "encrypted-media; picture-in-picture", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" })));
-    } else box.append(el("p", { class: "fine" }, "Video not uploaded yet."));
-    if (d.session.you.role === "owner") {
-      const input = el("input", { type: "text", class: "field", placeholder: "Paste a YouTube link", "aria-label": "YouTube link" });
-      const save = el("button", { type: "button", class: "btn" }, d.session.youtubeId ? "Change" : "Add video");
+  // ---- the header and Share
+  const heading = (text) => el("h2", null, text);
+  function people() {
+    const list = [{ name: d.session.owner.name || "Host", email: "" }].concat((d.session.crew || []).map((c) => ({ name: c.name })));
+    return list;
+  }
+  function header() {
+    const s = d.session, now = Date.now();
+    const meta = el("div", { class: "meta" }, el("span", null, R.dateTime(s.started, now)), R.lengthLabel(s.started, s.ended) ? el("span", null, R.lengthLabel(s.started, s.ended)) : null,
+      el("span", null, "by " + (s.owner.name || "the host")), Sh.avatars(people(), 5, "People: " + people().map((p) => p.name).join(", ")));
+    const acts = el("div", { class: "acts" });
+    if (d.canShare) {
+      const b = el("button", { class: "btn primary", type: "button" }, ctx.icon("share"), "Share");
+      b.addEventListener("click", () => shareDialog(b)); acts.append(b);
+    } else acts.append(el("span", { class: "badge" }, s.hasPackage ? R.roleLabel(s.you.role) : "Shared with you"));
+    const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title);
+    return el("div", null,
+      el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: s.mine ? "/app/sessions/" : "/app/shared/" }, s.mine ? "Sessions" : "Shared with me"), ctx.icon("chev"), el("span", null, "Session")),
+      el("div", { class: "shead" }, el("div", { class: "t" }, h1, meta), acts));
+  }
+
+  function shareDialog(opener) {
+    Sh.dialog("Share “" + d.session.title + "”", (body) => {
+      const plan = R.sharePlan(d.session.you.role, d.canShare);
+      const msg = el("p", { class: "msg", role: "status" });
+      const list = el("ul", { class: "list", "aria-label": "People with access" });
+      const drawPeople = () => {
+        list.replaceChildren();
+        for (const p of d.people || []) {
+          const li = el("li", null, Sh.avatar("", p.email), el("div", { class: "grow" }, el("b", null, p.email), el("span", null, R.roleLabel(p.role === "invited" && p.canEdit ? "editor" : p.role))));
+          if (plan.canRemove && p.role !== "owner") {
+            const rm = el("button", { class: "btn small", type: "button", "aria-label": "Remove " + p.email }, "Remove");
+            rm.addEventListener("click", async () => {
+              rm.disabled = true;
+              const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/unshare", "POST", { email: p.email });
+              if (r.status === 200) { await reload(); drawPeople(); msg.textContent = p.email + " no longer has access."; msg.className = "msg"; } else { rm.disabled = false; msg.textContent = r.body.error || "Couldn’t remove. Try again."; msg.className = "msg err"; }
+            });
+            li.append(rm);
+          }
+          list.append(li);
+        }
+        if (!list.children.length) list.append(el("li", null, el("span", { class: "muted" }, "Only you so far.")));
+      };
+      if (plan.canInvite) {
+        const emails = el("input", { class: "field", type: "text", inputmode: "email", placeholder: "Add emails, separated by commas", "aria-label": "Email addresses to share with", autocomplete: "off", spellcheck: "false" });
+        const role = el("select", { class: "field", "aria-label": "Access" }, el("option", { value: "view" }, "Can view"), el("option", { value: "edit" }, "Can edit"));
+        const add = el("button", { class: "btn primary", type: "submit" }, "Share");
+        const form = el("form", { class: "row", novalidate: true }, emails, role, add);
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const p = R.parseEmails(emails.value);
+          if (!p.valid.length) { msg.textContent = p.invalid.length ? p.invalid[0] + " is not an email address." : "Type an email address."; msg.className = "msg err"; return; }
+          add.disabled = true; const failed = [];
+          for (const email of p.valid) { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email, role: role.value }); if (r.status !== 200) failed.push(r.body.error || email); }
+          add.disabled = false;
+          await reload(); drawPeople();
+          if (failed.length) { msg.textContent = failed[0]; msg.className = "msg err"; }
+          else { emails.value = ""; msg.textContent = (p.invalid.length ? "Skipped " + p.invalid.join(", ") + ". " : "") + "Shared with " + R.plural(p.valid.length, "person", "people") + "."; msg.className = "msg"; }
+        });
+        body.append(form);
+        setTimeout(() => emails.focus(), 0);
+      }
+      body.append(msg, el("p", { class: "muted" }, plan.canInvite ? "They see it when they sign in to Greenroom with that email. Can edit lets them save new versions from the Mac editor." : "Only the host and operators can add people."), list);
+      drawPeople();
+    }, opener);
+  }
+
+  // ---- the video and versions (left)
+  function videoPanel() {
+    const s = d.session, owner = d.session.you.role === "owner";
+    const box = el("section", { "aria-label": "Video" });
+    const editRow = (placeholder, label) => {
+      const input = el("input", { class: "field", type: "text", placeholder, "aria-label": "YouTube link" });
+      const save = el("button", { class: "btn primary", type: "button" }, label);
+      const msg = el("p", { class: "msg", role: "status" });
       save.addEventListener("click", async () => {
         save.disabled = true;
-        const r = await S.api("/api/library/sessions/" + id + "/video", "POST", { youtube: input.value });
+        const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/video", "POST", { youtube: input.value });
         save.disabled = false;
-        if (r.status === 200) load(); else say(r.body.error || "Couldn’t save. Try again.", true);
+        if (r.status === 200) { await reload(); render(); } else { msg.textContent = r.body.error || "Couldn’t save. Try again."; msg.className = "msg err"; }
       });
-      box.append(el("div", { class: "row left" }, input, save));
-    }
-  }
-
-  function timelineSection(d) {
-    const box = $("timeline"); box.replaceChildren(heading("Notes and questions"));
-    const items = d.notes.map((n) => ({ at: n.at, kind: "Note", who: n.by + (n.role ? " (" + n.role + ")" : ""), text: n.text, take: n.take, extra: Object.entries(n.reactions || {}).map(([k, v]) => k + " " + v).join("  ") }))
-      .concat(d.questions.map((q) => ({ at: q.at, kind: "Question", who: q.name || "Audience", text: q.text, take: null, extra: (q.votes ? q.votes + (q.votes === 1 ? " vote" : " votes") : "") + (q.status === "answered" ? (q.votes ? ", " : "") + "answered" : "") })))
-      .sort((a, b) => a.at - b.at);
-    if (!items.length) { box.append(el("p", { class: "fine" }, "No notes or questions were saved for this session.")); return; }
-    const list = el("ol", { class: "tl" });
-    for (const it of items) {
-      list.append(el("li", null,
-        el("span", { class: "tm" }, it.take !== null && it.take !== undefined ? S.clock(it.take) : S.when(it.at).split(", ").pop()),
-        el("span", { class: "kind" }, it.kind),
-        el("span", { class: "txt" }, it.text),
-        el("span", { class: "meta" }, it.who + (it.extra ? " · " + it.extra : ""))));
-    }
-    box.append(list);
-  }
-
-  function reactionsSection(d) {
-    const box = $("reactions");
-    if (!d.reactions.total) { box.hidden = true; return; }
-    box.hidden = false; box.replaceChildren(heading("Audience reactions"));
-    box.append(el("p", { class: "react" }, ...Object.entries(d.reactions.byEmoji).sort((a, b) => b[1] - a[1]).map(([k, v]) => el("span", { class: "chip" }, k + " " + v))));
-  }
-
-  function chatsSection(d) {
-    const box = $("chats");
-    if (!d.messages.length) { box.hidden = true; return; }
-    box.hidden = false; box.replaceChildren(heading("Your chats"), el("p", { class: "fine" }, "Only the chats you were in."));
-    const list = el("ol", { class: "tl" });
-    for (const m of d.messages) list.append(el("li", null, el("span", { class: "tm" }, S.when(m.at).split(", ").pop()), el("span", { class: "kind" }, m.from + " to " + m.to), el("span", { class: "txt" }, m.text)));
-    box.append(list);
-  }
-
-  function peopleSection(d) {
-    const box = $("people");
-    if (!d.canShare) { box.hidden = true; return; }
-    box.hidden = false; box.replaceChildren(heading("Shared with"));
-    const list = el("ul", { class: "plain" });
-    for (const p of d.people || []) {
-      const li = el("li", null, el("span", { class: "txt" }, p.email), el("span", { class: "meta" }, p.role));
-      if (p.role !== "owner" && d.session.you.role === "owner") {
-        const rm = el("button", { type: "button", class: "btn small" }, "Remove");
-        rm.addEventListener("click", async () => { rm.disabled = true; const r = await S.api("/api/library/sessions/" + id + "/unshare", "POST", { email: p.email }); if (r.status === 200) load(); else { rm.disabled = false; say(r.body.error || "Couldn’t remove.", true); } });
-        li.append(rm);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save.click(); } });
+      return [el("div", { class: "row" }, input, save), msg];
+    };
+    if (s.youtubeId) {
+      const frame = el("div", { class: "frame" }); box.append(frame); mountPlayer(frame, s.youtubeId);
+      if (owner) {
+        const change = el("button", { class: "btn ghost small", type: "button" }, "Change video");
+        const holder = el("div"); change.addEventListener("click", () => { change.remove(); holder.append(...editRow("Paste a YouTube link", "Save")); holder.querySelector("input").focus(); });
+        box.append(el("div", { class: "tools" }, change), holder);
       }
-      list.append(li);
+    } else {
+      box.append(el("div", { class: "novideo" }, el("b", null, "Video not uploaded yet"),
+        owner ? el("p", { class: "muted" }, "Upload the recording to YouTube (Unlisted works), then paste the link here. Notes with a take time will jump to that moment.") : el("p", { class: "muted" }, "The host has not added the video yet."),
+        owner ? el("div", null, ...editRow("Paste a YouTube link", "Add a YouTube link")) : null));
     }
-    const input = el("input", { type: "email", class: "field", placeholder: "Email address", "aria-label": "Email address to share with", autocomplete: "off" });
-    const add = el("button", { type: "button", class: "btn" }, "Share");
-    add.addEventListener("click", async () => {
-      add.disabled = true;
-      const r = await S.api("/api/library/sessions/" + id + "/share", "POST", { email: input.value });
-      add.disabled = false;
-      if (r.status === 200) load(); else say(r.body.error || "Couldn’t share. Try again.", true);
-    });
-    box.append(list, el("div", { class: "row left" }, input, add), el("p", { class: "fine" }, "They see it when they sign in with this email."));
+    return box;
+  }
+  function versionsPanel() {
+    const box = el("section", { class: "panel", "aria-label": "Versions" }, heading("Versions"));
+    const body = el("div", null, el("p", { class: "muted pad" }, "Loading…")); box.append(body);
+    const draw = () => {
+      if (!versions || !versions.length) { body.replaceChildren(el("p", { class: "none muted" }, "No one has saved a version yet. When someone with Can edit saves in the Greenroom Mac editor, it appears here.")); return; }
+      const ul = el("ul", { class: "list" });
+      const now = Date.now();
+      for (const v of versions) ul.append(el("li", null, Sh.avatar(v.by, ""), el("div", { class: "grow" }, el("b", null, v.name || "Saved version"), el("span", null, (v.by || "Someone") + " saved · " + R.dateTime(v.at, now)))));
+      body.replaceChildren(ul);
+    };
+    if (versions) draw(); else S.api("/api/library/sessions/" + encodeURIComponent(id) + "/package").then((r) => { versions = r.status === 200 ? (r.body.versions || []) : []; draw(); });
+    return box;
   }
 
-  async function load() {
-    say("");
+  // ---- the tabs (right)
+  function itemNode(it, canSeek) {
+    const seekable = canSeek && it.seek !== null;
+    // A note shows its take time; a question the time since the session began (close to the video's clock).
+    const since = (it.at - d.session.started) / 1000;
+    const time = it.seek !== null ? R.clock(it.seek) : since >= 0 && since < 86400 ? R.clock(since) : R.timeOf(it.at);
+    const extra = it.kind === "note" ? [R.emoji(it.reactions)].filter(Boolean) : [it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean);
+    const kids = [el("span", { class: "tm" }, time), el("span", { class: "k" }, it.kind === "note" ? "Note" : "Question"), el("span", { class: "x" }, it.text), el("span", { class: "m" }, [it.who + (it.role ? " (" + it.role + ")" : "")].concat(extra).join(" · "))];
+    const node = el(seekable ? "button" : "div", { class: "item", type: seekable ? "button" : null, title: seekable ? "Jump to " + time + " in the video" : null }, ...kids);
+    if (seekable) { node.addEventListener("click", () => seek(it.seek)); nowItems.push({ seek: it.seek, node }); }
+    return node;
+  }
+  function tabBody(tab) {
+    nowItems = [];
+    const canSeek = !!d.session.youtubeId;
+    const wrap = el("div", { class: "tabbody" });
+    const none = (t) => wrap.append(el("p", { class: "none" }, t));
+    if (tab === "timeline" || tab === "questions" || tab === "notes") {
+      const all = R.timeline(d).filter((x) => tab === "timeline" || (tab === "questions" ? x.kind === "question" : x.kind === "note"));
+      if (!all.length) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No notes were saved for this session." : "No notes or questions were saved for this session.");
+      for (const it of all) wrap.append(itemNode(it, canSeek));
+      if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Select a note with a time to jump the video to it."));
+    } else if (tab === "messages") {
+      const now = Date.now();
+      for (const m of d.messages) wrap.append(el("div", { class: "item" }, el("span", { class: "tm" }, R.timeOf(m.at)), el("span", { class: "k" }, m.from + " to " + m.to), el("span", { class: "x" }, m.text), el("span", { class: "m" }, R.dayLabel(m.at, now))));
+      wrap.append(el("p", { class: "hint" }, "Only the chats you were in."));
+    } else if (tab === "reactions") {
+      const g = R.reactionBars(d.reactions.buckets, d.session.started, d.session.ended);
+      const NS = "http://www.w3.org/2000/svg", W = g.bars.length, svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 " + W + " 40"); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Reactions over time, " + d.reactions.total + " in all" + (R.peak(g) ? ", busiest at " + R.clock(R.peak(g).at) : ""));
+      g.bars.forEach((b, i) => {
+        const h = b.n ? Math.max(2, b.h * 38) : 1;
+        const r = document.createElementNS(NS, "rect"); r.setAttribute("x", i + 0.12); r.setAttribute("width", 0.76); r.setAttribute("y", 40 - h); r.setAttribute("height", h); if (!b.n) r.setAttribute("class", "zero"); svg.append(r);
+        if (b.n && canSeek) { const hit = document.createElementNS(NS, "rect"); hit.setAttribute("class", "hit"); hit.setAttribute("x", i); hit.setAttribute("width", 1); hit.setAttribute("y", 0); hit.setAttribute("height", 40); const t = document.createElementNS(NS, "title"); t.textContent = R.plural(b.n, "reaction") + " at " + R.clock(b.take !== null ? b.take : b.at); hit.append(t); hit.addEventListener("click", () => seek(b.take !== null ? b.take : b.at)); svg.append(hit); }
+      });
+      const peak = R.peak(g);
+      wrap.append(el("div", { class: "graph" }, svg, el("div", { class: "axis" }, el("span", null, "0:00"), el("span", null, R.clock(Math.max(0, (d.session.ended - d.session.started) / 1000)))),
+        el("p", { class: "hint flush" }, "One bar for every " + g.seconds + " seconds" + (peak ? ". Busiest at " + R.clock(peak.at) + "." : "."))));
+      wrap.append(el("div", { class: "emos" }, ...Object.entries(d.reactions.byEmoji).sort((a, b) => b[1] - a[1]).map(([k, v]) => el("span", { class: "emo" }, k + " " + v))));
+    }
+    return wrap;
+  }
+  function tabsPanel() {
+    const tabs = R.tabs(d);
+    if (!tabs.some((t) => t.id === activeTab)) activeTab = "timeline";
+    const bar = el("div", { class: "tabsbar", role: "tablist", "aria-label": "Session content" });
+    const panel = el("div", { role: "tabpanel", id: "tabpanel", tabindex: "0", "aria-labelledby": "tab-" + activeTab });
+    const buttons = tabs.map((t) => {
+      const b = el("button", { role: "tab", type: "button", id: "tab-" + t.id, "aria-selected": t.id === activeTab ? "true" : "false", "aria-controls": "tabpanel", tabindex: t.id === activeTab ? "0" : "-1" }, t.label, el("span", { class: "n" }, String(t.count)));
+      b.addEventListener("click", () => select(t.id, false)); return b;
+    });
+    bar.append(...buttons);
+    const select = (tid, focus) => {
+      activeTab = tid;
+      tabs.forEach((t, i) => { buttons[i].setAttribute("aria-selected", t.id === tid ? "true" : "false"); buttons[i].tabIndex = t.id === tid ? 0 : -1; if (t.id === tid && focus) buttons[i].focus(); });
+      panel.setAttribute("aria-labelledby", "tab-" + tid); panel.replaceChildren(tabBody(tid)); markNow();
+    };
+    bar.addEventListener("keydown", (e) => {
+      const i = tabs.findIndex((t) => t.id === activeTab); let n = -1;
+      if (e.key === "ArrowRight") n = (i + 1) % tabs.length; else if (e.key === "ArrowLeft") n = (i - 1 + tabs.length) % tabs.length; else if (e.key === "Home") n = 0; else if (e.key === "End") n = tabs.length - 1;
+      if (n >= 0) { e.preventDefault(); select(tabs[n].id, true); }
+    });
+    panel.append(tabBody(activeTab));
+    return el("section", { class: "panel", "aria-label": "Session content" }, bar, panel);
+  }
+
+  function render() {
+    const c = ctx.content;
+    document.title = d.session.title + " - Greenroom";
+    const left = el("div", { class: "left" }, videoPanel());
+    if (d.session.hasPackage) left.append(versionsPanel());
+    c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));
+  }
+  async function reload() { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id)); if (r.status === 200) d = r.body; return r.status; }
+
+  async function start() {
+    ctx = await Sh.boot({ page: "session", titled: true, title: "Session" });
+    const c = ctx.content;
+    if (!id || !/^m?[0-9]{1,24}$/.test(id)) { c.append(Sh.empty("link", "That session link is not complete", "Open the session from your list.", el("a", { class: "btn primary", href: "/app/sessions/" }, "Go to Sessions"))); return; }
+    c.append(el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
     const r = await S.api("/api/library/sessions/" + encodeURIComponent(id));
     if (r.status === 401) { location.replace(S.signinUrl("/app/session/?id=" + encodeURIComponent(id))); return; }
-    if (r.status === 404) { $("lede").textContent = "That session isn’t shared with this account."; $("body").hidden = true; return; }
-    if (r.status !== 200) { $("lede").textContent = "Couldn’t load the session. Check your connection and reload."; return; }
-    const d = r.body;
-    document.title = d.session.title + " - Greenroom";
-    $("title").textContent = d.session.title;
-    $("lede").textContent = [S.when(d.session.started), d.session.owner.name ? "by " + d.session.owner.name : ""].filter(Boolean).join(" · ");
-    $("body").hidden = false;
-    videoSection(d); reactionsSection(d); timelineSection(d); chatsSection(d); peopleSection(d);
+    if (r.status === 404) { c.replaceChildren(Sh.empty("people", "That session isn’t shared with this account", "Ask the host to share it with " + (ctx.me.email || "your email address") + ", or sign in with the address they used.", el("a", { class: "btn primary", href: "/app/sessions/" }, "Go to Sessions"))); return; }
+    if (r.status !== 200) { c.replaceChildren(Sh.empty("clock", "Couldn’t load the session", "Check your connection and reload.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
+    d = r.body; render();
+    const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true });
   }
-  if (!id || !/^m?[0-9]{1,24}$/.test(id)) { $("lede").textContent = "That session link is not complete."; } else load();
+  start();
 })();

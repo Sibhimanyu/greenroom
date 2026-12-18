@@ -182,3 +182,31 @@
   }
   }
 })();
+
+// The account corner: "Sign in" top right for someone signed out; for someone signed in, "Your sessions" and an avatar menu. The code box above
+// never needs an account, so a failed lookup just leaves "Sign in" there. (Plain DOM calls; the name goes in as text.)
+(function () {
+  "use strict";
+  var box = document.getElementById("acct");
+  if (!box || !window.fetch) return;
+  fetch("/api/account/me", { cache: "no-store", credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (me) {
+    if (!me || !me.signedIn) return;
+    var R = window.HomeRules, who = me.name || me.email || "You";
+    var yours = document.createElement("a"); yours.className = "yours"; yours.href = "/app/sessions/"; yours.textContent = "Your sessions";
+    var btn = document.createElement("button"); btn.type = "button"; btn.className = "avbtn"; btn.setAttribute("aria-haspopup", "menu"); btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-label", "Account menu for " + who); btn.textContent = R && R.initials ? R.initials(me.name, me.email) : who[0].toUpperCase();
+    var menu = null;
+    function close() { if (menu) { menu.remove(); menu = null; btn.setAttribute("aria-expanded", "false"); } }
+    btn.addEventListener("click", function () {
+      if (menu) { close(); return; }
+      menu = document.createElement("div"); menu.className = "amenu"; menu.setAttribute("role", "menu");
+      var n = document.createElement("b"); n.textContent = who; menu.appendChild(n);
+      if (me.name && me.email) { var e = document.createElement("span"); e.textContent = me.email; menu.appendChild(e); }
+      [["Home", "/app/"], ["Your sessions", "/app/sessions/"], ["Account", "/app/account/"]].forEach(function (x) { var a = document.createElement("a"); a.href = x[1]; a.textContent = x[0]; a.setAttribute("role", "menuitem"); menu.appendChild(a); });
+      box.appendChild(menu); btn.setAttribute("aria-expanded", "true"); menu.querySelector("a").focus();
+    });
+    document.addEventListener("click", function (e) { if (menu && !box.contains(e.target)) close(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && menu) { close(); btn.focus(); } });
+    box.replaceChildren(yours, btn);
+  }).catch(function () { /* stays "Sign in" */ });
+})();

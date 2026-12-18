@@ -1,58 +1,83 @@
-// /app/ landing: signed in -> "Signed in as ..." with Sign out (or on to ?next= when a page sent the person here to sign in);
-// signed out -> the sign-in page, remembering where to come back to.
+// /app/ Home (docs/specs/accounts.md A7): a greeting, "Join a session" (a six-digit code, same checks as the site home), recent sessions,
+// what is shared with me, and a getting-started card while there is nothing yet. Signed out -> sign-in (shell.js).
 "use strict";
 (function () {
-  const S = window.GreenroomSignin;
-  const $ = (id) => document.getElementById(id);
-  async function start() {
-    const me = await S.me();
-    if (me.error) { $("lede").textContent = "Couldn’t reach Greenroom. Check your connection and reload."; return; }
-    if (!me.signedIn) { location.replace(S.signinUrl(S.takeNext(location.search) || S.HOME)); return; }
-    const next = S.takeNext(location.search);
-    if (next && next !== S.HOME) { location.replace(next); return; }
-    $("lede").hidden = true;
-    $("who").textContent = S.signedInAs(me);
-    $("signedIn").hidden = false;
-    $("out").addEventListener("click", async () => {
-      $("out").disabled = true;
-      try { await S.signOut(S.SIGNIN); } catch (_) { $("out").disabled = false; $("msg").textContent = "Couldn’t sign out. Check your connection."; $("msg").className = "msg err"; }
-    });
-    $("title").focus({ preventScroll: true });
-    library(); devices();
-  }
+  const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
+  const RELEASES = "https://github.com/Sibhimanyu/greenroom/releases/latest";
+  const HomeRules = () => window.HomeRules;
 
-  // The sessions saved to this account: mine, then shared with me.
-  async function library() {
-    const r = await S.api("/api/library/sessions");
-    if (r.status !== 200) return;
-    const box = $("sessions"); box.replaceChildren();
-    const list = r.body.sessions || [];
-    if (!list.length) box.append(S.el("li", { class: "fine" }, "Nothing here yet. A session you end in Greenroom while signed in shows up here."));
-    for (const x of list) {
-      box.append(S.el("li", null,
-        S.el("a", { class: "txt", href: "/app/session/?id=" + encodeURIComponent(x.id) }, x.title),
-        S.el("span", { class: "meta" }, [S.when(x.started), x.mine ? "" : "shared by " + (x.owner.name || "someone"), x.youtubeId ? "video" : ""].filter(Boolean).join(" \u00B7 "))));
+  // ---- Join a session: six boxes; the server says what the code is for.
+  function joinCard() {
+    const boxes = el("div", { class: "boxes", role: "group", "aria-label": "Session code, six digits" });
+    const inputs = [];
+    for (let i = 0; i < 6; i++) {
+      const b = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: "1", autocomplete: i === 0 ? "one-time-code" : "off", "aria-label": "Digit " + (i + 1), spellcheck: "false" });
+      inputs.push(b); boxes.append(b);
     }
-    $("library").hidden = false;
-  }
-
-  // The Macs signed in to this account, each with Remove.
-  async function devices() {
-    const r = await S.api("/api/account/devices");
-    if (r.status !== 200) return;
-    const box = $("deviceList"); box.replaceChildren();
-    const list = r.body.devices || [];
-    if (!list.length) box.append(S.el("li", { class: "fine" }, "No Mac is signed in. In Greenroom, Settings, Account, Sign in."));
-    for (const d of list) {
-      const rm = S.el("button", { type: "button", class: "btn small" }, "Remove");
-      rm.addEventListener("click", async () => {
-        rm.disabled = true;
-        const x = await S.api("/api/account/devices/" + encodeURIComponent(d.id) + "/revoke", "POST", {});
-        if (x.status === 200) devices(); else { rm.disabled = false; $("msg").textContent = "Couldn\u2019t remove it. Try again."; $("msg").className = "msg err"; }
+    const go = el("button", { class: "btn primary", type: "submit" }, "Continue");
+    const msg = el("p", { class: "msg joinmsg", role: "status" });
+    const picks = el("nav", { class: "picks", "aria-label": "Choose how to join", hidden: true });
+    const form = el("form", { class: "joinform", novalidate: true, autocomplete: "off" }, boxes, go);
+    const card = el("section", { class: "card join", "aria-labelledby": "joinTitle" },
+      el("div", { class: "copy" }, el("h2", { id: "joinTitle" }, "Join a session"), el("p", null, "Type the six-digit code shown in Greenroom. No account needed.")), form, msg, picks);
+    const value = () => inputs.map((i) => i.value).join("");
+    const fill = (text, from) => { const d = String(text || "").replace(/[^0-9]/g, ""); let k = from; for (const c of d) { if (k > 5) break; inputs[k++].value = c; } inputs[Math.min(k, 5)].focus(); };
+    inputs.forEach((b, i) => {
+      b.addEventListener("input", () => { boxes.classList.remove("bad"); msg.textContent = ""; picks.hidden = true; const d = b.value.replace(/[^0-9]/g, ""); b.value = ""; if (d) fill(d, i); });
+      b.addEventListener("keydown", (e) => {
+        if (e.key === "Backspace" && !b.value && i > 0) { e.preventDefault(); inputs[i - 1].value = ""; inputs[i - 1].focus(); }
+        else if (e.key === "ArrowLeft" && i > 0) { e.preventDefault(); inputs[i - 1].focus(); }
+        else if (e.key === "ArrowRight" && i < 5) { e.preventDefault(); inputs[i + 1].focus(); }
       });
-      box.append(S.el("li", null, S.el("span", { class: "txt" }, d.name), S.el("span", { class: "meta" }, d.lastSeen ? "last used " + S.when(d.lastSeen) : "never used"), rm));
+      b.addEventListener("focus", () => b.select());
+      b.addEventListener("paste", (e) => { e.preventDefault(); fill((e.clipboardData || window.clipboardData).getData("text"), 0); });
+    });
+    const say = (t, bad) => { msg.textContent = t; msg.className = "msg joinmsg" + (bad ? " err" : ""); };
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const H = HomeRules(), code = value();
+      if (!H || !H.isCode(code)) { say("The code has six digits. It is on the host’s screen in Greenroom.", true); boxes.classList.add("bad"); inputs[Math.min(code.length, 5)].focus(); return; }
+      go.disabled = true; say("Checking…");
+      let status = 0, body = {};
+      try { const r = await fetch("/api/questions/code/" + code, { cache: "no-store" }); status = r.status; body = await r.json().catch(() => ({})); } catch (_) { say("Can’t reach Greenroom. Check your connection.", true); go.disabled = false; return; }
+      go.disabled = false;
+      const n = status === 200 ? H.next(body.kind, code) : { step: "none" };
+      if (n.step === "go") { say("Opening…"); location.href = n.path; return; }
+      if (n.step === "choose") {
+        say("That is the team’s code. What are you here to do?");
+        picks.replaceChildren(...n.options.map((o) => el("a", { class: "pick", href: H.pathFor(o, code) }, el("b", null, o.title), el("span", null, o.line))));
+        picks.hidden = false; picks.querySelector("a").focus(); return;
+      }
+      say(H.errorFor(status, body), true); boxes.classList.add("bad");
+    });
+    return card;
+  }
+
+  function section(title, href, linkText) { return el("div", { class: "sec" }, el("h2", null, title), href ? el("a", { href }, linkText) : null); }
+
+  async function start() {
+    const ctx = await Sh.boot({ page: "home", search: { placeholder: "Search sessions" } });
+    const now = Date.now(), me = ctx.me, c = ctx.content;
+    const first = R.firstName(me.name, me.email);
+    c.append(el("h2", { class: "hello" }, R.greeting(new Date(now).getHours(), first)), el("p", { class: "sub" }, "Here is what is happening in your Greenroom."), joinCard());
+    const body = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading sessions" }));
+    c.append(body);
+    c.focus({ preventScroll: true });
+
+    const r = await S.api("/api/library/sessions");
+    if (r.status !== 200) { body.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
+    const list = r.body.sessions || [];
+    const mine = R.recent(list, "mine", 6), shared = R.recent(list, "shared", 3), n = R.counts(list);
+    body.replaceChildren();
+    if (!list.length) {
+      body.append(section("Getting started"), el("div", { class: "card dashed" }, Sh.empty("film", "Your sessions will appear here",
+        "Run a session in the Greenroom Mac app while you are signed in, and when it ends it shows up here with its video link, notes, questions and reactions.",
+        el("a", { class: "btn primary", href: RELEASES, target: "_blank", rel: "noopener" }, "Download Greenroom for Mac"))));
+      return;
     }
-    $("devices").hidden = false;
+    body.append(section("Recent sessions", n.mine ? "/app/sessions/" : null, "See all " + n.mine));
+    body.append(mine.length ? el("div", { class: "grid" }, ...mine.map((s) => Sh.card(s, now))) : el("div", { class: "card dashed" }, Sh.empty("film", "Nothing of yours yet", "A session you run in the Mac app while signed in appears here.")));
+    if (shared.length) { body.append(section("Shared with me", "/app/shared/", "See all " + n.shared), el("div", { class: "grid" }, ...shared.map((s) => Sh.card(s, now)))); }
   }
   start();
 })();

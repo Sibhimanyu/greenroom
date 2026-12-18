@@ -106,7 +106,7 @@ test('what a reader sees: notes with authors, questions without hidden ones or p
   assert.deepEqual(owner.questions.map((q) => [q.text, q.name, q.votes, q.status]), [['Why blue?', 'Sam', 3, 'answered']]);
   assert.ok(!JSON.stringify(owner).includes('private reply'));
   assert.deepEqual(owner.notes.map((n) => [n.by, n.text, n.take, n.reactions]), [['Bo', 'Good point on slide 4', 12, { '+1': 2 }]], 'latest version, no deleted note, none after the end');
-  assert.deepEqual(owner.reactions, { total: 7, byEmoji: { '👏': 6, '❤️': 1 } });
+  assert.deepEqual(owner.reactions, { total: 7, byEmoji: { '👏': 6, '❤️': 1 }, buckets: [{ t: T0 + 20_000, take: 5, n: 5 }, { t: T0 + 30_000, take: 15, n: 2 }] });
   assert.deepEqual(owner.messages.map((m) => m.text), ['host to Bo', 'Bo to host'], 'the host sees the chats with the host, not Bo and Cy');
   assert.equal(owner.session.you.role, 'owner');
   assert.equal(owner.canShare, true);
@@ -169,4 +169,17 @@ test('before the tables exist, saving and listing work in memory and the answer 
   assert.equal((await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions.length, 1);
   assert.equal((await s.call(CY, 'GET', '/api/library/sessions')).body.sessions.length, 1);
   assert.equal((await s.call(ADA, 'GET', '/api/library/sessions/' + r.body.id)).status, 200);
+});
+
+test('the list says how many notes and questions the newest sessions have, names the crew, and the detail carries the reaction series', async () => {
+  const s = setup();
+  await s.save(ADA);
+  const list = (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.equal(list.questionCount, 1, 'hidden and earlier questions are not counted');
+  assert.equal(list.noteCount, 1, 'the latest version of a note, deleted and late ones left out');
+  assert.ok(list.crew.some((c) => c.name === 'Bo'));
+  assert.ok(list.crew.length <= 6);
+  const d = (await s.call(ADA, 'GET', '/api/library/sessions/' + list.id)).body;
+  assert.deepEqual(d.reactions.buckets.map((b) => [b.t, b.take, b.n]), [[T0 + 20_000, 5, 5], [T0 + 30_000, 15, 2]], 'one point per 10 s bucket, none after the end');
+  assert.equal(d.reactions.total, 7);
 });

@@ -105,3 +105,10 @@ test('scanTarget: a present or cohost link goes straight to that page; anything 
   assert.deepStrictEqual(H.scanTarget('https://example.com/present/#205236'), { code: '', path: null });
   assert.deepStrictEqual(H.scanTarget('hello'), { code: '', path: null });
 });
+
+test('the team choice says "Join the crew" (not Co-host), and the avatar initials', () => {
+  assert.strictEqual(H.OPTIONS.cohost.title, 'Join the crew');
+  assert.strictEqual(H.initials('Ada Lovelace'), 'AL');
+  assert.strictEqual(H.initials('', 'bo@x.org'), 'B');
+  assert.strictEqual(H.initials('', ''), '?');
+});

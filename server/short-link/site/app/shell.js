@@ -1,0 +1,203 @@
+// The web app's frame (docs/specs/accounts.md A7): sidebar (icon rail on a tablet, bottom tabs on a phone), top bar with the page title and search,
+// the user's menu, a toast, the sign-in gate. Every page of /app/ calls Shell.boot({page, ...}) and draws into the content element it gets back.
+// Builds elements only (never HTML from text); icons are SVG nodes made with the SVG namespace. The pure rules are in rules.js.
+"use strict";
+(function () {
+  const S = window.GreenroomSignin, R = window.AppRules, el = S.el;
+  const SVG = "http://www.w3.org/2000/svg";
+  const Shell = {};
+
+  // Paths on a 24 x 24 grid, stroke only; "|" separates paths.
+  const ICONS = {
+    home: "M3 11.5 12 4l9 7.5|M5.5 10v10h4.5v-6h4v6h4.5V10",
+    film: "M4 5h16v14H4z|M4 9.5h16|M8.5 5v4.5|M15.5 5v4.5",
+    people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z|M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5|M16 4.4a3.5 3.5 0 0 1 0 6.2|M18 14.8c1.9.7 3.1 2.4 3.5 5.2",
+    gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z|M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+    search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z|M20.5 20.5 16 16",
+    share: "M12 15V3.5|M7.5 8 12 3.5 16.5 8|M5 13v6.5h14V13",
+    play: "M8 5.5v13l10.5-6.5z",
+    note: "M4 5.5h16v10H9.5L5 19.5v-4H4z",
+    help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7|M12 17h.01",
+    heart: "M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z",
+    clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M12 7v5l3 2",
+    check: "M5 12.5 10 17.5 19 7",
+    logout: "M9 4.5H5v15h4|M15 8l4 4-4 4|M19 12H9",
+    laptop: "M5 6h14v9H5z|M3 19h18",
+    x: "M6 6l12 12|M18 6 6 18",
+    chev: "M9 6l6 6-6 6",
+    sort: "M8 5v14|M4.5 15.5 8 19l3.5-3.5|M16 19V5|M12.5 8.5 16 5l3.5 3.5",
+    user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z|M4 20c.8-3.6 3.9-6 8-6s7.2 2.4 8 6",
+    plus: "M12 5v14|M5 12h14",
+    link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1|M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+    mic: "M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3z|M6 11a6 6 0 0 0 12 0|M12 17v4",
+  };
+  Shell.icon = (name) => {
+    const s = document.createElementNS(SVG, "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "icon"); s.setAttribute("aria-hidden", "true"); s.setAttribute("focusable", "false");
+    for (const d of (ICONS[name] || "").split("|")) { const p = document.createElementNS(SVG, "path"); p.setAttribute("d", d); s.appendChild(p); }
+    return s;
+  };
+  const icon = Shell.icon;
+
+  Shell.avatar = (name, email, cls) => el("span", { class: ("av t" + R.tone(name || email) + " " + (cls || "")).trim(), "aria-hidden": "true" }, R.initials(name, email));
+  // A row of overlapping avatars for `people` ([{name, email?}]), at most `max`, then "+n".
+  Shell.avatars = (people, max, label) => {
+    const list = (people || []).filter(Boolean);
+    const box = el("span", { class: "avs", role: "img", "aria-label": label || list.map((p) => p.name || p.email).join(", ") });
+    for (const p of list.slice(0, max || 4)) box.append(Shell.avatar(p.name, p.email, "sm"));
+    if (list.length > (max || 4)) box.append(el("span", { class: "more" }, "+" + (list.length - (max || 4))));
+    return box;
+  };
+
+  let toastTimer = 0, toastEl = null;
+  Shell.toast = (text, bad) => {
+    if (!toastEl) { toastEl = el("div", { class: "toast", role: "status", "aria-live": "polite" }); document.body.append(toastEl); }
+    toastEl.textContent = text; toastEl.className = "toast" + (bad ? " err" : ""); toastEl.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, bad ? 6000 : 3500);
+  };
+
+  const script = (src) => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src)); document.head.append(s); });
+
+  // A menu button: `build(menu)` is called each time it opens. Arrow keys move, Esc closes and gives the focus back.
+  function menuFor(trigger, host, fill) {
+    let menu = null;
+    const close = (back) => { if (!menu) return; menu.remove(); menu = null; trigger.setAttribute("aria-expanded", "false"); if (back) trigger.focus(); };
+    const open = () => {
+      menu = el("div", { class: "menu", role: "menu", "aria-label": "Account menu" }); fill(menu);
+      for (const i of menu.querySelectorAll("a,button")) i.setAttribute("role", "menuitem");
+      host.append(menu); trigger.setAttribute("aria-expanded", "true");
+      const first = menu.querySelector("[role=menuitem]"); if (first) first.focus();
+    };
+    trigger.addEventListener("click", () => (menu ? close(true) : open()));
+    document.addEventListener("click", (e) => { if (menu && !host.contains(e.target)) close(false); });
+    host.addEventListener("keydown", (e) => {
+      if (!menu) return;
+      const items = [...menu.querySelectorAll("[role=menuitem]")], i = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); close(true); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      else if (e.key === "Tab") close(false);
+    });
+    return { close };
+  }
+
+  // The page: Shell.boot({page, mine?, titled?, search?: {placeholder, value, live(q)}}) -> {me, content, setTitle, ...} once someone is signed in.
+  Shell.boot = async (o) => {
+    const root = document.getElementById("app");
+    try {
+      const demo = R.demoMode(location.hostname, location.hash, sessionStorage.getItem("gr.app.demo"));
+      if (demo) { try { sessionStorage.setItem("gr.app.demo", "1"); } catch (_) {} await script("/app/demo.js"); }
+    } catch (_) { /* no demo */ }
+    const me = await S.me();
+    if (me.error) { root.replaceChildren(el("div", { class: "gate solo" }, el("div", { class: "form" }, el("div", { class: "box" }, el("h1", null, "Can’t reach Greenroom"), el("p", { class: "lede" }, "Check your connection and reload."), el("button", { class: "btn primary", type: "button", id: "reload" }, "Reload"))))); document.getElementById("reload").addEventListener("click", () => location.reload()); return new Promise(() => {}); }
+    if (!me.signedIn) { location.replace(S.signinUrl(o.page === "home" ? (S.takeNext(location.search) || S.HOME) : location.pathname + location.search)); return new Promise(() => {}); }
+    if (o.page === "home") { const next = S.takeNext(location.search); if (next && next !== S.HOME) { location.replace(next); return new Promise(() => {}); } }
+
+    const name = me.name || "", email = me.email || "";
+    const who = name || email || "You";
+    const active = R.activeNav(o.page, o.mine);
+    const navLink = (n) => el("a", { href: n.href, "aria-current": n.id === active ? "page" : null }, icon(n.icon), el("span", null, n.label));
+
+    const signOut = async (btn) => {
+      if (btn) btn.disabled = true;
+      try { await S.signOut(S.SIGNIN); } catch (_) { if (btn) btn.disabled = false; Shell.toast("Couldn’t sign out. Check your connection.", true); }
+    };
+    const fillMenu = (menu) => {
+      menu.append(el("div", { class: "who" }, el("b", null, who), name && email ? el("span", null, email) : null),
+        el("a", { href: "/app/account/" }, icon("user"), "Account"),
+        el("a", { href: "/app/account/#macs" }, icon("laptop"), "Signed-in Macs"),
+        el("div", { class: "sep", role: "separator" }));
+      const out = el("button", { type: "button" }, icon("logout"), "Sign out");
+      out.addEventListener("click", () => signOut(out));
+      menu.append(out);
+    };
+    const meButton = (full) => {
+      const b = el("button", { class: "mebtn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Account menu for " + who }, Shell.avatar(name, email),
+        full ? el("span", { class: "who" }, el("b", null, who), name && email ? el("span", null, email) : null) : null);
+      return b;
+    };
+
+    // sidebar
+    const sideBtn = meButton(true), side = el("aside", { class: "side", "aria-label": "Greenroom" },
+      el("a", { class: "brand", href: "/app/", "aria-label": "Greenroom home" },
+        el("picture", { class: "full" }, el("source", { media: "(prefers-color-scheme: dark)", srcset: "/logo-dark.svg" }), el("img", { src: "/logo.svg", alt: "Greenroom", width: "120", height: "29" })),
+        el("picture", { class: "rail" }, el("source", { media: "(prefers-color-scheme: dark)", srcset: "/mark-dark.svg" }), el("img", { src: "/mark.svg", alt: "", width: "33", height: "34" }))),
+      el("nav", { class: "nav", "aria-label": "Main" }, ...R.NAV.map(navLink)),
+      el("span", { class: "grow" }));
+    const meHost = el("div", { class: "me" }, sideBtn); side.append(meHost);
+    menuFor(sideBtn, meHost, fillMenu);
+
+    // top bar
+    const title = el("h1", { class: "ptitle", id: "ptitle" }, o.title || R.TITLES[o.page] || "Greenroom");
+    const top = el("header", { class: "top" + (o.titled ? " titled" : "") }, title);
+    let input = null;
+    if (o.search !== false) {
+      input = el("input", { class: "field", type: "search", id: "q", placeholder: (o.search && o.search.placeholder) || "Search sessions", "aria-label": "Search sessions", autocomplete: "off", spellcheck: "false", value: (o.search && o.search.value) || "" });
+      const box = el("form", { class: "search", role: "search" }, icon("search"), input, el("kbd", { "aria-hidden": "true" }, "/"));
+      box.addEventListener("submit", (e) => { e.preventDefault(); if (!(o.search && o.search.live)) location.href = "/app/sessions/" + (input.value.trim() ? "?q=" + encodeURIComponent(input.value.trim()) : ""); });
+      if (o.search && o.search.live) input.addEventListener("input", () => o.search.live(input.value));
+      top.append(box);
+    } else top.append(el("span", { class: "grow" }));
+    const miniBtn = meButton(false), mini = el("div", { class: "me mini" }, miniBtn); top.append(mini);
+    menuFor(miniBtn, mini, fillMenu);
+
+    const content = el("main", { class: "page" + (o.narrow ? " narrow" : ""), id: "content", tabindex: "-1", "aria-labelledby": "ptitle" });
+    const tabs = el("nav", { class: "tabs", "aria-label": "Main" },
+      ...[R.NAV[0], R.NAV[1], R.NAV[2], R.ACCOUNT].map((n) => el("a", { href: n.href, "aria-current": n.id === active || (n.id === "account" && o.page === "account") ? "page" : null }, icon(n.icon), n.id === "shared" ? "Shared" : n.label)));
+
+    root.replaceChildren(el("a", { class: "skip", href: "#content" }, "Skip to content"), el("div", { class: "app" }, side, el("div", { class: "col" }, top, content)), tabs);
+    document.title = (o.title || R.TITLES[o.page] || "Greenroom") + " - Greenroom";
+
+    // "/" jumps to the search box.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !input) return;
+      const t = e.target; if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      e.preventDefault(); input.focus(); input.select();
+    });
+
+    return {
+      me, content, input, icon, toast: Shell.toast,
+      setTitle(t) { title.textContent = t; document.title = t + " - Greenroom"; },
+    };
+  };
+
+  // A native dialog: Shell.dialog(title, build(body, close)) -> the dialog. Esc and the close button shut it; the focus goes back to `opener`.
+  Shell.dialog = (titleText, build, opener) => {
+    const dlg = el("dialog", { "aria-labelledby": "dlgTitle" });
+    const x = el("button", { class: "btn ghost small", type: "button", "aria-label": "Close" }, icon("x"));
+    const body = el("div", { class: "dbody" });
+    dlg.append(el("div", { class: "dhead" }, el("h2", { id: "dlgTitle" }, titleText), x), body);
+    const close = () => dlg.close();
+    x.addEventListener("click", close);
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });
+    dlg.addEventListener("close", () => { dlg.remove(); if (opener && opener.focus) opener.focus(); });
+    build(body, close);
+    document.body.append(dlg); dlg.showModal();
+    return dlg;
+  };
+
+  // The empty-state block: an icon, a line that teaches, optional action elements.
+  Shell.empty = (iconName, head, text, ...actions) => el("div", { class: "empty" }, el("div", { class: "art" }, icon(iconName)), el("h3", null, head), el("p", null, text), ...actions);
+
+  // A session card (Home) and the thumbnail it shows: the YouTube picture if there is a video, else a quiet placeholder.
+  Shell.thumb = (s, cls) => {
+    const box = el("div", { class: cls || "thumb" }, icon("film"));
+    const url = R.thumb(s.youtubeId);
+    if (url) { const img = el("img", { src: url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); img.addEventListener("error", () => img.remove()); box.append(img); }
+    return box;
+  };
+  Shell.card = (s, now) => {
+    const thumb = Shell.thumb(s);
+    const len = R.lengthLabel(s.started, s.ended);
+    if (len && s.ended) thumb.append(el("span", { class: "len" }, len.replace(" min", "m").replace(" h ", "h ").replace(/ h$/, "h")));
+    const chips = el("div", { class: "chips" });
+    if (s.noteCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.noteCount, "note") }, icon("note"), String(s.noteCount), el("span", { class: "sr" }, s.noteCount === 1 ? " note" : " notes")));
+    if (s.questionCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.questionCount, "question") }, icon("help"), String(s.questionCount), el("span", { class: "sr" }, s.questionCount === 1 ? " question" : " questions")));
+    if (s.hasPackage) chips.append(el("span", { class: "badge" }, s.canEdit ? "Can edit" : "Can view"));
+    const people = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
+    return el("a", { class: "scard", href: "/app/session/?id=" + encodeURIComponent(s.id) }, thumb,
+      el("div", { class: "sbody" }, el("div", { class: "stitle" }, s.title), el("div", { class: "facts" }, R.facts(s, now)), el("div", { class: "chips" }, Shell.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", ")), chips)));
+  };
+
+  window.GreenroomShell = Shell;
+})();

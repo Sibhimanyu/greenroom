@@ -17,18 +17,29 @@ test('the link and session pages resolve, a folder without its slash is redirect
   assert.deepEqual(SR.resolve('/app/session'), { redirect: '/app/session/', status: 301 });
   assert.ok(SR.resolve('/app/link/link.js'));
   assert.ok(SR.extraHeaders('app/session/index.html')['Content-Security-Policy']);
-  assert.match(SR.APP_CSP, /frame-src 'self' https:\/\/www\.youtube-nocookie\.com /, 'the video frame, nothing else new');
-  assert.doesNotMatch(SR.APP_CSP, /script-src[^;]*youtube/);
+  assert.match(SR.APP_CSP, /frame-src 'self' https:\/\/www\.youtube-nocookie\.com https:\/\/www\.youtube\.com /, 'the video frame');
+  assert.match(SR.APP_CSP, /script-src 'self' https:\/\/static\.zohocdn\.com https:\/\/www\.youtube\.com;/, 'the player API, nothing else new');
+  assert.match(SR.APP_CSP, /img-src 'self' data: https:\/\/static\.zohocdn\.com https:\/\/i\.ytimg\.com;/, 'video thumbnails');
+  assert.doesNotMatch(SR.APP_CSP, /default-src[^;]*(\*|http)/);
+  assert.match(SR.APP_CSP, /frame-ancestors 'none'/);
+  for (const dir of ['/app/', '/app/sessions/', '/app/shared/', '/app/account/', '/app/signin/']) assert.ok(SR.extraHeaders(SR.resolve(dir).file)['Content-Security-Policy'], dir);
+  for (const dir of ['/app/sessions', '/app/shared', '/app/account']) assert.deepEqual(SR.resolve(dir), { redirect: dir + '/', status: 301 });
 });
 
 test('the pages load only their own scripts and never write HTML from data', () => {
-  for (const [dir, js] of [['app/link', 'link.js'], ['app/session', 'session.js'], ['app', 'app.js']]) {
+  const pages = [['app/link', ['link/link.js']], ['app/session', ['session/session.js', 'shell.js']], ['app/account', ['account/account.js']], ['app/sessions', ['list.js']], ['app/shared', ['list.js']], ['app', ['app.js', 'demo.js', 'rules.js']], ['app/signin', ['signin/signin.js']]];
+  for (const [dir, js] of pages) {
     const html = fs.readFileSync(path.join(SITE, dir, 'index.html'), 'utf8');
     assert.ok(html.includes('/shared/signin.js'));
     assert.ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html), dir + ' has no inline script (the policy forbids it)');
-    const code = fs.readFileSync(path.join(SITE, dir, js), 'utf8');
-    assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(code), js + ' builds text nodes only');
+    assert.ok(!/Back to Greenroom/i.test(html), dir + ': this is Greenroom, nothing says "Back to Greenroom"');
+    for (const f of js) {
+      const code = fs.readFileSync(path.join(SITE, 'app', f), 'utf8');
+      assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(code), f + ' builds text nodes only');
+      assert.ok(!/Back to Greenroom/i.test(code), f);
+    }
   }
+  for (const f of ['app.css']) assert.ok(!/#78C000/i.test(fs.readFileSync(path.join(SITE, 'app', f), 'utf8').split('\n').filter((l) => /color\s*:/.test(l) && !/background|border|fill/.test(l)).join('\n')), 'lime is a fill, never text');
 });
 
 test('the page helpers: the API header, the clock and the date', () => {

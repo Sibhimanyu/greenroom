@@ -6,8 +6,14 @@
   const msg = document.getElementById("msg");
   const next = S.safeNext(new URLSearchParams(location.search).get("next"));
   function say(text, bad) { msg.textContent = text; msg.className = "msg" + (bad ? " err" : ""); }
+  // Localhost demo only (/app/signin/#demo): the Catalyst form cannot load there, so draw what it looks like for review.
+  function demoForm() {
+    const box = document.getElementById("signinBox");
+    for (const n of ["Continue with Zoho", "Continue with Google"]) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = n; b.style.marginBottom = "10px"; box.append(b); }
+  }
   async function start() {
     say("");
+    if (window.AppRules && window.AppRules.demoMode(location.hostname, location.hash, null)) { demoForm(); return; }
     const me = await S.me();
     if (me.signedIn) { location.replace(next); return; }
     say("Loading sign-in…");

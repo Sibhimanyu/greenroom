@@ -135,3 +135,7 @@ whole file. `StageEncoder.appendAudio` now drops such a buffer and counts it. A 
 its domain, code and underlying errors, the last video time, how far audio reached and how many overlapping
 buffers were dropped, so the next one says why.
 Status: built; the cause is not proven (the guard and the log are the fix until a failure line says otherwise).
+
+### R14. The Mac stays awake while a take is open
+While a take is rolling or paused, in every mode (Record, meeting, Stage), `StayAwake` holds one `ProcessInfo` activity (idle system sleep and idle display sleep disabled, reason "Greenroom is recording"). `CoordinatorController.apply` calls it after every phase change, so Stop, End Session, the recorder ending itself and quit all release it through the phase; a dead process loses it. `StayAwakeRules` is the pure decision (tested for idle, countdown, recording, paused, stopping, ended). The session log says when it begins and ends. A MacBook with its lid shut and no external display still sleeps (macOS rule).
+Status: built; `StayAwakeTests` pass; not watched in `pmset -g assertions` against a live take.

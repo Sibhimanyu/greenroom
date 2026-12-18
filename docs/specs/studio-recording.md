@@ -1276,7 +1276,7 @@ for 10 s" forgot the phone while the page was only in the background; and there 
   phone, or one is live (`WifiCamRules.shouldListen(paired:)`). It stops only when none of those holds, and then after a grace of
   20 s (`WifiDeviceRules.stopGrace`) so a phone that scanned a moment before the sheet closed is not cut off mid-hello. Idle
   listening is two idle sockets; decoding runs only while frames come (the decoder resets when a session starts or ends).
-- R47.4. **Remove.** Right-click a phone or browser row in Settings > Devices: "Remove this phone..." / "Remove this browser..."
+- R47.4. **Remove.** A "..." menu button at the end of a phone or browser row in Settings > Devices (shown on hover and when focused; the same items as right-click), or right-click it: "Remove this phone..." / "Remove this browser..."
   (a confirmation: "Remove <name>? It is forgotten here, and its page stops. To use it again, scan the code again."). Removing
   drops it from the saved list and from any slot (the main camera falls back per R42.4, the second becomes none), sends
   `{"type":"removed","mac":...}` to its page if it is connected and closes the socket (4004). The page stops its camera and shows

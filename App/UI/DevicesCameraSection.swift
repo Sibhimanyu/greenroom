@@ -6,7 +6,7 @@
 //  the last row (the QR pairing sheet), and, with two cameras on this Mac, the "switch to the camera you are facing"
 //  controls under it. A phone added here is a normal camera: it can be the main camera or the second camera, and Home's
 //  Camera pop-out lists it too (R42.3). R47: every paired phone or browser is a row from the moment it is paired, with its state
-//  (Connected / Ready / Not connected); right-click offers Disconnect (pause) and "Remove this phone..." (forget). `DevicesCameraContent` draws from plain values so the off-screen render can use
+//  (Connected / Ready / Not connected); a "..." menu on the row (and right-click) offers Disconnect (pause) and "Remove this phone..." (forget). `DevicesCameraContent` draws from plain values so the off-screen render can use
 //  sample data; `DevicesCameraSection` is the coordinator adapter. Which row says what is decided by `CameraCardRules`.
 //
 import AVFoundation
@@ -31,12 +31,16 @@ struct DevicesCameraContent<Facing: View>: View {
     var facingOn = false
     var cutOrder: [String] = []
     var canAim = false
+    /// Off-screen renders cannot hover: they draw the "..." on every Wi-Fi row.
+    var showsDeviceMenus = false
     var toggleCut: (String) -> Void = { _ in }
     var aim: (String) -> Void = { _ in }
     @ViewBuilder var facing: () -> Facing
 
     @State private var replacing: String?
     @State private var removing: StudioCameraCard?
+    @State private var hovered: String?
+    @FocusState private var menuFocus: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -102,9 +106,11 @@ struct DevicesCameraContent<Facing: View>: View {
                         replacePopover(for: card)
                     }
             }
+            if card.kind == .phoneOverWiFi { deviceMenu(card) }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .contentShape(Rectangle())
+        .onHover { inside in if inside { hovered = card.id } else if hovered == card.id { hovered = nil } }
         .contextMenu {
             if CameraCardRules.canMakeMain(card.id, slots: slots) {
                 Button("Make main") { applySlots(CameraCardRules.makingMain(card.id, slots: slots)) }
@@ -120,8 +126,7 @@ struct DevicesCameraContent<Facing: View>: View {
             }
             if card.kind == .phoneOverWiFi {
                 Divider()
-                if card.detail != WifiLink.notConnected.title { Button(WifiDeviceRules.disconnectTitle) { disconnectPhone(card.id) } }
-                Button(WifiDeviceRules.removeMenuTitle(kind: deviceKinds[card.id] ?? .phone)) { removing = card }
+                deviceMenuItems(card)
             }
         }
         .confirmationDialog(removing.map { WifiDeviceRules.removeConfirmTitle(name: $0.name) } ?? "", isPresented: Binding(get: { removing?.id == card.id }, set: { if !$0 { removing = nil } }),
@@ -131,6 +136,24 @@ struct DevicesCameraContent<Facing: View>: View {
         } message: { Text(WifiDeviceRules.removeConfirmMessage) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(card.name)\(card.badge.map { ", \($0)" } ?? "")")
+    }
+
+    /// The same two items as the right-click menu, as a visible "..." at the row's trailing edge: shown on hover, and while it
+    /// has keyboard focus (hidden only by opacity, so VoiceOver and Tab still reach it).
+    private func deviceMenu(_ card: StudioCameraCard) -> some View {
+        Menu { deviceMenuItems(card) } label: {
+            Image(systemName: "ellipsis.circle").font(.system(size: 14)).foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .focused($menuFocus, equals: card.id)
+        .opacity(showsDeviceMenus || hovered == card.id || menuFocus == card.id ? 1 : 0)
+        .help("More for \(card.name)")
+        .accessibilityLabel("More for \(card.name)")
+    }
+
+    @ViewBuilder private func deviceMenuItems(_ card: StudioCameraCard) -> some View {
+        if card.detail != WifiLink.notConnected.title { Button(WifiDeviceRules.disconnectTitle) { disconnectPhone(card.id) } }
+        Button(WifiDeviceRules.removeMenuTitle(kind: deviceKinds[card.id] ?? .phone)) { removing = card }
     }
 
     /// R47.1: a paired device's state, in a word with a dot: green while it is connected, quiet otherwise.

@@ -427,9 +427,6 @@ struct SessionShareCard: View {
             if let path = model.folderPath {
                 ShareCardSection(folderPath: path, openSheet: actions.shareToGreenroom)
             }
-            // POST-TO-CLASS: another chat is adding a third button here, "Post to Thriveni"
-            // (posts the link to the class). Put it after the upload states above, inside
-            // this VStack, so the card keeps one primary action and one caption.
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -475,9 +472,6 @@ struct SessionShareCard: View {
         HStack(spacing: 8) {
             Button("Copy", action: actions.copyLink)
             Button("Open", action: actions.openOnYouTube)
-            #if DEBUG
-            if let upload = model.upload { PostToThriveniButton(link: upload.url) }
-            #endif
             Spacer(minLength: 0)
             Menu {
                 Button("Rename on YouTube\u{2026}", action: actions.renameOnYouTube)

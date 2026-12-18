@@ -94,10 +94,6 @@ struct YouTubePageContent: View {
 
     var body: some View {
         Form {
-            #if DEBUG
-            Section("Upload to") { SharedChannelRow(ownChannelConnected: current.readyToUpload) }
-            #endif
-
             Section("Recordings") {
                 UploadFlowPicture(mode: uploadMode, connected: current.readyToUpload, uploading: uploading)
                 uploadChoices
@@ -365,34 +361,5 @@ private struct VisibilityPicker: View {
             }
         }
         .padding(.vertical, 4)
-    }
-}
-
-// MARK: - Shared channel (through Thriveni)
-
-private struct SharedChannelRow: View {
-    @ObservedObject private var account = AccountStore.shared
-    /// The Google sign-in below. Only used to say where uploads go.
-    let ownChannelConnected: Bool
-
-    var body: some View {
-        // One status, one action: where uploads go right now. The Thriveni
-        // sign-in wins when present; otherwise the channel connected below;
-        // otherwise nothing, and the one action is to sign in.
-        if account.has(.youtubeUpload) {
-            StatusBadge(text: "Zoho Schools channel (through your Thriveni account)", tone: .good)
-        } else if ownChannelConnected {
-            StatusBadge(text: "Your own YouTube channel", tone: .good)
-        } else {
-            HStack {
-                StatusBadge(text: "Not set up", tone: .waiting)
-                Spacer()
-                Button("Open Account") {
-                    NotificationCenter.default.post(name: .showSettingsTab, object: "account")
-                }
-                .foregroundStyle(Brand.text)
-                .help("Sign in with a Thriveni account that has YouTube access to upload to the Zoho Schools channel, or connect your own channel below.")
-            }
-        }
     }
 }

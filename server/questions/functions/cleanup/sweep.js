@@ -10,14 +10,27 @@ async function deleteAll(del, table, ids) {
 }
 
 // Returns { sessions, questions, votes, crewNotes, crewMessages, stopped }. `stopped` is true when time ran short (the rest is for the next run).
+// Sessions saved in a library are skipped (their rows stay, and the next page of the query starts after them).
 async function sweep({ run, del, now, remainingMs = () => Infinity }) {
+  const keptCache = new Map();
+  const kept = async (code) => {
+    if (!keptCache.has(code)) {
+      let is = false;
+      try { is = rowsOf(await run(R.keptQuery(code)), 'LibSession').length > 0; } catch (e) { if (!R.isMissingTable(e)) throw e; }
+      keptCache.set(code, is);
+    }
+    return keptCache.get(code);
+  };
+  let offset = 0;
   const done = { sessions: 0, questions: 0, votes: 0, crewNotes: 0, crewMessages: 0, stopped: false };
   for (;;) {
     if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
-    const sessions = rowsOf(await run(R.expiredSessionsQuery(now)), 'QSession').filter((s) => R.isCode(String(s.code)));
+    const sessions = rowsOf(await run(R.expiredSessionsQuery(now, R.BATCH, offset)), 'QSession').filter((s) => R.isCode(String(s.code)));
     if (!sessions.length) return done;
     let removedAny = false;
+    const offsetBefore = offset;
     for (const s of sessions) {
+      if (await kept(String(s.code))) { offset++; continue; }
       for (;;) {
         if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
         const qs = rowsOf(await run(R.questionsQuery(String(s.code))), 'Question').map((q) => String(q.ROWID));
@@ -42,7 +55,7 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
       }
       await del('QSession', [String(s.ROWID)]); done.sessions++; removedAny = true;
     }
-    if (!removedAny) return done;   // never loop on rows that could not go
+    if (!removedAny && offset === offsetBefore) return done;   // never loop on rows that could not go
   }
 }
 

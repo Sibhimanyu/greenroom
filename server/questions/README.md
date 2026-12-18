@@ -58,6 +58,30 @@ Crew tables (Development; `docs/specs/crew-catalyst-sync.md` K4): one row per VE
 `CrewMessage` (code, seq bigint, rid, cid, cid_by, session_key_hash, from_id, from_name, from_role, to_id, body text (up to 1000 chars), at_ms bigint).
 Until a table (or one of its columns) exists the server keeps those records in memory only, logs `crew records: Data Store table ... is missing` once per table, and answers each write with `stored: "memory"`; a restart then loses them. The nightly cleanup deletes both tables' rows of a session together with the session.
 
+## Accounts and the session library (`/api/account`, `/api/library`)
+
+Spec: `docs/specs/accounts.md` A1 to A8. Same origin as the pages (no CORS): the web uses the Catalyst session cookie plus the header `X-Greenroom: 1` on every change; the Mac uses `Authorization: Bearer <device token>`. Code: `appsail/auth.js` (who is signed in, the device link, devices), `appsail/library.js` (saved sessions, sharing), `appsail/libstore.js` (tables with the memory fallback), `store.js` `lib` (the Data Store side).
+
+| Who | Call | Answer |
+|---|---|---|
+| anyone | `GET /api/account/me` | `{signedIn, userId?, email?, name?, device?}` (a device token reads as signed in as its account) |
+| the Mac | `POST /api/account/link {name?}` | `{deviceCode, userCode, url: "/app/link?d=<deviceCode>", expiresIn: 600, interval: 3}`; 10 a minute per IP |
+| the Mac | `GET /api/account/link/<deviceCode>` | `{state:"pending", name, userCode}`, or `{state:"approved", token}` ONCE, or `404 {state:"expired"}`; one poll a second, 120 a minute per IP. `?peek=1` (the page) never hands out the token |
+| web (signed in) | `POST /api/account/link/<deviceCode>/approve` | `{ok, name}`: makes the token (32 random bytes), stores only its SHA-256 in `DeviceLink`; at most 20 devices per account |
+| web or Mac | `GET /api/account/devices`, `POST /api/account/devices/<id or current>/revoke` | the list; remove one (the Mac signs itself out with `current`) |
+| Mac | `POST /api/library/sessions {code, title, started, ended, youtubeId?, crew?}` with `X-Host-Key` of that room | `{id}`: saves the session to the signed-in account; the crew's emails come from the service's own crew list, never from the Mac |
+| web or Mac | `GET /api/library/sessions` | `{sessions}`: mine and shared with my email |
+| web or Mac | `GET /api/library/sessions/<id>` | the session with `notes`, `questions` (no hidden ones, no private replies), `reactions`, `messages` (only the chats the reader was in), `canShare`, `people` (owner and operators) |
+| owner, operators | `POST /api/library/sessions/<id>/share {email}`, `POST .../unshare {email}` or `DELETE .../share/<email>` | the host and operators invite by email; only the host removes |
+| owner | `POST /api/library/sessions/<id>/video {youtube}` | an id or a YouTube link |
+
+Tables (create them in the console; until a table exists its rows are kept in memory, answered with `stored: "memory"`, and lost on a restart). All columns text unless noted:
+- `DeviceLink`: `user_id`, `email`, `user_name`, `token_hash`, `name`, `created` (bigint), `last_seen` (bigint).
+- `LibSession`: `code`, `owner_id`, `owner_name`, `owner_email`, `title`, `started` (bigint), `ended` (bigint), `youtube_id`, `crew` (Long Text, JSON `[{id, name, role, email?, userId?}]`).
+- `LibAccess`: `session` (the LibSession row id, as text), `email` (lower case), `role` (`owner`, `crew` or `invited`), `invited_by` (user id).
+
+The nightly cleanup skips any `QSession` whose code has a `LibSession` row, so a saved session keeps its questions, notes and reactions (a missing `LibSession` table counts as none saved).
+
 ## One instance and the view cache
 
 **Assumption: AppSail runs ONE instance (set max instances to 1 in the console).** The SSE bus, the Stage and co-host rooms, the

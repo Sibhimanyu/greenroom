@@ -21,7 +21,7 @@ const TYPES = {
 };
 
 // The folders of the site (server/short-link/site/). A bare name that is one of these gets a trailing slash.
-const DIRS = ['app', 'app/signin', 'ask', 'cohost', 'home', 'hop', 'present', 'shared'];
+const DIRS = ['app', 'app/signin', 'app/link', 'app/session', 'ask', 'cohost', 'home', 'hop', 'present', 'shared'];
 
 // Pages are revalidated every time: the bootstraps add ?t= to their scripts anyway, and a 304 is cheap.
 const CACHE_CONTROL = 'no-cache';
@@ -38,7 +38,7 @@ const APP_CSP = [
   "img-src 'self' data: https://static.zohocdn.com",
   "font-src 'self' https://static.zohocdn.com",
   "connect-src 'self' " + ACCOUNT_ORIGINS.join(' '),
-  "frame-src 'self' " + ACCOUNT_ORIGINS.join(' '),
+  "frame-src 'self' https://www.youtube-nocookie.com " + ACCOUNT_ORIGINS.join(' '),
   "form-action 'self' " + ACCOUNT_ORIGINS.join(' '),
   "base-uri 'none'",
   "frame-ancestors 'none'",

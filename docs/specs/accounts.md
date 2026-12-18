@@ -1,6 +1,6 @@
 # Accounts and the session library (A1–A9)
 
-Status: planned 2026-12-18. A1 and A2 (web sign-in, operator sign-in) built 2026-12-18 on Development, untested signed in; A3 onward not built. Owner decisions are marked (decided).
+Status: planned 2026-12-18. A1 and A2 (web sign-in, operator sign-in) built 2026-12-18 on Development, untested signed in. A3 (Mac sign-in) and the minimum of A4, A5, A7, A8 built 2026-12-18, see "As built" under A3; the rest not built. Owner decisions are marked (decided).
 
 ## A1 Who signs in
 - Host: required, on the Mac (to save sessions to the account) and on the web.
@@ -32,6 +32,14 @@ Status: planned 2026-12-18. A1 and A2 (web sign-in, operator sign-in) built 2026
 - "Sign in" in the Mac app opens the browser at `/app/link?d=<device code>`; after login the page confirms the device;
   the Mac polls `/api/account/link/<device code>` and receives a long-lived device token (stored in the Keychain).
 - The token is shown and revocable on the web account page (Devices). Signing out on the Mac deletes it.
+
+### A3 to A8 as built (2026-12-18)
+- Mac: Settings > Account (Debug builds only until Production has its own setup) > "Sign in to Greenroom" makes a device code (`POST /api/account/link`), opens `/app/link?d=<code>` (signed out: the embedded sign-in, then back; signed in: "Link <device name>?" and a button), and polls `GET /api/account/link/<code>` until the service hands out the device token once. Codes last 10 minutes; polls are limited. The service stores only the token's SHA-256 (`DeviceLink`); the Mac keeps the token in the Keychain and sends `Authorization: Bearer`. `auth.js` `userFor` reads the bearer token or the cookie. Sign out revokes (`POST /api/account/devices/current/revoke`) and deletes. `/app/` lists the account's Macs with Remove. The Thriveni dummy, "Post to Thriveni" and the Zoho Schools channel row are removed; YouTube keeps its own Google sign-in; the WorkDrive share is untouched.
+- A4: End session on a signed-in Mac posts the record (`POST /api/library/sessions`, proved by the room's host key). The crew's emails come from the service's own crew list (`cohost.crewOf`), not from the Mac. The nightly cleanup skips codes with a `LibSession` row. Not done: the YouTube id is not sent by the Mac (the owner pastes a link on the session page), no re-save after a quit mid-session.
+- A5 (minimum): `LibAccess` rows for the owner and signed-in crew; invite by email (host and operators, owner decision 2026-12-18), remove (host only); no invitation mail yet (the person sees it after signing in with that email).
+- A6: notes with authors and reactions, questions (no hidden ones, no private replies), reaction totals, and private messages only from chats the reader was in.
+- A7 v0: `/app/` lists mine and shared sessions; `/app/session/?id=` shows the video embed (YouTube, no-cookie), notes and questions in order, chats, and sharing. Not done: seeking the video from a note, search, delete a session or account. Mac: Sessions sidebar "Shared in Greenroom" (signed in only), read-only detail.
+- A8: tables `DeviceLink`, `LibSession`, `LibAccess`, columns in `server/questions/README.md`; until they exist rows live in memory (`stored: "memory"`).
 
 ## A4 Saving a session
 - A session started by a signed-in host belongs to that account (owner = user id). During the session nothing

@@ -68,11 +68,6 @@ enum ButtonReasons {
         return nil
     }
 
-    static func postLink(link: String, posting: Bool) -> String? {
-        if posting { return "Posting is under way." }
-        return link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Paste the link first." : nil
-    }
-
     // MARK: Settings
 
     /// "Start listening" in the Cues try-it box.

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FAFAF7">
+<title>Session - Greenroom</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" aria-label="Greenroom home"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></a>
+</header>
+<main class="shell wide">
+  <p class="fine back"><a href="/app/">All sessions</a></p>
+  <h1 id="title" tabindex="-1">Session</h1>
+  <p id="lede" class="lede">Loading&hellip;</p>
+  <div id="body" hidden>
+    <section class="panel" id="video"></section>
+    <section class="panel" id="reactions" hidden></section>
+    <section class="panel" id="timeline"></section>
+    <section class="panel" id="chats" hidden></section>
+    <section class="panel" id="people" hidden></section>
+  </div>
+  <p id="msg" class="msg" role="status"></p>
+</main>
+<script src="/shared/signin.js"></script>
+<script src="/app/session/session.js"></script>
+</body>
+</html>

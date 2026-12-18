@@ -30,12 +30,16 @@ test('cleanup: stops with a minute left', () => {
   assert.equal(R.shouldContinue(60000), false);
 });
 
-function fakeDb(now, { sessions, questions, votes, crew = {}, missing = [] }) {
+function fakeDb(now, { sessions, questions, votes, crew = {}, missing = [], lib = null }) {
   const db = { sessions: [...sessions], questions: [...questions], votes: [...votes], crew: { CrewNote: [...(crew.CrewNote || [])], CrewMessage: [...(crew.CrewMessage || [])] }, deletes: [] };
   const cut = R.cutoffMs(now);
   db.run = async (q) => {
     let m;
-    if (/FROM QSession/.test(q)) return db.sessions.filter((s) => s.expires_at > 0 && s.expires_at < cut).slice(0, 300).map((s) => ({ QSession: { ROWID: s.ROWID, code: s.code } }));
+    if (/FROM LibSession/.test(q)) {
+      if (!lib) throw new Error('INVALID_TABLE: no such table LibSession');
+      return lib.filter((x) => q.includes(`'${x.code}'`)).map((x) => ({ LibSession: { ROWID: x.ROWID } }));
+    }
+    if (/FROM QSession/.test(q)) return db.sessions.filter((s) => s.expires_at > 0 && s.expires_at < cut).slice(Number(/LIMIT (\d+),/.exec(q)[1]), Number(/LIMIT (\d+),/.exec(q)[1]) + 300).map((s) => ({ QSession: { ROWID: s.ROWID, code: s.code } }));
     if ((m = q.match(/FROM Question WHERE session_code = '(\d+)'/))) return db.questions.filter((x) => x.session_code === m[1]).slice(0, 300).map((x) => ({ Question: { ROWID: x.ROWID } }));
     if ((m = q.match(/FROM (CrewNote|CrewMessage) WHERE code = '(\d+)'/))) {
       if (missing.includes(m[1])) throw new Error('INVALID_TABLE: no such table ' + m[1]);
@@ -105,4 +109,24 @@ test('cleanup: crew tables that do not exist yet are skipped, other failures sto
   const run = async (q) => { if (/FROM CrewNote/.test(q)) throw new Error('network down'); return bad.run(q); };
   await assert.rejects(() => sweep({ run, del: bad.del, now }), /network down/);
   assert.equal(bad.sessions.length, 1);   // the session stays until its crew rows could be removed
+});
+
+test('cleanup: a session saved in a library keeps its rows, and the sessions after it are still swept', async () => {
+  const now = 30 * DAY;
+  const db = fakeDb(now, {
+    sessions: [{ ROWID: '1', code: '111111', expires_at: 1 * DAY }, { ROWID: '2', code: '222222', expires_at: 2 * DAY }, { ROWID: '3', code: '333333', expires_at: 3 * DAY }],
+    questions: [{ ROWID: '10', session_code: '111111' }, { ROWID: '11', session_code: '222222' }, { ROWID: '12', session_code: '333333' }], votes: [],
+    crew: { CrewNote: [{ ROWID: 'n1', code: '111111' }] },
+    lib: [{ ROWID: 'L1', code: '111111' }],
+  });
+  const r = await sweep({ run: db.run, del: db.del, now });
+  assert.equal(r.sessions, 2);
+  assert.deepEqual(db.sessions.map((s) => s.code), ['111111']);
+  assert.deepEqual(db.questions.map((q) => q.ROWID), ['10']);
+  assert.deepEqual(db.crew.CrewNote.map((x) => x.ROWID), ['n1']);
+});
+
+test('cleanup: only a code can be looked up in the library', () => {
+  assert.match(R.keptQuery('123456'), /FROM LibSession WHERE code = '123456'/);
+  assert.throws(() => R.keptQuery("1' OR '1"));
 });

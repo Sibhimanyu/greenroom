@@ -41,6 +41,11 @@ function parseReactions(v) {
 }
 const crewMissing = (e) => isUnknownTable(e) || isUnknownColumn(e);
 
+// The account and library tables (accounts.md A8). A missing table or column becomes an error libstore.js knows how to absorb.
+const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess'];
+const LIB_SAFE = /^[A-Za-z0-9@._+\-]{0,254}$/;
+function libError(e) { return crewMissing(e) ? Object.assign(new Error(e && e.message ? e.message : 'table missing'), { missingTable: true }) : e; }
+
 function storeFor(req) {
   const app = catalyst.initialize(req, { scope: 'admin' });
   const zcql = app.zcql();
@@ -266,6 +271,42 @@ function storeFor(req) {
         }
       }
       return items;
+    },
+    // ---- The account and library tables (libstore.js wraps these with the memory fallback): DeviceLink, LibSession, LibAccess.
+    // Generic on purpose. Every table and column name is checked here; a value is a number or text from a safe alphabet (emails, ids,
+    // codes, hex), never anything else, so nothing free-form reaches a ZCQL string. Free text goes in through insertRow/updateRow.
+    lib: {
+      async insert(table, row) {
+        if (!LIB_TABLES.includes(table)) throw new Error('bad table');
+        try { return (await ds.table(table).insertRow(row)).ROWID; } catch (e) { throw libError(e); }
+      },
+      async select(table, where = {}) {
+        if (!LIB_TABLES.includes(table)) throw new Error('bad table');
+        const clauses = Object.entries(where).map(([k, v]) => {
+          const col = k === 'id' ? 'ROWID' : k;
+          if (!/^[a-z_]{1,32}$/.test(col) && col !== 'ROWID') throw new Error('bad column');
+          if (typeof v === 'number' && Number.isFinite(v)) return `${col} = ${Math.floor(v)}`;
+          if (k === 'id' && /^[0-9]{1,24}$/.test(String(v))) return `ROWID = ${v}`;
+          if (typeof v !== 'string' || !LIB_SAFE.test(v)) throw new Error('bad value');
+          return `${col} = '${v}'`;
+        });
+        const out = [];
+        for (let from = 0; out.length < 2000; from += 300) {
+          let rows;
+          try { rows = flat(await run(`SELECT * FROM ${table}${clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''} LIMIT ${from}, 300`), table); } catch (e) { throw libError(e); }
+          for (const r of rows) { const { ROWID, ...rest } = r; out.push({ ...rest, id: String(ROWID) }); }
+          if (rows.length < 300) break;
+        }
+        return out;
+      },
+      async update(table, id, patch) {
+        if (!LIB_TABLES.includes(table) || !/^[0-9]{1,24}$/.test(String(id))) throw new Error('bad update');
+        try { await ds.table(table).updateRow({ ROWID: id, ...patch }); } catch (e) { throw libError(e); }
+      },
+      async remove(table, id) {
+        if (!LIB_TABLES.includes(table) || !/^[0-9]{1,24}$/.test(String(id))) throw new Error('bad delete');
+        try { await ds.table(table).deleteRow(id); } catch (e) { throw libError(e); }
+      },
     },
     async deleteCrewRecords(code) {
       for (const table of ['CrewNote', 'CrewMessage']) {

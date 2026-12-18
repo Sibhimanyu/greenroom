@@ -1,0 +1,220 @@
+'use strict';
+// The session library (docs/specs/accounts.md A4 to A7, minimum): sessions a signed-in Mac saved when a Stage session ended, owned by
+// the account and shared with people by email. Everything needs a signed-in user (the web cookie or a Mac's device token, auth.js).
+//   POST   /api/library/sessions                     {code, title, started, ended, youtubeId?, crew?: [{name, role}]}   (the Mac; proves the room with X-Host-Key)
+//   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email
+//   GET    /api/library/sessions/<id>                -> {session, notes, questions, reactions, messages, people?}
+//   POST   /api/library/sessions/<id>/share          {email}   the host (owner) and the session's operators
+//   POST   /api/library/sessions/<id>/unshare        {email}   the host only (also DELETE /api/library/sessions/<id>/share/<email>)
+//   POST   /api/library/sessions/<id>/video          {youtube}  owner: a YouTube id or link
+// Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
+//   LibSession (code, owner_id, owner_name, owner_email, title, started, ended, youtube_id, crew)
+//   LibAccess  (session, email, role owner|crew|invited, invited_by)
+// Notes, questions and reactions are read from the questions tables by the session's code and its time window when the page asks;
+// private messages are cut down to the chats the reader was in (A6).
+const crypto = require('node:crypto');
+const { fromOurPage } = require('./auth');
+
+const MAX_PEOPLE = 50;
+const MAX_CREW = 30;
+const GRACE_MS = 10 * 60 * 1000;
+const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
+const ID_RE = /^m?[0-9]{1,24}$/;
+const YT_RE = /^[A-Za-z0-9_-]{6,20}$/;
+const out = (status, body) => ({ status, body });
+const err = (status, error) => out(status, { error });
+const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
+const sameHash = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const normEmail = (e) => (typeof e === 'string' && EMAIL_RE.test(e.trim()) ? e.trim().toLowerCase() : '');
+const num = (v) => Number(v) || 0;
+
+// A YouTube id from an id or a pasted link (watch?v=, youtu.be/, embed/, shorts/); '' when it is none of those.
+function youtubeId(v) {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s) return '';
+  if (YT_RE.test(s)) return s;
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); } catch (_) { return ''; }
+  const host = u.hostname.replace(/^www\.|^m\./, '');
+  let id = '';
+  if (host === 'youtu.be') id = u.pathname.split('/')[1] || '';
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') id = u.searchParams.get('v') || (/^\/(embed|shorts|live)\/([^/]+)/.exec(u.pathname) || [])[2] || '';
+  return YT_RE.test(id) ? id : '';
+}
+
+const parseCrew = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
+const roleOf = (r) => (r === 'operator' ? 'operator' : 'moderator');
+
+function summary(row, mine, role) {
+  return {
+    id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended),
+    owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '',
+    crewCount: parseCrew(row.crew).length,
+  };
+}
+
+// libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
+function makeLibrary({ auth, libFor, crewFor = () => [], clock = Date.now }) {
+  async function access(lib, row, me) {
+    if (String(row.owner_id) === me.userId) return 'owner';
+    const email = normEmail(me.email);
+    if (!email) return null;
+    const a = (await lib.select('LibAccess', { session: row.id, email }))[0];
+    return a ? a.role : null;
+  }
+  const crewRole = (row, me) => {
+    const email = normEmail(me.email);
+    const c = parseCrew(row.crew).find((x) => email && normEmail(x.email) === email);
+    return c ? roleOf(c.role) : null;
+  };
+
+  async function save({ lib, me, body, headers, store, now }) {
+    const code = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
+    if (!/^[0-9]{6}$/.test(code)) return err(400, 'bad code');
+    const session = store && await store.getSession(code);
+    const key = headers['x-host-key'];
+    if (!session || typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
+    const started = Math.floor(num(body.started)), ended = Math.floor(num(body.ended));
+    if (!(started > 0) || !(ended >= started) || ended > now + 3600000) return err(400, 'bad times');
+    const yt = body.youtubeId ? youtubeId(String(body.youtubeId)) : '';
+    // Who was on the crew: the service's own list knows who signed in (and their email); the Mac adds the names it saw.
+    const known = crewFor(session.team_code || code, code) || [];
+    const crew = known.slice(0, MAX_CREW).map((c) => ({ id: String(c.id || ''), name: clean(c.name, 40), role: roleOf(c.role), ...(c.email ? { email: normEmail(c.email), userId: String(c.userId || '') } : {}) }));
+    for (const c of Array.isArray(body.crew) ? body.crew.slice(0, MAX_CREW) : []) {
+      const name = clean(c && c.name, 40);
+      if (name && crew.length < MAX_CREW && !crew.some((x) => x.name === name)) crew.push({ id: '', name, role: roleOf(c.role) });
+    }
+    const row = {
+      code, owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email) || '', title: clean(body.title, 80) || session.title || 'Untitled session',
+      started, ended, youtube_id: yt, crew: JSON.stringify(crew),
+    };
+    const have = (await lib.select('LibSession', { code, owner_id: me.userId })).find((r) => num(r.started) === started);
+    let id, stored = 'datastore';
+    if (have) { id = have.id; await lib.update('LibSession', id, { ...row, youtube_id: yt || have.youtube_id || '' }); } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
+    // Access: the owner and every signed-in crew member. Invited people stay; nobody is added twice.
+    const wanted = [[row.owner_email, 'owner'], ...crew.filter((c) => c.email).map((c) => [c.email, 'crew'])].filter(([e]) => e);
+    const existing = await lib.select('LibAccess', { session: id });
+    for (const [email, role] of wanted) if (!existing.some((a) => a.email === email)) await lib.insert('LibAccess', { session: id, email, role, invited_by: me.userId });
+    return out(200, { id, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
+  }
+
+  async function list({ lib, me }) {
+    const mine = await lib.select('LibSession', { owner_id: me.userId });
+    const rows = mine.map((r) => summary(r, true, 'owner'));
+    const email = normEmail(me.email);
+    if (email) {
+      const grants = await lib.select('LibAccess', { email });
+      for (const g of grants) {
+        if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
+        const r = (await lib.select('LibSession', { id: g.session }))[0];
+        if (r) rows.push(summary(r, false, g.role));
+      }
+    }
+    rows.sort((a, b) => b.started - a.started);
+    return out(200, { sessions: rows });
+  }
+
+  // Latest version of every crew record (one row per version, highest seq wins); deleted notes drop out.
+  function latest(items) {
+    const byId = new Map();
+    for (const it of items || []) { const r = it && it.record; if (r && (!byId.has(r.id) || byId.get(r.id).seq < r.seq)) byId.set(r.id, r); }
+    return [...byId.values()].sort((a, b) => a.at - b.at);
+  }
+
+  async function detail({ lib, me, row, role, store }) {
+    const from = num(row.started), to = num(row.ended) + GRACE_MS, code = row.code;
+    const crew = parseCrew(row.crew);
+    const email = normEmail(me.email);
+    // The chat ids the reader had: the host's is 'host'; a crew member's is the id the service gave them.
+    const mine = new Set(role === 'owner' ? ['host'] : []);
+    for (const c of crew) if (c.id && email && normEmail(c.email) === email) mine.add(c.id);
+    const nameOf = (id) => (id === 'host' ? (row.owner_name || 'Host') : (crew.find((c) => c.id === id) || {}).name || 'Someone');
+    const safe = async (fn, fallback) => { try { return await fn(); } catch (_) { return fallback; } };
+    const questions = (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden')
+      .sort((a, b) => a.created - b.created).map((q) => ({ id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created }));
+    const recs = latest(typeof store.listCrewRecords === 'function' ? await safe(() => store.listCrewRecords(code), []) : []).filter((r) => r.at >= from && r.at <= to);
+    const notes = recs.filter((r) => r.kind === 'note' && !r.deleted).map((r) => ({
+      id: r.id, by: r.by && r.by.name || '', role: r.by && r.by.role || '', text: r.text, at: r.at, take: r.take == null ? null : r.take,
+      reactions: Object.fromEntries(Object.entries(r.reactions || {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]).filter(([, n]) => n > 0)),
+    }));
+    const messages = recs.filter((r) => r.kind === 'message' && ((r.from && mine.has(r.from.id)) || mine.has(r.to)))
+      .map((r) => ({ id: r.id, from: r.from.name, to: nameOf(r.to), text: r.text, at: r.at }));
+    const buckets = typeof store.listReactionBuckets === 'function' ? await safe(() => store.listReactionBuckets(code, from - 1), []) : [];
+    const totals = {};
+    let total = 0;
+    for (const b of buckets) { if (b.t > to) continue; for (const [k, n] of Object.entries(b.counts || {})) { totals[k] = (totals[k] || 0) + num(n); total += num(n); } }
+    const canShare = role === 'owner' || crewRole(row, me) === 'operator';
+    const body = {
+      session: { ...summary(row, role === 'owner', role), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
+      notes, questions, messages, reactions: { total, byEmoji: totals }, canShare,
+    };
+    if (canShare) body.people = (await lib.select('LibAccess', { session: row.id })).map((a) => ({ email: a.email, role: a.role, mine: String(a.invited_by) === me.userId }));
+    return out(200, body);
+  }
+
+  async function writeGate(me, headers) { return me.deviceId || fromOurPage(headers) ? null : err(403, 'forbidden'); }
+
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, body = {}, store, now = clock() }) {
+    const m = /^\/api\/library\/sessions(?:\/(.*?))?\/?$/.exec(path || '');
+    if (!m) return null;
+    const me = await auth.userFor(req);
+    if (!me) return err(401, 'Sign in first.');
+    const lib = libFor(req);
+    const parts = (m[1] || '').split('/').filter(Boolean);
+    try {
+      if (parts.length === 0) {
+        if (method === 'GET') return await list({ lib, me });
+        if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, me, body: body || {}, headers, store, now }); }
+        return err(405, 'method not allowed');
+      }
+      const id = parts[0];
+      if (!ID_RE.test(id)) return err(404, 'not found');
+      const row = (await lib.select('LibSession', { id }))[0];
+      const role = row ? await access(lib, row, me) : null;
+      // A session the reader may not see is the same answer as one that is not there.
+      if (!row || !role) return err(404, 'not found');
+      if (parts.length === 1) return method === 'GET' ? await detail({ lib, me, row, role, store }) : err(405, 'method not allowed');
+      const isOwner = role === 'owner';
+      const canShare = isOwner || crewRole(row, me) === 'operator';
+      if (parts[1] === 'share' || parts[1] === 'unshare') {
+        const del = method === 'DELETE' && parts[1] === 'share';
+        if (!del && method !== 'POST') return err(405, 'method not allowed');
+        const g = await writeGate(me, headers); if (g) return g;
+        if (parts[1] === 'unshare' || del) { if (!isOwner) return err(403, 'Only the host can remove people.'); } else if (!canShare) return err(403, 'Only the host and the session’s operators can share.');
+        const email = normEmail(del ? decodeURIComponent(parts[2] || '') : (body || {}).email);
+        if (!email) return err(400, 'Give an email address.');
+        const people = await lib.select('LibAccess', { session: row.id });
+        const have = people.find((a) => a.email === email);
+        if (parts[1] === 'share' && !del) {
+          if (!have) {
+            if (people.length >= MAX_PEOPLE) return err(409, 'This session is shared with the most people it can be (' + MAX_PEOPLE + ').');
+            await lib.insert('LibAccess', { session: row.id, email, role: 'invited', invited_by: me.userId });
+          }
+          return out(200, { ok: true });
+        }
+        if (!have) return out(200, { ok: true });
+        if (have.role === 'owner') return err(400, 'The owner stays.');
+        await lib.remove('LibAccess', have.id);
+        return out(200, { ok: true });
+      }
+      if (parts[1] === 'video' && parts.length === 2) {
+        if (method !== 'POST') return err(405, 'method not allowed');
+        const g = await writeGate(me, headers); if (g) return g;
+        if (!isOwner) return err(403, 'Only the owner can set the video.');
+        const raw = (body || {}).youtube;
+        const yt = raw === '' ? '' : youtubeId(String(raw || ''));
+        if (raw !== '' && !yt) return err(400, 'That is not a YouTube link.');
+        await lib.update('LibSession', row.id, { youtube_id: yt });
+        return out(200, { ok: true, youtubeId: yt });
+      }
+      return err(404, 'not found');
+    } catch (e) {
+      console.error('library error', e && e.message ? e.message : String(e));
+      return err(503, 'That did not work. Try again.');
+    }
+  }
+  return { handle };
+}
+
+module.exports = { makeLibrary, youtubeId, normEmail, EMAIL_RE };

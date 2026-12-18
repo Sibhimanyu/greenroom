@@ -1,9 +1,17 @@
 'use strict';
-// Who is signed in (docs/specs/accounts.md A1, A2). The ONLY source is the request itself: the Catalyst session cookie that the
-// gateway and zcatalyst-sdk-node read from it. Nothing the page sends (an id, an email, a name) is ever believed.
-//   userFor(req)  -> {userId, email, name} | null     (never throws; null = signed out, a Catalyst admin/collaborator, or any failure)
-//   handle({method, path, req})  -> {status, body} | null   GET /api/account/me -> {signedIn, userId?, email?, name?}
-// The lookup is injectable so tests need no Catalyst: makeAuth({ lookup: async (req) => ({ user_id, email_id, first_name, last_name }) }).
+// Who is signed in (docs/specs/accounts.md A1 to A3). The ONLY sources are the request itself: the Catalyst session cookie that the
+// gateway and zcatalyst-sdk-node read from it (the web), or `Authorization: Bearer <device token>` (a linked Mac). Nothing the page
+// sends (an id, an email, a name) is ever believed.
+//   userFor(req)  -> {userId, email, name, deviceId?, deviceName?} | null   (never throws; null = signed out, a Catalyst admin/collaborator, a revoked token, or any failure; deviceId is set only for a device token)
+//   handle({method, path, req, headers, query, body, ip, limits, now}) -> {status, body} | null
+//     GET  /api/account/me                      -> {signedIn, userId?, email?, name?, device?}
+//     POST /api/account/link {name?}            -> {deviceCode, userCode, url, expiresIn, interval}   (the Mac starts a link)
+//     GET  /api/account/link/<deviceCode>       -> {state: 'pending', name, userCode} | {state: 'approved', token} (once) | 404 {state: 'expired'}   (?peek=1 never hands out the token: the page uses it)
+//     POST /api/account/link/<deviceCode>/approve   (signed in on the web) -> {ok, name}: makes the device token, keeps only its SHA-256
+//     GET  /api/account/devices                 -> {devices: [{id, name, created, lastSeen, current}]}
+//     POST /api/account/devices/<id|current>/revoke -> {ok}
+// The lookup is injectable so tests need no Catalyst: makeAuth({ lookup: async (req) => ({ user_id, email_id, first_name, last_name }), libFor: (req) => lib }).
+const crypto = require('node:crypto');
 
 // The Catalyst user (user scope): catalyst.initialize(req) reads the session from the request; getCurrentUser() is null for a project
 // collaborator (not an app user). The SDK is required here, not at the top, so tests and tools can load this file without it.
@@ -26,20 +34,164 @@ function normalizeUser(u) {
   return { userId: String(id), email, name };
 }
 
-function makeAuth({ lookup = catalystLookup } = {}) {
+
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const LINK_TTL_MS = 10 * 60 * 1000;
+const POLL_MIN_MS = 1000;
+const MAX_PENDING = 500;
+const MAX_DEVICES = 20;
+const SEEN_EVERY_MS = 10 * 60 * 1000;
+const CACHE_MS = 60 * 1000;
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const DEVICE_CODE_RE = /^[0-9a-f]{40}$/;
+const TOKEN_RE = /^[0-9a-f]{64}$/;
+const ID_RE = /^m?[0-9]{1,24}$/;
+const cleanName = (v) => clean(v, 60).replace(/\s+/g, ' ');
+const bearerOf = (headers) => {
+  const h = headers && typeof headers.authorization === 'string' ? headers.authorization : '';
+  const m = /^Bearer ([^\s]{1,200})$/i.exec(h.trim());
+  return m ? m[1] : null;
+};
+const out = (status, body) => ({ status, body });
+// A state-changing call made with the browser's cookie must come from our own pages: a custom header cannot be sent cross-site
+// without a preflight, and these routes answer no CORS. A device token is not ambient, so it needs no such header.
+const fromOurPage = (headers) => !!headers && headers['x-greenroom'] === '1';
+
+function makeAuth({ lookup = catalystLookup, libFor = null, clock = Date.now, randomBytes = crypto.randomBytes } = {}) {
   const seen = new WeakMap();   // one lookup per request, even when a route asks twice
+  const cookies = new WeakMap();
+  const devices = new Map();    // token hash -> {user, rowId, until, seenAt}: a minute of memory, so a Mac's calls do not each read the table
+  const pending = new Map();    // deviceCode -> {userCode, name, expires, state, token, rowId, lastPoll}
+
+  function cookieUser(req) {
+    if (!req || typeof req !== 'object') return Promise.resolve(null);
+    if (!cookies.has(req)) cookies.set(req, Promise.resolve().then(() => lookup(req)).then(normalizeUser, () => null));
+    return cookies.get(req);
+  }
+  async function deviceUser(req, token) {
+    if (!libFor || !TOKEN_RE.test(token)) return null;
+    const hash = sha(token), now = clock();
+    const hit = devices.get(hash);
+    if (hit && hit.until > now) return hit.user;
+    try {
+      const lib = libFor(req);
+      const rows = await lib.select('DeviceLink', { token_hash: hash });
+      const row = rows[0];
+      if (!row) { devices.delete(hash); return null; }
+      const user = { userId: String(row.user_id), email: row.email || '', name: row.user_name || '', deviceId: row.id, deviceName: row.name || '' };
+      let seenAt = Number(row.last_seen) || 0;
+      if (now - seenAt > SEEN_EVERY_MS) { seenAt = now; lib.update('DeviceLink', row.id, { last_seen: now }).catch(() => {}); }
+      devices.set(hash, { user, rowId: row.id, until: now + CACHE_MS, seenAt });
+      return user;
+    } catch (_) { return null; }
+  }
   function userFor(req) {
     if (!req || typeof req !== 'object') return Promise.resolve(null);
-    if (!seen.has(req)) seen.set(req, Promise.resolve().then(() => lookup(req)).then(normalizeUser, () => null));
+    if (!seen.has(req)) {
+      const token = bearerOf(req.headers);
+      // A bearer token that is not good is NOT a reason to look at a cookie: the Mac must learn that its link is gone.
+      seen.set(req, token ? deviceUser(req, token) : cookieUser(req));
+    }
     return seen.get(req);
   }
-  async function handle({ method, path, req }) {
-    if (path !== '/api/account/me') return null;
-    if (method !== 'GET' && method !== 'HEAD') return { status: 405, body: { error: 'method not allowed' } };
-    const u = await userFor(req);
-    return { status: 200, body: u ? { signedIn: true, userId: u.userId, email: u.email, name: u.name } : { signedIn: false } };
+
+  const userCodeNew = () => { const b = randomBytes(8); let s = ''; for (let i = 0; i < 8; i++) s += CODE_ALPHABET[b[i] % CODE_ALPHABET.length]; return s.slice(0, 4) + '-' + s.slice(4); };
+  function sweep(now) { for (const [k, v] of pending) if (v.expires <= now) pending.delete(k); }
+
+  async function link({ method, parts, req, headers, query, body, ip, limits, now }) {
+    if (parts.length === 0) {
+      if (method !== 'POST') return out(405, { error: 'method not allowed' });
+      if (limits && !limits.allow('devlink', ip, now)) return out(429, { error: 'Slow down a little, then try again.' });
+      sweep(now);
+      if (pending.size >= MAX_PENDING) return out(503, { error: 'Too many sign-ins at once. Try again in a minute.' });
+      const deviceCode = randomBytes(20).toString('hex');
+      pending.set(deviceCode, { userCode: userCodeNew(), name: cleanName(body && body.name) || 'A Mac', expires: now + LINK_TTL_MS, state: 'pending', token: '', lastPoll: 0 });
+      return out(200, { deviceCode, userCode: pending.get(deviceCode).userCode, url: '/app/link?d=' + deviceCode, expiresIn: Math.floor(LINK_TTL_MS / 1000), interval: 3 });
+    }
+    const dc = parts[0];
+    if (!DEVICE_CODE_RE.test(dc)) return out(404, { error: 'not found' });
+    if (parts.length === 1) {
+      if (method !== 'GET') return out(405, { error: 'method not allowed' });
+      if (limits && !limits.allow('devpoll', ip, now)) return out(429, { error: 'Slow down a little, then try again.' });
+      const p = pending.get(dc);
+      if (!p || p.expires <= now) { pending.delete(dc); return out(404, { state: 'expired' }); }
+      const peek = query && query.peek === '1';
+      if (!peek) {
+        if (now - p.lastPoll < POLL_MIN_MS) return out(429, { error: 'slow_down' });
+        p.lastPoll = now;
+      }
+      if (p.state === 'approved') {
+        if (peek) return out(200, { state: 'approved', name: p.name });
+        pending.delete(dc);
+        return out(200, { state: 'approved', token: p.token });
+      }
+      return out(200, { state: 'pending', name: p.name, userCode: p.userCode, expiresIn: Math.floor((p.expires - now) / 1000) });
+    }
+    if (parts.length === 2 && parts[1] === 'approve') {
+      if (method !== 'POST') return out(405, { error: 'method not allowed' });
+      if (!fromOurPage(headers)) return out(403, { error: 'forbidden' });
+      const me = await cookieUser(req);
+      if (!me) return out(401, { error: 'Sign in first.' });
+      const p = pending.get(dc);
+      if (!p || p.expires <= now) { pending.delete(dc); return out(404, { state: 'expired' }); }
+      if (p.state === 'approved') return out(200, { ok: true, name: p.name });
+      if (!libFor) return out(503, { error: 'Linking is not available.' });
+      const lib = libFor(req);
+      try {
+        const mine = await lib.select('DeviceLink', { user_id: me.userId });
+        if (mine.length >= MAX_DEVICES) return out(409, { error: 'This account has ' + MAX_DEVICES + ' linked devices. Remove one first.' });
+        const token = randomBytes(32).toString('hex');
+        const row = await lib.insert('DeviceLink', { user_id: me.userId, email: me.email, user_name: me.name, token_hash: sha(token), name: p.name, created: now, last_seen: now });
+        p.state = 'approved'; p.token = token; p.rowId = row.id;
+        return out(200, Object.assign({ ok: true, name: p.name }, row.stored === 'memory' ? { stored: 'memory' } : {}));
+      } catch (_) { return out(503, { error: 'That could not be saved. Try again.' }); }
+    }
+    return out(404, { error: 'not found' });
   }
-  return { userFor, handle };
+
+  async function devicesRoute({ method, parts, req, headers, now }) {
+    const me = await userFor(req);
+    if (!me) return out(401, { error: 'Sign in first.' });
+    if (!libFor) return out(503, { error: 'Devices are not available.' });
+    const lib = libFor(req);
+    if (parts.length === 0) {
+      if (method !== 'GET') return out(405, { error: 'method not allowed' });
+      try {
+        const rows = await lib.select('DeviceLink', { user_id: me.userId });
+        rows.sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0));
+        return out(200, { devices: rows.map((r) => ({ id: r.id, name: r.name || 'A Mac', created: Number(r.created) || 0, lastSeen: Number(r.last_seen) || 0, current: r.id === me.deviceId })) });
+      } catch (_) { return out(503, { error: 'Could not read the devices. Try again.' }); }
+    }
+    if (parts.length === 2 && parts[1] === 'revoke') {
+      if (method !== 'POST') return out(405, { error: 'method not allowed' });
+      if (!me.deviceId && !fromOurPage(headers)) return out(403, { error: 'forbidden' });
+      const id = parts[0] === 'current' ? me.deviceId : parts[0];
+      if (!id || !ID_RE.test(String(id))) return out(404, { error: 'not found' });
+      try {
+        const row = (await lib.select('DeviceLink', { id }))[0];
+        if (!row || String(row.user_id) !== me.userId) return out(404, { error: 'not found' });
+        await lib.remove('DeviceLink', row.id);
+        for (const [h, v] of devices) if (v.rowId === row.id) devices.delete(h);
+        return out(200, { ok: true });
+      } catch (_) { return out(503, { error: 'That could not be removed. Try again.' }); }
+    }
+    return out(404, { error: 'not found' });
+  }
+
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, ip = 'unknown', limits = null, now = clock() }) {
+    const m = /^\/api\/account\/(.*?)\/?$/.exec(path || '');
+    if (!m) return null;
+    const parts = m[1].split('/').filter(Boolean);
+    if (parts[0] === 'me' && parts.length === 1) {
+      if (method !== 'GET' && method !== 'HEAD') return out(405, { error: 'method not allowed' });
+      const u = await userFor(req);
+      return out(200, u ? Object.assign({ signedIn: true, userId: u.userId, email: u.email, name: u.name }, u.deviceId ? { device: { id: u.deviceId, name: u.deviceName } } : {}) : { signedIn: false });
+    }
+    if (parts[0] === 'link') return link({ method, parts: parts.slice(1), req, headers, query, body: body || {}, ip, limits, now });
+    if (parts[0] === 'devices') return devicesRoute({ method, parts: parts.slice(1), req, headers, now });
+    return null;
+  }
+  return { userFor, cookieUser, handle };
 }
 
-module.exports = { makeAuth, normalizeUser, catalystLookup };
+module.exports = { makeAuth, normalizeUser, catalystLookup, bearerOf, sha, fromOurPage };

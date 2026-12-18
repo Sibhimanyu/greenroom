@@ -54,6 +54,25 @@
       return await r.json();
     } catch (_) { return { signedIn: false, error: true }; }
   };
+  // A call to our own API as the signed-in person (cookie), with the header the server wants on every change. Resolves {status, body}.
+  S.api = async (path, method, data) => {
+    try {
+      const r = await fetch(path, { method: method || "GET", cache: "no-store", credentials: "include", headers: { "X-Greenroom": "1", "Content-Type": "text/plain;charset=UTF-8" }, body: data === undefined ? undefined : JSON.stringify(data) });
+      let body = null; try { body = await r.json(); } catch (_) {}
+      return { status: r.status, body: body || {} };
+    } catch (_) { return { status: 0, body: {} }; }
+  };
+  // "12 Dec 2026, 14:05" (the browser's own locale); "" for nothing.
+  S.when = (ms) => { const n = Number(ms); return n > 0 ? new Date(n).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""; };
+  // 75 -> "1:15"
+  S.clock = (sec) => { const n = Math.max(0, Math.floor(Number(sec) || 0)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };
+  // A small element: S.el("p", {class: "x"}, "text", child...). Text only, never HTML.
+  S.el = (tag, attrs, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? "" : v);
+    for (const k of kids) if (k !== null && k !== undefined) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+    return e;
+  };
   // Puts the Catalyst sign-in form into the element. `next` is remembered too, in case Catalyst drops the query on its way back.
   S.mount = async (elementId, next) => {
     const safe = S.safeNext(next);

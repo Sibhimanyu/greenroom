@@ -262,7 +262,7 @@ struct RecordingsView: View {
             // its search field in the window toolbar. Filters live here, so
             // Back finds them; the grid scrolls back to the last opened card.
             if detailSession == nil {
-                if showShared { SharedPage() } else { grid }
+                if sidebar.showAccountShared && AccountStore.shared.isSignedIn { AccountSharedPage() } else if showShared { SharedPage() } else { grid }
             }
             if let session = detailSession {
                 detailPage(session)

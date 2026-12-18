@@ -1,0 +1,35 @@
+// /app/link?d=<device code>: the page a Mac opens in the browser to sign in (docs/specs/accounts.md A3).
+// Signed out -> the sign-in page, coming back here. Signed in -> "Link <device name>?" and a button; the Mac, which is polling, gets its token.
+"use strict";
+(function () {
+  const S = window.GreenroomSignin;
+  const $ = (id) => document.getElementById(id);
+  const say = (text, bad) => { $("msg").textContent = text; $("msg").className = "msg" + (bad ? " err" : ""); };
+  const d = new URLSearchParams(location.search).get("d") || "";
+
+  async function start() {
+    $("title").focus({ preventScroll: true });
+    if (!/^[0-9a-f]{40}$/.test(d)) { $("lede").textContent = "This link is not complete. Start again from Greenroom on your Mac (Settings, Account, Sign in)."; return; }
+    const me = await S.me();
+    if (me.error) { $("lede").textContent = "Couldn’t reach Greenroom. Check your connection and reload."; return; }
+    if (!me.signedIn) { location.replace(S.signinUrl("/app/link?d=" + d)); return; }
+    const r = await S.api("/api/account/link/" + d + "?peek=1");
+    if (r.status === 404) { $("lede").textContent = "This link has expired. Start again from Greenroom on your Mac (Settings, Account, Sign in)."; return; }
+    if (r.status !== 200) { $("lede").textContent = "Couldn’t check the link. Reload to try again."; return; }
+    if (r.body.state === "approved") { $("lede").textContent = "That Mac is linked. You can go back to Greenroom."; return; }
+    $("lede").textContent = S.signedInAs(me) + ".";
+    $("device").textContent = "Link “" + (r.body.name || "this Mac") + "” to your account?";
+    $("code").textContent = r.body.userCode ? "Greenroom on your Mac shows the code " + r.body.userCode + "." : "";
+    $("ask").hidden = false;
+    $("link").addEventListener("click", async () => {
+      $("link").disabled = true; say("");
+      const a = await S.api("/api/account/link/" + d + "/approve", "POST", {});
+      if (a.status === 200) {
+        $("ask").hidden = true; $("title").textContent = "Linked";
+        $("lede").textContent = "You can go back to Greenroom. This Mac is signed in now.";
+      } else if (a.status === 404) { $("ask").hidden = true; $("lede").textContent = "This link has expired. Start again from Greenroom on your Mac."; }
+      else { $("link").disabled = false; say(a.body.error || "Couldn’t link. Check your connection and try again.", true); }
+    });
+  }
+  start();
+})();

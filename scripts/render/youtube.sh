@@ -5,7 +5,7 @@
 # signed in / chosen while signed in through Greenroom's; automatic uploads without the Made for
 # Kids answer. Sheet: signed in with the
 # answer missing and given, not signed in, not available yet. The coordinator-fed tab and sheet
-# structs and the Thriveni row are cut out; YouTubePageContent and YouTubeUploadSheetContent are
+# structs are cut out; YouTubePageContent and YouTubeUploadSheetContent are
 # what render.
 # Usage: scripts/render/youtube.sh [outdir]   (default $TMPDIR/greenroom-render/youtube)
 NAME=youtube; source "$(dirname "$0")/lib.sh"
@@ -16,7 +16,7 @@ cut_out() { # cut_out <file> <first line's text> <text of the line after the las
   sed "${s},$((e-1))d" "$1"
 }
 cut_out App/UI/YouTubeSettingsTab.swift '// MARK: - The tab' '// MARK: - The page' \
-  | awk '/^\/\/ MARK: - Shared channel/{exit} {print}' > "$STAGE/YouTubeSettingsTab.swift"
+  > "$STAGE/YouTubeSettingsTab.swift"
 cut_out App/UI/YouTubeUploadSheet.swift '// MARK: - The sheet' '// MARK: - The content' > "$STAGE/YouTubeUploadSheet.swift"
 # The fold shared with Settings -> Zoom, alone (the rest of that file is Zoom's).
 { echo "import SwiftUI"; awk '/^struct AdvancedDisclosure/{p=1} p{print} p&&/^}/{exit}' App/UI/ZoomSignInSection.swift; } > "$STAGE/AdvancedDisclosure.swift"

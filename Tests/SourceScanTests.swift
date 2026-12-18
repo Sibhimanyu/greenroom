@@ -284,8 +284,6 @@ final class SourceScanTests: XCTestCase {
                       "menu item or command: macOS menus cannot receive a click when disabled"),
             Allowance("App/UI/MeetingBarContent.swift", ".disabled(!s.inMeeting)",
                       "meeting control outside a meeting: the whole bar is inert and Home says no meeting is up"),
-            Allowance("App/UI/AccountSettingsTab.swift", ".disabled(!allowed)",
-                      "internal-only Thriveni button, shown to a few people"),
             Allowance("App/UI/Segmented.swift", "label(option).tag(option).disabled(!segmentEnabled(option))",
                       "menu item or command: macOS menus cannot receive a click when disabled"),
             Allowance("App/UI/RecordingChrome.swift", ".disabled(coordinator.takeBusy)",

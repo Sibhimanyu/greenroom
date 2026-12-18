@@ -257,7 +257,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function dropUploads(room, cohostId) {
     for (const [id, u] of [...room.uploads]) if (!cohostId || u.cohostId === cohostId) room.uploads.delete(id);
   }
+  // Who was on the crew when a room ended, kept a day so the Mac's library save (A4) can still ask after Stage closed the room.
+  const ended = new Map();   // code -> {at, crew}
+  const crewList = (room) => allowed(room).map((c) => ({ id: c.id, name: c.name, role: c.role || C.DEFAULT_ROLE, ...(c.user ? { userId: c.user.id, email: c.user.email } : {}) }));
   function destroy(room, now, reason) {
+    const crew = crewList(room);
+    for (const c of ended.keys()) if (now - ended.get(c).at > 24 * 3600 * 1000) ended.delete(c);
+    if (ended.size > 200) ended.delete(ended.keys().next().value);
+    for (const c of room.codes) ended.set(c, { at: now, crew });
+    ended.set(room.code, { at: now, crew });
     endCohostStreams(room, null, reason);
     for (const e of [...room.hostStreams]) { e.drop(); try { e.res.end(); } catch (_) { /* gone */ } }
     for (const c of room.codes) rooms.delete(c);
@@ -812,11 +820,24 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return true;
   }
 
+  // The crew of a room, live or just ended: [{id, name, role, userId?, email?}] (only signed-in people carry an email).
+  function crewOf(...codes) {
+    for (const code of codes) {
+      const c = R.normalizeCode(code);
+      if (!c) continue;
+      const r = rooms.get(c);
+      if (r) return crewList(r);
+      const e = ended.get(c);
+      if (e) return e.crew;
+    }
+    return [];
+  }
+
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
   const macTimer = setIv(() => { const t = clock(); for (const r of rooms.values()) macCheck(r, t); }, 2000);
   if (macTimer.unref) macTimer.unref();
-  return { handle, subscribe, sweep, closeRoom, rotate, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

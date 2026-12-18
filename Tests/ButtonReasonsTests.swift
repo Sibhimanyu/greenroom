@@ -110,12 +110,6 @@ final class ButtonReasonsTests: XCTestCase {
         } } }
     }
 
-    func testPostNeedsALink() {
-        XCTAssertEqual(R.postLink(link: "  ", posting: false), "Paste the link first.")
-        XCTAssertNil(R.postLink(link: "https://x.y", posting: false))
-        XCTAssertNotNil(R.postLink(link: "https://x.y", posting: true))
-    }
-
     func testListeningAndPermissionReasons() {
         XCTAssertNotNil(R.startListening(inMeeting: true, ready: true, notReady: nil))
         XCTAssertEqual(R.startListening(inMeeting: false, ready: false, notReady: "Whisper not set up"), "Whisper not set up. Set it up above first.")

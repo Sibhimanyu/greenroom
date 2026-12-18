@@ -2,13 +2,12 @@
 //  AccountStore.swift
 //  Greenroom
 //
-//  PLACEHOLDER until the Thriveni API exists. Nothing here touches the
-//  network: signIn() waits, then signs in as a made-up faculty member so the
-//  screens and their states can be seen and judged. The real version will
-//  open the system browser and finish with a loopback redirect plus PKCE, the
-//  same pattern as App/YouTube/YouTubeAuth.swift, and take the profile and
-//  scopes from Thriveni instead of from the preset below.
+//  The Greenroom account on this Mac (docs/specs/accounts.md A3). Signing in opens the browser at the service's /app/link page
+//  with a device code; this Mac polls until the person has approved it there and is handed a long-lived device token, kept in
+//  the Keychain (SecretStore). Every later call to the service sends it as `Authorization: Bearer`. Signing out revokes the
+//  token on the service and deletes it here. YouTube keeps its own Google sign-in (App/YouTube), untouched.
 //
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -16,104 +15,119 @@ import SwiftUI
 final class AccountStore: ObservableObject {
     static let shared = AccountStore()
 
-    enum Scope: String, CaseIterable, Codable, Hashable {
-        case youtubeUpload, thriveniPost
-    }
-
-    struct Profile: Equatable {
-        var name: String
-        var email: String
-        var role: String
-        var scopes: Set<Scope>
-
-        var initials: String {
-            let letters = name.split(separator: " ").prefix(2).compactMap(\.first)
-            return String(letters).uppercased()
-        }
-    }
-
     enum State: Equatable {
         case signedOut
-        case signingIn
-        case signedIn(Profile)
-    }
-
-    /// Which mock permissions a sign-in grants. Debug UI picks one.
-    enum ScopePreset: String, CaseIterable, Identifiable {
-        case all, youtubeOnly, thriveniOnly, none
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .all: return "Everything"
-            case .youtubeOnly: return "YouTube only"
-            case .thriveniOnly: return "Thriveni only"
-            case .none: return "None"
-            }
-        }
-        var scopes: Set<Scope> {
-            switch self {
-            case .all: return [.youtubeUpload, .thriveniPost]
-            case .youtubeOnly: return [.youtubeUpload]
-            case .thriveniOnly: return [.thriveniPost]
-            case .none: return []
-            }
-        }
+        /// The browser is open; `code` is what the link page shows, to compare.
+        case signingIn(code: String)
+        case signedIn(AccountRules.Profile)
     }
 
     @Published private(set) var state: State = .signedOut
-    @Published var preset: ScopePreset {
-        didSet {
-            UserDefaults.standard.set(preset.rawValue, forKey: Self.presetKey)
-            // Changing the preset while signed in changes what is granted.
-            if case .signedIn(var profile) = state {
-                profile.scopes = preset.scopes
-                state = .signedIn(profile)
-            }
+    /// One plain sentence when the last sign-in or sign-out did not work.
+    @Published private(set) var problem: String?
+
+    private let origin: String
+    private let session: URLSession
+    private var task: Task<Void, Never>?
+
+    init(origin: String = QuestionsRules.serviceOrigin) {
+        self.origin = origin
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 15
+        session = URLSession(configuration: c)
+        // A token from an earlier launch: signed in at once (so the Sessions page can show), then checked against the service.
+        if token != nil { state = .signedIn(AccountRules.Profile(name: "Signed in", email: "")) }
+    }
+
+    var token: String? { SecretStore.get(AccountRules.tokenKey).flatMap { AccountRules.isToken($0) ? $0 : nil } }
+    var profile: AccountRules.Profile? { if case .signedIn(let p) = state { return p }; return nil }
+    var isSignedIn: Bool { profile != nil }
+
+    /// A request to the service as this account, nil when signed out.
+    func request(_ path: String, method: String = "GET", host: String? = nil, json: Data? = nil) -> URLRequest? {
+        guard let token, let url = AccountRules.url(origin, path) else { return nil }
+        var r = URLRequest(url: url)
+        r.httpMethod = method
+        r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if let host { r.setValue(host, forHTTPHeaderField: "X-Host-Key") }
+        if let json { r.httpBody = json; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        return r
+    }
+
+    /// Launch and Settings: asks the service who the token is. A revoked token signs out; a network failure changes nothing.
+    func refresh() async {
+        guard let r = request("/api/account/me") else { return }
+        guard let (data, response) = try? await session.data(for: r) else { return }
+        switch AccountRules.decodeMe(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0) {
+        case .signedIn(let p): state = .signedIn(p)
+        case .signedOut: SecretStore.remove(AccountRules.tokenKey); state = .signedOut
+        case .unknown: break
         }
     }
 
-    private static let signedInKey = "account.mock.signedIn"
-    private static let presetKey = "account.mock.preset"
-    private var signInTask: Task<Void, Never>?
-
-    private init() {
-        let defaults = UserDefaults.standard
-        preset = ScopePreset(rawValue: defaults.string(forKey: Self.presetKey) ?? "") ?? .all
-        if defaults.bool(forKey: Self.signedInKey) {
-            state = .signedIn(Self.mockProfile(scopes: preset.scopes))
-        }
-    }
-
-    var profile: Profile? {
-        if case .signedIn(let profile) = state { return profile }
-        return nil
-    }
-
-    func has(_ scope: Scope) -> Bool { profile?.scopes.contains(scope) ?? false }
+    // MARK: Sign in
 
     func signIn() {
-        guard state == .signedOut else { return }
-        state = .signingIn
-        signInTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            guard !Task.isCancelled, let self else { return }
-            self.state = .signedIn(Self.mockProfile(scopes: self.preset.scopes))
-            UserDefaults.standard.set(true, forKey: Self.signedInKey)
+        guard !isSignedIn, task == nil else { return }
+        problem = nil
+        task = Task { [weak self] in
+            await self?.link()
+            self?.task = nil
         }
     }
 
     func cancel() {
-        signInTask?.cancel()
-        if state == .signingIn { state = .signedOut }
+        task?.cancel(); task = nil
+        if case .signingIn = state { state = .signedOut }
     }
 
+    private func link() async {
+        let name = AccountRules.deviceName(Host.current().localizedName)
+        guard let url = AccountRules.url(origin, "/api/account/link") else { return }
+        var r = URLRequest(url: url)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["name": name])
+        guard let (data, response) = try? await session.data(for: r), (response as? HTTPURLResponse)?.statusCode == 200,
+              let start = AccountRules.decodeLinkStart(data), let page = AccountRules.linkPage(origin: origin, path: start.path) else {
+            problem = "Couldn\u{2019}t reach Greenroom. Check your connection and try again."
+            return
+        }
+        state = .signingIn(code: start.userCode)
+        NSWorkspace.shared.open(page)
+        let deadline = Date().addingTimeInterval(TimeInterval(start.expiresIn))
+        var slow = 0
+        while !Task.isCancelled, Date() < deadline {
+            try? await Task.sleep(nanoseconds: UInt64(AccountRules.pollDelay(interval: start.interval, slowDowns: slow) * 1e9))
+            if Task.isCancelled { return }
+            guard let poll = AccountRules.url(origin, "/api/account/link/" + start.deviceCode),
+                  let (d, resp) = try? await session.data(from: poll) else { continue }
+            switch AccountRules.decodePoll(d, status: (resp as? HTTPURLResponse)?.statusCode ?? 0) {
+            case .pending, .failed: continue
+            case .slowDown: slow += 1
+            case .expired:
+                state = .signedOut; problem = "That sign-in ran out of time. Try again."
+                return
+            case .approved(let token):
+                SecretStore.set(token, forKey: AccountRules.tokenKey)
+                state = .signedIn(AccountRules.Profile(name: "Signed in", email: ""))
+                await refresh()
+                return
+            }
+        }
+        if !Task.isCancelled { state = .signedOut; problem = "That sign-in ran out of time. Try again." }
+    }
+
+    // MARK: Sign out
+
+    /// Revokes the token on the service, then forgets it here. If the service cannot be reached the token is still deleted
+    /// here (it stays listed under Devices on the web, where it can be removed).
     func signOut() {
-        signInTask?.cancel()
+        task?.cancel(); task = nil
+        let revoke = request("/api/account/devices/current/revoke", method: "POST", json: Data("{}".utf8))
+        SecretStore.remove(AccountRules.tokenKey)
         state = .signedOut
-        UserDefaults.standard.set(false, forKey: Self.signedInKey)
-    }
-
-    private static func mockProfile(scopes: Set<Scope>) -> Profile {
-        Profile(name: "Priya Raman", email: "priya.raman@zohoschools.example", role: "Faculty", scopes: scopes)
+        LibraryClient.shared.clear()
+        if let revoke { Task { [session] in _ = try? await session.data(for: revoke) } }
     }
 }

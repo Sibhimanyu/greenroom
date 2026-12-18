@@ -12,8 +12,13 @@ const isCode = (c) => typeof c === 'string' && /^[0-9]{6}$/.test(c);
 const isRowId = (x) => typeof x === 'string' && /^[0-9]{1,24}$/.test(String(x));
 
 // Sessions whose expires_at is older than the cutoff (a row with no expires_at is never touched: its age is unknown).
-function expiredSessionsQuery(now, limit = BATCH) {
-  return `SELECT ROWID, code FROM QSession WHERE expires_at > 0 AND expires_at < ${Math.floor(cutoffMs(now))} LIMIT 0, ${limit}`;
+function expiredSessionsQuery(now, limit = BATCH, offset = 0) {
+  return `SELECT ROWID, code FROM QSession WHERE expires_at > 0 AND expires_at < ${Math.floor(cutoffMs(now))} LIMIT ${Math.floor(offset)}, ${limit}`;
+}
+// Is a session saved in somebody's library (LibSession, accounts.md A4)? Those keep their questions, notes and reactions.
+function keptQuery(code) {
+  if (!isCode(code)) throw new Error('bad code');
+  return `SELECT ROWID FROM LibSession WHERE code = '${code}' LIMIT 0, 1`;
 }
 function questionsQuery(code, limit = BATCH) {
   if (!isCode(code)) throw new Error('bad code');
@@ -47,4 +52,4 @@ function chunk(list, size = DELETE_CHUNK) {
 
 const shouldContinue = (remainingMs) => remainingMs > STOP_WHEN_LEFT_MS;
 
-module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, questionsQuery, votesQuery, crewRowsQuery, isMissingTable, CREW_TABLES, chunk, shouldContinue, isCode, isRowId };
+module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, keptQuery, questionsQuery, votesQuery, crewRowsQuery, isMissingTable, CREW_TABLES, chunk, shouldContinue, isCode, isRowId };

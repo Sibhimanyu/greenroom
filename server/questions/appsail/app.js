@@ -6,7 +6,8 @@
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE; POST /api/questions/<code>/react is an audience reaction (reactions.js)
 //   /api/stage/...      the presenter path and the hop device's: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
-//   /api/account/me    who is signed in on this request (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
+//   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
+//   /api/library/...   saved sessions: mine and shared with me (library.js)
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
 
@@ -22,6 +23,8 @@ const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
 const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
+const { makeLib, makeMemory } = require('./libstore');
+const { makeLibrary } = require('./library');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
@@ -30,9 +33,13 @@ const reactions = makeReactions();
 const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code) }) });
 const limits = makeLimits();
 const stage = makeStage();
-const auth = makeAuth();
+// The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
+const libMemory = makeMemory();
+const libFor = (req) => makeLib({ backend: storeFor(req).lib, memory: libMemory });
+const auth = makeAuth({ libFor });
 // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
 const cohost = makeCohost({ requireSignIn: true });
+const library = makeLibrary({ auth, libFor, crewFor: (...codes) => cohost.crewOf(...codes) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and the pages still on Slate (greenroom.onslate.in)
 // call this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -51,10 +58,21 @@ function json(res, status, body) {
 }
 
 async function api(req, res, url) {
-  // The signed-in user (A1, A2): same-origin only, so no CORS headers (the session cookie must never be offered to other origins).
-  if (url.pathname.startsWith('/api/account/')) {
-    const r = await auth.handle({ method: req.method, path: url.pathname, req });
-    return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
+  // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
+  // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
+  if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/')) {
+    const body = req.method === 'POST' ? await readBody(req, 20000) : {};
+    if (body === null) return json(res, 400, { error: 'bad request' });
+    try {
+      const account = url.pathname.startsWith('/api/account/');
+      const r = account
+        ? await auth.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, ip: clientIp(req), limits })
+        : await library.handle({ method: req.method, path: url.pathname, req, body, store: storeFor(req) });
+      return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
+    } catch (e) {
+      console.error('api error', e && e.message ? e.message : String(e));
+      return json(res, 500, { error: 'internal error' });
+    }
   }
   cors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }

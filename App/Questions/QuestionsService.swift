@@ -50,6 +50,8 @@ final class QuestionsService: ObservableObject {
     private var ledger = SessionCodeLedger()
     private var title = QuestionsRules.defaultTitle
     private var running = false
+    /// When Start Session opened the room (the visit's start), for the account's library record.
+    private var openedAt: Date?
     /// Start Session was pressed: the room is (to be) open. Survives a "New code", which opens the new room.
     private var wanted = false
     /// The loop is still making sure of the room, so nothing is open yet.
@@ -200,6 +202,12 @@ final class QuestionsService: ObservableObject {
         wanted = false
         guard !preparing else { return }   // nothing was opened yet, so nothing to close
         let closing = (code, hostKey)
+        // A signed-in Mac keeps the ended session in its account (accounts.md A4), before the room closes: the service still knows the crew.
+        if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
+            let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew)
+        }
+        openedAt = nil
         reset()
         if let code = closing.0, let key = closing.1 {
             await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
@@ -235,6 +243,7 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             switch outcome {
             case .opened:
+                self.openedAt = Date()
                 self.setQuestions([], by: self.actor); self.pressedShownID = nil; self.problem = nil; self.authors = [:]; self.crewAuthors = [:]; self.editedIDs = []
                 self.publishCards()
                 _ = await self.refresh(code: code, key: key, generation: mine)
@@ -249,7 +258,7 @@ final class QuestionsService: ObservableObject {
         loop?.cancel(); loop = nil
         ledger.drop()
         emit(QuestionLogRules.sessionEnded(questions), lookup: questions)
-        code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0
+        code = nil; hostKey = nil; teamCode = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0; openedAt = nil
         pressedShownID = nil; changeChain = nil; authors = [:]; crewAuthors = [:]; editedIDs = []
         publishCards()
     }
@@ -293,7 +302,7 @@ final class QuestionsService: ObservableObject {
             switch await open(code: code, key: key) {
             case .opened:
                 guard mine == generation else { return }
-                sessionStarted = true; problem = nil
+                sessionStarted = true; problem = nil; openedAt = Date()
                 publishCards()
             case .newRoom:
                 roomLost(generation: mine)

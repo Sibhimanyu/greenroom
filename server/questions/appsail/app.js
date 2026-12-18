@@ -4,7 +4,7 @@
 //   /, /ask/, /present/, /cohost/, ...  the pages (static.js; files copied into ./public by scripts/appsail-site.sh)
 //   /<CODE>      302 to /ask/#<CODE> (the old audience links)
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE; POST /api/questions/<code>/react is an audience reaction (reactions.js)
-//   /api/stage/...      the presenter path: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
+//   /api/stage/...      the presenter path and the hop device's: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.

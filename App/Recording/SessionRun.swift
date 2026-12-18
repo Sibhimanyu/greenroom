@@ -26,6 +26,8 @@ struct TakeSettings {
     var recordsOwnShareTrack = false
     /// R122: a Wi-Fi phone is paired, so the take opens a voice file for its microphone.
     var recordsPhoneMic = false
+    /// docs/specs/multiple-mics.md: the enabled microphones besides Main, each on its own track.
+    var extraMics: [ExtraMicRules.Pick] = []
     var voiceOwnerName = ""
     var voiceOwnerUserID: UInt32 = 0
     var voiceNameLookup: (UInt32, @escaping (String?) -> Void) -> Void = { _, done in done(nil) }

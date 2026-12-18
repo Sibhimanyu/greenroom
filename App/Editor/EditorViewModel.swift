@@ -160,7 +160,7 @@ final class EditorViewModel: ObservableObject {
         guard let item = player.currentItem, let built = previewBuilt else { return }
         let volumes = voices.activeVolumes
         guard volumes.count == built.voiceTracks.count else { return }
-        item.audioMix = EditComposition.audioMix(for: built, volumes: volumes)
+        item.audioMix = EditComposition.audioMix(for: built, volumes: volumes, recordingVolume: voices.activeRecordingVolume)
     }
 
     // MARK: edit from layers
@@ -1096,7 +1096,7 @@ final class EditorViewModel: ObservableObject {
             let wasPlaying = player.timeControlStatus == .playing
             let item = AVPlayerItem(asset: built.composition)
             item.audioTimePitchAlgorithm = .spectral
-            item.audioMix = EditComposition.audioMix(for: built, volumes: voices.activeVolumes)
+            item.audioMix = EditComposition.audioMix(for: built, volumes: voices.activeVolumes, recordingVolume: voices.activeRecordingVolume)
             player.replaceCurrentItem(with: item)
             applyCropPreview()
             playhead = min(max(playhead, 0), timelineDuration)
@@ -1567,7 +1567,7 @@ final class EditorViewModel: ObservableObject {
             speedRanges: editedSpeedRanges(),
             voiceURLs: voices.activeURLs,
             voicesBesideRecordingSound: voices.besideRecordingSound,
-            voiceVolumes: voices.activeVolumes,
+            voiceVolumes: voices.activeVolumes, recordingVolume: voices.activeRecordingVolume,
             effects: builtEffects(),
             program: takeCompose.activeSource,
             arrangement: takeCompose.arrangement)

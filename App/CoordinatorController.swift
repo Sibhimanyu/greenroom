@@ -1317,6 +1317,18 @@ final class CoordinatorController: ObservableObject {
         return limit.map { Array(uids.prefix($0)) } ?? uids
     }
 
+    /// Microphones turned on besides Main (docs/specs/multiple-mics.md): each is recorded on its own track in a take.
+    /// Changes apply to the next take; a take freezes its list when it starts.
+    @Published var extraMicUIDs: [String] = SavedSettings.extraMicUIDs.load(from: .standard) {
+        didSet { if extraMicUIDs != oldValue { SavedSettings.extraMicUIDs.save(extraMicUIDs, to: .standard) } }
+    }
+
+    /// The extra microphones a take starting now would read: enabled, connected, and not the Main device.
+    func extraMicPicks() -> [ExtraMicRules.Pick] {
+        ExtraMicRules.picks(enabled: extraMicUIDs, main: micDeviceUID, systemDefaultUID: MicrophoneTap.systemDefaultUID,
+                            available: LocalDeviceResolver.availableMicrophones().map { .init(uid: $0.id, name: $0.name) })
+    }
+
     /// The microphone the meeting and the recording take. Empty means the
     /// system's input.
     @Published var micDeviceUID: String = SavedSettings.micDeviceUID.load(from: .standard) {

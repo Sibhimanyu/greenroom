@@ -37,6 +37,9 @@ final class TakeVoices {
         /// The Wi-Fi phone's own microphone (studio-recording R122): a file called "<phone name> mic". Its id is the
         /// phone's device id, so a phone that reconnects mid-take goes on in the same file.
         case phoneMic(id: String, name: String)
+        /// Another microphone of this Mac turned on beside the Main one (docs/specs/multiple-mics.md): a file called
+        /// "<device> mic". Its id is the CoreAudio uid, so a device that comes back mid-take goes on in the same file.
+        case extraMic(uid: String, name: String)
     }
 
     /// Asks the app for a display name; the answer may come on any queue.
@@ -57,6 +60,10 @@ final class TakeVoices {
         var named: Bool
 
         var isPhoneMic: Bool { if case .phoneMic = speaker { return true } else { return false } }
+        /// A microphone beside the recording's own sound: the phone's, or one of this Mac's extra microphones.
+        var isBesideMic: Bool {
+            switch speaker { case .phoneMic, .extraMic: return true; default: return false }
+        }
 
         var isShared: Bool {
             switch speaker { case .sharedSound, .ownSharedSound: return true; default: return false }
@@ -156,7 +163,7 @@ final class TakeVoices {
             let v = Voice(speaker: speaker, name: OwnSharedSoundRules.ownerLabel, userID: ownerUserID, named: true)
             register(v, isOwner: false)
             return v
-        case .phoneMic(_, let name):
+        case .phoneMic(_, let name), .extraMic(_, let name):
             let v = Voice(speaker: speaker, name: name, userID: 0, named: true)
             register(v, isOwner: false)
             return v
@@ -332,7 +339,7 @@ final class TakeVoices {
             entries.append(VoiceEntry(name: shown,
                                       userID: v.userID, file: url.lastPathComponent,
                                       firstHeardMs: v.activity.firstHeardMs, secondsHeard: v.activity.secondsHeard,
-                                      beside: v.isPhoneMic ? true : nil))
+                                      beside: v.isBesideMic ? true : nil))
         }
         if entries.isEmpty {
             // Nothing worth keeping: no empty folder left behind.

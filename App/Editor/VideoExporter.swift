@@ -34,6 +34,8 @@ struct ExportRecipe {
     /// R122: the voices play beside the recording's own sound instead of replacing it.
     var voicesBesideRecordingSound = false
     var voiceVolumes: [Float] = []
+    /// Several microphones: the recording's own sound as a volume (0 when another track is Main).
+    var recordingVolume: Float = 1
     /// Visual effects, all times on the FINAL exported timeline.
     var effects: EditedEffects?
     /// R64.3: the take composed from its layers with the program's own drawing ("Edit from layers"), and the arrangement
@@ -151,7 +153,7 @@ enum VideoExporter {
     /// same function the preview uses) and the optional background music.
     static func audioMix(recipe: ExportRecipe, built: EditComposition.Built) async throws -> AVAudioMix? {
         let overlay = try await overlayParameters(recipe: recipe, composition: built.composition)
-        return EditComposition.audioMix(for: built, volumes: recipe.voiceVolumes,
+        return EditComposition.audioMix(for: built, volumes: recipe.voiceVolumes, recordingVolume: recipe.recordingVolume,
                                         extra: overlay.map { [$0] } ?? [])
     }
 

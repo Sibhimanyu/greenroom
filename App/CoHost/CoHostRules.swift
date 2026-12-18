@@ -200,7 +200,23 @@ enum CoHostRules {
         /// The server's clock, ms since 1970.
         var at: Int64
         var payload: Payload
+        /// `{type:"title", data:{title, by}}`: an operator renamed the session. The payload is `.other` so older switches keep
+        /// compiling; `CrewLink.handleTitle` reads this.
+        var title: TitleChange? = nil
     }
+
+    struct TitleChange: Equatable {
+        var title: String
+        var by: String
+    }
+
+    /// The new session name from a title event: trimmed, at most 80 characters, nil when blank.
+    static func renamedTitle(_ raw: String) -> String? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : String(t.prefix(80))
+    }
+
+    static func renameLog(title: String, by: String) -> String { "Session renamed to \(title) by \(by)" }
 
     /// One action from a co-host, decoded.
     struct Incoming: Equatable {
@@ -238,6 +254,11 @@ enum CoHostRules {
             for k in ["id", "rev", "type", "from", "at"] { args.removeValue(forKey: k) }
             payload = .action(Incoming(id: id, rev: int(d["rev"]) ?? 0, at: int64(d["at"]) ?? at, fromName: name, type: kind,
                                        decoded: decode(type: kind, args: args)))
+        case "title":
+            payload = .other
+            guard let raw = d["title"] as? String, let title = renamedTitle(raw) else { break }
+            let by = (d["by"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "a co-host"
+            return HostEvent(seq: seq, at: at, payload: .other, title: TitleChange(title: title, by: by))
         default: payload = .other
         }
         return HostEvent(seq: seq, at: at, payload: payload)

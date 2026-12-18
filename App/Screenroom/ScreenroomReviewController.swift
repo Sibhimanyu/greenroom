@@ -23,6 +23,8 @@ final class ScreenroomReviewController: ObservableObject {
     @Published private(set) var selected: ScreenroomPresentation?
 
     @Published private(set) var notes: [ScreenroomNote] = []
+    /// The host's private messages with the crew, read only, from the session folder's `crew.json` (K7.2).
+    @Published private(set) var crewMessages: [CrewRules.Message] = []
     @Published var scoring: ScreenroomScoring = ScreenroomScoring(rubric: ScreenroomRubricStore.current())
     @Published private(set) var analysis: ScreenroomAnalysis?
     @Published private(set) var cohortFindings: [ScreenroomCohort.Finding] = []
@@ -369,6 +371,7 @@ final class ScreenroomReviewController: ObservableObject {
         status = nil
         guard let presentation else {
             notes = []
+            crewMessages = []
             analysis = nil
             metrics = nil
             presence = nil
@@ -381,6 +384,8 @@ final class ScreenroomReviewController: ObservableObject {
         }
 
         notes = presentation.notes()
+        crewMessages = CrewMessagesRules.hostMessages(
+            CrewRules.decode(try? Data(contentsOf: presentation.folder.appendingPathComponent(CrewRules.fileName))).messages)
         // An existing rubric is this presentation's own snapshot. A new one
         // starts from whatever the teacher is marking the rest of the cohort
         // on - see ScreenroomRubric for why the snapshot then stops following it.

@@ -132,6 +132,7 @@ struct ScreenroomReportView: View {
                 if review.scoring.markedCount > 0 { rubric }
                 if !review.notes.isEmpty { timeline }
                 if !review.notes.isEmpty { noteList }
+                if !review.crewMessages.isEmpty { messageList }
                 if !review.questionTrack.isEmpty { questionList }
                 if !review.words.isEmpty { transcript }
                 if !review.cohortFindings.isEmpty { consistency }
@@ -1708,11 +1709,20 @@ struct ScreenroomReportView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(Brand.text)
                                 .frame(width: 44, alignment: .leading)
-                            Text(note.text)
-                                .font(.callout)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
+                            let line = NoteByline.line(for: note, live: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if line.byline != nil {
+                                    Text(line.caption).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text(line.words)
+                                    .font(.callout)
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !line.reactions.isEmpty {
+                                    Text(line.reactions.map(\.label).joined(separator: "  ")).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                             Spacer(minLength: 0)
                         }
                         .padding(.vertical, 8)
@@ -1721,6 +1731,31 @@ struct ScreenroomReportView: View {
                     .buttonStyle(.plain)
                     if index < review.notes.count - 1 {
                         Divider().opacity(0.5)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Private messages with the crew (read only, from crew.json)
+
+    private var messageList: some View {
+        section("PRIVATE MESSAGES", trailing: "between you and the crew") {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(CrewMessagesRules.pageThreads(review.crewMessages).enumerated()), id: \.offset) { _, thread in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(thread.role.map { NoteByline.byline(name: thread.name, role: $0) } ?? thread.name)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(thread.messages, id: \.id) { m in
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(CrewMessagesRules.clock(m.at))
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced)).monospacedDigit()
+                                    .foregroundStyle(Brand.text).frame(width: 44, alignment: .leading)
+                                Text((m.from.id == CrewRules.hostId ? "You: " : "") + m.text)
+                                    .font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                                Spacer(minLength: 0)
+                            }
+                        }
                     }
                 }
             }

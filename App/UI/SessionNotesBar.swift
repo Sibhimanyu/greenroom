@@ -439,7 +439,7 @@ private struct SessionNotesBar: View {
                                stamp: notes.stampLabel,
                                timingRecording: notes.timingRecording,
                                count: notes.notes.count,
-                               last: notes.notes.last?.text,
+                               last: notes.notes.last.map(NoteByline.lastLine),
                                commit: notes.commit,
                                blockReason: notes.blockReason,
                                close: notes.toggle)
@@ -608,14 +608,21 @@ struct SessionNotesPanelView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(notes.notes.reversed()) { note in
+                            let line = NoteByline.line(for: note, live: true)
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(ScreenroomAnalysisPane.stamp(note.atMs))
                                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundStyle(.secondary)
-                                Text(note.text)
-                                    .font(.system(size: 13))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .textSelection(.enabled)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(line.caption).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(line.words)
+                                        .font(.system(size: 13))
+                                        .textSelection(.enabled)
+                                    if !line.reactions.isEmpty {
+                                        Text(line.reactions.map(\.label).joined(separator: "  ")).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }

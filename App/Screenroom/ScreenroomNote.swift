@@ -77,6 +77,10 @@ struct ScreenroomNote: Codable, Identifiable, Hashable {
     /// finds it again. Absent for notes that did not come from the service.
     var crewId: String? = nil
 
+    /// Who reacted to it and how (`NoteReactions.set` names the four), from the service. Absent for a note nobody reacted to
+    /// and for every line written before reactions existed.
+    var reactions: [String: [NoteReactor]]? = nil
+
     /// Still 2, though v2's `author` field is gone again.
     ///
     /// v2 added an author so more than one evaluator could write into one
@@ -98,6 +102,12 @@ struct ScreenroomNote: Codable, Identifiable, Hashable {
         let seconds = total % 60
         return String(format: "%d:%02d", minutes, seconds)
     }
+}
+
+/// Someone who reacted to a note: the service's id and name (the host is `"host"`).
+struct NoteReactor: Codable, Hashable {
+    var id: String
+    var name: String
 }
 
 /// The author of a note that is not the host's own: who, by the service's id, and as what.

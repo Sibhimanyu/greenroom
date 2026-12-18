@@ -78,6 +78,7 @@
     if (reason === "replaced") return { rejoin: false, message: "Another presenter took over." };
     if (reason === "removed") return { rejoin: false, message: "The host removed you from presenting." };
     if (reason === "closed") return { rejoin: false, message: "The host ended the session." };
+    if (reason === "room-screen") return { rejoin: false, message: "The host switched the room screen to the presenter\u2019s laptop. You\u2019re no longer needed on stage." };
     if (reason === "rotated") return { rejoin: false, message: "The host started a new session. Enter the code to ask to join again." };
     return { rejoin: false, message: "Greenroom ended the presentation." };
   };
@@ -162,7 +163,24 @@
   // The frame rate the page aims for (docs/specs/stage-webrtc.md S18). `macFps` is what the Mac's `caps` says (60 only while its
   // Projector is open); the connection check's verdict may cap it: only a great (or not yet judged) connection keeps 60. Mirrors
   // `ProjectorPacing.targetFPS` on the Mac.
-  Rules.targetFps = function (macFps, verdict) { return macFps >= 60 && (!verdict || verdict === "great") ? 60 : 30; };
+  // `standby` (several presenters, this one not on air): 2 fps, whatever else.
+  Rules.targetFps = function (macFps, verdict, standby) { return standby === true ? 2 : macFps >= 60 && (!verdict || verdict === "great") ? 60 : 30; };
+  // Hot switch between presenters (the Mac lets in up to 4; one is on air, the rest stand by). `caps.standby` is present only when
+  // several presenters are possible. A standby page sends a small, slow picture so the next switch is instant.
+  Rules.STANDBY = { width: 320, fps: 2, bitrate: 150000 };
+  Rules.roleState = function (caps) { return caps && typeof caps.standby === "boolean" ? (caps.standby ? "standby" : "onair") : ""; };
+  Rules.roleWords = function (state) {
+    if (state === "standby") return { badge: "Standing by", line: "You\u2019re connected. The host will put you on." };
+    if (state === "onair") return { badge: "On air", line: "" };
+    return { badge: "", line: "" };
+  };
+  // The standby picture for a source of srcW x srcH: at most 320 wide, even numbers, never larger than the source, shape kept.
+  Rules.standbyLevel = function (srcW, srcH) {
+    const S = Rules.STANDBY;
+    if (!(srcW > 0) || !(srcH > 0)) return { fps: S.fps, size: null, bitrate: S.bitrate };
+    const k = Math.min(1, S.width / srcW);
+    return { fps: S.fps, size: { w: Math.max(2, Math.floor(srcW * k / 2) * 2), h: Math.max(2, Math.floor(srcH * k / 2) * 2) }, bitrate: S.bitrate };
+  };
   // The best ladder step for a target: 60 starts at step 0, 30 at step 1.
   Rules.startStep = function (fps) { return fps >= 60 ? 0 : 1; };
   // The step after the target changed from `oldFps` to `newFps`: a ceiling moves the step only when the target no longer
@@ -174,7 +192,7 @@
     return step;
   };
   // What the track fallback may send (RTCRtpSender encoding): 6 Mbps at 30 fps, 9 at 60.
-  Rules.trackTune = function (fps) { return fps >= 60 ? { maxBitrate: 9000000, maxFramerate: 60 } : { maxBitrate: 6000000, maxFramerate: 30 }; };
+  Rules.trackTune = function (fps, standby) { if (standby === true) return { maxBitrate: Rules.STANDBY.bitrate + 100000, maxFramerate: Rules.STANDBY.fps }; return fps >= 60 ? { maxBitrate: 9000000, maxFramerate: 60 } : { maxBitrate: 6000000, maxFramerate: 30 }; };
   Rules.videoStep = function (step) { return LADDER[Math.max(0, Math.min(LADDER.length - 1, step | 0))]; };
   // A size inside 1920x1080 at `scale`, even numbers (H.264), never larger than the source.
   Rules.fitSize = function (w, h, scale) {

@@ -868,3 +868,19 @@ test('watchdog: a stream with no event (ping included) for 45 s is stale; a long
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, woke: true }), 'reopen');
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, force: true }), 'reopen');
 });
+
+test('hot switch: only a presenter card that is not standing by shows the live picture', () => {
+  const st = { presenter: { connected: true } };
+  assert.strictEqual(R.cardShowsLive({ isPresenter: true, onAir: true }), true);
+  assert.strictEqual(R.cardShowsLive({ isPresenter: true, standby: false }), true);
+  assert.strictEqual(R.cardShowsLive({ isPresenter: true, standby: true }), false);
+  assert.strictEqual(R.cardShowsLive({ id: 'slide1' }), false);
+  const sb = R.presenterThumb(st, { isPresenter: true, standby: true, thumb: 'presenter', thumbRev: 3 });
+  assert.strictEqual(sb.has, false);
+  assert.strictEqual(sb.label, 'Standing by');
+  assert.strictEqual(R.presenterThumb(st, { isPresenter: true, thumb: 'presenter', thumbRev: 3 }).has, true);
+  assert.strictEqual(R.cardSub({ isPresenter: true, standby: true }), 'Connected');
+  assert.strictEqual(R.cardSub({ isPresenter: true }), 'Live from the presenter');
+  assert.strictEqual(R.cardSub({ isPresenter: true, onAir: true }), 'Showing');
+  assert.strictEqual(R.cardSub({ id: 's' }), 'Slide');
+});

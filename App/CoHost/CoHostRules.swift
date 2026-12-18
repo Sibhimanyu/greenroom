@@ -696,11 +696,14 @@ enum CoHostRules {
         var onAir: Bool, isPresenter: Bool
         var thumb: String?
         var thumbRev: Int
+        /// Hot switch (stage-webrtc S28): a presenter who is connected but not the one on air; only present (true) then.
+        var standby: Bool? = nil
 
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
             try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(onAir, forKey: .onAir)
             try c.encode(isPresenter, forKey: .isPresenter); try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
+            try c.encodeIfPresent(standby, forKey: .standby)
         }
     }
 
@@ -877,9 +880,13 @@ enum CoHostRules {
                               thumb: thumbs[key] == nil ? nil : key, thumbRev: thumbs[key] ?? 0)
         }
         let slides = i.slideCards.map { card -> SlideCard in
-            let key = thumbKey("slide", card.id)
+            // The Mac uploads ONE live presenter picture (`slide-presenter`): it is the on-air presenter's, whichever slot that is.
+            // A presenter who stands by has no picture here, only its name and "Standing by".
+            let key = card.isPresenter ? presenterThumbKey : thumbKey("slide", card.id)
+            let none = card.standby
             return SlideCard(id: card.id, title: card.title, onAir: card.onAir, isPresenter: card.isPresenter,
-                             thumb: thumbs[key] == nil ? nil : key, thumbRev: thumbs[key] ?? 0)
+                             thumb: none || thumbs[key] == nil ? nil : key, thumbRev: none ? 0 : thumbs[key] ?? 0,
+                             standby: card.isPresenter && card.standby ? true : nil)
         }
         // Newest first, at most 100: a long list must still fit one snapshot.
         let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {

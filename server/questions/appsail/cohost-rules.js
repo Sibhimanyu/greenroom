@@ -47,7 +47,8 @@ const ACTIONS = {
   record: none, togglePause: none, stopRecording: none, keepRecording: none, end: none,
   pickLayout: (a) => { const preset = idv(a.preset); return preset ? { preset } : null; },
   toggleCamera: (a) => { const cameraId = str(a.cameraId, 200); return cameraId ? { cameraId } : null; },
-  usePresentation: none, stopPresenting: none, removePresenter: none,
+  usePresentation: none, stopPresenting: none,
+  removePresenter: (a) => (a.slot === undefined ? {} : Number.isInteger(a.slot) && a.slot >= 1 && a.slot <= 4 ? { slot: a.slot } : null),   // which presenter slot (1..4); none = slot 1
   goToSlide: (a) => (Number.isInteger(a.to) && a.to >= 0 && a.to <= 100000 ? { to: a.to } : null),
   setJoinCard: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   clearQuestion: none,

@@ -922,7 +922,7 @@
       const cards = (st.layoutCards || []).map((c) => '<button type="button" class="lopt" aria-pressed="' + !!c.selected + '" data-local="confirm" data-val="layout:' + esc(c.id) + '"' + (isBusy("pickLayout", { preset: c.id }) ? ' aria-busy="true" disabled' : macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") +
         '><span class="pic"><img class="thumbimg" alt="" loading="lazy" src="' + thumbUrl(c.thumb, c.thumbRev) + '"></span><span class="nm">' + esc(c.title) + '</span><span class="tick">' + ic("check") + "</span></button>").join("");
       const thumbs = (st.slideCards || []).map((c) => '<div class="thumbw' + (flashId === c.id ? " flash" : "") + '" data-sid="' + esc(c.id) + '"><button type="button" class="thumb" aria-pressed="' + !!c.onAir + '" data-local="confirm" data-val="screen:' + esc(c.id) + '"' + (isBusy("pickSlide", { slideId: c.id }) ? ' aria-busy="true" disabled' : macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + '><span class="pic">' + (c.isPresenter ? presImg(st, c) : '<img class="thumbimg" alt="" loading="lazy" src="' + thumbUrl(c.thumb, c.thumbRev) + '">') +
-        '<span class="tick">' + ic("check") + '</span></span><span class="nm">' + esc(c.title) + '</span><span class="sub">' + (c.onAir ? "Showing" : c.isPresenter ? "Live from the presenter" : "Slide") + "</span></button>" +
+        '<span class="tick">' + ic("check") + '</span></span><span class="nm">' + esc(c.title) + '</span><span class="sub">' + R.cardSub(c) + "</span></button>" +
         (c.isPresenter ? "" : '<button type="button" class="ibtn tmore" data-local="slidesheet" data-val="' + esc(c.id) + '" aria-label="More for ' + esc(c.title) + '">' + ic("more", "sm") + "</button>") + "</div>").join("");
       const add = upload ? '<div class="drop"><b>' + esc(upload.name) + "</b><span>" + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>"
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
@@ -1590,7 +1590,7 @@
         return '<p class="hlab">Room screen will show</p><div class="hbig tb">' + thumbFor(to, scr) + live + '</div><p class="hname">' + esc(to.title) + "</p>" +
           (cur ? '<div class="hnow"><span class="hsmall tb">' + thumbFor(cur, scr) + "</span><span>Now: " + esc(cur.title) + "</span></div>" : "");
       };
-      const sig = () => { const cs = state.slideCards || [], pc = cs.find((c) => c.isPresenter), on = cs.find((c) => c.onAir); return { pt: pc ? R.presenterThumbSig(R.presenterThumb(state, pc)) : "", has: !!(pc && pc.thumb), on: on ? on.id : "" }; };
+      const sig = () => { const cs = state.slideCards || [], pcs = cs.filter((c) => c.isPresenter), on = cs.find((c) => c.onAir); return { pt: pcs.map((pc) => pc.id + ":" + R.presenterThumbSig(R.presenterThumb(state, pc))).join(","), has: pcs.some((pc) => pc.thumb), on: on ? on.id : "" }; };
       const body = build();
       return { title: scr ? "Change what is on the screen?" : "Change the layout?", body, rebody: scr ? build : null, sig: scr ? sig : null, verb: "switch", done: "Switched", ms: R.HOLD_MS.switch, tone: "", run: () => send(scr ? "pickSlide" : "pickLayout", scr ? { slideId: id } : { preset: id }) };
     }

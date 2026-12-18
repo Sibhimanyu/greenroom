@@ -1415,3 +1415,41 @@ test('S27 the browser gates: any desktop browser that can capture may knock; the
   assert.strictEqual(Rules.setupStep({ canCapture: true, hasScreenDetails: false, projector: false }), 'browser');
   assert.strictEqual(Rules.setupStep({ canCapture: true, hasScreenDetails: false }), 'browser');
 });
+
+test('hot switch: role state and words come from caps.standby only', () => {
+  assert.strictEqual(Rules.roleState({ standby: true }), 'standby');
+  assert.strictEqual(Rules.roleState({ standby: false }), 'onair');
+  assert.strictEqual(Rules.roleState({}), '');
+  assert.strictEqual(Rules.roleState({ standby: 'yes' }), '');
+  assert.strictEqual(Rules.roleState(null), '');
+  assert.deepStrictEqual(Rules.roleWords('onair'), { badge: 'On air', line: '' });
+  assert.deepStrictEqual(Rules.roleWords('standby'), { badge: 'Standing by', line: 'You’re connected. The host will put you on.' });
+  assert.strictEqual(Rules.roleWords('').badge, '');
+});
+
+test('hot switch: the standby level is small, slow, even and never larger than the source', () => {
+  assert.deepStrictEqual(Rules.STANDBY, { width: 320, fps: 2, bitrate: 150000 });
+  const a = Rules.standbyLevel(1920, 1080);
+  assert.deepStrictEqual(a, { fps: 2, size: { w: 320, h: 180 }, bitrate: 150000 });
+  const b = Rules.standbyLevel(1470, 956);
+  assert.ok(b.size.w <= 320 && b.size.w % 2 === 0 && b.size.h % 2 === 0);
+  assert.ok(Math.abs(b.size.w / b.size.h - 1470 / 956) < 0.02);
+  assert.deepStrictEqual(Rules.standbyLevel(200, 100).size, { w: 200, h: 100 });
+  assert.deepStrictEqual(Rules.standbyLevel(201, 101).size, { w: 200, h: 100 });
+  assert.strictEqual(Rules.standbyLevel(0, 0).size, null);
+});
+
+test('hot switch: standby drops the target frame rate and the track tune; two-argument calls are unchanged', () => {
+  assert.strictEqual(Rules.targetFps(60, 'great', true), 2);
+  assert.strictEqual(Rules.targetFps(30, '', true), 2);
+  assert.strictEqual(Rules.targetFps(60, 'great', false), 60);
+  assert.strictEqual(Rules.targetFps(60, 'great'), 60);
+  assert.deepStrictEqual(Rules.trackTune(30, true), { maxBitrate: 250000, maxFramerate: 2 });
+  assert.deepStrictEqual(Rules.trackTune(30), { maxBitrate: 6000000, maxFramerate: 30 });
+});
+
+test('hot switch: bye with reason room-screen says why, and does not rejoin', () => {
+  const b = Rules.byeAction({ reason: 'room-screen' });
+  assert.strictEqual(b.rejoin, false);
+  assert.strictEqual(b.message, 'The host switched the room screen to the presenter’s laptop. You’re no longer needed on stage.');
+});

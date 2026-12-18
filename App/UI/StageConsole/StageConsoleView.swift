@@ -42,6 +42,8 @@ struct StageConsoleActions {
     var usePresentation: () -> Void = {}
     var stopPresenting: () -> Void = {}
     var removePresenter: () -> Void = {}
+    /// Hot switch: remove one presenter of several (its card's menu).
+    var removePresenterSlot: (Int) -> Void = { _ in }
     var goToSlide: (Int) -> Void = { _ in }
     var setJoinCard: (Bool) -> Void = { _ in }
     var clearQuestion: () -> Void = {}
@@ -137,6 +139,11 @@ struct StageConsoleModel {
     /// S15: the host's own slides, after the layout cards, and their small pictures.
     var slideCards: [OwnSlideRules.Card] = []
     var slideThumbnails: [String: CGImage] = [:]
+    /// Hot switch (stage-webrtc S28): each presenter's small live picture, by slot (only while two or more are in).
+    var presenterImages: [Int: CGImage] = [:]
+    /// The knock card's Allow words ("Allow as presenter 2" while others are in), and why it cannot run (nil when a slot is free).
+    var knockAllowTitle = StageKnockRules.allow
+    var knockAllowBlock: String?
     /// The presenter's screen right now (small, about every 3 s); nil while there is no picture.
     var presenterThumbnail: CGImage?
 
@@ -587,6 +594,7 @@ struct StageConsoleSidebar: View {
     private func knockRow(_ knock: Knock) -> some View {
         KnockRow(text: StageKnockRules.wantsToPresent(knock.label),
                  detail: StageKnockRules.browserLine(label: knock.label, browser: knock.browser),
+                 allowTitle: model.knockAllowTitle, allowBlock: model.knockAllowBlock,
                  allow: { model.actions.allowKnock(knock.id) }, decline: { model.actions.declineKnock(knock.id) })
     }
 
@@ -797,6 +805,9 @@ struct KnockRow: View {
     let text: String
     /// A quiet line under the sentence (the presenter's browser); nil for none.
     var detail: String? = nil
+    /// "Allow", or "Allow as presenter 2" when it matters which slot; says why not when four presenters are already in.
+    var allowTitle = StageKnockRules.allow
+    var allowBlock: String?
     let allow: () -> Void
     let decline: () -> Void
     /// A second way to let them in ("Make operator", C10); nil for none.
@@ -814,7 +825,7 @@ struct KnockRow: View {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if let secondaryAllow { Button(secondaryAllow.title, action: secondaryAllow.action) }
-                Button(StageKnockRules.allow, action: allow).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                Button(allowTitle, action: allow).buttonStyle(.borderedProminent).tint(Brand.buttonFill).unavailable(because: allowBlock)
                 Button(StageKnockRules.decline, action: decline)
             }
         }
@@ -1028,7 +1039,9 @@ struct StageConsoleContent: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(Color(.sRGB, red: PictureLook.backdrop.red, green: PictureLook.backdrop.green, blue: PictureLook.backdrop.blue))
-                    if card.isPresenter, let live = model.presenterThumbnail {
+                    if let slot = card.slot, let live = model.presenterImages[slot] {
+                        Image(decorative: live, scale: 1).resizable().scaledToFit()
+                    } else if card.isPresenter, card.slot == nil, let live = model.presenterThumbnail {
                         Image(decorative: live, scale: 1).resizable().scaledToFit()
                     } else if card.isPresenter {
                         Image(systemName: "display").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary)
@@ -1041,16 +1054,32 @@ struct StageConsoleContent: View {
                     .font(.system(size: 11, weight: card.onAir ? .semibold : .regular))
                     .foregroundStyle(card.onAir ? .primary : .secondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
+                if let slot = card.slot {
+                    // Hot switch: who feeds the room now and who stands by; the number is the key that picks it.
+                    Text("\(slot) \u{00B7} \(card.standby ? HotSwitchRules.standingByWord : HotSwitchRules.onAirWord)")
+                        .font(.system(size: 10)).foregroundStyle(card.standby ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.link))
+                        .lineLimit(1)
+                }
             }
             .padding(6)
             .frame(width: width)
         }
         .greenroomTile(role: .choice(selected: card.onAir), radius: 10)
-        .help(card.isPresenter ? OwnSlideRules.presenterHelp : OwnSlideRules.cardHelp(card.title))
-        .accessibilityLabel(card.title)
+        .help(card.slot.map { HotSwitchRules.tileHelp(title: card.title, onAir: !card.standby, slot: $0) } ?? (card.isPresenter ? OwnSlideRules.presenterHelp : OwnSlideRules.cardHelp(card.title)))
+        .accessibilityLabel(card.slot.map { "\(card.title), presenter \($0), \(card.standby ? HotSwitchRules.standingByWord : HotSwitchRules.onAirWord)" } ?? card.title)
         .accessibilityAddTraits(card.onAir ? .isSelected : [])
+        .background {
+            // The number keys 1 to 4 pick a presenter by slot (no modifier; a text field in front keeps its own keys).
+            if let slot = card.slot {
+                Button("") { model.actions.pickSlide(card.id) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(slot)")), modifiers: [])
+                    .opacity(0).accessibilityHidden(true)
+            }
+        }
         .contextMenu {
-            if !card.isPresenter {
+            if let slot = card.slot {
+                Button(StageConsoleRules.removePresenterTitle, role: .destructive) { model.actions.removePresenterSlot(slot) }
+            } else if !card.isPresenter {
                 Button(OwnSlideRules.removeTitle, role: .destructive) { model.actions.removeSlide(card.id) }
             }
         }

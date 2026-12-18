@@ -186,6 +186,21 @@ MainActor.assumeIsolated {
             render(page(m), size: size, dark: dark, "room-screen-\(name)-\(tag)-1512x945")
         }
         room("laptop", place: .presenterLaptop, display: .none)
+        // Hot switch (stage-webrtc S28): three presenters in the Screen row, Marcus on air; the knock card says which slot Allow takes.
+        @MainActor func picker(_ name: String, onAir: Int, ownSlideOnAir: Bool = false) {
+            var m = baseModel()
+            m.hopPlace = .thisMac; m.roomDisplay = .ready; m.projectorWindowOpen = true
+            m.projector = RoomScreenChoice.bar(place: .thisMac, windowOpen: true, display: .ready, link: .off, displayName: "DELL U2720Q")
+            let tiles = HotSwitchRules.tiles([.init(slot: 1, name: "Priya"), .init(slot: 2, name: "Marcus"), .init(slot: 3, name: "Lena")], onAir: onAir)
+            m.slideCards = OwnSlideRules.cards([.init(id: "s1", name: "Intro", file: "s1.png")], onAir: ownSlideOnAir ? .init(id: "s1") : nil, presenters: tiles, presenterOnAir: onAir)
+            m.presenterImages = [1: sampleScreen(tint: 0.0) ?? sampleScreen()!, 2: sampleScreen(tint: 0.25) ?? sampleScreen()!, 3: sampleScreen(tint: 0.5) ?? sampleScreen()!]
+            m.knock = Knock(id: "k2", label: "Dev")
+            m.knockAllowTitle = HotSwitchRules.allowTitle(place: .thisMac, occupied: [1, 2, 3])
+            render(page(m), size: size, dark: dark, "screen-picker-\(name)-\(tag)-1512x945")
+        }
+        picker("marcus-on-air", onAir: 2)
+        picker("priya-on-air", onAir: 1)
+        picker("own-slide-on-air", onAir: 1, ownSlideOnAir: true)
         room("thismac-on", place: .thisMac, display: .ready, open: true)
         room("thismac-off", place: .thisMac, display: .ready)
         room("thismac-nodisplay", place: .thisMac, display: .none)
@@ -238,11 +253,11 @@ MainActor.assumeIsolated {
 }
 
 /// A made-up presenter screen: a dark editor with a few coloured lines.
-func sampleScreen() -> CGImage? {
+func sampleScreen(tint: CGFloat = 0) -> CGImage? {
     let w = 320, h = 180
     guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-    c.setFillColor(CGColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    c.setFillColor(CGColor(red: 0.06 + tint * 0.3, green: 0.09, blue: 0.16 + (0.5 - tint) * 0.2, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
     let lines: [(CGFloat, CGFloat, CGFloat, CGColor)] = [(28, 140, 70, CGColor(red: 0.47, green: 0.75, blue: 0, alpha: 1)), (40, 124, 110, CGColor(red: 0.49, green: 0.83, blue: 0.99, alpha: 1)),
                                                       (40, 108, 84, CGColor(red: 0.99, green: 0.9, blue: 0.54, alpha: 1)), (28, 92, 50, CGColor(red: 0.47, green: 0.75, blue: 0, alpha: 1)),
                                                       (40, 76, 130, CGColor(red: 0.49, green: 0.83, blue: 0.99, alpha: 1)), (40, 60, 96, CGColor(red: 0.98, green: 0.66, blue: 0.83, alpha: 1))]

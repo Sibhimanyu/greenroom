@@ -637,8 +637,13 @@
   // a `thumbRev` that bumps with each new picture), else a labelled placeholder that says why there is no picture.
   Rules.PRES_NONE = "No presenter yet";
   Rules.PRES_WAITING = "Waiting for the picture";
+  Rules.PRES_STANDBY = "Standing by";
+  // Which presenter cards draw the Mac's live picture: a presenter card that is not standing by (the Mac's picture is the on-air one).
+  Rules.cardShowsLive = (c) => !!(c && c.isPresenter && c.standby !== true);
+  Rules.cardSub = (c) => (c.onAir ? "Showing" : c.isPresenter ? (c.standby === true ? "Connected" : "Live from the presenter") : "Slide");
   Rules.presenterThumb = (st, card) => {
     const p = pres(st), c = card || ((st && st.slideCards) || []).find((x) => x.isPresenter) || {};
+    if (c.standby === true) return { has: false, key: "", rev: 0, label: Rules.PRES_STANDBY };   // hot switch: connected, not feeding the room: no picture
     if (c.thumb) return { has: true, key: c.thumb, rev: c.thumbRev || 0, label: "" };
     return { has: false, key: "", rev: 0, label: p.connected ? Rules.PRES_WAITING : Rules.PRES_NONE };
   };

@@ -9,9 +9,15 @@ const MAX_PENDING_KNOCKS = 5;
 const KNOCK_TTL_MS = 2 * 60 * 1000;     // a knock the host does not answer in 2 minutes expires
 const KNOCK_KEEP_MS = 10 * 60 * 1000;   // answered or expired knocks stay readable this long
 const MAX_LABEL = 40;
-const ROLES = ['host', 'presenter', 'hop'];   // `hop`: the one device that shows the Projector's picture (docs/specs/stage-hop.md)
+const MAX_PRESENTERS = 4;                     // presenter slots per room: slot 1 is role `presenter`, slots 2..4 are `presenter2`..`presenter4`
+// Role of presenter slot n (1..4), or null. Slot 1 keeps the plain name so old pages and old Macs keep working.
+function presenterRole(n) { return Number.isInteger(n) && n >= 1 && n <= MAX_PRESENTERS ? (n === 1 ? 'presenter' : 'presenter' + n) : null; }
+const PRESENTER_ROLES = Array.from({ length: MAX_PRESENTERS }, (_, i) => presenterRole(i + 1));
+function isPresenterRole(role) { return PRESENTER_ROLES.includes(role); }
+function slotNumber(role) { const i = PRESENTER_ROLES.indexOf(role); return i < 0 ? null : i + 1; }
+const ROLES = ['host', ...PRESENTER_ROLES, 'hop'];   // `hop`: the one device that shows the Projector's picture (docs/specs/stage-hop.md)
 const KINDS = ['presenter', 'hop'];           // what a knock is for
-const KICK_REASONS = ['removed', 'ended'];    // the host's own reasons for ending a hop device (`ended`: the Projector is back on the Mac)
+const KICK_REASONS = ['removed', 'ended', 'room-screen'];    // the host's own reasons for ending a device (`ended`: the Projector is back on the Mac; `room-screen`: this slot became the room screen)
 const MAX_SIGNAL_BYTES = 32 * 1024;   // an offer with video is ~6 KB; this is generous
 const MAILBOX_CAP = 200;              // signals kept per direction
 const MAILBOX_BYTES = 512 * 1024;     // all signals kept for one session
@@ -22,7 +28,7 @@ const MAX_STREAMS_TOTAL = 1000;
 const MAX_STREAMS_PER_IP = 8;
 
 // Who a role talks to: a presenter or a hop device talks to the host only; the host may talk to either.
-function canSend(from, to) { return from === 'host' ? (to === 'presenter' || to === 'hop') : to === 'host' && (from === 'presenter' || from === 'hop'); }
+function canSend(from, to) { return from === 'host' ? (to !== 'host' && isRole(to)) : to === 'host' && isRole(from); }
 function isRole(r) { return ROLES.includes(r); }
 function cleanKind(k) { return KINDS.includes(k) ? k : 'presenter'; }
 // Who a signal to the host came from. Items made before `from` existed (and every presenter's) have none: they are the presenter's.
@@ -108,5 +114,5 @@ function sseFrame(item) {
 
 module.exports = {
   SIGNAL_TYPES, CLIENT_SIGNAL_TYPES, MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_LABEL, cleanName, describeAgent, cleanBrowser, knockLabel, ROLES, MAX_SIGNAL_BYTES, MAILBOX_CAP, MAILBOX_BYTES, MAILBOX_TTL_MS, MAX_SESSIONS, STREAMS_PER_ROLE, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP,
-  KINDS, KICK_REASONS, canSend, cleanKind, fromOf, isRole, validateSignal, newMailbox, pushSignal, pruneMailbox, signalsAfter, parseAfter, sseFrame,
+  KINDS, KICK_REASONS, MAX_PRESENTERS, PRESENTER_ROLES, presenterRole, isPresenterRole, slotNumber, canSend, cleanKind, fromOf, isRole, validateSignal, newMailbox, pushSignal, pruneMailbox, signalsAfter, parseAfter, sseFrame,
 };

@@ -368,6 +368,8 @@ targets:
       - path: App/Recording/TakeFiles.swift
       - path: App/Recording/TakeFolderRules.swift
       - path: App/Recording/TakeEditDocument.swift
+      - path: App/Recording/TakeVersionRules.swift
+      - path: App/Recording/TakeVersionStore.swift
       - path: App/Recording/TakeFolder.swift
       - path: App/Recording/FinishedVideoRules.swift
       - path: App/Recording/FinishedVideo.swift

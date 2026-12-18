@@ -638,3 +638,59 @@ the editor the whole time (Back did nothing). Pure decisions: `App/Editor/Editor
   the rest of the app does). A failure also sets the editor's error message.
 
 Not checked in the running app: all of the above (build and unit tests only).
+
+## P8. Versions instead of edited sessions (R137 to R150)
+
+Owner: for a smooth over-the-cloud experience an edit is stored as versions with a history, not as a new session; Watch shows
+the latest version; saving is instant and a video file is made only to export. This prepares sharing a session folder through
+Zoho WorkDrive (synced file by file, edited from more than one Mac). Pure parts: `App/Recording/TakeVersionRules.swift`; disk:
+`TakeVersionStore.swift`; drawing a version: `App/Editor/VersionRender.swift`; screens: `App/Editor/VersionViews.swift`;
+tests: `Tests/TakeVersionRulesTests.swift`.
+
+- R137 A version is a frozen copy of the take's edit document (`TakeEditDocument`: trim, cuts, splits, speed, crop, joins, text and
+  arrows, music, effects, voice mix, the arrangement with its timed edits, the Timeline removals). It lives in
+  `<take>.versions/`, one file per version, written once and never changed: `<id>.version.json` with `format`, `id`,
+  `created`, `author` (the Mac user's full name), `parent` (the version it was made from), `summary` (length after the edits,
+  counts) and `edit`. `<id>` is `20261218T101500Z-a1b2c3d4` (creation time and eight random hex characters), so two Macs
+  saving at once never write the same file. Names use only [0-9TZ-a-f.-_] and never depend on case.
+- R138 Version numbers (Version 1, 2, 3) are display only: the position by creation time, deleted versions counted so a number
+  never moves. There is NO index file. The list is always built by reading the folder, so there is nothing shared to conflict.
+- R139 A name and note are `<id>.meta.json` (small, replaced whole, the newest `updated` wins when copies exist). Delete writes
+  `<id>.deleted` (a tombstone); nothing is unlinked. Undo removes the tombstone. A version deleted more than 30 days ago goes to
+  the Mac's Trash (never unlinked), when the take is next opened. The recording and its layers are never deleted by any of it.
+- R140 Save (toolbar, ⌘S, and the Save choices in the leave dialogs) keeps the working draft as the next version: instant,
+  nothing is rendered, the toast says "Saved as Version 3". The working draft stays `<take>.edit.json` (autosave, atomic as
+  before). "Unsaved changes" means the draft differs from the latest version (with no version yet: any edit). Saving again with
+  nothing new says "Nothing new to save."
+- R141 Watch plays the latest saved version by default, composed live from the layers and the edit (the export's own
+  composition and drawing, `VersionRender.playerItem`), not the unsaved draft. A take with no versions plays as before.
+  A version that arrives from another Mac becomes "Latest" while Watch is open. A version that cannot be drawn falls back to
+  the plain recording.
+- R142 Watch has a version picker above the timeline: "Version 3 · Latest" with the list (number, name, date) and
+  "Original recording". "Export Video…" sits beside it for the shown version.
+- R143 The editor toolbar has "Versions" (history sheet) and "Export…". The history lists newest first: number, name, a
+  "Latest" mark, date, author, length and counts, the note, and Watch, Restore as Draft and More (Rename…, Delete…).
+  Restore as Draft makes the version the working draft and reopens the take on it; with unsaved changes it asks first ("Replace
+  your unsaved changes?"). Delete asks ("Delete Version 3?"); the only version may be deleted (Watch then plays the original).
+  "Recently deleted" lists tombstoned versions with Undo Delete.
+- R144 Reading is tolerant. A damaged, cut-short or newer-format file is listed as "This version can't be opened" and never stops
+  the others; unknown fields are ignored. A copy made by a sync tool ("x (1).json", "x 2.json", "conflicted copy") is read as
+  the version it holds and ignored when that version is already there. `format` is 1; a newer file is skipped, and a future
+  format 2 reader upgrades by reading format 1 as it is.
+- R145 A video file is made only by Export: the Save panel (starting in Documents/Greenroom/Exports, a file name of letters,
+  digits, dot, dash), format and size as before, in the background with the pill, the notification and the keep-awake of R91
+  to R96 (those now say "Exporting", "Exported"). The editor exports the working draft; Watch exports the shown version
+  (`VersionRender.recipe`, the same recipe the editor builds). No session folder is made, no `editedFrom` link is written.
+- R146 Files are written through `NSFileCoordinator`, atomically (temp file in the same folder, renamed), and `VersionList`
+  presents the session folder (`NSFilePresenter`) so the history and "Latest" refresh when files arrive, and when the app comes
+  to the front.
+- R147 Paths in a version: a joined take or music file inside the session folder, or in a sibling folder, is stored relative to
+  the session folder (`relativePath`, at most one `..`), with the absolute path kept as the fallback; both are read, the
+  relative one first when the file exists. Files elsewhere stay absolute (reported below).
+- R148 Old "– Edited" sessions stay as they are: normal sessions, shown after their source (R88). New saves never make one.
+  `EditOrigin` still opens an old saved video on its original.
+- R149 Everything the old render applied is in the document (checked against `currentRecipe`): trim, cuts, speed, crop, joins,
+  text/arrow/blur marks, background music, effects (clicks, keys, auto-zoom), the voice mix, the arrangement and its timed edits
+  (Follow person is stored as camera edits), the Timeline removals. Not in it, and so not in a version: the export format and
+  size (chosen at Export), the "Edit from layers" switch (a version always draws from the layers when the take has them).
+- R150 Not checked in the running app: all of the above (build and unit tests only).

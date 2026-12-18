@@ -20,7 +20,8 @@ final class TakeFolderTests: XCTestCase {
         XCTAssertEqual(TakeFiles.layersFolder(for: take).lastPathComponent, "Morning layers")
         XCTAssertEqual(TakeFiles.voicesFolder(for: take).lastPathComponent, "Morning voices")
         XCTAssertTrue(TakeFiles.isLayersFolder(name: "Morning layers"))
-        XCTAssertEqual(TakeFiles.owned(by: take).count, 2 + TakeFiles.Sidecar.allCases.count)
+        XCTAssertEqual(TakeFiles.versionsFolder(for: take).lastPathComponent, "Morning.versions")
+        XCTAssertEqual(TakeFiles.owned(by: take).count, 3 + TakeFiles.Sidecar.allCases.count)
     }
 
     // Spec: studio-recording R64

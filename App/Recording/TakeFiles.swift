@@ -55,6 +55,8 @@ enum TakeFiles {
     /// Folders beside the take: the layers (`Take layers/`) and the voices (`Take voices/`).
     static let layersFolderSuffix = " layers"
     static let voicesFolderSuffix = " voices"
+    /// The saved versions of the edit: `<take>.versions/` (`TakeVersionStore`).
+    static let versionsFolderSuffix = ".versions"
 
     /// Files that live in the SESSION folder, not beside one take.
     static let markerName = "take-in-progress.json"
@@ -66,6 +68,7 @@ enum TakeFiles {
 
     static func layersFolder(for take: URL) -> URL { companionFolder(take, suffix: layersFolderSuffix) }
     static func voicesFolder(for take: URL) -> URL { companionFolder(take, suffix: voicesFolderSuffix) }
+    static func versionsFolder(for take: URL) -> URL { companionFolder(take, suffix: versionsFolderSuffix) }
     static func isLayersFolder(name: String) -> Bool { name.hasSuffix(layersFolderSuffix) }
 
     private static func companionFolder(_ take: URL, suffix: String) -> URL {
@@ -83,7 +86,7 @@ enum TakeFiles {
 
     /// Everything that belongs to the take apart from its MP4: the two folders, then every sidecar.
     static func owned(by take: URL) -> [URL] {
-        [voicesFolder(for: take), layersFolder(for: take)] + Sidecar.allCases.map { url($0, for: take) }
+        [voicesFolder(for: take), layersFolder(for: take), versionsFolder(for: take)] + Sidecar.allCases.map { url($0, for: take) }
     }
 }
 

@@ -1,6 +1,7 @@
 import Foundation
 
-/// The decisions behind "a save keeps running when you leave the editor" (editor-redesign R91 to R136).
+/// The decisions behind "an export keeps running when you leave the editor" (editor-redesign R91 to R96, R145; a Save is a
+/// version now, `TakeVersionRules`, and renders nothing).
 /// Pure: `EditorViewModel` and the views apply them.
 // Spec: editor-redesign R91
 enum EditorSaveRules {
@@ -29,22 +30,7 @@ enum EditorSaveRules {
     /// Starting a save while another runs is the only thing refused.
     static func canStart(saveRunning: Bool) -> Bool { !saveRunning }
 
-    static let alreadyRunning = "A save is already running."
-
-    /// What a save that finished does to the editor.
-    enum Finish: Equatable {
-        /// Nothing is open: show the saved card.
-        case showCard
-        /// The saved take is still open: close it and show the card (the editor's start page).
-        case closeAndShowCard
-        /// Another video is open now: leave it alone and say so in a toast.
-        case toastOnly
-    }
-
-    static func finish(openSource: URL?, savedFrom: URL) -> Finish {
-        guard let openSource else { return .showCard }
-        return openSource == savedFrom ? .closeAndShowCard : .toastOnly
-    }
+    static let alreadyRunning = "An export is already running."
 
     /// A banner is for someone who is not looking at the save finish: the app is behind another one, or the
     /// editor no longer shows this take.
@@ -67,14 +53,14 @@ enum EditorSaveRules {
     }
 
     static func indicatorText(name: String, fraction: Double) -> String {
-        "Saving \(name)\u{2026} \(percent(fraction))%"
+        "Exporting \(name)\u{2026} \(percent(fraction))%"
     }
 
-    static func savedTitle(_ name: String) -> String { "Saved \(name)" }
-    static let savedBody = "It's in your Recordings, ready to share."
-    static func failedTitle(_ name: String) -> String { "Could not save \(name)" }
+    static func savedTitle(_ name: String) -> String { "Exported \(name)" }
+    static let savedBody = "The video file is ready to share."
+    static func failedTitle(_ name: String) -> String { "Could not export \(name)" }
 
     /// Quit while a save runs.
-    static let quitTitle = "A save is still running."
-    static let quitMessage = "Quit and stop it? The video being saved will not be made."
+    static let quitTitle = "An export is still running."
+    static let quitMessage = "Quit and stop it? The video being exported will not be made."
 }

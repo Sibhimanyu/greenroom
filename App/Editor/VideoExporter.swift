@@ -149,7 +149,7 @@ enum VideoExporter {
 
     /// The whole audio mix: the voices' balance (from `EditComposition`, the
     /// same function the preview uses) and the optional background music.
-    private static func audioMix(recipe: ExportRecipe, built: EditComposition.Built) async throws -> AVAudioMix? {
+    static func audioMix(recipe: ExportRecipe, built: EditComposition.Built) async throws -> AVAudioMix? {
         let overlay = try await overlayParameters(recipe: recipe, composition: built.composition)
         return EditComposition.audioMix(for: built, volumes: recipe.voiceVolumes,
                                         extra: overlay.map { [$0] } ?? [])

@@ -258,5 +258,5 @@ enum InspectorRules {
 
     // MARK: The footer
 
-    static func footerNote() -> String { "Saving makes a new recording. This one stays as it is." }
+    static func footerNote() -> String { "Save keeps your edits as a version. This recording stays as it is." }
 }

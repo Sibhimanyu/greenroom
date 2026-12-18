@@ -20,12 +20,6 @@ final class EditorSaveRulesTests: XCTestCase {
         XCTAssertFalse(EditorSaveRules.canStart(saveRunning: true))
     }
 
-    func testFinishNeverClosesADifferentVideo() {
-        XCTAssertEqual(EditorSaveRules.finish(openSource: a, savedFrom: a), .closeAndShowCard)
-        XCTAssertEqual(EditorSaveRules.finish(openSource: nil, savedFrom: a), .showCard)
-        XCTAssertEqual(EditorSaveRules.finish(openSource: b, savedFrom: a), .toastOnly)
-    }
-
     func testBannerOnlyWhenNobodyWatches() {
         XCTAssertFalse(EditorSaveRules.shouldNotify(viewerOnThisTake: true, appActive: true))
         XCTAssertTrue(EditorSaveRules.shouldNotify(viewerOnThisTake: false, appActive: true))
@@ -43,7 +37,7 @@ final class EditorSaveRulesTests: XCTestCase {
     }
 
     func testWords() {
-        XCTAssertEqual(EditorSaveRules.indicatorText(name: "Take 2", fraction: 0.376), "Saving Take 2\u{2026} 37%")
+        XCTAssertEqual(EditorSaveRules.indicatorText(name: "Take 2", fraction: 0.376), "Exporting Take 2\u{2026} 37%")
         XCTAssertEqual(EditorSaveRules.percent(1.4), 100)
         XCTAssertEqual(EditorSaveRules.percent(-1), 0)
         for text in [EditorSaveRules.alreadyRunning, EditorSaveRules.quitMessage, EditorSaveRules.savedBody,

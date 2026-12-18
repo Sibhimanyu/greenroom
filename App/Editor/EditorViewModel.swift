@@ -229,7 +229,7 @@ final class EditorViewModel: ObservableObject {
         hold: .editorSave, log: { CoordinatorController.sessionLog($0) },
         beginLine: "Keeping the Mac awake while saving an edit.",
         endLine: "The Mac may sleep again (the save ended).")
-    private var exportFolder: URL?
+    private var exportOutput: URL?
     /// The one editor of the app (set when it is made): the app delegate asks it before quitting.
     static weak var current: EditorViewModel?
 
@@ -248,6 +248,8 @@ final class EditorViewModel: ObservableObject {
     @Published var savedExportURL: URL?
     // Export options dialog state.
     @Published var showExportOptions = false
+    /// The history of saved versions (`VersionHistorySheet`).
+    @Published var showVersionHistory = false
     @Published var exportFormat: ExportFormat = .mp4
     @Published var exportQuality: ExportQuality = .fullHD
     /// File name for the export (no extension) — shown as "Save as" in the
@@ -277,10 +279,24 @@ final class EditorViewModel: ObservableObject {
     }
 
     /// Any edit state worth warning about before closing the video.
+    /// "Unsaved changes": the working draft is not what the latest saved version holds (`VersionRules`).
     var hasUnsavedEdits: Bool {
-        !cuts.isEmpty || cropRect != nil || !mergeClips.isEmpty
-            || trimStart > 0.05 || trimEnd < duration - 0.05
-            || overlayAudioURL != nil || hasAnyEnhancement || hasLayerEdits || !takeCompose.arrangement.isEmpty
+        guard hasVideo, documentReady else { return false }
+        return VersionRules.hasUnsavedChanges(draft: versionDraft(), latest: versions.latestEdit)
+    }
+
+    /// The saved versions of the open take (`<take>.versions/`), kept current as files arrive.
+    let versions = VersionList()
+    /// The Timeline panel's removals as the draft holds them (they are part of a version, not Edit mode's to change).
+    var draftRemovals = TimelineEdits()
+    /// A version the history asked Watch to show; the Watch page picks it up.
+    @Published var watchVersionRequest: String?
+
+    /// Everything a version keeps: Edit mode's state and the removals.
+    func versionDraft() -> TakeEditDocument {
+        var d = currentEditDocument()
+        d.removals = draftRemovals
+        return d
     }
 
     // MARK: the take's edit document (EditorEditDocument.swift)
@@ -799,7 +815,7 @@ final class EditorViewModel: ObservableObject {
 
     /// Clusters clicks (gaps > 3s split), zooms to 1.8× around their running
     /// center, follows, then eases back out.
-    private static func zoomKeyframes(
+    static func zoomKeyframes(
         fromFinalClicks clicks: [(t: Double, x: Double, y: Double)]) -> [EditedEffects.ZoomKeyframe] {
         guard !clicks.isEmpty else { return [] }
         let zoom = 1.8
@@ -1014,6 +1030,8 @@ final class EditorViewModel: ObservableObject {
             takeCompose.onChange = { [weak self] in self?.layersChanged() }
             takeCompose.onArrangementChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
             await takeCompose.open(take: mediaURL)
+            draftRemovals = document.removals
+            versions.watch(take: mediaURL)
             await restoreEditDocument(document)
 
             previewSignature = []
@@ -1555,37 +1573,51 @@ final class EditorViewModel: ObservableObject {
             arrangement: takeCompose.arrangement)
     }
 
-    func exportPanelAndRun() {
-        guard sourceURL != nil, let recipe = currentRecipe() else { return }
-        // Only a second save is refused; leaving the editor never is (editor-redesign R91).
+    /// "Export video": the working draft, as the editor shows it now, rendered to a file. A video file is for sharing; saving
+    /// the edit is `saveVersion()`, which renders nothing.
+    func exportDraft(to outputURL: URL) {
+        guard let take = sourceURL, let recipe = currentRecipe() else { return }
         guard EditorSaveRules.canStart(saveRunning: isExporting) else {
             errorMessage = EditorSaveRules.alreadyRunning
             return
         }
-        // Save writes the take's edit document first and renders from the original take: the edit stays re-openable.
+        // The draft is written first, so what is exported is what opens again.
         saveEditDocument()
-        let format = exportFormat
-        let maxHeight = exportQuality.maxHeight
-        // The "Save as" name comes from the export sheet; the file lands in a
-        // NEW session folder next to the original (EditorConfig), so the edit
-        // is its own recording and the original is never touched.
-        var name = exportName.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "/", with: "-")
-        if name.isEmpty { name = defaultExportName() }
-        guard let originalURL = sourceURL else { return }
-        let folder: URL
-        do {
-            folder = try EditorConfig.makeEditedSessionFolder(for: originalURL)
-        } catch {
-            errorMessage = "Could not create the folder for the edit: \(error.localizedDescription)"
+        runExport(recipe: recipe, take: take, to: outputURL)
+    }
+
+    /// "Export video" for a saved version, from Watch or the history: the version's own edit, rendered from the original take.
+    func exportVersion(_ entry: VersionEntry, take: URL, to outputURL: URL) {
+        guard EditorSaveRules.canStart(saveRunning: isExporting) else {
+            errorMessage = EditorSaveRules.alreadyRunning
             return
         }
-        let outputURL = folder.appendingPathComponent(name).appendingPathExtension(format.fileExtension)
+        guard let edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else {
+            errorMessage = VersionRules.cannotOpenLine + "."
+            return
+        }
+        // Shown at once (the pill), while the recipe is built.
+        exportingSource = take
+        exportingName = Self.takeName(for: take)
+        isExporting = true
+        exportProgress = 0
+        Task {
+            guard let recipe = await VersionRender.recipe(take: take, edit: edit) else {
+                isExporting = false
+                errorMessage = "Could not read this version's video to export it."
+                return
+            }
+            runExport(recipe: recipe, take: take, to: outputURL)
+        }
+    }
 
+    private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL) {
+        let format = exportFormat
+        let maxHeight = exportQuality.maxHeight
         let takeName = Self.takeName(for: originalURL)
         exportingSource = originalURL
         exportingName = takeName
-        exportFolder = folder
+        exportOutput = outputURL
         isExporting = true
         exportProgress = 0
         exportMessage = nil
@@ -1593,6 +1625,7 @@ final class EditorViewModel: ObservableObject {
 
         exportTask = Task {
             do {
+                try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try await VideoExporter.export(recipe: recipe, to: outputURL,
                                                hevc: format.isHEVC, maxHeight: maxHeight,
                                                fileType: format.fileType) { [weak self] fraction in
@@ -1601,18 +1634,21 @@ final class EditorViewModel: ObservableObject {
                     }
                 }
                 isExporting = false
-                exportFolder = nil
-                EditorConfig.writeMetadata(forEditIn: folder, source: originalURL)
-                finishSave(of: originalURL, name: takeName, to: outputURL)
+                exportOutput = nil
+                lastExportURL = outputURL
+                exportMessage = EditorSaveRules.savedTitle(outputURL.lastPathComponent)
+                if EditorSaveRules.shouldNotify(viewerOnThisTake: sourceURL == originalURL, appActive: NSApp.isActive) {
+                    Notifier.post(title: EditorSaveRules.savedTitle(takeName), body: EditorSaveRules.savedBody)
+                }
             } catch is CancellationError {
                 isExporting = false
-                exportFolder = nil
+                exportOutput = nil
                 exportMessage = nil
-                try? FileManager.default.removeItem(at: folder)
+                try? FileManager.default.removeItem(at: outputURL)
             } catch {
                 isExporting = false
-                exportFolder = nil
-                try? FileManager.default.removeItem(at: folder)
+                exportOutput = nil
+                try? FileManager.default.removeItem(at: outputURL)
                 errorMessage = "Export failed: \(error.localizedDescription)"
                 if EditorSaveRules.shouldNotify(viewerOnThisTake: sourceURL == originalURL, appActive: NSApp.isActive) {
                     Notifier.post(title: EditorSaveRules.failedTitle(takeName), body: error.localizedDescription)
@@ -1621,37 +1657,78 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
-    /// A save finished. The editor may have moved on since it began: close the video only when it is still the saved
-    /// take, never a different one opened later (editor-redesign R92).
-    private func finishSave(of originalURL: URL, name: String, to outputURL: URL) {
-        let notify = EditorSaveRules.shouldNotify(viewerOnThisTake: sourceURL == originalURL, appActive: NSApp.isActive)
-        switch EditorSaveRules.finish(openSource: sourceURL, savedFrom: originalURL) {
-        case .closeAndShowCard:
-            // The editing session is finished: return to the editor's start page, with the saved file offered in a card.
-            closeVideo()
-            savedExportURL = outputURL
-        case .showCard:
-            savedExportURL = outputURL
-        case .toastOnly:
-            exportMessage = EditorSaveRules.savedTitle(name)
-        }
-        if notify { Notifier.post(title: EditorSaveRules.savedTitle(name), body: EditorSaveRules.savedBody) }
-    }
-
-    /// Quit asked to stop the save: cancel it and take its half-made folder away now, as the process is ending.
+    /// Quit asked to stop the export: cancel it and take its half-made file away now, as the process is ending.
     func abandonSaveForQuit() {
         exportTask?.cancel()
-        if let exportFolder { try? FileManager.default.removeItem(at: exportFolder) }
+        if let exportOutput { try? FileManager.default.removeItem(at: exportOutput) }
     }
 
     func cancelExport() {
         exportTask?.cancel()
     }
 
-    /// "<source name> (edited)" — the prefill for the export's Save-as name.
+    /// The prefill for the export's file name (no extension): letters, digits, dot, dash and underscore only.
     func defaultExportName() -> String {
-        guard let sourceURL else { return "Recording (edited)" }
-        return Self.takeName(for: sourceURL) + " (edited)"
+        guard let sourceURL else { return "Recording-edit" }
+        return VersionRules.safeName(Self.takeName(for: sourceURL), limit: 40) + "-edit"
+    }
+
+    /// Asks where the exported video goes (the Exports folder in Documents to begin with), then exports the working draft there.
+    func exportDraftChoosingFile() {
+        let name = VersionRules.safeName(exportName, limit: 60)
+        DispatchQueue.main.async { [self] in
+            if let url = Self.chooseExportURL(name: name, format: exportFormat) { exportDraft(to: url) }
+        }
+    }
+
+    /// The Save panel for an export. Nil when cancelled.
+    static func chooseExportURL(name: String, format: ExportFormat) -> URL? {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("Greenroom", isDirectory: true).appendingPathComponent("Exports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let panel = NSSavePanel()
+        panel.directoryURL = folder
+        panel.nameFieldStringValue = name + "." + format.fileExtension
+        panel.allowedContentTypes = [format == .mov ? .quickTimeMovie : .mpeg4Movie]
+        panel.canCreateDirectories = true
+        panel.title = "Export video"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Keeps the working draft as the next version: instant, nothing is rendered (docs/specs/editor-redesign.md R140).
+    @discardableResult
+    func saveVersion() -> TakeVersion? {
+        guard hasVideo, documentReady, let take = sourceURL else { return nil }
+        // The draft is on disk first, so a version and the draft never disagree after a crash.
+        saveEditDocument()
+        draftRemovals = TakeFolder.readEdit(of: take).removals
+        let draft = versionDraft()
+        guard VersionRules.hasUnsavedChanges(draft: draft, latest: versions.latestEdit) else {
+            exportMessage = VersionRules.alreadySaved
+            return nil
+        }
+        do {
+            let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take, parent: versions.latest?.id)
+            versions.refresh()
+            objectWillChange.send()
+            errorMessage = nil
+            exportMessage = versions.entries.first { $0.id == version.id }.map(VersionRules.savedMessage) ?? "Saved"
+            return version
+        } catch {
+            errorMessage = "Could not save the version. Check that the folder is writable."
+            return nil
+        }
+    }
+
+    /// "Restore as draft": the version becomes the working draft and the take opens again on it. The caller has asked about
+    /// unsaved changes first (`VersionRules.restoreNeedsAsk`).
+    func restoreVersionAsDraft(_ entry: VersionEntry) async {
+        guard let take = sourceURL, let edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else { return }
+        // Nothing the editor holds may be written over the draft while it is replaced.
+        documentReady = false
+        TakeFolder.saveEdit(edit, for: take)
+        await load(url: take)
+        exportMessage = "Restored \(VersionRules.title(entry)) as the working draft"
     }
 
     /// The name someone gave the take, when it has one (editor-redesign R13), else its file name.
@@ -1666,6 +1743,8 @@ final class EditorViewModel: ObservableObject {
         follow.reset()
         saveEditDocument()
         documentReady = false
+        versions.stop()
+        draftRemovals = TimelineEdits()
         player.pause()
         player.replaceCurrentItem(with: nil)
         sourceURL = nil

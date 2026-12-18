@@ -31,6 +31,8 @@ struct SessionDetailToolbar: ToolbarContent {
     var onUndo: () -> Void = {}
     var onRedo: () -> Void = {}
     var onSave: () -> Void = {}
+    var onHistory: () -> Void = {}
+    var onExport: () -> Void = {}
     var onShare: () -> Void = {}
     /// While editing (P6, R77): the line under the title and the session's takes to switch to.
     var takeLine: String?
@@ -81,12 +83,16 @@ struct SessionDetailToolbar: ToolbarContent {
                 if canSave {
                     Button(action: onSave) { Text("Save") }
                         .buttonStyle(.borderedProminent)
-                        .help("Save the edits as a new recording")
+                        .help("Keep these edits as a new version (\u{2318}S)")
                 } else {
                     Button(action: onSave) { Text("Save") }
                         .disabled(true)
-                        .help("Nothing to save yet")
+                        .help("Everything is in the latest version")
                 }
+                Button(action: onHistory) { Label("Versions", systemImage: "clock.arrow.circlepath") }
+                    .help("The saved versions of this edit")
+                Button(action: onExport) { Label("Export\u{2026}", systemImage: "square.and.arrow.up") }
+                    .help("Make a video file of these edits to share")
             } else {
                 Button(action: onShare) {
                     Label("Share\u{2026}", systemImage: "square.and.arrow.up")
@@ -187,7 +193,9 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
                     canUndo: editor.canUndo, canRedo: editor.canRedo,
                     canSave: editor.hasVideo && editor.hasUnsavedEdits,
                     onUndo: { editor.undo() }, onRedo: { editor.redo() },
-                    onSave: { editor.showExportOptions = true },
+                    onSave: { editor.saveVersion() },
+                    onHistory: { editor.showVersionHistory = true },
+                    onExport: { editor.showExportOptions = true },
                     onShare: { showShare.toggle() },
                     takeLine: editor.takeLine, takeRows: editor.takeSwitchRows,
                     onPickTake: { editor.requestTakeSwitch(to: $0) },

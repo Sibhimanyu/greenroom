@@ -147,6 +147,12 @@ struct RecordingsView: View {
     @State private var confirmingRemoveEditingFiles = false
     /// R64.3: the player is composing the take from its layers (an edit exists), so the chat and reactions are drawn by it, not over it.
     @State private var watchComposed = false
+    /// Versions of the take on the Watch page (R142): the list follows the folder, the choice is Watch's own.
+    @StateObject private var versionList = VersionList()
+    @State private var versionChoice = VersionRules.Choice.latest
+    /// What the player's item was built for: a version's id, "original", or "legacy" (a take with no versions and a draft arrangement).
+    @State private var playingVersion: String?
+    @State private var exportRequest: VersionExportRequest?
     @State private var timelineFilter = SessionTimelineMemory.filter
     @State private var search = ""
     /// What the sidebar shows. Persisted, because a teacher who marks
@@ -298,6 +304,8 @@ struct RecordingsView: View {
                 let wasEdited = editor.hasVideo
                 editor.closeVideo(); editor.savedExportURL = nil
                 if wasEdited, case .detail = page, duration > 0 { scrub(to: min(at, max(duration - 0.2, 0))) }
+                // A version saved while editing is what Watch shows now.
+                applyWatchVersion()
             }
             switch page {
             // Back on the grid: nothing is playing there.
@@ -438,6 +446,18 @@ struct RecordingsView: View {
         layers
         .sheet(isPresented: $review.showingSetup) {
             AnalysisSetupPanel(done: { review.showingSetup = false })
+        }
+        .sheet(item: $exportRequest) { request in
+            VersionExportSheet(entry: request.entry, take: request.take, done: { exportRequest = nil })
+                .environmentObject(editor)
+        }
+        .onChange(of: versionChoice) { applyWatchVersion() }
+        .onChange(of: versionList.entries) { applyWatchVersion() }
+        // The editor's history asked Watch to show one of its versions.
+        .onChange(of: editor.watchVersionRequest) { _, id in
+            guard let id else { return }
+            versionChoice = .version(id)
+            editor.watchVersionRequest = nil
         }
         .alert("Rename this session",
                isPresented: Binding(get: { renaming != nil },
@@ -852,6 +872,12 @@ struct RecordingsView: View {
     /// The one timeline under the picture; nothing without a recording.
     @ViewBuilder private func timeline(for session: Session) -> some View {
         if let selection {
+            VStack(spacing: 0) {
+            WatchVersionBar(list: versionList, choice: $versionChoice) { showing in
+                guard case .version(let entry) = showing else { return }
+                editor.exportName = EditorViewModel.exportName(for: entry, take: selection.url, format: editor.exportFormat)
+                exportRequest = VersionExportRequest(entry: entry, take: selection.url)
+            }
             SessionTimeline(duration: duration,
                             playhead: playhead,
                             isPlaying: isPlaying,
@@ -873,6 +899,7 @@ struct RecordingsView: View {
                             onMute: toggleMute,
                             onVolume: setVolume,
                             onFullScreen: toggleFullScreen)
+            }
         }
     }
 
@@ -977,6 +1004,8 @@ struct RecordingsView: View {
         coordinator.log("Removed the editing files of \(take.url.lastPathComponent) (\(EditingFilesRules.sizeText(freed))).")
         watchComposed = false
         loadTakeExtras(take)
+        // A version drawn from those layers is drawn from the recording's own picture now.
+        applyWatchVersion(force: true)
     }
 
     /// Edit mode's transcript: the same sentences, each one a way to cut.
@@ -1237,19 +1266,16 @@ struct RecordingsView: View {
                 .sink { size in stageAspect = SessionDetailRules.aspect(of: size) })
         }
         playerWatchers = watchers
-        // R64.3: an edit exists (a camera moved in Edit mode): watch the take composed from its layers.
-        if TakeFolder.hasArrangement(recording.url) {
-            let url = recording.url
-            Task {
-                guard let composed = await TakeComposedPlayback.item(for: url), player === item else { return }
-                let at = item.currentTime()
-                let wasPlaying = item.timeControlStatus != .paused
-                item.replaceCurrentItem(with: composed)
-                await item.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
-                if wasPlaying { item.play() }
-                watchComposed = true
-            }
+        // R141: Watch plays the latest saved version, composed live from the take's layers and its edit.
+        playingVersion = nil
+        versionList.watch(take: recording.url)
+        if let request = editor.watchVersionRequest {
+            versionChoice = .version(request)
+            editor.watchVersionRequest = nil
+        } else {
+            versionChoice = .latest
         }
+        applyWatchVersion()
         // Loaded, not played. Opening a class to read its transcript or copy
         // its link started the recording with sound, on a Mac that is often
         // in a staffroom.
@@ -1264,7 +1290,47 @@ struct RecordingsView: View {
         }
     }
 
+    /// Puts the player on what Watch should show: the chosen version (the latest by default), the original recording, or, for a
+    /// take with no versions, how it always played (composed from its draft arrangement when there is one).
+    private func applyWatchVersion(force: Bool = false) {
+        guard !isEditor, let recording = selection, let player else { return }
+        let showing = VersionRules.resolve(versionChoice, in: versionList.entries)
+        let key: String
+        switch showing {
+        case .version(let entry): key = entry.id
+        case .original: key = versionList.visible.isEmpty && versionChoice == .latest ? "legacy" : "original"
+        }
+        guard force || key != playingVersion else { return }
+        let first = playingVersion == nil
+        playingVersion = key
+        let url = recording.url
+        Task {
+            var built: AVPlayerItem?
+            switch showing {
+            case .version(let entry):
+                if let edit = TakeVersionStore.resolvedEdit(of: entry, take: url) { built = await VersionRender.playerItem(take: url, edit: edit) }
+            case .original:
+                if key == "legacy", TakeFolder.hasArrangement(url) { built = await TakeComposedPlayback.item(for: url) }
+            }
+            guard self.player === player, selection?.url == url, playingVersion == key else { return }
+            if key == "legacy", built == nil { return }
+            let item = built ?? AVPlayerItem(url: url)
+            let at = first || key != "legacy" ? CMTime.zero : player.currentTime()
+            let wasPlaying = player.timeControlStatus != .paused
+            player.replaceCurrentItem(with: item)
+            await player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
+            if wasPlaying { player.play() }
+            watchComposed = built != nil
+            if let seconds = try? await item.asset.load(.duration).seconds, seconds.isFinite, seconds > 0 { duration = seconds }
+            playerWatchers.append(item.publisher(for: \.presentationSize)
+                .receive(on: DispatchQueue.main)
+                .sink { size in stageAspect = SessionDetailRules.aspect(of: size) })
+        }
+    }
+
     private func teardownPlayer() {
+        playingVersion = nil
+        versionList.stop()
         WatchFullScreen.shared.close()
         stopSkipping()
         if let timeObserver { player?.removeTimeObserver(timeObserver) }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A small, calm card while the editor's save runs and the editor is not showing it (editor-redesign R93):
-/// "Saving <take>… 37%", a thin bar, Cancel. Clicking the words goes back to the editor. Drawn over every page.
+/// A small, calm card while an export runs and the editor is not showing it (editor-redesign R93):
+/// "Exporting <take>… 37%", a thin bar, Cancel. Clicking the words goes back to the editor. Drawn over every page.
 struct SaveProgressPill: View {
     let name: String
     let fraction: Double
@@ -27,7 +27,7 @@ struct SaveProgressPill: View {
             .help("Back to the editor")
             Button("Cancel", action: cancel)
                 .controlSize(.small)
-                .help("Stop saving. No file is made.")
+                .help("Stop exporting. No file is made.")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

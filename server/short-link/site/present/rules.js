@@ -540,56 +540,6 @@
   Rules.pickerSteps = function (platform) { return ["Entire screen", platform === "mac" ? "Choose a screen" : "Your laptop", "Share"]; };
   // Chrome's permission bubble: 16 px from the left, flush with the top of the page, about 336 wide.
   Rules.BUBBLE = { left: 16, top: 0, width: 336, height: 212 };
-  // The screens as a scaled map, like System Settings > Displays. `screens` = [{ left, top, width, height, isInternal, isPrimary }],
-  // `box` = { width, height }, `pad` the gap kept round the map. All screens keep their true relative positions and aspect.
-  // Returns { scale, ox, oy, minX, minY, rects: [{ x, y, w, h }] } in the box's pixels, centred.
-  Rules.fitScreens = function (screens, box, pad) {
-    pad = pad == null ? 0 : pad;
-    const list = (screens || []).filter((s) => s && s.width > 0 && s.height > 0);
-    if (!list.length || !(box && box.width > 0 && box.height > 0)) return { scale: 1, ox: 0, oy: 0, minX: 0, minY: 0, rects: [] };
-    const minX = Math.min.apply(null, list.map((s) => s.left)), minY = Math.min.apply(null, list.map((s) => s.top));
-    const maxX = Math.max.apply(null, list.map((s) => s.left + s.width)), maxY = Math.max.apply(null, list.map((s) => s.top + s.height));
-    const bw = maxX - minX, bh = maxY - minY;
-    const scale = Math.min(Math.max(1, box.width - 2 * pad) / bw, Math.max(1, box.height - 2 * pad) / bh);
-    const ox = (box.width - bw * scale) / 2, oy = (box.height - bh * scale) / 2;
-    return { scale, ox, oy, minX, minY, rects: list.map((s) => ({ x: ox + (s.left - minX) * scale, y: oy + (s.top - minY) * scale, w: s.width * scale, h: s.height * scale })) };
-  };
-  // A rectangle in the desktop's coordinates (the browser window: screenX, screenY, outerWidth, outerHeight) in the map's pixels.
-  Rules.mapRect = function (rect, fit) {
-    return { x: fit.ox + (rect.x - fit.minX) * fit.scale, y: fit.oy + (rect.y - fit.minY) * fit.scale, w: rect.w * fit.scale, h: rect.h * fit.scale };
-  };
-  // What is drawn when the browser did not say where the screens are: a laptop with the big screen to its right.
-  Rules.DEFAULT_SCREENS = [
-    { left: 0, top: 0, width: 1440, height: 900, isInternal: true, isPrimary: true },
-    { left: 1440, top: -180, width: 1920, height: 1080, isInternal: false, isPrimary: false },
-  ];
-  Rules.DEFAULT_WINDOW = { x: 120, y: 80, w: 1200, h: 740 };
-  // The whole map: `facts` = { screens, current (index of the screen this window is on, -1 unknown), win: { x, y, w, h } | null }.
-  // Labels: "Laptop" for the built-in screen (or the one this window is on, when nothing says which is built in), "Big screen" for
-  // the first other one, "Screen 3" after that. Falls back to the default side-by-side layout when the screens are unknown.
-  Rules.screenMap = function (facts, box, pad) {
-    facts = facts || {};
-    const known = !!(facts.screens && facts.screens.length);
-    let screens = known ? facts.screens : Rules.DEFAULT_SCREENS;
-    // the big screen just went away: the laptop alone is left, so a place is kept for it to the laptop's right
-    if (known && facts.phantomBig && screens.length < 2) {
-      const l = screens[0];
-      screens = screens.concat([{ left: l.left + l.width, top: l.top - Math.round(l.height * 0.2), width: 1920, height: 1080, isInternal: false, isPrimary: false, phantom: true }]);
-    }
-    let cur = known ? facts.current : 0;
-    let lap = screens.findIndex((s) => s.isInternal === true);
-    if (lap < 0) lap = cur >= 0 ? cur : 0;
-    if (!known || cur < 0) cur = lap;
-    let others = 0;
-    const fit = Rules.fitScreens(screens, box, pad);
-    const rects = screens.map((s, i) => {
-      const label = i === lap ? "Laptop" : ++others === 1 ? "Big screen" : "Screen " + (i + 1);
-      return Object.assign({ label, laptop: i === lap, current: i === cur, phantom: !!s.phantom, w0: s.width, h0: s.height }, fit.rects[i]);
-    });
-    const win = facts.win && facts.win.w > 0 && facts.win.h > 0 && known ? facts.win : Rules.DEFAULT_WINDOW;
-    const winOn = known ? win : Object.assign({}, win, { x: win.x + screens[lap].left, y: win.y + screens[lap].top });
-    return { known, rects, big: rects.findIndex((r) => !r.laptop), win: Rules.mapRect(winOn, fit), fit };
-  };
   // An arrow from (x1,y1) to (x2,y2) bowing sideways by `bend` (px, negative the other way): a curve and the arrowhead's points.
   Rules.arrowPath = function (x1, y1, x2, y2, bend, head) {
     head = head || 14; bend = bend || 0;
@@ -602,16 +552,6 @@
     return { d: "M" + f(x1) + " " + f(y1) + " Q" + f(cx) + " " + f(cy) + " " + f(bx) + " " + f(by),
       head: f(x2) + "," + f(y2) + " " + f(bx + wx) + "," + f(by + wy) + " " + f(bx - wx) + "," + f(by - wy) };
   };
-  // The soft pointer into the real top-right corner of a Mac's screen (Control Center, where AirPlay's Screen Mirroring lives).
-  // Only on a Mac; the small fix line already says what to choose.
-  Rules.extendCorner = function (platform) {
-    return platform === "mac" ? "Control Center \u203A Screen Mirroring \u203A Use As Separate Display" : "";
-  };
-  // The scene a step draws: one "stage" drawing serves extend, go, lost, confirm, back and live.
-  Rules.sceneOf = function (step) {
-    return ["extend", "go", "lost", "confirm", "live"].indexOf(step) >= 0 ? "stage" : step === "laptop" ? "" : step;
-  };
-
   // What to ask getDisplayMedia for: the whole laptop screen, never this tab, no switching to another surface afterwards. The picture
   // goes to the big screen too, so it is asked for at the screen's own pixels (`screen` = { width, height, dpr }).
   Rules.shareOptions = function (screen) {
@@ -697,6 +637,81 @@
   Rules.roomTransition = function (prev, next) { return prev === next ? null : Rules.roomMessage(next); };
   // Never a preview of the share on the laptop: only the big screen's own view (the full-screen element) holds the picture.
   Rules.showsPreview = function () { return false; };
+
+  // The Allow step (owner, 2026-12-18): while Chrome's own prompt is expected, one soft arrow points up at the corner it opens in; if the
+  // permission has not changed 6 s after the click, a line says where to look. `since`: ms time of the click (0: not waiting).
+  Rules.ALLOW = { arrowLabel: "Chrome asks up here", helpMs: 6000, helpLine: "Don\u2019t see it? Click the icon at the left of the address bar." };
+  Rules.allowArrow = function (o) { return !!(o && o.waiting); };
+  Rules.allowHelp = function (o) { return !!(o && o.waiting && o.since > 0 && o.now - o.since >= Rules.ALLOW.helpMs); };
+
+  // ---------- The laptop controls window (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.8)
+  // One tap on Go puts this tab full screen on the big screen AND opens a small controls window on the laptop (`controls.html`).
+  // The window carries no video: it talks to the tab over a BroadcastChannel and the tab keeps the capture.
+  const CTL = Rules.CONTROLS = {
+    path: "/present/controls.html", name: "greenroom-controls", width: 380, height: 520, margin: 16,
+    beatMs: 2000, closedMs: 6000, closeAfterStopMs: 3000,
+  };
+  // One channel per page load, so two presenters in one browser never hear each other and a reload reads as "closed".
+  Rules.controlsChannel = function (id) { return "greenroom-present-" + String(id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32); };
+  // Where the window goes: the laptop's own screen (isInternal), else a screen that is not the big one (the tab's target, else the
+  // tab's own), else the first. Top-right of that screen's available area (menu bar and Dock left out), clamped inside it.
+  // `screens`: [{ isInternal, left, top, width, height, availLeft?, availTop?, availWidth?, availHeight? }]; `target`: index of the
+  // big screen (-1 unknown); `current`: the index of the screen the tab is on now (-1 unknown).
+  Rules.controlsPlacement = function (screens, target, current, size) {
+    const list = screens || [], w0 = (size && size.width) || CTL.width, h0 = (size && size.height) || CTL.height;
+    let at = list.findIndex((s) => s && s.isInternal === true);
+    if (at < 0) at = list.findIndex((s, i) => i !== target && i === current);
+    if (at < 0) at = list.findIndex((s, i) => i !== target);
+    if (at < 0) at = list.length ? 0 : -1;
+    const s = at >= 0 ? list[at] : null;
+    const num = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
+    const rect = s ? {
+      left: num(s.availLeft, num(s.left, 0)), top: num(s.availTop, num(s.top, 0)),
+      width: num(s.availWidth, num(s.width, 0)) || w0 + 2 * CTL.margin, height: num(s.availHeight, num(s.height, 0)) || h0 + 2 * CTL.margin,
+    } : { left: 0, top: 0, width: w0 + 2 * CTL.margin, height: h0 + 2 * CTL.margin };
+    const width = Math.min(w0, rect.width), height = Math.min(h0, rect.height);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const left = clamp(rect.left + rect.width - width - CTL.margin, rect.left, rect.left + rect.width - width);
+    const top = clamp(rect.top + CTL.margin, rect.top, rect.top + rect.height - height);
+    return { screen: at, left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
+  };
+  Rules.controlsFeatures = function (p) { return "popup,width=" + p.width + ",height=" + p.height + ",left=" + p.left + ",top=" + p.top; };
+  // The tab's own state as the window needs it. live: the capture is running; roomState: "ok" on the big screen, "left" the tab left
+  // full screen or the big screen, "lost" the big screen disconnected; conn: the link to the Mac; step: the guide's step.
+  Rules.controlsRoomState = function (step, live) { return !live ? "left" : step === "lost" ? "lost" : step === "live" || step === "confirm" ? "ok" : "left"; };
+  Rules.controlsConn = function (state) { return state === "live" ? "ok" : state === "connecting" ? "connecting" : "lost"; };
+  Rules.controlsState = function (o) {
+    o = o || {};
+    const live = !!o.live;
+    return { t: "state", live, roomState: o.roomState === "ok" || o.roomState === "lost" ? o.roomState : "left",
+      conn: o.conn === "ok" || o.conn === "connecting" ? o.conn : "lost", step: String(o.step || "") };
+  };
+  Rules.controlsBeat = function () { return { t: "beat" }; };
+  // Whatever arrives on the channel, checked: a message of a known shape (normalised), else null.
+  Rules.controlsMessage = function (m) {
+    if (!m || typeof m !== "object") return null;
+    if (m.t === "state") return Rules.controlsState(m);
+    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye") return { t: m.t };
+    return null;
+  };
+  // The window has not heard the tab since `lastSeen` (ms): closed after CTL.closedMs.
+  Rules.controlsClosed = function (lastSeen, now) { return !(now - lastSeen < CTL.closedMs); };
+  // What the window shows. st: the last state heard (or null), seenLive: the capture was running at some point, closed: heartbeat gone.
+  // key: live | off (not on the big screen) | starting | stopped | closed. dot: ok | wait | bad. stop/back: which buttons show.
+  Rules.controlsView = function (st, seenLive, closed) {
+    const base = { stop: false, back: false, close: false, conn: "" };
+    if (closed) return Object.assign(base, { key: "closed", title: "Greenroom closed", line: "The page that was presenting is gone. Nothing is going to the big screen.", dot: "bad", close: true });
+    if (!st) return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Waiting for the Greenroom page.", dot: "wait" });
+    if (!st.live) {
+      if (seenLive) return Object.assign(base, { key: "stopped", title: "Presentation stopped", line: "Nothing is going to the big screen.", dot: "wait" });
+      return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Your slides are about to go to the big screen.", dot: "wait", stop: true });
+    }
+    const conn = st.conn === "ok" ? "Connected to Greenroom" : st.conn === "connecting" ? "Connecting to Greenroom…" : "Connection lost. Trying again…";
+    const dot = st.conn === "ok" ? "ok" : st.conn === "connecting" ? "wait" : "bad";
+    if (st.roomState === "ok") return Object.assign(base, { key: "live", title: "You’re live", line: "Your slides are on the big screen.", dot, conn, stop: true });
+    if (st.roomState === "lost") return Object.assign(base, { key: "off", title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on.", dot: "bad", conn, stop: true, back: true });
+    return Object.assign(base, { key: "off", title: "Not on the big screen", line: "Your slides left the big screen. Press Go in the Greenroom tab to put them back.", dot: "wait", conn, stop: true, back: true });
+  };
 
   // ---------- The host's slide on this page (docs/specs/stage-webrtc.md "The host's slide", stage-mode.md S15)
   // While the Mac has one of the host's own slides on air it sends it over `control`: `{"type":"hostslide","id":X}` (show X) or the

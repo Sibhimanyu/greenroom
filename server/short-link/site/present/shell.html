@@ -50,64 +50,14 @@
   </section>
 
   <section id="ready" class="screen" hidden aria-labelledby="readyTitle">
-    <div id="steps" class="steps" aria-hidden="true" hidden></div>
-
-    <!-- The scene: the whole window is the picture of the step. Drawn flat; neutral greys from the tokens; lime only on the one thing to act on. -->
+    <!-- The picture of the step (pictures.js puts the rendered WebP here); the callouts round Chrome's own prompt are drawn over it. -->
     <div id="pic" class="pic" aria-hidden="true">
-      <svg class="glyphs"><symbol id="person" viewBox="0 0 40 48"><circle cx="20" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" vector-effect="non-scaling-stroke"/><path d="M5 44Q5 27 20 27Q35 27 35 44" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/></symbol></svg>
-
-      <div id="s3d" class="s3d" hidden></div>
-      <div class="sc" data-pic="browser" hidden>
-        <svg class="art" viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet">
-          <rect class="k" x="80" y="40" width="640" height="440" rx="36"/>
-          <rect class="k" x="130" y="92" width="540" height="56" rx="28"/>
-          <rect class="g on-b" x="132" y="94" width="536" height="52" rx="26"/>
-        </svg>
-      </div>
-
-      <div class="sc" data-pic="stage" hidden>
-        <svg class="art stage" viewBox="-410 -150 790 550" preserveAspectRatio="xMidYMax meet">
-          <defs><clipPath id="c-call"><circle cx="118" cy="350" r="98"/></clipPath></defs>
-          <g id="isoG"></g>
-          <!-- the side of the laptop's base, magnified (flat inset): where the plug goes -->
-          <g data-p="call" transform="translate(-417 -131)">
-            <path class="lead" d="M200 292L388 160"/><circle class="lead-dot" cx="388" cy="160" r="5"/>
-            <circle class="call-bg" cx="118" cy="350" r="100"/>
-            <g clip-path="url(#c-call)">
-              <rect class="k base" x="10" y="326" width="216" height="54" rx="6"/>
-              <rect class="port" x="28" y="346" width="38" height="12" rx="6"/>
-              <rect class="port" x="112" y="346" width="28" height="12" rx="6"/><rect class="port" x="152" y="346" width="28" height="12" rx="6"/>
-              <circle class="port" cx="202" cy="352" r="6.5"/>
-              <g data-p="plug" style="--dx:-130px"><path class="cab" d="M86 352C64 352 66 394 24 394H-200"/>
-                <rect class="k f" x="84" y="342" width="28" height="20" rx="6"/><rect class="k f" x="110" y="348" width="26" height="8" rx="4"/></g>
-            </g>
-            <circle class="call-ring" cx="118" cy="350" r="100"/>
-            <circle data-p="ring" class="ring" cx="126" cy="352" r="14"/>
-          </g>
-        </svg>
-      </div>
-
-      <div class="sc" data-pic="allow" hidden>
-        <svg class="art" viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet">
-          <rect class="k" x="200" y="130" width="400" height="230" rx="34"/>
-          <rect class="k" x="236" y="262" width="150" height="56" rx="28"/><rect class="k" x="414" y="262" width="150" height="56" rx="28"/>
-          <rect class="k kg on-b" x="236" y="262" width="150" height="56" rx="28"/><path class="k on-b" d="M284 290l14 14 26-28"/>
-        </svg>
-      </div>
-
-      <div class="sc" data-pic="share" hidden>
-        <svg class="art" viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet">
-          <rect class="k" x="170" y="170" width="210" height="160" rx="30"/><rect class="k" x="420" y="170" width="210" height="160" rx="30"/>
-          <rect class="k kg on-b" x="170" y="170" width="210" height="160" rx="30"/>
-        </svg>
-      </div>
-
-      <div class="fade" aria-hidden="true"></div>
       <svg id="arrows" class="arrows" aria-hidden="true"><path class="aw-l"/><polygon class="aw-h"/><path class="aw-l"/><polygon class="aw-h"/><path class="aw-l"/><polygon class="aw-h"/></svg>
       <span id="chipA" class="achip" hidden></span><span id="chipB" class="achip" hidden></span><span id="chipC" class="achip" hidden></span>
     </div>
 
     <div id="cap" class="cap">
+      <div id="steps" class="steps" aria-hidden="true" hidden></div>
       <h1 id="readyTitle" tabindex="-1">Plug in the big screen</h1>
       <p id="readyLine" class="lede"></p>
       <button id="fixBtn" class="textbtn fixbtn" type="button" hidden>Show me where</button>
@@ -124,6 +74,9 @@
         <button id="stepNo" class="btn wide" type="button" hidden>No</button>
       </div>
       <p id="liveStatus" class="livestatus" hidden><span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span></p>
+      <p id="allowHelp" class="quiet" hidden></p>
+      <button id="ctlBtn" class="textbtn" type="button" hidden>Open controls on this laptop</button>
+      <p id="ctlNote" class="quiet" hidden>Your browser blocked the controls window. Allow pop-ups for this page, then press the button.</p>
       <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the big screen.</p>
       <p id="error" class="error" role="alert" hidden></p>
       <button id="errorAgain" class="btn" type="button" hidden>Share again</button>

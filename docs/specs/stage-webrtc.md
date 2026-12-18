@@ -532,3 +532,33 @@ HDMI unplugged or AirPlay dropped: macOS moves the full-screen tab onto the lapt
 - Extended again: the Go step ("Put Greenroom on the big screen", one tap), then live and `{"type":"room","state":"ok"}`.
 - Demo: `?step=live&fake=letterbox#demo-setup` has a button (key D) "Pretend the big screen disconnected / reconnected".
 - Not run live: a real unplug or AirPlay drop (whether Chrome reports `isExtended` false at once, or only after `screenschange`).
+
+### S13.8 The laptop controls window (owner, 2026-12-18)
+Before, stopping meant moving the cursor onto the big screen. Now ONE tap on Go does two things: this tab goes full screen on the big screen exactly as before
+(the capture stays in this tab and plays in its own `<video>`; no re-encoding, no routing of the stream; the WebRTC send is unchanged), and a small
+Greenroom controls window opens on the laptop screen.
+- Open: in the Go click handler `present.js` `goBig` calls `requestFullscreen({screen})` first, then `ctlOpen()`:
+  `window.open('/present/controls.html#<id>', 'greenroom-controls', 'popup,width=380,height=520,left=..,top=..')`. Placement is `rules.js`
+  `controlsPlacement` (the internal screen, else one that is not the big screen; top right of its `availLeft/availTop/availWidth/availHeight`,
+  16 px in, clamped inside it). The window name is reused, so a second Go focuses the open window.
+- Blocked: `window.open` returned null. The Go step says "Your browser blocked the controls window..." and shows "Open controls on this laptop"
+  (also shown whenever the capture is running, the step is go, lost or confirm and the window is closed; a closed window is seen by polling `win.closed`
+  from `render`). The tab on the big screen has no Stop of its own: Esc leaves full screen, the Go step shows, the button opens the controls from a
+  click on the laptop. The window is never needed to keep presenting; closing it changes nothing else.
+- Wire (BroadcastChannel `greenroom-present-<id>`, `<id>` random per page load, so two presenters in one browser never meet and a reload reads as
+  closed): tab to window `{t:'state', live, roomState:'ok'|'left'|'lost', conn:'ok'|'connecting'|'lost', step}` on every change, `{t:'beat'}` every
+  2 s, `{t:'bye'}` on pagehide; window to tab `{t:'hello'}` on open (the tab answers with state), `{t:'stop'}`, `{t:'back'}`. Shapes: `rules.js`
+  `controlsState`, `controlsMessage`.
+- Stop in the window is the existing Stop path (`stopPresenting("")`: tell the Mac `stop`, end the capture, leave full screen, back to the guide). The
+  window then shows "Presentation stopped" and closes itself after 3 s (a Close button too, in case the browser refuses `window.close()`).
+- Back: a window cannot grant full screen. "Put it back on the big screen" focuses the tab (`opener.focus()`, and the tab `window.focus()`es on `back`)
+  where the Go step is waiting; the window says to press Go. Shown when the tab is not on the big screen (`roomState` `left` or `lost`).
+- Closed: no beat for 6 s (`controlsClosed`) or a `bye`: "Greenroom closed" with a Close button.
+- No video, ever: the window shows words, the connection dot and buttons (`controlsView` decides them). `controls.html` is a never-edited
+  bootstrap like `index.html` (Slate caches a year); `controls.css`, `controls.js` and `rules.js` load with `?t=`.
+- Demo: `/present/#demo-setup` (auto) uses the real browser APIs with no network; Go opens the controls with the connection shown as ok.
+  `controls.html?demo=live|off|lost|stopped|closed|starting` (`&conn=`) on localhost shows one state; screenshots in `.context/controls/`.
+- Tests: `present.test.js` (placement, messages, heartbeat verdict, views); a headless run checked the channel (state, stopped, bye).
+- Not run live (needs a real two-screen Chrome): that Chrome grants a popup on another screen plus full screen from the same click in this order
+  (fullscreen first, then open); the popup landing top right of the laptop; Stop from the window leaving full screen on the big screen; the
+  window staying in front while the tab is full screen elsewhere; the heartbeat while the tab is full screen on an AirPlay screen.

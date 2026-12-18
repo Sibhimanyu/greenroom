@@ -9,7 +9,7 @@
 (function () {
   // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
   // Also overlay.js (the cards' look and motion, shared with motion.html), loaded the same way.
-  var pending = ["/shared/api.js", "/present/overlay.js", "/present/stage-line.js"].filter(function (src) { return !(src.indexOf("api") > 0 ? window.GreenroomApi : src.indexOf("overlay") > 0 ? window.GreenroomOverlay : window.GreenroomStageLine); });
+  var pending = ["/shared/api.js", "/present/overlay.js"].filter(function (src) { return !(src.indexOf("api") > 0 ? window.GreenroomApi : window.GreenroomOverlay); });
   if (!pending.length) return main();
   var left = pending.length;
   pending.forEach(function (src) {
@@ -21,7 +21,6 @@
   const Rules = window.GreenroomRules;
   const $ = (id) => document.getElementById(id);
   const Api = window.GreenroomApi;
-  const StageLine = window.GreenroomStageLine;
   // Production unless the code is only known to development (shared/api.js); set before any call with a code.
   let API = Api.DEFAULT;
   let STAGE = API + "/api/stage";
@@ -36,7 +35,7 @@
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
     leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), stepBtn: $("stepBtn"), stepNo: $("stepNo"), pic: $("pic"), steps: $("steps"), cap: $("cap"), fixBtn: $("fixBtn"), leftLine: $("leftLine"), arrows: $("arrows"), chipA: $("chipA"), chipB: $("chipB"), chipC: $("chipC"), liveStatus: $("liveStatus"),
-    pill: $("pill"), pillText: $("pillText"),
+    pill: $("pill"), pillText: $("pillText"), ctlBtn: $("ctlBtn"), allowHelp: $("allowHelp"), foot: document.querySelector("#ready .foot"), ctlNote: $("ctlNote"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
     ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
     error: $("error"), errorAgain: $("errorAgain"),
@@ -66,6 +65,10 @@
   let details = null, wasLost = false, permState = "unknown", wasLive = false, tried = [], targetIdx = -1, asked = null, roomSent = "ok", surface = "", stopped = false, copied = false;
   let stream = null, presenting = false, tuneTimer = 0, lastTune = "", idleTimer = 0;
   let sf = null;                                            // the sharp-still watcher of the live picture (S16)
+  // The laptop controls window (rules.js controls*, S13.8): carries no video, talks to this tab over a BroadcastChannel.
+  let allowSince = 0, allowTimer = 0;   // the click on Allow screens, until the permission resolves
+  const ctl = { id: Math.random().toString(36).slice(2, 10), ch: null, win: null, last: "", msg: null, blocked: false, demo: false };
+  try { if (window.BroadcastChannel) ctl.ch = new BroadcastChannel(Rules.controlsChannel(ctl.id)); } catch (_) {}
   // First-start timing (owner, 2026-12-15: slow connection start): ms since the code was entered, sent once as `timing`.
   const T = { t0: 0, marks: {}, sent: false, pair: "" };
   function tMark(k) { if (T.t0 && T.marks[k] == null) T.marks[k] = performance.now() - T.t0; }
@@ -101,6 +104,7 @@
   function setConn(state, text) {
     el.chip.dataset.state = state; el.chipText.textContent = text;
     setPill(state, state === "live" ? "Connected" : text);
+    ctlSync();
     if (scr === "connect") showConnect(state === "connecting" && retryN > 0 ? "reconnecting" : state);
   }
   function setPill(state, text) { el.pill.dataset.state = state; el.pillText.textContent = text; }
@@ -119,6 +123,7 @@
   function leaveFullscreen() { if (fake) { fake.fs = false; return; } try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
   function screen(which) {                                  // "code" | "knock" | "connect" | "ready"
     scr = which; document.body.dataset.scr = which;
+    if (which !== "ready") ctlSync();
     if (which !== "ready") checkAbort();   // the check's filler must never compete with a share
     Object.keys(el.screens).forEach((k) => { el.screens[k].hidden = k !== which; });
     el.chip.hidden = which !== "ready";   // a small dot, once connected
@@ -826,7 +831,7 @@
   const hasScreenDetails = typeof window.getScreenDetails === "function";
   const screensOf = () => details ? details.screens : [];
   const curIdx = () => details ? details.screens.indexOf(details.currentScreen) : -1;
-  function plainScreens() { return screensOf().map((sc) => ({ isPrimary: !!sc.isPrimary, isInternal: sc.isInternal, left: sc.left, top: sc.top, width: sc.width, height: sc.height })); }
+  function plainScreens() { return screensOf().map((sc) => ({ isPrimary: !!sc.isPrimary, isInternal: sc.isInternal, left: sc.left, top: sc.top, width: sc.width, height: sc.height, availLeft: sc.availLeft, availTop: sc.availTop, availWidth: sc.availWidth, availHeight: sc.availHeight })); }
   // The facts the verdict needs about the screen the (full-screen) tab is on now.
   function bigFacts() {
     const cur = details && details.currentScreen, i = curIdx();
@@ -856,39 +861,12 @@
     document.body.dataset.roomShown = show ? "1" : "0";
     document.body.classList.toggle("fakefs", !!(fake && fake.fs));
   }
-  // ---------- ?scene=3d (preview): the picture of the set-up steps is the three.js room (stage3d.js), loaded only then. Anything wrong falls back to the SVG scene.
-  const SCENE3D = /(^|[?&])scene=3d(&|$)/.test(location.search);
-  const S3STEP = { extend: 1, allow: 1, share: 1, go: 1, lost: 1, live: 1 };
-  let s3 = null, s3Wait = null, s3Failed = false;
-  const s3Theme = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  function s3Fail() { s3Failed = true; s3 = null; const h = document.getElementById("s3d"); if (h) h.hidden = true; document.body.classList.remove("scene3d"); shownStep = ""; render(); }
-  function scene3d(step) {
-    const host = document.getElementById("s3d"), on = SCENE3D && !s3Failed && !!S3STEP[step];
-    host.hidden = !on; document.body.classList.toggle("scene3d", on);
-    if (!on) return;
-    el.pic.querySelectorAll(".sc").forEach((n) => n.setAttribute("hidden", ""));
-    const apply = () => { if (s3) { s3.setState(step); s3.setCapturing(!!presenting); } };
-    if (s3) { apply(); return; }
-    if (!s3Wait) {
-      s3Wait = import("./stage3d.js").then(async (m) => {
-        if (!m.supported()) throw new Error("no webgl");
-        s3 = await m.createStage3D(host, { theme: s3Theme(), reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches, onFallback: s3Fail });
-        if (!s3) throw new Error("no stage");
-        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (s3) s3.setTheme(s3Theme()); });
-      }).catch((e) => { console.info("greenroom: 3d scene off, using the drawing", e && e.message); s3Fail(); });
-    }
-    s3Wait.then(() => { if (s3 && shownStep === step) apply(); });
+  // ---------- The guide's pictures (pictures.js): one rendered picture, or an A/B pair, under the words of every step.
+  let picHost = null, picWait = null;
+  function guidePictures(step) {
+    if (!picWait) picWait = import("./pictures.js").then((m) => { picHost = m.createPictures(el.pic); }).catch((e) => console.info("greenroom: guide pictures off", e && e.message));
+    picWait.then(() => { if (picHost && shownStep === step) picHost.setState(step); });
   }
-  // ---------- ?scene=simple (preview) [scene=simple wiring]: no scene at all; the words are the hero, a photo of the laptop's side only on extend and lost (stage-simple.js, present.css `.ss-`).
-  const SIMPLE = /(^|[?&])scene=simple(&|$)/.test(location.search);
-  let ssHost = null, ssWait = null;
-  function sceneSimple(step) {
-    document.body.classList.add("scene-simple");
-    if (el.steps.parentNode !== el.cap) el.cap.insertBefore(el.steps, el.cap.firstChild);   // the step row sits just above the words
-    if (!ssWait) ssWait = import("./stage-simple.js").then((m) => { ssHost = m.createSimple(el.pic); }).catch((e) => console.info("greenroom: simple pictures off", e && e.message));
-    ssWait.then(() => { if (ssHost && shownStep === step) ssHost.setState(step); });
-  }
-  // ---------- end of scene=simple wiring
   function render() {
     enforceRoom();
     if (scr !== "ready") return;
@@ -899,14 +877,10 @@
     if (step !== shownStep) {
       shownStep = step; showError(""); busy(el.stepBtn, false);
       el.readyTitle.textContent = v.title; el.readyTitle.classList.toggle("long", v.title.length > 40); el.readyLine.textContent = v.line;
-      const scene = Rules.sceneOf(step);
-      document.body.dataset.step = step; el.pic.dataset.scene = scene; delete el.pic.dataset.fix; document.body.toggleAttribute("data-stage", scene === "stage");
-      el.pic.querySelectorAll(".sc").forEach((n) => n.toggleAttribute("hidden", n.dataset.pic !== scene));
-      if (scene === "stage") { StageLine.build($("isoG")); StageLine.setState(el.pic, step); }
-      if (SCENE3D) scene3d(step);
-      if (SIMPLE) sceneSimple(step);   // scene=simple wiring
+      document.body.dataset.step = step; delete el.pic.dataset.fix;
+      guidePictures(step);
       el.pic.hidden = step === "laptop";
-      el.fixBtn.hidden = !(step === "extend" && Rules.extendCorner(PLATFORM)); el.fixBtn.textContent = "Show me where";
+      el.fixBtn.hidden = !(step === "extend" && (PLATFORM === "mac" || PLATFORM === "windows")); el.fixBtn.textContent = "Show me where";
       const ind = Rules.stepIndicator(step);
       el.steps.hidden = !ind.length; el.steps.textContent = "";
       ind.forEach((it) => { const i = document.createElement("i"); i.dataset.s = it.state; el.steps.appendChild(i); });
@@ -919,12 +893,18 @@
     }
     el.leftLine.textContent = v.note || ""; el.leftLine.hidden = !v.note;
     if (step === "browser") el.stepBtn.querySelector(".t").textContent = copied ? "Link copied" : v.button;
+    el.foot.hidden = step === "live" || step === "lost";   // "Use a different code" is for the set-up steps
+    el.allowHelp.textContent = Rules.ALLOW.helpLine;
+    el.allowHelp.hidden = !(step === "allow" && Rules.allowHelp({ waiting: allowSince > 0, since: allowSince, now: Date.now() }));
     el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm");
-    syncRoom(step); if (s3) s3.setCapturing(!!presenting);
+    const ctlWanted = !!(presenting && mode === "room" && (step === "go" || step === "lost" || step === "confirm"));
+    el.ctlBtn.hidden = !(ctlWanted && !ctlIsOpen()); el.ctlNote.hidden = !(ctlWanted && !ctlIsOpen() && ctl.blocked);
+    ctlSync(step);
+    syncRoom(step);
     if (step === "confirm" || step === "live" || step === "go") hostSlideRender();
     layoutScene();
   }
-  // ---------- The scene: sizes, arrows and the screen map, all computed from the real window (rules.js pickerFootprint, screenMap, arrowPath)
+  // ---------- The callouts: arrows and chips round Chrome's own prompt and picker, computed from the real window (rules.js pickerFootprint, arrowPath)
   const NS = "http://www.w3.org/2000/svg";
   function svgEl(name, attrs) { const n = document.createElementNS(NS, name); Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, attrs[k])); return n; }
   function setArrow(i, x1, y1, x2, y2, bend) {
@@ -945,11 +925,10 @@
     el.arrows.querySelectorAll("path,polygon").forEach((n) => { n.style.display = "none"; });
     let openCap = false, capBelow = 0;
     const busyNow = el.stepBtn.getAttribute("aria-busy") === "true";   // Chrome's real prompt or picker is open: only pointers round its predicted box
-    if (step === "allow" && busyNow) {
-      const B = Rules.BUBBLE;
-      if (wide) { setArrow(0, B.left + B.width + 70, 104, B.left + B.width + 8, 96, 10); chip(el.chipA, "Allow", B.left + B.width + 74, 90); }
-      else chip(el.chipA, "Choose Allow in the box at the top", 16, B.height + 12);
-      el.pic.dataset.arrows = wide ? "1" : "0"; if (!wide) el.pic.dataset.arrows = "1";
+    if (step === "allow" && Rules.allowArrow({ waiting: allowSince > 0 && busyNow })) {
+      // one soft arrow up to the top-left corner, where Chrome's own prompt opens
+      setArrow(0, 118, 92, 34, 14, -14); chip(el.chipA, Rules.ALLOW.arrowLabel, 132, 74);
+      el.pic.dataset.arrows = "1";
     } else if (step === "share" && busyNow) {
       // numbered pointers round the predicted dialog: beside it when a gutter has room, else one row below it, arrows up
       const fp = Rules.pickerFootprint(vw, vh), names = Rules.pickerSteps(PLATFORM), gut = Math.min(fp.room.left, fp.room.right), right = fp.left + fp.width, chips = [el.chipA, el.chipB, el.chipC];
@@ -967,18 +946,12 @@
         capBelow = fp.height + 96;
       }
       el.pic.dataset.arrows = "1"; openCap = true;
-    } else if (step === "extend" && wide && el.pic.dataset.fix === "1") {
-      chip(el.chipA, Rules.extendCorner(PLATFORM), 0, F.py + 44);
-      el.chipA.style.left = Math.max(10, vw - F.fx - el.chipA.offsetWidth) + "px";
-      setArrow(0, vw - F.fx - 10, F.py + 38, vw - 30, 22, -16);
-      el.pic.dataset.arrows = "1";
     }
     // while Chrome's picker is open the words shrink to the big line, below the dialog; they come back when it closes
     document.body.toggleAttribute("data-open", openCap);
     el.cap.style.top = capBelow && wide ? capBelow + "px" : ""; el.cap.style.bottom = capBelow && wide ? "auto" : ""; el.cap.style.marginTop = "";
     if (capBelow && !wide) el.cap.style.marginTop = Math.max(0, capBelow - el.cap.getBoundingClientRect().top) + "px";
   }
-  // The stage drawing lives in stage-line.js (window.GreenroomStageLine).
   window.addEventListener("resize", () => layoutScene());
   new MutationObserver(() => layoutScene()).observe(el.stepBtn, { attributes: true, attributeFilter: ["aria-busy"] });
   el.fixBtn.addEventListener("click", () => { if (el.pic.dataset.fix === "1") delete el.pic.dataset.fix; else el.pic.dataset.fix = "1"; el.fixBtn.textContent = el.pic.dataset.fix === "1" ? "Hide" : "Show me where"; layoutScene(); });
@@ -1005,10 +978,12 @@
       }, () => {});
     } catch (_) {}
   }
+  function allowDone() { allowSince = 0; clearTimeout(allowTimer); }
   function allowScreens() {
     busy(el.stepBtn, true, "Waiting for your browser…");
+    allowSince = Date.now(); clearTimeout(allowTimer); allowTimer = setTimeout(() => render(), Rules.ALLOW.helpMs + 50);
     let p; try { p = window.getScreenDetails(); } catch (err) { p = Promise.reject(err); }
-    p.then(adoptDetails, () => { busy(el.stepBtn, false); showError("Your browser did not let this page see your screens. Press Allow screens and choose Allow."); });
+    p.then((d) => { allowDone(); adoptDetails(d); }, () => { allowDone(); busy(el.stepBtn, false); showError("Your browser did not let this page see your screens. Press Allow screens and choose Allow."); });
   }
   function fsStage(opts) {
     try {
@@ -1024,7 +999,39 @@
     if (t < 0) { showError("The big screen is not there. Plug it in and set it to Extend."); return; }
     targetIdx = t;
     fsStage({ screen: details.screens[t] }).catch(() => { showError("The big screen did not open. Press Go again."); });
+    ctlOpen();   // the same click: full screen first, then the controls window on the laptop
   }
+  // ---------- The laptop controls window
+  function ctlPost(msg) { try { if (ctl.ch) ctl.ch.postMessage(msg); } catch (_) {} }
+  function ctlIsOpen() { try { return !!(ctl.win && !ctl.win.closed); } catch (_) { return false; } }
+  // Tell the window what the tab knows, whenever it changes (render, connection, leaving the ready screen).
+  function ctlSync(step) {
+    if (!ctl.ch) return;
+    step = step || document.body.dataset.step || "";
+    const live = !!(presenting && mode === "room" && scr === "ready");
+    const msg = Rules.controlsState({ live, roomState: Rules.controlsRoomState(step, live), conn: ctl.demo ? "ok" : Rules.controlsConn(el.chip.dataset.state), step });
+    const key = JSON.stringify(msg); ctl.msg = msg;
+    if (key !== ctl.last) { ctl.last = key; ctlPost(msg); }
+  }
+  // Must run inside the click. A blocked pop-up is remembered: the Go step then says so, and offers the button again.
+  function ctlOpen() {
+    if (ctlIsOpen()) { try { ctl.win.focus(); } catch (_) {} return true; }
+    const p = Rules.controlsPlacement(plainScreens(), targetIdx, curIdx(), Rules.CONTROLS);
+    let w = null;
+    try { w = window.open(Rules.CONTROLS.path + "#" + ctl.id, Rules.CONTROLS.name, Rules.controlsFeatures(p)); } catch (_) {}
+    ctl.win = w || null; ctl.blocked = !w; ctl.last = "";
+    return !!w;
+  }
+  if (ctl.ch) ctl.ch.onmessage = (e) => {
+    const m = Rules.controlsMessage(e.data); if (!m) return;
+    if (m.t === "hello") { ctl.last = ""; ctlSync(); }
+    else if (m.t === "stop") stopPresenting("");   // the same path as the Stop button
+    else if (m.t === "back") { try { window.focus(); } catch (_) {} render(); }   // a window cannot grant full screen: the Go step shows here
+    else if (m.t === "bye") render();
+  };
+  setInterval(() => ctlPost(Rules.controlsBeat()), Rules.CONTROLS.beatMs);
+  window.addEventListener("pagehide", () => ctlPost({ t: "bye" }));
+  el.ctlBtn.addEventListener("click", () => { if (fake) return; const ok = ctlOpen(); render(); if (!ok) showError("Your browser blocked the controls window. Allow pop-ups for this page, then press the button again."); });
   // The same-size question: No tries the other screen, and does not ask again.
   function notThisScreen() {
     tried.push(targetIdx);
@@ -1371,7 +1378,7 @@
       // (screens, permission, window share, full screen), with no code, no network and nothing sent to a Mac.
       const st = q.get("step") || "auto"; stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
       if (q.get("fake") === "letterbox") { fake = { fs: true, ext: true }; fakeLetterbox(); wasLive = true; mode = "room"; document.body.classList.add("fakeroom"); fakeButton(); }
-      if (st === "auto") { controlOpen = true; ended = true; setPill("live", "Test mode: nothing is sent"); } else if (!fake) demoStep = st;
+      if (st === "auto") { ctl.demo = true; controlOpen = true; ended = true; setPill("live", "Test mode: nothing is sent"); } else if (!fake) demoStep = st;
       if (st !== "auto") {   // a pinned step never moves on by itself: say so, and offer the real check
         const pv = document.createElement("p"); pv.className = "preview";
         pv.append("Preview of one step: it won\u2019t move on."); const a = document.createElement("a"); a.href = "/present/#demo-setup"; a.textContent = "Run the real check"; pv.appendChild(a);

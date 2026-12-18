@@ -716,14 +716,18 @@ test('set-up: the page, the shell and the css carry the steps, and nothing previ
   const dir = path.join(__dirname, '../../short-link/site/present');
   const html = fs.readFileSync(path.join(dir, 'shell.html'), 'utf8'), js = fs.readFileSync(path.join(dir, 'present.js'), 'utf8'), css = fs.readFileSync(path.join(dir, 'present.css'), 'utf8');
   for (const id of ['ready', 'readyTitle', 'readyLine', 'pic', 'steps', 'stepBtn', 'stepNo', 'check', 'errorAgain', 'leaveBtn', 'room', 'roomVideo', 'stage']) assert.ok(html.includes('id="' + id + '"'), id);
-  for (const pic of ['browser', 'allow', 'share', 'stage']) assert.ok(html.includes('data-pic="' + pic + '"'), pic);
+  assert.ok(!/data-pic=|<svg class="art|s3d|isoG/.test(html), 'the guide has one look: the pictures are WebP files shown by pictures.js');
+  const pics = fs.readFileSync(path.join(dir, 'pictures.js'), 'utf8');
+  for (const step of ['browser', 'extend', 'allow', 'share', 'go', 'confirm', 'lost', 'live']) assert.match(pics, new RegExp(step + ': \\['), 'a picture for ' + step);
+  for (const f of fs.readdirSync(path.join(dir, 'img'))) assert.ok(fs.statSync(path.join(dir, 'img', f)).size < 120 * 1024, f + ' under 120 KB');
+  for (const f of ['stage-line.js', 'stage3d.js', 'stage3d.html', 'vendor', 'render-simple.html']) assert.ok(!fs.existsSync(path.join(dir, f)), f + ' does not ship');
   for (const gone of ['roomProbe', 'roomGate', 'roomPut', 'controls', 'fsBtn', 'safariScreenHint']) assert.ok(!html.includes('id="' + gone + '"'), gone);
   assert.match(js, /requestFullscreen\(opts\)/);
   assert.match(js, /getScreenDetails/);
   assert.match(js, /Rules\.shareOptions/);
   assert.match(js, /demo-setup/);
   assert.match(css, /#stage:not\(:fullscreen\)[^}]*visibility: hidden/, 'the laptop never shows the picture');
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[^@]*\.on-b \{ animation/, 'the A to B change only runs without reduced motion');
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[^@]*\.ss-b \{ animation/, 'the A to B change only runs without reduced motion');
   assert.ok(!/roomProbe|probeVerdict/.test(js));
 });
 
@@ -870,54 +874,11 @@ test('rules: the screen picker footprint is the measured 606 x 532 box, centred 
   assert.deepStrictEqual(Rules.pickerSteps('windows'), ['Entire screen', 'Your laptop', 'Share']);
 });
 
-test('rules: fitScreens keeps true positions and aspect, centred in the box', () => {
-  const s = [{ left: 0, top: 0, width: 1440, height: 900 }, { left: 1440, top: -180, width: 1920, height: 1080 }];
-  const fit = Rules.fitScreens(s, { width: 1000, height: 500 }, 20);
-  assert.ok(Math.abs(fit.scale - Math.min(960 / 3360, 460 / 1260)) < 1e-9);
-  const [l, b] = fit.rects;
-  assert.ok(Math.abs(l.w / l.h - 1440 / 900) < 1e-9 && Math.abs(b.w / b.h - 1920 / 1080) < 1e-9);
-  assert.ok(Math.abs(b.x - (l.x + 1440 * fit.scale)) < 1e-9);          // side by side, no gap
-  assert.ok(Math.abs((l.y - b.y) - 180 * fit.scale) < 1e-9);            // the big screen sits 180 px higher
-  const left = Math.min(l.x, b.x), right = Math.max(l.x + l.w, b.x + b.w);
-  assert.ok(Math.abs(left - (1000 - right)) < 1e-9);                    // centred horizontally
-  assert.deepStrictEqual(Rules.fitScreens([], { width: 10, height: 10 }).rects, []);
-  // a screen to the left of the primary (negative left) still fits
-  const n = Rules.fitScreens([{ left: -1920, top: 0, width: 1920, height: 1080 }, { left: 0, top: 0, width: 1440, height: 900 }], { width: 800, height: 400 });
-  assert.ok(n.rects.every((r) => r.x >= -1e-9 && r.x + r.w <= 800 + 1e-9 && r.y >= -1e-9 && r.y + r.h <= 400 + 1e-9));
-});
-
-test('rules: screenMap puts the browser window at its true place and labels the screens', () => {
-  const screens = [{ left: 0, top: 0, width: 1440, height: 900, isInternal: true }, { left: 1440, top: 0, width: 1920, height: 1080, isInternal: false }];
-  const m = Rules.screenMap({ screens, current: 0, win: { x: 144, y: 90, w: 720, h: 450 } }, { width: 1680, height: 540 }, 0);
-  assert.deepStrictEqual(m.rects.map((r) => r.label), ['Laptop', 'Big screen']);
-  assert.strictEqual(m.big, 1); assert.strictEqual(m.rects[0].current, true);
-  const s = m.fit.scale, lap = m.rects[0];
-  assert.ok(Math.abs(m.win.x - (lap.x + 144 * s)) < 1e-9 && Math.abs(m.win.w - 720 * s) < 1e-9 && Math.abs(m.win.y - (lap.y + 90 * s)) < 1e-9);
-  // the window on the big screen lands inside the big screen's rectangle
-  const m2 = Rules.screenMap({ screens, current: 1, win: { x: 1500, y: 40, w: 800, h: 500 } }, { width: 1680, height: 540 }, 0);
-  const big = m2.rects[1];
-  assert.ok(m2.win.x >= big.x && m2.win.x + m2.win.w <= big.x + big.w && m2.rects[1].current);
-  // no screen details: a default side-by-side layout, the window on the laptop
-  const d = Rules.screenMap({}, { width: 900, height: 400 }, 10);
-  assert.strictEqual(d.known, false); assert.deepStrictEqual(d.rects.map((r) => r.label), ['Laptop', 'Big screen']);
-  assert.ok(d.win.x >= d.rects[0].x && d.win.x + d.win.w <= d.rects[0].x + d.rects[0].w);
-  // the big screen just went away: its place is kept, to the laptop's right
-  const lost = Rules.screenMap({ screens: [screens[0]], current: 0, win: { x: 10, y: 10, w: 500, h: 400 }, phantomBig: true }, { width: 900, height: 400 }, 10);
-  assert.strictEqual(lost.rects.length, 2); assert.strictEqual(lost.rects[1].phantom, true); assert.ok(lost.rects[1].x >= lost.rects[0].x + lost.rects[0].w - 1e-9);
-  // three screens: the third is just "Screen 3"
-  const three = Rules.screenMap({ screens: screens.concat([{ left: 3360, top: 0, width: 1920, height: 1080, isInternal: false }]), current: 0 }, { width: 900, height: 300 }, 0);
-  assert.deepStrictEqual(three.rects.map((r) => r.label), ['Laptop', 'Big screen', 'Screen 3']);
-});
-
-test('rules: arrows end on their target, the scene of each step, the Mac-only corner hint', () => {
+test('rules: arrows end on their target', () => {
   const a = Rules.arrowPath(0, 100, 200, 0, 40);
   assert.match(a.d, /^M0 100 Q/);
   assert.ok(a.head.startsWith('200,0 '));
   assert.ok(Rules.arrowPath(5, 5, 5, 5, 0).d.length > 0);                 // zero length does not blow up
-  assert.deepStrictEqual(['extend', 'go', 'lost', 'confirm', 'live'].map(Rules.sceneOf), ['stage', 'stage', 'stage', 'stage', 'stage']);
-  assert.deepStrictEqual(['allow', 'share', 'browser', 'laptop'].map(Rules.sceneOf), ['allow', 'share', 'browser', '']);
-  assert.match(Rules.extendCorner('mac'), /Control Center .* Screen Mirroring .* Use As Separate Display/);
-  assert.strictEqual(Rules.extendCorner('windows'), '');
 });
 
 test('set-up: a page that loads with the screen already extended skips the extend step', () => {
@@ -934,4 +895,78 @@ test('set-up: the Go step says only that Greenroom left the big screen, never wh
   assert.strictEqual(Rules.stepView('go', { left: true }).button, 'Go');
   assert.strictEqual(Rules.stepView('back', {}).title, '');
   assert.deepStrictEqual(Rules.stepIndicator('back'), []);
+});
+
+// ---------- The laptop controls window (S13.8)
+const SCREENS = [
+  { isInternal: true, left: 0, top: 0, width: 1512, height: 982, availLeft: 0, availTop: 38, availWidth: 1512, availHeight: 900 },
+  { isInternal: false, left: 1512, top: 0, width: 1920, height: 1080, availLeft: 1512, availTop: 0, availWidth: 1920, availHeight: 1080 },
+];
+test('controls: the window goes top-right of the laptop screen, inside its available area', () => {
+  const p = Rules.controlsPlacement(SCREENS, 1, 0, Rules.CONTROLS);
+  assert.deepStrictEqual(p, { screen: 0, left: 1512 - 380 - 16, top: 38 + 16, width: 380, height: 520 });
+  assert.strictEqual(Rules.controlsFeatures(p), 'popup,width=380,height=520,left=1116,top=54');
+  // the laptop listed second, and to the left of the big screen (negative coordinates)
+  const left = [{ isInternal: false, left: 0, top: 0, width: 1920, height: 1080 }, { isInternal: true, left: -1512, top: 0, width: 1512, height: 982 }];
+  const q = Rules.controlsPlacement(left, 0, 1, Rules.CONTROLS);
+  assert.strictEqual(q.screen, 1); assert.strictEqual(q.left, -1512 + 1512 - 380 - 16); assert.strictEqual(q.top, 16);   // no avail*: the plain rectangle
+});
+test('controls: with no internal screen it uses one that is not the big screen; a tiny screen clamps the window inside', () => {
+  const two = [{ isInternal: false, left: 0, top: 0, width: 1920, height: 1080 }, { isInternal: false, left: 1920, top: 0, width: 2560, height: 1440 }];
+  assert.strictEqual(Rules.controlsPlacement(two, 1, 0, Rules.CONTROLS).screen, 0);
+  assert.strictEqual(Rules.controlsPlacement(two, 0, 1, Rules.CONTROLS).screen, 1);
+  assert.strictEqual(Rules.controlsPlacement(two, 0, 0, Rules.CONTROLS).screen, 1);   // the tab is on the target: still not the target
+  const tiny = [{ isInternal: true, left: 100, top: 50, width: 300, height: 400 }];
+  const p = Rules.controlsPlacement(tiny, -1, 0, Rules.CONTROLS);
+  assert.deepStrictEqual([p.left, p.top, p.width, p.height], [100, 50, 300, 400]);
+  assert.ok(p.left >= 100 && p.left + p.width <= 400 && p.top >= 50 && p.top + p.height <= 450);
+  assert.strictEqual(Rules.controlsPlacement([], -1, -1, Rules.CONTROLS).screen, -1);
+});
+test('controls: the channel name and the message shapes', () => {
+  assert.strictEqual(Rules.controlsChannel('ab12 cd/34'), 'greenroom-present-ab12cd34');
+  assert.deepStrictEqual(Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live' }), { t: 'state', live: true, roomState: 'ok', conn: 'ok', step: 'live' });
+  assert.deepStrictEqual(Rules.controlsState({ roomState: 'weird', conn: 'x' }), { t: 'state', live: false, roomState: 'left', conn: 'lost', step: '' });
+  assert.deepStrictEqual(Rules.controlsMessage({ t: 'stop', extra: 1 }), { t: 'stop' });
+  assert.deepStrictEqual(Rules.controlsMessage({ t: 'hello' }), { t: 'hello' });
+  assert.deepStrictEqual(Rules.controlsMessage(Rules.controlsBeat()), { t: 'beat' });
+  ['nope', null, 5, {}, { t: 'launch' }].forEach((m) => assert.strictEqual(Rules.controlsMessage(m), null));
+  assert.strictEqual(Rules.controlsRoomState('live', true), 'ok');
+  assert.strictEqual(Rules.controlsRoomState('go', true), 'left');
+  assert.strictEqual(Rules.controlsRoomState('lost', true), 'lost');
+  assert.strictEqual(Rules.controlsRoomState('live', false), 'left');
+  assert.deepStrictEqual(['live', 'connecting', 'problem'].map(Rules.controlsConn), ['ok', 'connecting', 'lost']);
+});
+test('controls: no beat for 6 seconds reads as closed', () => {
+  assert.strictEqual(Rules.controlsClosed(1000, 1000), false);
+  assert.strictEqual(Rules.controlsClosed(1000, 6999), false);
+  assert.strictEqual(Rules.controlsClosed(1000, 7000), true);
+  assert.strictEqual(Rules.controlsClosed(-Infinity, 0), true);   // a bye
+  assert.strictEqual(Rules.CONTROLS.beatMs * 3, Rules.CONTROLS.closedMs);
+});
+test('controls: what the window says in each state', () => {
+  const s = (o) => Rules.controlsState(o);
+  const live = Rules.controlsView(s({ live: true, roomState: 'ok', conn: 'ok', step: 'live' }), true, false);
+  assert.deepStrictEqual([live.key, live.title, live.stop, live.back, live.dot], ['live', 'You’re live', true, false, 'ok']);
+  assert.strictEqual(live.line, 'Your slides are on the big screen.');
+  assert.strictEqual(Rules.controlsView(s({ live: true, roomState: 'ok', conn: 'lost' }), true, false).dot, 'bad');
+  const off = Rules.controlsView(s({ live: true, roomState: 'left', conn: 'ok', step: 'go' }), true, false);
+  assert.deepStrictEqual([off.key, off.stop, off.back], ['off', true, true]);
+  assert.match(Rules.controlsView(s({ live: true, roomState: 'lost', conn: 'ok', step: 'lost' }), true, false).title, /disconnected/);
+  const stopped = Rules.controlsView(s({ live: false }), true, false);
+  assert.deepStrictEqual([stopped.key, stopped.title, stopped.stop], ['stopped', 'Presentation stopped', false]);
+  assert.strictEqual(Rules.controlsView(s({ live: false }), false, false).key, 'starting');
+  assert.strictEqual(Rules.controlsView(null, false, false).key, 'starting');
+  const closed = Rules.controlsView(s({ live: true, roomState: 'ok', conn: 'ok' }), true, true);
+  assert.deepStrictEqual([closed.key, closed.title, closed.stop, closed.close], ['closed', 'Greenroom closed', false, true]);
+});
+
+test('allow step: one arrow while waiting, the help line only after 6 seconds', () => {
+  assert.strictEqual(Rules.ALLOW.arrowLabel, 'Chrome asks up here');
+  assert.strictEqual(Rules.allowArrow({ waiting: true }), true);
+  assert.strictEqual(Rules.allowArrow({ waiting: false }), false);
+  assert.strictEqual(Rules.allowHelp({ waiting: true, since: 1000, now: 6999 }), false);
+  assert.strictEqual(Rules.allowHelp({ waiting: true, since: 1000, now: 7000 }), true);
+  assert.strictEqual(Rules.allowHelp({ waiting: false, since: 1000, now: 9000 }), false);
+  assert.strictEqual(Rules.allowHelp({ waiting: true, since: 0, now: 9000 }), false);
+  assert.match(Rules.ALLOW.helpLine, /left of the address bar\.$/);
 });

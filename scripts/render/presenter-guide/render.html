@@ -1,0 +1,522 @@
+<!doctype html>
+<!-- OFFLINE render page for the pictures of the presenter set-up guide (server/short-link/site/present/img/*.webp).
+     Not part of the site. Run `node render.mjs [shot ...]` in this folder (see README.md). One shot per page load: ?shot=<name>&save=<name>.
+     Units are millimetres. A MacBook Pro 14 (no logo) lies with its front edge toward +z, its right side toward +x, y up. -->
+<meta charset="utf-8"><title>render</title>
+<style>html,body{margin:0;background:#888}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { RoomEnvironment } from "./vendor/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "./vendor/RoundedBoxGeometry.js";
+
+const q = new URLSearchParams(location.search);
+const SHOT = q.get("shot") || "browser";
+const OUT_W = 1520, OUT_H = 960, SS = +(q.get("ss") || 2);
+const W = OUT_W * SS, H = OUT_H * SS;
+const P = (k, d) => (q.has(k) ? +q.get(k) : d);
+
+// ================= tokens (DESIGN.md, light) =================
+const C = { lime: "#78C000", limeTint: "#EEF6DC", ink: "#101828", body: "#475467", faint: "#667085", line: "#EAECF0", line2: "#D0D5DD", bg: "#FAFAF7", amber: "#B54708" };
+const HOST = "greenroom.catalystappsail.in";
+
+// ================= canvas helpers =================
+function mk(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; }
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function fillRR(g, x, y, w, h, r, fill, stroke, lw) { rr(g, x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.lineWidth = lw || 1; g.strokeStyle = stroke; g.stroke(); } }
+const FONT = '-apple-system, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif';
+function txt(g, s, x, y, size, weight, color, align) { g.font = `${weight || 500} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align || "left"; g.textBaseline = "middle"; g.fillText(s, x, y); }
+function shadow(g, blur, dy, a) { g.shadowColor = `rgba(16,24,40,${a})`; g.shadowBlur = blur; g.shadowOffsetY = dy; }
+function noShadow(g) { g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadowOffsetY = 0; }
+
+// ================= screen contents =================
+// macOS-like desktop: soft wallpaper, a menu bar, and the notch drawn black over its middle.
+function wallpaper(g, w, h, dim) {
+  const bg = g.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, "#7FB6A0"); bg.addColorStop(0.5, "#5F8FB5"); bg.addColorStop(1, "#8A7FB8");
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  const r = g.createRadialGradient(w * 0.25, h * 0.2, 0, w * 0.25, h * 0.2, w * 0.6);
+  r.addColorStop(0, "rgba(255,255,255,.35)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, w, h);
+  if (dim) { g.fillStyle = `rgba(0,0,0,${dim})`; g.fillRect(0, 0, w, h); }
+}
+function menubar(g, w, h, notch) {
+  const mh = h * 0.034;
+  g.fillStyle = "rgba(20,24,34,.55)"; g.fillRect(0, 0, w, mh);
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(mh * 0.9, mh / 2, mh * 0.2, 0, 7); g.fill();
+  txt(g, "Chrome", mh * 1.6, mh / 2, mh * 0.5, 700, "#fff"); txt(g, "File   Edit   View   Window", mh * 4.6, mh / 2, mh * 0.46, 500, "rgba(255,255,255,.85)");
+  txt(g, "Thu 9:41", w - mh * 1.0, mh / 2, mh * 0.46, 600, "#fff", "right");
+  if (notch) { const nw = w * 0.108, nh = mh * 0.95; g.fillStyle = "#000"; g.beginPath(); g.roundRect(w / 2 - nw / 2, -nh, nw, nh * 2, [0, 0, nh * 0.45, nh * 0.45]); g.fill(); }
+}
+function greenroomPage(g, x, y, w, h, v) {   // the presenter page, inside a browser viewport
+  g.fillStyle = C.bg; g.fillRect(x, y, w, h);
+  const s = w / 1400, cx = x + w / 2;
+  // logo word and mark (a lime square-ish tile)
+  fillRR(g, x + 56 * s, y + 40 * s, 36 * s, 36 * s, 10 * s, C.ink); fillRR(g, x + 76 * s, y + 46 * s, 12 * s, 12 * s, 4 * s, C.lime);
+  txt(g, "Greenroom", x + 104 * s, y + 58 * s, 24 * s, 700, C.ink);
+  const d = v || {};
+  const title = d.title || "Present on the big screen", line = d.line === undefined ? "Enter the code from Greenroom." : d.line;
+  const ty0 = y + h * (d.top || 0.34);
+  txt(g, title, cx, ty0, 64 * s, 700, C.ink, "center");
+  if (line) txt(g, line, cx, ty0 + 62 * s, 26 * s, 400, C.body, "center");
+  if (d.boxes !== false) {
+    const bw = 76 * s, gap = 12 * s, total = 6 * bw + 5 * gap + 28 * s; let bx = cx - total / 2;
+    for (let i = 0; i < 6; i++) { if (i === 3) bx += 28 * s; fillRR(g, bx, ty0 + 120 * s, bw, 96 * s, 14 * s, "#fff", C.line2, 2 * s); txt(g, String("483920"[i]), bx + bw / 2, ty0 + 168 * s, 44 * s, 700, C.ink, "center"); bx += bw + gap; }
+  }
+  const by = d.boxes === false ? ty0 + 120 * s : ty0 + 250 * s;
+  if (d.button) { const bw = 360 * s; fillRR(g, cx - bw / 2, by, bw, 84 * s, 18 * s, d.btnFill || C.lime); txt(g, d.button, cx, by + 42 * s, 30 * s, 700, C.ink, "center"); }
+}
+function chromeWindow(g, w, h, v) {   // a Chrome-like browser window filling the screen below the menu bar
+  const mh = h * 0.034, x = w * 0.02, y = mh + h * 0.02, ww = w * 0.96, wh = h - y - h * 0.02;
+  shadow(g, w * 0.02, w * 0.008, 0.35); fillRR(g, x, y, ww, wh, w * 0.008, "#fff"); noShadow(g);
+  const tb = wh * 0.058, ab = wh * 0.085;
+  g.save(); rr(g, x, y, ww, wh, w * 0.008); g.clip();
+  g.fillStyle = "#DEE1E6"; g.fillRect(x, y, ww, tb);
+  fillRR(g, x + ww * 0.1, y + tb * 0.22, ww * 0.2, tb * 0.78, tb * 0.3, "#fff");
+  txt(g, "Greenroom", x + ww * 0.13, y + tb * 0.62, tb * 0.34, 500, C.ink);
+  ["#FF5F57", "#FEBC2E", "#28C840"].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x + ww * 0.02 + i * ww * 0.0215, y + tb * 0.52, tb * 0.17, 0, 7); g.fill(); });
+  g.fillStyle = "#fff"; g.fillRect(x, y + tb, ww, ab);
+  fillRR(g, x + ww * 0.14, y + tb + ab * 0.18, ww * 0.72, ab * 0.64, ab * 0.32, "#EEF1F6");
+  txt(g, "\u{1F512}︎", x + ww * 0.155, y + tb + ab * 0.52, ab * 0.3, 500, C.body);
+  txt(g, HOST + "/present", x + ww * 0.18, y + tb + ab * 0.52, ab * 0.36, 500, C.ink);
+  g.fillStyle = C.line; g.fillRect(x, y + tb + ab, ww, 2);
+  greenroomPage(g, x, y + tb + ab, ww, wh - tb - ab, v);
+  g.restore();
+  return { x, y, tb, ab, ww, wh, py: y + tb + ab };
+}
+function allowBubble(g, win, lit) {   // Chrome's "wants to manage windows on all your displays" prompt, top-left of the page
+  const s = win.ww / 1500, bx = win.x + 40 * s, by = win.y + win.tb + win.ab + 14 * s, bw = 560 * s, bh = 300 * s;
+  shadow(g, 40 * s, 14 * s, 0.35); fillRR(g, bx, by, bw, bh, 22 * s, "#fff", C.line2, 2 * s); noShadow(g);
+  txt(g, HOST, bx + 34 * s, by + 52 * s, 25 * s, 700, C.ink);
+  txt(g, "wants to", bx + 34 * s, by + 88 * s, 23 * s, 400, C.body);
+  g.fillStyle = C.line; g.fillRect(bx + 34 * s, by + 118 * s, bw - 68 * s, 2 * s);
+  txt(g, "Manage windows on all your displays", bx + 34 * s, by + 158 * s, 27 * s, 600, C.ink);
+  const bY = by + 205 * s, bH = 70 * s;
+  fillRR(g, bx + 34 * s, bY, 150 * s, bH, bH / 2, "#fff", C.line2, 2 * s); txt(g, "Block", bx + 109 * s, bY + bH / 2, 26 * s, 600, C.ink, "center");
+  if (lit) {
+    shadow(g, 26 * s, 0, 0.0); g.save(); g.shadowColor = "rgba(120,192,0,.85)"; g.shadowBlur = 36 * s;
+    fillRR(g, bx + 204 * s, bY, 170 * s, bH, bH / 2, C.lime); g.restore(); noShadow(g);
+    txt(g, "Allow", bx + 289 * s, bY + bH / 2, 27 * s, 800, C.ink, "center");
+  } else {
+    fillRR(g, bx + 204 * s, bY, 170 * s, bH, bH / 2, "#fff", "#1A73E8", 2.5 * s); txt(g, "Allow", bx + 289 * s, bY + bH / 2, 27 * s, 600, "#1A73E8", "center");
+  }
+}
+function sharePicker(g, w, h, lit) {   // Chrome's "Choose what to share" dialog, centred; the laptop's own screen picked
+  g.fillStyle = "rgba(16,24,40,.38)"; g.fillRect(0, h * 0.034, w, h);
+  const dw = w * 0.5, dh = h * 0.6, x = (w - dw) / 2, y = h * 0.075, s = dw / 760;
+  shadow(g, 60 * s, 20 * s, 0.4); fillRR(g, x, y, dw, dh, 26 * s, "#fff"); noShadow(g);
+  txt(g, "Choose what to share with", x + 40 * s, y + 52 * s, 25 * s, 400, C.body);
+  txt(g, HOST, x + 40 * s, y + 88 * s, 28 * s, 700, C.ink);
+  const tw = (dw - 80 * s) / 3, ty = y + 134 * s;
+  ["Chrome Tab", "Window", "Entire Screen"].forEach((t, i) => txt(g, t, x + 40 * s + tw * i + tw / 2, ty + 20 * s, 23 * s, i === 2 ? 700 : 500, i === 2 ? "#1A73E8" : C.body, "center"));
+  g.fillStyle = C.line; g.fillRect(x + 40 * s, ty + 46 * s, dw - 80 * s, 2 * s);
+  g.fillStyle = "#1A73E8"; g.fillRect(x + 40 * s + tw * 2, ty + 43 * s, tw, 6 * s);
+  const cw = (dw - 80 * s - 28 * s) / 2, chh = 210 * s, cy = ty + 80 * s;
+  [["Built-in Retina Display", 0], ["Extended display", 1]].forEach(([name, i]) => {
+    const cx = x + 40 * s + i * (cw + 28 * s), on = i === 0;
+    fillRR(g, cx, cy, cw, chh, 16 * s, "#fff", on ? "#1A73E8" : C.line2, on ? 6 * s : 2 * s);
+    const th = g.createLinearGradient(cx, cy, cx + cw, cy + chh); th.addColorStop(0, "#7FB6A0"); th.addColorStop(1, "#8A7FB8");
+    fillRR(g, cx + 14 * s, cy + 14 * s, cw - 28 * s, chh - 78 * s, 10 * s, i ? "#1D2433" : th);
+    txt(g, name, cx + cw / 2, cy + chh - 30 * s, 22 * s, on ? 700 : 500, C.ink, "center");
+    if (on) { g.fillStyle = "#1A73E8"; g.beginPath(); g.arc(cx + cw - 30 * s, cy + 30 * s, 17 * s, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4 * s; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath(); g.moveTo(cx + cw - 38 * s, cy + 30 * s); g.lineTo(cx + cw - 31 * s, cy + 37 * s); g.lineTo(cx + cw - 22 * s, cy + 23 * s); g.stroke(); }
+  });
+  const by = y + dh - 96 * s, bh = 64 * s;
+  fillRR(g, x + dw - 360 * s, by, 150 * s, bh, bh / 2, "#fff", C.line2, 2 * s); txt(g, "Cancel", x + dw - 285 * s, by + bh / 2, 24 * s, 600, C.ink, "center");
+  if (lit) { g.save(); g.shadowColor = "rgba(120,192,0,.85)"; g.shadowBlur = 36 * s; fillRR(g, x + dw - 190 * s, by, 150 * s, bh, bh / 2, C.lime); g.restore(); txt(g, "Share", x + dw - 115 * s, by + bh / 2, 26 * s, 800, C.ink, "center"); }
+  else { fillRR(g, x + dw - 190 * s, by, 150 * s, bh, bh / 2, "#E4E7EC"); txt(g, "Share", x + dw - 115 * s, by + bh / 2, 26 * s, 600, "#98A2B3", "center"); }
+}
+function slideScreen(g, w, h) {   // a slide on the big display
+  g.fillStyle = "#142033"; g.fillRect(0, 0, w, h);
+  const s = w / 1920;
+  txt(g, "Q3 review", 140 * s, 230 * s, 40 * s, 600, C.lime);
+  txt(g, "Growth is coming", 140 * s, 330 * s, 118 * s, 700, "#fff"); txt(g, "from new rooms", 140 * s, 460 * s, 118 * s, 700, "#fff");
+  const bx = 140 * s, by = 960 * s, vals = [0.35, 0.5, 0.45, 0.7, 0.85];
+  vals.forEach((v, i) => fillRR(g, bx + i * 150 * s, by - v * 380 * s, 104 * s, v * 380 * s, 10 * s, i === 4 ? C.lime : "rgba(255,255,255,.28)"));
+  g.strokeStyle = "rgba(255,255,255,.18)"; g.lineWidth = 3 * s; g.strokeRect(1180 * s, 220 * s, 560 * s, 640 * s);
+  txt(g, "4.8x", 1460 * s, 480 * s, 150 * s, 800, "#fff", "center"); txt(g, "faster set-up", 1460 * s, 620 * s, 44 * s, 500, "rgba(255,255,255,.7)", "center");
+}
+function dimScreen(g, w, h) { const bg = g.createLinearGradient(0, 0, w, h); bg.addColorStop(0, "#0E1320"); bg.addColorStop(1, "#1A2234"); g.fillStyle = bg; g.fillRect(0, 0, w, h); }
+function controlsScreen(g, w, h) {   // the laptop while live: a bare desktop and the small Greenroom controls window (about 380 x 520) near the top right
+  wallpaper(g, w, h, 0.0); menubar(g, w, h, true);
+  const k = w / 1512, mh = h * 0.034, ww = 380 * k, wh = 520 * k, x = w - ww - 56 * k, y = mh + 40 * k, s = k;
+  shadow(g, 46 * s, 18 * s, 0.4); fillRR(g, x, y, ww, wh, 14 * s, C.bg); noShadow(g);
+  g.save(); rr(g, x, y, ww, wh, 14 * s); g.clip(); g.fillStyle = "#E9EBEF"; g.fillRect(x, y, ww, 34 * s); g.restore();
+  ["#FF5F57", "#FEBC2E", "#28C840"].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x + (20 + i * 20) * s, y + 17 * s, 6 * s, 0, 7); g.fill(); });
+  txt(g, "Greenroom", x + ww / 2, y + 17 * s, 13 * s, 600, C.body, "center");
+  fillRR(g, x + 28 * s, y + 62 * s, 30 * s, 30 * s, 9 * s, C.ink); fillRR(g, x + 45 * s, y + 67 * s, 10 * s, 10 * s, 3.5 * s, C.lime); txt(g, "Greenroom", x + 68 * s, y + 77 * s, 20 * s, 700, C.ink);
+  txt(g, "You\u2019re live", x + ww / 2, y + 190 * s, 46 * s, 700, C.ink, "center");
+  g.fillStyle = C.lime; g.beginPath(); g.arc(x + ww / 2 - 112 * s, y + 244 * s, 7 * s, 0, 7); g.fill();
+  txt(g, "Slides are on the big screen", x + ww / 2 + 10 * s, y + 244 * s, 17 * s, 500, C.body, "center");
+  const bw = ww - 56 * s, bh = 72 * s; fillRR(g, x + 28 * s, y + wh - bh - 40 * s, bw, bh, 16 * s, C.ink); txt(g, "Stop presenting", x + ww / 2, y + wh - bh / 2 - 40 * s, 22 * s, 700, "#fff", "center");
+}
+
+// generic macOS-like desktop for the "Show me where" frames: no Apple mark, no real wallpaper. Logical size 1512 x 982 (k = w / 1512).
+function ring(g, x, y, w, h, r, k) {   // a lime ring with a soft glow
+  g.save(); g.shadowColor = "rgba(120,192,0,.9)"; g.shadowBlur = 16 * k; g.lineWidth = 3.4 * k; g.strokeStyle = C.lime; rr(g, x, y, w, h, r); g.stroke(); g.restore();
+  g.lineWidth = 3.4 * k; g.strokeStyle = C.lime; rr(g, x, y, w, h, r); g.stroke();
+}
+function glassPanel(g, x, y, w, h, r, k) { shadow(g, 30 * k, 12 * k, 0.4); fillRR(g, x, y, w, h, r, "rgba(244,245,248,.94)", "rgba(255,255,255,.7)", 1 * k); noShadow(g); }
+function macBar(g, w, h, k) {   // menu bar; returns the Control Center icon's box
+  const mh = 37 * k; g.fillStyle = "rgba(24,28,38,.62)"; g.fillRect(0, 0, w, mh);
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(24 * k, mh / 2, 6 * k, 0, 7); g.fill();
+  txt(g, "Chrome", 52 * k, mh / 2, 15 * k, 700, "#fff"); txt(g, "File   Edit   View   History   Window", 124 * k, mh / 2, 14.5 * k, 500, "rgba(255,255,255,.85)");
+  g.fillStyle = "#000"; g.beginPath(); g.roundRect(w / 2 - 82 * k, -20 * k, 164 * k, mh + 20 * k - 4 * k, [0, 0, 12 * k, 12 * k]); g.fill();
+  let x = w - 18 * k;
+  txt(g, "Thu 9:41", x, mh / 2, 15 * k, 600, "#fff", "right"); x -= 98 * k;
+  const cc = { x: x - 20 * k, y: 5 * k, w: 32 * k, h: mh - 10 * k };   // Control Center: two toggles
+  g.strokeStyle = "#fff"; g.lineWidth = 1.8 * k; g.lineCap = "round";
+  for (const [dy, kx] of [[-5.5, 6], [5.5, -6]]) { const cy2 = mh / 2 + dy * k, c0 = x - 4 * k; g.beginPath(); g.roundRect(c0 - 18 * k, cy2 - 4.5 * k, 28 * k, 9 * k, 4.5 * k); g.stroke(); g.fillStyle = "#fff"; g.beginPath(); g.arc(c0 + kx * k - 4 * k + (kx > 0 ? 0 : 0), cy2, 3 * k, 0, 7); g.fill(); }
+  x -= 58 * k;
+  g.strokeStyle = "#fff"; for (let i = 1; i <= 3; i++) { g.beginPath(); g.arc(x, mh / 2 + 7 * k, i * 5 * k, -Math.PI * 0.8, -Math.PI * 0.2); g.stroke(); }   // Wi-Fi
+  x -= 58 * k;
+  fillRR(g, x - 26 * k, mh / 2 - 6 * k, 25 * k, 12 * k, 3 * k, null, "#fff", 1.5 * k); fillRR(g, x - 24 * k, mh / 2 - 4 * k, 17 * k, 8 * k, 1.5 * k, "#fff"); g.fillStyle = "#fff"; g.fillRect(x - 0.6 * k, mh / 2 - 2 * k, 2 * k, 4 * k);   // battery
+  return cc;
+}
+function macDesk(g, w, h) { g.fillStyle = "#5F8DB8"; g.fillRect(0, 0, w, h); return macBar(g, w, h, w / 1512); }   // a plain generic wallpaper (flat colours compress well)
+function ccTile(g, x, y, w, h, r, label, k, on) { fillRR(g, x, y, w, h, r, on ? "#2F7FF0" : "rgba(255,255,255,.92)"); if (label) txt(g, label, x + w / 2, y + h - 11 * k, 12 * k, 600, C.ink, "center"); }
+function drawMac(g, w, h, frame) {
+  const k = w / 1512, cc = macDesk(g, w, h);
+  if (frame === 1) { ring(g, cc.x - 6 * k, cc.y - 2 * k, cc.w + 12 * k, cc.h + 4 * k, 9 * k, k); return; }
+  // Control Center panel under the icon
+  const px = w - 12 * k - 330 * k, py = 40 * k, pw = 330 * k;
+  if (frame === 2) {
+    glassPanel(g, px, py, pw, 410 * k, 22 * k, k);
+    const b = 12 * k; fillRR(g, px + b, py + b, 156 * k, 156 * k, 16 * k, "rgba(255,255,255,.92)");
+    ["Wi-Fi", "Bluetooth", "AirDrop"].forEach((t, i) => { g.fillStyle = i < 2 ? "#2F7FF0" : "#98A2B3"; g.beginPath(); g.arc(px + b + 34 * k, py + b + 30 * k + i * 48 * k, 17 * k, 0, 7); g.fill(); txt(g, t, px + b + 62 * k, py + b + 30 * k + i * 48 * k, 14 * k, 600, C.ink); });
+    ccTile(g, px + 180 * k, py + b, 138 * k, 76 * k, 16 * k, "", k); txt(g, "Focus", px + 249 * k, py + b + 38 * k, 15 * k, 600, C.ink, "center");
+    ccTile(g, px + 180 * k, py + b + 86 * k, 66 * k, 70 * k, 16 * k, "", k); txt(g, "Stage", px + 213 * k, py + b + 121 * k, 11.5 * k, 600, C.ink, "center");
+    ccTile(g, px + 252 * k, py + b + 86 * k, 66 * k, 70 * k, 16 * k, "", k); g.strokeStyle = C.ink; g.lineWidth = 2 * k; g.strokeRect(px + 266 * k, py + b + 100 * k, 38 * k, 24 * k); g.beginPath(); g.moveTo(px + 276 * k, py + b + 130 * k); g.lineTo(px + 294 * k, py + b + 130 * k); g.stroke();
+    ring(g, px + 249 * k, py + b + 83 * k, 72 * k, 76 * k, 18 * k, k);
+    txt(g, "Screen Mirroring", px + 318 * k, py + b + 170 * k, 11.5 * k, 600, C.ink, "right");
+    txt(g, "Display", px + 22 * k, py + 214 * k, 14 * k, 600, C.ink); fillRR(g, px + 12 * k, py + 228 * k, pw - 24 * k, 30 * k, 15 * k, "rgba(255,255,255,.95)"); fillRR(g, px + 12 * k, py + 228 * k, 190 * k, 30 * k, 15 * k, "#fff", "rgba(0,0,0,.06)", 1);
+    txt(g, "Sound", px + 22 * k, py + 290 * k, 14 * k, 600, C.ink); fillRR(g, px + 12 * k, py + 304 * k, pw - 24 * k, 30 * k, 15 * k, "rgba(255,255,255,.95)"); fillRR(g, px + 12 * k, py + 304 * k, 140 * k, 30 * k, 15 * k, "#fff");
+    txt(g, "Keyboard Brightness", px + 22 * k, py + 366 * k, 14 * k, 500, C.body);
+    return;
+  }
+  // frame 3: the Screen Mirroring menu
+  const mx = w - 12 * k - 340 * k, my = 40 * k, mw = 340 * k, mhh = 308 * k;
+  glassPanel(g, mx, my, mw, mhh, 20 * k, k);
+  txt(g, "‹", mx + 24 * k, my + 32 * k, 28 * k, 400, C.ink, "center"); txt(g, "Screen Mirroring", mx + 52 * k, my + 32 * k, 17 * k, 700, C.ink);
+  txt(g, "Mirror or Extend to", mx + 22 * k, my + 74 * k, 13 * k, 600, C.faint);
+  fillRR(g, mx + 12 * k, my + 90 * k, mw - 24 * k, 52 * k, 12 * k, "rgba(255,255,255,.95)");
+  g.strokeStyle = C.ink; g.lineWidth = 2 * k; g.strokeRect(mx + 28 * k, my + 105 * k, 30 * k, 20 * k); txt(g, "Big screen", mx + 74 * k, my + 116 * k, 15.5 * k, 600, C.ink);
+  fillRR(g, mx + 12 * k, my + 150 * k, mw - 24 * k, 50 * k, 12 * k, "rgba(255,255,255,.95)"); txt(g, "Mirror", mx + 74 * k, my + 175 * k, 15 * k, 500, C.ink);
+  fillRR(g, mx + 12 * k, my + 206 * k, mw - 24 * k, 50 * k, 12 * k, "rgba(255,255,255,.95)"); txt(g, "Use As Separate Display", mx + 74 * k, my + 231 * k, 15 * k, 600, C.ink);
+  for (const yy of [175, 231]) { g.strokeStyle = C.body; g.lineWidth = 2 * k; g.strokeRect(mx + 32 * k, my + (yy - 8) * k, 24 * k, 16 * k); }
+  ring(g, mx + 10 * k, my + 203 * k, mw - 20 * k, 56 * k, 14 * k, k);
+  g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(mx + 16 * k, my + 268 * k, mw - 32 * k, 1 * k); txt(g, "Display Settings…", mx + 24 * k, my + 290 * k, 14.5 * k, 500, C.ink);
+}
+function drawWin(g, w, h) {   // Windows: the Win+P "Project" panel at the right, Extend ringed
+  const k = w / 1512; g.fillStyle = "#6E9BD1"; g.fillRect(0, 0, w, h);
+  g.fillStyle = "rgba(240,244,250,.92)"; g.fillRect(0, h - 48 * k, w, 48 * k);
+  for (let i = 0; i < 6; i++) fillRR(g, w / 2 - 138 * k + i * 46 * k, h - 38 * k, 28 * k, 28 * k, 7 * k, i === 0 ? "#2F7FF0" : "rgba(16,24,40,.28)");
+  txt(g, "9:41", w - 34 * k, h - 30 * k, 12 * k, 600, C.ink, "center");
+  const pw = 340 * k, px = w - pw - 14 * k, py = h - 48 * k - 14 * k - 330 * k, ph = 330 * k;
+  glassPanel(g, px, py, pw, ph, 12 * k, k);
+  txt(g, "Project", px + 24 * k, py + 36 * k, 20 * k, 700, C.ink);
+  [["PC screen only", 0], ["Duplicate", 1], ["Extend", 2], ["Second screen only", 3]].forEach(([t, i]) => {
+    const yy = py + 68 * k + i * 60 * k; fillRR(g, px + 14 * k, yy, pw - 28 * k, 52 * k, 8 * k, i === 2 ? "#fff" : "rgba(255,255,255,.55)");
+    g.strokeStyle = C.ink; g.lineWidth = 2 * k; g.strokeRect(px + 32 * k, yy + 15 * k, 28 * k, 20 * k); if (i === 2) g.strokeRect(px + 40 * k, yy + 20 * k, 20 * k, 14 * k);
+    txt(g, t, px + 78 * k, yy + 26 * k, 16.5 * k, i === 2 ? 700 : 500, C.ink);
+  });
+  ring(g, px + 10 * k, py + 68 * k + 2 * 60 * k - 4 * k, pw - 20 * k, 60 * k, 12 * k, k);
+}
+
+// ================= scene helpers =================
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H); renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = P("exp", 1.0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = false;   // shadows are soft blobs on the ground (contact()), so they read on a light and a dark page
+const stage = document.createElement("div"); stage.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;overflow:hidden"; stage.appendChild(renderer.domElement); document.body.appendChild(stage);
+const scene = new THREE.Scene();
+const pm = new THREE.PMREMGenerator(renderer);
+scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture;
+scene.environmentIntensity = P("env", 1.0);
+
+// light page: silver. Dark page: space grey, every picture, with the edge highlight held down (no white outline against the black page).
+const DARK = (q.get("bg") || "").toUpperCase() === "0F1115";
+const silver = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x42454b, metalness: 1, roughness: 0.55, envMapIntensity: 0.24 })
+                    : new THREE.MeshPhysicalMaterial({ color: 0xc4c7cc, metalness: 1, roughness: 0.32, clearcoat: 0.05, clearcoatRoughness: 0.45, envMapIntensity: 0.95 });
+const rimMat = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x373a40, metalness: 1, roughness: 0.6, envMapIntensity: 0.16 })
+                    : new THREE.MeshPhysicalMaterial({ color: 0xb4b7bd, metalness: 1, roughness: 0.4, envMapIntensity: 0.8 });
+const padMat = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x50535a, metalness: 1, roughness: 0.52, envMapIntensity: 0.24 })
+                    : new THREE.MeshPhysicalMaterial({ color: 0xd3d6db, metalness: 1, roughness: 0.34, envMapIntensity: 0.9 });
+const glass = new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.1, clearcoat: 0.3, clearcoatRoughness: 0.2, envMapIntensity: DARK ? 0.02 : 0.08 });
+const black = new THREE.MeshStandardMaterial({ color: 0x040405, roughness: 0.85, metalness: 0 });
+const keyMat = new THREE.MeshPhysicalMaterial({ color: 0x08080a, roughness: 0.62, metalness: 0, clearcoat: 0.08, clearcoatRoughness: 0.5, envMapIntensity: DARK ? 0.1 : 0.14 });
+const rubber = new THREE.MeshLambertMaterial({ color: DARK ? 0x33353b : 0x0b0b0d });   // black plastic: diffuse only, so it stays black
+const steel = new THREE.MeshPhysicalMaterial({ color: DARK ? 0x8e929a : 0xd2d5da, metalness: 1, roughness: 0.28, envMapIntensity: DARK ? 0.6 : 1 });
+const gold = new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 1, roughness: 0.35 });
+function screenMat(canvas) { const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; return new THREE.MeshBasicMaterial({ map: t, toneMapped: false }); }
+function roundedShape(w, h, r) { const s = new THREE.Shape(); s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.absarc(w / 2 - r, -h / 2 + r, r, -Math.PI / 2, 0); s.lineTo(w / 2, h / 2 - r); s.absarc(w / 2 - r, h / 2 - r, r, 0, Math.PI / 2); s.lineTo(-w / 2 + r, h / 2); s.absarc(-w / 2 + r, h / 2 - r, r, Math.PI / 2, Math.PI); s.lineTo(-w / 2, -h / 2 + r); s.absarc(-w / 2 + r, -h / 2 + r, r, Math.PI, Math.PI * 1.5); return s; }
+function rrPath(p, cx, cy, w, h, r) { const x = cx - w / 2, y = cy - h / 2; p.moveTo(x + r, y); p.lineTo(x + w - r, y); p.absarc(x + w - r, y + r, r, -Math.PI / 2, 0, false); p.lineTo(x + w, y + h - r); p.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2, false); p.lineTo(x + r, y + h); p.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI, false); p.lineTo(x, y + r); p.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5, false); return p; }
+function hdmiPath(p, cx, cy, w, h) {   // HDMI type A: wide at the top, the lower corners chamfered
+  const t = cy + h / 2, bt = cy - h / 2, k = h * 0.36, d = w * 0.16;
+  p.moveTo(cx - w / 2, t); p.lineTo(cx + w / 2, t); p.lineTo(cx + w / 2, t - k); p.lineTo(cx + w / 2 - d, bt); p.lineTo(cx - w / 2 + d, bt); p.lineTo(cx - w / 2, t - k); p.closePath(); return p;
+}
+const mesh = (geo, mat, cast = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; return m; };
+
+// ================= the MacBook Pro 14 (no logo) =================
+const LW = 312.6, LD = 221.2, LH = 10.4, LT = 4.6;   // width, depth, base height, lid thickness
+const DISP_W = 302.5, DISP_H = 196.5;
+const PORT_Y = 4.6, Z_USBC = -76, Z_HDMI = -50, Z_SD = -17;   // from the back: USB-C, HDMI, SDXC
+
+function keyboard(group) {
+  const TOTAL = LW * 0.8, gap = 1.7, HK = 16.3, HF = 8.6, keys = [];
+  const rows = [
+    { h: HF, w: [1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5] },
+    { h: HK, w: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2] },
+    { h: HK, w: [1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5] },
+    { h: HK, w: [1.75, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.25] },
+    { h: HK, w: [2.25, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.75] },
+  ];
+  const z0 = -LD / 2 + 16.5; let z = z0;
+  for (const r of rows) {   // straight rows: every row spans the same width and every key in a row has the row's height
+    const sum = r.w.reduce((a, b) => a + b, 0), unit = (TOTAL - gap * (r.w.length - 1)) / sum; let x = -TOTAL / 2;
+    for (const w of r.w) { keys.push({ x: x + (w * unit) / 2, z: z + r.h / 2, w: w * unit, d: r.h }); x += w * unit + gap; }
+    z += r.h + gap;
+  }
+  {   // the bottom row: modifiers and a wide space bar, then the arrows in an inverted T (left, down, right on the lower half, up above down)
+    const w = [1.1, 1.1, 1.1, 1.35, 4.9, 1.35, 1.1], n = w.length + 3, sum = w.reduce((a, b) => a + b, 0) + 3, unit = (TOTAL - gap * (n - 1)) / sum; let x = -TOTAL / 2;
+    for (const k of w) { keys.push({ x: x + (k * unit) / 2, z: z + HK / 2, w: k * unit, d: HK }); x += k * unit + gap; }
+    const hh = (HK - gap) / 2;
+    keys.push({ x: x + unit / 2, z: z + HK - hh / 2, w: unit, d: hh }); x += unit + gap;                                    // left
+    keys.push({ x: x + unit / 2, z: z + hh / 2, w: unit, d: hh }); keys.push({ x: x + unit / 2, z: z + HK - hh / 2, w: unit, d: hh }); x += unit + gap;   // up, down
+    keys.push({ x: x + unit / 2, z: z + HK - hh / 2, w: unit, d: hh });                                                   // right
+    z += HK + gap;
+  }
+  const zEnd = z - gap, cache = {};
+  for (const k of keys) {
+    const id = k.w.toFixed(1) + "x" + k.d.toFixed(1);
+    const geo = cache[id] || (cache[id] = new RoundedBoxGeometry(k.w, 1.1, k.d, 2, 0.4));
+    const m = new THREE.Mesh(geo, keyMat); m.position.set(k.x, LH + 0.45, k.z); group.add(m);
+  }
+  const well = new THREE.Mesh(new THREE.ShapeGeometry(roundedShape(TOTAL + 7, zEnd - z0 + 7, 3)), black);
+  well.rotation.x = -Math.PI / 2; well.position.set(0, LH + 0.03, (z0 + zEnd) / 2); group.add(well);
+  // speaker grilles: fine dot grids either side of the keys
+  const [gc, gg] = mk(96, 640); gg.fillStyle = "#17181b"; for (let yy = 4; yy < 640; yy += 8) for (let xx = (yy / 8) % 2 ? 8 : 4; xx < 96; xx += 8) { gg.beginPath(); gg.arc(xx, yy, 1.7, 0, 7); gg.fill(); }
+  const gt = new THREE.CanvasTexture(gc); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
+  for (const sx of [-1, 1]) { const sp = new THREE.Mesh(new THREE.PlaneGeometry(15, zEnd - z0 - 4), new THREE.MeshBasicMaterial({ map: gt, transparent: true })); sp.rotation.x = -Math.PI / 2; sp.position.set(sx * (TOTAL / 2 + 3.5 + 14.5), LH + 0.02, (z0 + zEnd) / 2); group.add(sp); }
+  // the trackpad: wide, flush, a touch lighter than the deck, a thin chamfer line round it
+  const tw = LW * 0.45, td = 78, tz = zEnd + 3.5 + 13 + td / 2;
+  const edge = new THREE.Mesh(new THREE.ShapeGeometry(roundedShape(tw + 1.1, td + 1.1, 4.2)), new THREE.MeshBasicMaterial({ color: DARK ? 0x2b2d31 : 0x8d9096 })); edge.rotation.x = -Math.PI / 2; edge.position.set(0, LH + 0.02, tz); group.add(edge);
+  const pad = new THREE.Mesh(new THREE.ShapeGeometry(roundedShape(tw, td, 3.6)), padMat); pad.rotation.x = -Math.PI / 2; pad.position.set(0, LH + 0.035, tz); group.add(pad);
+}
+
+// The base is ONE continuous aluminium surface: the plan's rounded outline swept along a thin profile (bottom tucked in, a soft radius on the top edge).
+function baseGeometry() {
+  const R = 11, N = 10, hx = LW / 2 - R, hz = LD / 2 - R, out = [];
+  for (const [cx, cz, a0] of [[hx, hz, 0], [-hx, hz, 90], [-hx, -hz, 180], [hx, -hz, 270]]) for (let i = 0; i <= N; i++) { const a = THREE.MathUtils.degToRad(a0 + (90 * i) / N); out.push({ x: cx + R * Math.cos(a), z: cz + R * Math.sin(a), nx: Math.cos(a), nz: Math.sin(a) }); }
+  const prof = [[1.5, 0], [0.7, 0.45], [0.15, 1.2], [0, 2.2], [0, LH - 3.0], [0.25, LH - 1.7], [0.9, LH - 0.6], [2.4, LH]];
+  const M = out.length, pos = [], idx = [];
+  for (const [ins, y] of prof) for (const o of out) pos.push(o.x - o.nx * ins, y, o.z - o.nz * ins);
+  for (let k = 0; k < prof.length - 1; k++) for (let i = 0; i < M; i++) { const a = k * M + i, b = k * M + ((i + 1) % M), c = (k + 1) * M + i, d = (k + 1) * M + ((i + 1) % M); idx.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const n = g.attributes.normal, mid = 4 * M + 1;   // a vertex on the vertical wall must point outward
+  if (n.getX(mid) * out[1].nx + n.getZ(mid) * out[1].nz < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); }
+  const last = prof[prof.length - 1][0], sh = new THREE.Shape(); out.forEach((o, i) => { const x = o.x - o.nx * last, y = -(o.z - o.nz * last); i ? sh.lineTo(x, y) : sh.moveTo(x, y); });
+  const cap = new THREE.ShapeGeometry(sh); cap.rotateX(-Math.PI / 2); cap.translate(0, LH, 0);
+  return { wall: g, cap };
+}
+function portDecal(group, f, py) {   // a dark opening with a thin chamfered silver lip, on the right side face
+  const shape = (grow) => { const sh = new THREE.Shape(); f(sh, grow); return sh; };
+  const mkAt = (geo, x) => { geo.rotateY(Math.PI / 2); geo.translate(x, 0, 0); return geo; };
+  group.add(new THREE.Mesh(mkAt(new THREE.ShapeGeometry(shape(0)), LW / 2 + 0.03), black));
+  const ring = shape(0.75); ring.holes.push(f(new THREE.Path(), 0));
+  group.add(mesh(mkAt(new THREE.ExtrudeGeometry(ring, { depth: 0.1, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.2, bevelSegments: 2 }), LW / 2 + 0.03), silver, false));
+}
+
+function laptop(o) {   // o = { open (deg), screen (canvas|null), sidePorts (bool) }
+  const g = new THREE.Group();
+  const bg = baseGeometry();
+  g.add(mesh(bg.wall, Object.assign(silver.clone(), { side: THREE.DoubleSide }))); g.add(mesh(bg.cap, silver));
+  for (const [x, z] of [[-120, -70], [120, -70], [-120, 80], [120, 80]]) { const f = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 0.9, 20), rubber); f.position.set(x, 0.1, z); g.add(f); }
+  if (o.sidePorts) {   // the close-ups: the three ports of the right side, from the back USB-C, HDMI, SDXC
+    const py = PORT_Y, at = (zc) => zc;
+    // shapes live in the decal's own frame: after rotateY(90deg) local x runs to world -z
+    portDecal(g, (p, gr = 0) => rrPath(p, -Z_USBC, py, 8.8 + 2 * gr, 3.0 + 2 * gr, 1.5 + gr), py);
+    portDecal(g, (p, gr = 0) => hdmiPath(p, -Z_HDMI, py, 14.6 + 2 * gr, 5.0 + 2 * gr), py);
+    portDecal(g, (p, gr = 0) => rrPath(p, -Z_SD, py, 24.6 + 2 * gr, 2.5 + 2 * gr, 0.6 + gr), py);
+  }
+  keyboard(g);
+  if (!o.noShadow) { const c = contact(0, 6, LW + 80, LD + 80, 0.55); g.add(c); c.position.set(0, 0.05, 6); }
+  // the hinge: a dark cylinder along the back edge between base and lid
+  const hz = -LD / 2 + 3.5, hy = LH - 1.4;
+  const hinge = mesh(new THREE.CylinderGeometry(2.6, 2.6, LW - 80, 24), black); hinge.rotation.z = Math.PI / 2; hinge.position.set(0, hy, hz); g.add(hinge);
+  // the lid, hinged at the back: local +z runs from the hinge up the lid, the inner (screen) face is local -y
+  const LB = LD - 2, lid = new THREE.Group(); lid.position.set(0, hy + 0.6, hz); lid.rotation.x = -THREE.MathUtils.degToRad(o.open == null ? 110 : o.open); g.add(lid);
+  const body = mesh(new RoundedBoxGeometry(LW, LT, LB, 6, 1.8), rimMat); body.position.set(0, LT / 2, LB / 2); lid.add(body);
+  const bez = new THREE.Mesh(new THREE.ShapeGeometry(roundedShape(LW - 2.4, LB - 2.4, 5)), glass); bez.rotation.x = Math.PI / 2; bez.position.set(0, -0.08, LB / 2); lid.add(bez);
+  const dz = 14 + DISP_H / 2;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(DISP_W, DISP_H), o.screen ? screenMat(o.screen) : new THREE.MeshPhysicalMaterial({ color: 0x08090b, roughness: 0.08, clearcoat: 1 })); scr.rotation.x = Math.PI / 2; scr.position.set(0, -0.14, dz); lid.add(scr);
+  g.userData.lid = lid;
+  return g;
+}
+
+// ================= the big display (27 inch) =================
+function monitor(o) {   // o = { screen: canvas }
+  const g = new THREE.Group(), PW = 598, PH = 336, B = 7, T = 9, NH = 170;
+  const frame = mesh(new RoundedBoxGeometry(PW + 2 * B, PH + 2 * B, T, 4, 3.5), new THREE.MeshPhysicalMaterial({ color: 0x0a0a0c, metalness: 0.2, roughness: 0.3, clearcoat: 0.5 })); frame.position.set(0, NH + (PH + 2 * B) / 2 + 6, 0); g.add(frame);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), screenMat(o.screen)); scr.position.set(0, NH + (PH + 2 * B) / 2 + 6, T / 2 + 0.05); g.add(scr);
+  const neck = mesh(new RoundedBoxGeometry(46, NH + 10, 12, 3, 3), silver); neck.position.set(0, (NH + 10) / 2 + 5, -T / 2 - 7); g.add(neck);
+  const base = mesh(new RoundedBoxGeometry(250, 6, 175, 3, 2.8), silver); base.position.set(0, 3, -T / 2 - 20); g.add(base);
+  const c = contact(0, -T / 2 - 20, 420, 330, 0.5); g.add(c); c.position.set(0, 0.05, -T / 2 - 20);
+  g.userData = { W: PW + 2 * B, topY: NH + PH + 2 * B + 6 };
+  return g;
+}
+
+// ================= HDMI plug and cable =================
+const SHELL_L = 11.5, HOUSE_L = 46, RELIEF_L = 26, HH = 8.6;
+function hdmiPlug() {   // local +x runs from the tip back along the cable; the wide side lies along z; the tip opens toward -x
+  const plug = new THREE.Group();
+  const s = hdmiPath(new THREE.Shape(), 0, 0, 13.9, 4.45), hole = hdmiPath(new THREE.Path(), 0, 0, 13.0, 3.6); s.holes.push(hole);
+  const g = new THREE.ExtrudeGeometry(s, { depth: SHELL_L, bevelEnabled: false });
+  g.rotateY(Math.PI / 2);   // the shape's x -> world -z (wide axis), its depth -> +x
+  g.translate(0, 0, 0); plug.add(mesh(g, steel));
+  // the tongue inside the shell: a black plate with two rows of gold contacts
+  const tongue = new THREE.Mesh(new THREE.BoxGeometry(SHELL_L - 1, 1.2, 10.8), black); tongue.position.set(SHELL_L / 2 + 0.6, -0.2, 0); plug.add(tongue);
+  for (const sy of [-1, 1]) for (let i = 0; i < 19; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 0.34), gold); c.position.set(2.9, -0.2 + sy * 0.62, -4.5 + i * 0.5); plug.add(c); }
+  // the black overmould (about twice as long as before), then the strain relief and the round cable
+  const collar = mesh(new RoundedBoxGeometry(3, HH - 1.2, 15.6, 4, 1.2), rubber); collar.position.set(SHELL_L + 0.4, 0.2, 0); plug.add(collar);
+  const house = mesh(new RoundedBoxGeometry(HOUSE_L, HH, 17.5, 6, 3), rubber); house.position.set(SHELL_L + HOUSE_L / 2 - 0.5, 0.3, 0); plug.add(house);
+  const relief = mesh(new THREE.CylinderGeometry(2.5, 4.2, RELIEF_L, 32), rubber); relief.rotation.z = Math.PI / 2; relief.position.set(SHELL_L + HOUSE_L + RELIEF_L / 2 - 2, 0.3, 0); plug.add(relief);
+  return plug;
+}
+const PLUG_END = SHELL_L + HOUSE_L + RELIEF_L - 2;
+
+// ================= camera, light, ground =================
+const cam = new THREE.PerspectiveCamera(30, W / H, 10, 12000);
+function look(az, el, R, target, fov) {
+  const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
+  cam.fov = fov; cam.aspect = W / H; cam.near = 10; cam.far = 12000;
+  cam.position.set(target[0] + R * Math.sin(a) * Math.cos(e), target[1] + R * Math.sin(e), target[2] + R * Math.cos(a) * Math.cos(e));
+  cam.lookAt(new THREE.Vector3(...target)); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+}
+function lights(extent) {
+  const key = new THREE.DirectionalLight(0xffffff, 1.7); key.position.set(P("kx", 80), P("ky", 520), P("kz", 240)); key.castShadow = false;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 28; key.shadow.blurSamples = 25; key.shadow.bias = -0.0004;
+  Object.assign(key.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 10, far: 1800 }); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xdfe8ff, 1.0); rim.position.set(-120, 140, -400); scene.add(rim);
+}
+const BLOB = (() => { const [c, g] = mk(256, 256); const gr = g.createRadialGradient(128, 128, 10, 128, 128, 126); gr.addColorStop(0, "rgba(0,0,0,.62)"); gr.addColorStop(0.45, "rgba(0,0,0,.30)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); return t; })();
+function contact(cx, cz, w, d, op = 0.5, rot = 0, y = 0.05) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: BLOB, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.rotation.z = rot; m.position.set(cx, y, cz); m.renderOrder = -1; scene.add(m); return m; }
+function ground() { }
+function groundPoint(nx, ny, y) { const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(nx, ny), cam); const t = (y - ray.ray.origin.y) / ray.ray.direction.y; return ray.ray.at(t, new THREE.Vector3()); }
+
+// ================= the shots =================
+let PORT_PT = null;   // where the HDMI port lands in the picture (0..1), for the amber dot
+let badge = false;
+function laptopScreen(kind, tw) {
+  const [c0, g] = mk(2016, 1310), w = 2016, h = 1310; const c = c0;
+  if (kind.startsWith("fix-")) { if (kind === "fix-win") drawWin(g, w, h); else drawMac(g, w, h, +kind.slice(4)); return c; }
+  wallpaper(g, w, h); menubar(g, w, h, true);
+  if (kind === "browser") chromeWindow(g, w, h, { button: "Ask to present" });
+  else if (kind === "allow-a" || kind === "allow-b") { const win = chromeWindow(g, w, h, { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow.", boxes: false, top: 0.6, button: "Allow screens" }); allowBubble(g, win, kind === "allow-b"); }
+  else if (kind === "share-a" || kind === "share-b") { chromeWindow(g, w, h, { title: "Share your laptop screen", line: "Pick your laptop screen, then press Share.", boxes: false, button: "Share screen" }); sharePicker(g, w, h, kind === "share-b"); }
+  else if (kind === "go") { chromeWindow(g, w, h, { title: "Put Greenroom on the big screen", line: "One tap moves this page there.", boxes: false, button: "Go" }); }
+  else if (kind === "confirm") { chromeWindow(g, w, h, { title: "Is the slide on the big screen?", line: "", boxes: false, button: "Yes" }); }
+  else if (kind === "live") controlsScreen(g, w, h);
+  else if (kind === "desk") { }
+  else if (kind === "fix-1" || kind === "fix-2" || kind === "fix-3") drawMac(g, w, h, +kind.slice(4));
+  else if (kind === "fix-win") drawWin(g, w, h);
+  return tw ? shrink(c, tw) : c;
+}
+function shrink(c, tw) { const [o, g] = mk(tw, Math.round(tw * c.height / c.width)); g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, o.width, o.height); return o; }
+function bigScreen(kind, tw) {
+  const [c, g] = mk(1920, 1080), w = 1920, h = 1080;
+  if (kind === "off") { wallpaper(g, w, h, 0.5); menubar(g, w, h, false); }
+  else if (kind === "go") { greenroomPage(g, 0, 0, w, h, { title: "Greenroom is on the big screen", line: "", boxes: false, button: "" }); }
+  else if (kind === "confirm") { greenroomPage(g, 0, 0, w, h, { title: "Greenroom is on the big screen", line: "", boxes: false, button: "" }); }
+  else if (kind === "slide") slideScreen(g, w, h);
+  return tw ? shrink(c, tw) : c;
+}
+
+function shotExtend(state) {   // state: out | in | lost
+  const mac = laptop({ open: 110, sidePorts: true }); scene.add(mac);
+  const plug = hdmiPlug(); scene.add(plug);
+  // the plug travels along the port's axis (+x), tip first toward -x, centred on the port
+  const L = state === "lost";
+  const tipX = state === "in" ? LW / 2 - 7 : state === "out" ? LW / 2 + P("outx", 24) : LW / 2 + P("lostx", 82);
+  const rotY = L ? THREE.MathUtils.degToRad(P("lostrot", 9)) : 0;
+  const plugY = L ? 4.8 : PORT_Y, plugZ = Z_HDMI + (L ? P("lostz", 0) : 0);
+  plug.position.set(tipX, plugY, plugZ); plug.rotation.y = rotY;
+  if (state !== "in") { const c = contact(tipX + 30, plugZ, 90, 46, 0.55, rotY); scene.add(c); }
+  const axis = new THREE.Vector3(Math.cos(rotY), 0, -Math.sin(rotY));
+  const p0 = new THREE.Vector3(tipX, plugY, plugZ).addScaledVector(axis, PLUG_END - 0.5);
+  const cy = 2.5;
+  
+  return { p0, axis, plugY, cy };
+}
+function cable(p0, axis, plugY, pts) {
+  const curve = new THREE.CatmullRomCurve3([p0, p0.clone().addScaledVector(axis, 16).setY(plugY - 0.6), p0.clone().addScaledVector(axis, 44).setY(Math.max(2.6, plugY - 2.6)), ...pts], false, "centripetal");
+  scene.add(mesh(new THREE.TubeGeometry(curve, 260, 2.6, 20, false), rubber));
+}
+
+const shots = {
+  browser() { const m = laptop({ open: 110, screen: laptopScreen("browser") }); scene.add(m); ground(0, 0.16); lights(260); look(P("az", 24), P("el", 25), P("r", 1500), [0, 85, -10], P("fov", 15)); },
+  extend() { setupExtend("out"); }, "extend-in"() { setupExtend("in"); }, "extend-out"() { setupExtend("out"); }, lost() { setupExtend("lost"); },
+  "allow-a"() { closeLaptop("allow-a"); }, "allow-b"() { closeLaptop("allow-b"); },
+  "share-a"() { closeLaptop("share-a"); }, "share-b"() { closeLaptop("share-b"); },
+  "go-a"() { pair("go", "go-a"); }, "go-b"() { pair("go", "go-b"); },
+  "fix-1"() { fixShot("fix-1", 22, 1000, [40, 128, -105], 15); }, "fix-2"() { fixShot("fix-2", 16, 560, [78, 164, -150], 15); }, "fix-3"() { fixShot("fix-3", 16, 560, [78, 164, -150], 15); }, "fix-win"() { fixShot("fix-win", 18, 900, [30, 120, -90], 15); },
+  confirm() { pair("confirm", "confirm"); }, live() { pair("live", "live"); },
+};
+function fixShot(kind, el, r, t, fov) {   // the laptop open, the camera pushing in on the top right of its screen
+  const m = laptop({ open: 108, screen: laptopScreen(kind) }); scene.add(m); lights(260);
+  look(P("az", 12), P("el", el), P("r", r), [P("tx", t[0]), P("ty", t[1]), P("tz", t[2])], P("fov", fov));
+}
+function closeLaptop(kind) {
+  const m = laptop({ open: 108, screen: laptopScreen(kind) }); scene.add(m); ground(0, 0.16); lights(260);
+  look(P("az", 14), P("el", 14), P("r", 1300), [P("tx", 0), P("ty", 100), P("tz", -30)], P("fov", 15));
+}
+function pair(kind, name) {
+  const lap = laptop({ open: 110, screen: laptopScreen(name === "go-a" ? "go" : name === "go-b" ? "desk" : kind === "confirm" ? "confirm" : "live", 1100) });
+  lap.position.set(P("lx", -210), 0, P("lz", 150)); lap.rotation.y = THREE.MathUtils.degToRad(P("lrot", 16)); scene.add(lap);
+  const mon = monitor({ screen: bigScreen(name === "go-a" ? "off" : name === "go-b" ? "go" : "slide", 1280) });
+  mon.position.set(P("mx", 190), 0, P("mz", -120)); mon.rotation.y = THREE.MathUtils.degToRad(P("mrot", -6)); scene.add(mon);
+  ground(0, 0.16); lights(700);
+  look(P("az", 0), P("el", 10), P("r", 2250), [P("tx", 55), P("ty", 258), P("tz", 0)], P("fov", 18));
+  if (kind === "confirm") badge = true;
+}
+function setupExtend(state) {
+  const info = shotExtend(state);
+  ground(0, 0.16); lights(300);
+  look(P("az", 118), P("el", 25), P("r", 700), [P("tx", 125), P("ty", 24), P("tz", -35)], P("fov", 18.5));
+  // the cable's ground points depend on the camera, so they are recomputed now
+  const L = state === "lost", cy = info.cy, g = [groundPoint(P("c1x", L ? -0.55 : -0.55), P("c1y", L ? -0.8 : -0.75), cy), groundPoint(P("c2x", L ? -0.95 : -0.95), P("c2y", L ? -1.0 : -0.95), cy), groundPoint(P("c3x", L ? -1.4 : -1.4), P("c3y", L ? -1.3 : -1.3), cy)];
+  cable(info.p0, info.axis, info.plugY, g);
+  const pp = new THREE.Vector3(LW / 2, PORT_Y, Z_HDMI).project(cam); PORT_PT = { x: +((pp.x + 1) / 2).toFixed(4), y: +((1 - pp.y) / 2).toFixed(4) };
+}
+
+(shots[SHOT] || shots.browser)();
+renderer.render(scene, cam);
+
+// ---- compose: supersampled down to the output size, plus the 2D extras
+const [lay, og] = mk(OUT_W, OUT_H); og.imageSmoothingQuality = "high"; og.drawImage(renderer.domElement, 0, 0, OUT_W, OUT_H);
+if (badge) {   // the question-mark badge floats between the two screens
+  const bx = P("bx", 538), by = P("by", 478), br = 52;
+  og.save(); og.shadowColor = "rgba(16,24,40,.35)"; og.shadowBlur = 30; og.shadowOffsetY = 12; og.fillStyle = C.lime; og.beginPath(); og.arc(bx, by, br, 0, 7); og.fill(); og.restore();
+  og.fillStyle = C.ink; og.font = `800 ${br * 1.35}px ${FONT}`; og.textAlign = "center"; og.textBaseline = "middle"; og.fillText("?", bx, by + 6);
+}
+if (SHOT === "extend-out" || SHOT === "extend-in" || SHOT === "lost" || SHOT === "extend") {   // the cable runs off the bottom left: let it fade out instead of being cut
+  og.globalCompositeOperation = "destination-out";
+  const f1 = og.createLinearGradient(0, 0, 330, 0); f1.addColorStop(0, "rgba(0,0,0,1)"); f1.addColorStop(1, "rgba(0,0,0,0)"); og.fillStyle = f1; og.fillRect(0, 0, 330, OUT_H);
+  const f2 = og.createLinearGradient(0, OUT_H, 0, OUT_H - 260); f2.addColorStop(0, "rgba(0,0,0,1)"); f2.addColorStop(1, "rgba(0,0,0,0)"); og.fillStyle = f2; og.fillRect(0, OUT_H - 260, OUT_W, 260);
+  const f3 = og.createLinearGradient(0, 0, 0, 230); f3.addColorStop(0, "rgba(0,0,0,1)"); f3.addColorStop(1, "rgba(0,0,0,0)"); og.fillStyle = f3; og.fillRect(0, 0, OUT_W, 230);   // the open lid rises out of the picture: fade it
+  og.globalCompositeOperation = "source-over";
+}
+// feather the outer 3% of the frame into the page colour, so no rectangle edge can show
+{ og.globalCompositeOperation = "destination-out"; const ex = OUT_W * 0.03, ey = OUT_H * 0.03;
+  for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [[0, 0, ex, 0, 0, 0, ex, OUT_H], [OUT_W, 0, OUT_W - ex, 0, OUT_W - ex, 0, ex, OUT_H], [0, 0, 0, ey, 0, 0, OUT_W, ey], [0, OUT_H, 0, OUT_H - ey, 0, OUT_H - ey, OUT_W, ey]]) {
+    const f = og.createLinearGradient(x0, y0, x1, y1); f.addColorStop(0, "rgba(0,0,0,1)"); f.addColorStop(1, "rgba(0,0,0,0)"); og.fillStyle = f; og.fillRect(rx, ry, rw, rh); }
+  og.globalCompositeOperation = "source-over"; }
+// opaque result on the exact page colour (no transparency, so no halo): ?bg=FAFAF7 (light) or 0F1115 (dark)
+const [out, fg] = mk(OUT_W, OUT_H); fg.fillStyle = "#" + (q.get("bg") || "FAFAF7"); fg.fillRect(0, 0, OUT_W, OUT_H); fg.drawImage(lay, 0, 0);
+const info = { shot: SHOT, port: PORT_PT, w: OUT_W, h: OUT_H };
+document.title = "done";
+if (q.get("save")) {
+  const blob = await new Promise((r) => out.toBlob(r, "image/png"));
+  await fetch("/save?name=" + encodeURIComponent(q.get("save")), { method: "POST", body: blob });
+  await fetch("/log", { method: "POST", body: JSON.stringify(info) });
+} else { document.body.appendChild(out); out.style.cssText = "position:absolute;left:0;top:0;width:100%"; }
+</script>

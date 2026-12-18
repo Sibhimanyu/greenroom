@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Greenroom controls</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<style>
+/* Neutral ground so nothing flashes while the page loads. */
+html { background: #FAFAF7; color: #101828; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+@media (prefers-color-scheme: dark) { html { background: #0F1115; color: #F2F4F7; } }
+body { margin: 0; }
+</style>
+</head>
+<body>
+<!-- STABLE BOOTSTRAP, like /present/index.html: Slate lets browsers keep every file for a year, so this file must never need to change.
+     It loads controls.css, rules.js and controls.js with a fresh ?t=; the markup is built by controls.js. -->
+<div id="app"></div>
+<script>
+(function () {
+  var t = "?t=" + Date.now();
+  function css(href) { return new Promise(function (ok, no) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = href + t; l.onload = ok; l.onerror = no; document.head.appendChild(l); }); }
+  function js(src) { return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src + t; s.async = false; s.onload = ok; s.onerror = no; document.body.appendChild(s); }); }
+  css("/present/controls.css").then(function () { return js("/present/rules.js"); }).then(function () { return js("/present/controls.js"); })
+    .catch(function () { document.getElementById("app").textContent = "Couldn’t load the controls. Close this window and press Go again."; });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Stage 3D preview</title>
+<link rel="stylesheet" href="present.css">
+<style>
+  /* Preview only. present.css is light only, so the dark neutrals (DESIGN.md dark set) are declared here. */
+  html[data-theme="light"] { --bg: #FAFAF7; --soft: #FFFFFF; --soft2: #F2F4F7; --band: #F4F5EF; --line: #EAECF0; --line-strong: #D0D5DD;
+    --ink: #101828; --body: #475467; --faint: #667085; --green: #78C000; --scr-off: #1D2433; --net: #B9770E; --warn-text: #96600A; }
+  html[data-theme="dark"] { --bg: #0F1115; --soft: #171A20; --soft2: #1F232B; --band: #13161B; --line: #2A2F38; --line-strong: #3A404B;
+    --ink: #F2F4F7; --body: #C5CBD5; --faint: #98A2B3; --green: #72B60C; --scr-off: #0A0C10; --net: #F0B24A; --warn-text: #F0B24A; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
+  #s3d { position: fixed; inset: 0; }
+  .ctl { position: fixed; z-index: 5; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 600 13px var(--sans); }
+  .ctl button { font: inherit; color: var(--ink); background: var(--soft); border: 1px solid var(--line-strong); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .ctl button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  .ctl .sep { width: 1px; height: 20px; background: var(--line-strong); margin: 0 6px; }
+  body.hidectl .ctl { display: none; }
+</style>
+</head>
+<body>
+<div id="s3d"></div>
+<div class="ctl" id="ctl"></div>
+<script>addEventListener('error',e=>{document.title='ERR '+e.message+' @'+(e.lineno||'')});addEventListener('unhandledrejection',e=>{document.title='REJ '+(e.reason&&e.reason.stack||e.reason)})</script>
+<script type="module">
+import('./stage3d.js').then(async ({ createStage3D, supported }) => { try { if (!supported()) { document.body.insertAdjacentHTML('beforeend', '<p style="padding:20px">No WebGL: the page would show the SVG scene here.</p>'); return; } await boot(createStage3D); } catch (e) { document.title = 'ERR ' + e.message; document.body.insertAdjacentHTML('beforeend', '<pre style="position:fixed;top:0;z-index:9;color:red">' + e.stack + '</pre>'); } }).catch((e) => { document.title = 'IMPORT ' + e.message; document.body.insertAdjacentHTML('beforeend', '<pre style="position:fixed;top:0;z-index:9;color:red">' + e.stack + '</pre>'); });
+async function boot(createStage3D) {
+const q = new URLSearchParams(location.search);
+const root = document.documentElement;
+const theme = q.get('theme') === 'dark' ? 'dark' : 'light';
+root.dataset.theme = theme;
+if (q.has('nocontrols')) document.body.classList.add('hidectl');
+const reduced = q.has('reduced') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stage = await createStage3D(document.getElementById('s3d'), { theme, reducedMotion: reduced, tier: q.get('tier') || undefined, onFallback: () => { document.title = 'FALLBACK to SVG'; } });
+window.stage = stage;
+const ctl = document.getElementById('ctl');
+const btns = {};
+function mk(label, fn, group) { const b = document.createElement('button'); b.textContent = label; b.setAttribute('aria-pressed', 'false'); b.onclick = () => { fn(); mark(b, group); }; ctl.appendChild(b); return b; }
+function mark(b, g) { for (const o of ctl.querySelectorAll('button[data-g="' + g + '"]')) o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); }
+function sep() { const s = document.createElement('span'); s.className = 'sep'; ctl.appendChild(s); }
+['extend', 'allow', 'share', 'go', 'lost', 'live'].forEach((s) => { const b = mk(s, () => stage.setState(s), 's'); b.dataset.g = 's'; btns[s] = b; });
+sep();
+['wide', 'port', 'screen'].forEach((s) => { const b = mk('shot: ' + s, () => stage.setShot(s), 'shot'); b.dataset.g = 'shot'; });
+sep();
+mk('capture on/off', () => { window.__cap = !window.__cap; stage.setCapturing(window.__cap); }, 'c');
+const st = document.createElement('span'); st.id = 'stats'; ctl.appendChild(st);
+setInterval(() => { const x = stage.stats(); st.textContent = x.tier + ' ' + x.frames + 'f avg ' + x.avgFrameMs + 'ms render ' + x.avgRenderMs + 'ms | sanity: ' + (x.issues.length ? x.issues.join('; ') : 'ok') + ' | cable clamped ' + x.cable.clamped; }, 500);
+sep();
+const t = mk(theme === 'dark' ? 'light' : 'dark', () => { const n = root.dataset.theme === 'dark' ? 'light' : 'dark'; root.dataset.theme = n; t.textContent = n === 'dark' ? 'light' : 'dark'; stage.setTheme(n); }, 't');
+if (q.has('report')) setTimeout(() => { document.title = 'STATS ' + JSON.stringify(stage.stats()); }, 5500);
+if (q.has('bench')) setTimeout(() => { // headless: time N full renders of a move (software GL, so a worst case)
+  stage.setState('extend', { instant: true }); stage.setState('go'); const c = document.querySelector('#s3d canvas'); const N = 40; const t0 = performance.now();
+  for (let i = 0; i < N; i++) stage.seek(i * 3000 / N);
+  const gl = c.getContext('webgl2') || c.getContext('webgl'); const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  document.title = 'BENCH ' + stage.tier() + ' ' + ((performance.now() - t0) / N).toFixed(1) + 'ms/frame';
+}, 1500);
+const state = q.get('state') || 'extend';
+if (btns[state]) btns[state].setAttribute('aria-pressed', 'true');
+const rest = q.has('rest'), at = q.get('at');
+if (q.get('shot')) stage.setShot(q.get('shot'), { instant: true });
+else if (at !== null) { stage.setState(state); stage.seek(+at); }
+else stage.setState(state, { instant: rest });
+}
+</script>
+</body>
+</html>

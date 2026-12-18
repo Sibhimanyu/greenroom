@@ -325,6 +325,8 @@ enum StageControlMessage: Equatable {
     case check(ConnectionCheckRules.Result)
     /// How long each step of the first start took on the page (once per share).
     case timing(PageTiming)
+    /// The picture's rectangle inside the shared screen (black bars trimmed), as fractions; the full frame when there is no crop.
+    case crop(CGRect)
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -354,6 +356,9 @@ enum StageControlMessage: Equatable {
             return .ping(id)
         case "check": return ConnectionCheckRules.parseCheck(obj).map { .check($0) } ?? .unknown
         case "timing": return .timing(PageTiming(obj))
+        case "crop":
+            func num(_ k: String) -> Double { (obj[k] as? NSNumber)?.doubleValue ?? .nan }
+            return .crop(StageCropRules.validated(x: num("x"), y: num("y"), w: num("w"), h: num("h")))
         default: return .unknown
         }
     }

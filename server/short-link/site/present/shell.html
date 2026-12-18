@@ -51,65 +51,83 @@
 
   <section id="ready" class="screen" hidden aria-labelledby="readyTitle">
     <div id="steps" class="steps" aria-hidden="true" hidden></div>
+
+    <!-- The scene: the whole window is the picture of the step. Drawn flat; neutral greys from the tokens; lime only on the one thing to act on. -->
     <div id="pic" class="pic" aria-hidden="true">
-      <svg data-pic="browser" viewBox="0 0 240 140" hidden><rect class="k f" x="30" y="16" width="180" height="108" rx="10"/><path class="k" d="M30 42h180"/><rect class="k" x="44" y="24" width="124" height="10" rx="5"/><circle class="g" cx="187" cy="29" r="5"/><rect class="t" x="48" y="60" width="144" height="8" rx="4"/><rect class="t" x="48" y="78" width="104" height="8" rx="4"/><rect class="g" x="48" y="98" width="56" height="14" rx="7"/></svg>
-      <svg data-pic="extend" viewBox="0 0 320 150" hidden>
-        <g class="ex-all">
-          <g class="ex-cable"><path class="k" d="M240 64H146" stroke-linecap="round"/><rect class="k f" x="128" y="55" width="20" height="18" rx="4"/></g>
-          <rect class="k f" x="16" y="30" width="112" height="72" rx="7"/><path class="k" d="M4 112h136" stroke-linecap="round"/>
-          <rect class="t" x="28" y="44" width="46" height="7" rx="3.5"/><rect class="t" x="28" y="58" width="72" height="7" rx="3.5"/><rect class="t" x="28" y="72" width="34" height="7" rx="3.5"/>
-          <rect class="k f" x="196" y="24" width="112" height="76" rx="7"/><path class="k" d="M252 100v12M234 112h36" stroke-linecap="round"/>
-          <g class="ex-mirror"><rect class="t" x="208" y="38" width="46" height="7" rx="3.5"/><rect class="t" x="208" y="52" width="72" height="7" rx="3.5"/><rect class="t" x="208" y="66" width="34" height="7" rx="3.5"/></g>
-          <g class="ex-win"><rect class="k f" x="30" y="46" width="44" height="32" rx="5"/><path class="k" d="M30 56h44"/>
-            <path class="ptr" transform="translate(58 62)" d="M0 0v17l4.5-4 3.5 8 3-1.4-3.5-7.6H14z"/></g>
-          <g class="ex-dialog"><rect class="k f" x="86" y="12" width="148" height="92" rx="10"/><rect class="t" x="102" y="26" width="84" height="7" rx="3.5"/><rect class="t" x="102" y="40" width="116" height="6" rx="3"/>
-            <rect class="k" x="102" y="62" width="56" height="26" rx="13"/><text class="lbl" x="130" y="79">Mirror</text>
-            <rect class="k" x="164" y="62" width="56" height="26" rx="13"/><rect class="g ex-pick" x="164" y="62" width="56" height="26" rx="13"/><text class="lbl" x="192" y="79">Extend</text></g>
-          <path class="ptr ex-ptr" d="M0 0v17l4.5-4 3.5 8 3-1.4-3.5-7.6H14z"/>
-        </g>
-      </svg>
-      <svg data-pic="allow" viewBox="0 0 240 140" hidden><g class="al-all">
-        <rect class="k f" x="46" y="12" width="148" height="104" rx="12"/>
-        <circle class="t" cx="68" cy="34" r="8"/><rect class="t" x="84" y="26" width="92" height="7" rx="3.5"/><rect class="t" x="84" y="40" width="64" height="6" rx="3"/>
-        <rect class="t" x="62" y="58" width="116" height="6" rx="3"/>
-        <rect class="k" x="62" y="80" width="54" height="24" rx="12"/><text class="lbl" x="89" y="96">Block</text>
-        <rect class="g al-pick" x="124" y="80" width="54" height="24" rx="12"/><rect class="k" x="124" y="80" width="54" height="24" rx="12"/><text class="lbl" x="151" y="96">Allow</text>
-        <path class="ptr al-ptr" d="M0 0v17l4.5-4 3.5 8 3-1.4-3.5-7.6H14z"/></g>
-      </svg>
-      <svg data-pic="share" viewBox="0 0 240 140" hidden><g class="sh-all">
-        <rect class="k f" x="24" y="8" width="192" height="124" rx="12"/><rect class="t" x="40" y="20" width="84" height="7" rx="3.5"/>
-        <g class="sh-pick"><rect class="k sel" x="38" y="38" width="76" height="58" rx="8"/><rect class="k f" x="52" y="48" width="48" height="30" rx="4"/><path class="k" d="M46 84h60" stroke-linecap="round"/></g>
-        <g class="dim"><rect class="k" x="126" y="38" width="76" height="58" rx="8"/><rect class="k f" x="140" y="46" width="48" height="32" rx="4"/><path class="k" d="M164 78v8M152 86h24" stroke-linecap="round"/></g>
-        <rect class="g" x="146" y="104" width="56" height="20" rx="10"/><rect class="k" x="146" y="104" width="56" height="20" rx="10"/><text class="lbl" x="174" y="118">Share</text>
-        <path class="ptr sh-ptr" d="M0 0v17l4.5-4 3.5 8 3-1.4-3.5-7.6H14z"/></g>
-      </svg>
-      <svg data-pic="go" viewBox="0 0 320 150" hidden><g>
-        <rect class="k f" x="16" y="36" width="112" height="72" rx="7"/><path class="k" d="M4 118h136" stroke-linecap="round"/>
-        <rect class="k f" x="196" y="24" width="112" height="76" rx="7"/><path class="k" d="M252 100v12M234 112h36" stroke-linecap="round"/>
-        <path class="k go-trail" d="M136 72h50M176 62l10 10-10 10" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 7"/>
-        <g class="go-page"><rect class="k f" x="30" y="50" width="48" height="36" rx="5"/><path class="k" d="M30 61h48"/><rect class="g" x="38" y="68" width="22" height="10" rx="5"/></g>
-      </g></svg>
-      <svg data-pic="confirm" viewBox="0 0 240 140" hidden><rect class="k f" x="40" y="14" width="160" height="94" rx="8"/><path class="k" d="M120 108v14M96 124h48" stroke-linecap="round"/><rect class="g" x="52" y="26" width="136" height="70" rx="4"/><path class="k" d="M96 62c8-14 40-14 48 0-8 14-40 14-48 0z" fill="none"/><circle class="k" cx="120" cy="62" r="6"/></svg>
-      <svg data-pic="back" viewBox="0 0 240 140" hidden><rect class="k f" x="40" y="14" width="160" height="94" rx="8"/><path class="k" d="M120 108v14M96 124h48" stroke-linecap="round"/><rect class="t" x="52" y="26" width="136" height="70" rx="4"/><rect class="k f" x="86" y="48" width="68" height="26" rx="7"/><text x="120" y="66" text-anchor="middle" class="esc">Esc</text></svg>
-      <svg data-pic="live" viewBox="0 0 240 140" hidden><rect class="k f" x="40" y="14" width="160" height="94" rx="8"/><path class="k" d="M120 108v14M96 124h48" stroke-linecap="round"/><rect class="g" x="52" y="26" width="136" height="70" rx="4"/><circle class="live-dot" cx="176" cy="38" r="5"/></svg>
-    </div>
-    <h1 id="readyTitle" tabindex="-1">Plug in the big screen</h1>
-    <p id="readyLine" class="lede"></p>
+      <svg class="glyphs"><symbol id="person" viewBox="0 0 40 48"><circle cx="20" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" vector-effect="non-scaling-stroke"/><path d="M5 44Q5 27 20 27Q35 27 35 44" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/></symbol></svg>
 
-    <div id="check" class="check" data-state="idle" hidden>
-      <p id="checkTitle" class="ctitle" role="status"><span class="dot" aria-hidden="true"></span><span id="checkText">Checking your connection&hellip;</span></p>
-      <p id="checkLine" class="quiet cline" hidden></p>
-      <button id="checkAgain" class="textbtn" type="button" hidden>Check again</button>
+      <div id="s3d" class="s3d" hidden></div>
+      <div class="sc" data-pic="browser" hidden>
+        <svg class="art" viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet">
+          <rect class="k" x="80" y="40" width="640" height="440" rx="36"/>
+          <rect class="k" x="130" y="92" width="540" height="56" rx="28"/>
+          <rect class="g on-b" x="132" y="94" width="536" height="52" rx="26"/>
+        </svg>
+      </div>
+
+      <div class="sc" data-pic="stage" hidden>
+        <svg class="art stage" viewBox="-410 -150 790 550" preserveAspectRatio="xMidYMax meet">
+          <defs><clipPath id="c-call"><circle cx="118" cy="350" r="98"/></clipPath></defs>
+          <g id="isoG"></g>
+          <!-- the side of the laptop's base, magnified (flat inset): where the plug goes -->
+          <g data-p="call" transform="translate(-417 -131)">
+            <path class="lead" d="M200 292L388 160"/><circle class="lead-dot" cx="388" cy="160" r="5"/>
+            <circle class="call-bg" cx="118" cy="350" r="100"/>
+            <g clip-path="url(#c-call)">
+              <rect class="k base" x="10" y="326" width="216" height="54" rx="6"/>
+              <rect class="port" x="28" y="346" width="38" height="12" rx="6"/>
+              <rect class="port" x="112" y="346" width="28" height="12" rx="6"/><rect class="port" x="152" y="346" width="28" height="12" rx="6"/>
+              <circle class="port" cx="202" cy="352" r="6.5"/>
+              <g data-p="plug" style="--dx:-130px"><path class="cab" d="M86 352C64 352 66 394 24 394H-200"/>
+                <rect class="k f" x="84" y="342" width="28" height="20" rx="6"/><rect class="k f" x="110" y="348" width="26" height="8" rx="4"/></g>
+            </g>
+            <circle class="call-ring" cx="118" cy="350" r="100"/>
+            <circle data-p="ring" class="ring" cx="126" cy="352" r="14"/>
+          </g>
+        </svg>
+      </div>
+
+      <div class="sc" data-pic="allow" hidden>
+        <svg class="art" viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet">
+          <rect class="k" x="200" y="130" width="400" height="230" rx="34"/>
+          <rect class="k" x="236" y="262" width="150" height="56" rx="28"/><rect class="k" x="414" y="262" width="150" height="56" rx="28"/>
+          <rect class="k kg on-b" x="236" y="262" width="150" height="56" rx="28"/><path class="k on-b" d="M284 290l14 14 26-28"/>
+        </svg>
+      </div>
+
+      <div class="sc" data-pic="share" hidden>
+        <svg class="art" viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet">
+          <rect class="k" x="170" y="170" width="210" height="160" rx="30"/><rect class="k" x="420" y="170" width="210" height="160" rx="30"/>
+          <rect class="k kg on-b" x="170" y="170" width="210" height="160" rx="30"/>
+        </svg>
+      </div>
+
+      <div class="fade" aria-hidden="true"></div>
+      <svg id="arrows" class="arrows" aria-hidden="true"><path class="aw-l"/><polygon class="aw-h"/><path class="aw-l"/><polygon class="aw-h"/><path class="aw-l"/><polygon class="aw-h"/></svg>
+      <span id="chipA" class="achip" hidden></span><span id="chipB" class="achip" hidden></span><span id="chipC" class="achip" hidden></span>
     </div>
 
-    <div class="btnrow">
-      <button id="stepBtn" class="btn primary wide" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Go</span></button>
-      <button id="stepNo" class="btn wide" type="button" hidden>No</button>
+    <div id="cap" class="cap">
+      <h1 id="readyTitle" tabindex="-1">Plug in the big screen</h1>
+      <p id="readyLine" class="lede"></p>
+      <button id="fixBtn" class="textbtn fixbtn" type="button" hidden>Show me where</button>
+
+      <p id="leftLine" class="quiet leftline" hidden></p>
+      <div id="check" class="check" data-state="idle" hidden>
+        <p id="checkTitle" class="ctitle" role="status"><span class="dot" aria-hidden="true"></span><span id="checkText">Checking your connection&hellip;</span></p>
+        <p id="checkLine" class="quiet cline" hidden></p>
+        <button id="checkAgain" class="textbtn" type="button" hidden>Check again</button>
+      </div>
+
+      <div class="btnrow">
+        <button id="stepBtn" class="btn primary wide" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Go</span></button>
+        <button id="stepNo" class="btn wide" type="button" hidden>No</button>
+      </div>
+      <p id="liveStatus" class="livestatus" hidden><span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span></p>
+      <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the big screen.</p>
+      <p id="error" class="error" role="alert" hidden></p>
+      <button id="errorAgain" class="btn" type="button" hidden>Share again</button>
     </div>
-    <p id="liveStatus" class="livestatus" hidden><span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting&hellip;</span></span></p>
-    <p id="stoppedLine" class="quiet" hidden>Presentation stopped. Nothing is going to the big screen.</p>
-    <p id="error" class="error" role="alert" hidden></p>
-    <button id="errorAgain" class="btn" type="button" hidden>Share again</button>
     <p class="foot"><button id="leaveBtn" class="textbtn" type="button">Use a different code</button></p>
   </section>
   <figure id="hsInline" class="hsinline" hidden>
@@ -121,7 +139,7 @@
 
 <div id="stage">
   <section id="room" class="stagescreen room" aria-label="The big screen">
-    <video id="roomVideo" muted playsinline autoplay disablepictureinpicture></video>
+    <div id="roomFrame"><video id="roomVideo" muted playsinline autoplay disablepictureinpicture></video></div>
   </section>
 
   <div id="hsStage" class="hsl hsfull" hidden aria-hidden="true"></div>

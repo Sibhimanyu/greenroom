@@ -403,8 +403,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// A decoded frame from the link stream (S3.2). Any thread. While a sharp still shows (S16) the frame is only kept underneath:
     /// the page says `motion` when the picture really changes (`stillMotion`).
-    func offerFrame(_ frame: CIImage) {
+    func offerFrame(_ original: CIImage) {
         lock.lock()
+        let frame = croppedLocked(original)
         // After a Stop or a lost presenter, frames still in flight must not bring the old picture back over the card
         // (owner, 2026-12-15: "I still see the presentation" after Stop). Only a new `hello` lets video through again.
         if videoHeld || ignoresPresenterVideoLocked() { lock.unlock(); return }
@@ -416,6 +417,21 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.unlock()
         if changed { recompute() } else { prepareLayer() }
         publish(.streaming)
+    }
+
+    /// The rectangle of the presenter's capture that is the picture (black bars trimmed by the page, `StageCropRules`); the whole
+    /// frame until the page says otherwise. Cleared by a new `hello`, a stop and a lost presenter.
+    private var presenterCrop = StageCropRules.full
+
+    /// The page found (or lost) the picture's rectangle inside the shared screen. Frames from now on are cropped to it.
+    func setPresenterCrop(_ rect: CGRect) {
+        lock.lock(); presenterCrop = rect; lock.unlock()
+    }
+
+    /// Under the lock: a frame or still cropped to the presenter's crop, moved back to the origin so it fits like any picture.
+    private func croppedLocked(_ picture: CIImage) -> CIImage {
+        guard let r = StageCropRules.pixelRect(for: presenterCrop, in: picture.extent) else { return picture }
+        return picture.cropped(to: r).transformed(by: CGAffineTransform(translationX: -r.minX, y: -r.minY))
     }
 
     /// Under the lock: the still goes. True when there was one.
@@ -439,8 +455,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// S16: a sharp still arrived (already decoded). It shows at once, over the latest video frame, until the page says `motion`.
     /// With no video behind it the still is the picture itself (`StillRules.placement`), so a presenter whose browser sends
     /// no video is still seen, and the cards have a picture to sit on.
-    func offerStill(_ picture: CIImage) {
+    func offerStill(_ original: CIImage) {
         lock.lock()
+        let picture = croppedLocked(original)
         let place = StillRules.placement(videoHeld: videoHeld, hostSlideUp: ignoresPresenterVideoLocked(), cardUp: statusCard != nil,
                                          macSlideUp: slideDrawn, hasVideo: image != nil)
         if place == .drop { lock.unlock(); return }
@@ -473,7 +490,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     var isShowingDeckSlide: Bool { lock.lock(); defer { lock.unlock() }; return slideDrawn && image != nil && statusCard == nil }
 
     /// The presenter's connection closed (bye, link lost): the screen slot shows the disconnected card.
-    func presenterDisconnected() { holdVideo(); resetShareKind(); showCard(.disconnected) }
+    func presenterDisconnected() { setPresenterCrop(StageCropRules.full); holdVideo(); resetShareKind(); showCard(.disconnected) }
 
     /// The server's `joined` (the page connected, or came back by reload, channel close or an ICE drop): hold the video and
     /// leave the state as it is. A stop stays "stopped"; a lost picture or an old "disconnected" card gives way to "waiting"
@@ -485,13 +502,13 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
-    func presenterStopped() { holdVideo(); showCard(.stopped) }
+    func presenterStopped() { setPresenterCrop(StageCropRules.full); holdVideo(); showCard(.stopped) }
 
     private func holdVideo() { lock.lock(); videoHeld = true; let had = dropStillLocked(); let hook = stillHook; lock.unlock(); if had { hook?(.gone) } }
 
     /// A `hello` from the presenter (they started again) changes nothing here: the card stays until a NEW slide or
     /// video frame arrives (the page sends `goto` after `hello` for a PDF), so a stale frame never comes back (S13.5).
-    func presenterHello() { lock.lock(); videoHeld = false; let had = dropStillLocked(); let hook = stillHook; seq &+= had ? 1 : 0; lock.unlock(); if had { hook?(.gone) }; resetShareKind() }
+    func presenterHello() { lock.lock(); videoHeld = false; presenterCrop = StageCropRules.full; let had = dropStillLocked(); let hook = stillHook; seq &+= had ? 1 : 0; lock.unlock(); if had { hook?(.gone) }; resetShareKind() }
 
     /// A new `hello` or a lost presenter: the old share kind is no longer known (the page says it again after `hello`).
     private func resetShareKind() { presenterShares(.unknown) }
@@ -538,7 +555,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     func presenterCleared() {
         forgetDeck()
         lock.lock()
-        image = nil; slideDrawn = false; clearCard(); videoHeld = true; shareKind = .unknown; roomLost = false; seq &+= 1
+        image = nil; presenterCrop = StageCropRules.full; slideDrawn = false; clearCard(); videoHeld = true; shareKind = .unknown; roomLost = false; seq &+= 1
         let had = dropStillLocked(); let hook = stillHook
         lock.unlock()
         if had { hook?(.gone) }

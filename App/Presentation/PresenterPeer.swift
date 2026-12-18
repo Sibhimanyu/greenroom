@@ -263,6 +263,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case .ping(let id): control?.send(text: ConnectionCheckRules.pong(id: id))
         case .check(let result): connectionChecked(result)
         case .timing(let timing): log(timing.logLine)
+        case .crop(let rect): work.async { PresentationFeed.shared.setPresenterCrop(rect) }
         case .unknown: hostSlideText(text)
         }
     }

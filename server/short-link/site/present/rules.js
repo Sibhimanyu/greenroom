@@ -443,6 +443,7 @@
   // A presenter opens the link and is set up with no help: one big line and a picture per step, and the page moves on by itself.
   // Every decision is here: which step shows, the words, the hints, what to ask the browser for, and what to tell the Mac.
   Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop with Chrome, Edge or Ulaa. Open this page on your laptop and enter the code again." };
+  Rules.LEFT_LINE = "Greenroom left the big screen.";
   Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the big screen.";
   Rules.SETUP_STEPS = ["extend", "allow", "share", "go"];   // the thin step indicator; "live" is all of them done
   // Which screen to show, from what the page knows. Steps already satisfied are skipped by this order:
@@ -457,12 +458,15 @@
     o = o || {};
     if (o.canCapture === false) return "laptop";
     if (!o.hasScreenDetails) return "browser";
-    if (o.isExtended !== true) return "extend";
+    // the big screen went away while live (HDMI out, AirPlay dropped): a calm "lost" screen; the share and the link keep running
+    if (o.isExtended !== true) return o.wasLive && o.shared ? "lost" : "extend";
     if (o.permission !== "granted") return "allow";
     if (!o.shared || o.surface !== "monitor") return "share";
-    if (!o.fullscreen) return o.wasLive ? "back" : "go";
+    // Leaving full screen or the big screen, whatever the reason (Esc, a slideshow, a click elsewhere), is not known: always the Go step
+    // again (full screen needs a tap). Only a disconnect is known, and that is "lost" above.
+    if (!o.fullscreen) return "go";
     const v = Rules.bigScreenVerdict(o);
-    if (v === "no") return o.wasLive ? "back" : "go";
+    if (v === "no") return "go";
     if (v === "ask") return o.asked === "yes" ? "live" : "confirm";
     return "live";
   };
@@ -478,7 +482,7 @@
   };
   // The thin indicator: each of SETUP_STEPS as done, now or todo for the step that shows.
   Rules.stepIndicator = function (step) {
-    const at = step === "live" ? Rules.SETUP_STEPS.length : step === "confirm" || step === "back" ? Rules.SETUP_STEPS.indexOf("go") : Rules.SETUP_STEPS.indexOf(step);
+    const at = step === "live" ? Rules.SETUP_STEPS.length : step === "confirm" ? Rules.SETUP_STEPS.indexOf("go") : Rules.SETUP_STEPS.indexOf(step);
     if (at < 0 && step !== "live") return [];
     return Rules.SETUP_STEPS.map((name, i) => ({ name, state: i < at ? "done" : i === at ? "now" : "todo" }));
   };
@@ -506,15 +510,108 @@
       case "laptop": return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "" };
       case "browser": return { title: "Open this in Chrome", line: "Chrome, Edge and Ulaa can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
       case "extend": return { title: "Plug in the big screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
+      case "lost": return { title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.", button: "" };
       case "allow": return { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow. If you missed it, press the button again.", button: "Allow screens" };
       case "share": return { title: "Share your laptop screen", line: "In the list, pick your laptop screen, not the big screen, then press Share. Picked the wrong one? Press Share again.", button: "Share screen" };
-      case "go": return { title: "Put Greenroom on the big screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go" };
+      case "go": return { title: "Put Greenroom on the big screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go", note: ctx.left ? Rules.LEFT_LINE : "" };
       case "confirm": return { title: "Is the slide on the big screen?", line: "", button: "Yes", no: "No" };
-      case "back": return { title: "Your slides took over the big screen. Press Esc, then go back to the big screen.", line: "Press Esc to leave the slideshow, then press the button.", button: "Go full screen on the big screen" };
       case "live": return { title: "You’re live", line: "The slides are on the big screen, with audience questions on top.", button: "Stop presenting" };
       default: return { title: "", line: "", button: "" };
     }
   };
+  // ---------- The set-up scenes (owner, 2026-12-17): each step is a full-window picture; these are its pure layout parts.
+  // Chrome's screen picker (measured on a real Mac, 2026-12-17) is a tab-modal dialog about 606 wide and 532 tall, centred, its top edge at
+  // the very top of the page. While it is open our page is covered there, so pointers sit in the gutters beside it. Returns the box and
+  // the three places the steps point at: `tab` (the right third of the tab row: Entire screen), `panel` (the middle of the big panel: on
+  // a Mac "Choose a screen"), `share` (the Share button, bottom right). `room` is the free width either side.
+  Rules.pickerFootprint = function (vw, vh) {
+    vw = Math.max(0, +vw || 0); vh = Math.max(0, +vh || 0);
+    const width = Math.max(0, Math.min(606, vw - 32)), height = Math.max(0, Math.min(532, vh - 16));
+    const left = Math.round((vw - width) / 2), top = 0;
+    return {
+      left, top, width, height,
+      tab: { x: left + Math.round(width * 5 / 6), y: top + 95 },
+      panel: { x: left + Math.round(width / 2), y: top + Math.round((125 + height - 70) / 2) },
+      share: { x: left + width - 24 - 32, y: top + height - 36 },
+      room: { left: left, right: Math.max(0, vw - left - width) },
+    };
+  };
+  // The three numbered pointers' words. A Mac has no thumbnails in Chrome's picker: "Choose a screen" opens the system picker.
+  Rules.pickerSteps = function (platform) { return ["Entire screen", platform === "mac" ? "Choose a screen" : "Your laptop", "Share"]; };
+  // Chrome's permission bubble: 16 px from the left, flush with the top of the page, about 336 wide.
+  Rules.BUBBLE = { left: 16, top: 0, width: 336, height: 212 };
+  // The screens as a scaled map, like System Settings > Displays. `screens` = [{ left, top, width, height, isInternal, isPrimary }],
+  // `box` = { width, height }, `pad` the gap kept round the map. All screens keep their true relative positions and aspect.
+  // Returns { scale, ox, oy, minX, minY, rects: [{ x, y, w, h }] } in the box's pixels, centred.
+  Rules.fitScreens = function (screens, box, pad) {
+    pad = pad == null ? 0 : pad;
+    const list = (screens || []).filter((s) => s && s.width > 0 && s.height > 0);
+    if (!list.length || !(box && box.width > 0 && box.height > 0)) return { scale: 1, ox: 0, oy: 0, minX: 0, minY: 0, rects: [] };
+    const minX = Math.min.apply(null, list.map((s) => s.left)), minY = Math.min.apply(null, list.map((s) => s.top));
+    const maxX = Math.max.apply(null, list.map((s) => s.left + s.width)), maxY = Math.max.apply(null, list.map((s) => s.top + s.height));
+    const bw = maxX - minX, bh = maxY - minY;
+    const scale = Math.min(Math.max(1, box.width - 2 * pad) / bw, Math.max(1, box.height - 2 * pad) / bh);
+    const ox = (box.width - bw * scale) / 2, oy = (box.height - bh * scale) / 2;
+    return { scale, ox, oy, minX, minY, rects: list.map((s) => ({ x: ox + (s.left - minX) * scale, y: oy + (s.top - minY) * scale, w: s.width * scale, h: s.height * scale })) };
+  };
+  // A rectangle in the desktop's coordinates (the browser window: screenX, screenY, outerWidth, outerHeight) in the map's pixels.
+  Rules.mapRect = function (rect, fit) {
+    return { x: fit.ox + (rect.x - fit.minX) * fit.scale, y: fit.oy + (rect.y - fit.minY) * fit.scale, w: rect.w * fit.scale, h: rect.h * fit.scale };
+  };
+  // What is drawn when the browser did not say where the screens are: a laptop with the big screen to its right.
+  Rules.DEFAULT_SCREENS = [
+    { left: 0, top: 0, width: 1440, height: 900, isInternal: true, isPrimary: true },
+    { left: 1440, top: -180, width: 1920, height: 1080, isInternal: false, isPrimary: false },
+  ];
+  Rules.DEFAULT_WINDOW = { x: 120, y: 80, w: 1200, h: 740 };
+  // The whole map: `facts` = { screens, current (index of the screen this window is on, -1 unknown), win: { x, y, w, h } | null }.
+  // Labels: "Laptop" for the built-in screen (or the one this window is on, when nothing says which is built in), "Big screen" for
+  // the first other one, "Screen 3" after that. Falls back to the default side-by-side layout when the screens are unknown.
+  Rules.screenMap = function (facts, box, pad) {
+    facts = facts || {};
+    const known = !!(facts.screens && facts.screens.length);
+    let screens = known ? facts.screens : Rules.DEFAULT_SCREENS;
+    // the big screen just went away: the laptop alone is left, so a place is kept for it to the laptop's right
+    if (known && facts.phantomBig && screens.length < 2) {
+      const l = screens[0];
+      screens = screens.concat([{ left: l.left + l.width, top: l.top - Math.round(l.height * 0.2), width: 1920, height: 1080, isInternal: false, isPrimary: false, phantom: true }]);
+    }
+    let cur = known ? facts.current : 0;
+    let lap = screens.findIndex((s) => s.isInternal === true);
+    if (lap < 0) lap = cur >= 0 ? cur : 0;
+    if (!known || cur < 0) cur = lap;
+    let others = 0;
+    const fit = Rules.fitScreens(screens, box, pad);
+    const rects = screens.map((s, i) => {
+      const label = i === lap ? "Laptop" : ++others === 1 ? "Big screen" : "Screen " + (i + 1);
+      return Object.assign({ label, laptop: i === lap, current: i === cur, phantom: !!s.phantom, w0: s.width, h0: s.height }, fit.rects[i]);
+    });
+    const win = facts.win && facts.win.w > 0 && facts.win.h > 0 && known ? facts.win : Rules.DEFAULT_WINDOW;
+    const winOn = known ? win : Object.assign({}, win, { x: win.x + screens[lap].left, y: win.y + screens[lap].top });
+    return { known, rects, big: rects.findIndex((r) => !r.laptop), win: Rules.mapRect(winOn, fit), fit };
+  };
+  // An arrow from (x1,y1) to (x2,y2) bowing sideways by `bend` (px, negative the other way): a curve and the arrowhead's points.
+  Rules.arrowPath = function (x1, y1, x2, y2, bend, head) {
+    head = head || 14; bend = bend || 0;
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+    const cx = (x1 + x2) / 2 + nx * bend, cy = (y1 + y2) / 2 + ny * bend;
+    // the tangent at the end points from the control point to the tip
+    let tx = x2 - cx, ty = y2 - cy; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    const bx = x2 - tx * head, by = y2 - ty * head, wx = -ty * head * 0.55, wy = tx * head * 0.55;
+    const f = (n) => Math.round(n * 10) / 10;
+    return { d: "M" + f(x1) + " " + f(y1) + " Q" + f(cx) + " " + f(cy) + " " + f(bx) + " " + f(by),
+      head: f(x2) + "," + f(y2) + " " + f(bx + wx) + "," + f(by + wy) + " " + f(bx - wx) + "," + f(by - wy) };
+  };
+  // The soft pointer into the real top-right corner of a Mac's screen (Control Center, where AirPlay's Screen Mirroring lives).
+  // Only on a Mac; the small fix line already says what to choose.
+  Rules.extendCorner = function (platform) {
+    return platform === "mac" ? "Control Center \u203A Screen Mirroring \u203A Use As Separate Display" : "";
+  };
+  // The scene a step draws: one "stage" drawing serves extend, go, lost, confirm, back and live.
+  Rules.sceneOf = function (step) {
+    return ["extend", "go", "lost", "confirm", "live"].indexOf(step) >= 0 ? "stage" : step === "laptop" ? "" : step;
+  };
+
   // What to ask getDisplayMedia for: the whole laptop screen, never this tab, no switching to another surface afterwards. The picture
   // goes to the big screen too, so it is asked for at the screen's own pixels (`screen` = { width, height, dpr }).
   Rules.shareOptions = function (screen) {
@@ -587,7 +684,14 @@
   // Two screens of one size and shape cannot be told apart by comparing sizes.
   Rules.sameSize = function (a, b) { return !!a && !!b && a.width > 0 && a.height > 0 && a.width === b.width && a.height === b.height; };
   // What the Mac is told on `control` when the tab loses the big screen (hidden, or left full screen) and when it is back.
-  Rules.roomState = function (o) { o = o || {}; return !o.hidden && !!o.fullscreen && o.onBig !== false ? "ok" : "lost"; };
+  Rules.roomState = function (o) { o = o || {}; return !o.hidden && !!o.fullscreen && o.onBig !== false && o.extended !== false ? "ok" : "lost"; };
+  // The one rule: the room picture only ever shows on the big screen. It paints only when the tab is visible, full screen, the screen
+  // list is known, the screen it is on is not the laptop's own (`currentIsInternal` === false) and the desktop is extended. Anything
+  // else, or anything unknown, hides it at once (a full-screen tab that macOS moved to the laptop would show an endless mirror).
+  Rules.roomVerdict = function (o) {
+    o = o || {};
+    return !o.hidden && !!o.fullscreen && !!o.detailsKnown && o.currentIsInternal === false && o.isExtended === true ? "show" : "hide";
+  };
   Rules.roomMessage = function (state) { return state === "lost" || state === "ok" ? { type: "room", state } : null; };
   // The message to send when the state changed from `prev` to `next` (null: nothing changed, or not live yet).
   Rules.roomTransition = function (prev, next) { return prev === next ? null : Rules.roomMessage(next); };
@@ -719,6 +823,83 @@
     const scale = Math.max(Rules.SLIDE_ROOM.minScale, 1 - band);
     return { scale: 1 + (scale - 1) * q, y: band * q };
   };
+
+  // ---------- the picture inside the shared screen (owner, 2026-12-17)
+  // A slideshow playing full screen on a 16:10 laptop has black bars inside the capture. The page samples a small RGBA frame
+  // (160 x 100) about once a second, finds the picture's rectangle by trimming uniform borders, and the big screen shows only that.
+  // All rects are { x, y, w, h } as fractions (0..1) of the frame, origin top left.
+  Rules.CROP = { dark: 16, tol: 8, share: .98, minTrim: .01, maxTrim: .4, minSide: .25, minMove: .015, needSeen: 2, ease: 300, every: 1000, sampleW: 160, sampleH: 100 };
+  Rules.CROP_FULL = { x: 0, y: 0, w: 1, h: 1 };
+  Rules.cropFull = function (r) { return !r || (r.x <= 0 && r.y <= 0 && r.w >= 1 && r.h >= 1); };
+  const lumaOf = (d, i) => .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2];
+  // Is the frame (nearly) all black? A slide transition: it never changes the crop.
+  Rules.cropBlack = function (rgba, w, h) {
+    const n = w * h; if (!rgba || n <= 0) return true;
+    let dark = 0; for (let i = 0; i < n; i++) if (lumaOf(rgba, i * 4) < Rules.CROP.dark) dark++;
+    return dark >= n * .995;
+  };
+  // The content rect of one frame: borders trimmed from each edge while ~98% of a line is near-black or near the edge's own colour.
+  // A solid border that is not black only counts when the opposite edge has the same colour (a menu bar on top alone is not a
+  // border). Trims under 1% are noise, never more than 40% a side, and an implausible result is the full frame.
+  Rules.contentRect = function (rgba, w, h) {
+    const C = Rules.CROP, full = Object.assign({}, Rules.CROP_FULL);
+    if (!rgba || !(w >= 8) || !(h >= 8) || rgba.length < w * h * 4 || Rules.cropBlack(rgba, w, h)) return full;
+    const px = (x, y) => (y * w + x) * 4;
+    // reference colour of an edge: per-channel median of its outermost line
+    const ref = (pts) => { const c = [[], [], []]; pts.forEach((i) => { for (let k = 0; k < 3; k++) c[k].push(rgba[i + k]); }); return c.map((a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; }); };
+    const near = (i, r) => Math.abs(rgba[i] - r[0]) <= C.tol && Math.abs(rgba[i + 1] - r[1]) <= C.tol && Math.abs(rgba[i + 2] - r[2]) <= C.tol;
+    const isBorder = (idxs, r) => { let ok = 0; for (let k = 0; k < idxs.length; k++) { const i = idxs[k]; if (lumaOf(rgba, i) < C.dark || near(i, r)) ok++; } return ok >= idxs.length * C.share; };
+    const row = (y, x0, x1) => { const a = []; for (let x = x0; x < x1; x++) a.push(px(x, y)); return a; };
+    const col = (x, y0, y1) => { const a = []; for (let y = y0; y < y1; y++) a.push(px(x, y)); return a; };
+    const trim = (line, max) => { const r = ref(line(0)); let n = 0; while (n < max && isBorder(line(n), r)) n++; return { n, r }; };
+    const maxY = Math.floor(h * C.maxTrim), maxX = Math.floor(w * C.maxTrim);
+    const T = trim((n) => row(n, 0, w), maxY), B = trim((n) => row(h - 1 - n, 0, w), maxY);
+    const y0 = T.n, y1 = h - B.n;
+    if (y1 - y0 < 4) return full;
+    const L = trim((n) => col(n, y0, y1), maxX), R = trim((n) => col(w - 1 - n, y0, y1), maxX);
+    const dark = (r) => .2126 * r[0] + .7152 * r[1] + .0722 * r[2] < C.dark;
+    const alike = (p, q) => Math.abs(p[0] - q[0]) <= C.tol * 2 && Math.abs(p[1] - q[1]) <= C.tol * 2 && Math.abs(p[2] - q[2]) <= C.tol * 2;
+    // a non-black solid border needs a matching one on the opposite edge
+    const keep = (a, b) => (a.n > 0 && !dark(a.r) && !(b.n > 0 && alike(a.r, b.r)) ? 0 : a.n);
+    const ta = { n: keep(T, B) }, ba = { n: keep(B, T) }, la = { n: keep(L, R) }, ra = { n: keep(R, L) };
+    // a trim also takes one more sample line: the line where the border meets the picture is a blend of both, never black
+    const sx = (n, dim) => (n < dim * C.minTrim ? 0 : Math.min(n + 1, Math.floor(dim * C.maxTrim)));
+    const t = sx(ta.n, h), b = sx(ba.n, h), l = sx(la.n, w), r = sx(ra.n, w);
+    const rect = { x: l / w, y: t / h, w: 1 - (l + r) / w, h: 1 - (t + b) / h };
+    if (rect.w < C.minSide || rect.h < C.minSide) return full;
+    if (rect.x === 0 && rect.y === 0 && rect.w === 1 && rect.h === 1) return full;
+    return rect;
+  };
+  Rules.cropSame = function (a, b) {
+    return Math.abs(a.x - b.x) <= Rules.CROP.minMove && Math.abs(a.y - b.y) <= Rules.CROP.minMove && Math.abs(a.w - b.w) <= Rules.CROP.minMove && Math.abs(a.h - b.h) <= Rules.CROP.minMove;
+  };
+  // The hysteresis step: `state` = { cur, pend, n } (start with Rules.cropStart()). A new rect must be seen twice in a row and differ
+  // from the current by more than 1.5% before it replaces it; a black frame changes nothing. Returns a NEW state with `changed`.
+  Rules.cropStart = function () { return { cur: Object.assign({}, Rules.CROP_FULL), pend: null, n: 0, changed: false }; };
+  Rules.cropStep = function (state, rect, black) {
+    const keep = { cur: state.cur, pend: state.pend, n: state.n, changed: false };
+    if (black || !rect) return keep;
+    if (Rules.cropSame(rect, state.cur)) { keep.pend = null; keep.n = 0; return keep; }
+    const n = state.pend && Rules.cropSame(rect, state.pend) ? state.n + 1 : 1;
+    if (n >= Rules.CROP.needSeen) return { cur: Object.assign({}, rect), pend: null, n: 0, changed: true };
+    keep.pend = rect; keep.n = n; return keep;
+  };
+  // The wire message for the Mac.
+  Rules.cropMessage = function (r) {
+    const q = (v) => Math.round(v * 10000) / 10000, c = r || Rules.CROP_FULL;
+    return { type: "crop", x: q(c.x), y: q(c.y), w: q(c.w), h: q(c.h) };
+  };
+  // Where to put the video so `rect` (fractions of the VIDEO FRAME) fills the box (bw x bh) with its aspect kept (contain on the
+  // cropped picture). The video element is object-fit: contain in the same box, so the frame sits at its own contained place first.
+  // Returns CSS for transform-origin 0 0: { s, tx, ty }.
+  Rules.cropTransform = function (rect, vw, vh, bw, bh) {
+    if (!(vw > 0 && vh > 0 && bw > 0 && bh > 0) || Rules.cropFull(rect)) return { s: 1, tx: 0, ty: 0 };
+    const fit = Math.min(bw / vw, bh / vh), pw = vw * fit, ph = vh * fit, px = (bw - pw) / 2, py = (bh - ph) / 2;
+    const cx = px + rect.x * pw, cy = py + rect.y * ph, cw = rect.w * pw, ch = rect.h * ph;
+    const s = Math.min(bw / cw, bh / ch);
+    return { s, tx: bw / 2 - s * (cx + cw / 2), ty: bh / 2 - s * (cy + ch / 2) };
+  };
+
   // A card that stays up while the layout changes glides to its new place; same place, nothing to do.
   Rules.layoutMoved = function (a, b) { return !!a && !!b && JSON.stringify(a) !== JSON.stringify(b); };
 

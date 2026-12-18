@@ -111,68 +111,140 @@ input:disabled { opacity: .6; }
 @media (prefers-reduced-motion: reduce) { .spin, .orb::before, .chip[data-state="connecting"] .dot, .check[data-state="busy"] .dot { animation-duration: 3s; } .mark.pulse { animation: none; } .orb[data-s="done"] { animation: none; } }
 @media (prefers-reduced-motion: no-preference) { .btn, .boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; } }
 
-/* ---- the guided set-up (2026-12-17): one big line, a flat picture, one button, a thin step indicator. Same calm column as above. */
-.steps { display: flex; justify-content: center; gap: 6px; margin: 0 0 20px; }
-.steps i { width: 28px; height: 4px; border-radius: 2px; background: var(--line-strong); }
+/* ---- the guided set-up (2026-12-17, v3): each step is one abstract picture with two states, A then B, that alternate (hold ~1.6 s,
+   a calm crossfade between). Two to four bold shapes, one stroke weight, ink (white in dark mode); lime only on the thing that
+   changes or acts. Everything (header, picture, words, footer link) sits in one centred frame with a generous margin; only the
+   ghost Chrome prompt and picker, and their arrows, go to the real edges because that is where Chrome draws. Reduced motion
+   shows state B only. Under 900 px it stacks: picture, then words. */
+:root { --soft2: #F2F4F7; --scr-off: #1D2433; --fx: max(clamp(48px, 7vw, 128px), calc((100vw - 1280px) / 2)); --py: clamp(40px, 6vh, 96px); }
+body[data-scr="ready"] main { max-width: none; padding: 0; }
+body[data-scr="ready"] .bar { position: fixed; left: 0; right: 0; top: 0; background: transparent; border-bottom: 0; z-index: 7; pointer-events: none; min-height: 0; padding: var(--py) var(--fx) 0; }
+body[data-scr="ready"] .bar a, body[data-scr="ready"] .bar button { pointer-events: auto; }
+#ready { position: fixed; inset: 0; z-index: 1; pointer-events: none; width: auto; margin: 0; text-align: left; }
+#ready .cap, #ready .foot, #ready .steps { z-index: 6; pointer-events: auto; }
+.steps { position: fixed; left: var(--fx); top: calc(var(--py) + 50px); display: flex; align-items: center; gap: 6px; margin: 0; }
+.steps i { width: 24px; height: 4px; border-radius: 2px; background: var(--line-strong); }
 .steps i[data-s="done"] { background: var(--ink); }
-.steps i[data-s="now"] { background: var(--green); }
-.pic { margin: 0 auto 20px; display: flex; justify-content: center; }
-.pic { width: 100%; }
-.pic svg { display: block; width: 100%; max-width: 380px; aspect-ratio: 16 / 9; height: auto; }
-.pic .k { stroke: var(--ink); stroke-width: 3; fill: none; stroke-linejoin: round; }
-.pic .f { fill: var(--soft); }
-.pic .t { fill: var(--line-strong); stroke: none; }
-.pic .g { fill: var(--green); stroke: none; }   /* the lime is a FILL here, never text (DESIGN.md) */
-.pic .esc { fill: var(--ink); font: 700 15px var(--sans); }
-.pic .live-dot { fill: var(--ink); stroke: none; }
-.btnrow { margin-top: 24px; display: grid; justify-items: center; gap: 10px; }
+.steps i[data-s="now"] { background: var(--green); width: 34px; }
+.steps span { margin-left: 8px; font-size: 13px; font-weight: 600; color: var(--faint); letter-spacing: .01em; }
+.pic { position: absolute; inset: 0; overflow: hidden; }
+.sc { position: absolute; inset: 0; }
+.art { position: absolute; left: calc(var(--fx) + 480px); top: calc(var(--py) + 96px); width: calc(100% - 2 * var(--fx) - 480px); height: calc(100% - 2 * var(--py) - 96px); overflow: visible; display: block; }
+.cap { position: fixed; left: var(--fx); bottom: var(--py); width: min(440px, calc(100vw - 2 * var(--fx))); }
+#ready h1 { font-size: clamp(26px, 2.9vw, 40px); margin: 0 0 10px; text-align: left; }
+#ready h1.long { font-size: clamp(22px, 2.2vw, 30px); line-height: 1.15; }
+#ready .lede { font-size: 16.5px; line-height: 1.5; margin: 0 0 20px; max-width: 40ch; }
+#ready .quiet, #ready .error { text-align: left; }
+#ready .error { margin: 16px 0 0; }
+.btnrow { margin: 0; display: grid; justify-items: start; gap: 10px; }
+.btnrow .btn.wide { width: auto; min-width: 240px; max-width: 360px; min-height: 58px; font-size: 18px; border-radius: 14px; }
+.fixbtn { padding-left: 0; margin: -8px 0 12px; display: block; }
+.check { margin: 0 0 16px; justify-items: start; }
+.leftline { margin: 0 0 12px; }
 .livestatus { margin: 16px 0 0; }
+.foot { position: fixed; right: var(--fx); bottom: var(--py); margin: 0; }
 #ready .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; color: var(--body); }
 #ready .pill .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
 #ready .pill[data-state="live"] .dot { background: var(--green); }
 #ready .pill[data-state="connecting"] .dot { background: var(--warn-text); }
 #ready .pill[data-state="problem"] .dot { background: var(--danger); }
-/* Every picture's resting state is its LAST frame (reduced motion shows just that); the loops only run without reduced motion. */
-.pic svg { overflow: hidden; }
-.pic .lbl { fill: var(--ink); font: 700 11px var(--sans); text-anchor: middle; stroke: none; }
-.pic .ptr { fill: var(--ink); stroke: var(--soft); stroke-width: 1.5; stroke-linejoin: round; }
-.pic .sel { stroke: var(--green); stroke-width: 4; }
-.pic .dim { opacity: .45; }
-.ex-dialog, .ex-mirror, .ex-ptr, .ex-pick, .al-pick { opacity: 0; }
-.al-pick { opacity: 1; }
-.ex-ptr { display: none; }
-.al-ptr { transform: translate(160px, 92px); }
-.sh-ptr { transform: translate(70px, 62px); }
-.go-page { transform: translateX(170px); }
+/* glyphs: one stroke weight (5 px on screen at any size), round ends */
+.pic svg { overflow: visible; }
+.pic .k { stroke: var(--ink); stroke-width: 5; fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pic .kg { stroke: var(--green); }
+.pic .g { fill: var(--green); stroke: none; }
+.pic .ink { fill: var(--ink); stroke: none; }
+.pic .amber { fill: var(--warn-text); stroke: none; }
+.pic .keyt { fill: var(--bg); font: 800 17px var(--sans); text-anchor: middle; }
+.pic .keyk { stroke: var(--bg); }
+.pic use { color: var(--ink); }
+.pic .glyphs { position: absolute; width: 0; height: 0; }
+@media (prefers-color-scheme: dark) { :root { --scr-off: #0A0C10; } }
+/* the stage: line drawings of the laptop, its side, the big screen and the room, in the same ink (white in dark mode) */
+body[data-stage] .cap { top: calc(var(--py) + 76px); bottom: auto; }
+.sc[data-pic="stage"] .art { left: 6%; top: 3%; width: 94%; height: 94%; }
+/* the room fills the window; the words sit over it on a soft fade of the page colour (opaque at their corner, clear elsewhere) */
+.fade { display: none; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse calc(var(--fx) + 620px) 500px at 0 0, var(--bg) 52%, transparent 100%), radial-gradient(ellipse 380px 190px at 100% 100%, var(--bg) 42%, transparent 100%); }
+body[data-stage] .fade { display: block; }
+.stage .k { stroke-width: 3; }
+.pic .f { fill: var(--soft); }
+.pic .t { fill: var(--line-strong); stroke: none; }
+.pic .shot { fill: var(--line-strong); stroke: none; }
+.pic .bar, .pic .dock { fill: var(--line); stroke: none; }
+.pic .port { fill: var(--ink); }
+.pic .bez, .pic .scr-off { fill: var(--scr-off); }
+.pic polygon.bez { fill: var(--scr-off); }
+.pic .base { fill: var(--soft2); }
+.pic .scoop { fill: var(--line); stroke: var(--ink); stroke-width: 1.5; }
+.pic .floor { stroke: var(--line-strong); stroke-width: 2; fill: none; }
+.pic .lead { stroke: var(--ink); stroke-width: 2; fill: none; }
+.pic .lead-dot { fill: var(--soft); stroke: var(--ink); stroke-width: 2; }
+.pic .call-bg { fill: var(--soft); }
+.pic .call-ring { fill: none; stroke: var(--ink); stroke-width: 3; }
+.pic .cab { stroke: var(--ink); stroke-width: 7; fill: none; stroke-linecap: round; }
+.pic .chk2 { fill: none; stroke: var(--on-green); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pic .fl { stroke: var(--line-strong); stroke-width: 2; fill: none; }
+.pic .ft { fill: var(--soft2); }
+.pic .ff { fill: var(--soft); }
+.pic .fr { fill: var(--line); }
+.pic .shade-c { fill: var(--line-strong); stroke: none; }
+.pic .w0 { fill: var(--soft2); stroke: none; }
+.pic .qt { fill: var(--on-green); font: 800 26px var(--sans); text-anchor: middle; }
+.pic .ring { fill: none; stroke: var(--green); stroke-width: 4; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.shade, .call-bg { filter: drop-shadow(0 10px 16px rgba(16, 24, 40, .18)); }
+.pic .hide { display: none; }
+@media (prefers-reduced-motion: no-preference) { .pic .ringon { animation: ab-ring 4s ease-out infinite; } }
+@keyframes ab-ring { 0%, 47% { opacity: 0; transform: scale(.4); } 50% { opacity: 1; transform: scale(.7); } 66%, 100% { opacity: 0; transform: scale(2.2); } }
+/* two states: .on-a only in A, .on-b only in B, .mv slides from its A place to its B place (seated), .mv-r the other way (pulled out) */
+.on-a { opacity: 0; }
+.mv-r { transform: translate(var(--dx, 0), var(--dy, 0)); }
 @media (prefers-reduced-motion: no-preference) {
-  .ex-all { animation: ex-all 5.5s ease-in-out infinite; }
-  .ex-cable { animation: ex-cable 5.5s cubic-bezier(.22, 1, .36, 1) infinite; }
-  .ex-mirror { animation: ex-mirror 5.5s ease-in-out infinite; }
-  .ex-dialog { animation: ex-dialog 5.5s ease-in-out infinite; }
-  .ex-pick { animation: ex-pick 5.5s ease-in-out infinite; }
-  .ex-ptr { display: block; animation: ex-ptr 5.5s ease-in-out infinite; }
-  .ex-win { animation: ex-win 5.5s cubic-bezier(.45, 0, .2, 1) infinite; }
-  .al-pick { animation: al-pick 3s ease-in-out infinite; }
-  .al-ptr { animation: al-ptr 3s ease-in-out infinite; }
-  .sh-ptr { animation: sh-ptr 3.2s ease-in-out infinite; }
-  .sh-pick .sel { animation: sh-sel 3.2s ease-in-out infinite; }
-  .go-page { animation: go-page 3s cubic-bezier(.45, 0, .2, 1) infinite; }
-  .go-trail { animation: go-trail 3s ease-in-out infinite; }
-  .live-dot { animation: blink 1.6s ease-in-out infinite; }
+  .pic:not([data-hold]) .on-a { opacity: 1; animation: ab-a 4s ease-in-out infinite; }
+  .pic:not([data-hold]) .on-b { animation: ab-b 4s ease-in-out infinite; }
+  .pic:not([data-hold]) .mv { animation: ab-mv 4s ease-in-out infinite; }
+  .pic:not([data-hold]) .mv-r { animation: ab-mvr 4s ease-in-out infinite; }
+  .pic:not([data-hold]) .pg { animation: ab-pg 4s ease-in-out infinite; }
+  .pic:not([data-hold]) .live-dot { animation: blink 1.6s ease-in-out infinite; }
 }
-@keyframes ex-all { 0% { opacity: 0; } 4%, 94% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes ex-cable { 0%, 6% { transform: translateX(46px); } 24%, 100% { transform: translateX(0); } }
-@keyframes ex-mirror { 0%, 22% { opacity: 0; } 28%, 60% { opacity: 1; } 68%, 100% { opacity: 0; } }
-@keyframes ex-dialog { 0%, 32% { opacity: 0; transform: translateY(6px); } 38%, 62% { opacity: 1; transform: none; } 68%, 100% { opacity: 0; } }
-@keyframes ex-pick { 0%, 52% { opacity: 0; } 56%, 62% { opacity: 1; } 68%, 100% { opacity: 0; } }
-@keyframes ex-ptr { 0%, 36% { opacity: 0; transform: translate(206px, 124px); } 42% { opacity: 1; transform: translate(206px, 124px); } 52%, 62% { opacity: 1; transform: translate(196px, 82px); } 68%, 100% { opacity: 0; transform: translate(196px, 82px); } }
-@keyframes ex-win { 0%, 66% { opacity: 0; transform: translateX(0); } 70% { opacity: 1; transform: translateX(0); } 90%, 100% { opacity: 1; transform: translateX(196px); } }
-@keyframes al-pick { 0%, 55% { opacity: 0; } 65%, 100% { opacity: 1; } }
-@keyframes al-ptr { 0%, 10% { transform: translate(190px, 125px); } 40%, 60% { transform: translate(160px, 92px); } 66% { transform: translate(160px, 95px); } 100% { transform: translate(160px, 92px); } }
-@keyframes sh-ptr { 0%, 10% { transform: translate(190px, 118px); } 35%, 55% { transform: translate(70px, 62px); } 80%, 100% { transform: translate(176px, 112px); } }
-@keyframes sh-sel { 0%, 30% { stroke: var(--line-strong); } 40%, 100% { stroke: var(--green); } }
-@keyframes go-page { 0%, 15% { transform: translateX(0); } 55%, 100% { transform: translateX(170px); } }
-@keyframes go-trail { 0%, 15% { opacity: 0; } 30%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ab-a { 0%, 42% { opacity: 1; } 50%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes ab-b { 0%, 42% { opacity: 0; } 50%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ab-mv { 0%, 42% { transform: translate(var(--dx, 0), var(--dy, 0)); } 50%, 92% { transform: none; } 100% { transform: translate(var(--dx, 0), var(--dy, 0)); } }
+@keyframes ab-mvr { 0%, 42% { transform: none; } 50%, 92% { transform: translate(var(--dx, 0), var(--dy, 0)); } 100% { transform: none; } }
+@keyframes ab-pg { 0%, 42% { x: var(--ax); y: var(--ay); width: var(--aw); height: var(--ah); } 50%, 92% { x: var(--bx); y: var(--by); width: var(--bw); height: var(--bh); } 100% { x: var(--ax); y: var(--ay); width: var(--aw); height: var(--ah); } }
+.pg { x: var(--bx); y: var(--by); width: var(--bw); height: var(--bh); }
+
+body[data-open] .cap .lede, body[data-open] .cap .btnrow, body[data-open] .cap .check, body[data-open] .cap .fixbtn { display: none; }
+body[data-open] .sc .art { opacity: 0; }
+/* arrows: drawn by present.js in window pixels, ink, never over the real dialog's footprint */
+.arrows { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; display: none; }
+.arrows .aw-l { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
+.arrows .aw-h { fill: var(--ink); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.achip { position: fixed; z-index: 7; padding: 4px 12px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.pic[data-arrows="1"] ~ .achip, .pic[data-arrows="1"] .arrows { display: block; }
+@media (prefers-reduced-motion: no-preference) { .pic[data-arrows="1"] .arrows { animation: nudge 1.8s ease-in-out infinite; } }
+@keyframes nudge { 50% { opacity: .55; } }
+.preview { position: fixed; z-index: 20; right: var(--fx); top: calc(var(--py) + 42px); margin: 0; padding: 6px 14px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; color: var(--body); }
+.preview a { margin-left: 10px; color: var(--green-text); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 899px) { .preview { left: 16px; right: 16px; text-align: center; top: 64px; border-radius: 14px; } }
+/* live: the host's slide, when there is one, sits above the footer link */
+body[data-step="live"] #hsInline { position: fixed; right: var(--fx); bottom: calc(var(--py) + 44px); width: min(300px, 24vw); margin: 0; z-index: 4; }
+
+/* narrow windows: stacked, picture first, then the words */
+@media (max-width: 899px) {
+  body[data-scr="ready"] main { max-width: 560px; margin: 0 auto; padding: 0 20px 40px; }
+  body[data-scr="ready"] .bar { position: sticky; background: var(--bg); border-bottom: 1px solid var(--line); padding: 10px 16px; min-height: 52px; }
+  #ready { position: static; z-index: auto; }
+  .steps { position: static; margin: 16px 0 10px; }
+  .pic { position: relative; inset: auto; height: min(62vw, 340px); margin-bottom: 18px; overflow: hidden; }
+  .art, .sc[data-pic] .art { left: 0; top: 0; width: 100%; height: 100%; }
+  body[data-stage] .cap { top: auto; }
+  .cap { position: static; width: auto; }
+  .foot { position: static; margin: 24px 0 0; }
+  .arrows, .fade { display: none !important; }
+  body[data-step="live"] #hsInline { position: static; width: auto; margin-top: 20px; }
+}
+
 
 /* ---- the stage: the room picture, the control strip and the cards the Mac puts over it. Dark by
    design (it is shown to a room). It uses the dark-mode tokens of DESIGN.md whatever the system theme is. */
@@ -186,7 +258,12 @@ body.staging { overflow: hidden; background: #000; }
    laptop (not full screen) it is out of sight and out of the way: the laptop shows presenter controls only, never a picture of
    the share (that would be an endless mirror). */
 .room { background: #000; }
-#roomVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* #roomFrame is what the question card moves and scales (overlay.js slideNodes); inside it the video is moved and scaled to the picture's
+   rectangle (crop: the black bars of a full-screen slideshow are pushed out of the frame and clipped; present.js cropApply). */
+#roomFrame { position: absolute; inset: 0; overflow: hidden; background: #000; }
+#roomVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; transform-origin: 0 0; }
+/* Localhost preview of the crop (?fake=letterbox): the stage shows on this screen, over the controls. */
+body.fakeroom.fakefs #stage:not(:fullscreen) { position: fixed; inset: 0; width: auto; height: auto; overflow: hidden; visibility: visible; z-index: 50; }
 #stage:not(:fullscreen) { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; pointer-events: none; }
 #stage:fullscreen { background: #000; }
 #stage :focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
@@ -274,3 +351,95 @@ html { background: var(--bg); }
 
 /* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
 #app { visibility: visible !important; }
+
+/* ?scene=3d (preview): the three.js room fills the picture, under the same soft fade as the line drawing */
+.s3d { position: absolute; inset: 0; }
+.s3d[hidden] { display: none; }
+body.scene3d .fade { display: block; }
+body.scene3d .pic .sc { display: none; }
+
+/* ---- the stage line drawing (stage-line.js): one stroke weight, two-tone fills from the tokens ---- */
+.sc[data-pic="stage"] { --sl-shd: var(--line-strong); --sl-lid: var(--line); --sl-h0: var(--line-strong); --sl-h1: var(--faint); --sl-h2: var(--body); }
+.pic .sl-k, .pic .sl-o, .pic .sl-ln, .pic .sl-lead, .pic .sl-lensrim, .pic .sl-cab, .pic .sl-plug, .pic .sl-tube { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pic .sl-o, .pic .sl-ln, .pic .sl-lead, .pic .sl-lensrim, .pic .sl-cab, .pic .sl-tube, .pic .sl-plug { fill: none; }
+.pic .sl-f { stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.pic .sl-lit { fill: var(--soft); } .pic .sl-f.sl-lit { stroke: var(--soft); }
+.pic .sl-shd { fill: var(--sl-shd); } .pic .sl-f.sl-shd { stroke: var(--sl-shd); }
+.pic .sl-top { fill: var(--soft2); } .pic .sl-f.sl-top { stroke: var(--soft2); }
+.pic .sl-lid { fill: var(--sl-lid); }
+.pic .sl-trs { fill: var(--sl-shd); } .pic .sl-shoe { fill: var(--ink); }
+.pic .sl-metal { fill: var(--line-strong); }
+.pic .sl-h0 { fill: var(--sl-h0); } .pic .sl-h1 { fill: var(--sl-h1); } .pic .sl-h2 { fill: var(--sl-h2); }
+.pic .sl-crs { fill: var(--ink); opacity: .13; stroke: none; }
+.pic .sl-fl { stroke: var(--line-strong); stroke-width: 1.6; fill: none; vector-effect: non-scaling-stroke; }
+.pic .sl-cab { stroke-width: 3.5; } .pic .sl-plug { stroke-width: 7; stroke-linecap: butt; }
+.pic .sl-tube { stroke-width: 10; } .pic .sl-tube2 { stroke: var(--soft); stroke-width: 4; fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pic .sl-lead { stroke-width: 2; } .pic .sl-ldot { fill: var(--soft); stroke: var(--ink); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.pic .sl-lensbg { fill: var(--soft2); } .pic .sl-lensrim { stroke-width: 3.5; }
+.pic .sl-port { fill: var(--ink); stroke: none; }
+.pic .sl-ring { fill: none; stroke: var(--green); stroke-width: 4; opacity: 0; transform-box: fill-box; transform-origin: center; vector-effect: non-scaling-stroke; }
+.pic .sl-dk { fill: var(--scr-off); stroke: var(--line-strong); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.pic .sl-sheen { fill: #fff; opacity: .07; stroke: none; }
+.pic .sl-wall { fill: var(--lime-tint); } .pic .sl-win { fill: var(--soft); } .pic .sl-slide { fill: var(--soft); }
+.pic .sl-bar { fill: var(--line); stroke: none; } .pic .sl-t { fill: var(--line-strong); stroke: none; } .pic .sl-ti { fill: var(--ink); stroke: none; }
+.pic .sl-chk { fill: none; stroke: var(--on-green); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pic .sl-amb { fill: none; stroke: var(--warn-text); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.pic .sl-wall, .pic .sl-win, .pic .sl-slide, .pic .sl-dk { stroke-linejoin: round; }
+/* preview helpers (?phase in the URL is not used; this is for stills): data-phase="a" freezes state A */
+.pic[data-phase="a"] .on-a { opacity: 1 !important; animation: none !important; } .pic[data-phase="a"] .on-b { opacity: 0 !important; animation: none !important; }
+.pic[data-phase="a"] .mv { transform: translate(var(--dx, 0), var(--dy, 0)) !important; animation: none !important; } .pic[data-phase="a"] .mv-r { transform: none !important; animation: none !important; }
+.pic[data-phase="a"] .ringon { animation: none !important; opacity: 0; }
+@media (min-width: 900px) {
+  .sc[data-pic="stage"] .art { left: calc(var(--fx) + 190px); top: var(--py); width: calc(100% - 2 * var(--fx) - 190px); height: calc(100% - 2 * var(--py)); }
+}
+
+
+/* ---- ?scene=simple (2026-12-18): the third look. No scene, no grid, no fades: a calm page. The step's words are the hero, big and centred
+   around the middle; the one short line, the one button. A picture only on extend and lost: a real laptop's right side with the HDMI
+   cable coming in from the bottom left (img/*.webp, stage-simple.js). Same header and footer as the other looks. Tokens only. */
+body.scene-simple .pic .sc, body.scene-simple .fade, body.scene-simple .s3d { display: none !important; }
+body.scene-simple[data-scr="ready"] main { max-width: none; padding: 0; margin: 0; }
+body.scene-simple[data-scr="ready"] .bar { position: fixed; background: transparent; border-bottom: 0; padding: var(--py) var(--fx) 0; min-height: 0; }
+body.scene-simple #ready { position: fixed; inset: 0; z-index: 1; }
+body.scene-simple .pic { position: absolute; inset: 0; height: auto; margin: 0; overflow: hidden; }
+body.scene-simple #ready .cap { position: fixed; left: 0; right: 0; top: 50%; bottom: auto; width: auto; margin: 0; padding: 0 var(--fx); box-sizing: border-box;
+  transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+body.scene-simple[data-step="extend"] #ready .cap, body.scene-simple[data-step="lost"] #ready .cap { top: 38%; }
+body.scene-simple[data-open] #ready .cap { transform: none; }
+body.scene-simple #ready .steps { position: static; margin: 0 0 22px; justify-content: center; }
+body.scene-simple #ready h1, body.scene-simple #ready h1.long { font-size: clamp(32px, 4.8vw, 72px); line-height: 1.06; font-weight: 700; letter-spacing: -.025em;
+  text-align: center; max-width: 15em; margin: 0 0 20px; text-wrap: balance; }
+body.scene-simple #ready .lede { font-size: clamp(17px, 1.45vw, 21px); line-height: 1.5; max-width: 38ch; margin: 0 0 32px; text-align: center; text-wrap: pretty; }
+body.scene-simple #ready .lede:empty { display: none; }
+body.scene-simple #ready .quiet, body.scene-simple #ready .error { text-align: center; }
+body.scene-simple .btnrow { justify-items: center; }
+body.scene-simple .check, body.scene-simple .livestatus { justify-items: center; text-align: center; }
+body.scene-simple .fixbtn { padding-left: 0; margin: -12px 0 18px; }
+body.scene-simple #ready .foot { position: fixed; left: 0; right: 0; bottom: var(--py); text-align: center; margin: 0; pointer-events: none; }
+body.scene-simple #ready .foot .textbtn { pointer-events: auto; }
+body.scene-simple[data-step="live"] #hsInline { display: none; }
+.ss { position: absolute; left: 0; bottom: 0; width: 100%; height: min(calc(100vw / 3.2727), 48vh); overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%); mask-image: linear-gradient(to bottom, transparent 0, #000 14%); }
+.ss[hidden] { display: none; }
+.ss-pic { position: absolute; left: 0; bottom: 0; width: 100%; aspect-ratio: 2880 / 880; }
+.ss-pic img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; }
+.ss-pic .ss-dot { display: none; position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--warn-text);
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--warn-text) 26%, transparent); }
+.ss[data-state="extend"] .ss-lost, .ss[data-state="lost"] .ss-out, .ss[data-state="lost"] .ss-in { display: none; }
+.ss[data-state="lost"] .ss-dot { display: block; }
+.ss-in { opacity: 1; } .ss-out { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .ss-in { animation: ss-swap 5s ease-in-out infinite; } .ss-out { animation: ss-swap-r 5s ease-in-out infinite; }
+  .ss[data-state="lost"] .ss-dot { animation: ss-dot 2.2s ease-in-out infinite; }
+}
+.ss[data-pose="in"] .ss-in { animation: none; opacity: 1; } .ss[data-pose="in"] .ss-out { animation: none; opacity: 0; }
+.ss[data-pose="out"] .ss-in { animation: none; opacity: 0; } .ss[data-pose="out"] .ss-out { animation: none; opacity: 1; }
+@keyframes ss-swap { 0%, 30% { opacity: 0; } 46%, 80% { opacity: 1; } 96%, 100% { opacity: 0; } }
+@keyframes ss-swap-r { 0%, 30% { opacity: 1; } 46%, 80% { opacity: 0; } 96%, 100% { opacity: 1; } }
+@keyframes ss-dot { 50% { opacity: .45; } }
+@media (max-width: 899px) {
+  body.scene-simple[data-scr="ready"] .bar { position: fixed; padding: var(--py) var(--fx) 0; }
+  body.scene-simple #ready .cap { position: fixed; width: auto; }
+  body.scene-simple #ready .foot { position: fixed; margin: 0; }
+  body.scene-simple #ready h1, body.scene-simple #ready h1.long { font-size: clamp(30px, 8vw, 48px); }
+}

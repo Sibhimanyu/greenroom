@@ -31,8 +31,8 @@ fallback until this is proven live, then goes.
 > "Pick your laptop screen" with Share again; the capture goes to the Mac as before (`hello` stream, `share` `roomScreen`); (5) Go: `requestFullscreen({screen})` on the non-current, external screen; live when the tab is full screen
 > and `currentScreen.isInternal` is false. Two screens of one size cannot be told apart, so it asks once "Is the slide on the big screen?"
 > (No tries the other screen). The laptop never shows a preview of the share (it would be an endless mirror), only controls. If the tab
-> hides or leaves full screen while live the page sends `{"type":"room","state":"lost"}` on `control` (`ok` when back) and shows "Your slides
-> took over the big screen. Press Esc, then go back to the big screen." with one button; the Mac's Stage console says "The room screen lost the slides"
+> hides or leaves full screen while live the page sends `{"type":"room","state":"lost"}` on `control` (`ok` when back) and shows the Go step again
+> ("Put Greenroom on the big screen", with the neutral line "Greenroom left the big screen."; we cannot know why it left, so nothing is said about slides or Esc); the Mac's Stage console says "The room screen lost the slides"
 > (`PresenterCardRules.roomStatus`). The hall-of-mirrors probe is gone. Localhost only: `/present/#demo-setup` walks the real steps with
 > no network and nothing sent (`?step=<name>` shows one screen).
 
@@ -495,3 +495,40 @@ There is no ICE restart: the page notices the dead link and rejoins with a fresh
 `disconnected` the screen slot shows the reconnecting card rather than the last frame. After 5 s of the service not answering, the Presenter
 pop-out shows "Can’t reach the presenter service. Trying again."; with no network at all, the no-network line.
 
+
+## S23 The slide fills the big screen (owner, 2026-12-17)
+
+The page shares the whole laptop screen. A slideshow playing full screen on a 16:10 laptop is letterboxed (black bars) inside the capture, so
+the big screen showed black on all sides. Now the page finds the picture inside the capture and shows only that, filling the screen.
+
+### Contract
+- `rules.js` `contentRect(rgba, 160, 100)`: trims uniform borders from each edge (a line is border when 98% of it is near-black, luma < 16, or
+  within 8 of the edge's own colour); trims under 1% are noise, at most 40% a side, one extra sample line is taken (the blend line), a tiny or
+  all-dark result is the full frame. A solid non-black border counts only with a matching one on the opposite edge. A visible menu bar or dock is
+  not uniform, so the full frame comes back.
+- Stability (`cropStep`): sampled once a second from the live video; a new rect replaces the current one only when seen twice in a row and it
+  differs by more than 1.5%; a black frame (a slide transition) never changes it.
+- Show it: `#roomVideo` is moved and scaled (`cropTransform`, 300 ms, reduced motion instant) inside `#roomFrame`, which clips it. The question
+  card moves and scales `#roomFrame` (overlay.js `slideNodes`), so the two compose.
+- Wire: `{"type":"crop","x":..,"y":..,"w":..,"h":..}` on `control` (fractions of the frame, origin top left) when it changes, resent after each
+  `hello` (the Mac forgets it on `hello`), and the full frame on Stop. The Mac (`StageCropRules`, `StageControlMessage.crop`,
+  `PresentationFeed.setPresenterCrop`) crops every presenter frame and still to it before it is fitted, so the recording and the Projector match.
+  A bad or tiny rect is the full frame.
+- Localhost preview: `/present/?step=live&fake=letterbox#demo-setup` (`&phase=0|1|2` holds one picture).
+
+### Tests and what is not proven
+- `present.test.js` (crop tests), `Tests/StageCropRulesTests.swift`. Headless screenshots of the three phases in `.context/crop/`.
+- Not run live: a real laptop slideshow capture and a real Mac drawing the cropped picture (Projector and recording); the still (S16) is
+  cropped with the rect current when it arrives.
+
+### S23.1 The big screen disconnects while live (owner, 2026-12-17)
+HDMI unplugged or AirPlay dropped: macOS moves the full-screen tab onto the laptop, which would show the page's own capture (a hall of mirrors).
+- One rule, `rules.js` `roomVerdict`: the room picture (`#roomFrame`) paints only when the tab is visible, full screen, the screen list is known,
+  the current screen is not internal and `screen.isExtended` is true. Anything else or unknown hides it. `present.js` `enforceRoom` applies it first
+  thing in `render`, and every signal ends there: `screen` `change`, `screenschange`, `currentscreenchange`, `resize`, `fullscreenchange`,
+  `visibilitychange`, and a 500 ms poll while live.
+- Not extended while live: step `lost` ("The big screen disconnected", "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back
+  on.", the extend picture). The page leaves full screen, keeps the share and the link, and sends `{"type":"room","state":"lost"}` (`roomState`).
+- Extended again: the Go step ("Put Greenroom on the big screen", one tap), then live and `{"type":"room","state":"ok"}`.
+- Demo: `?step=live&fake=letterbox#demo-setup` has a button (key D) "Pretend the big screen disconnected / reconnected".
+- Not run live: a real unplug or AirPlay drop (whether Chrome reports `isExtended` false at once, or only after `screenschange`).

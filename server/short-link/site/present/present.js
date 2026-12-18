@@ -9,7 +9,7 @@
 (function () {
   // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
   // Also overlay.js (the cards' look and motion, shared with motion.html), loaded the same way.
-  var pending = ["/shared/api.js", "/present/overlay.js"].filter(function (src) { return !(src.indexOf("api") > 0 ? window.GreenroomApi : window.GreenroomOverlay); });
+  var pending = ["/shared/api.js", "/present/overlay.js", "/present/stage-line.js"].filter(function (src) { return !(src.indexOf("api") > 0 ? window.GreenroomApi : src.indexOf("overlay") > 0 ? window.GreenroomOverlay : window.GreenroomStageLine); });
   if (!pending.length) return main();
   var left = pending.length;
   pending.forEach(function (src) {
@@ -21,6 +21,7 @@
   const Rules = window.GreenroomRules;
   const $ = (id) => document.getElementById(id);
   const Api = window.GreenroomApi;
+  const StageLine = window.GreenroomStageLine;
   // Production unless the code is only known to development (shared/api.js); set before any call with a code.
   let API = Api.DEFAULT;
   let STAGE = API + "/api/stage";
@@ -34,12 +35,12 @@
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
-    leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), stepBtn: $("stepBtn"), stepNo: $("stepNo"), pic: $("pic"), steps: $("steps"), liveStatus: $("liveStatus"),
+    leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), stepBtn: $("stepBtn"), stepNo: $("stepNo"), pic: $("pic"), steps: $("steps"), cap: $("cap"), fixBtn: $("fixBtn"), leftLine: $("leftLine"), arrows: $("arrows"), chipA: $("chipA"), chipB: $("chipB"), chipC: $("chipC"), liveStatus: $("liveStatus"),
     pill: $("pill"), pillText: $("pillText"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
     ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
     error: $("error"), errorAgain: $("errorAgain"),
-    roomVideo: $("roomVideo"),
+    roomVideo: $("roomVideo"), roomFrame: $("roomFrame"),
     hsStage: $("hsStage"), hsInline: $("hsInline"), hsInlineBox: $("hsInlineBox"), hsCaption: $("hsCaption"),
     check: $("check"), checkText: $("checkText"), checkLine: $("checkLine"), checkAgain: $("checkAgain"),
   };
@@ -61,7 +62,8 @@
   let scr = "code", shareGen = 0, told = false;             // the screen shown; which share question is current; the Mac has been sent `hello`
   let advanceTimer = 0;
   // The guided set-up (rules.js setupStep): what the page knows about the screens and where the presenter is in the steps.
-  let details = null, permState = "unknown", wasLive = false, tried = [], targetIdx = -1, asked = null, roomSent = "ok", surface = "", stopped = false, copied = false;
+  let fake = null;                                          // the localhost crop/disconnect demo: pretend screen facts { fs, ext }
+  let details = null, wasLost = false, permState = "unknown", wasLive = false, tried = [], targetIdx = -1, asked = null, roomSent = "ok", surface = "", stopped = false, copied = false;
   let stream = null, presenting = false, tuneTimer = 0, lastTune = "", idleTimer = 0;
   let sf = null;                                            // the sharp-still watcher of the live picture (S16)
   // First-start timing (owner, 2026-12-15: slow connection start): ms since the code was entered, sent once as `timing`.
@@ -111,12 +113,12 @@
     // Connected stays on screen for a moment, steady, then the page moves on by itself.
     if (state === "live") advanceTimer = setTimeout(() => { if (scr === "connect") toReady("", false); }, 1000);
   }
-  function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function inFullscreen() { return fake ? fake.fs : !!(document.fullscreenElement || document.webkitFullscreenElement); }
   // The Full screen button shows on the room picture; its words follow whether the page is full screen. Leaving full screen never
   // pauses anything (owner, 2026-12-15).
-  function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
+  function leaveFullscreen() { if (fake) { fake.fs = false; return; } try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
   function screen(which) {                                  // "code" | "knock" | "connect" | "ready"
-    scr = which;
+    scr = which; document.body.dataset.scr = which;
     if (which !== "ready") checkAbort();   // the check's filler must never compete with a share
     Object.keys(el.screens).forEach((k) => { el.screens[k].hidden = k !== which; });
     el.chip.hidden = which !== "ready";   // a small dot, once connected
@@ -126,10 +128,12 @@
     if (which === "ready") render();
   }
 
-  document.addEventListener("fullscreenchange", () => { hostSlideRender(); render(); });
-  document.addEventListener("visibilitychange", () => { syncRoom(); render(); });
+  document.addEventListener("fullscreenchange", () => { enforceRoom(); hostSlideRender(); render(); });
+  document.addEventListener("visibilitychange", () => { enforceRoom(); syncRoom(); render(); });
+  window.addEventListener("resize", () => { enforceRoom(); render(); });
+  setInterval(() => { if (presenting) render(); }, 500);   // the events can lag: while live the verdict is also checked twice a second
   // The screens changed (a plug, an unplug, Extend or Mirror): look again. One second of polling is the fallback for browsers that miss the event.
-  try { window.screen.addEventListener("change", () => render()); } catch (_) {}
+  try { window.screen.addEventListener("change", () => { enforceRoom(); render(); }); } catch (_) {}
   setInterval(() => { if (scr === "ready") render(); }, 1000);
 
   // ---------- the code: six boxes (the audience page's behaviour: typing advances, paste fills all, digits only).
@@ -411,6 +415,7 @@
     c.send(JSON.stringify(obj));
     const kind = Rules.shareKindFor(obj, mode);
     if (kind) c.send(JSON.stringify({ type: "share", kind }));
+    if (obj.type === "hello" && !Rules.cropFull(cs.st.cur)) c.send(JSON.stringify(Rules.cropMessage(cs.st.cur)));   // the Mac forgets the crop on every hello
     return true;
   }
   function onControl(text) {
@@ -446,7 +451,7 @@
   // The top layer: cards the Mac pushes over the slides (or the framed page); a null card clears that kind. Text only,
   // never HTML. Kinds are independent: a question and the join card can both be up. The look is present.css.
   // The motion and layout are overlay.js (numbers in rules.js); the same code runs in motion.html.
-  el.slideNodes = [el.roomVideo, el.hsStage];   // the pictures that make room for the question card at the top
+  el.slideNodes = [el.roomFrame, el.hsStage];   // the pictures that make room for the question card at the top
   const Overlay = window.GreenroomOverlay.create(el);
   const setOverlay = Overlay.set;
   // ---------- The host's slide (stage-webrtc.md "The host's slide"): the Mac has one of its own slides on air. It shows full bleed above
@@ -509,6 +514,43 @@
   }
   function clearOverlays() { Overlay.clear(); }
 
+  // ---------- the picture inside the shared screen (rules.js contentRect, cropStep, cropTransform)
+  // A slideshow playing full screen on a 16:10 laptop has black bars inside the capture. About once a second the live video is drawn
+  // onto a 160 x 100 canvas, the picture's rectangle is found, and the big screen shows only that, filling the screen (the video is
+  // moved and scaled inside #roomFrame; the question card moves the frame, so the two compose). The Mac is told on `control` so the
+  // recording and the Projector match. It changes only after the same new rectangle is seen twice (hysteresis), never on a black frame.
+  const cs = { st: Rules.cropStart(), timer: 0, canvas: null, ctx: null };
+  function cropBox() {
+    const f = el.roomFrame, w = f.clientWidth, h = f.clientHeight;
+    return w > 50 && h > 50 ? { w, h } : { w: window.screen.width, h: window.screen.height };   // the stage is 1 px until it is full screen
+  }
+  function cropApply(instant) {
+    const v = el.roomVideo, b = cropBox(), t = Rules.cropTransform(cs.st.cur, v.videoWidth, v.videoHeight, b.w, b.h);
+    v.style.transition = instant || (reduceMotion && reduceMotion.matches) ? "none" : "transform " + Rules.CROP.ease + "ms cubic-bezier(.2,.7,.2,1)";
+    v.style.transform = t.s === 1 && !t.tx && !t.ty ? "" : "translate(" + (t.tx / b.w * 100) + "%," + (t.ty / b.h * 100) + "%) scale(" + t.s + ")";
+    document.body.dataset.crop = Rules.cropFull(cs.st.cur) ? "full" : JSON.stringify(Rules.cropMessage(cs.st.cur));
+  }
+  function cropSample() {
+    const v = el.roomVideo; if (!(v.readyState >= 2 && v.videoWidth > 0)) return;
+    const W = Rules.CROP.sampleW, H = Rules.CROP.sampleH;
+    try {
+      if (!cs.canvas) { cs.canvas = document.createElement("canvas"); cs.canvas.width = W; cs.canvas.height = H; cs.ctx = cs.canvas.getContext("2d", { willReadFrequently: true }); }
+      cs.ctx.drawImage(v, 0, 0, W, H);
+      const d = cs.ctx.getImageData(0, 0, W, H).data;
+      cs.st = Rules.cropStep(cs.st, Rules.contentRect(d, W, H), Rules.cropBlack(d, W, H));
+    } catch (_) { return; }
+    if (cs.st.changed) { cropApply(false); sendControl(Rules.cropMessage(cs.st.cur)); }
+  }
+  function cropBegin() { clearInterval(cs.timer); cs.st = Rules.cropStart(); cropApply(true); cs.timer = setInterval(cropSample, Rules.CROP.every); }
+  // `tell`: the Mac gets the full frame again (Stop).
+  function cropStop(tell) {
+    clearInterval(cs.timer); cs.timer = 0;
+    const had = !Rules.cropFull(cs.st.cur); cs.st = Rules.cropStart(); cropApply(true);
+    if (tell && had) sendControl(Rules.cropMessage(Rules.CROP_FULL));
+  }
+  window.addEventListener("resize", () => { if (!Rules.cropFull(cs.st.cur)) cropApply(true); });
+  document.addEventListener("fullscreenchange", () => { if (!Rules.cropFull(cs.st.cur)) cropApply(true); });
+
   // ---------- leaving a presentation
   // Everything on the big screen goes quiet: no capture, no full screen, no cards.
   function clearStage() {
@@ -516,7 +558,7 @@
     stopCapture();
     leaveFullscreen();
     clearOverlays();
-    surface = ""; wasLive = false; tried = []; targetIdx = -1; asked = null; roomSent = "ok";
+    surface = ""; wasLive = false; wasLost = false; tried = []; targetIdx = -1; asked = null; roomSent = "ok";
   }
   // The end of the session: forget everything.
   function resetPresenting() {
@@ -530,6 +572,7 @@
   // `failed`: a message instead of a stop (the share was refused): nothing was being shown, so there is no "stopped" line.
   function stopPresenting(message, failed) {
     if (mode === null && !told && !message && !failed) return;
+    cropStop(told);
     if (told) sendControl({ type: "stop" });
     const had = told || mode !== null;
     shareGen++; mode = null; told = false;
@@ -791,48 +834,167 @@
     return { currentIsInternal: cur ? cur.isInternal : undefined, sameSize, currentIsTarget: i >= 0 && i === targetIdx };
   }
   function setupInputs() {
+    if (fake) return { canCapture: true, hasScreenDetails: true, isExtended: fake.ext, permission: "granted", shared: true, surface: "monitor", fullscreen: fake.fs, wasLive, wasLost,
+      currentIsInternal: false, sameSize: false, currentIsTarget: true, asked };
     const f = bigFacts();
     return { canCapture, hasScreenDetails, isExtended: window.screen.isExtended, permission: details ? "granted" : permState,
-      shared: !!(mode === "room" && stream), surface, fullscreen: inFullscreen(), wasLive,
+      shared: !!(mode === "room" && stream), surface, fullscreen: inFullscreen(), wasLive, wasLost,
       currentIsInternal: f.currentIsInternal, sameSize: f.sameSize, currentIsTarget: f.currentIsTarget, asked };
   }
   // Draw the step: one big line, one quiet line, the picture, one button. Called on every event that could change the answer.
   let shownStep = "", demoStep = "";
+  // The room picture shows only on the big screen: decided from the facts NOW and applied before anything else, in the same frame as
+  // the event (rules.js roomVerdict). Every signal ends here first.
+  function roomFacts() {
+    if (fake) return { hidden: false, fullscreen: fake.fs, detailsKnown: true, currentIsInternal: false, isExtended: fake.ext };
+    const cur = details && details.currentScreen;
+    return { hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), detailsKnown: !!cur, currentIsInternal: cur ? cur.isInternal : undefined, isExtended: window.screen.isExtended };
+  }
+  function enforceRoom() {
+    const show = Rules.roomVerdict(roomFacts()) === "show";
+    el.roomFrame.style.visibility = show ? "" : "hidden";
+    document.body.dataset.roomShown = show ? "1" : "0";
+    document.body.classList.toggle("fakefs", !!(fake && fake.fs));
+  }
+  // ---------- ?scene=3d (preview): the picture of the set-up steps is the three.js room (stage3d.js), loaded only then. Anything wrong falls back to the SVG scene.
+  const SCENE3D = /(^|[?&])scene=3d(&|$)/.test(location.search);
+  const S3STEP = { extend: 1, allow: 1, share: 1, go: 1, lost: 1, live: 1 };
+  let s3 = null, s3Wait = null, s3Failed = false;
+  const s3Theme = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  function s3Fail() { s3Failed = true; s3 = null; const h = document.getElementById("s3d"); if (h) h.hidden = true; document.body.classList.remove("scene3d"); shownStep = ""; render(); }
+  function scene3d(step) {
+    const host = document.getElementById("s3d"), on = SCENE3D && !s3Failed && !!S3STEP[step];
+    host.hidden = !on; document.body.classList.toggle("scene3d", on);
+    if (!on) return;
+    el.pic.querySelectorAll(".sc").forEach((n) => n.setAttribute("hidden", ""));
+    const apply = () => { if (s3) { s3.setState(step); s3.setCapturing(!!presenting); } };
+    if (s3) { apply(); return; }
+    if (!s3Wait) {
+      s3Wait = import("./stage3d.js").then(async (m) => {
+        if (!m.supported()) throw new Error("no webgl");
+        s3 = await m.createStage3D(host, { theme: s3Theme(), reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches, onFallback: s3Fail });
+        if (!s3) throw new Error("no stage");
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (s3) s3.setTheme(s3Theme()); });
+      }).catch((e) => { console.info("greenroom: 3d scene off, using the drawing", e && e.message); s3Fail(); });
+    }
+    s3Wait.then(() => { if (s3 && shownStep === step) apply(); });
+  }
+  // ---------- ?scene=simple (preview) [scene=simple wiring]: no scene at all; the words are the hero, a photo of the laptop's side only on extend and lost (stage-simple.js, present.css `.ss-`).
+  const SIMPLE = /(^|[?&])scene=simple(&|$)/.test(location.search);
+  let ssHost = null, ssWait = null;
+  function sceneSimple(step) {
+    document.body.classList.add("scene-simple");
+    if (el.steps.parentNode !== el.cap) el.cap.insertBefore(el.steps, el.cap.firstChild);   // the step row sits just above the words
+    if (!ssWait) ssWait = import("./stage-simple.js").then((m) => { ssHost = m.createSimple(el.pic); }).catch((e) => console.info("greenroom: simple pictures off", e && e.message));
+    ssWait.then(() => { if (ssHost && shownStep === step) ssHost.setState(step); });
+  }
+  // ---------- end of scene=simple wiring
   function render() {
+    enforceRoom();
     if (scr !== "ready") return;
     const inp = setupInputs(), step = demoStep || Rules.setupStep(inp);
-    if (step === "live") wasLive = true;
-    const v = Rules.stepView(step, { platform: PLATFORM });
+    if (step === "live") { wasLive = true; wasLost = false; }
+    if (step === "lost") { wasLost = true; leaveFullscreen(); }   // the tab was moved to the laptop: off full screen, the share and the link stay
+    const v = Rules.stepView(step, { platform: PLATFORM, left: wasLive && !wasLost });
     if (step !== shownStep) {
       shownStep = step; showError(""); busy(el.stepBtn, false);
-      el.readyTitle.textContent = v.title; el.readyLine.textContent = v.line;
-      el.pic.querySelectorAll("svg").forEach((svg) => { svg.toggleAttribute("hidden", svg.dataset.pic !== (step === "laptop" ? "" : step)); });
+      el.readyTitle.textContent = v.title; el.readyTitle.classList.toggle("long", v.title.length > 40); el.readyLine.textContent = v.line;
+      const scene = Rules.sceneOf(step);
+      document.body.dataset.step = step; el.pic.dataset.scene = scene; delete el.pic.dataset.fix; document.body.toggleAttribute("data-stage", scene === "stage");
+      el.pic.querySelectorAll(".sc").forEach((n) => n.toggleAttribute("hidden", n.dataset.pic !== scene));
+      if (scene === "stage") { StageLine.build($("isoG")); StageLine.setState(el.pic, step); }
+      if (SCENE3D) scene3d(step);
+      if (SIMPLE) sceneSimple(step);   // scene=simple wiring
       el.pic.hidden = step === "laptop";
+      el.fixBtn.hidden = !(step === "extend" && Rules.extendCorner(PLATFORM)); el.fixBtn.textContent = "Show me where";
       const ind = Rules.stepIndicator(step);
       el.steps.hidden = !ind.length; el.steps.textContent = "";
       ind.forEach((it) => { const i = document.createElement("i"); i.dataset.s = it.state; el.steps.appendChild(i); });
+      const nowAt = ind.findIndex((it) => it.state === "now");
+      if (ind.length) { const n = document.createElement("span"); n.textContent = nowAt >= 0 ? "Step " + (nowAt + 1) + " of " + ind.length : "All set"; el.steps.appendChild(n); }
       el.stepBtn.hidden = !v.button; if (v.button) el.stepBtn.querySelector(".t").textContent = v.button;
       el.stepNo.hidden = !v.no; if (v.no) el.stepNo.textContent = v.no;
       el.stoppedLine.hidden = !(stopped && step === "share");
       try { el.readyTitle.focus({ preventScroll: true }); } catch (_) {}
     }
+    el.leftLine.textContent = v.note || ""; el.leftLine.hidden = !v.note;
     if (step === "browser") el.stepBtn.querySelector(".t").textContent = copied ? "Link copied" : v.button;
-    el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm" || step === "back");
-    syncRoom(step);
+    el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm");
+    syncRoom(step); if (s3) s3.setCapturing(!!presenting);
     if (step === "confirm" || step === "live" || step === "go") hostSlideRender();
+    layoutScene();
   }
+  // ---------- The scene: sizes, arrows and the screen map, all computed from the real window (rules.js pickerFootprint, screenMap, arrowPath)
+  const NS = "http://www.w3.org/2000/svg";
+  function svgEl(name, attrs) { const n = document.createElementNS(NS, name); Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, attrs[k])); return n; }
+  function setArrow(i, x1, y1, x2, y2, bend) {
+    const a = Rules.arrowPath(x1, y1, x2, y2, bend, 18), ps = el.arrows.querySelectorAll("path"), hs = el.arrows.querySelectorAll("polygon");
+    ps[i].setAttribute("d", a.d); hs[i].setAttribute("points", a.head); ps[i].style.display = hs[i].style.display = "";
+  }
+  function chip(node, text, left, top) { node.textContent = text; node.hidden = false; node.style.left = Math.max(10, left) + "px"; node.style.top = top + "px"; }
+  // The guide's frame (same numbers as the css --fx / --py): arrows and chips that are not Chrome's own align to it.
+  function frame() {
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight, c = (lo, v, hi) => Math.max(lo, Math.min(hi, v));
+    return { vw, vh, fx: Math.max(c(48, vw * 0.07, 128), (vw - 1280) / 2), py: c(40, vh * 0.06, 96) };
+  }
+  function layoutScene() {
+    if (scr !== "ready" || el.pic.hidden) return;
+    const F = frame(), vw = F.vw, vh = F.vh, wide = vw >= 900, step = document.body.dataset.step || "";
+    const cap = el.cap.getBoundingClientRect();
+    el.pic.dataset.arrows = "0"; el.chipA.hidden = el.chipB.hidden = el.chipC.hidden = true;
+    el.arrows.querySelectorAll("path,polygon").forEach((n) => { n.style.display = "none"; });
+    let openCap = false, capBelow = 0;
+    const busyNow = el.stepBtn.getAttribute("aria-busy") === "true";   // Chrome's real prompt or picker is open: only pointers round its predicted box
+    if (step === "allow" && busyNow) {
+      const B = Rules.BUBBLE;
+      if (wide) { setArrow(0, B.left + B.width + 70, 104, B.left + B.width + 8, 96, 10); chip(el.chipA, "Allow", B.left + B.width + 74, 90); }
+      else chip(el.chipA, "Choose Allow in the box at the top", 16, B.height + 12);
+      el.pic.dataset.arrows = wide ? "1" : "0"; if (!wide) el.pic.dataset.arrows = "1";
+    } else if (step === "share" && busyNow) {
+      // numbered pointers round the predicted dialog: beside it when a gutter has room, else one row below it, arrows up
+      const fp = Rules.pickerFootprint(vw, vh), names = Rules.pickerSteps(PLATFORM), gut = Math.min(fp.room.left, fp.room.right), right = fp.left + fp.width, chips = [el.chipA, el.chipB, el.chipC];
+      const labels = names.map((n, i) => (i + 1) + "  " + n);
+      if (gut >= 170) {
+        chip(chips[0], labels[0], 0, 130); chip(chips[1], labels[1], 0, fp.panel.y - 14);
+        chips.slice(0, 2).forEach((c) => { c.style.left = Math.max(10, fp.left - 46 - c.offsetWidth) + "px"; });
+        setArrow(0, fp.left - 46, 144, fp.left - 6, fp.tab.y + 4, -14);
+        setArrow(1, fp.left - 46, fp.panel.y, fp.left - 6, fp.panel.y, 0);
+        chip(chips[2], labels[2], right + 46, fp.share.y - 14);
+        setArrow(2, right + 46, fp.share.y, right + 6, fp.share.y, 0);
+      } else {
+        const y = fp.height + 44, xs = [fp.left + fp.width / 6, fp.left + fp.width / 2, fp.left + fp.width * 5 / 6];
+        chips.forEach((c, i) => { chip(c, labels[i], 0, y); c.style.left = Math.max(8, xs[i] - c.offsetWidth / 2) + "px"; setArrow(i, xs[i], y - 4, xs[i], fp.height + 6, 0); });
+        capBelow = fp.height + 96;
+      }
+      el.pic.dataset.arrows = "1"; openCap = true;
+    } else if (step === "extend" && wide && el.pic.dataset.fix === "1") {
+      chip(el.chipA, Rules.extendCorner(PLATFORM), 0, F.py + 44);
+      el.chipA.style.left = Math.max(10, vw - F.fx - el.chipA.offsetWidth) + "px";
+      setArrow(0, vw - F.fx - 10, F.py + 38, vw - 30, 22, -16);
+      el.pic.dataset.arrows = "1";
+    }
+    // while Chrome's picker is open the words shrink to the big line, below the dialog; they come back when it closes
+    document.body.toggleAttribute("data-open", openCap);
+    el.cap.style.top = capBelow && wide ? capBelow + "px" : ""; el.cap.style.bottom = capBelow && wide ? "auto" : ""; el.cap.style.marginTop = "";
+    if (capBelow && !wide) el.cap.style.marginTop = Math.max(0, capBelow - el.cap.getBoundingClientRect().top) + "px";
+  }
+  // The stage drawing lives in stage-line.js (window.GreenroomStageLine).
+  window.addEventListener("resize", () => layoutScene());
+  new MutationObserver(() => layoutScene()).observe(el.stepBtn, { attributes: true, attributeFilter: ["aria-busy"] });
+  el.fixBtn.addEventListener("click", () => { if (el.pic.dataset.fix === "1") delete el.pic.dataset.fix; else el.pic.dataset.fix = "1"; el.fixBtn.textContent = el.pic.dataset.fix === "1" ? "Hide" : "Show me where"; layoutScene(); });
   // Tell the Mac when the big screen loses the slides, and when it has them again.
   function syncRoom(step) {
     if (!wasLive || mode !== "room") return;
-    const onBig = Rules.bigScreenVerdict(bigFacts()) !== "no";
-    const state = Rules.roomState({ hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), onBig });
+    const onBig = fake ? true : Rules.bigScreenVerdict(bigFacts()) !== "no";
+    const state = Rules.roomState({ hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), onBig, extended: fake ? fake.ext : window.screen.isExtended });
+    document.body.dataset.roomState = state;
     const msg = Rules.roomTransition(roomSent, state);
     if (msg && sendControl(msg)) roomSent = state;
   }
   // The screen list: loaded when the permission is already given, or from the click on "Allow screens".
   function adoptDetails(d) {
     details = d; permState = "granted";
-    try { d.addEventListener("screenschange", () => render()); d.addEventListener("currentscreenchange", () => render()); } catch (_) {}
+    try { d.addEventListener("screenschange", () => { enforceRoom(); render(); }); d.addEventListener("currentscreenchange", () => { enforceRoom(); render(); }); } catch (_) {}
     render();
   }
   if (hasScreenDetails && navigator.permissions && navigator.permissions.query) {
@@ -857,6 +1019,7 @@
   // One tap: this tab full screen on the big screen (the external one first, then any other that is not this one).
   function goBig() {
     showError("");
+    if (fake) { fake.fs = true; render(); return; }
     const t = Rules.pickRoomScreen(plainScreens(), curIdx(), tried);
     if (t < 0) { showError("The big screen is not there. Plug it in and set it to Extend."); return; }
     targetIdx = t;
@@ -902,6 +1065,7 @@
       track.addEventListener("ended", () => { if (stream === s && mode === "room") stopPresenting(""); });   // the browser's "Stop sharing"
       el.roomVideo.srcObject = s; el.roomVideo.muted = true;   // plays on the big screen only; hidden here, so there is no mirror
       try { const p = el.roomVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+      cropBegin();
       applyStream();
       render();
     }).catch((err) => { busy(btn, false); if (my === shareGen) showError(Rules.shareFailureText(err, "Press Share screen and pick your laptop screen in the list.")); });
@@ -913,7 +1077,7 @@
     if (step === "browser") { try { navigator.clipboard.writeText(location.href).then(() => { copied = true; render(); }, () => {}); } catch (_) {} }
     else if (step === "allow") allowScreens();
     else if (step === "share") shareScreen();
-    else if (step === "go" || step === "back") goBig();
+    else if (step === "go") goBig();
     else if (step === "confirm") { asked = "yes"; render(); }
     else if (step === "live") stopPresenting("");
   });
@@ -943,7 +1107,7 @@
     return Rules.scaleDown(st.width, st.height);
   }
   function detachTrack() { dvStop(); stillStop(); clearInterval(statsTimer); clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
-  function stopCapture() { detachTrack(); try { el.roomVideo.srcObject = null; } catch (_) {} if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+  function stopCapture() { cropStop(false); detachTrack(); try { el.roomVideo.srcObject = null; } catch (_) {} if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
   // 1080p30 (60 while the Mac asks for it) at most, 6 Mbps (9 at 60), whatever the tab's real size: the picture is scaled down, never up.
   function tune(force) {
     const sender = videoTx && videoTx.sender, track = stream && stream.getVideoTracks()[0];
@@ -1151,13 +1315,68 @@
           el.knockCancel.dataset.home = "1";
         }).catch(() => { el.knockHead.textContent = "Can\u2019t reach Greenroom. Check your connection."; el.knockCancel.hidden = false; el.knockCancel.textContent = "Use a different code"; el.knockCancel.dataset.home = "1"; });
     } }
+  // Localhost preview of the crop (/present/?step=live&fake=letterbox#demo-setup): the room view is fed a canvas stream that draws a
+  // 1512 x 982 "laptop screen" and cycles every 4 s through a 16:9 slide letterboxed in black, a 4:3 slide pillarboxed, and a
+  // desktop with a menu bar (which must NOT be cropped), with 0.5 s of black between them. Nothing is sent anywhere.
+  function fakeLetterbox() {
+    const W = 1512, H = 982, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const g = cv.getContext("2d"), t0 = performance.now(), hold = /^[0-2]$/.test(new URLSearchParams(location.search).get("phase") || "") ? +new URLSearchParams(location.search).get("phase") : -1;   // &phase=0|1|2 holds one picture
+    const slide = (x, y, w, h, title, hue) => {
+      const bg = g.createLinearGradient(x, y, x + w, y + h); bg.addColorStop(0, "hsl(" + hue + ",70%,94%)"); bg.addColorStop(1, "hsl(" + hue + ",60%,82%)");
+      g.fillStyle = bg; g.fillRect(x, y, w, h);
+      g.fillStyle = "hsl(" + hue + ",55%,38%)"; g.fillRect(x, y, w * .02, h);
+      g.fillStyle = "#101828"; g.font = "700 " + Math.round(h * .085) + "px system-ui, sans-serif"; g.textBaseline = "top";
+      g.fillText(title, x + w * .06, y + h * .06);
+      g.fillStyle = "rgba(16,24,40,.55)"; g.font = Math.round(h * .04) + "px system-ui, sans-serif";
+      for (let i = 0; i < 4; i++) g.fillText("\u2022 A line of the talk, point " + (i + 1), x + w * .08, y + h * (.3 + i * .12));
+      g.strokeStyle = "hsl(" + hue + ",55%,38%)"; g.lineWidth = 6; g.strokeRect(x + w * .12, y + h * .78, w * .76, h * .12);
+    };
+    const draw = () => {
+      const t = performance.now() - t0, phase = hold >= 0 ? hold : Math.floor(t / 4000) % 3, local = hold >= 0 ? 4000 : t % 4000;
+      g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+      if (local < 500) return;   // the black transition
+      if (phase === 0) { const h = Math.round(W * 9 / 16); slide(0, Math.round((H - h) / 2), W, h, "Letterboxed 16:9 slide", 150); }
+      else if (phase === 1) { const w = Math.round(H * 4 / 3); slide(Math.round((W - w) / 2), 0, w, H, "Pillarboxed 4:3 slide", 28); }
+      else {
+        const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, "#3a6ea5"); bg.addColorStop(.5, "#7a5aa6"); bg.addColorStop(1, "#d98b6a");
+        g.fillStyle = bg; g.fillRect(0, 0, W, H);
+        g.fillStyle = "rgba(240,240,245,.92)"; g.fillRect(0, 0, W, 30);
+        g.fillStyle = "#111"; g.font = "600 15px system-ui, sans-serif"; g.textBaseline = "middle";
+        ["\uF8FF", "Keynote", "File", "Edit", "View", "Play", "Window", "Help"].forEach((s, i) => g.fillText(s, 18 + i * 76, 16));
+        g.fillStyle = "#fff"; g.fillRect(260, 140, 700, 480); g.fillStyle = "#eef0f4"; g.fillRect(260, 140, 700, 36);
+        g.fillStyle = "#111"; g.font = "700 28px system-ui, sans-serif"; g.fillText("Desktop with a menu bar (no crop)", 290, 260);
+        g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(W / 2 - 260, H - 78, 520, 62);
+      }
+    };
+    draw(); setInterval(draw, 1000 / 30);
+    el.roomVideo.srcObject = cv.captureStream(30); el.roomVideo.muted = true;
+    try { const p = el.roomVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+    presenting = true; cropBegin();
+  }
+
+  // The test-mode button of the localhost demo (key D too): drives the same code as a real unplug (extended false, full screen kept).
+  function fakeButton() {
+    const b = document.createElement("button"); b.type = "button"; b.id = "fakeDisc";
+    b.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:60;padding:10px 14px;border-radius:10px;border:1px solid #888;background:#fff;color:#101828;font:600 14px system-ui,sans-serif;cursor:pointer";
+    const sync = () => { b.textContent = fake.ext ? "Pretend the big screen disconnected" : "Pretend the big screen reconnected"; };
+    const flip = () => { fake.ext = !fake.ext; sync(); enforceRoom(); render(); };
+    b.addEventListener("click", flip); document.addEventListener("keydown", (e) => { if (e.key === "d" && !e.metaKey && !e.ctrlKey) flip(); });
+    sync(); document.body.appendChild(b);
+  }
+
   // Preview of the set-up steps (localhost only, no network): /present/?step=<name>#demo-setup. Never active on a real address.
   { const q = new URLSearchParams(location.search);
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.hash === "#demo-setup") {
       // ?step=<name> shows one screen with fixed words; no step (or ?step=auto) walks the REAL steps with this browser's real state
       // (screens, permission, window share, full screen), with no code, no network and nothing sent to a Mac.
       const st = q.get("step") || "auto"; stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
-      if (st === "auto") { controlOpen = true; ended = true; setPill("live", "Test mode: nothing is sent"); } else demoStep = st;
+      if (q.get("fake") === "letterbox") { fake = { fs: true, ext: true }; fakeLetterbox(); wasLive = true; mode = "room"; document.body.classList.add("fakeroom"); fakeButton(); }
+      if (st === "auto") { controlOpen = true; ended = true; setPill("live", "Test mode: nothing is sent"); } else if (!fake) demoStep = st;
+      if (st !== "auto") {   // a pinned step never moves on by itself: say so, and offer the real check
+        const pv = document.createElement("p"); pv.className = "preview";
+        pv.append("Preview of one step: it won\u2019t move on."); const a = document.createElement("a"); a.href = "/present/#demo-setup"; a.textContent = "Run the real check"; pv.appendChild(a);
+        document.body.appendChild(pv);
+      }
       el.chip.hidden = true; screen("ready"); return;
     } }
   if (!window.RTCPeerConnection) { busy(el.codeBtn, true); codeMsg("This browser cannot present. Use a recent Chrome or Edge.", true); }

@@ -638,8 +638,8 @@ test('set-up: the big screen is told by isInternal, then by size, and asked once
   assert.strictEqual(step({ currentIsInternal: undefined, sameSize: true }), 'confirm');
   assert.strictEqual(step({ currentIsInternal: undefined, sameSize: true, asked: 'yes' }), 'live', 'asked once');
   assert.strictEqual(step({ currentIsInternal: true }), 'go', 'full screen on the laptop is not the big screen');
-  assert.strictEqual(step({ currentIsInternal: true, wasLive: true }), 'back');
-  assert.strictEqual(step({ fullscreen: false, wasLive: true }), 'back', 'the slides took the big screen');
+  assert.strictEqual(step({ currentIsInternal: true, wasLive: true }), 'go');
+  assert.strictEqual(step({ fullscreen: false, wasLive: true }), 'go', 'we cannot know why it left: the Go step again');
   assert.strictEqual(Rules.sameSize({ width: 1920, height: 1080 }, { width: 1920, height: 1080 }), true);
   assert.strictEqual(Rules.sameSize({ width: 1920, height: 1080 }, { width: 2560, height: 1440 }), false);
   assert.strictEqual(Rules.sameSize(null, { width: 1, height: 1 }), false);
@@ -667,8 +667,6 @@ test('set-up: the words of each step, the platform hint and the indicator', () =
   assert.strictEqual(t('share').button, 'Share screen');
   assert.strictEqual(t('go').button, 'Go');
   assert.deepStrictEqual([t('confirm').title, t('confirm').button, t('confirm').no], ['Is the slide on the big screen?', 'Yes', 'No']);
-  assert.strictEqual(t('back').title, 'Your slides took over the big screen. Press Esc, then go back to the big screen.');
-  assert.strictEqual(t('back').button, 'Go full screen on the big screen');
   assert.strictEqual(t('live').title, 'You\u2019re live');
   assert.match(t('laptop').line, /laptop/);
   assert.strictEqual(Rules.platformOf('macOS', ''), 'mac');
@@ -718,14 +716,14 @@ test('set-up: the page, the shell and the css carry the steps, and nothing previ
   const dir = path.join(__dirname, '../../short-link/site/present');
   const html = fs.readFileSync(path.join(dir, 'shell.html'), 'utf8'), js = fs.readFileSync(path.join(dir, 'present.js'), 'utf8'), css = fs.readFileSync(path.join(dir, 'present.css'), 'utf8');
   for (const id of ['ready', 'readyTitle', 'readyLine', 'pic', 'steps', 'stepBtn', 'stepNo', 'check', 'errorAgain', 'leaveBtn', 'room', 'roomVideo', 'stage']) assert.ok(html.includes('id="' + id + '"'), id);
-  for (const pic of ['browser', 'extend', 'allow', 'share', 'go', 'confirm', 'back', 'live']) assert.ok(html.includes('data-pic="' + pic + '"'), pic);
+  for (const pic of ['browser', 'allow', 'share', 'stage']) assert.ok(html.includes('data-pic="' + pic + '"'), pic);
   for (const gone of ['roomProbe', 'roomGate', 'roomPut', 'controls', 'fsBtn', 'safariScreenHint']) assert.ok(!html.includes('id="' + gone + '"'), gone);
   assert.match(js, /requestFullscreen\(opts\)/);
   assert.match(js, /getScreenDetails/);
   assert.match(js, /Rules\.shareOptions/);
   assert.match(js, /demo-setup/);
   assert.match(css, /#stage:not\(:fullscreen\)[^}]*visibility: hidden/, 'the laptop never shows the picture');
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[^@]*\.ex-cable \{ animation/, 'the plug-in animation only runs without reduced motion');
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[^@]*\.on-b \{ animation/, 'the A to B change only runs without reduced motion');
   assert.ok(!/roomProbe|probeVerdict/.test(js));
 });
 
@@ -740,4 +738,200 @@ test('slide room: the slide scales into the space below the question card at the
   assert.strictEqual(Rules.slideRoom(2).scale, Rules.SLIDE_ROOM.minScale, 'never tiny');
   assert.ok(Rules.slideRoom(.1).y * 100 > top + .1 * 100, 'the slide starts below the card bottom');
   assert.strictEqual(Rules.CARD_MOTION.room.inMs, Rules.CARD_MOTION.question.in.ms); assert.strictEqual(Rules.CARD_MOTION.room.outMs, Rules.CARD_MOTION.question.out.ms);
+});
+
+// ---------- the picture inside the shared screen (crop)
+function frame(w, h, paint) {
+  const d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const c = paint(x, y) || [0, 0, 0], i = (y * w + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+  }
+  return d;
+}
+const slidePx = (x, y) => [30 + ((x * 7 + y * 3) % 90), 120, 200 - ((x + y) % 60)];   // busy, not uniform
+test('crop: a letterboxed 16:9 slide on a 16:10 frame is found', () => {
+  const W = 160, H = 100, bar = 3;   // 16:9 in 16:10: 3.5% bars top and bottom
+  const r = Rules.contentRect(frame(W, H, (x, y) => (y >= bar && y < H - bar ? slidePx(x, y) : null)), W, H);
+  assert.ok(Math.abs(r.y - .03) < .011 && Math.abs(r.h - .94) < .02 && r.x === 0 && r.w === 1, JSON.stringify(r));
+});
+test('crop: a pillarboxed 4:3 slide is found on the sides', () => {
+  const W = 160, H = 100, bar = 13;
+  const r = Rules.contentRect(frame(W, H, (x, y) => (x >= bar && x < W - bar ? slidePx(x, y) : null)), W, H);
+  assert.ok(Math.abs(r.x - bar / W) < .011 && Math.abs(r.w - (1 - 2 * bar / W)) < .02 && r.y === 0 && r.h === 1, JSON.stringify(r));
+});
+test('crop: a menu bar and dock (not a full-screen slideshow) is the full frame', () => {
+  const W = 160, H = 100;
+  const desk = (x, y) => (y < 3 ? [235, 235, 238] : y > 94 ? (x > 40 && x < 120 ? [200, 200, 210] : [90, 110, 150]) : [60 + x, 90 + (y % 40), 150 + ((x + y) % 50)]);
+  assert.deepStrictEqual(Rules.contentRect(frame(W, H, desk), W, H), Rules.CROP_FULL);
+});
+test('crop: noise, an all-black frame and a dark frame never crop', () => {
+  const W = 160, H = 100;
+  assert.deepStrictEqual(Rules.contentRect(frame(W, H, () => null), W, H), Rules.CROP_FULL);
+  assert.deepStrictEqual(Rules.contentRect(frame(W, H, (x, y) => (y < 1 ? null : slidePx(x, y))), W, H), { x: 0, y: .02, w: 1, h: .98 }, 'a 1% border is cropped, with one line of margin');
+  assert.deepStrictEqual(Rules.contentRect(frame(W, H, (x, y) => (y < 1 || y > 98 ? null : slidePx(x, y))), W, H).w, 1);
+  assert.deepStrictEqual(Rules.contentRect(frame(W, H, (x, y) => (x === 80 && y === 50 ? [255, 255, 255] : [4, 4, 4])), W, H), Rules.CROP_FULL, 'a dark frame with one dot');
+  assert.ok(Rules.cropBlack(frame(W, H, () => null), W, H));
+  assert.ok(!Rules.cropBlack(frame(W, H, slidePx), W, H));
+});
+test('crop: never more than 40% a side; a tiny picture is the full frame', () => {
+  const W = 160, H = 100;
+  const tiny = frame(W, H, (x, y) => (x >= 70 && x < 90 && y >= 40 && y < 60 ? slidePx(x, y) : null));
+  assert.deepStrictEqual(Rules.contentRect(tiny, W, H), Rules.CROP_FULL);
+  const bigBar = frame(W, H, (x, y) => (y >= 45 ? slidePx(x, y) : null));   // 45% black on top: trimmed only to the 40% cap
+  const r = Rules.contentRect(bigBar, W, H); assert.ok(r.y <= .4 + 1e-9 && r.h >= .6 - 1e-9, JSON.stringify(r));
+});
+test('crop: a solid colour border counts only with a matching one opposite', () => {
+  const W = 160, H = 100, red = [180, 30, 30];
+  const both = frame(W, H, (x, y) => (y < 8 || y >= H - 8 ? red : slidePx(x, y)));
+  const r = Rules.contentRect(both, W, H); assert.ok(Math.abs(r.y - .08) < .011 && Math.abs(r.h - .84) < .02, JSON.stringify(r));
+  const one = frame(W, H, (x, y) => (y < 8 ? red : slidePx(x, y)));
+  assert.deepStrictEqual(Rules.contentRect(one, W, H), Rules.CROP_FULL);
+});
+test('crop: it changes only after the same new rect is seen twice, by more than 1.5%; black frames change nothing', () => {
+  const a = { x: 0, y: .035, w: 1, h: .93 }, b = { x: .08, y: 0, w: .84, h: 1 };
+  let s = Rules.cropStart();
+  s = Rules.cropStep(s, a, false); assert.ok(!s.changed && Rules.cropFull(s.cur));
+  s = Rules.cropStep(s, { x: 0, y: .035, w: 1, h: .93 }, true); assert.ok(!s.changed && s.n === 1, 'black frame is ignored');
+  s = Rules.cropStep(s, a, false); assert.ok(s.changed); assert.deepStrictEqual(s.cur, a);
+  s = Rules.cropStep(s, b, false); s = Rules.cropStep(s, a, false); assert.ok(!s.changed, 'flicker back resets'); assert.deepStrictEqual(s.cur, a);
+  s = Rules.cropStep(s, { x: 0, y: .04, w: 1, h: .92 }, false); s = Rules.cropStep(s, { x: 0, y: .04, w: 1, h: .92 }, false);
+  assert.ok(!s.changed, 'a move under 1.5% is noise');
+  s = Rules.cropStep(s, b, false); s = Rules.cropStep(s, b, false); assert.ok(s.changed); assert.deepStrictEqual(s.cur, b);
+  s = Rules.cropStep(s, Rules.CROP_FULL, false); s = Rules.cropStep(s, Rules.CROP_FULL, false); assert.ok(s.changed && Rules.cropFull(s.cur), 'back to the desktop');
+});
+test('crop: the message and the transform that fills the box', () => {
+  assert.deepStrictEqual(Rules.cropMessage({ x: 0, y: .035, w: 1, h: .93 }), { type: 'crop', x: 0, y: .035, w: 1, h: .93 });
+  assert.deepStrictEqual(Rules.cropMessage(null), { type: 'crop', x: 0, y: 0, w: 1, h: 1 });
+  assert.deepStrictEqual(Rules.cropTransform(Rules.CROP_FULL, 1512, 982, 1920, 1080), { s: 1, tx: 0, ty: 0 });
+  // 16:10 capture (1512x945) in a 1920x1080 box, 16:9 slide inside: 1512 x 850.5, y from 47.25 (5%)
+  const vw = 1512, vh = 945, rect = { x: 0, y: 47.25 / 945, w: 1, h: 850.5 / 945 };
+  const t = Rules.cropTransform(rect, vw, vh, 1920, 1080);
+  const fit = Math.min(1920 / vw, 1080 / vh), pw = vw * fit, ph = vh * fit, px = (1920 - pw) / 2, py = (1080 - ph) / 2;
+  const cx = px + rect.x * pw, cy = py + rect.y * ph, cw = rect.w * pw, ch = rect.h * ph;
+  assert.ok(Math.abs(cw * t.s - 1920) < 1e-6 && Math.abs(ch * t.s - 1080) < 1e-6, 'the 16:9 picture fills the 16:9 box exactly');
+  assert.ok(Math.abs(cx * t.s + t.tx) < 1e-6 && Math.abs(cy * t.s + t.ty) < 1e-6, 'its top left lands on the box corner');
+  const p = Rules.cropTransform({ x: .1, y: 0, w: .8, h: 1 }, 1600, 1000, 1920, 1080), f2 = 1.08, cxm = (1920 - 1600 * f2) / 2 + .5 * 1600 * f2, cym = 540;
+  assert.ok(p.s >= 1 && Math.abs(cxm * p.s + p.tx - 960) < 1e-6 && Math.abs(cym * p.s + p.ty - 540) < 1e-6, 'the crop centre lands on the box centre');
+});
+
+// ---------- the big screen goes away while live (owner, 2026-12-17)
+test('room: the picture shows only full screen, visible, on a known external screen of an extended desktop', () => {
+  const ok = { hidden: false, fullscreen: true, detailsKnown: true, currentIsInternal: false, isExtended: true };
+  assert.strictEqual(Rules.roomVerdict(ok), 'show');
+  assert.strictEqual(Rules.roomVerdict(Object.assign({}, ok, { fullscreen: false })), 'hide');
+  assert.strictEqual(Rules.roomVerdict(Object.assign({}, ok, { hidden: true })), 'hide');
+  assert.strictEqual(Rules.roomVerdict(Object.assign({}, ok, { detailsKnown: false })), 'hide');
+  assert.strictEqual(Rules.roomVerdict(Object.assign({}, ok, { currentIsInternal: true })), 'hide', 'full screen on the laptop');
+  assert.strictEqual(Rules.roomVerdict(Object.assign({}, ok, { currentIsInternal: undefined })), 'hide', 'unknown is hidden');
+  assert.strictEqual(Rules.roomVerdict(Object.assign({}, ok, { isExtended: false })), 'hide', 'unplugged: macOS kept the tab full screen on the laptop');
+  assert.strictEqual(Rules.roomVerdict({}), 'hide');
+});
+test('room: unplugged while live is "lost", plugged back is the Go step, then live again', () => {
+  const live = { canCapture: true, hasScreenDetails: true, isExtended: true, permission: 'granted', shared: true, surface: 'monitor', fullscreen: true, wasLive: true, currentIsInternal: false };
+  assert.strictEqual(Rules.setupStep(live), 'live');
+  const gone = Object.assign({}, live, { isExtended: false });   // the tab is still full screen, on the laptop
+  assert.strictEqual(Rules.setupStep(gone), 'lost');
+  assert.strictEqual(Rules.setupStep(Object.assign({}, gone, { fullscreen: false })), 'lost');
+  assert.strictEqual(Rules.roomState({ fullscreen: true, onBig: true, extended: false }), 'lost');
+  assert.deepStrictEqual(Rules.roomTransition('ok', 'lost'), { type: 'room', state: 'lost' });
+  const back = Object.assign({}, live, { fullscreen: false, wasLost: true });
+  assert.strictEqual(Rules.setupStep(back), 'go', 'back after a loss: Put Greenroom on the big screen, one tap');
+  assert.strictEqual(Rules.setupStep(Object.assign({}, back, { wasLost: false })), 'go', 'leaving the big screen is never explained: the Go step again');
+  assert.strictEqual(Rules.setupStep(Object.assign({}, live, { wasLost: true })), 'live');
+  assert.strictEqual(Rules.roomState({ fullscreen: true, onBig: true, extended: true }), 'ok');
+  assert.deepStrictEqual(Rules.roomTransition('lost', 'ok'), { type: 'room', state: 'ok' });
+  assert.strictEqual(Rules.setupStep({ canCapture: true, hasScreenDetails: true, isExtended: false }), 'extend', 'before going live it is still the extend step');
+  const v = Rules.stepView('lost', { platform: 'mac' });
+  assert.strictEqual(v.title, 'The big screen disconnected'); assert.match(v.line, /^Plug it back in, or turn AirPlay back on\./); assert.strictEqual(v.button, '');
+  assert.strictEqual(Rules.stepView('go', {}).title, 'Put Greenroom on the big screen');
+});
+
+test('rules: the screen picker footprint is the measured 606 x 532 box, centred at the top, with its three targets', () => {
+  const fp = (w, h) => { const f = Rules.pickerFootprint(w, h); return [f.left, f.top, f.width, f.height]; };
+  assert.deepStrictEqual(fp(1107, 790), [251, 0, 606, 532]);
+  assert.deepStrictEqual(fp(1440, 900), [417, 0, 606, 532]);
+  assert.deepStrictEqual(fp(1280, 720), [337, 0, 606, 532]);
+  assert.deepStrictEqual(fp(1920, 1080), [657, 0, 606, 532]);
+  assert.deepStrictEqual(fp(800, 700), [97, 0, 606, 532]);
+  assert.deepStrictEqual(fp(400, 600), [16, 0, 368, 532]);              // narrower than 606 + margins: vw - 32
+  assert.deepStrictEqual(fp(1000, 300), [197, 0, 606, 284]);            // short window: vh - 16
+  const a = Rules.pickerFootprint(1440, 900);
+  assert.deepStrictEqual(a.tab, { x: 417 + 505, y: 95 });               // right third of the tab row
+  assert.deepStrictEqual(a.panel, { x: 417 + 303, y: 294 });            // middle of the panel
+  assert.deepStrictEqual(a.share, { x: 417 + 550, y: 496 });            // Share: 24 from the right, 36 from the bottom
+  assert.deepStrictEqual(a.room, { left: 417, right: 417 });
+  for (const [w, h] of [[1107, 790], [1440, 900], [1280, 720], [1920, 1080], [800, 700]]) {
+    const f = Rules.pickerFootprint(w, h);
+    assert.strictEqual(f.left + f.width + f.room.right, w);             // centred: nothing lost either side
+    for (const p of [f.tab, f.panel, f.share]) assert.ok(p.x > f.left && p.x < f.left + f.width && p.y > 0 && p.y < f.height, 'target inside the dialog');
+  }
+  assert.strictEqual(Rules.pickerFootprint(0, 0).width, 0);
+  assert.deepStrictEqual(Rules.pickerSteps('mac'), ['Entire screen', 'Choose a screen', 'Share']);
+  assert.deepStrictEqual(Rules.pickerSteps('windows'), ['Entire screen', 'Your laptop', 'Share']);
+});
+
+test('rules: fitScreens keeps true positions and aspect, centred in the box', () => {
+  const s = [{ left: 0, top: 0, width: 1440, height: 900 }, { left: 1440, top: -180, width: 1920, height: 1080 }];
+  const fit = Rules.fitScreens(s, { width: 1000, height: 500 }, 20);
+  assert.ok(Math.abs(fit.scale - Math.min(960 / 3360, 460 / 1260)) < 1e-9);
+  const [l, b] = fit.rects;
+  assert.ok(Math.abs(l.w / l.h - 1440 / 900) < 1e-9 && Math.abs(b.w / b.h - 1920 / 1080) < 1e-9);
+  assert.ok(Math.abs(b.x - (l.x + 1440 * fit.scale)) < 1e-9);          // side by side, no gap
+  assert.ok(Math.abs((l.y - b.y) - 180 * fit.scale) < 1e-9);            // the big screen sits 180 px higher
+  const left = Math.min(l.x, b.x), right = Math.max(l.x + l.w, b.x + b.w);
+  assert.ok(Math.abs(left - (1000 - right)) < 1e-9);                    // centred horizontally
+  assert.deepStrictEqual(Rules.fitScreens([], { width: 10, height: 10 }).rects, []);
+  // a screen to the left of the primary (negative left) still fits
+  const n = Rules.fitScreens([{ left: -1920, top: 0, width: 1920, height: 1080 }, { left: 0, top: 0, width: 1440, height: 900 }], { width: 800, height: 400 });
+  assert.ok(n.rects.every((r) => r.x >= -1e-9 && r.x + r.w <= 800 + 1e-9 && r.y >= -1e-9 && r.y + r.h <= 400 + 1e-9));
+});
+
+test('rules: screenMap puts the browser window at its true place and labels the screens', () => {
+  const screens = [{ left: 0, top: 0, width: 1440, height: 900, isInternal: true }, { left: 1440, top: 0, width: 1920, height: 1080, isInternal: false }];
+  const m = Rules.screenMap({ screens, current: 0, win: { x: 144, y: 90, w: 720, h: 450 } }, { width: 1680, height: 540 }, 0);
+  assert.deepStrictEqual(m.rects.map((r) => r.label), ['Laptop', 'Big screen']);
+  assert.strictEqual(m.big, 1); assert.strictEqual(m.rects[0].current, true);
+  const s = m.fit.scale, lap = m.rects[0];
+  assert.ok(Math.abs(m.win.x - (lap.x + 144 * s)) < 1e-9 && Math.abs(m.win.w - 720 * s) < 1e-9 && Math.abs(m.win.y - (lap.y + 90 * s)) < 1e-9);
+  // the window on the big screen lands inside the big screen's rectangle
+  const m2 = Rules.screenMap({ screens, current: 1, win: { x: 1500, y: 40, w: 800, h: 500 } }, { width: 1680, height: 540 }, 0);
+  const big = m2.rects[1];
+  assert.ok(m2.win.x >= big.x && m2.win.x + m2.win.w <= big.x + big.w && m2.rects[1].current);
+  // no screen details: a default side-by-side layout, the window on the laptop
+  const d = Rules.screenMap({}, { width: 900, height: 400 }, 10);
+  assert.strictEqual(d.known, false); assert.deepStrictEqual(d.rects.map((r) => r.label), ['Laptop', 'Big screen']);
+  assert.ok(d.win.x >= d.rects[0].x && d.win.x + d.win.w <= d.rects[0].x + d.rects[0].w);
+  // the big screen just went away: its place is kept, to the laptop's right
+  const lost = Rules.screenMap({ screens: [screens[0]], current: 0, win: { x: 10, y: 10, w: 500, h: 400 }, phantomBig: true }, { width: 900, height: 400 }, 10);
+  assert.strictEqual(lost.rects.length, 2); assert.strictEqual(lost.rects[1].phantom, true); assert.ok(lost.rects[1].x >= lost.rects[0].x + lost.rects[0].w - 1e-9);
+  // three screens: the third is just "Screen 3"
+  const three = Rules.screenMap({ screens: screens.concat([{ left: 3360, top: 0, width: 1920, height: 1080, isInternal: false }]), current: 0 }, { width: 900, height: 300 }, 0);
+  assert.deepStrictEqual(three.rects.map((r) => r.label), ['Laptop', 'Big screen', 'Screen 3']);
+});
+
+test('rules: arrows end on their target, the scene of each step, the Mac-only corner hint', () => {
+  const a = Rules.arrowPath(0, 100, 200, 0, 40);
+  assert.match(a.d, /^M0 100 Q/);
+  assert.ok(a.head.startsWith('200,0 '));
+  assert.ok(Rules.arrowPath(5, 5, 5, 5, 0).d.length > 0);                 // zero length does not blow up
+  assert.deepStrictEqual(['extend', 'go', 'lost', 'confirm', 'live'].map(Rules.sceneOf), ['stage', 'stage', 'stage', 'stage', 'stage']);
+  assert.deepStrictEqual(['allow', 'share', 'browser', 'laptop'].map(Rules.sceneOf), ['allow', 'share', 'browser', '']);
+  assert.match(Rules.extendCorner('mac'), /Control Center .* Screen Mirroring .* Use As Separate Display/);
+  assert.strictEqual(Rules.extendCorner('windows'), '');
+});
+
+test('set-up: a page that loads with the screen already extended skips the extend step', () => {
+  const base = { canCapture: true, hasScreenDetails: true, isExtended: true, permission: 'prompt', shared: false };
+  assert.strictEqual(Rules.setupStep(base), 'allow');                                        // never 'extend' on load
+  assert.strictEqual(Rules.setupStep({ ...base, permission: 'granted' }), 'share');
+  assert.strictEqual(Rules.setupStep({ ...base, isExtended: false }), 'extend');             // and it moves on the moment the screen is extended
+  assert.strictEqual(Rules.setupStep({ ...base, isExtended: false, permission: 'granted' }), 'extend');
+});
+
+test('set-up: the Go step says only that Greenroom left the big screen, never why', () => {
+  assert.strictEqual(Rules.stepView('go', { left: true }).note, 'Greenroom left the big screen.');
+  assert.strictEqual(Rules.stepView('go', {}).note, '');
+  assert.strictEqual(Rules.stepView('go', { left: true }).button, 'Go');
+  assert.strictEqual(Rules.stepView('back', {}).title, '');
+  assert.deepStrictEqual(Rules.stepIndicator('back'), []);
 });

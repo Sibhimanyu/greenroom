@@ -7,6 +7,8 @@
 //   POST   /api/library/sessions/<id>/share          {email}   the host (owner) and the session's operators
 //   POST   /api/library/sessions/<id>/unshare        {email}   the host only (also DELETE /api/library/sessions/<id>/share/<email>)
 //   POST   /api/library/sessions/<id>/video          {youtube}  owner: a YouTube id or link
+//   share takes an optional role: 'view' (default) or 'edit' (LibAccess.role 'invited' or 'editor'); rows say hasPackage and canEdit.
+//   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
 //   LibSession (code, owner_id, owner_name, owner_email, title, started, ended, youtube_id, crew)
 //   LibAccess  (session, email, role owner|crew|invited, invited_by)
@@ -14,6 +16,7 @@
 // private messages are cut down to the chats the reader was in (A6).
 const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
+const PR = require('./packages-rules');
 
 const MAX_PEOPLE = 50;
 const MAX_CREW = 30;
@@ -55,7 +58,7 @@ function summary(row, mine, role) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ auth, libFor, crewFor = () => [], clock = Date.now }) {
+function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock = Date.now }) {
   async function access(lib, row, me) {
     if (String(row.owner_id) === me.userId) return 'owner';
     const email = normEmail(me.email);
@@ -111,6 +114,11 @@ function makeLibrary({ auth, libFor, crewFor = () => [], clock = Date.now }) {
         if (r) rows.push(summary(r, false, g.role));
       }
     }
+    for (const r of rows) {
+      const p = (await lib.select('LibPackage', { session: r.id }))[0];
+      r.hasPackage = !!(p && p.folder_id);
+      r.canEdit = PR.canEdit(r.role);
+    }
     rows.sort((a, b) => b.started - a.started);
     return out(200, { sessions: rows });
   }
@@ -131,16 +139,17 @@ function makeLibrary({ auth, libFor, crewFor = () => [], clock = Date.now }) {
     for (const c of crew) if (c.id && email && normEmail(c.email) === email) mine.add(c.id);
     const nameOf = (id) => (id === 'host' ? (row.owner_name || 'Host') : (crew.find((c) => c.id === id) || {}).name || 'Someone');
     const safe = async (fn, fallback) => { try { return await fn(); } catch (_) { return fallback; } };
-    const questions = (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden')
+    const noRoom = !code;   // a package-only session has no live room, so no questions, notes or reactions to look up
+    const questions = noRoom ? [] : (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden')
       .sort((a, b) => a.created - b.created).map((q) => ({ id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created }));
-    const recs = latest(typeof store.listCrewRecords === 'function' ? await safe(() => store.listCrewRecords(code), []) : []).filter((r) => r.at >= from && r.at <= to);
+    const recs = noRoom ? [] : latest(typeof store.listCrewRecords === 'function' ? await safe(() => store.listCrewRecords(code), []) : []).filter((r) => r.at >= from && r.at <= to);
     const notes = recs.filter((r) => r.kind === 'note' && !r.deleted).map((r) => ({
       id: r.id, by: r.by && r.by.name || '', role: r.by && r.by.role || '', text: r.text, at: r.at, take: r.take == null ? null : r.take,
       reactions: Object.fromEntries(Object.entries(r.reactions || {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]).filter(([, n]) => n > 0)),
     }));
     const messages = recs.filter((r) => r.kind === 'message' && ((r.from && mine.has(r.from.id)) || mine.has(r.to)))
       .map((r) => ({ id: r.id, from: r.from.name, to: nameOf(r.to), text: r.text, at: r.at }));
-    const buckets = typeof store.listReactionBuckets === 'function' ? await safe(() => store.listReactionBuckets(code, from - 1), []) : [];
+    const buckets = !noRoom && typeof store.listReactionBuckets === 'function' ? await safe(() => store.listReactionBuckets(code, from - 1), []) : [];
     const totals = {};
     let total = 0;
     for (const b of buckets) { if (b.t > to) continue; for (const [k, n] of Object.entries(b.counts || {})) { totals[k] = (totals[k] || 0) + num(n); total += num(n); } }
@@ -149,18 +158,22 @@ function makeLibrary({ auth, libFor, crewFor = () => [], clock = Date.now }) {
       session: { ...summary(row, role === 'owner', role), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
       notes, questions, messages, reactions: { total, byEmoji: totals }, canShare,
     };
-    if (canShare) body.people = (await lib.select('LibAccess', { session: row.id })).map((a) => ({ email: a.email, role: a.role, mine: String(a.invited_by) === me.userId }));
+    const pk = (await lib.select('LibPackage', { session: String(row.id) }))[0];
+    body.session.hasPackage = !!(pk && pk.folder_id); body.session.canEdit = PR.canEdit(role);
+    if (canShare) body.people = (await lib.select('LibAccess', { session: row.id })).map((a) => ({ email: a.email, role: a.role, canEdit: PR.canEdit(a.role), mine: String(a.invited_by) === me.userId }));
     return out(200, body);
   }
 
   async function writeGate(me, headers) { return me.deviceId || fromOurPage(headers) ? null : err(403, 'forbidden'); }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, body = {}, store, now = clock() }) {
-    const m = /^\/api\/library\/sessions(?:\/(.*?))?\/?$/.exec(path || '');
+    const isPk = /^\/api\/library\/packages\/?$/.test(path || '');
+    const m = isPk ? [null, ''] : /^\/api\/library\/sessions(?:\/(.*?))?\/?$/.exec(path || '');
     if (!m) return null;
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
     const lib = libFor(req);
+    if (isPk) return !packages ? err(404, 'not found') : method === 'POST' ? await packages.create({ lib, me, body: body || {}, headers, now }) : err(405, 'method not allowed');
     const parts = (m[1] || '').split('/').filter(Boolean);
     try {
       if (parts.length === 0) {
@@ -177,6 +190,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], clock = Date.now }) {
       if (parts.length === 1) return method === 'GET' ? await detail({ lib, me, row, role, store }) : err(405, 'method not allowed');
       const isOwner = role === 'owner';
       const canShare = isOwner || crewRole(row, me) === 'operator';
+      if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, role, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'share' || parts[1] === 'unshare') {
         const del = method === 'DELETE' && parts[1] === 'share';
         if (!del && method !== 'POST') return err(405, 'method not allowed');
@@ -184,12 +198,15 @@ function makeLibrary({ auth, libFor, crewFor = () => [], clock = Date.now }) {
         if (parts[1] === 'unshare' || del) { if (!isOwner) return err(403, 'Only the host can remove people.'); } else if (!canShare) return err(403, 'Only the host and the session’s operators can share.');
         const email = normEmail(del ? decodeURIComponent(parts[2] || '') : (body || {}).email);
         if (!email) return err(400, 'Give an email address.');
+        const wantRole = (body || {}).role === 'edit' ? 'edit' : 'view';
         const people = await lib.select('LibAccess', { session: row.id });
         const have = people.find((a) => a.email === email);
         if (parts[1] === 'share' && !del) {
           if (!have) {
             if (people.length >= MAX_PEOPLE) return err(409, 'This session is shared with the most people it can be (' + MAX_PEOPLE + ').');
-            await lib.insert('LibAccess', { session: row.id, email, role: 'invited', invited_by: me.userId });
+            await lib.insert('LibAccess', { session: row.id, email, role: PR.accessRole(wantRole), invited_by: me.userId });
+          } else if ((have.role === 'invited' || have.role === 'editor') && have.role !== PR.accessRole(wantRole)) {
+            await lib.update('LibAccess', have.id, { role: PR.accessRole(wantRole) });
           }
           return out(200, { ok: true });
         }

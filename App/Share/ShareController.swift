@@ -2,10 +2,11 @@
 //  ShareController.swift
 //  Greenroom
 //
-//  The app-side owner of sharing (docs/specs/workdrive-sharing.md): the Zoho sign-in, the sharer's records and running
-//  upload, and the Shared list with its downloads. Views read it; the work is done by `ShareEngine`,
-//  `ShareReceiver` and `ZohoSession`, which know nothing of the UI. One upload at a time; it waits while a recording
-//  runs (W24), keeps the Mac awake (W23) and says when it is done with a banner (W25).
+//  The app-side owner of sharing (docs/specs/workdrive-sharing.md): whether WorkDrive is connected to this Greenroom account,
+//  the sharer's records and running upload, the sessions shared with this account with their downloads, and the saved versions
+//  that go between people. Views read it; the work is done by `ShareEngine`, `ShareReceiver` and `CarrierClient`, which know
+//  nothing of the UI. One upload at a time; it waits while a recording runs (W24), keeps the Mac awake (W23) and says when it
+//  is done with a banner (W25).
 //
 import AppKit
 import Combine
@@ -14,7 +15,10 @@ import Foundation
 extension Notification.Name {
     /// Something landed in `Documents/Greenroom/Shared`: the Sessions page scans again (object: a folder path to open, or nil).
     static let shareControllerLoaded = Notification.Name("GreenroomShareControllerLoaded")
+    /// object: a session folder path to open (nil: only rescan). userInfo `["editor": true]` opens it in the editor.
     static let sharedSessionsChanged = Notification.Name("GreenroomSharedSessionsChanged")
+    /// The editor kept a new version. object: the take's file URL; userInfo `["id": <version id>]`.
+    static let takeVersionSaved = Notification.Name("GreenroomTakeVersionSaved")
 }
 
 /// A flag one thread sets and another reads.
@@ -42,7 +46,16 @@ final class ShareController: ObservableObject {
     /// Set once sharing has been touched; views that only show a job (the pill) wait for it, so launch never reads the Keychain.
     private(set) static var loaded: ShareController?
 
-    enum SignInState: Equatable { case signedOut, signingIn, signedIn }
+    /// Whether this Greenroom account has connected WorkDrive (hidden carrier of shared sessions).
+    enum Connection: Equatable {
+        case unknown
+        /// The server has no Zoho client yet.
+        case notSetUp
+        case notConnected
+        /// The browser is open on Zoho's consent page.
+        case connecting
+        case connected(ZohoRegion?)
+    }
 
     struct Job: Equatable {
         var folderPath: String
@@ -51,18 +64,18 @@ final class ShareController: ObservableObject {
         var updating: Bool
     }
 
-    // Sign-in
-    @Published private(set) var signIn: SignInState = .signedOut
-    @Published private(set) var account: ZohoAccount?
+    // WorkDrive connection
+    @Published private(set) var connection: Connection = .unknown
     @Published var problem: ShareProblem?
-    /// The sign-in window closed without finishing: a line under the button about the admin block.
-    @Published private(set) var cancelledSignIn = false
 
     // Sharing
     @Published private(set) var records: [ShareRecord] = []
     @Published private(set) var job: Job?
     @Published private(set) var changedFolders: Set<String> = []
     @Published private(set) var shareProblems: [String: String] = [:]
+    /// What the service says about each session this Mac shared (people and versions), by library session id.
+    @Published private(set) var ownPackages: [String: CarrierPackageInfo] = [:]
+    @Published private(set) var ownPeople: [String: [AccountRules.Person]] = [:]
 
     // Shared list
     @Published private(set) var rows: [SharedRow] = []
@@ -71,106 +84,138 @@ final class ShareController: ObservableObject {
     @Published private(set) var lastRefresh: Date?
     @Published private(set) var downloadProgress: [String: Double] = [:]
     @Published private(set) var downloadFailures: [String: String] = [:]
+    @Published private(set) var packageInfos: [String: CarrierPackageInfo] = [:]
 
-    private let session: ZohoSession
-    private let tokenStore: ZohoTokenStore
+    let carrier: CarrierClient
+    /// The sharer's own WorkDrive (token from the service).
     let client: WorkDriveClient
     private let store: ShareRecordStore
     private let receiver: ShareReceiver
     private var entries: [SharedEntry] = []
     private var received: [SharedRecord] = []
     private let receivedURL: URL
+    private let pendingURL: URL
     private var control = TransferControl()
     private var jobTask: Task<Void, Never>?
+    private var connectTask: Task<Void, Never>?
     private var downloadTasks: [String: (Task<Void, Never>, TransferControl)] = [:]
-    private var openAfter: Set<String> = []
+    private var openAfter: [String: Bool] = [:]
     private let awake = StayAwake(hold: .shareUpload, log: { CoordinatorController.sessionLog($0) },
                                   beginLine: "Keeping the Mac awake while uploading a shared session.",
                                   endLine: "The Mac may sleep again (the share upload ended).")
     private let pause = PauseFlag()
     private var recordingWatch: AnyCancellable?
-    private let signInHelper = ZohoSignIn()
+    private var versionObserver: NSObjectProtocol?
 
-    /// Built the first time sharing is touched, which is when the Keychain is first read.
     private init() {
-        tokenStore = ZohoTokenStore(keychain: SystemKeychain())
-        session = ZohoSession(store: tokenStore, clientID: ZohoCredentials.clientID, secret: ZohoCredentials.clientSecret)
-        let live = LiveWorkDriveClient(tokens: session)
-        client = live
+        let carrier = CarrierClient(requestFor: { path, method, json in
+            await MainActor.run { AccountStore.shared.request(path, method: method, json: json) }
+        })
+        self.carrier = carrier
+        client = LiveWorkDriveClient(tokens: carrier)
         store = FileShareStore(url: FileShareStore.standardURL)
-        receiver = ShareReceiver(client: live)
-        receivedURL = FileShareStore.standardURL.deletingLastPathComponent().appendingPathComponent("received.json")
+        receiver = ShareReceiver(source: carrier)
+        let dir = FileShareStore.standardURL.deletingLastPathComponent()
+        receivedURL = dir.appendingPathComponent("received.json")
+        pendingURL = dir.appendingPathComponent("pending-versions.json")
         records = store.load()
         received = Self.loadReceived(receivedURL)
-        Task { await refreshAccount() }
     }
 
     // MARK: launch
 
-    /// At launch: a share upload that was running when the app quit carries on. Reads only the small records file,
-    /// so nothing touches the Keychain unless there is a job to resume.
+    /// At launch: listen for saved versions, and carry on a share upload that was running when the app quit. Reads only the
+    /// small records files, so a Mac that never shared does nothing.
     static func resumeIfNeeded() {
-        let open = FileShareStore(url: FileShareStore.standardURL).load().filter { $0.jobOpen && !$0.stopped }
-        guard !open.isEmpty else { return }
         let c = ShareController.shared
+        c.installVersionRelay()
         Task { @MainActor in
-            await c.refreshAccount()
-            guard c.signIn == .signedIn else { return }
+            await c.flushPendingVersions()
+            let open = c.records.filter { $0.jobOpen && !$0.stopped }
+            guard !open.isEmpty, AccountStore.shared.isSignedIn else { return }
+            await c.refreshConnection()
+            guard c.isConnected else { return }
             for r in open { c.start(r, updating: r.lastUpdated != nil) }
         }
     }
 
-    // MARK: sign in
+    // MARK: WorkDrive connection
 
-    func refreshAccount() async {
-        account = await session.current
-        signIn = account == nil ? .signedOut : .signedIn
-    }
+    var isConnected: Bool { if case .connected = connection { return true }; return false }
 
-    var isSignedIn: Bool { signIn == .signedIn }
-
-    func signInWithZoho() async {
-        guard signIn != .signingIn else { return }
-        signIn = .signingIn
-        problem = nil
-        cancelledSignIn = false
-        let result = await signInHelper.authenticate(clientID: ZohoCredentials.clientID)
-        switch result.callback {
-        case .code(let code, let server, let location):
-            do {
-                try await session.complete(code: code, verifier: result.verifier, accountsServer: server, location: location)
-                let user = try await client.currentUser()
-                await session.setProfile(name: user.name, email: user.email, zuid: user.zuid)
-                await refreshAccount()
-                CoordinatorController.sessionLog("Zoho: signed in (\(account?.tokens.region.rawValue ?? "?")).")
-            } catch {
-                problem = ShareProblemRules.map(error: error)
-                signIn = .signedOut
-            }
-        case .cancelled:
-            cancelledSignIn = true
-            signIn = .signedOut
-        case .adminBlocked:
-            problem = .adminBlock
-            signIn = .signedOut
-        case .failed(let text):
-            problem = .other(text)
-            signIn = .signedOut
+    /// Asks the service whether this account has connected WorkDrive. Signed out of Greenroom reads as not connected.
+    func refreshConnection() async {
+        guard AccountStore.shared.isSignedIn else { connection = .unknown; return }
+        do {
+            let s = try await carrier.status()
+            if !s.configured { connection = .notSetUp }
+            else if s.connected { connection = .connected(s.region); if problem?.needsSignIn == true { problem = nil } }
+            else if connection != .connecting { connection = .notConnected }
+        } catch {
+            let p = ShareProblemRules.map(error: error)
+            if p == .signedOut { connection = .unknown } else if p != .noNetwork, !isConnected { problem = p }
         }
     }
 
-    func signOut() async {
-        cancelJob()
-        let confirmed = await session.signOut()
-        CoordinatorController.sessionLog(confirmed ? "Zoho: signed out and revoked." : "Zoho: signed out (Zoho was not reached to revoke).")
-        account = nil
-        signIn = .signedOut
-        rows = []; entries = []
+    /// "Connect WorkDrive": opens Zoho's consent page in the browser (through the service) and waits for it to finish.
+    func connectWorkDrive() {
+        guard connectTask == nil, AccountStore.shared.isSignedIn else { return }
+        problem = nil
+        connection = .connecting
+        connectTask = Task { [weak self] in
+            guard let self else { return }
+            defer { connectTask = nil }
+            do {
+                let url = try await carrier.connectURL()
+                NSWorkspace.shared.open(url)
+            } catch {
+                let p = ShareProblemRules.map(error: error)
+                problem = p
+                connection = p == .notSetUp ? .notSetUp : .notConnected
+                return
+            }
+            // The page confirms in the browser; here the status is asked until it says connected (five minutes at most).
+            let deadline = Date().addingTimeInterval(300)
+            while !Task.isCancelled, Date() < deadline {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if Task.isCancelled { return }
+                if let s = try? await carrier.status(), s.connected {
+                    connection = .connected(s.region)
+                    CoordinatorController.sessionLog("WorkDrive: connected (\(s.region?.rawValue ?? "?")).")
+                    return
+                }
+            }
+            if !isConnected { connection = .notConnected }
+        }
     }
 
-    /// An API call said the sign-in is over or blocked: show it where the person looks.
+    func cancelConnecting() {
+        connectTask?.cancel(); connectTask = nil
+        if connection == .connecting { connection = .notConnected }
+    }
+
+    func disconnectWorkDrive() async {
+        cancelJob()
+        do {
+            try await carrier.disconnect()
+            connection = .notConnected
+            CoordinatorController.sessionLog("WorkDrive: disconnected.")
+        } catch { problem = ShareProblemRules.map(error: error) }
+    }
+
+    /// An API call said the sign-in or the connection is over: show it where the person looks.
     private func note(_ p: ShareProblem) {
-        if p.needsSignIn { problem = p; Task { await refreshAccount() } }
+        guard p.needsSignIn else { return }
+        problem = p
+        if p == .notConnected || p == .reconnect { connection = .notConnected }
+    }
+
+    /// The Greenroom sign-out: nothing of the shared lists stays.
+    func accountSignedOut() {
+        cancelJob()
+        connectTask?.cancel(); connectTask = nil
+        connection = .unknown
+        rows = []; entries = []; packageInfos = [:]; ownPackages = [:]; ownPeople = [:]
     }
 
     // MARK: sharing (sharer)
@@ -197,10 +242,9 @@ final class ShareController: ObservableObject {
     }
 
     private func start(_ record: ShareRecord, updating: Bool) {
-        guard job == nil, signIn == .signedIn else {
-            if signIn != .signedIn { problem = .signedOut }
-            return
-        }
+        guard job == nil else { return }
+        guard AccountStore.shared.isSignedIn else { problem = .signedOut; return }
+        guard isConnected else { problem = connection == .notSetUp ? .notSetUp : .notConnected; return }
         let folder = URL(fileURLWithPath: record.folderPath)
         let ctl = TransferControl()
         control = ctl
@@ -210,10 +254,10 @@ final class ShareController: ObservableObject {
         awake.begin()
         watchRecording()
         let length = lengths[record.folderPath] ?? nil
-        let identity = ShareIdentity(name: account?.name ?? "", zuid: account?.zuid ?? "",
+        let identity = ShareIdentity(name: AccountStore.shared.profile?.name ?? "", zuid: "",
                                      greenroomVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         let flag = pause
-        let engine = ShareEngine(client: client, store: store)
+        let engine = ShareEngine(client: client, service: carrier, store: store)
         jobTask = Task { [weak self] in
             var scan = await Task.detached(priority: .utility) { ShareScanner.scan(folder: folder, options: record.options) }.value
             scan.lengthSeconds = length
@@ -243,7 +287,8 @@ final class ShareController: ObservableObject {
         upsert(record)
         changedFolders.remove(record.folderPath)
         let who = record.recipients.count == 1 ? record.recipients[0] : ShareAgoRules.people(record.recipients.count)
-        Notifier.post(title: updating ? "Share updated" : "Shared", body: "\(record.title) is ready for \(who) in WorkDrive.")
+        Notifier.post(title: updating ? "Share updated" : "Shared", body: "\(record.title) is ready for \(who) in Greenroom.")
+        Task { await refreshOwn(record) }
         ended(folder: record.folderPath, message: nil)
     }
 
@@ -269,16 +314,43 @@ final class ShareController: ObservableObject {
         jobTask?.cancel()
     }
 
-    func stopSharing(_ record: ShareRecord) {
+    /// Ends the sharing. `deleteCopy` also removes the copy in the sharer's WorkDrive. The session on this Mac stays.
+    func stopSharing(_ record: ShareRecord, deleteCopy: Bool) {
         Task {
             do {
-                try await ShareEngine(client: client, store: store).stopSharing(record)
+                try await ShareEngine(client: client, service: carrier, store: store).stopSharing(record, deleteCopy: deleteCopy)
                 records = store.load()
                 changedFolders.remove(record.folderPath)
+                if let id = record.sessionID { ownPackages[id] = nil; ownPeople[id] = nil }
             } catch {
                 let p = ShareProblemRules.map(error: error)
                 note(p)
                 shareProblems[record.folderPath] = p.message
+            }
+        }
+    }
+
+    /// The service's view of one shared session: its versions and who has it. Quiet when it cannot be read.
+    func refreshOwn(_ record: ShareRecord) async {
+        guard let id = record.sessionID, AccountStore.shared.isSignedIn else { return }
+        if let info = try? await carrier.packageInfo(sessionID: id) { ownPackages[id] = info }
+        if let people = await LibraryClient.shared.people(id) { ownPeople[id] = people }
+    }
+
+    /// Takes a person off a shared session (the host only; the service refuses anyone else).
+    func removePerson(_ email: String, from record: ShareRecord) {
+        guard let id = record.sessionID else { return }
+        Task {
+            do {
+                try await carrier.unshare(sessionID: id, email: email)
+                var r = record
+                r.recipients.removeAll { $0.caseInsensitiveCompare(email) == .orderedSame }
+                r.sharedWith.removeAll { $0.caseInsensitiveCompare(email) == .orderedSame }
+                store.save(r)
+                records = store.load()
+                await refreshOwn(r)
+            } catch {
+                shareProblems[record.folderPath] = ShareProblemRules.map(error: error).message
             }
         }
     }
@@ -297,58 +369,69 @@ final class ShareController: ObservableObject {
 
     // MARK: the Shared list (receiver)
 
-    func refreshShared(force: Bool = false) async {
-        guard isSignedIn, !isRefreshing else { return }
+    /// Builds the list from the sessions the service says are shared with this account: for each one that has a package, what
+    /// the package is (title, who, how big, when it last changed).
+    func refreshShared(libraryRows: [AccountRules.Row], force: Bool = false) async {
+        guard AccountStore.shared.isSignedIn, !isRefreshing else { return }
         guard force || ShareListRulesAccess.needs(lastRefresh) else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        do {
-            let items = try await client.sharedWithMe().filter(\.isFolder)
-            var found: [SharedEntry] = []
-            for item in items {
-                if let e = try? await receiver.entry(for: item) { found.append(e) }
+        var found: [SharedEntry] = []
+        var firstProblem: ShareProblem?
+        for row in libraryRows where row.hasPackage {
+            do {
+                guard let info = try await carrier.packageInfo(sessionID: row.id), info.ready else { continue }
+                packageInfos[row.id] = info
+                found.append(SharedEntry(sessionID: row.id, title: info.title.isEmpty ? row.title : info.title,
+                                         fromName: info.ownerName.isEmpty ? row.ownerName : info.ownerName,
+                                         sharedAt: info.updated, updated: info.updated.map { String(Int64($0.timeIntervalSince1970 * 1000)) } ?? "",
+                                         lengthSeconds: info.lengthSeconds, sizeBytes: info.size, canEdit: row.canEdit || info.canEdit))
+            } catch {
+                firstProblem = firstProblem ?? ShareProblemRules.map(error: error)
             }
-            entries = found
-            listProblem = nil
-            lastRefresh = Date()
-            rebuildRows()
-        } catch {
-            let p = ShareProblemRules.map(error: error)
-            listProblem = p
-            note(p)
         }
+        entries = found
+        listProblem = firstProblem
+        if let p = firstProblem { note(p) }
+        lastRefresh = Date()
+        rebuildRows()
     }
 
     private func rebuildRows() {
         rows = SharedListRules.rows(entries: entries, records: received, progress: downloadProgress, failures: downloadFailures)
     }
 
+    /// The row of the Shared list for a library session, nil when it has no package on this account.
+    func row(for sessionID: String) -> SharedRow? { rows.first { $0.entry.sessionID == sessionID } }
+
     static var sharedRoot: URL { SessionFolders.recordingsDirectory.appendingPathComponent("Shared", isDirectory: true) }
 
-    func download(_ row: SharedRow, thenOpen: Bool = false) {
-        let id = row.entry.remoteFolderID
+    func download(_ row: SharedRow, thenOpen: Bool = false, inEditor: Bool = false) {
+        let id = row.entry.sessionID
         guard downloadTasks[id] == nil, !row.entry.needsNewerGreenroom else { return }
-        let existing = received.first { $0.remoteFolderID == id }
+        let existing = received.first { $0.sessionID == id }
         let taken = Set((try? FileManager.default.contentsOfDirectory(atPath: Self.sharedRoot.path)) ?? [])
         let name = existing.map { ($0.localFolder as NSString).lastPathComponent }
             ?? ShareDownloadRules.folderName(title: row.entry.title, from: row.entry.fromName, taken: taken)
         let folder = Self.sharedRoot.appendingPathComponent(name, isDirectory: true)
-        var record = existing ?? SharedRecord(remoteFolderID: id, title: row.entry.title, fromName: row.entry.fromName,
+        var record = existing ?? SharedRecord(sessionID: id, title: row.entry.title, fromName: row.entry.fromName,
                                               localFolder: folder.path, downloadedUpdated: nil)
         record.hidden = false
+        record.canEdit = row.entry.canEdit
         setReceived(record)
         downloadFailures[id] = nil
         downloadProgress[id] = 0
-        if thenOpen { openAfter.insert(id) }
+        if thenOpen || inEditor { openAfter[id] = inEditor }
         rebuildRows()
         let ctl = TransferControl()
         let rx = receiver
+        let updated = row.entry.updated
         let task = Task { [weak self] in
             do {
-                let manifest = try await rx.download(remoteFolderID: id, into: folder, control: ctl) { f in
+                _ = try await rx.download(sessionID: id, updated: updated, into: folder, control: ctl) { f in
                     Task { @MainActor in self?.setDownloadProgress(id, f) }
                 }
-                self?.downloadDone(id, manifest: manifest, folder: folder)
+                await self?.downloadDone(id, updated: updated, folder: folder)
             } catch is CancellationError {
                 self?.downloadEnded(id, failure: nil)
             } catch {
@@ -366,27 +449,42 @@ final class ShareController: ObservableObject {
         rebuildRows()
     }
 
-    private func downloadDone(_ id: String, manifest: ShareManifest, folder: URL) {
-        if var r = received.first(where: { $0.remoteFolderID == id }) {
-            r.downloadedUpdated = manifest.updated
+    private func downloadDone(_ id: String, updated: String, folder: URL) async {
+        if var r = received.first(where: { $0.sessionID == id }) {
+            r.downloadedUpdated = updated
             r.downloadedAt = Date()
             r.localFolder = folder.path
             setReceived(r)
         }
+        await installVersions(sessionID: id, into: folder)
         downloadEnded(id, failure: nil)
-        let open = openAfter.remove(id) != nil
-        NotificationCenter.default.post(name: .sharedSessionsChanged, object: open ? folder.path : nil)
+        let open = openAfter.removeValue(forKey: id)
+        NotificationCenter.default.post(name: .sharedSessionsChanged, object: open == nil ? nil : folder.path,
+                                        userInfo: open == true ? ["editor": true] : nil)
     }
 
     private func downloadEnded(_ id: String, failure: String?) {
         downloadTasks[id] = nil
         downloadProgress[id] = nil
-        openAfter.remove(id)
+        openAfter[id] = nil
         if let failure { downloadFailures[id] = failure }
         rebuildRows()
     }
 
     func cancelDownload(_ id: String) { downloadTasks[id]?.1.cancel(); downloadTasks[id]?.0.cancel() }
+
+    /// "Open in editor": downloads the session first when it is not on this Mac, then opens it in the editor.
+    func openInEditor(_ row: SharedRow) {
+        if let folder = row.localFolder, row.state == .ready || row.state == .updated {
+            let id = row.entry.sessionID
+            Task {
+                await installVersions(sessionID: id, into: URL(fileURLWithPath: folder))
+                NotificationCenter.default.post(name: .sharedSessionsChanged, object: folder, userInfo: ["editor": true])
+            }
+        } else {
+            download(row, inEditor: true)
+        }
+    }
 
     /// Opens a downloaded share in Watch, or downloads it first.
     func open(_ row: SharedRow) {
@@ -397,10 +495,10 @@ final class ShareController: ObservableObject {
         }
     }
 
-    /// Hides the share in this list. Nothing is deleted in WorkDrive or on this Mac.
+    /// Hides the share in this list. Nothing is deleted on the service or on this Mac.
     func removeFromShared(_ row: SharedRow) {
-        var r = received.first { $0.remoteFolderID == row.entry.remoteFolderID }
-            ?? SharedRecord(remoteFolderID: row.entry.remoteFolderID, title: row.entry.title, fromName: row.entry.fromName,
+        var r = received.first { $0.sessionID == row.entry.sessionID }
+            ?? SharedRecord(sessionID: row.entry.sessionID, title: row.entry.title, fromName: row.entry.fromName,
                             localFolder: "", downloadedUpdated: nil)
         r.hidden = true
         setReceived(r)
@@ -408,7 +506,7 @@ final class ShareController: ObservableObject {
     }
 
     private func setReceived(_ r: SharedRecord) {
-        if let i = received.firstIndex(where: { $0.remoteFolderID == r.remoteFolderID }) { received[i] = r } else { received.append(r) }
+        if let i = received.firstIndex(where: { $0.sessionID == r.sessionID }) { received[i] = r } else { received.append(r) }
         try? FileManager.default.createDirectory(at: receivedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let d = try? JSONEncoder().encode(received) { try? d.write(to: receivedURL, options: .atomic) }
     }
@@ -416,6 +514,91 @@ final class ShareController: ObservableObject {
     private static func loadReceived(_ url: URL) -> [SharedRecord] {
         guard let d = try? Data(contentsOf: url) else { return [] }
         return (try? JSONDecoder().decode([SharedRecord].self, from: d)) ?? []
+    }
+
+    // MARK: saved versions (people editing the same session)
+
+    /// Puts the versions other people saved into a local copy of the session, where the editor's history finds them.
+    /// Returns how many files were new.
+    @discardableResult
+    func installVersions(sessionID: String, into folder: URL) async -> Int {
+        guard let info = try? await carrier.packageInfo(sessionID: sessionID) else { return 0 }
+        if records.contains(where: { $0.sessionID == sessionID }) { ownPackages[sessionID] = info } else { packageInfos[sessionID] = info }
+        var added = 0
+        for v in info.versions.prefix(50) {
+            guard let file = try? await carrier.version(sessionID: sessionID, versionID: v.id) else { continue }
+            if ShareVersionFiles.install(path: file.path, content: file.content, in: folder) { added += 1 }
+        }
+        return added
+    }
+
+    /// Brings every saved version into the folder, then opens the editor on it.
+    func openVersions(sessionID: String, folder: URL) {
+        Task {
+            await installVersions(sessionID: sessionID, into: folder)
+            NotificationCenter.default.post(name: .sharedSessionsChanged, object: folder.path, userInfo: ["editor": true])
+        }
+    }
+
+    /// The editor kept a version: when the session is shared (by this Mac, or with this Mac as an editor), the small version
+    /// file goes to the service so the others see "Meera saved a new version". Recordings are never uploaded again.
+    func versionSaved(take: URL, versionID: String) {
+        let folder = take.deletingLastPathComponent()
+        let path = CarrierRules.versionPath(takeFileName: take.lastPathComponent, versionID: versionID)
+        let own = records.first { $0.folderPath == folder.path && $0.sessionID != nil }
+        let copy = received.first { $0.localFolder == folder.path && !$0.hidden }
+        guard let sessionID = own?.sessionID ?? copy?.sessionID,
+              CarrierRules.shouldUploadSavedVersion(role: copy?.canEdit == true ? .editor : .viewer, ownsShare: own != nil),
+              AccountStore.shared.isSignedIn else { return }
+        var pending = Self.loadPending(pendingURL)
+        pending.append(PendingVersion(sessionID: sessionID, folder: folder.path, path: path))
+        Self.savePending(pending, to: pendingURL)
+        Task { await flushPendingVersions() }
+    }
+
+    struct PendingVersion: Codable, Equatable {
+        var sessionID: String
+        var folder: String
+        var path: String
+    }
+
+    private var flushing = false
+
+    /// Sends every version that is waiting. One that cannot be read is dropped; one that fails for the network stays.
+    func flushPendingVersions() async {
+        guard !flushing, AccountStore.shared.isSignedIn else { return }
+        flushing = true
+        defer { flushing = false }
+        var left: [PendingVersion] = []
+        for p in Self.loadPending(pendingURL) {
+            let file = URL(fileURLWithPath: p.folder).appendingPathComponent(p.path)
+            guard CarrierRules.isVersionPath(p.path), let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { continue }
+            do { try await carrier.uploadVersion(sessionID: p.sessionID, path: p.path, content: text) }
+            catch {
+                let problem = ShareProblemRules.map(error: error)
+                if problem.isRetryable || problem == .signedOut { left.append(p) }
+                else { shareProblems[p.folder] = problem.message }
+            }
+        }
+        Self.savePending(left, to: pendingURL)
+    }
+
+    private static func loadPending(_ url: URL) -> [PendingVersion] {
+        guard let d = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([PendingVersion].self, from: d)) ?? []
+    }
+
+    private static func savePending(_ list: [PendingVersion], to url: URL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if list.isEmpty { try? FileManager.default.removeItem(at: url) } else if let d = try? JSONEncoder().encode(list) { try? d.write(to: url, options: .atomic) }
+    }
+
+    private func installVersionRelay() {
+        guard versionObserver == nil else { return }
+        versionObserver = NotificationCenter.default.addObserver(forName: .takeVersionSaved, object: nil, queue: .main) { [weak self] n in
+            guard let take = n.object as? URL, let id = n.userInfo?["id"] as? String else { return }
+            MainActor.assumeIsolated { self?.versionSaved(take: take, versionID: id) }
+        }
     }
 }
 

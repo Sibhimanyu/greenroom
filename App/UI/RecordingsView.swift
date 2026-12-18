@@ -196,9 +196,10 @@ struct RecordingsView: View {
     /// Share with a Greenroom user through WorkDrive (docs/specs/workdrive-sharing.md).
     @State private var shareRequest: ShareRequest?
     /// The sidebar's Shared item is picked: the Shared page stands in for the grid.
-    @AppStorage("sessionsShowShared") private var showShared = false
     /// A downloaded share to open as soon as the next scan has it.
     @State private var pendingOpenPath: String?
+    /// The pending open is "Open in editor" (a shared session), not the Watch page.
+    @State private var pendingOpenEditor = false
     @State private var renameDraft = ""
     @State private var renamingVideo: (upload: SessionMetadata.Upload, folder: URL)?
     @State private var videoTitleDraft = ""
@@ -262,7 +263,7 @@ struct RecordingsView: View {
             // its search field in the window toolbar. Filters live here, so
             // Back finds them; the grid scrolls back to the last opened card.
             if detailSession == nil {
-                if sidebar.showAccountShared && AccountStore.shared.isSignedIn { AccountSharedPage() } else if showShared { SharedPage() } else { grid }
+                if sidebar.showAccountShared { AccountSharedPage() } else { grid }
             }
             if let session = detailSession {
                 detailPage(session)
@@ -450,8 +451,8 @@ struct RecordingsView: View {
 
     var body: some View {
         layers
-        .modifier(ShareHooks(request: $shareRequest, onSharedChanged: { path in
-            if let path { pendingOpenPath = path }
+        .modifier(ShareHooks(request: $shareRequest, onSharedChanged: { path, editor in
+            if let path { pendingOpenPath = path; pendingOpenEditor = editor }
             reload()
         }))
         .sheet(isPresented: $review.showingSetup) {
@@ -1738,9 +1739,17 @@ struct RecordingsView: View {
         freeBytes = scan.freeBytes
         usedBytes = scan.usedBytes
         sessions = scan.sessions
-        if let path = pendingOpenPath, sessions.contains(where: { $0.id == path }) {
+        if let path = pendingOpenPath, let session = sessions.first(where: { $0.id == path }) {
             pendingOpenPath = nil
             open(path)
+            if pendingOpenEditor {
+                pendingOpenEditor = false
+                // The page and its take are chosen first; Edit then opens the editor on that take like its own button.
+                DispatchQueue.main.async {
+                    if selection == nil { selection = session.primaryTake }
+                    inspectorActions(session).edit()
+                }
+            }
         }
         // The selected card must still exist; when it went to the Trash,
         // the newest session takes its place rather than an empty inspector.

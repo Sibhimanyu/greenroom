@@ -43,6 +43,13 @@ final class LibraryClient: ObservableObject {
         return AccountRules.decodeDetail(data)
     }
 
+    /// Who a session is shared with (only the host and operators are told); nil when not allowed or unreachable.
+    func people(_ id: String) async -> [AccountRules.Person]? {
+        guard let r = AccountStore.shared.request("/api/library/sessions/" + id),
+              let (data, response) = try? await session.data(for: r), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return AccountRules.decodePeople(data)
+    }
+
     /// End session on a signed-in Mac: the record goes to the account. One retry; a failure leaves a sentence for Settings.
     func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName]) async {
         guard AccountStore.shared.isSignedIn,

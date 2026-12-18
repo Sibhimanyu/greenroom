@@ -78,9 +78,44 @@ Spec: `docs/specs/accounts.md` A1 to A8. Same origin as the pages (no CORS): the
 Tables (create them in the console; until a table exists its rows are kept in memory, answered with `stored: "memory"`, and lost on a restart). All columns text unless noted:
 - `DeviceLink`: `user_id`, `email`, `user_name`, `token_hash`, `name`, `created` (bigint), `last_seen` (bigint).
 - `LibSession`: `code`, `owner_id`, `owner_name`, `owner_email`, `title`, `started` (bigint), `ended` (bigint), `youtube_id`, `crew` (Long Text, JSON `[{id, name, role, email?, userId?}]`).
-- `LibAccess`: `session` (the LibSession row id, as text), `email` (lower case), `role` (`owner`, `crew` or `invited`), `invited_by` (user id).
+- `LibAccess`: `session` (the LibSession row id, as text), `email` (lower case), `role` (`owner`, `crew`, `invited` = can view, or `editor` = can edit), `invited_by` (user id).
 
 The nightly cleanup skips any `QSession` whose code has a `LibSession` row, so a saved session keeps its questions, notes and reactions (a missing `LibSession` table counts as none saved).
+
+## WorkDrive carrier (`/api/workdrive`, packages under `/api/library`)
+
+Spec: `docs/specs/workdrive-sharing.md`. WorkDrive is the hidden carrier for a FULL, editable session (recordings, voices, slides, notes, edits) from Mac to Mac; people only see Greenroom's own sharing. Big files go straight Mac <-> WorkDrive; this server only holds the sharer's connection, mints short-lived download links, keeps small saved versions, and remembers where each package lives. Code: `appsail/workdrive.js` + `workdrive-rules.js` (connection), `appsail/packages.js` + `packages-rules.js` (packages, called from `library.js`).
+
+**Set up (the owner):**
+- AppSail environment variables: `ZOHO_CLIENT_ID` and `ZOHO_CLIENT_SECRET` of the server-based "Greenroom Web" client. Without them every WorkDrive route answers "WorkDrive isn't set up on the server yet." (`code: not_configured`).
+- Optional `WORKDRIVE_TOKEN_KEY` (any long random text): the key that encrypts the stored refresh tokens and signs the connect links. If it is not set the key is derived from `ZOHO_CLIENT_SECRET` (so only the secret is required), but a separate key is better: changing the secret then does not lock everyone out. Changing the key makes stored tokens unreadable (people press Connect WorkDrive again).
+- Optional `PUBLIC_ORIGIN` (e.g. `https://greenroom.catalystappsail.in`): otherwise the origin comes from the request's host headers.
+- Register the redirect URI `<origin>/api/workdrive/callback` on the Zoho client (Development: `https://greenroom-50047860247.development.catalystappsail.in/api/workdrive/callback`). The Zoho org admin must also allow the client.
+- Create three Data Store tables (until then rows are kept in memory and answered with `stored: "memory"` where the call says so; a restart loses them):
+  - `WorkDriveLink`: `user_id`, `dc`, `refresh_token` (Long Text; it is AES-256-GCM encrypted, `v1.<iv>.<tag>.<ct>`), `scopes` (Long Text), `created` (bigint), `updated` (bigint).
+  - `LibPackage`: `session` (LibSession row id), `owner_id`, `pkg_key` (the Mac's stable id for the local session), `title`, `folder_id` (the WorkDrive folder; empty until published), `dc`, `size` (bigint), `length_s` (bigint), `updated` (bigint), `created` (bigint).
+  - `LibVersion`: `session`, `name`, `by_name`, `by_email`, `by_id`, `saved` (bigint), `file_id`, `size` (bigint).
+
+| Who | Call | Answer |
+|---|---|---|
+| signed in | `GET /api/workdrive/status` | `{configured, connected, dc?, since?}` |
+| signed in (page: header `X-Greenroom: 1`) | `POST /api/workdrive/connect` | `{url}`: `<origin>/api/workdrive/connect?t=<10-minute signed ticket>`; the Mac opens it in the browser |
+| browser | `GET /api/workdrive/connect?t=` (or a web sign-in, else 302 to `/app/signin/`) | 302 to Zoho's consent page (`access_type=offline`, `prompt=consent`, the four WorkDrive scopes) |
+| Zoho | `GET /api/workdrive/callback` | a small page; exchanges the code at the callback's own accounts host (only known Zoho hosts), stores the refresh token encrypted |
+| Mac or web | `GET /api/workdrive/token` | `{accessToken, expiresIn, dc}`; cached until 2 minutes before expiry, one refresh at a time. 409 `not_connected`, 409 `reconnect` (Zoho refused; the link is deleted), 503 `not_configured`, 502 |
+| signed in | `POST /api/workdrive/disconnect` | `{ok}`; revokes at Zoho (best effort), deletes the row |
+| Mac | `POST /api/library/packages {key, title, lengthSeconds?}` | `{id, existing}`: the session record (a `LibSession` with an empty `code`, owner access) and its `LibPackage`; the same owner and key give the same id |
+| owner | `POST /api/library/sessions/<id>/package {folderId, size, lengthSeconds, title?}` | `{ok}`: the upload is done; checks the folder exists in the owner's WorkDrive |
+| anyone with access | `GET .../package` | `{package: null or {title, ownerName, updated, size, lengthSeconds, canEdit, ready}, versions}`; never the folder id |
+| anyone with access | `POST .../package/access {paths?}` | `{files:[{path,size,url}], expiresAt, all?, truncated?}`: external download links made with the OWNER's token (kept on the server); at most 200 files per call; without `paths` it also lists `all` (path, size) so the Mac can ask in batches |
+| owner, can edit | `POST .../package/versions {name, text}` | `{id}`: uploads `<UTC stamp>-<first name>-<name>` into the package's `versions` folder; text up to 2,000,000 characters; 30 an hour per person |
+| anyone with access | `GET .../package/versions`, `GET .../package/versions/<id>` | the list `{id, name, by, at, size}`; one version `{name, by, at, text}` |
+| owner | `POST .../package/remove {deleteCopy}` | `{ok}`; `deleteCopy: true` trashes the WorkDrive folder first |
+| owner, operators | `POST .../share {email, role?: "view"\|"edit"}` | as before; `edit` stores `LibAccess.role = editor`, sharing again with the other role changes it; the list rows and the session say `hasPackage` and `canEdit` |
+
+A person whose access is removed gets 404 on every package route. WorkDrive trouble answers 502 "Zoho WorkDrive did not answer. Try again."; an owner who has lost their connection answers 409 `owner_not_connected` ("<name> needs to reconnect WorkDrive in Greenroom.").
+
+**UNVERIFIED against live Zoho** (each in one function): the external-link call `POST workdrive/api/v1/links` (body shape, `role_id` 34 for view, `expiration_date` as `YYYY-MM-DD`, the answer's `download_url`/`link`) in `packages.js` `createDownloadLink` and `packages-rules.js` `linkExpiry`; that an external link's `download_url` downloads the file without sign-in; the shapes of the upload answer (`data[0].id`) and the children list; `PATCH files/<id>` status 51 for trash on a folder (as the Mac's own client does); empty strings in Data Store text columns. The consent flow, the token exchange and the refresh were never run against Zoho (the org admin blocks the client until approved).
 
 ## One instance and the view cache
 
@@ -207,6 +242,8 @@ npm test    # node --test, no dependencies
   (above) deletes sessions a week after that, with their questions and votes. Until it is scheduled, nothing is purged.
 
 ## Deploying
+
+**Environment variables and deploys:** for a linked app the CLI treats `appsail/app-config.json` as the only source of truth, so a deploy REPLACES variables set in the console. `scripts/appsail-deploy-dev.sh` therefore reads `scripts/appsail-dev.env` (gitignored; `NAME=value` lines: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `WORKDRIVE_TOKEN_KEY`, optional `PUBLIC_ORIGIN`), merges them into `app-config.json` for the deploy only and restores the committed file afterwards; it refuses to deploy without that file. A production promote is a console step: set the same variables there.
 
 `scripts/appsail-deploy-dev.sh` copies the site into `appsail/public/`, runs `npm test`, then `catalyst deploy --only appsail:greenroom -ni`
 from `server/questions`. The CLI deploys to the Development environment only; production is a step in the Catalyst console.

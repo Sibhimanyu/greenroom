@@ -12,7 +12,7 @@ website (GitHub Pages) and the home of plan/design `.md` files.
 | Path | What it owns | Key contents |
 |---|---|---|
 | `project.yml` | XcodeGen spec: targets, SPM packages, build phases, version | `MARKETING_VERSION` (1.8.1), `CURRENT_PROJECT_VERSION` (42), packages `Sparkle` (>=2.6.0), `Heresay` (>=0.2.14); `DEVELOPMENT_TEAM`; `XCODE_EMBEDS` list; pre/post build scripts |
-| `Config/Greenroom.xcconfig`, `Config/Secrets.example.xcconfig` | The Greenroom target's configFile: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` (empty), then `#include? "Secrets.xcconfig"` (gitignored, optional: a clean clone builds and `check.sh` passes without it). A build phase writes them to `Resources/ZohoOAuth.plist`. A release needs `Config/Secrets.xcconfig` in the checkout `scripts/release.sh` builds in | spec `docs/specs/workdrive-sharing.md` W7 |
+| `Config/Greenroom.xcconfig` | The Greenroom target's configFile: only `#include? "Secrets.xcconfig"` (gitignored, optional). The Zoho client id and secret are no longer built into the app; they are AppSail environment variables (`scripts/appsail-deploy-dev.sh` reads them from the gitignored `scripts/appsail-dev.env`) | spec `docs/specs/workdrive-sharing.md` W1 |
 | `Greenroom.xcodeproj/` | GENERATED, gitignored. Never edit or commit | recreate with `xcodegen generate` |
 | `Vendor/ZoomSDK/` | Proprietary Zoom Meeting SDK 7.1.5.84750 (~600 MB, gitignored, a SYMLINK in worktrees) | `ZoomSDK.framework` + ~80 siblings |
 | `Vendor/README.md` | How to obtain the SDK; the two Marketplace apps (General/Meeting SDK + Server-to-Server OAuth) and 7 S2S scopes; same-account-only limitation | |

@@ -2,8 +2,8 @@ import XCTest
 
 final class ShareProblemTests: XCTestCase {
     func testStatusMapping() {
-        XCTAssertEqual(ShareProblemRules.map(status: 401, zohoID: nil), .signedOut)
-        XCTAssertEqual(ShareProblemRules.map(status: 400, zohoID: "F7003"), .signedOut)
+        XCTAssertEqual(ShareProblemRules.map(status: 401, zohoID: nil), .reconnect)
+        XCTAssertEqual(ShareProblemRules.map(status: 400, zohoID: "F7003"), .reconnect)
         XCTAssertEqual(ShareProblemRules.map(status: 403, zohoID: "R008"), .accessRemoved)
         XCTAssertEqual(ShareProblemRules.map(status: 404, zohoID: "R004"), .accessRemoved)
         XCTAssertEqual(ShareProblemRules.map(status: 404, zohoID: nil), .accessRemoved)
@@ -42,6 +42,8 @@ final class ShareProblemTests: XCTestCase {
         XCTAssertTrue(ShareProblem.storageFull(organization: true).stopsEverything)
         XCTAssertFalse(ShareProblem.tooBig.stopsEverything)
         XCTAssertTrue(ShareProblem.adminBlock.needsSignIn)
+        XCTAssertTrue(ShareProblem.notConnected.needsSignIn && ShareProblem.reconnect.stopsEverything && ShareProblem.notSetUp.stopsEverything)
+        XCTAssertEqual(ShareProblem.notSetUp.message, "WorkDrive isn't set up on the server yet.")
     }
 
     func testBackoffGrowsAndStops() {

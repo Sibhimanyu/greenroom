@@ -1,0 +1,182 @@
+'use strict';
+// The WorkDrive carrier's sign-in (docs/specs/workdrive-sharing.md). One server-based Zoho client ("Greenroom Web"); its secret
+// (env ZOHO_CLIENT_SECRET) never leaves this process. A person connects WorkDrive once per Greenroom account; the refresh token is
+// kept ENCRYPTED in the WorkDriveLink table and the Mac only ever receives short-lived access tokens.
+//   GET  /api/workdrive/status      -> {configured, connected, dc?, since?}
+//   POST /api/workdrive/connect     -> {url}   (signed in) the address to open in the browser; carries a signed 10-minute ticket
+//   GET  /api/workdrive/connect?t=  -> 302 to Zoho's consent page (the ticket, or a web sign-in, says who)
+//   GET  /api/workdrive/callback    -> html page; exchanges the code and stores the link
+//   GET  /api/workdrive/token       -> {accessToken, expiresIn, dc}   (device token or cookie)
+//   POST /api/workdrive/disconnect  -> {ok}
+//   tokenFor(userId, req)           -> {accessToken, dc, api, upload, download}  (server-side use by packages.js; throws WdError)
+// Answers: {status, body} (json), {status, redirect} or {status, html}. Tokens and the secret are never logged or sent to a page.
+const R = require('./workdrive-rules');
+const { fromOurPage } = require('./auth');
+
+const out = (status, body) => ({ status, body });
+const err = (status, error, code) => out(status, code ? { error, code } : { error });
+const NOT_SET_UP = "WorkDrive isn't set up on the server yet.";
+const REFRESH_LEAD_MS = 2 * 60 * 1000;
+
+class WdError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+const page = (title, message, ok) => ({
+  status: ok ? 200 : 400,
+  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>` +
+    '<style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7f4;color:#1c1f1a}main{max-width:26rem;padding:2rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0;color:#4a4f45;line-height:1.5}</style></head>' +
+    `<body><main><h1>${title}</h1><p>${message}</p></main></body></html>`,
+});
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.env, clock = Date.now } = {}) {
+  const cache = new Map();     // userId -> {accessToken, dc, until}
+  const inflight = new Map();  // userId -> Promise
+
+  const cfg = () => R.readConfig(env);
+  const form = (o) => new URLSearchParams(o).toString();
+  async function zoho(url, fields) {
+    let res;
+    try { res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(fields) }); } catch (_) { throw new WdError(502, 'upstream', 'Zoho did not answer. Try again.'); }
+    let json = {};
+    try { json = await res.json(); } catch (_) { /* a non-JSON answer reads as an error below */ }
+    return { status: res.status, json: json && typeof json === 'object' ? json : {} };
+  }
+  const linkOf = async (lib, userId) => (await lib.select('WorkDriveLink', { user_id: String(userId) }))[0] || null;
+
+  async function refresh(userId, req) {
+    const c = cfg();
+    if (!c.configured) throw new WdError(503, 'not_configured', NOT_SET_UP);
+    const lib = libFor(req);
+    const link = await linkOf(lib, userId);
+    if (!link) throw new WdError(409, 'not_connected', 'WorkDrive is not connected. Connect it in Settings, Account.');
+    const refreshToken = R.decryptToken(link.refresh_token, env);
+    const hosts = R.hostsFor(link.dc);
+    if (!refreshToken || !hosts) { await lib.remove('WorkDriveLink', link.id); throw new WdError(409, 'reconnect', 'WorkDrive needs to be connected again.'); }
+    const { json } = await zoho(hosts.accounts + '/oauth/v2/token', { grant_type: 'refresh_token', client_id: c.clientId, client_secret: c.clientSecret, refresh_token: refreshToken });
+    if (json.error || !json.access_token) {
+      const e = String(json.error || '');
+      if (e === 'invalid_grant' || e === 'invalid_code' || e === 'invalid_client' || R.looksLikeAdminBlock(json.error_description)) {
+        await lib.remove('WorkDriveLink', link.id);
+        throw new WdError(409, 'reconnect', 'WorkDrive needs to be connected again.');
+      }
+      throw new WdError(502, 'upstream', 'Zoho did not answer. Try again.');
+    }
+    const expiresIn = Number(json.expires_in_sec || json.expires_in) || 3600;
+    const until = clock() + (expiresIn > 1000000 ? expiresIn : expiresIn * 1000);
+    const hit = { accessToken: String(json.access_token), dc: link.dc, until };
+    cache.set(String(userId), hit);
+    return hit;
+  }
+  // The user's access token: cached until two minutes before it runs out; one refresh at a time per user.
+  async function access(userId, req) {
+    const key = String(userId);
+    const hit = cache.get(key);
+    if (hit && hit.until - REFRESH_LEAD_MS > clock()) return hit;
+    if (!inflight.has(key)) inflight.set(key, refresh(key, req).finally(() => inflight.delete(key)));
+    return inflight.get(key);
+  }
+  async function tokenFor(userId, req) {
+    const t = await access(userId, req);
+    const h = R.hostsFor(t.dc);
+    return { accessToken: t.accessToken, dc: t.dc, api: h.api, upload: h.upload, download: h.download };
+  }
+  const wdOut = (e) => (e instanceof WdError ? err(e.status, e.message, e.code) : null);
+
+  async function callback({ query, headers, req }) {
+    const c = cfg();
+    if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
+    const q = query || {};
+    const userId = R.verifyTicket(q.state, env, clock());
+    if (!userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
+    if (q.error) {
+      const text = `${q.error} ${q.error_description || ''}`;
+      if (R.looksLikeAdminBlock(text)) return page('Your Zoho admin has not allowed Greenroom', "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again.", false);
+      if (q.error === 'access_denied') return page('Not connected', 'You chose not to connect WorkDrive. Go back to Greenroom and try again when you are ready.', false);
+      return page('Not connected', 'Zoho could not finish connecting. Go back to Greenroom and try again.', false);
+    }
+    if (typeof q.code !== 'string' || !q.code || q.code.length > 400) return page('Not connected', 'Zoho sent no sign-in code. Go back to Greenroom and try again.', false);
+    const dc = R.resolveDc({ accountsServer: q['accounts-server'], location: q.location }) || 'us';
+    const accountsHost = q['accounts-server'] && R.dcFromHost(q['accounts-server']) ? R.hostsFor(R.dcFromHost(q['accounts-server'])).accounts : q['accounts-server'] ? null : R.ENTRY_ACCOUNTS;
+    if (!accountsHost) return page('Not connected', 'Zoho answered from an address Greenroom does not know. Try again.', false);
+    const origin = R.originOf(headers, env);
+    let r;
+    try { r = await zoho(accountsHost + '/oauth/v2/token', { grant_type: 'authorization_code', client_id: c.clientId, client_secret: c.clientSecret, redirect_uri: R.redirectUri(origin), code: q.code }); } catch (_) { return page('Not connected', 'Zoho did not answer. Go back to Greenroom and try again.', false); }
+    if (r.json.error || !r.json.refresh_token) {
+      if (R.looksLikeAdminBlock(`${r.json.error} ${r.json.error_description || ''}`)) return page('Your Zoho admin has not allowed Greenroom', "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again.", false);
+      return page('Not connected', 'Zoho refused the sign-in. Go back to Greenroom and try again.', false);
+    }
+    const dcFinal = R.resolveDc({ apiDomain: r.json.api_domain, accountsServer: q['accounts-server'], location: q.location }) || dc;
+    const blob = R.encryptToken(r.json.refresh_token, env);
+    const now = clock();
+    try {
+      const lib = libFor(req);
+      const have = await linkOf(lib, userId);
+      const row = { user_id: String(userId), dc: dcFinal, refresh_token: blob, scopes: R.SCOPES, updated: now };
+      if (have) await lib.update('WorkDriveLink', have.id, row); else await lib.insert('WorkDriveLink', { ...row, created: now });
+    } catch (e) { console.error('workdrive store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false); }
+    cache.delete(String(userId));
+    return page('WorkDrive is connected', 'WorkDrive is connected. You can close this tab and go back to Greenroom.', true);
+  }
+
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {} }) {
+    const m = /^\/api\/workdrive\/([a-z]+)\/?$/.exec(path || '');
+    if (!m) return null;
+    const route = m[1];
+    const c = cfg();
+    try {
+      if (route === 'callback') return method === 'GET' ? await callback({ query, headers, req }) : err(405, 'method not allowed');
+      if (route === 'connect' && method === 'GET') {
+        if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
+        let userId = query.t ? R.verifyTicket(query.t, env, clock()) : null;
+        if (query.t && !userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
+        if (!userId) {
+          const me = await auth.userFor(req);
+          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/workdrive/connect') };
+          userId = me.userId;
+        }
+        const origin = R.originOf(headers, env);
+        const state = R.signTicket(userId, env, clock());
+        return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state }) };
+      }
+      const me = await auth.userFor(req);
+      if (!me) return err(401, 'Sign in first.');
+      if (route === 'status' && method === 'GET') {
+        const link = await linkOf(libFor(req), me.userId);
+        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0 } : {}) });
+      }
+      if (route === 'connect' && method === 'POST') {
+        if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden');
+        if (!c.configured) return err(503, NOT_SET_UP, 'not_configured');
+        const origin = R.originOf(headers, env);
+        if (!origin) return err(400, 'bad request');
+        return out(200, { url: origin + '/api/workdrive/connect?t=' + R.signTicket(me.userId, env, clock()) });
+      }
+      if (route === 'token' && method === 'GET') {
+        const t = await access(me.userId, req);
+        return out(200, { accessToken: t.accessToken, expiresIn: Math.max(0, Math.floor((t.until - clock()) / 1000)), dc: t.dc });
+      }
+      if (route === 'disconnect' && method === 'POST') {
+        if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden');
+        const lib = libFor(req);
+        const link = await linkOf(lib, me.userId);
+        if (link) {
+          const token = R.decryptToken(link.refresh_token, env), hosts = R.hostsFor(link.dc);
+          if (token && hosts) { try { await fetch(hosts.accounts + '/oauth/v2/token/revoke?token=' + encodeURIComponent(token), { method: 'POST' }); } catch (_) { /* best effort */ } }
+          await lib.remove('WorkDriveLink', link.id);
+        }
+        cache.delete(String(me.userId));
+        return out(200, { ok: true });
+      }
+      return err(route === 'status' || route === 'connect' || route === 'token' || route === 'disconnect' ? 405 : 404, route === 'status' || route === 'connect' || route === 'token' || route === 'disconnect' ? 'method not allowed' : 'not found');
+    } catch (e) {
+      const w = wdOut(e);
+      if (w) return w;
+      console.error('workdrive error', e && e.message ? e.message : String(e));
+      return err(503, 'That did not work. Try again.');
+    }
+  }
+  return { handle, tokenFor, WdError };
+}
+
+module.exports = { makeWorkDrive, WdError, NOT_SET_UP, esc };

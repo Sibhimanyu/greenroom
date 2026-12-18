@@ -10,13 +10,8 @@ final class FakeWorkDriveClient: WorkDriveClient {
 
     /// Fails the next `times` uploads of a file with this name (nil: any name) with `error`.
     var uploadFailures: [(name: String?, error: ShareProblem, times: Int)] = []
-    var shareFailure: ShareProblem?
     private(set) var uploadLog: [String] = []
-    private(set) var shareCalls: [(item: String, emails: [String], role: ShareRole, note: String)] = []
     private(set) var trashed: [String] = []
-    private(set) var removedPermissions: [String] = []
-    var permissionList: [WDPermission] = []
-    var sharedItems: [WDItem] = []
     var honoursRange = true
     var downloadFailure: ShareProblem?
     private(set) var downloadResumes: [Int64] = []
@@ -89,14 +84,6 @@ final class FakeWorkDriveClient: WorkDriveClient {
         return Int64(data.count)
     }
 
-    func share(itemID: String, emails: [String], role: ShareRole, note: String) async throws {
-        if let f = shareFailure { throw f }
-        shareCalls.append((itemID, emails, role, note))
-    }
-
-    func permissions(itemID: String) async throws -> [WDPermission] { permissionList }
-    func removePermission(id: String) async throws { removedPermissions.append(id) }
-    func sharedWithMe() async throws -> [WDItem] { sharedItems }
     func trash(id: String) async throws { trashed.append(id) }
 
     /// The names of every file in the tree under `folderID`, as paths.
@@ -110,17 +97,60 @@ final class FakeWorkDriveClient: WorkDriveClient {
     }
 }
 
-final class FakeTransport: HTTPTransport {
-    var responses: [(Int, String)] = []
-    private(set) var requests: [URLRequest] = []
-    var delay: UInt64 = 0
-    var failure: Error?
+final class Box<T>: @unchecked Sendable {
+    var value: T
+    init(_ v: T) { value = v }
+}
 
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        requests.append(request)
-        if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+/// The Greenroom service for the sharing tests: records what the engine tells it, and (as a PackageSource) hands out
+/// "addresses" that are file ids in a FakeWorkDriveClient, the way the real service hands out WorkDrive links.
+final class FakePackageService: PackageService, PackageSource {
+    let drive: FakeWorkDriveClient
+    var folderID: String?
+    private(set) var created: [(key: String, title: String)] = []
+    private(set) var published: [(session: String, folder: String, size: Int64)] = []
+    private(set) var shared: [(session: String, email: String, role: ShareRole)] = []
+    private(set) var removed: [(session: String, deleteCopy: Bool)] = []
+    var failure: ShareProblem?
+    var linkFailure: ShareProblem?
+
+    init(drive: FakeWorkDriveClient) { self.drive = drive }
+
+    func createPackage(key: String, title: String, lengthSeconds: Double?) async throws -> String {
         if let failure { throw failure }
-        let (code, body) = responses.isEmpty ? (200, "{}") : responses.removeFirst()
-        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        created.append((key, title))
+        return "S1"
+    }
+    func publish(sessionID: String, folderID: String, size: Int64, lengthSeconds: Double?, title: String) async throws {
+        if let failure { throw failure }
+        self.folderID = folderID
+        published.append((sessionID, folderID, size))
+    }
+    func share(sessionID: String, email: String, role: ShareRole) async throws {
+        if let failure { throw failure }
+        shared.append((sessionID, email, role))
+    }
+    func unshare(sessionID: String, email: String) async throws {}
+    func removePackage(sessionID: String, deleteCopy: Bool) async throws {
+        if let failure { throw failure }
+        removed.append((sessionID, deleteCopy))
+    }
+
+    func links(sessionID: String, paths: [String]?) async throws -> [PackageLink] {
+        if let linkFailure { throw linkFailure }
+        guard let folder = folderID else { throw ShareProblem.accessRemoved }
+        var out: [PackageLink] = []
+        func walk(_ id: String, _ prefix: String) async throws {
+            for c in try await drive.listChildren(folderID: id) {
+                if c.isFolder { try await walk(c.id, prefix + c.name + "/") }
+                else if paths == nil || paths!.contains(prefix + c.name) { out.append(PackageLink(path: prefix + c.name, size: c.size, location: c.id)) }
+            }
+        }
+        try await walk(folder, "")
+        return out
+    }
+    func download(_ link: PackageLink, to destination: URL, resumeFrom: Int64, control: TransferControl,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64 {
+        try await drive.download(id: link.location, to: destination, resumeFrom: resumeFrom, control: control, progress: progress)
     }
 }

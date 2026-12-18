@@ -2,9 +2,11 @@
 //  ShareViews.swift
 //  Greenroom
 //
-//  The sharer's views: the Share sheet, the card under a session's Share popover (status, Update share, Stop sharing)
-//  and the calm bottom pill while an upload runs (the same pattern as SaveProgressPill). Thin: every decision is in
-//  ShareStateRules, ShareManifestRules and ShareProblem. Amber marks what leaves the Mac (DESIGN.md). Spec W20 to W27.
+//  The sharer's views: the Share sheet (emails and Can view / Can edit; the session goes to the sharer's own WorkDrive, which
+//  people never see), the card under a session's Share popover (status, who has it, saved versions, Update share, Stop
+//  sharing) and the calm bottom pill while an upload runs (the same pattern as SaveProgressPill). Thin: every decision is in
+//  ShareStateRules, CarrierRules, ShareManifestRules and ShareProblem. Amber marks what leaves the Mac (DESIGN.md).
+//  Spec W20 to W27, W70 to W99.
 //
 import SwiftUI
 
@@ -15,14 +17,16 @@ struct ShareSheet: View {
     var done: () -> Void
     @ObservedObject private var controller = ShareController.shared
     @State private var peopleText = ""
+    @ObservedObject private var account = AccountStore.shared
     @State private var role: ShareRole = .editor
-    @State private var note = ""
     @State private var includeChat = true
     @State private var includeQuestions = false
     @State private var estimate: (bytes: Int64, files: Int)?
 
     private var parsed: (valid: [String], invalid: [String]) { ShareEmailRules.parse(peopleText) }
-    private var canShare: Bool { controller.isSignedIn && ShareStatusRules.canShare(emails: parsed.valid) && parsed.invalid.isEmpty }
+    private var canShare: Bool {
+        account.isSignedIn && controller.isConnected && ShareStatusRules.canShare(emails: parsed.valid) && parsed.invalid.isEmpty
+    }
     private var options: ShareOptions { ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions) }
 
     var body: some View {
@@ -30,7 +34,7 @@ struct ShareSheet: View {
             Text("Share \u{201C}\(request.title)\u{201D}")
                 .font(.title3.weight(.semibold))
                 .lineLimit(2)
-            Text("Sends the editable session to Zoho WorkDrive. The people you add open it in their own Greenroom, in Shared.")
+            Text("Shares the editable session: recordings, voices, slides, notes and edits. The people you add sign in to Greenroom with that email and open it from Shared in Greenroom.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -57,10 +61,7 @@ struct ShareSheet: View {
                 ForEach(ShareRole.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            .help("Can edit lets them change their own copy and share it back. Your session is never changed.")
-
-            TextField("Add a note (optional)", text: $note)
-                .textFieldStyle(.roundedBorder)
+            .help("Can edit: when they save, their new version appears for you and everyone else with the session. Your own copy is never changed.")
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("What is included").font(.callout.weight(.medium))
@@ -84,7 +85,7 @@ struct ShareSheet: View {
                 Spacer()
                 Button("Cancel", action: done).keyboardShortcut(.cancelAction)
                 Button("Share") {
-                    controller.share(request, emails: parsed.valid, role: role, note: note, options: options)
+                    controller.share(request, emails: parsed.valid, role: role, note: "", options: options)
                     done()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -101,6 +102,7 @@ struct ShareSheet: View {
             let folder = request.folder, o = options
             estimate = await Task.detached(priority: .utility) { ShareScanner.estimate(folder: folder, options: o) }.value
         }
+        .task { await controller.refreshConnection() }
         .onAppear {
             if let r = controller.record(for: request.folder.path) {
                 role = r.role; includeChat = r.options.includeChat; includeQuestions = r.options.includeQuestions
@@ -109,24 +111,28 @@ struct ShareSheet: View {
     }
 
     @ViewBuilder private var signInBlock: some View {
-        if controller.isSignedIn {
-            if let a = controller.account {
-                Text("Signed in to Zoho as \(a.name.isEmpty ? a.email : a.name)")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        } else {
+        if !account.isSignedIn {
             HStack {
-                Button {
-                    Task { await controller.signInWithZoho() }
-                } label: { Label("Sign in with Zoho", systemImage: "person.crop.circle.badge.checkmark") }
-                .disabled(controller.signIn == .signingIn)
-                if controller.signIn == .signingIn { ProgressView().controlSize(.small) }
+                if case .signingIn = account.state {
+                    ProgressView().controlSize(.small)
+                    Text("Finish signing in in your browser\u{2026}").font(.callout)
+                } else {
+                    Button { account.signIn() } label: { Label("Sign in to Greenroom", systemImage: "person.crop.circle.badge.checkmark") }
+                }
             }
-            if controller.cancelledSignIn {
-                Text(ShareProblem.adminBlock.message.replacingOccurrences(of: "Your Zoho admin", with: "If Zoho said access is restricted, your Zoho admin"))
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            Text("Sharing goes by email, so you sign in to Greenroom first.").font(.caption).foregroundStyle(.secondary)
+        } else if controller.connection == .notSetUp {
+            Text(ShareProblem.notSetUp.message).font(.callout).foregroundStyle(Brand.netText)
+        } else if !controller.isConnected {
+            HStack {
+                Button { controller.connectWorkDrive() } label: { Label("Connect WorkDrive", systemImage: "externaldrive.badge.icloud") }
+                    .disabled(controller.connection == .connecting)
+                if controller.connection == .connecting { ProgressView().controlSize(.small) }
             }
+            Text("The session is stored in your own Zoho WorkDrive. Connect it once; the people you share with never need WorkDrive.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if let p = account.profile {
+            Text("Sharing as \(p.name.isEmpty ? p.email : p.name)").font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -138,6 +144,7 @@ struct ShareCardSection: View {
     let folderPath: String
     var openSheet: () -> Void
     @ObservedObject private var controller = ShareController.shared
+    @State private var confirmingStop = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -149,11 +156,14 @@ struct ShareCardSection: View {
                     Label("Share with a Greenroom user\u{2026}", systemImage: "person.2.fill").frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
-                .help("Send the editable session through Zoho WorkDrive")
+                .help("Share the editable session with people by email")
                 Text("Leaves this Mac").font(.system(size: 11)).foregroundStyle(Brand.netText)
             }
         }
-        .onAppear { controller.refreshChangeState(folderPath: folderPath) }
+        .onAppear {
+            controller.refreshChangeState(folderPath: folderPath)
+            if let r = controller.record(for: folderPath) { Task { await controller.refreshOwn(r) } }
+        }
     }
 
     @ViewBuilder private func managed(_ record: ShareRecord) -> some View {
@@ -175,11 +185,74 @@ struct ShareCardSection: View {
                         .disabled(controller.job != nil)
                 }
                 Button("Add people\u{2026}", action: openSheet)
-                Button("Stop sharing", role: .destructive) { controller.stopSharing(record) }
-                    .help("Remove their access and delete the copy in WorkDrive. Copies already downloaded stay with them.")
+                Button("Stop sharing", role: .destructive) { confirmingStop = true }
+                    .help("Remove everyone's access. Your session on this Mac stays.")
             }
         }
         .controlSize(.small)
+        .confirmationDialog("Stop sharing \u{201C}\(record.title)\u{201D}?", isPresented: $confirmingStop, titleVisibility: .visible) {
+            Button("Stop sharing and delete the shared copy", role: .destructive) { controller.stopSharing(record, deleteCopy: true) }
+            Button("Stop sharing, keep the shared copy") { controller.stopSharing(record, deleteCopy: false) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("People lose access. Copies they already downloaded stay with them. Your session on this Mac is never deleted.")
+        }
+        if let id = record.sessionID {
+            SharedPeopleList(record: record, people: controller.ownPeople[id] ?? [], controller: controller)
+            SharedVersionsList(sessionID: id, folder: URL(fileURLWithPath: folderPath), info: controller.ownPackages[id], controller: controller)
+        }
+    }
+}
+
+/// Who has the session. The host can take a person off.
+struct SharedPeopleList: View {
+    let record: ShareRecord
+    let people: [AccountRules.Person]
+    @ObservedObject var controller: ShareController
+
+    var body: some View {
+        let others = people.filter { !$0.isOwner }
+        if !others.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(others) { p in
+                    HStack(spacing: 6) {
+                        Text(p.email).font(.caption).lineLimit(1).truncationMode(.middle)
+                        Text(p.roleLine).font(.caption).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Button { controller.removePerson(p.email, from: record) } label: { Image(systemName: "xmark.circle") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .help("Remove \(p.email)")
+                            .accessibilityLabel("Remove \(p.email)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// "Meera saved a new version \u{B7} 4:12 pm" lines; picking one puts it in this Mac's copy and opens the editor.
+struct SharedVersionsList: View {
+    let sessionID: String
+    let folder: URL
+    let info: CarrierPackageInfo?
+    @ObservedObject var controller: ShareController
+
+    var body: some View {
+        if let versions = info?.versions, !versions.isEmpty {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(versions.prefix(5)) { v in
+                        HStack(spacing: 6) {
+                            Text(CarrierRules.versionLine(by: v.by, at: v.at, now: context.date)).font(.caption).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Button("Open") { controller.openVersions(sessionID: sessionID, folder: folder) }
+                                .controlSize(.mini)
+                                .help("Add the new versions to your copy and open the editor")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -229,11 +302,14 @@ struct ShareIndicator: View {
 /// `RecordingsView.layers`, whose modifier chain is already at the type checker's limit).
 struct ShareHooks: ViewModifier {
     @Binding var request: ShareRequest?
-    var onSharedChanged: (String?) -> Void
+    /// The folder to open (nil: only rescan) and whether it opens in the editor.
+    var onSharedChanged: (String?, Bool) -> Void
 
     func body(content: Content) -> some View {
         content
-            .onReceive(NotificationCenter.default.publisher(for: .sharedSessionsChanged)) { onSharedChanged($0.object as? String) }
+            .onReceive(NotificationCenter.default.publisher(for: .sharedSessionsChanged)) {
+                onSharedChanged($0.object as? String, $0.userInfo?["editor"] as? Bool ?? false)
+            }
             .sheet(item: $request) { r in ShareSheet(request: r, done: { request = nil }) }
     }
 }

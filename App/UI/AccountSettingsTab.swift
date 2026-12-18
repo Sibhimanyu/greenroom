@@ -10,6 +10,11 @@ import SwiftUI
 struct AccountSettingsTab: View {
     @ObservedObject private var account = AccountStore.shared
     @ObservedObject private var library = LibraryClient.shared
+    @ObservedObject private var share = ShareController.shared
+    #if DEBUG
+    @State private var testLines: [String] = []
+    @State private var testing = false
+    #endif
 
     var body: some View {
         Form {
@@ -47,11 +52,56 @@ struct AccountSettingsTab: View {
                     Text("Sign out also removes this Mac from your account. Your other Macs are listed on the web.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
+                workDriveSection
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .task { await account.refresh() }
+        .task { await account.refresh(); await share.refreshConnection() }
+    }
+
+    /// Where sharing keeps the sessions: the account's own Zoho WorkDrive, connected once. People shared with never see it.
+    @ViewBuilder private var workDriveSection: some View {
+        Section("WorkDrive") {
+            Text("Shared sessions are stored in your own Zoho WorkDrive, so recordings go straight there and never through Greenroom\u{2019}s servers. Connect it once. The people you share with only need a Greenroom sign-in.")
+                .font(.callout).foregroundStyle(.secondary)
+            switch share.connection {
+            case .connected(let region):
+                LabeledContent("Status", value: region.map { "Connected (\($0.label))" } ?? "Connected")
+                Button("Disconnect WorkDrive") { Task { await share.disconnectWorkDrive() } }
+                    .help("Forgets the connection on the Greenroom service. Sessions already shared stop opening until you connect again.")
+            case .connecting:
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Finish in your browser\u{2026}")
+                    Spacer()
+                    Button("Cancel") { share.cancelConnecting() }
+                }
+            case .notSetUp:
+                Label(ShareProblem.notSetUp.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
+            case .unknown, .notConnected:
+                Button { share.connectWorkDrive() } label: { Label("Connect WorkDrive", systemImage: "externaldrive.badge.icloud") }
+            }
+            if let p = share.problem {
+                Label(p.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            #if DEBUG
+            Button(testing ? "Testing\u{2026}" : "Test WorkDrive") {
+                testing = true
+                testLines = []
+                Task {
+                    testLines = await WorkDriveDebugTest.run(client: share.client, signedIn: share.isConnected)
+                    testing = false
+                }
+            }
+            .disabled(testing || !share.isConnected)
+            .help("Developer: makes a test folder in your WorkDrive, uploads a made-up file, downloads it back and deletes the folder")
+            ForEach(Array(testLines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }
+            #endif
+        }
     }
 }
 

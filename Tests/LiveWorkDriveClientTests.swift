@@ -114,7 +114,7 @@ final class LiveWorkDriveClientTests: XCTestCase {
         let client = make()
         let cases: [(Int, String, ShareProblem)] = [
             (409, "{}", .nameExists), (413, "{}", .tooBig), (507, "{}", .storageFull(organization: true)),
-            (509, "{}", .storageFull(organization: false)), (401, #"{"errors":[{"id":"F7003","title":"Invalid OAuth token"}]}"#, .signedOut),
+            (509, "{}", .storageFull(organization: false)), (401, #"{"errors":[{"id":"F7003","title":"Invalid OAuth token"}]}"#, .reconnect),
             (403, #"{"errors":[{"id":"X","title":"Access restricted by your administrator"}]}"#, .adminBlock),
             (404, #"{"errors":[{"id":"R004","title":"Resource not found"}]}"#, .accessRemoved)]
         for (code, body, expected) in cases {
@@ -124,28 +124,12 @@ final class LiveWorkDriveClientTests: XCTestCase {
         }
     }
 
-    func testSharedWithMeAsksForFoldersAndFiles() async throws {
-        let client = make()
-        StubProtocol.queue = [(200, #"{"data":{"id":"Z1","attributes":{}}}"#), (200, #"{"data":[{"id":"T1"}]}"#), (200, #"{"data":{"id":"TM1"}}"#),
-                              (200, #"{"data":[{"id":"S1","attributes":{"name":"Maths","is_folder":true,"created_by":"Sam","modified_time_in_millisecond":5}}]}"#),
-                              (200, #"{"data":[]}"#)]
-        let items = try await client.sharedWithMe()
-        XCTAssertEqual(items.map(\.id), ["S1"])
-        XCTAssertEqual(items[0].createdBy, "Sam")
-        XCTAssertTrue(items[0].isFolder)
-        let urls = StubProtocol.seen.map { $0.url!.path }
-        XCTAssertTrue(urls.contains("/workdrive/api/v1/users/TM1/incomingfolders"))
-        XCTAssertTrue(urls.contains("/workdrive/api/v1/users/TM1/incomingfiles"))
-    }
-
-    func testTrashAndShareBodies() async throws {
+    func testTrashBody() async throws {
         let client = make()
         try await client.trash(id: "F1")
         XCTAssertEqual(StubProtocol.seen[0].httpMethod, "PATCH")
         let b = try JSONSerialization.jsonObject(with: StubProtocol.bodies[0]) as? [String: Any]
         XCTAssertEqual(((b?["data"] as? [String: Any])?["attributes"] as? [String: Any])?["status"] as? String, "51")
-        try await client.share(itemID: "F1", emails: ["a@x.com", "b@x.com"], role: .editor, note: "hi")
-        XCTAssertEqual(StubProtocol.seen.count, 3)
-        XCTAssertEqual(StubProtocol.seen[1].url?.path, "/workdrive/api/v1/permissions")
+        XCTAssertEqual(StubProtocol.seen.count, 1)
     }
 }

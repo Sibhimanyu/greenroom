@@ -1,0 +1,230 @@
+//
+//  CarrierRules.swift
+//  Greenroom
+//
+//  Pure rules for WorkDrive as the hidden carrier of a shared session (docs/specs/workdrive-sharing.md W70 to W99): what the
+//  Greenroom service (server/questions/appsail/workdrive.js and packages.js) sends and expects, the plain words for its
+//  failures, and the lines under a shared session ("Meera saved a new version"). Foundation only
+//  (Tests/CarrierRulesTests.swift). The network is `CarrierClient`.
+//
+import Foundation
+
+/// Whether the server can talk to WorkDrive for this account (`GET /api/workdrive/status`).
+struct CarrierStatus: Equatable {
+    var configured: Bool
+    var connected: Bool
+    /// The Zoho data centre ("in", "us"...), once connected.
+    var region: ZohoRegion?
+}
+
+/// A short-lived WorkDrive access token for this Mac (`GET /api/workdrive/token`). It is for the Mac's OWN WorkDrive.
+struct CarrierToken: Equatable {
+    var accessToken: String
+    var expiresAt: Date
+    var region: ZohoRegion
+}
+
+/// One saved version of a shared session, as the server lists it.
+struct CarrierVersion: Equatable, Identifiable {
+    var id: String
+    var name: String
+    var by: String
+    var at: Date
+    var size: Int64
+}
+
+/// What the server says about the package of one library session.
+struct CarrierPackageInfo: Equatable {
+    var title: String
+    var ownerName: String
+    var updated: Date?
+    var size: Int64
+    var lengthSeconds: Double?
+    var canEdit: Bool
+    /// The files are all uploaded and the owner has published the package.
+    var ready: Bool
+    var versions: [CarrierVersion]
+}
+
+/// A file of a package with a short-lived address to download it from. `location` is the address (the fake in the tests
+/// puts a file id there).
+struct PackageLink: Equatable {
+    var path: String
+    var size: Int64
+    var location: String
+}
+
+enum CarrierRules {
+    // MARK: - Words for the server's failures
+
+    /// A failed answer of the service: `{ "error": "...", "code": "not_connected" }` with a status.
+    static func problem(status: Int, body: Data) -> ShareProblem {
+        let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let code = o?["code"] as? String
+        let text = (o?["error"] as? String) ?? ""
+        switch code {
+        case "not_configured"?: return .notSetUp
+        case "not_connected"?: return .notConnected
+        case "reconnect"?: return .reconnect
+        case "owner_not_connected"?: return .ownerNotConnected(text)
+        default: break
+        }
+        switch status {
+        case 401: return .signedOut
+        case 403, 404: return .accessRemoved
+        case 409: return .other(text.isEmpty ? "That could not be done right now. Try again." : text)
+        case 413: return .tooBig
+        case 429: return .rateLimited
+        case 500...599: return .serverTrouble(status)
+        default: return .other(text.isEmpty ? "Greenroom answered with an error (\(status))." : text)
+        }
+    }
+
+    // MARK: - Reading answers
+
+    private static func object(_ data: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
+
+    private static func int64(_ v: Any?) -> Int64 { (v as? Int64) ?? (v as? Int).map(Int64.init) ?? (v as? Double).map(Int64.init) ?? 0 }
+
+    private static func date(_ v: Any?) -> Date? {
+        let ms = int64(v)
+        return ms > 0 ? Date(timeIntervalSince1970: Double(ms) / 1000) : nil
+    }
+
+    static func decodeStatus(_ data: Data) -> CarrierStatus? {
+        guard let o = object(data), let configured = o["configured"] as? Bool else { return nil }
+        return CarrierStatus(configured: configured, connected: o["connected"] as? Bool ?? false,
+                             region: (o["dc"] as? String).flatMap { ZohoRegion(location: $0) })
+    }
+
+    static func decodeToken(_ data: Data, now: Date) -> CarrierToken? {
+        guard let o = object(data), let t = o["accessToken"] as? String, !t.isEmpty,
+              let dc = o["dc"] as? String, let region = ZohoRegion(location: dc) else { return nil }
+        let seconds = (o["expiresIn"] as? Double) ?? Double(o["expiresIn"] as? Int ?? 3600)
+        return CarrierToken(accessToken: t, expiresAt: now.addingTimeInterval(seconds), region: region)
+    }
+
+    static func decodeConnectURL(_ data: Data) -> URL? {
+        guard let s = object(data)?["url"] as? String, let u = URL(string: s), u.scheme == "https" || u.host == "localhost" else { return nil }
+        return u
+    }
+
+    /// `POST /api/library/packages` -> the library session id.
+    static func decodeCreated(_ data: Data) -> String? {
+        guard let id = object(data)?["id"] as? String, !id.isEmpty else { return nil }
+        return id
+    }
+
+    static func decodePackage(_ data: Data) -> CarrierPackageInfo? {
+        guard let o = object(data), let p = o["package"] as? [String: Any] else { return nil }
+        let versions: [CarrierVersion] = (o["versions"] as? [[String: Any]] ?? []).compactMap { v in
+            guard let id = v["id"] as? String, !id.isEmpty else { return nil }
+            return CarrierVersion(id: id, name: v["name"] as? String ?? "", by: v["by"] as? String ?? "",
+                                  at: date(v["at"]) ?? .distantPast, size: int64(v["size"]))
+        }.sorted { $0.at > $1.at }
+        return CarrierPackageInfo(title: p["title"] as? String ?? "", ownerName: p["ownerName"] as? String ?? "",
+                                  updated: date(p["updated"]), size: int64(p["size"]),
+                                  lengthSeconds: (p["lengthSeconds"] as? Double) ?? (p["lengthSeconds"] as? Int).map(Double.init),
+                                  canEdit: p["canEdit"] as? Bool ?? false, ready: p["ready"] as? Bool ?? false, versions: versions)
+    }
+
+    /// `POST .../package/access` -> files with download addresses. A path that is unsafe is dropped.
+    static func decodeLinks(_ data: Data) -> [PackageLink] {
+        (object(data)?["files"] as? [[String: Any]] ?? []).compactMap { f in
+            guard let path = f["path"] as? String, ShareDownloadRules.isSafe(path), let url = f["url"] as? String, !url.isEmpty else { return nil }
+            return PackageLink(path: path, size: int64(f["size"]), location: url)
+        }
+    }
+
+    /// `GET .../package/versions/<id>` -> the text that was uploaded.
+    static func decodeVersionText(_ data: Data) -> String? { object(data)?["text"] as? String }
+
+    // MARK: - Writing requests
+
+    private static func json(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o)) ?? Data() }
+
+    /// The Mac's stable id for a local session: its folder name, kept to the safe alphabet the service takes.
+    static func packageKey(folderName: String) -> String {
+        let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+        let mapped = String(folderName.map { allowed.contains($0) ? $0 : "-" })
+        return String(mapped.prefix(80))
+    }
+
+    static func createBody(key: String, title: String, lengthSeconds: Double?) -> Data {
+        var o: [String: Any] = ["key": key, "title": String(title.prefix(80))]
+        if let lengthSeconds, lengthSeconds > 0 { o["lengthSeconds"] = Int(lengthSeconds) }
+        return json(o)
+    }
+
+    static func publishBody(folderID: String, size: Int64, lengthSeconds: Double?, title: String) -> Data {
+        var o: [String: Any] = ["folderId": folderID, "size": size, "title": String(title.prefix(80))]
+        if let lengthSeconds, lengthSeconds > 0 { o["lengthSeconds"] = Int(lengthSeconds) }
+        return json(o)
+    }
+
+    static func shareBody(email: String, role: ShareRole) -> Data {
+        json(["email": email, "role": role == .editor ? "edit" : "view"])
+    }
+
+    static func accessBody(paths: [String]?) -> Data {
+        guard let paths else { return json([:]) }
+        return json(["paths": Array(paths.prefix(200))])
+    }
+
+    static func removeBody(deleteCopy: Bool) -> Data { json(["deleteCopy": deleteCopy]) }
+
+    // MARK: - Versions saved by someone with the session
+
+    /// What a saved version is sent as: the version file's text and where it lives in the session folder
+    /// (`<take>.versions/<id>.version.json`), so the owner's Mac and everyone else's put it back in the same place.
+    static func versionEnvelope(path: String, content: String) -> String {
+        let data = json(["greenroomVersionUpload": 1, "path": path, "content": content])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func versionBody(path: String, content: String) -> Data {
+        let name = (path as NSString).lastPathComponent
+        return json(["name": name, "text": versionEnvelope(path: path, content: content)])
+    }
+
+    /// The envelope read back: only a path of the shape the editor writes is accepted.
+    static func openEnvelope(_ text: String) -> (path: String, content: String)? {
+        guard let o = object(Data(text.utf8)), o["greenroomVersionUpload"] as? Int == 1,
+              let path = o["path"] as? String, let content = o["content"] as? String, isVersionPath(path) else { return nil }
+        return (path, content)
+    }
+
+    /// `<take>.versions/<id>.version.json`, one folder deep, safe inside the session folder.
+    static func isVersionPath(_ path: String) -> Bool {
+        guard ShareDownloadRules.isSafe(path) else { return false }
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count == 2, parts[0].hasSuffix(".versions"), parts[1].hasSuffix(".version.json") else { return false }
+        return VersionID.isValid(String(parts[1].dropLast(".version.json".count)))
+    }
+
+    /// The path of a version file inside a session folder, from the take's file name and the version's id.
+    static func versionPath(takeFileName: String, versionID: String) -> String {
+        let stem = (takeFileName as NSString).deletingPathExtension
+        return stem + ".versions/" + VersionID.versionFile(versionID)
+    }
+
+    // MARK: - Words
+
+    /// "Meera saved a new version · 4:12 pm" (today), "... · 17 Dec, 4:12 pm" (another day).
+    static func versionLine(by: String, at: Date, now: Date, calendar: Calendar = .current) -> String {
+        let who = by.trimmingCharacters(in: .whitespaces).isEmpty ? "Someone" : by
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = calendar.isDate(at, inSameDayAs: now) ? "h:mm a" : "d MMM, h:mm a"
+        let when = f.string(from: at).replacingOccurrences(of: "AM", with: "am").replacingOccurrences(of: "PM", with: "pm")
+        return "\(who) saved a new version \u{B7} \(when)"
+    }
+
+    /// Whether the editor's Save should also go to the people sharing this session: the folder is a received copy the
+    /// person may edit, or the owner's own shared session.
+    static func shouldUploadSavedVersion(role: ShareRole?, ownsShare: Bool) -> Bool {
+        ownsShare || role == .editor
+    }
+}

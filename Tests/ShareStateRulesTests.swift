@@ -2,16 +2,16 @@ import XCTest
 
 final class ShareStateRulesTests: XCTestCase {
     private func entry(_ updated: String = "2026-12-18T10:00:00Z") -> SharedEntry {
-        SharedEntry(remoteFolderID: "f1", title: "Maths", fromName: "Sam", sharedAt: nil, updated: updated, lengthSeconds: 60, sizeBytes: 5)
+        SharedEntry(sessionID: "f1", title: "Maths", fromName: "Sam", sharedAt: nil, updated: updated, lengthSeconds: 60, sizeBytes: 5)
     }
 
     private func record(_ done: String?, hidden: Bool = false) -> SharedRecord {
-        SharedRecord(remoteFolderID: "f1", title: "Maths", fromName: "Sam", localFolder: "/x", downloadedUpdated: done, hidden: hidden)
+        SharedRecord(sessionID: "f1", title: "Maths", fromName: "Sam", localFolder: "/x", downloadedUpdated: done, hidden: hidden)
     }
 
     func testSharedStates() {
-        XCTAssertEqual(SharedListRules.state(entry: entry(), record: nil, progress: nil, failure: nil), .inWorkDrive)
-        XCTAssertEqual(SharedListRules.state(entry: entry(), record: record(nil), progress: nil, failure: nil), .inWorkDrive)
+        XCTAssertEqual(SharedListRules.state(entry: entry(), record: nil, progress: nil, failure: nil), .notDownloaded)
+        XCTAssertEqual(SharedListRules.state(entry: entry(), record: record(nil), progress: nil, failure: nil), .notDownloaded)
         XCTAssertEqual(SharedListRules.state(entry: entry(), record: record(nil), progress: 0.4, failure: nil), .downloading(fraction: 0.4))
         XCTAssertEqual(SharedListRules.state(entry: entry(), record: record("2026-12-18T10:00:00Z"), progress: nil, failure: nil), .ready)
         XCTAssertEqual(SharedListRules.state(entry: entry("2026-12-18T12:00:00Z"), record: record("2026-12-18T10:00:00Z"), progress: nil, failure: nil), .updated)
@@ -19,19 +19,19 @@ final class ShareStateRulesTests: XCTestCase {
         // An older manifest than the one downloaded is not an update.
         XCTAssertEqual(SharedListRules.state(entry: entry("2026-12-17T10:00:00Z"), record: record("2026-12-18T10:00:00Z"), progress: nil, failure: nil), .ready)
         XCTAssertEqual(SharedState.downloading(fraction: 0.4).label, "Downloading 40%")
-        XCTAssertEqual(SharedState.inWorkDrive.label, "In WorkDrive")
+        XCTAssertEqual(SharedState.notDownloaded.label, "Not on this Mac")
     }
 
     func testRowsHideRemovedAndKeepDownloadsWhoseShareWentAway() {
-        let other = SharedEntry(remoteFolderID: "f2", title: "Art", fromName: "Kim", sharedAt: Date(timeIntervalSince1970: 50), updated: "x", lengthSeconds: nil, sizeBytes: 1)
+        let other = SharedEntry(sessionID: "f2", title: "Art", fromName: "Kim", sharedAt: Date(timeIntervalSince1970: 50), updated: "x", lengthSeconds: nil, sizeBytes: 1)
         let rows = SharedListRules.rows(entries: [entry(), other],
                                         records: [record("2026-12-18T10:00:00Z", hidden: true),
-                                                  SharedRecord(remoteFolderID: "gone", title: "Old", fromName: "Lee", localFolder: "/y", downloadedUpdated: "u")],
+                                                  SharedRecord(sessionID: "gone", title: "Old", fromName: "Lee", localFolder: "/y", downloadedUpdated: "u")],
                                         progress: [:], failures: [:])
-        XCTAssertEqual(rows.map(\.entry.remoteFolderID).sorted(), ["f2", "gone"])
+        XCTAssertEqual(rows.map(\.entry.sessionID).sorted(), ["f2", "gone"])
         XCTAssertTrue(rows.first { $0.id == "gone" }!.gone)
         XCTAssertEqual(rows.first { $0.id == "gone" }?.state, .ready)
-        XCTAssertEqual(rows.first { $0.id == "f2" }?.state, .inWorkDrive)
+        XCTAssertEqual(rows.first { $0.id == "f2" }?.state, .notDownloaded)
     }
 
     func testRefreshTimingOnOpenAndEveryFewMinutes() {

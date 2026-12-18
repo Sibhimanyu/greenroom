@@ -183,12 +183,12 @@ final class WifiDeviceRulesTests: XCTestCase {
         var b = WifiDeviceBook(devices: [WifiPairedDevice(id: "A", device: "iPhone", kind: .phone),
                                          WifiPairedDevice(id: "B", device: "Chrome", kind: .browser)])
         _ = b.hello(conn: 1, id: "B", device: "Chrome", kind: .browser, tokenOK: false, now: 0)
-        let rows = WifiDeviceRules.rows(book: b, owner: "Sibhi", now: 0, sending: true)
-        XCTAssertEqual(rows.map(\.name), ["Sibhi\u{2019}s iPhone (Wi-Fi)", "Chrome browser camera"])
+        let rows = WifiDeviceRules.rows(book: b, now: 0, sending: true)
+        XCTAssertEqual(rows.map(\.name), ["iPhone (Wi-Fi)", "Chrome browser camera"])
         XCTAssertEqual(rows.map(\.link), [.notConnected, .connected])
         XCTAssertEqual(rows.map(\.uid), ["greenroom.wifi-phone.A", "greenroom.wifi-phone.B"])
         XCTAssertEqual(WifiDeviceRules.liveUID(rows), "greenroom.wifi-phone.B")
-        XCTAssertEqual(WifiDeviceRules.rows(book: b, owner: "Sibhi", now: 0, sending: false).map(\.link), [.notConnected, .ready])
+        XCTAssertEqual(WifiDeviceRules.rows(book: b, now: 0, sending: false).map(\.link), [.notConnected, .ready])
     }
 
     // Spec: studio-recording R47.8
@@ -196,14 +196,22 @@ final class WifiDeviceRulesTests: XCTestCase {
         let b = WifiDeviceBook(devices: [WifiPairedDevice(id: "A", device: "Safari", kind: .browser),
                                          WifiPairedDevice(id: "B", device: "Safari", kind: .browser),
                                          WifiPairedDevice(id: "C", device: "Browser", kind: .browser)])
-        XCTAssertEqual(WifiDeviceRules.rows(book: b, owner: "", now: 0, sending: false).map(\.name),
+        XCTAssertEqual(WifiDeviceRules.rows(book: b, now: 0, sending: false).map(\.name),
                        ["Safari browser camera", "Safari browser camera (2)", "Browser camera"])
+    }
+
+    func testTwoPhonesOfOneModelAreToldApartAndNeverNamedAfterTheMacUser() {
+        let b = WifiDeviceBook(devices: [WifiPairedDevice(id: "A", device: "iPhone", kind: .phone),
+                                         WifiPairedDevice(id: "B", device: "iPhone", kind: .phone),
+                                         WifiPairedDevice(id: "C", device: "Pixel 8", kind: .phone)])
+        XCTAssertEqual(WifiDeviceRules.rows(book: b, now: 0, sending: false).map(\.name),
+                       ["iPhone (Wi-Fi)", "iPhone (Wi-Fi) (2)", "Pixel 8 (Wi-Fi)"])
     }
 
     // Spec: studio-recording R47.1
     func testCardNames() {
-        XCTAssertEqual(WifiDeviceRules.cardName(device: "iPhone", kind: .phone, owner: ""), "iPhone (Wi-Fi)")
-        XCTAssertEqual(WifiDeviceRules.cardName(device: "", kind: .browser, owner: "Sibhi"), "Browser camera")
+        XCTAssertEqual(WifiDeviceRules.cardName(device: "iPhone", kind: .phone), "iPhone (Wi-Fi)")
+        XCTAssertEqual(WifiDeviceRules.cardName(device: "", kind: .browser), "Browser camera")
     }
 
     // MARK: The log (R47.2)
@@ -325,7 +333,7 @@ final class WifiDeviceRulesTests: XCTestCase {
         XCTAssertEqual(a, .accepted(fresh: true, replacing: nil))
         XCTAssertEqual(b.devices.map(\.id), ["NEW"], "one phone, one entry")
         XCTAssertEqual(b.lastMerge, .init(oldID: "OLD", newID: "NEW", device: "iPhone"))
-        let rows = WifiDeviceRules.rows(book: b, owner: "Sibhi", now: 0, sending: false)
+        let rows = WifiDeviceRules.rows(book: b, now: 0, sending: false)
         XCTAssertFalse(rows[0].name.contains("(2)"))
     }
 

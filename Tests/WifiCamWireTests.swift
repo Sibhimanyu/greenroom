@@ -116,9 +116,9 @@ final class WifiCamWireTests: XCTestCase {
 
     // Spec: studio-recording R39.1
     func testCardNameCarriesTheOwnerWhenKnown() {
-        XCTAssertEqual(WifiCamWire.cardName(device: "iPhone", owner: "Sibhi"), "Sibhi\u{2019}s iPhone (Wi-Fi)")
-        XCTAssertEqual(WifiCamWire.cardName(device: "iPhone", owner: " "), "iPhone (Wi-Fi)")
-        XCTAssertEqual(WifiCamWire.cardName(device: "", owner: ""), "Phone (Wi-Fi)")
+        XCTAssertEqual(WifiCamWire.cardName(device: "iPhone"), "iPhone (Wi-Fi)")
+        XCTAssertEqual(WifiCamWire.cardName(device: "Pixel 8"), "Pixel 8 (Wi-Fi)")
+        XCTAssertEqual(WifiCamWire.cardName(device: " "), "Phone (Wi-Fi)")
     }
 
     // Spec: studio-recording R39.1

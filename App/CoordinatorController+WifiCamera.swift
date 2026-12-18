@@ -164,7 +164,7 @@ final class WifiCameraModel: ObservableObject {
         let live = book.live != nil
         next.sending = live && base.sending
         if !live { next.liveHello = nil }
-        next.devices = WifiDeviceRules.rows(book: book, owner: CoordinatorController.ownerFirstName,
+        next.devices = WifiDeviceRules.rows(book: book,
                                             now: ProcessInfo.processInfo.systemUptime, sending: next.sending)
         return next
     }

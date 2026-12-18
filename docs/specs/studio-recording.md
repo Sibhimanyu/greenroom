@@ -887,7 +887,7 @@ contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the p
 - R39.1. **A connected phone is one more camera source** (fitted into R36.1/R38 on merge, 2026-12-13). A reserved id
   (`Camera2Rules.wifiPhoneUID`, "greenroom.wifi-phone") and kind `phoneOverWiFi` with a `CameraSourceProvider`
   (`WifiPhoneProvider`): while a phone is connected, Settings > Studio's Cameras row has one more card named
-  `WifiCamWire.cardName` ("Sibhi's iPhone (Wi-Fi)"), no live thumbnail (the symbol), and Home's second-camera picker lists it.
+  `WifiCamWire.cardName` (the phone's model: "iPhone (Wi-Fi)", "Phone (Wi-Fi)" when unknown; never the Mac user's name, 2026-12-18), no live thumbnail (the symbol), and Home's second-camera picker lists it.
   Not connected, no card. **Superseded by R42.2:** a phone can be the main camera too (it was a second camera only here);
   right-click offers "Disconnect" (drops the phone) beside "Make main" and "Stop using". The saved second-camera choice is kept while the phone is away
   (`effectiveUID(wifiConnected:)` is nil, so a look that needs it says "Needs a second camera" and the meeting camera falls
@@ -1261,7 +1261,7 @@ for 10 s" forgot the phone while the page was only in the background; and there 
   phone" and moves to the live (else most recent) device (`WifiDeviceRules.migratedUID`, run when the devices change). Each device
   is a row in Settings > Devices > Camera from the moment it is paired, with its state in a word: **Connected** (pictures arriving,
   last 2 s), **Ready** (the page is open and connected, not sending: stopped, backgrounded, paused), **Not connected** (the page is
-  closed or out of range). Names: a phone "Sibhi's iPhone (Wi-Fi)", a browser "Chrome browser camera"; two with one name get "(2)".
+  closed or out of range). Names: a phone "iPhone (Wi-Fi)" (its model, never the Mac user's name), a browser "Chrome browser camera"; two with one name get "(2)".
   A device can be chosen as the main or second camera while it is Not connected: the row says "Chosen" (not "Use") and the Mac's own
   camera stands in until it connects (R42.4, with its two lines). Home's Camera pop-out lists every paired device too (names only;
   `LocalDeviceResolver.availableCamerasWithPaired`). `availableCameras()` (what the Stage's fallback and resolution read) lists only
@@ -2342,8 +2342,7 @@ meeting or the recording's mix; it is one more voice file beside the take.
   picture decoder). A block waits behind at most 1 MB of unsent picture data, else it is dropped.
 - R122.3. **The Mac records it.** `WifiMicIngest` decodes (Opus through AudioToolbox, `OpusPacketDecoder`), meters and aligns it
   (R122.6) and hands 48 kHz mono blocks, on the host clock, to the take's separate voices (`TakeVoices.Speaker.phoneMic`,
-  `SessionRecorder.appendTrack(..., mono: true)`): its own `<phone name> mic.m4a` (`PhoneMicRules.voiceName`, "Sibhi's iPhone
-  mic"), AAC mono 64 kbps like the other voices, starting at the take's first frame, listed in `voices.json` with `beside: true`.
+  `SessionRecorder.appendTrack(..., mono: true)`): its own `<phone name> mic.m4a` (`PhoneMicRules.voiceName`, "iPhone mic"), AAC mono 64 kbps like the other voices, starting at the take's first frame, listed in `voices.json` with `beside: true`.
   Paused time is dropped like every other sound. It never goes to the mix, the program, Zoom or the Mac-sound lane.
 - R122.4. **When.** A take opens its voice files whenever a phone is paired (`TakeSettings.recordsPhoneMic`,
   `PhoneMicRules.takeWantsPhoneMic`), and the phone's microphone is recorded whenever that phone is connected during the take,

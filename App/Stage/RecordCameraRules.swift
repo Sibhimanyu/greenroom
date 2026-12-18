@@ -61,7 +61,7 @@ enum RecordCameraRules {
     /// The words under a connected phone's row, before it is in the picture.
     static let phoneConnected = "Connected"
 
-    /// A phone's name as the list shows it: "Sibhi\u{2019}s iPhone \u{00B7} Wi-Fi".
+    /// A phone's name as the list shows it: "iPhone \u{00B7} Wi-Fi".
     static func phoneName(_ cardName: String) -> String {
         let tail = " (Wi-Fi)"
         return cardName.hasSuffix(tail) ? String(cardName.dropLast(tail.count)) + " \u{00B7} Wi-Fi" : cardName

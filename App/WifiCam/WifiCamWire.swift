@@ -274,11 +274,11 @@ enum WifiCamWire {
         return String(decoding: d, as: UTF8.self)
     }
 
-    /// R39.1: the phone's card name in the camera list: "Sibhi's iPhone (Wi-Fi)", or "iPhone (Wi-Fi)" without a name.
-    static func cardName(device: String, owner: String) -> String {
-        let d = device.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Phone" : device.trimmingCharacters(in: .whitespacesAndNewlines)
-        let o = owner.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (o.isEmpty ? d : "\(o)\u{2019}s \(d)") + " (Wi-Fi)"
+    /// R39.1: the phone's card name in the camera list: the phone's model ("iPhone (Wi-Fi)", "Pixel 8 (Wi-Fi)"), "Phone (Wi-Fi)" when unknown.
+    /// Never the Mac user's name: only the phone's owner could say theirs, and a page cannot.
+    static func cardName(device: String) -> String {
+        let d = device.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (d.isEmpty ? "Phone" : d) + " (Wi-Fi)"
     }
 
     /// The status line under the QR code.

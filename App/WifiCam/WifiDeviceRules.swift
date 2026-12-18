@@ -205,10 +205,10 @@ enum WifiDeviceRules {
         "legacy-" + device.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
-    /// R47.1: "Sibhi's iPhone (Wi-Fi)" for a phone; "Chrome browser camera" for a browser.
-    static func cardName(device: String, kind: WifiDeviceKind, owner: String) -> String {
+    /// R47.1: "iPhone (Wi-Fi)" for a phone; "Chrome browser camera" for a browser.
+    static func cardName(device: String, kind: WifiDeviceKind) -> String {
         switch kind {
-        case .phone: return WifiCamWire.cardName(device: device, owner: owner)
+        case .phone: return WifiCamWire.cardName(device: device)
         case .browser:
             let d = device.trimmingCharacters(in: .whitespacesAndNewlines)
             return d.isEmpty || d.lowercased() == "browser" ? "Browser camera" : "\(d) browser camera"
@@ -216,10 +216,10 @@ enum WifiDeviceRules {
     }
 
     /// R47.1, R47.2: the rows for the lists, in the order paired. Two devices with one name are told apart ("…  (2)").
-    static func rows(book: WifiDeviceBook, owner: String, now: Double, sending: Bool) -> [WifiDeviceRow] {
+    static func rows(book: WifiDeviceBook, now: Double, sending: Bool) -> [WifiDeviceRow] {
         var seen: [String: Int] = [:]
         return book.devices.map { d in
-            let base = cardName(device: d.device, kind: d.kind, owner: owner)
+            let base = cardName(device: d.device, kind: d.kind)
             let n = (seen[base] ?? 0) + 1
             seen[base] = n
             return WifiDeviceRow(id: d.id, uid: Camera2Rules.wifiDeviceUID(d.id), name: n == 1 ? base : "\(base) (\(n))",

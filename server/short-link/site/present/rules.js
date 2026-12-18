@@ -683,24 +683,9 @@
   // Never a preview of the share on the laptop: only the big screen's own view (the full-screen element) holds the picture.
   Rules.showsPreview = function () { return false; };
 
-  // The Allow step (owner, 2026-12-18): while Chrome's own prompt is expected, one soft arrow points up at the corner it opens in; if the
+  // The Allow step (owner, 2026-12-18): while Chrome's own prompt is expected the picture host carries data-asking="1" (the picture zooms into the prompt); if the
   // permission has not changed 6 s after the click, a line says where to look. `since`: ms time of the click (0: not waiting).
-  Rules.ALLOW = { arrowLabel: "Click Allow", helpMs: 6000, helpLine: "Don\u2019t see it? Click the icon at the left of the address bar." };
-  // Chrome's "wants to Manage windows on all your displays" bubble, measured on a real Mac (owner, 2026-12-18), in viewport CSS px: it hangs
-  // from the site-info icon at the start of the address bar, 116 to 436 across, with Allow at (381, 134). Narrow viewports clamp it.
-  Rules.allowPromptRect = function (viewportW) {
-    const vw = Math.max(0, +viewportW || 0), x = 116, w = Math.max(0, Math.min(320, vw - x)), h = 170;
-    return { x, y: 0, w, h, allow: { x: Math.min(381, x + Math.max(0, w - 20)), y: 134 } };
-  };
-  // Where the pointer goes: a "Click Allow" label to the right of the bubble with the arrow curving left to just outside its right edge at
-  // Allow's height; when the viewport is under 220 px wider than the bubble, the label sits below it and the arrow points up at Allow.
-  // Returns { mode, label: {x, y} (the chip's left and top), from, to, bend }.
-  Rules.allowArrowPlan = function (viewportW) {
-    const r = Rules.allowPromptRect(viewportW), right = r.x + r.w, ay = r.allow.y;
-    if (viewportW >= right + 220) return { mode: "right", label: { x: right + 60, y: ay - 14 }, from: { x: right + 54, y: ay }, to: { x: right + 6, y: ay }, bend: -10 };
-    return { mode: "below", label: { x: Math.max(10, r.allow.x - 44), y: r.h + 40 }, from: { x: r.allow.x, y: r.h + 36 }, to: { x: r.allow.x, y: r.h + 6 }, bend: 0 };
-  };
-  Rules.allowArrow = function (o) { return !!(o && o.waiting); };
+  Rules.ALLOW = { helpMs: 6000, helpLine: "Don\u2019t see it? Click the icon at the left of the address bar." };
   Rules.allowHelp = function (o) { return !!(o && o.waiting && o.since > 0 && o.now - o.since >= Rules.ALLOW.helpMs); };
 
   // ---------- Greenroom in its own window (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.9)
@@ -716,11 +701,23 @@
     return "tab";
   };
   // The URL the popup opens: this page, with the code in the hash so the code carries (a #demo-setup preview keeps its hash and query).
-  Rules.ownWindowUrl = function (href, code) {
+  // `nonce` (a click's own number) goes in the query as `go=`: a window with this name that is already open is then given a different
+  // address, so Chrome reloads it and it knocks afresh. With only the #hash changed (or nothing changed) it would stay where it was.
+  Rules.ownWindowUrl = function (href, code, nonce) {
     const u = String(href || "").split("#");
     const hash = u.slice(1).join("#");
     if (hash === "demo-setup" || !Rules.isCode(code)) return String(href || "");
-    return u[0] + "#" + code;
+    let base = u[0].replace(/([?&])go=[^&]*&?/, "$1").replace(/[?&]$/, "");
+    if (nonce) base += (base.indexOf("?") >= 0 ? "&" : "?") + "go=" + encodeURIComponent(String(nonce));
+    return base + "#" + code;
+  };
+  // The own window's address changed to a (new) code after it loaded: "ignore" (no code, or it is the session it already has: it just
+  // stays in front), or "restart" (another code, or the same one after the session ended or the page fell back to the code boxes).
+  Rules.ownHashAction = function (o) {
+    o = o || {};
+    if (!Rules.isCode(o.given)) return "ignore";
+    if (o.given === o.code && !o.ended && o.scr !== "code") return "ignore";
+    return "restart";
   };
   // Centred on one screen: the laptop's own (isInternal) when screens are known, else `current`, else the first; with no list at all,
   // `fallback` (the page's own `window.screen` available area). Never bigger than the screen's available area.
@@ -785,15 +782,17 @@
   Rules.controlsState = function (o) {
     o = o || {};
     const live = !!o.live;
-    return { t: "state", live, roomState: o.roomState === "ok" || o.roomState === "lost" ? o.roomState : "left",
+    const st = { t: "state", live, roomState: o.roomState === "ok" || o.roomState === "lost" ? o.roomState : "left",
       conn: o.conn === "ok" || o.conn === "connecting" ? o.conn : "lost", step: String(o.step || "") };
+    if (o.controlsOpen !== undefined) st.controlsOpen = o.controlsOpen === true;   // only the own window says it: is the laptop controls window open
+    return st;
   };
   Rules.controlsBeat = function () { return { t: "beat" }; };
   // Whatever arrives on the channel, checked: a message of a known shape (normalised), else null.
   Rules.controlsMessage = function (m) {
     if (!m || typeof m !== "object") return null;
     if (m.t === "state") return Rules.controlsState(m);
-    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye") return { t: m.t };
+    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye" || m.t === "controls") return { t: m.t };
     return null;
   };
   // The window has not heard the tab since `lastSeen` (ms): closed after CTL.closedMs.
@@ -841,10 +840,15 @@
   // channel named for the code (the controls channel's id is random per page load, so the tab cannot know it) and the tab posts `stop`.
   Rules.ownChannel = function (code) { return Rules.controlsChannel("own-" + String(code || "").replace(/\D/g, "").slice(0, 6)); };
   // What the tab shows: st/seenLive/closed as for controlsView. live: key live or off (stop + status), else the plain words.
+  Rules.OWN_TAB_LIVE_LINE = "You\u2019re live. Stop from the Greenroom controls window.";
   Rules.ownTabView = function (st, seenLive, closed) {
     const base = Rules.OWN_WINDOW_VIEW, v = Rules.controlsView(st, seenLive, closed);
-    if (v.key === "live" || v.key === "off") return { live: true, title: v.title, line: v.line, stop: true, show: true, here: false, dot: v.dot };
-    return { live: false, title: base.title, line: base.line, stop: false, show: true, here: true, dot: "wait" };
+    if (v.key === "live" || v.key === "off") {
+      // While the controls window is open it is the one place to stop: the tab stays calm (owner, 2026-12-18, two panels read as two instances).
+      if (st && st.controlsOpen === true) return { live: true, title: base.title, line: Rules.OWN_TAB_LIVE_LINE, stop: false, show: false, controls: true, here: false, dot: v.dot };
+      return { live: true, title: v.title, line: v.line, stop: true, show: true, controls: false, here: false, dot: v.dot };
+    }
+    return { live: false, title: base.title, line: base.line, stop: false, show: true, controls: false, here: true, dot: "wait" };
   };
 
   // ---------- The host's slide on this page (docs/specs/stage-webrtc.md "The host's slide", stage-mode.md S15)

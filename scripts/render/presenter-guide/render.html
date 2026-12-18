@@ -461,6 +461,7 @@ function cable(p0, axis, plugY, pts) {
 const shots = {
   browser() { const m = laptop({ open: 110, screen: laptopScreen("browser") }); scene.add(m); ground(0, 0.16); lights(260); look(P("az", 24), P("el", 25), P("r", 1500), [0, 85, -10], P("fov", 15)); },
   extend() { setupExtend("out"); }, "extend-in"() { setupExtend("in"); }, "extend-out"() { setupExtend("out"); }, lost() { setupExtend("lost"); },
+  "allow-zoom"() { fixShot("allow-b", 16, 400, [-74, 166, -148], 15); },
   "allow-a"() { closeLaptop("allow-a"); }, "allow-b"() { closeLaptop("allow-b"); },
   "share-a"() { closeLaptop("share-a"); }, "share-b"() { closeLaptop("share-b"); },
   "go-a"() { pair("go", "go-a"); }, "go-b"() { pair("go", "go-b"); },

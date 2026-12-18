@@ -960,10 +960,8 @@ test('controls: what the window says in each state', () => {
   assert.deepStrictEqual([closed.key, closed.title, closed.stop, closed.close], ['closed', 'Greenroom closed', false, true]);
 });
 
-test('allow step: one arrow while waiting, the help line only after 6 seconds', () => {
-  assert.strictEqual(Rules.ALLOW.arrowLabel, 'Click Allow');
-  assert.strictEqual(Rules.allowArrow({ waiting: true }), true);
-  assert.strictEqual(Rules.allowArrow({ waiting: false }), false);
+test('allow step: the help line only after 6 seconds', () => {
+  assert.strictEqual(Rules.allowArrow, undefined);
   assert.strictEqual(Rules.allowHelp({ waiting: true, since: 1000, now: 6999 }), false);
   assert.strictEqual(Rules.allowHelp({ waiting: true, since: 1000, now: 7000 }), true);
   assert.strictEqual(Rules.allowHelp({ waiting: false, since: 1000, now: 9000 }), false);
@@ -1003,17 +1001,15 @@ test('canPresentHere: screen details, screen capture and not a phone or tablet',
   assert.strictEqual(Rules.canPresentHere({}), false);
 });
 
-test('allow step: the real prompt box and where the arrow goes', () => {
-  assert.deepStrictEqual(Rules.allowPromptRect(1440), { x: 116, y: 0, w: 320, h: 170, allow: { x: 381, y: 134 } });
-  const n = Rules.allowPromptRect(300);
-  assert.deepStrictEqual([n.w, n.allow.x <= 300], [184, true]);
-  const a = Rules.allowArrowPlan(1440), r = Rules.allowPromptRect(1440);
-  assert.strictEqual(a.mode, 'right');
-  assert.ok(a.label.x >= r.x + r.w + 40 && a.to.x > r.x + r.w && a.to.x < a.from.x && a.to.y === 134 && a.from.y === 134);   // outside the bubble, pointing left
-  assert.strictEqual(Rules.allowArrowPlan(436 + 219).mode, 'below');
-  assert.strictEqual(Rules.allowArrowPlan(436 + 220).mode, 'right');
-  const b = Rules.allowArrowPlan(600);
-  assert.ok(b.mode === 'below' && b.label.y > 170 && b.to.y > 170 && b.to.y < b.from.y);   // under the bubble, pointing up
+test('own window: a reused window gets a fresh address, a hash change restarts it unless it is the same live session', () => {
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/', '483920', 'k1'), 'https://x.test/present/?go=k1#483920');
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/?go=old&a=1#1', '483920', 'k2'), 'https://x.test/present/?a=1&go=k2#483920');
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/#demo-setup', '483920', 'k1'), 'https://x.test/present/#demo-setup');
+  assert.strictEqual(Rules.ownHashAction({ given: '', code: '', ended: true, scr: 'code' }), 'ignore');
+  assert.strictEqual(Rules.ownHashAction({ given: '483920', code: '483920', ended: false, scr: 'connect' }), 'ignore');
+  assert.strictEqual(Rules.ownHashAction({ given: '483920', code: '111111', ended: false, scr: 'ready' }), 'restart');
+  assert.strictEqual(Rules.ownHashAction({ given: '483920', code: '483920', ended: true, scr: 'code' }), 'restart');
+  assert.strictEqual(Rules.ownHashAction({ given: '483920', code: '', ended: true, scr: 'code' }), 'restart');
 });
 
 test('rules: ownWindowVerdict knows the popup Greenroom opens, and a plain tab', () => {
@@ -1099,12 +1095,23 @@ test('rules: the original tab can stop a presentation that runs in its own windo
   assert.strictEqual(Rules.ownChannel('483 920'), 'greenroom-present-own-483920');
   assert.notStrictEqual(Rules.ownChannel('483920'), Rules.ownChannel('111111'));
   const live = Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live' });
-  assert.deepStrictEqual(Rules.ownTabView(live, true, false), { live: true, title: 'You’re live', line: 'Your slides are on the big screen.', stop: true, show: true, here: false, dot: 'ok' });
+  assert.deepStrictEqual(Rules.ownTabView(live, true, false), { live: true, title: 'You’re live', line: 'Your slides are on the big screen.', stop: true, show: true, controls: false, here: false, dot: 'ok' });
   const left = Rules.controlsState({ live: true, roomState: 'left', conn: 'ok', step: 'go' });
   assert.strictEqual(Rules.ownTabView(left, true, false).stop, true);
+  // The controls window open: the tab is calm (no Stop, one quiet Show controls); closed or blocked: the full You're live with Stop.
+  const liveOpen = Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live', controlsOpen: true });
+  const liveShut = Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live', controlsOpen: false });
+  assert.strictEqual(liveOpen.controlsOpen, true);
+  assert.strictEqual(liveShut.controlsOpen, false);
+  assert.strictEqual('controlsOpen' in live, false);
+  assert.deepStrictEqual(Rules.ownTabView(liveOpen, true, false), { live: true, title: 'Greenroom is in its own window', line: 'You\u2019re live. Stop from the Greenroom controls window.', stop: false, show: false, controls: true, here: false, dot: 'ok' });
+  assert.deepStrictEqual(Rules.ownTabView(liveShut, true, false), { live: true, title: 'You\u2019re live', line: 'Your slides are on the big screen.', stop: true, show: true, controls: false, here: false, dot: 'ok' });
+  assert.strictEqual(Rules.ownTabView(live, true, false).stop, true);   // an older own window that does not say: show Stop
+  assert.strictEqual(Rules.ownTabView(Rules.controlsState({ live: true, roomState: 'left', conn: 'ok', step: 'go', controlsOpen: true }), true, false).stop, false);
+  assert.deepStrictEqual(Rules.controlsMessage({ t: 'controls' }), { t: 'controls' });
   const idle = Rules.controlsState({ live: false, roomState: 'left', conn: 'ok', step: 'share' });
   for (const v of [Rules.ownTabView(idle, true, false), Rules.ownTabView(null, false, false), Rules.ownTabView(live, true, true)]) {
-    assert.deepStrictEqual(v, { live: false, title: 'Greenroom is in its own window', line: 'So only that window moves to the big screen. Your other tabs stay here.', stop: false, show: true, here: true, dot: 'wait' });
+    assert.deepStrictEqual(v, { live: false, title: 'Greenroom is in its own window', line: 'So only that window moves to the big screen. Your other tabs stay here.', stop: false, show: true, controls: false, here: true, dot: 'wait' });
   }
   assert.deepStrictEqual(Rules.controlsMessage({ t: 'stop' }), { t: 'stop' });   // the same wire as the controls window
 });

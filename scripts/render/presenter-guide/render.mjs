@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const IMG = path.resolve(here, "../../../server/short-link/site/present/img");
 const RAW = path.join(os.tmpdir(), "greenroom-guide-render"); fs.mkdirSync(RAW, { recursive: true });
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const ALL = ["browser", "extend-out", "extend-in", "allow-a", "allow-b", "share-a", "share-b", "go-a", "go-b", "confirm", "lost", "live", "fix-1", "fix-2", "fix-3", "fix-win"];
+const ALL = ["browser", "extend-out", "extend-in", "allow-a", "allow-b", "share-a", "share-b", "go-a", "go-b", "confirm", "lost", "live", "fix-1", "fix-2", "fix-3", "fix-win", "allow-zoom"];
 const args = process.argv.slice(2), flags = args.filter((a) => a.startsWith("--")), shots = args.filter((a) => !a.startsWith("--"));
 const quality = (flags.find((f) => f.startsWith("--q=")) || "").slice(4);
 const BG = { light: "FAFAF7", dark: "0F1115" };   // --bg of present.css (light and dark tokens)

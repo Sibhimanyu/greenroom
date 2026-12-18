@@ -31,7 +31,7 @@
     chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"),
     screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
     heads: { knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
-    ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
+    ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinCtl: $("ownwinCtl"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
     exitBar: $("exitBar"), exitStop: $("exitStop"), exitFs: $("exitFs"), exitCtl: $("exitCtl"),
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
@@ -67,7 +67,11 @@
     const place = Rules.ownWindowPlacement(plainScreens(), curIdx(), fallback);
     store.del("gr.ptoken"); store.del("gr.intab");   // sessionStorage is copied into the new window: it does the knock itself
     let w = null;
-    try { w = window.open(Rules.ownWindowUrl(location.href, c), Rules.OWN_WINDOW.name, Rules.ownWindowFeatures(place)); } catch (_) {}
+    // Called straight from the click or key press, before any await: that is the user activation the pop-up blocker wants. The `go` number
+    // makes a window left open from an earlier try load afresh instead of staying on its old screen.
+    try { w = window.open(Rules.ownWindowUrl(location.href, c, Date.now().toString(36)), Rules.OWN_WINDOW.name, Rules.ownWindowFeatures(place)); } catch (_) {}
+    if (w && w.closed) w = null;
+    try { if (w) w.focus(); } catch (_) {}
     return w || null;
   }
   // Called from the first click, after the browser check and before anything is sent. True: the flow carries on in the new window.
@@ -87,6 +91,7 @@
     if (!v.live) own.stopping = false;
     el.ownwinTitle.textContent = v.title; el.ownwinLine.textContent = v.line;
     el.ownwinStop.hidden = !v.stop; el.ownwinStop.disabled = own.stopping; el.ownwinStop.textContent = own.stopping ? "Stopping\u2026" : Rules.EXIT_BAR.stop;
+    el.ownwinShow.hidden = !v.show; el.ownwinCtl.hidden = !v.controls;
     el.ownwinHere.hidden = !v.here; el.ownwinNote.hidden = !v.here;
     el.ownwinShow.classList.toggle("primary", !v.live);
   }
@@ -102,6 +107,7 @@
     const hello = () => { try { own.ch.postMessage({ t: "hello" }); } catch (_) {} };
     hello(); setInterval(() => { if (!own.st) hello(); ownTabDraw(); }, Rules.CONTROLS.beatMs / 2);
   }
+  el.ownwinCtl.addEventListener("click", () => { try { if (own.ch) own.ch.postMessage({ t: "controls" }); } catch (_) {} });   // the own window focuses or reopens its controls
   el.ownwinStop.addEventListener("click", () => { own.stopping = true; ownTabDraw(); try { if (own.ch) own.ch.postMessage({ t: "stop" }); } catch (_) {} });
   el.ownwinShow.addEventListener("click", () => {
     let ok = false;
@@ -133,7 +139,6 @@
   let sf = null;                                            // the sharp-still watcher of the live picture (S16)
   // The laptop controls window (rules.js controls*, S13.8): carries no video, talks to this tab over a BroadcastChannel.
   let allowSince = 0, allowTimer = 0;   // the click on Allow screens, until the permission resolves
-  const forceArrow = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.hash === "#demo-setup" && new URLSearchParams(location.search).get("arrow") === "1";   // preview only
   const ctl = { id: Math.random().toString(36).slice(2, 10), ch: null, win: null, last: "", msg: null, blocked: false, demo: false };
   try { if (window.BroadcastChannel) ctl.ch = new BroadcastChannel(Rules.controlsChannel(ctl.id)); } catch (_) {}
   // First-start timing (owner, 2026-12-15: slow connection start): ms since the code was entered, sent once as `timing`.
@@ -250,6 +255,15 @@
   { const saved = store.get("gr.pcode") || ""; const fromLink = (location.hash || "").replace(/^#/, ""); setCodeValue(Rules.isCode(fromLink) ? fromLink : Rules.isCode(saved) ? saved : ""); }   // /present/#CODE comes from the home page or the team QR
   function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); el.boxes.classList.toggle("bad", !!bad); }
   el.pname.value = store.get("gr.pname") || "";
+  // The own window was pointed at a code after it loaded (a window left open from an earlier try, reused by name): restart it cleanly,
+  // or leave it alone when it is already on that very session.
+  window.addEventListener("hashchange", () => {
+    if (!IN_OWN) return;
+    const given = Rules.cleanCode((location.hash || "").replace(/^#/, ""));
+    if (Rules.ownHashAction({ given, code, ended, scr }) !== "restart") return;
+    store.del("gr.ptoken"); location.reload();
+  });
+  { const q = new URLSearchParams(location.search); if (q.has("go")) { q.delete("go"); const qs = q.toString(); try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (_) {} } }
   el.codeForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const c = Rules.cleanCode(getCode());
@@ -1007,12 +1021,7 @@
     el.arrows.querySelectorAll("path,polygon").forEach((n) => { n.style.display = "none"; });
     let openCap = false, capBelow = 0;
     const busyNow = el.stepBtn.getAttribute("aria-busy") === "true";   // Chrome's real prompt or picker is open: only pointers round its predicted box
-    if (step === "allow" && Rules.allowArrow({ waiting: (allowSince > 0 && busyNow) || forceArrow })) {
-      // one soft arrow from "Click Allow" to Chrome's real prompt (rules.js allowArrowPlan: right of the bubble, or below it when narrow)
-      const pl = Rules.allowArrowPlan(vw);
-      chip(el.chipA, Rules.ALLOW.arrowLabel, pl.label.x, pl.label.y); setArrow(0, pl.from.x, pl.from.y, pl.to.x, pl.to.y, pl.bend);
-      el.pic.dataset.arrows = "1";
-    } else if (step === "share" && busyNow) {
+    if (step === "share" && busyNow) {
       // numbered pointers round the predicted dialog: beside it when a gutter has room, else one row below it, arrows up
       const fp = Rules.pickerFootprint(vw, vh), names = Rules.pickerSteps(PLATFORM), gut = Math.min(fp.room.left, fp.room.right), right = fp.left + fp.width, chips = [el.chipA, el.chipB, el.chipC];
       const labels = names.map((n, i) => (i + 1) + "  " + n);
@@ -1061,10 +1070,11 @@
       }, () => {});
     } catch (_) {}
   }
-  function allowDone() { allowSince = 0; clearTimeout(allowTimer); }
+  function askingSet(on) { if (on) el.pic.dataset.asking = "1"; else delete el.pic.dataset.asking; }   // Chrome\u2019s prompt is expected: the picture zooms into it
+  function allowDone() { allowSince = 0; clearTimeout(allowTimer); askingSet(false); }
   function allowScreens() {
     busy(el.stepBtn, true, "Waiting for your browser…");
-    allowSince = Date.now(); clearTimeout(allowTimer); allowTimer = setTimeout(() => render(), Rules.ALLOW.helpMs + 50);
+    allowSince = Date.now(); askingSet(true); clearTimeout(allowTimer); allowTimer = setTimeout(() => render(), Rules.ALLOW.helpMs + 50);
     let p; try { p = window.getScreenDetails(); } catch (err) { p = Promise.reject(err); }
     p.then((d) => { allowDone(); adoptDetails(d); }, () => { allowDone(); busy(el.stepBtn, false); showError("Your browser did not let this page see your screens. Press Allow screens and choose Allow."); });
   }
@@ -1101,7 +1111,7 @@
     ownChan();
     step = step || document.body.dataset.step || "";
     const live = !!(presenting && mode === "room" && scr === "ready");
-    const msg = Rules.controlsState({ live, roomState: Rules.controlsRoomState(step, live), conn: ctl.demo ? "ok" : Rules.controlsConn(el.chip.dataset.state), step });
+    const msg = Rules.controlsState({ live, roomState: Rules.controlsRoomState(step, live), conn: ctl.demo ? "ok" : Rules.controlsConn(el.chip.dataset.state), step, controlsOpen: ctlIsOpen() });
     const key = JSON.stringify(msg); ctl.msg = msg;
     if (key !== ctl.last) { ctl.last = key; ctlPost(msg); }
   }
@@ -1118,6 +1128,7 @@
     const m = Rules.controlsMessage(e.data); if (!m) return;
     if (m.t === "hello") { ctl.last = ""; ctlSync(); }
     else if (m.t === "stop") stopPresenting("");   // the same path as the Stop button
+    else if (m.t === "controls") { if (!ctlOpen()) render(); }   // the original tab's "Show controls": focus it, or reopen it (a browser may want a click)
     else if (m.t === "back") { try { window.focus(); } catch (_) {} render(); }   // a window cannot grant full screen: the Go step shows here
     else if (m.t === "bye") render();
   }
@@ -1521,7 +1532,7 @@
       const st = q.get("step") || "auto";
       if (st === "ownwindow") {   // the original tab's screen, for screenshots (localhost only); &live=1 shows it while the own window is live
         el.chip.hidden = true; screen("ownwin");
-        if (q.get("live") === "1") { own.demo = true; own.seenLive = true; own.st = Rules.controlsState({ live: true, roomState: "ok", conn: "ok", step: "live" }); }
+        if (q.get("live") === "1") { own.demo = true; own.seenLive = true; own.st = Rules.controlsState({ live: true, roomState: "ok", conn: "ok", step: "live", controlsOpen: q.get("ctl") !== "0" }); }
         ownTabDraw(); return;
       }
       if (q.get("bar")) { bar.force = q.get("bar") === "alert" ? "alert" : "1"; bar.fakeOpen = bar.force === "alert" || q.get("ctl") === "0" ? false : true; }

@@ -376,6 +376,18 @@ html { background: var(--bg); }
 #ownwin .btn.wide { width: auto; min-width: 240px; min-height: 58px; font-size: 18px; border-radius: 14px; margin-bottom: 10px; }
 #ownwin .ownnote { margin: 0; max-width: 34ch; }
 #ownwin .ownstop { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-#ownwin .ownstop[hidden], #ownwin .textbtn[hidden], #ownwin .ownnote[hidden] { display: none; }
+#ownwin .btn[hidden], #ownwin .ownstop[hidden], #ownwin .textbtn[hidden], #ownwin .ownnote[hidden] { display: none; }
 /* the line above Go when the page is still in a tab with other tabs */
 .gowarn { margin: 0 0 14px; max-width: 38ch; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn-text); font-size: 14.5px; font-weight: 600; line-height: 1.45; text-align: left; }
+
+/* Allow, after "Allow screens" is pressed: the picture zooms into the laptop screen's top left (allow-zoom), a caption under it. Reduced motion: a cut. */
+.ss[data-zoom="1"] .ss-pic { width: min(760px, 100cqw, calc((100cqh - 60px) * 1.5833)); margin-bottom: 60px; }
+.ss-zoom { opacity: 0; transform: scale(.86); pointer-events: none; }
+.ss-set[data-step="allow"] { transition: opacity .6s ease, transform .6s ease; transform-origin: 22% 24%; }
+.ss-zoom { transition: opacity .6s ease, transform .6s ease; transform-origin: 50% 50%; }
+.ss[data-zoom="1"] .ss-set[data-step="allow"] { opacity: 0; transform: scale(1.25); }
+.ss[data-zoom="1"] .ss-zoom { opacity: 1; transform: none; }
+.ss-zcaps { opacity: 0; transition: opacity .6s ease; }
+.ss[data-zoom="1"] .ss-zcaps { opacity: 1; }
+.ss-zc { margin: 0; font-size: 15.5px; line-height: 1.4; font-weight: 600; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .ss-set[data-step="allow"], .ss-zoom, .ss-zcaps { transition: none; } }

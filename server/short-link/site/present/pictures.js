@@ -8,6 +8,8 @@
 // Pairs: first name is state A, second is state B. Reduced motion shows B only (present.css `.ss-`).
 // "Show me where" (extend): present.js toggles `data-fix="1"` on the host; the extend picture is then swapped for a short walk-through that zooms into the
 // Mac's screen, top right (fix-1..3, 1.8 s each, looping, a caption under each; reduced motion: the last frame and all captions as a list), or, on Windows, one frame (fix-win).
+// Allow, once the presenter has pressed "Allow screens" (the page sets data-asking="1" on the host while Chrome's prompt is expected; ?zoom=1 previews it): the picture zooms (~600 ms) into the
+// laptop screen's top left, Chrome's bubble large with the pointer on Allow (allow-zoom), with a caption under it. Reduced motion: a cut.
 // Preview aids for screenshots: ?pose=a|b pins a pair, ?pose=1|2|3 pins a walk-through frame, ?fix=1 opens the walk-through, ?platform=windows picks the Windows one.
 const PICS = {
   browser: ["browser"], extend: ["extend-out", "extend-in"], allow: ["allow-a", "allow-b"], share: ["share-a", "share-b"],
@@ -38,6 +40,11 @@ export function createPictures(host) {
   const build = (step) => {
     if (sets[step]) return sets[step];
     const wrap = document.createElement("div"); wrap.className = "ss-set"; wrap.dataset.step = step; wrap.hidden = true;
+    if (step === "zoom") {
+      wrap.className = "ss-set ss-zoom"; wrap.dataset.pair = "0"; wrap.appendChild(picture("allow-zoom", "ss-b"));
+      const caps = document.createElement("div"); caps.className = "ss-caps ss-zcaps"; const p = document.createElement("p"); p.className = "ss-zc"; p.textContent = "Click Allow in Chrome\u2019s box, at the top left of this window."; caps.appendChild(p);
+      slot.appendChild(wrap); slot.appendChild(caps); wrap._caps = caps; sets[step] = wrap; return wrap;
+    }
     if (step === "fix") {
       const f = FIX[plat]; wrap.dataset.pair = "0"; wrap.dataset.frames = String(f.frames.length);
       f.frames.forEach((n, i) => wrap.appendChild(picture(n, "ss-f ss-f" + (i + 1))));
@@ -53,16 +60,17 @@ export function createPictures(host) {
   };
   let step = "";
   const fixOn = () => step === "extend" && (host.dataset.fix === "1" || /[?&]fix=1(&|$)/.test(q));
+  const zoomOn = () => step === "allow" && (host.dataset.asking === "1" || /[?&]zoom=1(&|$)/.test(q));
   const refresh = () => {
-    const has = !!PICS[step], fix = fixOn();
-    root.hidden = !has; root.dataset.step = step; root.dataset.fix = fix ? "1" : "0";
+    const has = !!PICS[step], fix = fixOn(), zoom = zoomOn();
+    root.hidden = !has; root.dataset.step = step; root.dataset.fix = fix ? "1" : "0"; root.dataset.zoom = zoom ? "1" : "0";
     if (!has) return;
-    const cur = build(fix ? "fix" : step);
-    Object.values(sets).forEach((w) => { const on = w === cur; w.hidden = !on; if (w._caps) w._caps.hidden = !on; });
+    const cur = build(fix ? "fix" : step), zs = step === "allow" ? build("zoom") : null;
+    Object.values(sets).forEach((w) => { const on = w === cur || w === zs; w.hidden = !on; if (w._caps) w._caps.hidden = !on; });
   };
-  new MutationObserver(refresh).observe(host, { attributes: true, attributeFilter: ["data-fix"] });
+  new MutationObserver(refresh).observe(host, { attributes: true, attributeFilter: ["data-fix", "data-asking"] });
   // the rest load quietly once the page is idle, so a step never waits for its picture
-  (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => Object.keys(PICS).forEach(build));
+  (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => { Object.keys(PICS).forEach(build); build("zoom"); });
   return {
     setState(s) { step = s; refresh(); },
     destroy() { root.remove(); },

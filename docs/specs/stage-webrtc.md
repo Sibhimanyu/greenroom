@@ -598,7 +598,7 @@ Problem: if the controls window (S13.8) is closed by accident, or the presenter 
 - Original tab (S13.9): the own window also posts its state, beat and bye on a channel named for the code (`Rules.ownChannel(code)`; the controls
   channel's id is random, so the tab cannot know it) and answers `hello`; the tab opens that channel when it opens the window, and while the window is
   live shows "You're live" / "Your slides are on the big screen." with "Stop presenting" (posts `stop`) and "Show the Greenroom window"
-  (`ownTabView`). No beat for 6 s, or not live, gives the plain S13.9 screen back.
+  (`ownTabView`), but ONLY while the controls window is not open (closed, or blocked): the state carries `controlsOpen`, and while it is true the tab stays calm ("Greenroom is in its own window", "You're live. Stop from the Greenroom controls window.", one quiet "Show controls" that posts `controls`; the own window then focuses or reopens it, a reopen may need a click), so two panels never read as two instances. No beat for 6 s, or not live, gives the plain S13.9 screen back.
 - Preview (localhost): `?step=live&bar=1#demo-setup` (add `&ctl=0` to show Open controls, or `bar=alert` for the lit one); `?step=ownwindow&live=1#demo-setup`.
   Screenshots in `.context/exitbar/`.
 - Tests: `present.test.js` (bar verdict, alert, buttons, S key, stray moves, own channel and view). Not run live (needs two screens): the bar over a

@@ -27,7 +27,7 @@ const JPEG = (len = 100) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0])
 
 async function setup() {
   const store = fakeStore();
-  const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers });
+  const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers, startSeq: 0 });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
   void audienceCode;
@@ -527,4 +527,25 @@ test('uploads: capped per room and across all rooms', () => {
   assert.equal(C.uploadRoomFor(10 * MB, 75 * MB, 75 * MB), false, 'room full');
   assert.equal(C.uploadRoomFor(10 * MB, 20 * MB, 155 * MB), false, 'all rooms full');
   assert.equal(C.uploadRoomFor(5 * MB, 20 * MB, 155 * MB), true);
+});
+
+// ---- a server restart (docs/specs/stage-cohost.md): the Mac opens the room again; numbers never repeat an older one
+test('restart: open says created, a room made after a restart starts its numbers at the start time, and a co-host knocks again', async () => {
+  const c = await setup();
+  assert.strictEqual(c.inv.body.created, true);
+  const again = await c.call('POST', `/${c.code}/open`, { headers: c.host, body: {} });
+  assert.deepStrictEqual(again.body, { ok: true, created: false });
+  const a = await joined(c, 'A');
+  const before = (await hostEvents(c)).map((e) => e.seq);
+  assert.ok(before.length > 0);
+  const cohost2 = makeCohost({ randomBytes: rnd, setInterval: noTimers, startSeq: 7000000 });
+  const call2 = (method, path, o = {}) => cohost2.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store: c.store, now: 9000, ip: '1.1.1.1' });
+  assert.strictEqual((await call2('GET', `/${c.code}/knock`, { query: a.q })).status, 404);                       // the room is gone
+  assert.strictEqual((await call2('POST', '/join', { body: { code: c.code, name: 'A', cohostToken: a.token } })).status, 404);
+  const opened = await call2('POST', `/${c.code}/open`, { headers: c.host, body: {} });
+  assert.deepStrictEqual(opened.body, { ok: true, created: true });
+  const k = await call2('POST', '/join', { body: { code: c.code, name: 'A', cohostToken: a.token } });   // the old token is unknown: a fresh knock
+  assert.ok(k.body.knockId);
+  const ev = (await call2('GET', `/${c.code}/host/actions`, { headers: c.host, query: { after: String(Math.max(...before)) } })).body.events;
+  assert.ok(ev.length > 0 && ev.every((e) => e.seq > Math.max(...before)));
 });

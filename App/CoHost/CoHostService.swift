@@ -234,11 +234,23 @@ final class CoHostService: ObservableObject {
                 guard mine == generation else { return }
                 failures += 1
                 reachFailed()
-                if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
+                if let tried = recreateFailures {
+                    // Making the room again after a restart: at once, then 1, 2, 5, 15 s (S22).
+                    let wait = StageRecoveryRules.delay(attempt: tried + 1)
+                    log(StageRecoveryRules.logLine(what: "Co-host", attempt: tried, status: lastOpenStatus, waiting: wait))
+                    recreateFailures = tried + 1
+                    if await kick.nap(wait) { recreateFailures = 0 }
+                } else if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
                 continue
             }
             guard mine == generation else { return }
             failures = 0
+            if let made = lastOpenMade {
+                // A room made new counts its signals again; one the service still had keeps its place (S22).
+                if StageRecoveryRules.cohostResend(made).resetSequence { lastSeq = 0 }
+                if recreateFailures != nil { log("the room is back under code \(code)\(made.existed == true ? " (the service still had it)" : "")") }
+            }
+            recreateFailures = nil
             roomReady = true; problem = nil; failingSince = nil
             lastPublished = nil; thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
             updatePanel()
@@ -259,7 +271,11 @@ final class CoHostService: ObservableObject {
             guard let outcome = heard.value else { continue }
             switch outcome {
             case .reopen: break
-            case .gone: roomReady = false; failures += 1; updatePanel()   // the service forgot the room: restore it
+            case .gone:
+                // The service forgot the room (a restart): open it again at once under the same code; the code stays shown (S22).
+                roomReady = false; recreateFailures = 0; updatePanel()
+                log("the service no longer has the room; \(StageRecoveryRules.logLine(what: "Co-host", attempt: 0, status: nil, waiting: 0))")
+                continue
             case .dropped: failures += 1; reachFailed()
             case .ended: failures = 0
             }
@@ -299,9 +315,18 @@ final class CoHostService: ObservableObject {
 
     /// The ONE call that depends on how co-hosts get in: `POST /<code>/open` makes the room for the session code.
     private func openRoom(code: String, key: String) async -> CoHostRules.OpenOutcome {
-        guard let (_, status) = await call(code: code, key: key, path: ["open"], json: Data("{}".utf8)) else { return .retry }
-        return CoHostRules.openOutcome(status: status)
+        lastOpenStatus = 0; lastOpenMade = nil
+        guard let (data, status) = await call(code: code, key: key, path: ["open"], json: Data("{}".utf8)) else { return .retry }
+        lastOpenStatus = status
+        let outcome = CoHostRules.openOutcome(status: status)
+        if outcome == .ready { lastOpenMade = StageRecoveryRules.decodeCohostMade(data) }
+        return outcome
     }
+    /// What the last `open` call answered (S22): the status for the log, and whether the service had the room already.
+    private var lastOpenStatus = 0
+    private var lastOpenMade: StageRecoveryRules.Made?
+    /// Set when the service forgot the room: the number of tries at making it again that failed since (nil = not recovering).
+    private var recreateFailures: Int?
 
     private enum Outcome { case gone, dropped, ended, reopen }
 

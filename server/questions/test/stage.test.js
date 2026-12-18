@@ -24,7 +24,7 @@ const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251
 
 async function setup(opts = {}) {
   const store = fakeStore();
-  const stage = makeStage({ randomBytes: rnd, setInterval: noTimers });
+  const stage = makeStage({ randomBytes: rnd, setInterval: noTimers, startSeq: 0 });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
   void audienceCode;
@@ -519,4 +519,52 @@ test('an open host stream keeps the room alive past 12 hours (the sweep does not
   assert.ok(c.stage.subscribe(res, r.stream, { now: 2000 }));
   c.stage.sweep(11 * HOUR); c.stage.sweep(20 * HOUR); c.stage.sweep(30 * HOUR);
   assert.equal((await c.call('GET', `/${c.code}/signals`, { headers: c.host, query: { role: 'host' }, now: 30 * HOUR + 1 })).status, 200);
+});
+
+// ---- a server restart (docs/specs/stage-webrtc.md S22): the Data Store keeps the session, the rooms are gone
+test('restart: the Mac makes its room again under the same code; signal numbers never repeat an older one', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  await c.call('POST', `/${c.presenterCode}/signal`, { headers: p.pres, body: { to: 'host', type: 'offer', data: { sdp: 'o' } } });
+  const before = (await hostSignals(c)).map((s) => s.seq);
+  // "Restart": a new stage over the same store, started later (its numbers start at its start time).
+  const stage2 = makeStage({ randomBytes: rnd, setInterval: noTimers, startSeq: 5000 });
+  const call2 = (method, path, o = {}) => stage2.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store: c.store, now: 3000, ip: '1.1.1.1' });
+  assert.strictEqual((await call2('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } })).status, 404);   // the room is gone
+  assert.strictEqual((await call2('POST', '/join', { body: { presenterCode: c.presenterCode } })).status, 404);   // "not valid"
+  const made = await call2('POST', '/session', { headers: c.host, body: { code: c.code, resume: true } });
+  assert.deepStrictEqual(made.body, { presenterCode: c.presenterCode, existed: false });
+  const k = await call2('POST', '/join', { body: { presenterCode: c.presenterCode } });   // the presenter knocks again
+  assert.strictEqual(k.status, 200);
+  const sigs = (await call2('GET', `/${c.presenterCode}/signals`, { headers: c.host, query: { role: 'host', after: '0' } })).body.signals;
+  assert.ok(sigs.length > 0 && sigs.every((s) => s.seq > Math.max(...before) && s.seq > 5000));
+});
+
+test('restart: {resume:true} on a room that exists keeps it (nobody dropped); without it a repeat is still a reset', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  const k = await knocked(c);
+  const res = fakeRes();
+  c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: p.pres, query: { role: 'presenter' } })).stream);
+  const again = await c.call('POST', '/session', { headers: c.host, body: { code: c.code, resume: true } });
+  assert.deepStrictEqual(again.body, { presenterCode: c.presenterCode, existed: true });
+  assert.doesNotMatch(res.text(), /"type":"bye"/);
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } })).body.state, 'allowed');
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).body.state, 'pending');
+  // the host key is still needed, and a wrong one creates nothing
+  assert.strictEqual((await c.call('POST', '/session', { headers: { 'x-host-key': 'wrong' }, body: { code: c.code, resume: true } })).status, 403);
+  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code } })).body.existed, false);   // a reset
+  assert.match(res.text(), /"type":"bye","data":\{"reason":"rotated"\}/);
+});
+
+test('restart: after a New code the stored session holds the current team code, so the room comes back under that one', async () => {
+  const c = await setup();
+  c.store.setTeamCode = async (code, t) => { c.store.sessions[code].team_code = t; };
+  const rot = await handle({ method: 'POST', path: `/api/questions/session/${c.audienceCode}/team-code`, headers: c.host, store: c.store, now: 2500, randomBytes: rnd });
+  assert.strictEqual(rot.status, 200);
+  const stage2 = makeStage({ randomBytes: rnd, setInterval: noTimers, startSeq: 9000 });
+  const old = await stage2.handle({ method: 'POST', path: '/api/stage/session', headers: c.host, body: { code: c.code, resume: true }, store: c.store, now: 3000, ip: '1.1.1.1' });
+  assert.strictEqual(old.status, 404);   // the old team code is no longer anyone's
+  const fresh = await stage2.handle({ method: 'POST', path: '/api/stage/session', headers: c.host, body: { code: rot.body.teamCode, resume: true }, store: c.store, now: 3000, ip: '1.1.1.1' });
+  assert.strictEqual(fresh.body.presenterCode, rot.body.teamCode);
 });

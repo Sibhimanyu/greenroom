@@ -604,3 +604,32 @@ Problem: if the controls window (S13.8) is closed by accident, or the presenter 
 - Tests: `present.test.js` (bar verdict, alert, buttons, S key, stray moves, own channel and view). Not run live (needs two screens): the bar over a
   real full-screen window, the pointer events on an AirPlay screen, a popup opened from the bar's click while full screen, the own window's channel
   reaching the original tab.
+
+## S26 Server restart (owner, 2026-12-18)
+
+The AppSail app keeps the presenter room, the co-host room, the streams and the knocks in memory (one instance), so a deploy or a platform
+restart drops them. The Data Store keeps the session, so the code is still good. Before this section the Mac kept its code, presenters got
+"That code is not valid, or the host is not in Stage right now", and on the dev server the panel could stay on "Can't reach the presenter
+service" with no code.
+
+- **S26.1 The Mac makes the room again under the same code.** A reply of 403, 404 or 410 to the presenter stream, poll or signal, or to a
+  co-host call, means the room is gone. The Mac does not ask for a new code and does not clear the one it shows: it calls
+  `POST /api/stage/session {code, resume:true}` (co-host: `POST /api/cohost/<code>/open`), authenticated by the host key, at once, then
+  again after 1 s, 2 s, 5 s and every 15 s (`StageRecoveryRules.delay`). Each step and the service's answer go to the session log
+  (`WifiCamLog` / the co-host log). Status: built; not run live.
+- **S26.2 The service answers safely and the same twice.** `resume:true` on a room that exists leaves it as it is (nobody dropped, no knock
+  lost) and answers `existed:true`; without it a repeat call is still the reset it was. `open` answers `created`. Status: built, tested
+  (`stage.test.js`, `cohost.test.js`).
+- **S26.3 Signal numbers never repeat.** A room made after a start begins its numbers at the process start time (as the view cache's
+  version does), so a Mac or a page that remembers "after = 57" never sees an old number again. A room the service did not have makes the
+  Mac forget its last number; a room it still had keeps it (`StageRecoveryRules.presenterResend` / `cohostResend`). Before this the co-host
+  Mac kept its old `lastSeq` and ignored the new room's first events (knocks) until they passed it. Status: built, tested.
+- **S26.4 What is sent again.** Presenter room: nothing from the service (the presenter's cards and overlay travel on the direct
+  connection when it comes back); knocks are cleared. Co-host room: the console snapshot and the list of people go up again. Tokens are
+  gone with the old room, so everyone knocks again and the host allows them again. Status: built; not run live.
+- **S26.5 The pages knock again.** The presenter page, on a 404 while it is in the room, drops its token and asks to join with the same code
+  every 3 s for up to 90 s ("Reconnecting"), then says the code no longer works. The co-host page does the same on a 404 from its poll
+  (it used to say "The session ended" at once). Status: built; page rules tested, the flow itself not run in a browser.
+- Not proven: a real redeploy of the dev AppSail with a Debug Mac in Stage (code stays on screen, the room is back, a presenter and a co-host
+  knock again, a card shows after the presenter returns). If the dev panel still says "Can't reach the presenter service", the log now names
+  the service's status for each try.

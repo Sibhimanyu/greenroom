@@ -385,8 +385,19 @@
   function closeSignals() { if (es) { es.onerror = es.onopen = null; es.close(); es = null; } esOpen = false; clearInterval(pollTimer); pollTimer = 0; }
   function poll(gen) {
     fetch(STAGE + "/" + code + "/signals?role=presenter&after=" + lastSeq + "&t=" + encodeURIComponent(token), { cache: "no-store" })
-      .then((r) => { if (gen !== connGen) return null; if (r.status === 403) { endSession("Another presenter took over, or this code was replaced. Type the code again."); return null; } if (r.status === 404) { endSession("That code no longer works. Type the new one from Greenroom."); return null; } return r.ok ? r.json() : null; })
+      .then((r) => { if (gen !== connGen) return null; if (r.status === 403) { endSession("Another presenter took over, or this code was replaced. Type the code again."); return null; } if (r.status === 404) { roomVanished(gen); return null; } return r.ok ? r.json() : null; })
       .then((j) => { if (j && gen === connGen) j.signals.forEach(onSignal); }).catch(() => {});
+  }
+  // The service forgot the room while we were in it (a restart of the server): the Mac makes the room again under the same code, and
+  // this page knocks again with that code (the old token is gone) and waits to be let in, for a minute and a half, before it gives up.
+  let vanishedUntil = 0;
+  function roomVanished(gen) {
+    if (ended || gen !== connGen || vanishedUntil) return;
+    vanishedUntil = Date.now() + Rules.vanishGraceMs;
+    token = ""; store.del("gr.ptoken");
+    closeSignals(); teardownPeer(); resetPresenting();
+    setConn("connecting", "Reconnecting…");
+    begin(code);
   }
   function onSignal(m) {
     if (!m || typeof m.seq !== "number" || m.seq <= lastSeq) return;
@@ -413,9 +424,10 @@
     if (BROWSER) join.browser = BROWSER; join.canPresent = true;   // only a browser that passed the check gets here
     apiPost("/join", join).then((r) => {
       if (gen !== connGen || ended) return;
-      if (r.status === 404) { const f = firstJoin; if (f) f(false, "That code is not valid, or the host is not in Stage right now."); else endSession("That code no longer works. Ask the host for the code."); return; }
+      if (r.status === 404 && Rules.vanishedStillWaiting(vanishedUntil, Date.now())) { clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (!ended) connect(); }, Rules.vanishRetryMs); return; }   // the Mac is making the room again
+      if (r.status === 404) { vanishedUntil = 0; const f = firstJoin; if (f) f(false, "That code is not valid, or the host is not in Stage right now."); else endSession("That code no longer works. Ask the host for the code."); return; }
       if (r.status === 200 && r.body && r.body.knockId && r.body.presenterToken) {
-        tMark("knock");
+        tMark("knock"); vanishedUntil = 0;
         if (firstJoin) { token = ""; waitForHost(gen, r.body.presenterToken); }
         else endSession("The host needs to let you in again. Enter the code to ask again.");
         return;
@@ -539,7 +551,7 @@
 
   // The session is over for good (the Mac or another presenter ended it, or the code died): back to the code screen.
   function endSession(message, quiet) {
-    ended = true; connGen++; clearTimeout(retryTimer); blocked = false; blockedCode = "";
+    ended = true; connGen++; clearTimeout(retryTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();

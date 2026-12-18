@@ -189,11 +189,36 @@
     pollTimer = setInterval(() => { if (gen === streamGen && !esOpen) poll(gen); }, 1000);
     if (typeof EventSource === "undefined") poll(gen);
   }
+  // The service forgot the room while we were in it (a restart of the server): the Mac makes it again under the same code. Knock again
+  // with it (the old token is gone, so the host lets us in again), asking every 3 s for up to 90 s, then say the session ended.
+  async function roomVanished() {
+    if (dead || vanished) return;
+    vanished = true; stopAll(); setConn("connecting", "Reconnecting…");
+    const until = Date.now() + R.vanishGraceMs, my = ++knockGen;
+    const name = R.cleanName($("cname").value) || (() => { try { return R.cleanName(localStorage.getItem("gr.cohost.name") || ""); } catch (_) { return ""; } })() || "Co-host";
+    const kind = R.deviceKind(navigator.userAgent, window.innerWidth, navigator.maxTouchPoints);
+    while (my === knockGen) {
+      const r = await call("POST", "/join", { code, name, device: kind, cohostToken: token }, { noToken: true });
+      if (my !== knockGen) return;
+      if (r.ok && r.body && r.body.cohostToken) {
+        vanished = false;
+        token = r.body.cohostToken; myId = r.body.id; persist();
+        if (r.body.knockId) { screen("knockScreen"); return watchKnock(false); }
+        return enter();
+      }
+      if (!R.vanishedStillWaiting(until, Date.now()) || (r.status !== 404 && r.status !== 0 && r.status !== 429 && r.status < 500)) break;
+      await sleep(R.vanishRetryMs);
+    }
+    if (my !== knockGen) return;
+    vanished = false;
+    forget(); endScreen("The session ended", "The host closed this session.", false);
+  }
+  let vanished = false;
   async function poll(gen) {
     const r = await call("GET", "/" + code + "/poll?rev=" + rev + "&ack=" + lastAck);
     if (gen !== streamGen || dead) return;
     const k = r.status === 0 ? "retry" : R.failKind(r.status);
-    if (k === "ended") return endScreen("The session ended", "The host closed this session.", false);
+    if (k === "ended") return roomVanished();
     if (k === "gone") { forget(); return endScreen("You are no longer a co-host", "The host removed you or made a new code. Ask them for the code.", false); }
     if (!r.ok || !r.body) { if (r.status !== 429) setConn("problem"); return; }
     setConn("live", "Connected (slow link)");

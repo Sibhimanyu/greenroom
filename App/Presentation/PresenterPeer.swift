@@ -145,6 +145,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     private var lastVerdict: ConnectionCheckRules.Verdict?   // queue
     private var lastCapsFPS = ProjectorPacing.normalFPS          // queue
+    private var lastCapsWaiting = false                          // queue
+    private var lastCapsProjector = false                         // queue
     private var capsSent = false                                  // queue
     private var projectorObserver: NSObjectProtocol?              // queue
 
@@ -257,6 +259,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             work.async { PresentationFeed.shared.presenterHello() }
         case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
         case .room(let lost): log("room screen \(lost ? "lost the slides" : "has the slides")"); work.async { PresentationFeed.shared.presenterRoom(lost: lost) }
+        case .quiet(let on): log("presenter's capture is \(on ? "quiet" : "moving again")"); work.async { PresentationFeed.shared.presenterQuiet(on: on) }
         case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
         case .video(let path): setVideoPath(path)
@@ -498,11 +501,14 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// S18: the Mac's frame rate ask, said in `caps`: 60 while the Projector is open on a great (or unjudged) connection.
     /// Said again whenever either changes; the page switches live. Queue only.
     private func sendCaps() {
-        let fps = ProjectorPacing.targetFPS(projectorOpen: PresentationFeed.shared.isProjectorOpen, verdict: lastVerdict)
-        guard fps != lastCapsFPS || !capsSent else { return }
-        capsSent = true; lastCapsFPS = fps
-        log("asked the page for \(fps) fps.")
-        control?.send(text: StageControlWords.capsAsking(fps: fps))
+        let open = PresentationFeed.shared.isProjectorOpen
+        let facts = ProjectorStateRules.capsFacts(open: open, waitingForDisplay: PresentationFeed.shared.isProjectorWaitingForDisplay)
+        let fps = ProjectorPacing.targetFPS(projectorOpen: open, verdict: lastVerdict)
+        let waiting = facts.reason == .noDisplay
+        guard fps != lastCapsFPS || open != lastCapsProjector || waiting != lastCapsWaiting || !capsSent else { return }
+        capsSent = true; lastCapsFPS = fps; lastCapsProjector = open; lastCapsWaiting = waiting
+        log("asked the page for \(fps) fps, projector \(open ? "on" : "off").")
+        control?.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue))
     }
 
     private func watchProjector() {

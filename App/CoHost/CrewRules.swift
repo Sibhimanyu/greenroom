@@ -56,6 +56,8 @@ enum CrewRules {
         var editedAt: Int64?
         /// A tombstone: the note was deleted (a restore is a later record with `deleted: false`).
         var deleted: Bool
+        /// `{ "<reaction>": [{id, name}] }`; nil when nobody reacted or the service sent none (an older one).
+        var reactions: [String: [NoteReactor]]? = nil
     }
 
     struct Message: Codable, Equatable {
@@ -103,6 +105,21 @@ enum CrewRules {
         return Who(id: id, name: name.isEmpty ? "Someone" : name, role: (o["role"] as? String) ?? "moderator")
     }
 
+    /// `{ "+1": [{id, name}] }`: tolerant (missing, wrong shapes and empty lists are dropped); nil when nothing is left.
+    static func decodeReactions(_ any: Any?) -> [String: [NoteReactor]]? {
+        guard let o = any as? [String: Any] else { return nil }
+        var out: [String: [NoteReactor]] = [:]
+        for (key, value) in o {
+            let people = ((value as? [Any]) ?? []).compactMap { item -> NoteReactor? in
+                guard let p = item as? [String: Any], let id = p["id"] as? String, !id.isEmpty else { return nil }
+                let name = (p["name"] as? String) ?? ""
+                return NoteReactor(id: id, name: name.isEmpty ? "Someone" : name)
+            }
+            if !people.isEmpty { out[key] = people }
+        }
+        return out.isEmpty ? nil : out
+    }
+
     /// One record object, or nil when it is not a note or message this Mac can read.
     static func decodeRecord(_ o: [String: Any]) -> Record? {
         guard let kind = o["kind"] as? String, let seq = whole(o["seq"]), let id = o["id"] as? String, !id.isEmpty,
@@ -112,7 +129,8 @@ enum CrewRules {
         case "note":
             guard let by = who(o["by"]) else { return nil }
             return .note(Note(seq: seq, id: id, by: by, text: text, at: at, take: (o["take"] as? NSNumber)?.doubleValue,
-                              editedAt: big(o["editedAt"]), deleted: (o["deleted"] as? Bool) ?? false))
+                              editedAt: big(o["editedAt"]), deleted: (o["deleted"] as? Bool) ?? false,
+                              reactions: decodeReactions(o["reactions"])))
         case "message":
             guard let from = who(o["from"]), let to = o["to"] as? String, !to.isEmpty else { return nil }
             return .message(Message(seq: seq, id: id, from: from, to: to, text: text, at: at))
@@ -184,6 +202,20 @@ enum CrewRules {
         return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
     }
 
+    /// The host reacting to a note, or taking the reaction back (`POST /note/<id>/react`).
+    static func reactBody(cid: String, reaction: String, on: Bool) -> Data? {
+        try? JSONSerialization.data(withJSONObject: ["cid": cid, "reaction": reaction, "on": on], options: [.sortedKeys])
+    }
+
+    /// The id the host's own messages are written under (`from.id`) and the `to` of a message for the host.
+    static let hostId = "host"
+
+    /// A private message from the host at this Mac to a crew member (K3). `cid` makes a retry the same message (K2.3).
+    /// Up to 1000 characters (K2.4).
+    static func messageBody(cid: String, to: String, text: String) -> Data? {
+        try? JSONSerialization.data(withJSONObject: ["cid": cid, "to": to, "text": String(text.prefix(1000))], options: [.sortedKeys])
+    }
+
     // MARK: Notes in the session folder (K7.1)
 
     /// Where a crew note sits in `notes.jsonl`: its take time when it has one, else measured from the session's start
@@ -214,6 +246,7 @@ enum CrewRules {
             line.text = c.text
             line.by = author(c.by)
             line.crewId = c.id
+            line.reactions = c.reactions
             if let index {
                 if notes[index] != line { notes[index] = line; changed = true }
             } else { notes.append(line); changed = true }

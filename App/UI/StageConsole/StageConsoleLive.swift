@@ -51,6 +51,7 @@ final class StageConsoleFeed: ObservableObject {
             shortcuts.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             slides.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             CoHostService.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            CrewLink.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             coordinator.wifiCamera.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             localChanges.eraseToAnyPublisher(),
         ])
@@ -128,6 +129,9 @@ final class StageConsoleFeed: ObservableObject {
         m.noteStamp = notes.stampLabel
         m.notesSaved = notes.notes.count
         m.notesBlock = NotesRules.block(coordinator.recordingPhase)
+        m.noteLines = notes.notes.sorted { $0.markedAt < $1.markedAt }.suffix(60).map { NoteByline.line(for: $0, live: true) }
+        CrewLink.shared.use(folder: coordinator.sessionFolder)
+        m.messages = CrewLink.shared.state(people: CoHostService.shared.panel.people, peopleKnown: CoHostService.shared.panel.ready)
         m.clip = coordinator.clipAvailability
 
         let share = coordinator.shareTarget
@@ -208,6 +212,9 @@ final class StageConsoleFeed: ObservableObject {
         }
         a.setMacSound = { coordinator.recordSystemAudio = $0 }
         a.commitNote = { SessionNotes.shared.commit() }
+        a.sendMessage = { id, text in await CrewLink.shared.send(to: id, text: text) }
+        a.markMessagesRead = { CrewLink.shared.markRead($0) }
+        a.reactToNote = { id, reaction, on in await CrewLink.shared.react(note: id, reaction: reaction, on: on) }
         a.toggleProjector = { coordinator.toggleProjector() }
         a.clip = { minutes in await coordinator.clip(minutes: minutes) }
         a.addQuestion = { text in Task { @MainActor in await QuestionsService.shared.addQuestion(text) } }

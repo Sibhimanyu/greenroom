@@ -51,6 +51,9 @@
   // This browser in a few words for the host's knock, and whether it can present at all (rules.js browserLabel, canPresentHere).
   const uad = navigator.userAgentData || {};
   const BROWSER = Rules.browserLabel({ brands: uad.brands, platform: uad.platform, ua: navigator.userAgent, brave: !!(navigator.brave && navigator.brave.isBrave) });
+  // Any desktop browser that can capture a screen may knock (Safari and Firefox too). CAN_PRESENT: it can ALSO do the room flow (extend, allow
+  // screens, go full screen), which only matters when the Mac says its Projector is off (rules.js setupStep -> "browser").
+  const CAN_KNOCK = Rules.canKnockHere({ canCapture, mobile: uad.mobile, ua: navigator.userAgent });
   const CAN_PRESENT = Rules.canPresentHere({ hasScreenDetails: typeof window.getScreenDetails === "function", canCapture, mobile: uad.mobile, ua: navigator.userAgent });
   let blocked = false, blockedCode = "";   // the code of a visit that cannot present here: the page shows "Open this in Ulaa or Chrome" and never knocks
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
@@ -135,12 +138,14 @@
   let connGen = 0, retryN = 0, retryTimer = 0, connectTimer = 0, lostTimer = 0, firstJoin = null;
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, sigQueue = Promise.resolve(), pendingIce = [], haveRemote = false;
   let pc = null, videoTx = null, chan = { control: null, video: null, still: null, probe: null }, controlOpen = false;
+  // The Projector, as the Mac's `caps` says it (S27): what the page acts on is `pdb.eff`, which moves only after the same caps held 2 s.
+  let pdb = Rules.debounceCaps(null, null, 0), pdbTimer = 0, capsKnown = false, soLive = false, backUntil = 0, trackQuiet = false;
   let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its Projector is open) / the connection check's verdict (S18)
   let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
   let macDataVideo = false, dataVideoOK = true;   // the Mac said it can decode the data path / it said it cannot (until the page reloads)
   let mode = null;                                          // null | "room" (the laptop screen is shared and goes to the big screen)
   let scr = "code", shareGen = 0, told = false;             // the screen shown; which share question is current; the Mac has been sent `hello`
-  let advanceTimer = 0;
+  let advanceTimer = 0, connLiveAt = 0;
   // The guided set-up (rules.js setupStep): what the page knows about the screens and where the presenter is in the steps.
   let fake = null;                                          // the localhost crop/disconnect demo: pretend screen facts { fs, ext }
   let details = null, wasLost = false, permState = "unknown", wasLive = false, tried = [], targetIdx = -1, asked = null, roomSent = "ok", surface = "", stopped = false, copied = false;
@@ -196,7 +201,12 @@
     el.connectLeave.hidden = state === "live";
     clearTimeout(advanceTimer);
     // Connected stays on screen for a moment, steady, then the page moves on by itself.
-    if (state === "live") advanceTimer = setTimeout(() => { if (scr === "connect") toReady("", false); }, 1000);
+    // ...and only once the Mac has said whether its Projector is on (`caps`), so a presenter never sees the room steps flash first. An old Mac
+    // never says: after 4 s the page goes on as if it were off.
+    if (state === "live") {
+      connLiveAt = connLiveAt || Date.now();
+      advanceTimer = setTimeout(() => { if (scr === "connect") { if (capsKnown || Date.now() - connLiveAt > 4000) toReady("", false); else showConnect("live"); } }, capsKnown ? 1000 : 250);
+    }
   }
   function inFullscreen() { return fake ? fake.fs : !!(document.fullscreenElement || document.webkitFullscreenElement); }
   // The Full screen button shows on the room picture; its words follow whether the page is full screen. Leaving full screen never
@@ -315,7 +325,7 @@
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
   // The order is: code, browser check, knock, (allowed), extend, allow, share, go. A browser that cannot present never knocks.
   function browserBlocks(c) {
-    if (CAN_PRESENT) return false;
+    if (CAN_KNOCK) return false;
     blocked = true; blockedCode = Rules.isCode(c) ? c : ""; copied = false; busy(el.codeBtn, false); codeMsg(""); screen("ready");
     return true;
   }
@@ -456,7 +466,7 @@
     const join = { presenterCode: code };
     if (token) join.presenterToken = token;                // a reconnect or reload with the allowed token does not knock again
     const nm = Rules.cleanName(el.pname.value); if (nm) join.name = nm;
-    if (BROWSER) join.browser = BROWSER; join.canPresent = true;   // only a browser that passed the check gets here
+    if (BROWSER) join.browser = BROWSER; join.canPresent = CAN_PRESENT;   // the room flow works here; the share flow works in any browser that can knock
     apiPost("/join", join).then((r) => {
       if (gen !== connGen || ended) return;
       if (r.status === 404 && Rules.vanishedStillWaiting(vanishedUntil, Date.now())) { clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (!ended) connect(); }, Rules.vanishRetryMs); return; }   // the Mac is making the room again
@@ -566,6 +576,8 @@
   function onControl(text) {
     let m; try { m = JSON.parse(text); } catch (_) { return; }
     if (m.type === "caps") {
+      capsKnown = true; capsDebounce({ projector: m.projector, reason: m.reason });
+      if (scr === "connect") showConnect("live");
       macDataVideo = !!m.videoData; macStill = !!m.still; macCheck = !!m.check;
       const before = targetFps(); macFps = (m.fps | 0) >= 60 ? 60 : 30; if (targetFps() !== before) fpsChanged(before);   // live: the Projector opened or closed
       if (macDataVideo && mode && presenting && stream && !dv) startVideo();
@@ -586,7 +598,7 @@
 
   // The session is over for good (the Mac or another presenter ended it, or the code died): back to the code screen.
   function endSession(message, quiet) {
-    ended = true; connGen++; clearTimeout(retryTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
+    ended = true; connGen++; clearTimeout(retryTimer); capsKnown = false; pdb = Rules.debounceCaps(null, null, 0); clearTimeout(pdbTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
@@ -703,6 +715,7 @@
     stopCapture();
     leaveFullscreen();
     clearOverlays();
+    soLive = false; trackQuiet = false; backUntil = 0;
     surface = ""; wasLive = false; wasLost = false; tried = []; targetIdx = -1; asked = null; roomSent = "ok";
   }
   // The end of the session: forget everything.
@@ -725,7 +738,7 @@
     toReady(message || "", had && !failed);
   }
   function toReady(message, wasStopped) {
-    clearTimeout(advanceTimer);
+    clearTimeout(advanceTimer); connLiveAt = 0;
     stopped = !!wasStopped;
     screen("ready"); showError(message || "");
     checkMaybe();
@@ -761,7 +774,7 @@
     dvStop(); stillStop(); clearInterval(statsTimer);
     sendControl({ type: "video", path: "track" });
     videoTx.sender.replaceTrack(track).then(() => { tMark("firstEncoded"); tFlush("track"); tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); startStats(); stillWatchTrack(track); setPill("live", "Streaming"); })
-      .catch(() => { setPill("problem", "Could not send the picture"); });
+      .catch(() => { setPill("problem", "Could not send the picture"); if (soLive || Rules.setupStep(setupInputs()) === "plive") showError(Rules.SEND_FAIL); });
   }
   // The Mac asks for a key frame, or says it cannot decode this stream (then the track path takes over for this page load).
   function onVideoControl(text) {
@@ -771,6 +784,18 @@
   }
 
   // ---------- S18: 60 fps only while the Mac's Projector wants it
+  // The flow changes only after the same caps held 2 s (rules.js debounceCaps); a timer looks again when the wait is over.
+  function capsDebounce(caps) {
+    const was = pdb.eff, wasReason = pdb.reason;
+    pdb = Rules.debounceCaps(pdb, caps, Date.now());
+    clearTimeout(pdbTimer);
+    if (pdb.raw !== pdb.eff || pdb.rawReason !== pdb.reason) pdbTimer = setTimeout(() => capsDebounce(caps), Rules.CAPS_DEBOUNCE_MS - (Date.now() - pdb.since) + 20);
+    if (pdb.changed) {
+      if (soLive && pdb.eff === true && was === false) { backUntil = Date.now() + Rules.BACK_MS; setTimeout(() => render(), Rules.BACK_MS + 50); }
+      console.info("greenroom: projector", was, wasReason, "->", pdb.eff, pdb.reason);
+      render();
+    }
+  }
   function targetFps() { return Rules.targetFps(macFps, chkVerdict); }
   // The target changed (the Mac's `caps`, or the connection verdict): the steady encoder moves along the ladder at once, the
   // capture follows (a lower rate is not captured for nothing), and the track fallback is tuned again.
@@ -971,20 +996,28 @@
   const hasScreenDetails = typeof window.getScreenDetails === "function";
   const screensOf = () => details ? details.screens : [];
   const curIdx = () => details ? details.screens.indexOf(details.currentScreen) : -1;
-  function plainScreens() { return screensOf().map((sc) => ({ isPrimary: !!sc.isPrimary, isInternal: sc.isInternal, left: sc.left, top: sc.top, width: sc.width, height: sc.height, availLeft: sc.availLeft, availTop: sc.availTop, availWidth: sc.availWidth, availHeight: sc.availHeight })); }
+  // Where the tab sat before it was sent anywhere: the laptop's screen. Where the browser cannot name the laptop's panel (Chrome on Linux
+  // says isInternal false for every screen) this is the answer instead (rules.js resolveInternal). Kept while the page is not full screen.
+  let laptopIdx = -1;
+  function noteLaptop() { if (!fake && details && !inFullscreen() && !wasLive) { const i = curIdx(); if (i >= 0) laptopIdx = i; } }
+  function plainScreens() { return Rules.resolveInternal(rawScreens(), laptopIdx); }
+  function rawScreens() { return screensOf().map((sc) => ({ isPrimary: !!sc.isPrimary, isInternal: sc.isInternal, left: sc.left, top: sc.top, width: sc.width, height: sc.height, availLeft: sc.availLeft, availTop: sc.availTop, availWidth: sc.availWidth, availHeight: sc.availHeight })); }
   // The facts the verdict needs about the screen the (full-screen) tab is on now.
   function bigFacts() {
     const cur = details && details.currentScreen, i = curIdx();
     const sameSize = !!cur && screensOf().some((sc, k) => k !== i && Rules.sameSize(sc, cur));
-    return { currentIsInternal: cur ? cur.isInternal : undefined, sameSize, currentIsTarget: i >= 0 && i === targetIdx };
+    const ps = plainScreens();
+    return { currentIsInternal: i >= 0 && ps[i] ? ps[i].isInternal : undefined, sameSize, currentIsTarget: i >= 0 && i === targetIdx };
   }
   function setupInputs() {
-    if (fake) return { canCapture: true, hasScreenDetails: true, isExtended: fake.ext, permission: "granted", shared: true, surface: "monitor", fullscreen: fake.fs, wasLive, wasLost,
-      currentIsInternal: false, sameSize: false, currentIsTarget: true, asked };
+    const proj = { projector: pdb.eff === true ? true : pdb.eff === false ? false : undefined, soLive,
+      roomLive: Rules.roomLiveNow({ wasLive, mode, fullscreen: inFullscreen(), extended: fake ? fake.ext : window.screen.isExtended }) };
+    if (fake) return Object.assign({ canCapture: true, hasScreenDetails: true, isExtended: fake.ext, permission: "granted", shared: true, surface: "monitor", fullscreen: fake.fs, wasLive, wasLost,
+      currentIsInternal: false, sameSize: false, currentIsTarget: true, asked }, proj);
     const f = bigFacts();
-    return { canCapture, hasScreenDetails, isExtended: window.screen.isExtended, permission: details ? "granted" : permState,
+    return Object.assign({ canCapture, hasScreenDetails, isExtended: window.screen.isExtended, permission: details ? "granted" : permState,
       shared: !!(mode === "room" && stream), surface, fullscreen: inFullscreen(), wasLive, wasLost,
-      currentIsInternal: f.currentIsInternal, sameSize: f.sameSize, currentIsTarget: f.currentIsTarget, asked };
+      currentIsInternal: f.currentIsInternal, sameSize: f.sameSize, currentIsTarget: f.currentIsTarget, asked }, proj);
   }
   // Draw the step: one big line, one quiet line, the picture, one button. Called on every event that could change the answer.
   let shownStep = "", demoStep = "";
@@ -993,7 +1026,8 @@
   function roomFacts() {
     if (fake) return { hidden: false, fullscreen: fake.fs, detailsKnown: true, currentIsInternal: false, isExtended: fake.ext };
     const cur = details && details.currentScreen;
-    return { hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), detailsKnown: !!cur, currentIsInternal: cur ? cur.isInternal : undefined, isExtended: window.screen.isExtended };
+    const f = bigFacts();
+    return { hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), detailsKnown: !!cur, currentIsInternal: f.currentIsInternal, currentIsTarget: f.currentIsTarget, isExtended: window.screen.isExtended };
   }
   function enforceRoom() {
     const show = Rules.roomVerdict(roomFacts()) === "show";
@@ -1008,14 +1042,20 @@
     picWait.then(() => { if (picHost && shownStep === step) picHost.setState(step); });
   }
   function render() {
+    noteLaptop();
     enforceRoom();
     if (scr !== "ready") return;
     const inp = setupInputs(), step = demoStep || (blocked ? "browser" : Rules.setupStep(inp));
     if (step === "live") { wasLive = true; wasLost = false; }
+    if (step === "plive") {   // live in the share flow: it stays so, whatever the Projector does next (rules.js flowFor)
+      if (!soLive) { soLive = true; if (inFullscreen()) leaveFullscreen(); }
+    }
     if (step === "lost") { wasLost = true; leaveFullscreen(); }   // the tab was moved to the laptop: off full screen, the share and the link stay
-    const v = Rules.stepView(step, { platform: PLATFORM, left: wasLive && !wasLost });
-    if (step !== shownStep) {
-      shownStep = step; showError(""); busy(el.stepBtn, false);
+    const v = Rules.stepView(step, { platform: PLATFORM, left: wasLive && !wasLost, stopped,
+      projector: pdb.eff === null ? undefined : pdb.eff, reason: pdb.reason, back: Date.now() < backUntil, quiet: trackQuiet });
+    const shareStep = step === "pshare" || step === "plive";
+    if (step !== shownStep || (shareStep && el.readyTitle.dataset.k !== v.title + "|" + v.button)) {
+      shownStep = step; el.readyTitle.dataset.k = v.title + "|" + v.button; showError(""); busy(el.stepBtn, false);
       el.readyTitle.textContent = v.title; el.readyTitle.classList.toggle("long", v.title.length > 40); el.readyLine.textContent = v.line;
       document.body.dataset.step = step; delete el.pic.dataset.fix;
       guidePictures(step);
@@ -1028,7 +1068,7 @@
       if (ind.length) { const n = document.createElement("span"); n.textContent = nowAt >= 0 ? "Step " + (nowAt + 1) + " of " + ind.length : "All set"; el.steps.appendChild(n); }
       el.stepBtn.hidden = !v.button; if (v.button) el.stepBtn.querySelector(".t").textContent = v.button;
       el.stepNo.hidden = !v.no; if (v.no) el.stepNo.textContent = v.no;
-      el.stoppedLine.hidden = !(stopped && step === "share");
+      el.stoppedLine.hidden = !(stopped && step === "share");   // (the share flow says it on its button: "Share again")
       try { el.readyTitle.focus({ preventScroll: true }); } catch (_) {}
     }
     el.leftLine.textContent = v.note || ""; el.leftLine.hidden = !v.note;
@@ -1038,16 +1078,16 @@
       el.copyLink.textContent = link; el.copyLink.hidden = !copied;
     } else el.copyLink.hidden = true;
     const gw = Rules.goWarning({ step, own: IN_OWN }); el.goWarn.textContent = gw; el.goWarn.hidden = !gw;
-    el.foot.hidden = step === "live" || step === "lost";   // "Use a different code" is for the set-up steps
+    el.foot.hidden = step === "live" || step === "lost" || step === "plive";   // "Use a different code" is for the set-up steps
     el.allowHelp.textContent = Rules.ALLOW.helpLine;
     el.allowHelp.hidden = !(step === "allow" && Rules.allowHelp({ waiting: allowSince > 0, since: allowSince, now: Date.now() }));
-    el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm");
+    el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm" || step === "plive");
     const ctlWanted = !!(presenting && mode === "room" && (step === "go" || step === "lost" || step === "confirm"));
     const ctlMine = ctlWanted && !ctlIsOpen() && controller() === "controls";
     el.ctlBtn.hidden = !ctlMine; el.ctlNote.hidden = !(ctlMine && ctl.blocked);
     ctlSync(step);
     syncRoom(step);
-    if (step === "confirm" || step === "live" || step === "go") hostSlideRender();
+    if (step === "confirm" || step === "live" || step === "go" || step === "plive") hostSlideRender();
     layoutScene();
   }
   // ---------- The callouts: arrows and chips round Chrome's own prompt and picker, computed from the real window (rules.js pickerFootprint, arrowPath)
@@ -1071,9 +1111,9 @@
     el.arrows.querySelectorAll("path,polygon").forEach((n) => { n.style.display = "none"; });
     let openCap = false, capBelow = 0;
     const busyNow = el.stepBtn.getAttribute("aria-busy") === "true";   // Chrome's real prompt or picker is open: only pointers round its predicted box
-    if (step === "share" && busyNow) {
+    if ((step === "share" || step === "pshare") && busyNow && PLATFORM !== "linux") {   // Linux: the picker is the system's own (Wayland) or differs by desktop; the words say it, no arrows
       // numbered pointers round the predicted dialog: beside it when a gutter has room, else one row below it, arrows up
-      const fp = Rules.pickerFootprint(vw, vh), names = Rules.pickerSteps(PLATFORM), gut = Math.min(fp.room.left, fp.room.right), right = fp.left + fp.width, chips = [el.chipA, el.chipB, el.chipC];
+      const fp = Rules.pickerFootprint(vw, vh), names = step === "pshare" ? Rules.pickerStepsShareOnly(PLATFORM) : Rules.pickerSteps(PLATFORM), gut = Math.min(fp.room.left, fp.room.right), right = fp.left + fp.width, chips = [el.chipA, el.chipB, el.chipC];
       const labels = names.map((n, i) => (i + 1) + "  " + n);
       if (gut >= 170) {
         chip(chips[0], labels[0], 0, 130); chip(chips[1], labels[1], 0, fp.panel.y - 14);
@@ -1099,7 +1139,7 @@
   el.fixBtn.addEventListener("click", () => { if (el.pic.dataset.fix === "1") delete el.pic.dataset.fix; else el.pic.dataset.fix = "1"; el.fixBtn.textContent = el.pic.dataset.fix === "1" ? "Hide" : "Show me where"; layoutScene(); });
   // Tell the Mac when the big screen loses the slides, and when it has them again.
   function syncRoom(step) {
-    if (!wasLive || mode !== "room") return;
+    if (!wasLive || mode !== "room" || soLive) return;
     const onBig = fake ? true : Rules.bigScreenVerdict(bigFacts()) !== "no";
     const state = Rules.roomState({ hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), onBig, extended: fake ? fake.ext : window.screen.isExtended });
     document.body.dataset.roomState = state;
@@ -1174,7 +1214,7 @@
     if (!ctl.ch) return;
     ownChan();
     step = step || document.body.dataset.step || "";
-    const live = !!(presenting && mode === "room" && scr === "ready");
+    const live = !!(presenting && mode === "room" && scr === "ready" && !soLive);
     const msg = Rules.controlsState({ live, roomState: Rules.controlsRoomState(step, live), conn: ctl.demo ? "ok" : Rules.controlsConn(el.chip.dataset.state), step, controlsOpen: ctlIsOpen() });
     const key = JSON.stringify(msg); ctl.msg = msg;
     if (key !== ctl.last) { ctl.last = key; ctlPost(msg); }
@@ -1203,7 +1243,7 @@
   // ---------- The way out on the big screen (S13.10; rules.js exitBarView). Part of #stage, so never in the capture (that is the laptop screen)
   // and nothing here is sent to the Mac except the existing Stop. Shown for 2.5 s after the mouse, a key or a touch on THIS screen.
   const bar = { lastMove: -1, closedAt: -1, wasOpen: false, fsAt: 0, force: "", fakeOpen: null, visible: false, x: null, y: null };
-  const barLive = () => (fake ? true : !!(presenting && mode === "room"));
+  const barLive = () => (fake ? true : !!(presenting && mode === "room" && !soLive));
   function barUpdate() {
     const now = Date.now(), live = barLive(), fs = inFullscreen();
     const shut = bar.fakeOpen != null ? bar.fakeOpen : ctlIsOpen();   // the controls window (what the button row looks at)
@@ -1259,27 +1299,32 @@
   function shareScreen() {
     const btn = el.stepBtn;
     if (mode || btn.disabled) return;
+    noteLaptop();
     checkAbort();
     showError("");
     if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
     let media;
     // TODO(audio): pass audio: true here (and send an audio track) when the slides' sound should reach the meeting.
-    try { media = navigator.mediaDevices.getDisplayMedia(Rules.shareOptions({ width: window.screen.width, height: window.screen.height, dpr: window.devicePixelRatio })); } catch (err) { media = Promise.reject(err); }
+    const so = Rules.setupStep(setupInputs()) === "pshare";   // the share flow: any screen, window or tab, no verdict
+    try { media = navigator.mediaDevices.getDisplayMedia((so ? Rules.shareOnlyOptions : Rules.shareOptions)({ width: window.screen.width, height: window.screen.height, dpr: window.devicePixelRatio })); } catch (err) { media = Promise.reject(err); }
     const my = ++shareGen;
     busy(btn, true, "Waiting for your browser…");
     media.then((s) => {
       busy(btn, false);
       if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
       const track = s.getVideoTracks()[0];
-      const verdict = Rules.shareVerdict({ surface: (track.getSettings() || {}).displaySurface, settings: track.getSettings(), screens: plainScreens(), dpr: window.devicePixelRatio });
+      const verdict = so ? { ok: true } : Rules.shareVerdict({ surface: (track.getSettings() || {}).displaySurface, settings: track.getSettings(), screens: plainScreens(), dpr: window.devicePixelRatio });
       if (!verdict.ok) {   // a tab, a window, or the big screen when the laptop screen is needed: stop it, say so, offer another go
         s.getTracks().forEach((t) => t.stop());
         showError(verdict.note); el.errorAgain.textContent = verdict.again; el.errorAgain.hidden = false;
         el.errorAgain.onclick = () => shareScreen();
         return;
       }
-      stream = s; surface = "monitor"; regrabTries = 0; tShare(); tMark("picked"); mode = "room"; presenting = true; stopped = false;
-      track.addEventListener("ended", () => { if (stream === s && mode === "room") stopPresenting(""); });   // the browser's "Stop sharing"
+      stream = s; surface = so ? ((track.getSettings() || {}).displaySurface || "") : "monitor"; trackQuiet = false; regrabTries = 0; tShare(); tMark("picked"); mode = "room"; presenting = true; stopped = false;
+      track.addEventListener("ended", () => { if (stream === s && mode === "room") stopPresenting(""); });   // the browser's "Stop sharing", or the shared window or screen went away
+      // A hidden or minimised window may stop its frames while the track lives: the Mac shows the calm card after 3 s and tells the crew after 10 s.
+      track.addEventListener("mute", () => { if (stream !== s) return; trackQuiet = true; sendControl({ type: "quiet", on: true }); render(); });
+      track.addEventListener("unmute", () => { if (stream !== s) return; trackQuiet = false; sendControl({ type: "quiet", on: false }); render(); });
       el.roomVideo.srcObject = s; el.roomVideo.muted = true;   // plays on the big screen only; hidden here, so there is no mirror
       try { const p = el.roomVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
       cropBegin();
@@ -1296,10 +1341,10 @@
     if (ctl.demo && step !== "browser" && !demoStep && moveToOwnWindow("", () => { screen("ready"); })) return;   // the localhost demo behaves the same: its own window first
     if (step === "browser") { try { navigator.clipboard.writeText(presenterLink()).then(() => { copied = true; render(); }, () => {}); } catch (_) {} }
     else if (step === "allow") allowScreens();
-    else if (step === "share") shareScreen();
+    else if (step === "share" || step === "pshare") shareScreen();
     else if (step === "go") goBig();
     else if (step === "confirm") { asked = "yes"; render(); }
-    else if (step === "live") stopPresenting("");
+    else if (step === "live" || step === "plive") stopPresenting("");
   });
   el.stepNo.addEventListener("click", () => notThisScreen());
   // Every 5 s while video is sent: what the encoder is really doing, to the Mac's session log (nothing shown here).
@@ -1608,6 +1653,10 @@
       }
       if (q.get("bar")) { bar.force = q.get("bar") === "alert" ? "alert" : "1"; bar.fakeOpen = bar.force === "alert" || q.get("ctl") === "0" ? false : true; }
       stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
+      // The Projector, for screenshots: ?projector=1|0 (&reason=noDisplay, &back=1, &quiet=1). Pins what the Mac's `caps` would say.
+      if (q.get("projector") !== null) { pdb = Rules.debounceCaps(null, { projector: q.get("projector") === "1", reason: q.get("reason") || "" }, Date.now()); capsKnown = true; }
+      if (q.get("back") === "1") backUntil = Date.now() + 36e5;
+      if (q.get("quiet") === "1") trackQuiet = true;
       if (q.get("fake") === "letterbox" || bar.force) { fake = { fs: true, ext: true }; fakeLetterbox(); wasLive = true; mode = "room"; document.body.classList.add("fakeroom"); fakeButton(); }
       if (st === "auto") { ctl.demo = true; controlOpen = true; ended = true; setPill("live", "Test mode: nothing is sent"); } else if (!fake) demoStep = st;
       if (st !== "auto") {   // a pinned step never moves on by itself: say so, and offer the real check
@@ -1617,6 +1666,6 @@
       }
       el.chip.hidden = true; screen("ready"); return;
     } }
-  if (!window.RTCPeerConnection) { busy(el.codeBtn, true); codeMsg("This browser cannot present. Use a recent Ulaa, Chrome or Edge.", true); }
+  if (!window.RTCPeerConnection) { busy(el.codeBtn, true); codeMsg("This browser cannot present. Try Chrome.", true); }
   }
 })();

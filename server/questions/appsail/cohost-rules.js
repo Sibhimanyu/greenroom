@@ -27,13 +27,13 @@ const MAX_REPLY = 500;      // rules.js
 const MAX_QUESTION = 280;   // the audience limit (rules.js)
 
 const RATE = {
-  actionsPerMinute: 120, chunksPerMinute: 400, pollsPerMinute: 120, uploadsPerHour: 12,
+  titlesPerMinute: 10, reactionSetsPerMinute: 30, actionsPerMinute: 120, chunksPerMinute: 400, pollsPerMinute: 120, uploadsPerHour: 12,
   previewMinGapMs: 250, levelsMinGapMs: 250, stateMinGapMs: 50,
 };
 const MAX_STREAMS_PER_COHOST = 2;
 const MAX_HOST_STREAMS = 2;
 const MAX_STREAMS_TOTAL = 600;        // a moderator holds one stream; 200 of them plus operators fit with room to spare
-const MAX_STREAMS_PER_IP = 8;
+const MAX_STREAMS_PER_IP = 50;        // a classroom behind one Wi-Fi shares one address; the total and per-co-host caps still guard memory
 const MAX_ROOMS = 2000;
 const ACK_KEEP = 50;
 const ACTION_STALE_MS = 30 * 1000;     // the Mac refuses actions older than this (spec C7)
@@ -104,6 +104,25 @@ function validateAction(body) {
   return { ok: true, action: { id, rev, type: body.type, ...clean } };
 }
 
+// POST /question {cid?, action, questionId?, text?, on?}: crew question moderation straight to the server (never through the Mac).
+const Q_ID_ACTIONS = ['edit', 'reply', 'show', 'hide', 'answered', 'remove', 'reopen', 'restore'];
+const Q_ACTIONS = ['add', 'clear', 'everyoneSees', 'startFresh'].concat(Q_ID_ACTIONS);
+const Q_STATUS = { show: 'shown', hide: 'new', answered: 'answered', remove: 'hidden', reopen: 'new', restore: 'new' };
+const Q_FROM = { hide: ['shown'], reopen: ['answered'], restore: ['hidden'] };   // what a status must be to change (others: nothing to do)
+function validateQuestionCall(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'bad request' };
+  if (typeof body.action !== 'string' || !Q_ACTIONS.includes(body.action)) return { ok: false, error: 'unknown action' };
+  const call = { action: body.action };
+  if (body.action === 'add') { call.cid = cidOf(body.cid); if (!call.cid) return { ok: false, error: 'bad cid' }; }
+  else if (body.cid !== undefined) { call.cid = cidOf(body.cid); if (!call.cid) return { ok: false, error: 'bad cid' }; }
+  if (Q_ID_ACTIONS.includes(body.action)) { call.questionId = typeof body.questionId === 'string' && /^[0-9]{6,24}$/.test(body.questionId) ? body.questionId : null; if (!call.questionId) return { ok: false, error: 'bad question' }; }
+  if (['add', 'edit', 'reply'].includes(body.action)) { if (typeof body.text !== 'string' || body.text.length > 2000) return { ok: false, error: 'bad request' }; call.text = body.text; }
+  if (body.action === 'everyoneSees') { if (typeof body.on !== 'boolean') return { ok: false, error: 'bad request' }; call.on = body.on; }
+  return { ok: true, call };
+}
+const cleanQuestionText = (t) => String(t).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+const questionCap = (action) => (action === 'startFresh' ? 'startFresh' : 'questions');
+
 // ---- Roles (docs/specs/stage-cohost.md C10). The host is "host"; everyone admitted is "operator" or "moderator".
 const ROLES = ['operator', 'moderator'];
 const DEFAULT_ROLE = 'moderator';
@@ -165,6 +184,18 @@ function validateNoteChange(body) {
   const text = cleanBody(body.text, MAX_NOTE);
   if (!text) return { ok: false, error: tooLong(body.text, MAX_NOTE) ? 'A note is at most 2000 characters.' : 'Type the note first.' };
   return { ok: true, cid, text };
+}
+// A reaction on a note: a fixed set (shown as thumbs up, check mark, eyes, exclamation mark).
+const REACTIONS = ['+1', 'done', 'on-it', 'important'];
+const isReaction = (r) => typeof r === 'string' && REACTIONS.includes(r);
+// POST /note/<id>/react {cid, reaction, on: true|false}
+function validateReaction(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad request' };
+  const cid = cidOf(body.cid);
+  if (!cid) return { ok: false, error: 'bad cid' };
+  if (!isReaction(body.reaction)) return { ok: false, error: 'bad reaction' };
+  if (typeof body.on !== 'boolean') return { ok: false, error: 'bad request' };
+  return { ok: true, cid, reaction: body.reaction, on: body.on };
 }
 // POST /message {cid, to, text}; `to` is a crew id or "host"
 function validateMessage(body) {
@@ -278,7 +309,7 @@ function uploadRoomFor(size, roomBytes, allBytes) {
 module.exports = {
   MAX_COHOSTS, MAX_OPERATORS, MAX_MODERATORS, ROLES, DEFAULT_ROLE, NEEDS_OPERATOR, OPERATORS_SEE_PICTURE, CAPS, ACTION_CAP, can, actionAllowed, isRole, seatFree,
   MAX_MESSAGE, MAX_NOTES_PER_SESSION, MAX_MESSAGES_PER_SESSION, RECORD_WRITES_PER_MINUTE, RECORDS_PER_CALL, MAC_ONLINE_MS,
-  validateNoteCreate, validateNoteChange, validateMessage, canChangeNote, visibleTo, takeSeconds, parseDoneSeq,
+  Q_ACTIONS, Q_STATUS, Q_FROM, validateQuestionCall, questionCap, cleanQuestionText, REACTIONS, isReaction, validateReaction, validateNoteCreate, validateNoteChange, validateMessage, canChangeNote, visibleTo, takeSeconds, parseDoneSeq,
   MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_NAME, MAX_STATE_JSON, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_THUMBS,
   CHUNK_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_TOTAL, MAX_UPLOAD_ALL_ROOMS, uploadRoomFor, UPLOAD_OPEN_TTL_MS, UPLOAD_READY_TTL_MS, MAX_NOTE, RATE, MAX_STREAMS_PER_COHOST,
   MAX_HOST_STREAMS, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP, MAX_ROOMS, ACK_KEEP, ACTION_STALE_MS, ACTION_TYPES, SERVER_ACTIONS,

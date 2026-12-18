@@ -470,7 +470,18 @@ test('rooms end with the questions room; expiry follows the questions session', 
   assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'x' } })).status, 404);
 });
 
-test('stream caps: 2 per co-host (newest wins), 8 per IP', async () => {
+test('stream caps: 50 per IP (a classroom behind one Wi-Fi), the 51st is refused, another IP is not', async () => {
+  const c = await setup();
+  assert.strictEqual(C.MAX_STREAMS_PER_IP, 50);
+  const open = async (k, ip) => { const r = fakeRes(); return c.cohost.subscribe(r, (await c.call('GET', `/${c.code}/stream`, { query: k.q })).stream, { ip }); };
+  const crew = [];
+  for (let i = 0; i < 26; i++) crew.push(await joined(c, 'P' + i, { role: 'moderator' }));   // a co-host holds 2 streams at most: 25 people fill 50
+  for (const k of crew.slice(0, 25)) { assert.ok(await open(k, '9.9.9.9')); assert.ok(await open(k, '9.9.9.9')); }
+  assert.strictEqual(await open(crew[25], '9.9.9.9'), false);
+  assert.strictEqual(await open(crew[25], '8.8.8.8'), true);
+});
+
+test('stream caps: 2 per co-host (newest wins)', async () => {
   const c = await setup();
   const a = await joined(c);
   const open = async (ip) => { const r = fakeRes(); const ok = c.cohost.subscribe(r, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip }); return { r, ok }; };

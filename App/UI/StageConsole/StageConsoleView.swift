@@ -58,6 +58,11 @@ struct StageConsoleActions {
     var setMacSound: (Bool) -> Void = { _ in }
     /// Saves the note being typed, at the moment its first key was pressed.
     var commitNote: () -> Void = {}
+    /// Crew messages (C9): send one (crew id, words; nil back means sent, else the sentence to show), mark a conversation read.
+    var sendMessage: (String, String) async -> String? = { _, _ in nil }
+    var markMessagesRead: (String) -> Void = { _ in }
+    /// The host's reaction to a note: the note's service id, the reaction key, on or off. Nil back means done.
+    var reactToNote: (String, String, Bool) async -> String? = { _, _, _ in nil }
     /// Clip the last N minutes (1, 2 or 5; `ClipRules`): marks the recording, or cuts from the clip buffer. Says how it went.
     var clip: (Int) async -> ClipOutcome = { _ in .noSession }
     /// The Projector button (S10.8): opens or closes the Projector on the extended display.
@@ -150,6 +155,12 @@ struct StageConsoleModel {
     var notesSaved = 0
     /// Why no note can be taken now (`NotesRules.block`, the one rule); nil while a take is open.
     var notesBlock: String? = nil
+    /// The notes thread, oldest first, each with its author (the host's own as "You"), clock, take time and reactions.
+    var noteLines: [NoteLine] = []
+    /// Private messages with the crew (C9).
+    var messages = CrewMessagesState()
+    /// Where the Messages panel begins (the render's way to show it open, or inside a thread; the app leaves it alone).
+    var messagesStart: (showing: Bool, thread: String?) = (false, nil)
     /// Whether Clip works now, and why not (`ClipRules.availability`).
     var clip = ClipRules.Availability.ready
 
@@ -466,7 +477,9 @@ struct StageConsoleSidebar: View {
         case .cohost:
             guard let r = model.cohost.requests.first else { return nil }
             return ScanToJoinKnock(text: CoHostRules.knockLine(r.label),
-                                   allow: { model.actions.cohostAllow(r.id); teamQR = nil }, decline: { model.actions.cohostDecline(r.id) })
+                                   allow: { model.actions.cohostAllow(r.id); teamQR = nil }, decline: { model.actions.cohostDecline(r.id) },
+                                   secondaryAllow: CoHostRules.canMakeOperator(model.cohost.people)
+                                    ? (title: CoHostRules.makeOperatorTitle, action: { model.actions.cohostAllowAsOperator(r.id); teamQR = nil }) : nil)
         }
     }
 
@@ -801,6 +814,13 @@ struct StageConsoleContent: View {
     let model: StageConsoleModel
     let program: ProgramPreviewFeed
     @Binding var draft: String
+    /// The notes card shows Messages instead of Notes (C9).
+    @State private var showsMessages: Bool
+
+    init(model: StageConsoleModel, program: ProgramPreviewFeed, draft: Binding<String>) {
+        self.model = model; self.program = program; _draft = draft
+        _showsMessages = State(initialValue: model.messagesStart.showing)
+    }
 
     private static let gap: CGFloat = 16
     private static let cardsHeight: CGFloat = 214   // two rows: layouts, then the screen (S15.8)
@@ -814,9 +834,9 @@ struct StageConsoleContent: View {
                     questionsCard.frame(maxHeight: .infinity)
                     // Notes fold to their title while nothing records: then the card is only as tall as that (no gap under
                     // Questions, which takes the room), and it opens to its height when a take starts.
-                    notesCard.frame(height: model.notesBlock == nil ? max(220, geo.size.height * 0.44) : nil)
+                    notesCard.frame(height: model.notesBlock == nil || showsMessages ? max(220, geo.size.height * 0.44) : nil)
                 }
-                .animation(Collapse.animation, value: model.notesBlock == nil)
+                .animation(Collapse.animation, value: model.notesBlock == nil || showsMessages)
                 .frame(width: right)
             }
             .padding(Self.gap)
@@ -1002,26 +1022,39 @@ struct StageConsoleContent: View {
         let block = model.notesBlock
         return ConsoleCard {
             VStack(alignment: .leading, spacing: 8) {
-                ConsoleEyebrow(title: "Notes", minHeight: 22) { clipControl }
-                if let block {
-                    // Not recording: the card folds to its title and this one quiet line (NotesRules).
-                    Text(block).font(.system(size: 12)).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    CrewTabs(showsMessages: $showsMessages, unread: model.messages.unread)
+                    Spacer(minLength: 6)
+                }
+                .frame(minHeight: 22)
+                if !showsMessages { clipControl }
+                if showsMessages {
+                    CrewMessagesPanel(state: model.messages, send: model.actions.sendMessage, markRead: model.actions.markMessagesRead, open: model.messagesStart.thread)
                 } else {
-                    ConsoleTextArea(placeholder: NotesRules.prompt(clock: model.noteStamp), text: $draft)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    HStack {
-                        Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        Button("Save note") { model.actions.commitNote() }
-                            .controlSize(.small)
-                            .keyboardShortcut(.return, modifiers: .command)
-                            .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
-                            .help("Saves the note at the moment you began typing (\u{2318}Return).")
+                    if !model.noteLines.isEmpty {
+                        CrewNotesThread(lines: model.noteLines, react: model.actions.reactToNote)
+                            .frame(maxWidth: .infinity, maxHeight: block == nil ? 150 : 110)
+                    }
+                    if let block {
+                        // Not recording: the card folds to its title and this one quiet line (NotesRules).
+                        Text(block).font(.system(size: 12)).foregroundStyle(.secondary)
+                    } else {
+                        ConsoleTextArea(placeholder: NotesRules.prompt(clock: model.noteStamp), text: $draft)
+                            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
+                        HStack {
+                            Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Button("Save note") { model.actions.commitNote() }
+                                .controlSize(.small)
+                                .keyboardShortcut(.return, modifiers: .command)
+                                .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
+                                .help("Saves the note at the moment you began typing (\u{2318}Return).")
+                        }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: block == nil ? .infinity : nil, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: block == nil || showsMessages ? .infinity : nil, alignment: .topLeading)
             .animation(Collapse.animation, value: block == nil)
         }
     }

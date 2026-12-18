@@ -85,6 +85,9 @@ enum RoomScreen {
     private static var renderer: ProjectorRenderer?
 
     static var isOpen: Bool { window != nil }
+    /// S27 (E2): the room display is gone and the Projector waits for one. The window is closed (never moved onto the main
+    /// screen); `roomScreenID` keeps the display it was on, so it goes back there, else to the first one that is not the main screen.
+    private static var waitingForDisplay = false
 
     /// Called on the main actor after the window opens or closes by any route (the Stage console's button, the Views
     /// menu, a layout, the display going away), so the coordinator's program-viewer set follows `isOpen`.
@@ -101,7 +104,7 @@ enum RoomScreen {
     /// `trigger` (R45): an explicit pass (Start, a workspace, Snap Back) puts a Projector the owner moved
     /// back; any other pass leaves it as the owner left it.
     static func place(frame: NSRect, rect: UnitRect, screenID: String, hidden: Bool, trigger: PlacementTrigger = .start) {
-        guard DisplayResolver.screen(forUUID: screenID) != nil else { close(); return }
+        guard DisplayResolver.screen(forUUID: screenID) != nil else { close(waiting: waitingForDisplay); return }
         roomScreenID = screenID
         let win = window ?? makeWindow()
         let fullScreen = win.styleMask.contains(.fullScreen)
@@ -147,7 +150,7 @@ enum RoomScreen {
     /// R88.2: the Views menu's Projector item. Open: closes it. Closed: opens it filling the first display that is not
     /// the main one (nothing when there is none). A layout that places a Projector takes it over on its next apply.
     static func toggleOnSecondDisplay() {
-        if isOpen { OwnerClosed.ledger.ownerClosed(.projector); close(); return }
+        if isOpen || waitingForDisplay { OwnerClosed.ledger.ownerClosed(.projector); close(); return }
         guard !DisplayResolver.hasMirroredDisplay(),
               let screen = DisplayResolver.firstSecondaryScreen(),
               let id = DisplayResolver.displayID(of: screen),
@@ -155,10 +158,14 @@ enum RoomScreen {
         place(frame: screen.frame, rect: .full, screenID: uuid, hidden: false)
     }
 
-    static func close() {
+    /// `waiting`: closed only because its display went away (S27): the display watcher stays, to bring it back.
+    static func close(waiting: Bool = false) {
         stopSources()
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+        if !waiting {
+            if waitingForDisplay { waitingForDisplay = false; PresentationFeed.shared.setProjectorWaitingForDisplay(false) }
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+        }
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
         occlusionObserver = nil
         healthTimer?.invalidate()
@@ -235,14 +242,36 @@ enum RoomScreen {
         }
     }
 
-    /// The room display going away closes the window quietly.
+    /// The room display going away closes the window and the Projector waits for a display (S27, E2); one coming back puts it
+    /// on the same display, else the first that is not the main screen. The presenter's share is never touched by either.
     private static func watchDisplays() {
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                if DisplayResolver.screen(forUUID: roomScreenID) == nil { close() }
-            }
+            MainActor.assumeIsolated { displaysChanged() }
+        }
+    }
+
+    private static func displaysChanged() {
+        let main = CGMainDisplayID()
+        let displays: [ProjectorStateRules.Display] = NSScreen.screens.compactMap { screen in
+            guard let id = DisplayResolver.displayID(of: screen), let uuid = DisplayResolver.uuidString(for: id) else { return nil }
+            return ProjectorStateRules.Display(uuid: uuid, isMain: id == main)
+        }
+        switch ProjectorStateRules.onDisplaysChanged(open: window != nil, waiting: waitingForDisplay, roomUUID: roomScreenID, displays: displays) {
+        case .nothing: break
+        case .waitForDisplay:
+            log("its display went away; waiting for one.")
+            waitingForDisplay = true
+            PresentationFeed.shared.setProjectorWaitingForDisplay(true)
+            close(waiting: true)
+        case .reopen(let uuid):
+            guard let screen = DisplayResolver.screen(forUUID: uuid) else { return }
+            log("a display is back; the Projector goes there.")
+            roomScreenID = uuid
+            place(frame: screen.frame, rect: .full, screenID: uuid, hidden: false)
+            waitingForDisplay = false
+            PresentationFeed.shared.setProjectorWaitingForDisplay(false)
         }
     }
 

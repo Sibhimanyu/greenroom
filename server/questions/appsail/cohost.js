@@ -18,6 +18,8 @@
 //   POST /api/cohost/<code>/records/done  {seq}                    -> {ok, done}   (the Mac has everything up to seq: K4.2)
 //   host GET .../records?after=  every note and message {records, last}; host POST .../note, .../note/<id>, .../message: as the crew's, `by`/`from` is the host
 //   (the host stream also carries event `record` {record}, SSE id = seq, replayed after ?records=<seq>; built locally, not deployed: docs/specs/crew-catalyst-sync.md)
+//   GET  /api/cohost/<code>/reactions?after=<bucket_ms>   closed audience-reaction buckets {buckets:[{t,take,counts}], last, more, open}   (host key; the Mac saves them)
+//   host stream also nudges (seq 0, no SSE id): {type:"reactions"} at most every 5 s, {type:"reactionSet", data:{enabled, emoji}}, {type:"title", data:{title, by}}
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
 //   POST /api/cohost/join                 {code, name, device?, cohostToken?} -> {code, id, knockId?, cohostToken}   (the code is the session code, digits; no invite link)
@@ -25,8 +27,13 @@
 //   GET  /api/cohost/<code>/stream        SSE: state, preview, cohosts, levels, ack, bye   |   GET .../poll?rev=&ack=
 //   GET  /api/cohost/<code>/preview       latest JPEG        |   GET .../thumb/<key>   (403 "Only operators see the live picture." for a moderator: no preview, thumbnail or levels for moderators; `watching` counts operators only)
 //   POST /api/cohost/<code>/action        {id, rev, type, ...args} -> {ok, seq}   (403 "That needs an operator." for an operator-only type from a moderator)
+//   GET|POST /api/cohost/<code>/reaction-set  {enabled?: bool, emoji?: [5 distinct single emoji]} -> {ok, enabled, emoji}   (host key or ANY crew member; GET reads; audience reactions, stage-mode.md S9)
+//   POST /api/cohost/<code>/title    {title}   -> {ok, title}   (host key or an operator; 403 "That needs an operator." for a moderator; 1 to 80 characters; the session's name)
+//   the crew stream also carries `reactions` {t, recent, total} (<= 1/s while taps come in), `reactionSet` {enabled, emoji, by?} and `title` {title, by}
+//   POST /api/cohost/<code>/question {cid?, action, questionId?, text?, on?} -> {ok, ...}   (crew question moderation, straight to the server; crew.md K8)
 //   POST /api/cohost/<code>/note          {cid, text}              -> 201 {record}   (K2/K3; the same cid again returns the first record)
 //   POST /api/cohost/<code>/note/<id>     {cid, text} | {cid, deleted}  -> {record}   (author or host only)
+//   POST /api/cohost/<code>/note/<id>/react {cid, reaction, on}  -> {record}   (reaction: +1|done|on-it|important; one entry per person per reaction; a new version of the note; 404 on a deleted note)
 //   POST /api/cohost/<code>/message       {cid, to, text}          -> 201 {record}   (to = a crew id or "host"; private to the two)
 //   GET  /api/cohost/<code>/records?after=<seq>  -> {records, last}   (all notes, only this person's messages)
 //   the crew stream also carries `record` {record} (SSE id = seq, replayed after ?records=<seq>) and `mac` {online, seenAt} (K5)
@@ -40,7 +47,7 @@ const R = require('./rules');
 const C = require('./cohost-rules');
 const { findTeamSession } = require('./team');
 const S = require('./stage-rules');
-const { hashKey, sameHash } = require('./core');
+const { hashKey, sameHash, handle: coreHandle } = require('./core');
 
 // ?records=<seq> on a stream asks for the records after seq to be replayed (absent: none, the page pulls GET /records).
 const recordsAfterOf = (q) => (q && q.records !== undefined && /^\d+$/.test(String(q.records)) ? parseInt(q.records, 10) : null);
@@ -170,10 +177,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const r = room.recs;
     rec.seq = r.seq + 1;
     const item = { record: rec, cid, cidBy: actor.id };
-    if (hasRecordStore(store)) await store.insertCrewRecord(room.storeCode, { ...item, keyHash: room.hostHash });
+    // The store answers false when its table or a column does not exist yet: the record then lives in memory only.
+    let stored = 'catalyst';
+    if (hasRecordStore(store)) { if ((await store.insertCrewRecord(room.storeCode, { ...item, keyHash: room.hostHash })) === false) stored = 'memory'; }
     absorb(r, item);
     publishRecord(room, rec);
-    return rec;
+    return stored === 'memory' ? { rec, memory: true } : { rec };
   }
   const SAVE_FAILED = 'That could not be saved. Try again.';
   // Every record write: POST /note, /note/<id>, /message (crew or host).
@@ -181,12 +190,17 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return serial(room, async () => {
       try { await loadRecords(room, store); } catch (_) { return err(503, SAVE_FAILED); }
       const r = room.recs;
-      const v = kind === 'message' ? C.validateMessage(body) : noteId ? C.validateNoteChange(body) : C.validateNoteCreate(body);
+      const v = kind === 'react' ? C.validateReaction(body) : kind === 'message' ? C.validateMessage(body) : noteId ? C.validateNoteChange(body) : C.validateNoteCreate(body);
       if (!v.ok) return err(400, v.error);
       const dup = r.byId.get(r.cids.get(actor.id + ':' + v.cid));
       if (dup) return out(200, { record: { ...dup, cid: v.cid }, duplicate: true });
       let prev = null;
-      if (kind === 'note' && noteId) {
+      if (kind === 'react') {
+        prev = r.byId.get(noteId);
+        if (!prev || prev.kind !== 'note' || prev.deleted) return err(404, 'That note is gone.');
+        const have = (prev.reactions && prev.reactions[v.reaction]) || [];
+        if (have.some((p) => p.id === actor.id) === v.on) return out(200, { record: { ...prev, cid: v.cid }, unchanged: true });
+      } else if (kind === 'note' && noteId) {
         prev = r.byId.get(noteId);
         if (!prev || prev.kind !== 'note') return err(404, 'That note is gone.');
         if (!C.canChangeNote(prev, actor)) return err(403, 'Only the author or the host can change this note.');
@@ -199,13 +213,20 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       } else if (!noteId && r.notes >= C.MAX_NOTES_PER_SESSION) return err(413, 'This session has reached 600 notes.');
       if (!C.rateOk(rate, now, C.RECORD_WRITES_PER_MINUTE)) return err(429, 'Slow down a little, then try again.');
       let rec;
-      if (kind === 'message') rec = { kind: 'message', seq: 0, id: 'm' + hex(6), from: whoOf(actor), to: v.to, text: v.text, at: now };
-      else if (!noteId) rec = { kind: 'note', seq: 0, id: 'n' + hex(6), by: whoOf(actor), text: v.text, at: now, take: C.takeSeconds(room.state && room.state.state, room.stateAt, now), editedAt: null, deleted: false };
+      if (kind === 'react') {
+        const reactions = { ...(prev.reactions || {}) };
+        const list = (reactions[v.reaction] || []).filter((p) => p.id !== actor.id);
+        if (v.on) list.push({ id: actor.id, name: actor.name });
+        if (list.length) reactions[v.reaction] = list; else delete reactions[v.reaction];
+        rec = { ...prev, seq: 0, reactions };
+      } else if (kind === 'message') rec = { kind: 'message', seq: 0, id: 'm' + hex(6), from: whoOf(actor), to: v.to, text: v.text, at: now };
+      else if (!noteId) rec = { kind: 'note', seq: 0, id: 'n' + hex(6), by: whoOf(actor), text: v.text, at: now, take: C.takeSeconds(room.state && room.state.state, room.stateAt, now), editedAt: null, deleted: false, reactions: {} };
       else if (typeof v.deleted === 'boolean') rec = { ...prev, seq: 0, deleted: v.deleted, editedAt: now };
       else rec = { ...prev, seq: 0, text: v.text, editedAt: now };
       rec.cid = v.cid;   // the writer's client id rides on every version, so a page can match a stream echo to its outbox item
-      try { await commitRecord(room, store, actor, v.cid, rec); } catch (_) { return err(503, SAVE_FAILED); }
-      return out(noteId ? 200 : 201, { record: rec });
+      let done;
+      try { done = await commitRecord(room, store, actor, v.cid, rec); } catch (_) { return err(503, SAVE_FAILED); }
+      return out(noteId ? 200 : 201, done.memory ? { record: rec, stored: 'memory' } : { record: rec });
     });
   }
   // The session is over (it expired) and the Mac said it has every record: forget them (K4.2). Never for a room the Mac did not cover.
@@ -287,9 +308,96 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const c = cohostByToken(room, headers['x-cohost-token'] || query.t);
     return c && c.state === 'allowed' ? c : null;
   };
-  const newCohostRate = () => ({ actions: [], chunks: [], polls: [], uploads: [], records: [] });
+  const newCohostRate = () => ({ actions: [], chunks: [], polls: [], uploads: [], records: [], titles: [], sets: [] });
 
-  async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null }) {
+  // ---- Audience reactions and the session's name: fan-out to the crew stream and a nudge to the Mac (reactions.js calls these hooks).
+  const roomOfAudience = (code) => { for (const r of rooms.values()) if (r.audienceCode === code) return r; return null; };
+  // A nudge on the host stream: seq 0 and NO SSE id, so it never moves the Mac's action position (like `record`).
+  function hostNudge(room, type, data, now) {
+    const text = C.frame('host', { seq: 0, type, data, at: now });
+    for (const e of room.hostStreams) { try { e.res.write(text); } catch (_) { /* gone */ } }
+  }
+  const takeFor = (code, now) => { const r = roomOfAudience(code); return r ? C.takeSeconds(r.state && r.state.state, r.stateAt, now) : null; };
+  const reactionsEvent = (code, payload) => { const r = roomOfAudience(code); if (r) send(r, 'reactions', payload); };
+  const reactionsNudge = (code) => { const r = roomOfAudience(code); if (r) hostNudge(r, 'reactions', {}, clock()); };
+
+  // ---- Question moderation by the crew, straight to the server (the Mac follows through the question stream). The same code as the
+  // host's own calls (core.js) runs with `trusted`, after the role is checked here. A question must belong to this room's session.
+  async function questionCall(room, me, body, store, now, cache, notify) {
+    const v = C.validateQuestionCall(body);
+    if (!v.ok) return err(400, v.error);
+    const call = v.call;
+    if (!C.can(me.role || C.DEFAULT_ROLE, C.questionCap(call.action))) return err(403, C.NEEDS_OPERATOR);
+    if (!C.rateOk(me.rate.actions, now, C.RATE.actionsPerMinute)) return err(429, 'Slow down a little, then try again.');
+    const aud = room.audienceCode;
+    const run = (method, path, b) => coreHandle({ method, path: '/api/questions' + path, body: b, store, now, cache, notify, trusted: true, headers: {}, limits: null, ip: 'crew' });
+    const by = { id: me.id, name: me.name };
+    const tell = (data) => send(room, 'question', { action: call.action, by, at: now, ...data });
+    const fail = (r) => err(r.status, (r.body && r.body.error) || 'That did not go through.');
+    if (call.action === 'add') {
+      const key = me.id + ':' + call.cid;
+      if (room.qcids.has(key)) return out(200, { ok: true, id: room.qcids.get(key), duplicate: true });
+      const r = await run('POST', `/session/${aud}/question`, { text: call.text, name: '', deviceId: 'crew-' + me.id });
+      if (r.status !== 201) return fail(r);
+      room.qcids.set(key, r.body.id);
+      while (room.qcids.size > 500) room.qcids.delete(room.qcids.keys().next().value);
+      tell({ id: r.body.id, text: C.cleanQuestionText(call.text), status: 'new' });
+      return out(201, { ok: true, id: r.body.id, status: 'new' });
+    }
+    if (call.action === 'everyoneSees') {
+      const r = await run('POST', `/session/${aud}/settings`, { everyoneSees: call.on });
+      if (r.status !== 200) return fail(r);
+      tell({ on: call.on });
+      return out(200, { ok: true, everyoneSees: call.on });
+    }
+    if (call.action === 'startFresh') {
+      const r = await run('POST', `/session/${aud}/open`, {});
+      if (r.status !== 200) return fail(r);
+      tell({});
+      return out(200, { ok: true });
+    }
+    const shownIds = async () => {
+      const r = await run('GET', `/session/${aud}/questions`, undefined);
+      return r.status === 200 ? r.body.questions.filter((q) => q.status === 'shown').map((q) => q.id) : null;
+    };
+    const setStatus = (id, status) => run('POST', `/question/${id}/status`, { status });
+    if (call.action === 'clear') {
+      const ids = await shownIds();
+      if (!ids) return err(503, 'Try again in a moment.');
+      for (const id of ids) { const r = await setStatus(id, 'new'); if (r.status !== 200) return fail(r); }
+      tell({ cleared: ids });
+      return out(200, { ok: true, cleared: ids });
+    }
+    // Every other action names a question, which must be this session's own.
+    const hit = cache && cache.findQuestion(call.questionId);
+    const q = hit ? hit.q : await store.getQuestion(call.questionId);
+    if (!q || q.session_code !== aud) return err(404, 'That question is gone.');
+    if (call.action === 'edit' || call.action === 'reply') {
+      const r = await run('POST', `/question/${q.id}/${call.action}`, { text: call.text });
+      if (r.status !== 200) return fail(r);
+      tell({ id: q.id, ...(call.action === 'edit' ? { text: r.body.text } : { reply: r.body.reply }) });
+      return out(200, { ok: true, id: q.id, ...(call.action === 'edit' ? { text: r.body.text } : { reply: r.body.reply }) });
+    }
+    const to = C.Q_STATUS[call.action];
+    const need = C.Q_FROM[call.action];
+    if (need && !need.includes(q.status)) return out(200, { ok: true, id: q.id, status: q.status, unchanged: true });
+    if (q.status === to && call.action !== 'show') return out(200, { ok: true, id: q.id, status: to, unchanged: true });
+    let cleared = [];
+    if (call.action === 'show') {
+      // Exactly one question is on the room screen: whatever else was shown goes back to new first, as on the Mac.
+      const ids = await shownIds();
+      if (!ids) return err(503, 'Try again in a moment.');
+      cleared = ids.filter((id) => id !== q.id);
+      for (const id of cleared) { const r = await setStatus(id, 'new'); if (r.status !== 200) return fail(r); }
+      if (q.status === 'shown') { tell({ id: q.id, status: 'shown', cleared }); return out(200, { ok: true, id: q.id, status: 'shown', cleared }); }
+    }
+    const r = await setStatus(q.id, to);
+    if (r.status !== 200) return fail(r);
+    tell({ id: q.id, status: to, cleared });
+    return out(200, { ok: true, id: q.id, status: to, ...(cleared.length ? { cleared } : {}) });
+  }
+
+  async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null, cache = null, notify = () => {}, reactions = null }) {
     const parts = String(path || '/').replace(/^\/api\/cohost(?=\/|$)/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch (_) { return ''; } });
     if (rooms.size > C.MAX_ROOMS / 2) sweep(now);
     const [a, b, c, d] = parts;
@@ -333,7 +441,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           code, codes: new Set([code]), hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox(), seq: startSeq },
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
-          recs: newRecs(), storeCode: code, store, hostSeenAt: now, macOn: false, hostRate: [],
+          recs: newRecs(), storeCode: code, audienceCode: session.code, qcids: new Map(), store, hostSeenAt: now, macOn: false, hostRate: [],
         });
       } else { const had = rooms.get(code); extend(had, now); had.store = store; had.hostSeenAt = now; macCheck(had, now); return out(200, { ok: true, created: false }); }
       return out(200, { ok: true, created: true });
@@ -364,12 +472,47 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           return out(200, { records, last: cut ? records[records.length - 1].seq : Math.max(after, room.recs.seq) });
         }
         if (method !== 'POST') return err(404, 'not found');
-        if (b === 'note' && rest.length > 1) return err(404, 'not found');
-        return writeRecord(room, store, actor, isHost ? room.hostRate : crew.rate.records, b, b === 'note' ? c : null, body, now);
+        if (b === 'note' && rest.length > 1 && !(rest.length === 2 && rest[1] === 'react')) return err(404, 'not found');
+        return writeRecord(room, store, actor, isHost ? room.hostRate : crew.rate.records, b === 'note' && rest[1] === 'react' ? 'react' : b, b === 'note' ? c : null, body, now);
+      }
+
+      // ================= audience reactions and the session's name: the host (X-Host-Key) or a crew member (token)
+      if ((b === 'reaction-set' || b === 'title') && parts.length === 2) {
+        const isHost = hostOk(room, headers);
+        const crew = isHost ? null : authCohost(room, headers, query);
+        if (!isHost && !crew) return err(403, 'forbidden');
+        if (!reactions) return err(404, 'not found');
+        const row = reactions.known(room.audienceCode) || !store ? undefined : await store.getSession(room.audienceCode);
+        if (b === 'reaction-set' && method === 'GET') return out(200, { ok: true, ...reactions.config(room.audienceCode, row) });
+        if (method !== 'POST') return err(404, 'not found');
+        const by = isHost ? { id: 'host', name: hostActor(room).name } : { id: crew.id, name: crew.name };
+        if (b === 'title') {
+          if (crew && (crew.role || C.DEFAULT_ROLE) === 'moderator') return err(403, C.NEEDS_OPERATOR);
+          const rate = isHost ? (room.titleRate || (room.titleRate = [])) : crew.rate.titles;
+          if (!C.rateOk(rate, now, C.RATE.titlesPerMinute)) return err(429, 'Slow down a little, then try again.');
+          const r = await coreHandle({ method: 'POST', path: `/api/questions/session/${room.audienceCode}/title`, body: { title: body && body.title }, store, now, cache, notify, reactions, trusted: true, headers: {}, limits: null, ip: 'crew' });
+          if (r.status !== 200) return err(r.status, (r.body && r.body.error) || 'That did not go through.');
+          send(room, 'title', { title: r.body.title, by });
+          hostNudge(room, 'title', { title: r.body.title, by }, now);
+          return out(200, { ok: true, title: r.body.title });
+        }
+        const patch = {};
+        if (!body || typeof body !== 'object' || (body.enabled === undefined && body.emoji === undefined)) return err(400, 'Send enabled, emoji, or both.');
+        if (body.enabled !== undefined) { if (typeof body.enabled !== 'boolean') return err(400, 'enabled must be true or false.'); patch.enabled = body.enabled; }
+        if (body.emoji !== undefined) { const v = R.validateReactionSet(body.emoji); if (!v.ok) return err(400, v.error); patch.emoji = v.emoji; }
+        const rate = isHost ? (room.setRate || (room.setRate = [])) : crew.rate.sets;
+        if (!C.rateOk(rate, now, C.RATE.reactionSetsPerMinute)) return err(429, 'Slow down a little, then try again.');
+        let cfg;
+        try { cfg = await reactions.setConfig(store, room.audienceCode, row, patch); } catch (_) { return err(503, 'That could not be saved. Try again.'); }
+        const { stored, ...pub } = cfg;
+        send(room, 'reactionSet', { ...pub, by });
+        hostNudge(room, 'reactionSet', pub, now);
+        notify(room.audienceCode);
+        return out(200, { ok: true, ...pub, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
       }
 
       // ================= host calls
-      if (['role', 'records', 'cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
+      if (['reactions', 'role', 'records', 'cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
           (b === 'thumb' && method === 'POST') || (b === 'upload' && method === 'GET') || (b === 'upload' && c && rest[1] === 'delete')) {
         if (!hostOk(room, headers)) return err(403, 'forbidden');
 
@@ -404,6 +547,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
             send(room, 'cohosts', { cohosts: publicList(room) });
           }
           return out(200, { ok: true, role: k.role });
+        }
+        if (b === 'reactions' && method === 'GET') {
+          if (!reactions) return err(404, 'not found');
+          const after = /^\d+$/.test(String(query.after)) ? parseInt(query.after, 10) : 0;
+          return out(200, await reactions.closedAfter(store, room.audienceCode, after));
         }
         if (b === 'records' && c === 'done' && method === 'POST') {
           const seq = C.parseDoneSeq(body);
@@ -505,7 +653,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
       if (b === 'stream' && method === 'GET') {
         try { await loadRecords(room, store); } catch (_) { return err(503, 'Try again in a moment.'); }
-        return { status: 200, body: null, stream: { kind: 'cohost', room, cohost: me, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
+        return { status: 200, body: null, stream: { kind: 'cohost', room, cohost: me, reactionSet: reactions ? reactions.config(room.audienceCode, reactions.known(room.audienceCode) || !store ? undefined : await store.getSession(room.audienceCode)) : null, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
       }
 
       if (b === 'poll' && method === 'GET') {
@@ -543,6 +691,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const it = hostPush(room, 'action', { ...v.action, from: { id: me.id, name: me.name }, at: now }, now);
         return out(200, { ok: true, seq: it.seq });
       }
+
+      if (b === 'question' && parts.length === 2 && method === 'POST') return questionCall(room, me, body, store, now, cache, notify);
 
       if (b === 'upload' && c === undefined && method === 'POST') {
         if (!C.rateOk(me.rate.uploads, now, C.RATE.uploadsPerHour, 3600 * 1000)) return err(429, 'Too many uploads. Try again later.');
@@ -590,10 +740,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return err(404, 'not found');
   }
 
-  // Server-Sent Events. Host: 2 per room (newer drops oldest). Co-host: 2 each, 8 per IP, 400 in all. false = refused.
+  // Server-Sent Events. Host: 2 per room (newer drops oldest). Co-host: 2 each, 50 per IP, 600 in all. false = refused.
   function subscribe(res, stream, { ip = 'unknown', now = Date.now() } = {}) {
     const room = stream.room;
-    const beat = setIv(() => { try { res.write(': keep-alive\n\n'); } catch (_) { /* gone */ } }, sseHeartbeatMs);
+    // A browser's EventSource never sees an SSE comment, so a crew page could not tell a live stream from a dead one (2026-12-18:
+    // a co-host could not show a question until they reloaded). Crew streams get a named `ping` the page watches; the Mac keeps
+    // the comment (its idle timeout counts bytes, and an unknown event would only be ignored).
+    const beatText = stream.kind === 'host' ? ': keep-alive\n\n' : null;
+    const beat = setIv(() => { try { res.write(beatText || C.frame('ping', { t: clock() })); } catch (_) { /* gone */ } }, sseHeartbeatMs);
     if (beat.unref) beat.unref();
     if (stream.kind === 'host') {
       const same = [...room.hostStreams];
@@ -625,6 +779,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
     macCheck(room, now);
     res.write(macFrame(room, now));
+    if (stream.reactionSet) res.write(C.frame('reactionSet', stream.reactionSet));
     if (stream.recordsAfter !== null && stream.recordsAfter !== undefined) for (const rec of recordsFor(room, stream.cohost.id, false, stream.recordsAfter)) res.write(C.frame('record', { record: rec }, rec.seq));
     announce(room, now);
     return true;
@@ -634,7 +789,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   if (timer.unref) timer.unref();
   const macTimer = setIv(() => { const t = clock(); for (const r of rooms.values()) macCheck(r, t); }, 2000);
   if (macTimer.unref) macTimer.unref();
-  return { handle, subscribe, sweep, closeRoom, rotate, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

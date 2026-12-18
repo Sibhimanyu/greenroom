@@ -24,6 +24,9 @@
 //   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
 //   POST /session/:code/close              {end?: true, reason?} (end: both codes die)
 //   GET  /session/:code/stream  (SSE; host=true when X-Host-Key is right)
+//   POST /:code/react  {emoji, device}                            (audience reaction; also /session/:code/react; reactions.js)
+//   POST /session/:code/title  {title}                            (host key: the session's name, 1 to 80 characters)
+//   GET /session/:code and /public also answer {title, reactions: {enabled, emoji: [5]}}
 
 const crypto = require('node:crypto');
 const R = require('./rules');
@@ -84,13 +87,17 @@ async function findSession(store, code, now, cache) {
 const gone = (ended) => ended ? out(404, { error: 'This session has ended.', ended: true }) : err(404, 'not found');
 const TOO_MANY = 'Too many wrong codes. Wait a minute, then try again.';
 
-function hostOk(session, headers) {
+// `trusted` is set only by code in this process (a crew call the server already checked the role of), never from a request.
+function hostOk(session, headers, trusted = false) {
+  if (trusted === true) return true;
   const key = headers['x-host-key'];
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  // POST /api/questions/<code>/react is the audience's short form of /session/<code>/react.
+  if (parts.length === 2 && parts[1] === 'react' && /^[0-9]{6}$/.test(parts[0])) parts.unshift('session');
   const [a, b, c] = parts;
   // Every change bumps the session's version (SSE events carry it) and nudges the listeners. A change to the session row
   // itself drops the cached copy; the next read rebuilds it from the Data Store.
@@ -137,14 +144,18 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     const blocked = !!(limits && limits.blocked(ip, now));
     if (blocked && typeof headers['x-host-key'] !== 'string') return err(429, TOO_MANY);
     const { session, ended } = await findSession(store, b, now, cache);
-    if (blocked && !(session && hostOk(session, headers))) return err(429, TOO_MANY);
+    if (blocked && !(session && hostOk(session, headers, trusted))) return err(429, TOO_MANY);
     if (!session) {
       if (!ended && limits) limits.miss(ip, now);   // an unknown code is a guess; a session that has ended is not
       return gone(ended);
     }
 
     if (parts.length === 2 && method === 'GET') {
-      return out(200, { title: session.title || '', open: !!session.is_open });
+      return out(200, { title: session.title || '', open: !!session.is_open, ...(reactions ? { reactions: reactions.config(session.code, session) } : {}) });
+    }
+    if (c === 'react' && method === 'POST') {
+      if (!reactions) return err(404, 'not found');
+      return reactions.react({ session, body, store, ip, limits, now });
     }
     if (c === 'public' && method === 'GET') {
       // A closed room shows nothing: the page says it is not taking questions (S12.2).
@@ -157,7 +168,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       // Private by default (S9.11): without the setting a device sees only its own questions. A reply is only ever sent to its asker.
       const rows = R.publicView(qs, device, everyone).sort((x, y) => R.publicOrder(x.q, y.q))
         .map(({ q, mine }) => ({ ...shape(q), mine, ...(mine && q.reply ? { reply: q.reply } : {}) }));
-      return out(200, { open: !!session.is_open, everyoneSees: everyone, ...(cache ? { v: cache.version(session.code) } : {}), questions: rows });
+      return out(200, { open: !!session.is_open, everyoneSees: everyone, title: session.title || '', ...(reactions ? { reactions: reactions.config(session.code, session) } : {}), ...(cache ? { v: cache.version(session.code) } : {}), questions: rows });
     }
     if (c === 'question' && method === 'POST') {
       if (!session.is_open) return err(409, 'This session is closed.');
@@ -176,10 +187,10 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'stream' && method === 'GET') {
       // app.js turns this into a Server-Sent Events response.
-      return { status: 200, body: null, stream: { code: session.code, host: hostOk(session, headers) } };
+      return { status: 200, body: null, stream: { code: session.code, host: hostOk(session, headers, trusted) } };
     }
     if (c === 'questions' && method === 'GET') {
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       // The Mac reads this while it is alive: that keeps the session from expiring (an abandoned one ends by itself).
       if (store.extendSession && Number(session.expires_at) - now < R.SESSION_TTL_MS - R.TOUCH_EVERY_MS) { await store.extendSession(session.code, now + R.SESSION_TTL_MS); if (cache) cache.drop(session.code); }
       const since = R.parseSince(query.since);
@@ -188,7 +199,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'team-code' && method === 'POST') {
       // "New code": a new way in for presenters and co-hosts, on the SAME session. Who is already in stays (app.js re-keys the rooms).
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       const previous = session.team_code || session.code;
       let fresh = null;
       for (let i = 0; i < 8 && !fresh; i++) {
@@ -201,21 +212,31 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       return out(200, { teamCode: fresh, previous });
     }
     if (c === 'settings' && method === 'POST') {
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       if (!body || typeof body.everyoneSees !== 'boolean') return err(400, 'bad request');
       try { await store.setEveryoneSees(session.code, body.everyoneSees); } catch (_) { return err(503, 'not available yet'); }
       changed(session.code, true);
       return out(200, { everyoneSees: body.everyoneSees });
     }
+    if (c === 'title' && method === 'POST') {
+      // The session's name (the host's own key, or a crew call the server already checked: cohost.js). 1 to 80 characters.
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
+      const v = R.validateCrewTitle(body && body.title);
+      if (!v.ok) return err(400, v.error);
+      try { await store.setTitle(session.code, v.title); } catch (_) { return err(503, 'not available yet'); }
+      if (reactions) reactions.setTitle(session.code, v.title);
+      changed(session.code, true);
+      return out(200, { title: v.title });
+    }
     if (c === 'open' && method === 'POST') {
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       // Never shortens: an older app's session keeps its 90 days.
       await store.openSession(session.code, now, Math.max(Number(session.expires_at), now + R.SESSION_TTL_MS));
       changed(session.code, true);
       return out(200, { open: true, openedAt: now });
     }
     if (c === 'close' && method === 'POST') {
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       await store.closeSession(session.code);
       // {end: true}: the Stage session is over, so both codes stop working at once (the next session makes fresh ones).
       if (body && body.end === true) await store.endSession(session.code, now);
@@ -232,7 +253,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     if (!q || !session || !R.inVisit(q, session)) return err(404, 'not found');
 
     if (c === 'status') {
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       const to = body && body.status;
       if (!R.nextStatusAllowed(q.status, to)) return err(400, 'bad status');
       await store.setStatus(q.id, to);
@@ -242,7 +263,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
 
     if (c === 'edit') {
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       const v = R.cleanEdit(body);
       if (!v.ok) return err(400, v.error);
       try { await store.setText(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }
@@ -252,7 +273,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
 
     if (c === 'reply') {
-      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       const v = R.cleanReply(body);
       if (!v.ok) return err(400, v.error);
       try { await store.setReply(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }

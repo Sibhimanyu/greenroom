@@ -43,6 +43,11 @@
       </div>
     </div>
     <p id="offline" class="notice warn" role="status" hidden>Reconnecting. Questions may be out of date.</p>
+    <section id="react" class="reactbox" aria-labelledby="react-h" hidden>
+      <h2 class="asklabel" id="react-h">How is it going?</h2>
+      <div id="react-row" class="react-row" role="group" aria-label="Send a reaction"></div>
+      <p id="react-msg" class="react-msg" role="status" aria-live="polite"></p>
+    </section>
     <form id="ask-form" class="askbox" autocomplete="off" hidden>
       <label class="asklabel" for="text">Ask a question</label>
       <textarea id="text" maxlength="280" rows="3" placeholder="Type your question for the speaker"></textarea>
@@ -70,6 +75,26 @@
   </section>
 </main>
 
+
+<div id="react-sheet" class="rsheet" role="dialog" aria-modal="true" aria-labelledby="react-sheet-h" hidden>
+  <div class="rsheet-card" id="react-sheet-card" tabindex="-1">
+    <div class="rsheet-head">
+      <h2 id="react-sheet-h">Pick a reaction</h2>
+      <button type="button" class="iconbtn rclose" id="react-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div id="react-grid" class="rgrid" role="group" aria-label="Common reactions"></div>
+    <form id="react-custom-form" class="rcustom" autocomplete="off" novalidate>
+      <label for="react-custom">Or type any emoji</label>
+      <div class="rcustom-row">
+        <input id="react-custom" type="text" maxlength="24" placeholder="Type an emoji" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+        <button type="submit" class="btn primary" id="react-custom-send">Send</button>
+      </div>
+      <p id="react-custom-err" class="msg err" role="status"></p>
+    </form>
+  </div>
+</div>
 
 <div id="invite-card" class="invite" role="dialog" aria-modal="true" aria-label="Invite someone to ask" hidden>
   <div class="invite-card">

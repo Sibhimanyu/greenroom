@@ -86,6 +86,28 @@ func baseModel() -> StageConsoleModel {
     m.shownQuestion = sampleQuestions[0]
     m.noteStamp = "12:48"
     m.notesSaved = 2
+    // The crew's notes thread and private messages (made-up people).
+    func sampleNote(_ text: String, by: NoteAuthor?, at: Int, minute: Int, take: Bool = true, reactions: [String: [NoteReactor]]? = nil) -> NoteLine {
+        var n = ScreenroomNote(atMs: at, text: text, markedAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(minute) * 60))
+        n.by = by; n.timedFrom = take ? nil : "session"; n.crewId = by == nil ? nil : "n\(minute)"; n.reactions = reactions
+        return NoteByline.line(for: n, live: true, timeZone: TimeZone(identifier: "UTC")!)
+    }
+    let ravi = NoteAuthor(id: "c1", name: "Ravi K", role: "operator"), zoya = NoteAuthor(id: "c2", name: "Zoya M", role: "moderator")
+    m.noteLines = [
+        sampleNote("Slide 4 text is cut off on the projector.", by: ravi, at: 252_000, minute: 3,
+                   reactions: ["+1": [NoteReactor(id: "host", name: "Meera"), NoteReactor(id: "c2", name: "Zoya M")], "on-it": [NoteReactor(id: "c1", name: "Ravi K")]]),
+        sampleNote("Good pace, keep going.", by: zoya, at: 300_000, minute: 4, take: false, reactions: ["important": [NoteReactor(id: "c1", name: "Ravi K")]]),
+        sampleNote("Remember to mention the handout.", by: nil, at: 330_000, minute: 5),
+    ]
+    func message(_ seq: Int, from: String, to: String, _ text: String) -> CrewRules.Message {
+        CrewRules.Message(seq: seq, id: "m\(seq)", from: .init(id: from, name: from == "host" ? "Meera" : (from == "c1" ? "Ravi K" : "Zoya M"), role: from == "host" ? "host" : (from == "c1" ? "operator" : "moderator")),
+                          to: to, text: text, at: 1_700_000_000_000 + Int64(seq) * 60_000)
+    }
+    let all = [message(1, from: "c1", to: "host", "Projector is fine now."), message(2, from: "host", to: "c1", "Thanks, keep an eye on slide 4."),
+               message(3, from: "c1", to: "host", "Will do. Can I switch to the wide layout at the break?"), message(4, from: "c2", to: "host", "Question 3 is a duplicate of question 1.")]
+    let people = [CrewRules.Who(id: "c1", name: "Ravi K", role: "operator"), CrewRules.Who(id: "c2", name: "Zoya M", role: "moderator"), CrewRules.Who(id: "c3", name: "Asha P", role: "moderator")]
+    m.messages = CrewMessagesState(rows: CrewMessagesRules.rows(messages: all, people: people, peopleKnown: true, readSeq: ["c1": 2]),
+                                   messages: CrewMessagesRules.hostMessages(all), connected: true)
     return m
 }
 
@@ -185,6 +207,13 @@ MainActor.assumeIsolated {
         folded.moments.answered = [:]
         folded.questionsStart.undo = QuestionsCardRules.Undo(id: "2", until: Date().addingTimeInterval(3600))
         render(page(folded), size: size, dark: dark, "questions-notes-folded-\(tag)-1512x945")
+        // The Messages panel (C9): the list with unread counts, then one thread.
+        var inbox = baseModel()
+        inbox.messagesStart = (true, nil)
+        render(page(inbox), size: size, dark: dark, "console-messages-list-\(tag)-1512x945")
+        var thread = baseModel()
+        thread.messagesStart = (true, "c1")
+        render(page(thread), size: size, dark: dark, "console-messages-thread-\(tag)-1512x945")
         // End session asked (the toolbar's two-step).
         var ending = baseModel()
         ending.endAsk = .init(kind: .endSession, title: StageSessionRules.endSessionWords(recording: true).title, keep: "Keep going", confirm: "End session", detail: "", startedAt: Date(), timeout: 6)

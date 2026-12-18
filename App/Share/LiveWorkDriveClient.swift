@@ -73,12 +73,15 @@ final class LiveWorkDriveClient: WorkDriveClient {
 
     // MARK: who I am (verified: get-user-info, get-all-teams-of-user, get-current-team-member, get-my-folders-id)
 
+    private var preferredTeam: String?
+
     func currentUser() async throws -> WDUser {
         if let u = cachedUser { return u }
         let data = try await send(try await request("GET", "users/me"))
         let d = json(data)["data"] as? [String: Any] ?? [:]
         let a = d["attributes"] as? [String: Any] ?? [:]
         let u = WDUser(zuid: d["id"] as? String ?? "", name: a["display_name"] as? String ?? "", email: a["email_id"] as? String ?? "")
+        preferredTeam = (a["preferred_team_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // enterprise orgs: the team the person works in
         cachedUser = u
         return u
     }
@@ -88,7 +91,8 @@ final class LiveWorkDriveClient: WorkDriveClient {
         let user = try await currentUser()
         let raw = try await send(try await request("GET", "users/\(user.zuid)/teams"))
         let teams = json(raw)["data"] as? [[String: Any]] ?? []
-        guard let team = teams.first?["id"] as? String else {
+        // An org account (e.g. Zoho Corporation, Enterprise) can answer an empty team list; users/me still names its preferred team.
+        guard let team = (teams.first?["id"] as? String) ?? preferredTeam else {
             // Show what WorkDrive actually answered (team names and ids only; no tokens), so a live failure can be read.
             let said = String(data: raw.prefix(400), encoding: .utf8) ?? ""
             throw ShareProblem.other("Your Zoho account has no WorkDrive team. WorkDrive said: \(said)")

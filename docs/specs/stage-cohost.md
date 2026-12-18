@@ -57,15 +57,13 @@ console."
 
 ## C5 Layouts (redesign 2026-12-18, status: page built in the localhost demo; server and Mac not built)
 
-Desktop (>= 1100 px, or any width from tablet up for a moderator, C10): a full-height app shell, the body never scrolls, each column scrolls alone.
-- Top bar, 56 px: logo, session name, the presenter's status, then "You · Operator", the crew's avatars (the host's ringed in lime), the Record pill (prominent) and the connection dot.
-- Left rail, 264 px, **People and sources**: the Presenter card (status, Stop, Remove, Put in recording, Add a presenter), the Crew list (avatar, name, role badge, message button; yourself marked "You"), then Cameras and Sound as collapsible sections.
-- Centre, flexible, **Stage**: the program picture as the hero (16:9, up to 960 px wide), then the Layout row, the Screen row and one compact row of quick controls (Projector, Join card, Clear question, Note, Clip). The host's "Are you sure?" and the knock banners sit at the top of this column. Nothing overflows at 1280 x 800 or 1440 x 900.
-- Right panel, 380 px, tabs **Questions, Notes, Messages**, with a count on Questions (new) and Messages (unread). Each tab has its own scroll and its composer pinned at the bottom. Questions keeps the keyboard shortcuts (they only act while that tab shows).
+Two separate interfaces, chosen by role (`Rules.navItems`, `tabItems`, `homePage`). Each page of the console is a full-height app shell: the body never scrolls, each column scrolls alone. The shell folds by size (`Rules.shellFor`): desktop from 1200 px, tablet (an icon rail) from 761 to 1200 px, phone up to 760 px wide, and any landscape phone (height 500 px or less, width 950 px or less).
 
-Tablet (`?layout=tablet` in the demo, iPad landscape): two columns. Left: the Stage, then the presenter and crew. Right: the same panel with a fourth tab, People.
+**Operator** (opens on Stage). Sidebar: Stage, Questions, Notes, Messages, Crew, then Direct messages. The session name sits at the top of the sidebar and is editable (pencil, Enter saves, 1 to 80 characters). The top bar carries the Mac status and the Record split-button (Record, Pause, Stop; Stop asks first). Stage is three parts: the Program picture with the audience reaction strip, the Layout list, the On-screen slides (Add slide), and a Room settings column (Presenter, Room screens, Audience reactions, Cameras, Sound). On non-Stage pages a floating live preview shows the picture (minimise, hide). Tablet: the rail replaces the sidebar, and Stage has a Show / Room settings switch. Phone: bottom tabs Stage, Questions, Notes, More (Messages, Crew, settings).
 
-Phone (< 640 px): a top strip (record pill, presenter, connection) and a bottom tab bar, tabs **Live, Questions, Notes, Messages, People** (a moderator has no Live: C10), badges on Questions and Messages, targets of 44 px or more. Notes and Messages keep their composer above the tab bar and above the on-screen keyboard (`visualViewport`).
+**Moderator** (opens on its own Overview). No picture, no recording controls, no `/preview` or thumbnail requests. Sidebar and phone tabs: Overview (Home), Questions, Notes, Messages, Crew. Overview is a grid of equal cards: Live (read-only status), Questions, Notes (with the top reaction count), Messages, Crew, Audience (live reaction strip and the on/off switch and five slots).
+
+Shared: question actions go through one function (`questionAct`) to `POST /question`, so they work with the Mac offline; only recording and stage controls fade, with the reason. Notes carry reactions (+1, done, on-it, important). Layout and moderator caps live in `rules.js`.
 
 (The older two-layout text follows, for what it still says about the flow.)
 

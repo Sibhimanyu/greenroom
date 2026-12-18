@@ -11,6 +11,24 @@
   // `touch`: the main pointer is a finger (iPad landscape is 1180 to 1194 wide): such a screen stays a tablet up to 1399.
   Rules.TOUCH_TABLET_MAX = 1400;
   Rules.layoutFor = (width, touch) => (width >= Rules.BREAKPOINT ? (touch && width < Rules.TOUCH_TABLET_MAX ? "tablet" : "desktop") : width >= Rules.TABLET ? "tablet" : "phone");
+  // The crew page's shell (docs/specs/stage-cohost.md C5): "phone" (<= 760 wide, or a phone turned on its side: <= 500 tall and <= 950 wide: tab bar),
+  // "tablet" (<= 1200: the sidebar folds to an icon rail) and "desktop" (the full sidebar). The two interfaces differ by role, not by device.
+  Rules.shellFor = (w, h) => (w <= 760 || (h != null && h <= 500 && w <= 950) ? "phone" : w <= 1200 ? "tablet" : "desktop");
+  // The sidebar's pages and the phone's tab bar, per role. An operator opens on Stage; a moderator on Overview (no picture, no recording).
+  Rules.homePage = (role) => (role === "moderator" ? "overview" : "stage");
+  Rules.navItems = (role) => (role === "moderator"
+    ? [{ id: "overview", label: "Overview", icon: "home" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]
+    : [{ id: "stage", label: "Stage", icon: "stage" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]);
+  Rules.tabItems = (role) => (role === "moderator"
+    ? [{ id: "overview", label: "Home", icon: "home" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]
+    : [{ id: "stage", label: "Stage", icon: "stage" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "more", label: "More", icon: "more" }]);
+  // A page a role may not have falls back to its home (an operator has no Overview, a moderator no Stage); "more" is the phone operator's list.
+  Rules.pageFor = (role, page, shell) => {
+    const ok = Rules.navItems(role).map((i) => i.id).concat(role !== "moderator" && shell === "phone" ? ["more"] : []);
+    return ok.indexOf(page) >= 0 ? page : Rules.homePage(role);
+  };
+  // Does the floating live preview show: operators only, off the Stage page (which has the picture), never on a phone, unless they hid it.
+  Rules.pipShows = (role, page, shell, hidden) => role !== "moderator" && page !== "stage" && shell !== "phone" && !hidden;
   // "phone" or "desktop", for the line "Joining from your phone". The server decides the label itself from the user agent.
   Rules.deviceKind = (ua, width, touchPoints) => {
     const s = String(ua || "");
@@ -47,6 +65,14 @@
     const base = Math.min(15000, 1000 * Math.pow(2, Math.max(0, attempt)));
     return Math.round(base * (0.85 + 0.3 * (rand === undefined ? 0.5 : rand)));
   };
+
+  // ---------- a stream that went quiet: the server pings every 20 s, so no event of any kind for 45 s means it is dead (an SSE comment never reaches the page)
+  Rules.PING_MS = 20000; Rules.STALE_MS = 45000; Rules.WAKE_JUMP_MS = 30000; Rules.ACK_WAIT_MS = 5000;
+  Rules.streamStale = (lastEventAt, now, limit) => !lastEventAt || now - lastEventAt > (limit || Rules.STALE_MS);
+  // A timer meant to tick every few seconds that suddenly reports a long gap: the device slept (or the tab was frozen).
+  Rules.wakeJump = (lastTick, now, every) => !!lastTick && now - lastTick > Math.max(Rules.WAKE_JUMP_MS, 2 * (every || 0));
+  // What to do about liveness: nothing, reopen because the stream is stale, or reopen because the device woke / came back online.
+  Rules.liveness = (o) => (o.force || o.woke) ? "reopen" : Rules.streamStale(o.lastEventAt, o.now, o.limit) ? "reopen" : "ok";
 
   // ---------- why a stream ended (bye) and what an HTTP failure means
   Rules.byeMessage = (reason) => {
@@ -286,7 +312,7 @@
     const act = (action, title, prominent) => btn("action", title, { action, prominent: !!prominent });
     const votes = (q) => (view.showsVotes ? (q.votes || 0) + " vote" + (q.votes === 1 ? "" : "s") : "");
     const row = (q, buttons, menu, line) => ({
-      id: q.id, text: q.text, isLong: String(q.text || "").length > Rules.QUESTION_LONG,
+      id: q.id, text: q.text, name: q.name || "", votes: q.votes || 0, showsVotes: view.showsVotes, isLong: String(q.text || "").length > Rules.QUESTION_LONG,
       meta: line.filter(Boolean).join(" \u00B7 "), reply: q.reply || "", buttons, menu,
     });
     const onScreen = on ? row(on, [act("answered", "Answered", true), act("hide", "Hide"), btn("edit", "Edit")], [],
@@ -317,8 +343,8 @@
   // The umbrella word for everyone helping is "Crew". The server refuses an operator-only action from a moderator with 403 NEEDS_OPERATOR.
   Rules.NEEDS_OPERATOR = "That needs an operator.";
   Rules.SEATS = { operator: 2 };   // moderators have no cap
-  const MOD_CAPS = ["questions", "questionShow", "notes", "messages"];   // no live feed for a moderator: no "preview", no "levels"
-  const OP_CAPS = MOD_CAPS.concat(["preview", "record", "layout", "screen", "slides", "presenter", "addPresenter", "projector", "joinCard", "clip", "cameras", "sound", "startFresh", "levels", "fullPreview"]);
+  const MOD_CAPS = ["questions", "questionShow", "notes", "messages", "audience"];   // no live feed for a moderator: no "preview", no "levels"
+  const OP_CAPS = MOD_CAPS.concat(["rename", "preview", "record", "layout", "screen", "slides", "presenter", "addPresenter", "projector", "joinCard", "clip", "cameras", "sound", "startFresh", "levels", "fullPreview"]);
   Rules.CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
   Rules.can = (role, cap) => (Rules.CAPS[role] || []).indexOf(cap) >= 0;
   Rules.roleOf = (r) => (r === "moderator" || r === "host" ? r : "operator");   // an older Mac names no role: that is an operator
@@ -345,6 +371,54 @@
     return new Date(ms).toLocaleTimeString(o.locale || "en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: o.timeZone });
   };
   // The thread as the page draws it: oldest first (newest at the bottom), deleted ones hidden, each row says who, when and what it may do.
+  // ---------- The session's name (operators rename it): 1 to 80 characters, spaces tidied.
+  Rules.TITLE_MAX = 80;
+  Rules.cleanTitle = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  Rules.titleOk = (s) => { const t = Rules.cleanTitle(s); return t.length >= 1 && t.length <= Rules.TITLE_MAX; };
+
+  // ---------- Audience reactions (from the /ask page): five slots, each ONE emoji, all different; on or off. Counts come from the `reactions` event.
+  Rules.AUDIENCE_DEFAULT = ["\u2764\uFE0F", "\uD83D\uDC4D", "\uD83D\uDC4F", "\uD83D\uDE02", "\uD83E\uDD14"];
+  Rules.AUDIENCE_PICKS = ["\u2764\uFE0F", "\uD83D\uDC4D", "\uD83D\uDC4F", "\uD83D\uDE02", "\uD83E\uDD14", "\uD83D\uDE2E", "\uD83D\uDD25", "\uD83C\uDF89", "\uD83D\uDE4C", "\uD83D\uDCAF", "\uD83D\uDE0D", "\uD83E\uDD2F", "\uD83D\uDE22", "\uD83D\uDE0E", "\uD83D\uDE4F", "\uD83D\uDC4C", "\u2705", "\u2753", "\uD83D\uDC40", "\uD83E\uDD70", "\uD83D\uDE05", "\uD83D\uDE2D", "\uD83D\uDCA1", "\uD83D\uDC4E"];
+  Rules.graphemes = (s) => (typeof Intl !== "undefined" && Intl.Segmenter ? Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(String(s))).map((x) => x.segment) : Array.from(String(s)));
+  // The emoji when the text is exactly one grapheme that is an emoji ("" otherwise): "\uD83D\uDC4D" yes, "ab", "\uD83D\uDC4D\uD83D\uDC4D", "1", "" no.
+  Rules.oneEmoji = (s) => { const t = String(s == null ? "" : s).trim(), g = Rules.graphemes(t); return g.length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g[0]) ? g[0] : ""; };
+  Rules.reactionSetOk = (list) => Array.isArray(list) && list.length === 5 && list.every((e) => Rules.oneEmoji(e) === e) && new Set(list).size === 5;
+  // Slot i gets `emoji`; if another slot already has it the two swap, so the five stay different. Anything that is not one emoji changes nothing.
+  Rules.setSlot = (list, i, emoji) => {
+    const e = Rules.oneEmoji(emoji); if (!e || !Array.isArray(list) || i < 0 || i >= list.length) return list;
+    const out = list.slice(), j = out.indexOf(e); if (j === i) return list; if (j >= 0) out[j] = out[i]; out[i] = e; return out;
+  };
+  // The live strip: one entry per slot with the last-10-seconds count and the running total.
+  Rules.audienceChips = (set, recent, total) => (set || []).map((e) => ({ emoji: e, recent: (recent && recent[e]) | 0, total: (total && total[e]) | 0 }));
+  // What POST /reaction-set takes: only what changed, and only when it is valid (null otherwise).
+  Rules.reactionSetBody = (patch) => {
+    const b = {}; if (patch && typeof patch.enabled === "boolean") b.enabled = patch.enabled;
+    if (patch && patch.emoji !== undefined) { if (!Rules.reactionSetOk(patch.emoji)) return null; b.emoji = patch.emoji; }
+    return Object.keys(b).length ? b : null;
+  };
+  // ---------- Reactions on notes: four fixed ones, anyone on the crew on any note (their own too). A note record carries
+  // `reactions: { "<reaction>": [{id, name}] }`; a person is in a list once. Order is always this one.
+  Rules.REACTIONS = [{ id: "+1", emoji: "\uD83D\uDC4D", label: "Agree" }, { id: "done", emoji: "\u2705", label: "Done" }, { id: "on-it", emoji: "\uD83D\uDC40", label: "On it" }, { id: "important", emoji: "\u2757", label: "Important" }];
+  Rules.reactionIds = () => Rules.REACTIONS.map((r) => r.id);
+  // The chips under a note: [{id, emoji, label, count, mine, who}] for those with at least one person; `who` is "Meera S, Arjun P".
+  Rules.reactionChips = (reactions, myId) => Rules.REACTIONS.map((d) => {
+    const list = (reactions && Array.isArray(reactions[d.id]) ? reactions[d.id] : []).filter((p) => p && p.id != null);
+    return { id: d.id, emoji: d.emoji, label: d.label, count: list.length, mine: list.some((p) => p.id === myId), who: list.map((p) => String(p.name || "Someone")).join(", ") };
+  }).filter((c) => c.count > 0);
+  // All four choices for the picker, with which ones are mine (tapping a mine one takes it back).
+  Rules.reactionChoices = (reactions, myId) => Rules.REACTIONS.map((d) => ({ id: d.id, emoji: d.emoji, label: d.label, mine: !!(reactions && Array.isArray(reactions[d.id]) && reactions[d.id].some((p) => p && p.id === myId)) }));
+  // What POST /note/<id>/react takes.
+  Rules.reactionPayload = (cid, reaction, on) => ({ cid, reaction, on: !!on });
+  // The notes' reactions with me added or taken out (the optimistic toggle while it is in the outbox).
+  Rules.applyReaction = (reactions, me, reaction, on) => {
+    const out = {}; Object.keys(reactions || {}).forEach((k) => { out[k] = (reactions[k] || []).slice(); });
+    const cur = (out[reaction] || []).filter((p) => p.id !== me.id);
+    out[reaction] = on ? cur.concat([{ id: me.id, name: me.name || "You" }]) : cur;
+    if (!out[reaction].length) delete out[reaction];
+    return out;
+  };
+  // The single most-reacted-to count on a note, for the Overview's previews ("3").
+  Rules.topReaction = (reactions) => Rules.reactionChips(reactions, null).sort((a, b) => b.count - a.count)[0] || null;
   Rules.noteRows = (notes, me, opts) => (notes || []).filter((n) => n && !n.deleted).slice()
     .sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((n) => {
@@ -352,7 +426,7 @@
       return {
         id: n.id, text: String(n.text || ""), name, label: isMe ? "You" : name, initial: (name[0] || "?").toUpperCase(), isMe, isHost: by.role === "host",
         time: Rules.wallClock(n.at, opts), take: n.take != null ? Rules.takeStamp(n.take) : null, takeText: n.take != null ? "at " + Rules.takeStamp(n.take) + " in the take" : "",
-        edited: n.editedAt != null, canEdit: Rules.canEdit(n, me),
+        edited: n.editedAt != null, canEdit: Rules.canEdit(n, me), reactions: n.reactions || {},
       };
     });
 
@@ -429,7 +503,7 @@
   Rules.OUTBOX_TRIES = 3;
   Rules.outboxKey = (code, cid) => Rules.OUTBOX_PREFIX + code + ":" + cid;
   Rules.outboxOwns = (key, code) => String(key || "").indexOf(Rules.OUTBOX_PREFIX + code + ":") === 0;
-  // kind: note | noteEdit | noteDelete | noteRestore | message. fields: {text, noteId, to}.
+  // kind: note | noteEdit | noteDelete | noteRestore | noteReact | message. fields: {text, noteId, to, reaction, on}.
   Rules.outboxItem = (kind, cid, fields, now) => Object.assign({ kind, cid, at: now, state: "sending", tries: 0, error: "" }, fields || {});
   // What happened to a send. 200s: drop. No signal (status 0): stays quiet "sending" for the next reconnect. 429 and 5xx: counted, failed after three.
   // Any other refusal (400, 403, 404): failed at once with the server's words.
@@ -454,6 +528,7 @@
     const mark = {};
     items.forEach((i) => {
       if (i.kind === "note") return;
+      if (i.kind === "noteReact") { list = list.map((n) => (n.id !== i.noteId ? n : Object.assign({}, n, { reactions: Rules.applyReaction(n.reactions, me || {}, i.reaction, i.on) }))); return; }
       list = list.map((n) => (n.id !== i.noteId ? n : Object.assign({}, n, i.kind === "noteEdit" ? { text: i.text, editedAt: i.at } : { deleted: i.kind === "noteDelete" && i.state === "sending" })));
       mark[i.noteId] = i;
     });
@@ -461,7 +536,7 @@
     const name = String((me && me.name) || "You");
     items.filter((i) => i.kind === "note").forEach((i) => rows.push({
       id: "o:" + i.cid, cid: i.cid, pending: i.state, error: i.error, text: String(i.text || ""), name, label: "You", initial: (name[0] || "?").toUpperCase(), isMe: true,
-      isHost: !!me && me.role === "host", time: Rules.wallClock(i.at, opts), take: null, takeText: "", edited: false, canEdit: false,
+      isHost: !!me && me.role === "host", time: Rules.wallClock(i.at, opts), take: null, takeText: "", edited: false, canEdit: false, reactions: {},
     }));
     return rows;
   };
@@ -474,7 +549,44 @@
   Rules.MAC_WAIT = "Waiting for the Mac";
   Rules.macOnline = (mac) => !mac || mac.online !== false;
   // An action goes to the Mac; notes and messages do not (they are stored by the server), so they never wait for it.
-  Rules.needsMac = (type) => type !== "note" && type !== "message";
+  // Questions go straight to the server (POST /question), so they work with the Mac off too; only recording and the stage wait for the Mac.
+  Rules.NO_MAC_TYPES = ["note", "message", "question", "addQuestion", "editQuestion", "replyQuestion", "setEveryoneSees", "startFresh"];
+  Rules.needsMac = (type) => Rules.NO_MAC_TYPES.indexOf(type) < 0;
+  // The body of POST /question: {cid?, action, questionId?, text?, on?}. Actions: add edit reply show hide answered remove reopen restore clear everyoneSees startFresh.
+  Rules.QUESTION_ACTIONS = ["add", "edit", "reply", "show", "hide", "answered", "remove", "reopen", "restore", "clear", "everyoneSees", "startFresh"];
+  Rules.questionBody = (action, args, cid) => {
+    const a = args || {}, b = { action };
+    if (cid && action === "add") b.cid = cid;
+    if (a.questionId != null && action !== "add" && action !== "clear" && action !== "everyoneSees" && action !== "startFresh") b.questionId = a.questionId;
+    if ((action === "add" || action === "edit" || action === "reply") && a.text != null) b.text = a.text;
+    if (action === "everyoneSees") b.on = !!a.on;
+    return b;
+  };
+  // The crew stream's `question` event {action, by, at, id?, text?, reply?, status?, cleared?, on?} applied to a snapshot as a fast local change;
+  // the Mac's next snapshot is the truth. Returns a new snapshot (the old one when nothing changes).
+  Rules.applyQuestionEvent = (st, ev) => {
+    if (!st || !ev) return st;
+    const list = (st.questions || []).map((q) => Object.assign({}, q)), find = (id) => list.find((q) => q.id === id);
+    const act = ev.action, id = ev.id != null ? ev.id : ev.questionId;
+    const unshow = () => list.forEach((q) => { if (q.status === "shown") q.status = "new"; });
+    let everyoneSees = st.everyoneSees;
+    if (act === "add") { if (id == null || find(id)) return st; list.push({ id, text: String(ev.text || ""), name: (ev.by && ev.by.name) || "", status: "new", votes: 0, created: new Date(ev.at || 0).toISOString() }); }
+    else if (act === "everyoneSees") everyoneSees = !!ev.on;
+    else if (act === "startFresh") list.forEach((q) => { q.status = "hidden"; });
+    else if (act === "clear") unshow();
+    else {
+      const q = find(id); if (!q) return st;
+      if (act === "edit") q.text = String(ev.text || "");
+      else if (act === "reply") { if (ev.reply) q.reply = String(ev.reply); else delete q.reply; }
+      else if (act === "show") { unshow(); q.status = "shown"; q.shownAt = ev.at; }
+      else if (act === "hide" || act === "reopen" || act === "restore") q.status = "new";
+      else if (act === "answered") { q.status = "answered"; q.answeredAt = ev.at; }
+      else if (act === "remove") q.status = "hidden";
+      else return st;
+    }
+    const on = list.filter((q) => q.status === "shown").sort((a, b) => (b.shownAt || 0) - (a.shownAt || 0))[0];
+    return Object.assign({}, st, { questions: list, everyoneSees, shownQuestion: on ? { id: on.id, text: on.text, name: on.name } : null });
+  };
 
   // ---------- An action's life on the page (K6.1): sending -> received (the Mac got it) -> done. No `received` in 5 s: lost. No final answer in
   // 20 s after received: timeout. Both clocks stand still while the Mac is known to be offline.

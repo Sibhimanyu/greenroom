@@ -60,8 +60,8 @@
       { id: "n1", by: MEERA, text: "Welcome everyone. Priya shares her screen in about five minutes.", at: t(26), take: null, editedAt: null },
       { id: "n2", by: ARJUN, text: "Mic level on the desk camera is low. Might need to move it closer.", at: t(19), take: 252, editedAt: null },
       { id: "n3", by: ME, text: "Fixed the desk mic. Clip this part for the recap?", at: t(18), take: 311, editedAt: t(17) },
-      { id: "n4", by: MEERA, text: "Yes, clip the last 2 min once the borrow checker example ends.", at: t(12), take: 704, editedAt: null },
-      { id: "n5", by: ARJUN, text: "Neha's question about Box and Rc is a good one. Worth answering on screen.", at: t(6), take: 1021, editedAt: null },
+      { id: "n4", by: MEERA, text: "Yes, clip the last 2 min once the borrow checker example ends.", at: t(12), take: 704, editedAt: null, reactions: { "+1": [{ id: "c2", name: "Arjun P" }, { id: "me", name: "Ravi K" }, { id: "host", name: "Meera S" }], "done": [{ id: "me", name: "Ravi K" }] } },
+      { id: "n5", by: ARJUN, text: "Neha's question about Box and Rc is a good one. Worth answering on screen.", at: t(6), take: 1021, editedAt: null, reactions: { "important": [{ id: "host", name: "Meera S" }], "on-it": [{ id: "c3", name: "Divya N" }] } },
     ];
   }
   function seed() {
@@ -161,18 +161,59 @@
   const done = (status, body) => new Promise((res) => setTimeout(() => res({ ok: status >= 200 && status < 300, status, body }), LAG));
   const byId = (id) => records.find((r) => r.id === id);
   function emit(rec, cid) { if (cid) rec.cid = cid; rec.seq = ++recSeq; const i = records.findIndex((r) => r.id === rec.id); if (i >= 0) records[i] = rec; else records.push(rec); setTimeout(() => hooks.onRecord(rec), LAG + 30); return rec; }
+  // POST /question: the questions' own door (they work with the Mac off too).
+  function questionCall(b) {
+    const x = b.questionId ? st.questions.find((y) => y.id === b.questionId) : null, a = b.action;
+    const gone = () => done(404, { error: "That question is gone." });
+    if (a === "add") { const t = String(b.text || "").trim(); if (!t || t.length > 280) return done(400, { error: "A question is 1 to 280 characters." }); if (b.cid && cids["q" + b.cid]) return done(200, Object.assign({ duplicate: true }, cids["q" + b.cid])); const id = "q" + now() + (++seq); st.questions.push({ id, text: t, name: "You", status: "new", votes: 0, created: new Date().toISOString() }); push(); const r = { ok: true, id, status: "new" }; if (b.cid) cids["q" + b.cid] = r; return done(201, r); }
+    if (a === "everyoneSees") { st.everyoneSees = !!b.on; push(); return done(200, { ok: true, everyoneSees: st.everyoneSees }); }
+    if (a === "startFresh") { if (ROLE === "moderator") return done(403, { error: "That needs an operator." }); st.questions = []; st.shownQuestion = null; push(); return done(200, { ok: true }); }
+    if (a === "clear") { st.questions.forEach((y) => { if (y.status === "shown") y.status = "new"; }); st.shownQuestion = null; push(); return done(200, { ok: true, cleared: true }); }
+    if (!x) return gone();
+    if (a === "edit") { const t = String(b.text || "").trim(); if (!t) return done(400, { error: "A question needs some words." }); x.text = t; if (st.shownQuestion && st.shownQuestion.id === x.id) st.shownQuestion.text = t; push(); return done(200, { ok: true, id: x.id, text: t }); }
+    if (a === "reply") { const t = String(b.text || "").trim(); if (t) x.reply = t; else delete x.reply; push(); return done(200, { ok: true, id: x.id, reply: t }); }
+    if (a === "show") { const was = st.questions.some((y) => y.status === "shown"); st.questions.forEach((y) => { if (y.status === "shown") y.status = "new"; }); x.status = "shown"; x.shownAt = now(); st.shownQuestion = { id: x.id, text: x.text, name: x.name }; push(); nudge(); return done(200, { ok: true, id: x.id, status: "shown", cleared: was }); }
+    const to = { hide: "new", answered: "answered", remove: "hidden", reopen: "new", restore: "new" }[a];
+    if (!to) return done(400, { error: "Unknown action." });
+    x.status = to; if (a === "answered") x.answeredAt = now(); if (st.shownQuestion && st.shownQuestion.id === x.id && to !== "shown") st.shownQuestion = null;
+    push(); return done(200, { ok: true, id: x.id, status: to });
+  }
+  // Audience reactions and the session's name (pretend): the same shapes the server answers with.
+  const aud = { enabled: true, emoji: ["\u2764\uFE0F", "\uD83D\uDC4D", "\uD83D\uDC4F", "\uD83D\uDE02", "\uD83E\uDD14"] }, audTotal = {}, audWin = [];
+  function audTick() {
+    if (!aud.enabled || !hooks) return;
+    const n = Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) { const e = aud.emoji[Math.floor(Math.random() * aud.emoji.length)]; audTotal[e] = (audTotal[e] || 0) + 1; audWin.push([now(), e]); }
+    while (audWin.length && audWin[0][0] < now() - 10000) audWin.shift();
+    const recent = {}; audWin.forEach((x) => { recent[x[1]] = (recent[x[1]] || 0) + 1; });
+    hooks.onReactions && hooks.onReactions({ t: now(), recent, total: Object.assign({}, audTotal) });
+  }
   function call(method, path, body) {
-    const m = /\/(?:note\/([^/?]+)|(note)|(message)|records)(?:\?after=(\d+))?$/.exec(path);
+    if (method === "POST" && /\/title$/.test(path)) { const t = String((body || {}).title || "").replace(/\s+/g, " ").trim(); if (!t || t.length > 80) return done(400, { error: "A name is 1 to 80 characters." }); if (ROLE === "moderator") return done(403, { error: "That needs an operator." }); st.sessionName = t; push(); return done(200, { ok: true, title: t }); }
+    if (method === "POST" && /\/reaction-set$/.test(path)) {
+      const b = body || {};
+      if (b.emoji !== undefined) { if (!Array.isArray(b.emoji) || b.emoji.length !== 5 || new Set(b.emoji).size !== 5) return done(400, { error: "Pick five different emoji." }); aud.emoji = b.emoji.slice(); }
+      if (typeof b.enabled === "boolean") aud.enabled = b.enabled;
+      return done(200, { ok: true, enabled: aud.enabled, emoji: aud.emoji });
+    }
+    if (method === "POST" && /\/question$/.test(path)) return questionCall(body || {});
+    const m = /\/(?:note\/([^/?]+)\/(react)|note\/([^/?]+)|(note)|(message)|records)(?:\?after=(\d+))?$/.exec(path);
     body = body || {};
     if (!m) return done(404, { error: "Not found." });
-    if (method === "GET") { const after = +m[4] || 0; return done(200, { records: records.filter((r) => r.seq > after && (r.kind === "note" || r.from.id === ME.id || r.to === ME.id)), last: recSeq }); }
+    if (method === "GET") { const after = +m[6] || 0; return done(200, { records: records.filter((r) => r.seq > after && (r.kind === "note" || r.from.id === ME.id || r.to === ME.id)), last: recSeq }); }
     if (body.cid && cids[body.cid]) return done(200, { record: cids[body.cid] });
     let rec;
     if (m[2]) {
+      const n = byId(m[1]); if (!n) return done(404, { error: "That note is gone." });
+      if (["+1", "done", "on-it", "important"].indexOf(body.reaction) < 0) return done(400, { error: "That reaction is not one of the four." });
+      const r = Object.assign({}, n.reactions || {}), cur = (r[body.reaction] || []).filter((p) => p.id !== ME.id);
+      r[body.reaction] = body.on ? cur.concat([{ id: ME.id, name: ME.name }]) : cur; if (!r[body.reaction].length) delete r[body.reaction];
+      rec = emit(Object.assign({}, n, { reactions: r }), body.cid);
+    } else if (m[4]) {
       const t = String(body.text || "").trim(); if (!t || t.length > 2000) return done(400, { error: "A note is 1 to 2000 characters." });
       rec = emit({ kind: "note", id: "n" + now() + (++seq), by: ME, text: t, at: now(), take: takeSec(), editedAt: null, deleted: false }, body.cid);
-    } else if (m[1]) {
-      const n = byId(m[1]); if (!n) return done(404, { error: "That note is gone." });
+    } else if (m[3]) {
+      const n = byId(m[3]); if (!n) return done(404, { error: "That note is gone." });
       if (n.by.id !== ME.id) return done(403, { error: "Only the author or the host can change this note." });
       rec = emit(Object.assign({}, n, typeof body.deleted === "boolean" ? { deleted: body.deleted } : { text: String(body.text || "").trim(), editedAt: now() }), body.cid);
     } else {
@@ -183,7 +224,7 @@
       setTimeout(() => emit({ kind: "message", id: "d" + now() + (++seq), from: PEER_WHO[to], to: ME.id, text: PEERS[to].replies[dmN++ % PEERS[to].replies.length], at: now() }), 2000 + Math.random() * 2000);
     }
     if (body.cid) cids[body.cid] = rec;
-    return done(rec.kind === "note" && m[2] ? 201 : 200, { record: rec });
+    return done(rec.kind === "note" && m[4] ? 201 : 200, { record: rec });
   }
   const PEER_WHO = { host: MEERA, c2: ARJUN, c3: { id: "c3", name: "Divya N", role: "moderator" } };
   function setMac(on) { macOnline = on; hooks.onMac({ online: on, seenAt: on ? now() : now() - 30000 }); }
@@ -203,12 +244,19 @@
     knockTimer = setTimeout(() => { st.presenter.knock = { id: "k" + now(), label: "Safari on MacBook" }; push(); }, 6000);
   }
 
+  // ?stall=1: after 5 s the pretend stream goes silent (no events, no pings) until the page notices and calls reconnect().
+  const STALL = /[?&]stall=1/.test(location.search); let saved = null;
+  function stallNow() { if (saved) return; saved = hooks; const q = {}; for (const k of Object.keys(hooks)) q[k] = k === "toast" ? hooks[k] : () => {}; hooks = q; }
+  function reconnect() { if (!saved) return; hooks = saved; saved = null; push(); }
   function start(h) {
     hooks = h; st = seed();
+    if (STALL) setTimeout(stallNow, 5000);
+    setInterval(() => { if (hooks && hooks.onPing) hooks.onPing(); }, 20000);
     hooks.onCohosts([{ id: "me", name: "Ravi K", label: "Ravi K", role: ROLE }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);
     push(); nudge(); hooks.onMac({ online: macOnline, seenAt: now() });
     // The records the server already holds: the earlier notes.
     seedNotes().forEach((n) => { n.kind = "note"; n.deleted = false; n.seq = ++recSeq; records.push(n); hooks.onRecord(n, true); });
+    setInterval(audTick, 1000);
     document.addEventListener("keydown", (ev) => { if (ev.altKey && ev.code === "KeyO") setMac(!macOnline); });
     // Arjun writes first, 10 s after the page loads, so an unread badge shows without anyone asking.
     setTimeout(() => emit({ kind: "message", id: "d-first", from: ARJUN, to: "me", text: "Can you put the Agenda slide up once Priya is done?", at: now() }), 10000);
@@ -220,5 +268,5 @@
     // The Mac refreshes the presenter's thumbnail about every 3 s while it changes: here it always changes.
     setInterval(() => { if (st.presenter.connected && st.presenter.phase === "streaming") { presCard(true); push(); } }, 3000);
   }
-  window.CohostDemo = { role: ROLE, call, start, handle, thumb, program, onPresenterSheet, addSlide };
+  window.CohostDemo = { role: ROLE, call, start, handle, thumb, program, onPresenterSheet, addSlide, reconnect };
 })();

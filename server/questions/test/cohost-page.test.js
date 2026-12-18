@@ -791,3 +791,80 @@ test('roles: the UI gates with can(); a 403 for an operator action has fixed wor
   assert.strictEqual(R.failText(403, R.NEEDS_OPERATOR), 'That needs an operator.');
   assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf(undefined), 'operator');
 });
+
+test('shell: phone, tablet rail or desktop from the window size, landscape phones fold too', () => {
+  assert.strictEqual(R.shellFor(1440, 900), 'desktop');
+  assert.strictEqual(R.shellFor(1180, 820), 'tablet');
+  assert.strictEqual(R.shellFor(820, 1180), 'tablet');
+  assert.strictEqual(R.shellFor(390, 844), 'phone');
+  assert.strictEqual(R.shellFor(844, 390), 'phone');
+});
+
+test('two interfaces: nav, tabs, home and the picture per role', () => {
+  const ids = (l) => l.map((i) => i.id);
+  assert.deepStrictEqual(ids(R.navItems('operator')), ['stage', 'questions', 'notes', 'messages', 'crew']);
+  assert.deepStrictEqual(ids(R.navItems('moderator')), ['overview', 'questions', 'notes', 'messages', 'crew']);
+  assert.deepStrictEqual(ids(R.tabItems('operator')), ['stage', 'questions', 'notes', 'more']);
+  assert.deepStrictEqual(ids(R.tabItems('moderator')), ['overview', 'questions', 'notes', 'messages', 'crew']);
+  assert.strictEqual(R.homePage('operator'), 'stage'); assert.strictEqual(R.homePage('moderator'), 'overview');
+  assert.strictEqual(R.pageFor('moderator', 'stage', 'desktop'), 'overview');
+  assert.strictEqual(R.pipShows('moderator', 'notes', 'desktop', false), false);
+  assert.strictEqual(R.pipShows('operator', 'notes', 'desktop', false), true);
+  assert.strictEqual(R.pipShows('operator', 'stage', 'desktop', false), false);
+  assert.strictEqual(R.pipShows('operator', 'notes', 'desktop', true), false);
+});
+
+test('note reactions: chips in fixed order with counts and mine, toggle payload, optimistic apply', () => {
+  const chips = R.reactionChips({ done: [{ id: 'b', name: 'B' }], '+1': [{ id: 'a', name: 'A' }, { id: 'me', name: 'M' }] }, 'me');
+  assert.deepStrictEqual(chips.map((c) => [c.id, c.count, c.mine]), [['+1', 2, true], ['done', 1, false]]);
+  assert.deepStrictEqual(R.reactionPayload('c1', '+1', true), { cid: 'c1', reaction: '+1', on: true });
+  const on = R.applyReaction({}, { id: 'me', name: 'M' }, '+1', true);
+  assert.deepStrictEqual(on['+1'], [{ id: 'me', name: 'M' }]);
+  assert.strictEqual(R.reactionChips(R.applyReaction(on, { id: 'me', name: 'M' }, '+1', false), 'me').length, 0);
+  assert.strictEqual(R.topReaction({ '+1': [{ id: 'a' }, { id: 'b' }] }).count, 2);
+});
+
+test('questions go straight to the server: body per action, local update from the event, no Mac needed', () => {
+  assert.deepStrictEqual(R.questionBody('add', { text: 'hi' }, 'c1'), { action: 'add', cid: 'c1', text: 'hi' });
+  assert.deepStrictEqual(R.questionBody('show', { questionId: 'q1' }, 'c1'), { action: 'show', questionId: 'q1' });
+  assert.deepStrictEqual(R.questionBody('everyoneSees', { on: true }, 'c1'), { action: 'everyoneSees', on: true });
+  const st = { questions: [{ id: 'q1', status: 'new', text: 'a' }, { id: 'q2', status: 'new', text: 'b' }], everyoneSees: false };
+  const shown = R.applyQuestionEvent(st, { action: 'show', id: 'q1' });
+  assert.strictEqual(shown.questions[0].status, 'shown'); assert.strictEqual(shown.shownQuestion.id, 'q1');
+  assert.strictEqual(st.questions[0].status, 'new');
+  assert.strictEqual(R.needsMac('question'), false); assert.strictEqual(R.needsMac('record'), true);
+});
+
+test('session name: 1 to 80 characters, operators rename', () => {
+  assert.strictEqual(R.cleanTitle('  a   b '), 'a b');
+  assert.strictEqual(R.titleOk(''), false); assert.strictEqual(R.titleOk('x'.repeat(81)), false); assert.strictEqual(R.titleOk('Intro'), true);
+  assert.strictEqual(R.can('operator', 'rename'), true); assert.strictEqual(R.can('moderator', 'rename'), false);
+  assert.strictEqual(R.can('moderator', 'audience'), true);
+});
+
+test('audience reactions: one emoji per slot, five distinct, swap on a duplicate, strip chips', () => {
+  assert.strictEqual(R.oneEmoji('👍'), '👍'); assert.ok(!R.oneEmoji('👍👍'));
+  assert.ok(!R.oneEmoji('ab')); assert.ok(!R.oneEmoji(''));
+  assert.strictEqual(R.reactionSetOk(R.AUDIENCE_DEFAULT), true);
+  assert.strictEqual(R.reactionSetOk(['👍', '👍', '❤️', '😂', '🤔']), false);
+  assert.strictEqual(R.reactionSetOk(['👍', '❤️']), false);
+  assert.deepStrictEqual(R.setSlot(R.AUDIENCE_DEFAULT, 0, '👍'), ['👍', '❤️', '👏', '😂', '🤔']);
+  assert.deepStrictEqual(R.reactionSetBody({ enabled: false }), { enabled: false });
+  const chips = R.audienceChips(R.AUDIENCE_DEFAULT, { '👍': 2 }, { '👍': 5 });
+  assert.strictEqual(chips.length, 5); assert.deepStrictEqual([chips[1].recent, chips[1].total], [2, 5]);
+});
+
+test('watchdog: a stream with no event (ping included) for 45 s is stale; a long timer gap means the device woke', () => {
+  assert.strictEqual(R.PING_MS, 20000); assert.strictEqual(R.STALE_MS, 45000);
+  assert.strictEqual(R.streamStale(1000, 1000 + 45000), false);
+  assert.strictEqual(R.streamStale(1000, 1000 + 45001), true);
+  assert.strictEqual(R.streamStale(0, 5), true);
+  assert.strictEqual(R.streamStale(1000, 1000 + 26000, 25000), true);
+  assert.strictEqual(R.wakeJump(1000, 1000 + 5200, 5000), false);
+  assert.strictEqual(R.wakeJump(1000, 1000 + 31000, 5000), true);
+  assert.strictEqual(R.wakeJump(0, 99999, 5000), false);
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000 }), 'ok');
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 60000 }), 'reopen');
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, woke: true }), 'reopen');
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, force: true }), 'reopen');
+});

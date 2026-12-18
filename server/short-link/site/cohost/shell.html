@@ -5,12 +5,7 @@
   <a class="brand" href="/" aria-label="Greenroom home">
     <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
   </a>
-  <span id="sessionName" class="sname"></span>
-  <span id="hdrPres" class="hpres" hidden></span>
   <span class="grow"></span>
-  <span id="who" class="who" hidden></span>
-  <span id="hdrUp" class="hrec" hidden></span>
-  <span id="hdrRec" class="hrec" hidden></span>
   <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="chiptext">Connecting</span></p>
 </header>
 
@@ -50,10 +45,17 @@
   </section>
 
   <div id="console" hidden>
-    <p id="macBanner" class="macb" role="status" hidden></p>
-    <div id="desk" class="desk" hidden></div>
-    <div id="tablet" class="tablet" hidden></div>
-    <div id="phone" class="phone" hidden></div>
+    <div class="app" id="xapp">
+      <aside class="side" data-sec="side" aria-label="Crew"></aside>
+      <div class="mainwrap">
+        <header class="topbar" data-sec="top"></header>
+        <p id="macBanner" class="macb" role="status" hidden></p>
+        <div class="askw" data-sec="askb"></div>
+        <div id="xmain"></div>
+        <nav class="tabbar" data-sec="tabbar" aria-label="Sections"></nav>
+      </div>
+    </div>
+    <div data-sec="pip"></div>
   </div>
 </main>
 <div id="sheet" class="sheetw" hidden>

@@ -74,6 +74,7 @@ final class LiveWorkDriveClient: WorkDriveClient {
     // MARK: who I am (verified: get-user-info, get-all-teams-of-user, get-current-team-member, get-my-folders-id)
 
     private var preferredTeam: String?
+    private var meMyFolders: String?
 
     func currentUser() async throws -> WDUser {
         if let u = cachedUser { return u }
@@ -82,6 +83,8 @@ final class LiveWorkDriveClient: WorkDriveClient {
         let a = d["attributes"] as? [String: Any] ?? [:]
         let u = WDUser(zuid: d["id"] as? String ?? "", name: a["display_name"] as? String ?? "", email: a["email_id"] as? String ?? "")
         preferredTeam = (a["preferred_team_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // enterprise orgs: the team the person works in
+        // Enterprise orgs (tested live on Zoho Corporation, 2026-12-18): users/me names My Folders directly; the team routes answer empty.
+        meMyFolders = ((a["preferred_org_info"] as? [String: Any])?["privatespace_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         cachedUser = u
         return u
     }
@@ -112,6 +115,13 @@ final class LiveWorkDriveClient: WorkDriveClient {
 
     func myFoldersID() async throws -> String {
         if let m = cachedMyFolders { return m }
+        let user = try await currentUser()
+        if let m = meMyFolders { cachedMyFolders = m; return m }
+        // users/{zuid}/privatespace answers for org accounts too (live, 2026-12-18); the team-member route is the documented fallback.
+        if let raw = try? await send(try await request("GET", "users/\(user.zuid)/privatespace")),
+           let id = (json(raw)["data"] as? [[String: Any]])?.first?["id"] as? String {
+            cachedMyFolders = id; return id
+        }
         let tm = try await teamMemberID()
         let psRaw = try await send(try await request("GET", "users/\(tm)/privatespace"))
         let ps = json(psRaw)["data"]

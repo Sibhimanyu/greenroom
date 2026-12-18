@@ -112,7 +112,9 @@
   el.ownwinShow.addEventListener("click", () => {
     let ok = false;
     try { if (ownWin && !ownWin.closed) { ownWin.focus(); ok = true; } } catch (_) {}
-    if (!ok) { try { const w = window.open(Rules.ownWindowUrl(location.href, Rules.cleanCode(getCode())), Rules.OWN_WINDOW.name); if (w) { ownWin = w; w.focus(); } } catch (_) {} }   // the same name focuses the open window, or opens it again
+    // Closed: open it again as its OWN window (same popup features as the first click; without them Chrome opens a tab in this window,
+    // and Go would then carry this window's other tabs to the big screen).
+    if (!ok) { const w = openOwnWindow(Rules.cleanCode(getCode())); if (w) { ownWin = w; ownListen(Rules.cleanCode(getCode())); } }
   });
   el.ownwinHere.addEventListener("click", () => {
     inTab = true; store.set("gr.intab", "1");

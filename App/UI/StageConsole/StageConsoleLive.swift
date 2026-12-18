@@ -109,6 +109,8 @@ final class StageConsoleFeed: ObservableObject {
         m.hopKnock = StageKnockRules.hopDevices(presenterLink.knocks).first
         m.hopPlace = HopProjector.shared.place
         m.hopLink = HopProjector.shared.link
+        m.roomDisplay = coordinator.roomDisplayState
+        m.projectorWindowOpen = RoomScreen.isOpen
         m.hopCode = questions.teamCode ?? questions.code
 
         m.layoutCards = coordinator.stageLayoutCards   // S15.8, S17: layouts follow what is on stage
@@ -221,7 +223,7 @@ final class StageConsoleFeed: ObservableObject {
         a.markMessagesRead = { CrewLink.shared.markRead($0) }
         a.reactToNote = { id, reaction, on in await CrewLink.shared.react(note: id, reaction: reaction, on: on) }
         a.toggleProjector = { coordinator.toggleProjector() }
-        a.setProjectorPlace = { HopProjector.shared.choose($0) }
+        a.setProjectorPlace = { coordinator.chooseRoomScreen($0) }
         a.removeHop = { HopProjector.shared.remove() }
         a.clip = { minutes in await coordinator.clip(minutes: minutes) }
         a.addQuestion = { text in Task { @MainActor in await QuestionsService.shared.addQuestion(text) } }

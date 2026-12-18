@@ -30,3 +30,18 @@ struct TeamCodeJoinSheet: View {
                         done: done)
     }
 }
+
+/// The audience's QR (the Questions panel's "Audience QR"): opens the questions page with the code in it. Nobody knocks; there is nothing to allow.
+struct AudienceJoinSheet: View {
+    let code: String
+    let done: () -> Void
+
+    var body: some View {
+        let link = QuestionsRules.joinLink(code: code)
+        ScanToJoinSheet(title: QuestionsRules.audienceSheetTitle, qrPayload: link,
+                        bigCode: StageSignalRules.displayCode(code),
+                        status: .waiting(QuestionsRules.audienceScanLine),
+                        help: [QuestionsRules.audienceSheetHelp],
+                        link: link, done: done)
+    }
+}

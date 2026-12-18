@@ -239,6 +239,8 @@ enum StageConsoleRules {
         var help: String
         /// Why the button is faded, in one plain sentence (the same condition as `enabled`); nil when it can be pressed.
         var reason: String? = nil
+        /// Nothing to press: the bar shows it as a quiet status (the room screen is on the presenter's laptop or a hop device).
+        var isLabel = false
     }
 
     static let connectScreenReason = "Connect a second screen first."

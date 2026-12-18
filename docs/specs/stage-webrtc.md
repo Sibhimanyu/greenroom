@@ -669,7 +669,7 @@ S13 is unchanged.
 
 ### Contract
 - `caps` carries `projector: true|false` (the Projector window is open and showing the presenter), apart from `fps`, and
-  `reason: "noDisplay"` only while it is false because its display is gone (`ProjectorStateRules.capsFacts`, `StageControlWords.capsAsking`).
+  `reason: "noDisplay"` (or `"off"`, with `projector` true only) says why a Room screen that is chosen is not showing: since 2026-12-18 This Mac or a hop device always says `projector:true` (stage-hop H12, `RoomScreenChoice.capsFacts`), the presenter's laptop choice says false. Originally: `reason: "noDisplay"` only while it is false because its display is gone (`ProjectorStateRules.capsFacts`, `StageControlWords.capsAsking`).
   Sent on connect and whenever either changes (`PresenterPeer.sendCaps`). A Mac that never says `projector` is the room flow.
 - Page, `Rules.setupStep` with `projector`: `pshare` (one big line "Share your screen", one quiet line "Greenroom shows it on the room
   screen.", one button; `getDisplayMedia` asks for a whole screen but a window or tab is accepted, no verdict, no `isExtended`, no

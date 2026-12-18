@@ -145,7 +145,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     private var lastVerdict: ConnectionCheckRules.Verdict?   // queue
     private var lastCapsFPS = ProjectorPacing.normalFPS          // queue
-    private var lastCapsWaiting = false                          // queue
+    private var lastCapsFlag = false                              // queue
+    private var lastCapsReason = ""                               // queue
     private var lastCapsProjector = false                         // queue
     private var capsSent = false                                  // queue
     private var projectorObserver: NSObjectProtocol?              // queue
@@ -502,12 +503,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// Said again whenever either changes; the page switches live. Queue only.
     private func sendCaps() {
         let open = PresentationFeed.shared.isProjectorOpen
-        let facts = ProjectorStateRules.capsFacts(open: open, waitingForDisplay: PresentationFeed.shared.isProjectorWaitingForDisplay)
+        let facts = PresentationFeed.shared.capsFacts
         let fps = ProjectorPacing.targetFPS(projectorOpen: open, verdict: lastVerdict)
-        let waiting = facts.reason == .noDisplay
-        guard fps != lastCapsFPS || open != lastCapsProjector || waiting != lastCapsWaiting || !capsSent else { return }
-        capsSent = true; lastCapsFPS = fps; lastCapsProjector = open; lastCapsWaiting = waiting
-        log("asked the page for \(fps) fps, projector \(open ? "on" : "off").")
+        let reason = facts.reason?.rawValue ?? ""
+        guard fps != lastCapsFPS || open != lastCapsProjector || facts.projector != lastCapsFlag || reason != lastCapsReason || !capsSent else { return }
+        capsSent = true; lastCapsFPS = fps; lastCapsProjector = open; lastCapsFlag = facts.projector; lastCapsReason = reason
+        log("asked the page for \(fps) fps, projector \(facts.projector ? "on" : "off")\(reason.isEmpty ? "" : " (\(reason))").")
         control?.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue))
     }
 

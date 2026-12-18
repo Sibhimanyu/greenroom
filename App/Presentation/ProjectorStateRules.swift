@@ -89,6 +89,12 @@ enum ProjectorStateRules {
     static let stoppedLine = "Presenter stopped sharing"
     static let leftLine = "Presenter left"
 
+    /// The same for the Room screen choice: nothing with the presenter's laptop (it is the room screen), else by `reason`.
+    static func projectorLine(reason: Reason?, projector: Bool, open: Bool, presenterSharing: Bool) -> String? {
+        guard presenterSharing, !open, projector else { return nil }
+        return reason == .noDisplay ? noDisplayLine : offLine
+    }
+
     /// The line while a presenter is sharing and the Projector is not showing (nil while it shows, or nobody shares).
     static func projectorLine(open: Bool, waitingForDisplay: Bool, presenterSharing: Bool) -> String? {
         guard presenterSharing, !open else { return nil }

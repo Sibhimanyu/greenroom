@@ -454,6 +454,9 @@
   Rules.shareOnlyNote = function (ctx) {
     ctx = ctx || {};
     if (ctx.quiet === true) return Rules.QUIET_LINE;
+    // The room screen is a place on the Mac (this Mac or a hop device) that is not showing: projector stays true, `reason` says why.
+    if (ctx.projector === true && ctx.reason === "noDisplay") return Rules.NO_DISPLAY_LINE;
+    if (ctx.projector === true && ctx.reason === "off") return Rules.PROJECTOR_OFF_LINE;
     if (ctx.projector === true) return ctx.back ? Rules.BACK_LINE : "";
     if (ctx.projector === false) return ctx.reason === "noDisplay" ? Rules.NO_DISPLAY_LINE : Rules.PROJECTOR_OFF_LINE;
     return "";
@@ -501,7 +504,7 @@
     st = st || { eff: null, reason: "", raw: null, rawReason: "", since: 0 };
     const v = caps && caps.projector === true ? true : caps && caps.projector === false ? false : null;
     if (v === null) return Object.assign({}, st, { changed: false });
-    const reason = v === false && caps.reason === "noDisplay" ? "noDisplay" : "";
+    const reason = caps.reason === "noDisplay" || (v === true && caps.reason === "off") ? caps.reason : "";
     if (st.eff === null) return { eff: v, reason, raw: v, rawReason: reason, since: now, changed: true };
     if (v !== st.raw || reason !== st.rawReason) return { eff: st.eff, reason: st.reason, raw: v, rawReason: reason, since: now, changed: false };
     if ((v !== st.eff || reason !== st.reason) && now - st.since >= Rules.CAPS_DEBOUNCE_MS) return { eff: v, reason, raw: v, rawReason: reason, since: st.since, changed: true };

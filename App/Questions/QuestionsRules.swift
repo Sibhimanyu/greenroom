@@ -318,6 +318,12 @@ enum QuestionsRules {
         }
     }
     static let audienceLabel = "Audience"
+    static let audienceHelp = "The code the audience types at \(shortAddress) to ask questions."
+    static let audienceQRButton = "Audience QR"
+    static let audienceQRHelp = "Show a QR that opens the questions page for the audience."
+    static let audienceSheetTitle = "Audience questions"
+    static let audienceScanLine = "Anyone can scan this to ask a question."
+    static let audienceSheetHelp = "Opens the questions page with the code already in it."
     static let teamLabel = "Team"
     static let oneCodeLabel = "Code"
     /// The team code to show beside the audience's, or nil when the service gave only one code (it does both jobs):

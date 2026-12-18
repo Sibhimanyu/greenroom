@@ -7,6 +7,24 @@ session, at most. Companion to `stage-webrtc.md` (the knock and allow machinery,
 
 ## What people see
 
+- **H12 (owner, 2026-12-18) Room screen: one three-way choice.** The card is titled **Room screen**: **Presenter's laptop** | **This Mac** | **Hop device**
+  (`HopRules.Place`), with one plain line under it. It decides the presenter's flow, so there is never doubt.
+  - *Presenter's laptop* (the default for a new user): the old guided flow (HDMI, extend, allow, share, full screen). The Projector is off, the Mac only
+    records, `caps.projector` is false. A Projector window opened by hand (a layout, the Views menu) moves the choice to This Mac
+    (`RoomScreenChoice.placeWhenWindowOpens`).
+  - *This Mac*: choosing it opens the Projector window at once when an extended second display is there. Presenters get the share-only flow.
+    With no display the card says "Plug the room screen into this Mac" (or "Set it to extended, not mirrored") with a small "Use a hop device instead".
+    **Decision:** while This Mac is chosen but nothing shows, `caps` still says `projector:true`, with `reason:"noDisplay"` (or `"off"` when the host hid
+    the window), so the page keeps the share-only flow and its calm note "The room screen isn't showing right now. Keep sharing." (S27 E2); a presenter is
+    never sent to HDMI steps unexpectedly. The same holds for a hop device not yet let in (`RoomScreenChoice.capsFacts`).
+  - *Hop device*: as H1 to H11.
+  - The choice is remembered per Mac (UserDefaults `roomScreenPlace`, excluded from settings transfer); a restored hop device starts waiting for its page.
+  - The bar's old Projector button is now "Room screen: ...": This Mac is a plain show / hide (`Room screen: this Mac . on . <display>` / off); with no
+    display, the laptop or a hop device it is a quiet status label (`ProjectorButton.isLabel`), never a faded dead button ("Room screen: presenter's laptop",
+    "Room screen: hop device . live"). Compact titles for narrow bars.
+  - Switching mid-session follows S27: the presenter's share is never stopped; the page debounces 2 s; to Presenter's laptop while someone is live share-only
+    they are told the room screen is off (`reason:"off"` line) and the recording still gets their screen. Leaving Hop device ends its page ("ended").
+  - Pure rules: `RoomScreenChoice` (`RoomScreenChoiceTests`), `HopRules.Place`.
 - **H1** In the Stage console's sidebar there is a **Projector** card with a choice: **On this Mac** (the Projector window, as
   always, opened with the Projector button in the bar) or **On a hop device**. Never both at once. A new session starts on
   this Mac: the choice is not remembered, so an old pairing never surprises anyone.

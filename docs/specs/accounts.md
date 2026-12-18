@@ -74,6 +74,7 @@ Owner feedback: the first `/app/` (a centred column of cards, "Back to Greenroom
 - CSP on `/app/*` (`static-rules.js`): scripts from self, `static.zohocdn.com` and `www.youtube.com`; frames from self, the account origins, `www.youtube-nocookie.com` and `www.youtube.com`; images also `i.ytimg.com`.
 - Site home (`/`): the code box stays the main thing (no account needed); "Sign in" top right, or "Your sessions" and an avatar menu when signed in; the team's second choice is now "Join the crew" (was Co-host).
 - Demo: on localhost, open `/app/#demo` (`site/app/demo.js`, remembered for the tab): a pretend account with sample sessions on every page. Tests: `test/app-rules.test.js` (pure rules `site/app/rules.js`), `account-pages.test.js`, `signin.test.js`, `library.test.js`.
+- Cloud video (2026-12-18): with no YouTube id, the session page plays the cloud copy in an HTML5 player through the server's preview stream; notes seek it. Spec: `docs/specs/workdrive-sharing.md` W127 to W131.
 - Cloud sessions (2026-12-18): Sessions has an All / In the cloud filter, cloud badge, versions count and "Shared with N" / "Only you"; the session page has the "Stored in <owner>'s WorkDrive" panel, Versions, Open in the Mac app (`greenroom://session?id=`) and, for the owner, Delete from the cloud. Spec: `docs/specs/workdrive-sharing.md` W100 to W119.
 - Not done: search over note and question text (titles, owners and crew only), delete a session, delete my account and data, renaming a person's access in place (Remove and add again), pasting a WorkDrive link.
 

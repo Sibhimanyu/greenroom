@@ -18,6 +18,7 @@ const TYPES = {
   ico: 'image/x-icon',
   woff2: 'font/woff2',
   txt: 'text/plain; charset=utf-8',
+  mp4: 'video/mp4',   // the localhost demo clip (site/app/demo-clip.mp4)
 };
 
 // The folders of the site (server/short-link/site/). A bare name that is one of these gets a trailing slash.
@@ -37,6 +38,7 @@ const APP_CSP = [
   "style-src 'self' 'unsafe-inline' https://static.zohocdn.com",
   "img-src 'self' data: https://static.zohocdn.com https://i.ytimg.com",
   "font-src 'self' https://static.zohocdn.com",
+  "media-src 'self'",   // the cloud copy plays through this server's own preview stream (packages.js), never straight from WorkDrive
   "connect-src 'self' " + ACCOUNT_ORIGINS.join(' '),
   "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com " + ACCOUNT_ORIGINS.join(' '),
   "form-action 'self' " + ACCOUNT_ORIGINS.join(' '),

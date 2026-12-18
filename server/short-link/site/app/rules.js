@@ -114,6 +114,13 @@
   };
   // A saved cloud session has no live room: nothing to show in the notes and questions tabs.
   R.cloudOnly = (s) => !!(s && s.cloud) && !(s.crewCount > 0) && !s.youtubeId && !(s.noteCount > 0) && !(s.questionCount > 0);
+  // Which video the session page shows (W127): a YouTube id wins; else the cloud copy plays in the page; else nothing yet.
+  R.videoSource = (s) => (s && s.youtubeId ? "youtube" : s && s.cloud && s.cloud.ready ? "cloud" : "none");
+  // Whether this browser can play a preview ({type: "video/mp4"}): canPlay is the <video>'s own canPlayType; "" means no.
+  R.canPlayHere = (type, canPlay) => !!type && typeof canPlay === "function" && canPlay(type) !== "";
+  // The preview address lasts an hour; the page asks again once a playback error comes after the last five minutes of it, or after it ran out.
+  R.previewStale = (expiresAt, now) => !(Number(expiresAt) > now + 5 * 60000);
+  R.UNPLAYABLE = "This recording can’t play in the browser. Open it in the Greenroom app.";
   R.recent = (list, view, n) => R.view(list, { view }).slice(0, n);
   // A line of small facts under a title.
   R.facts = (s, now) => [R.dayLabel(s.started, now), R.lengthLabel(s.started, s.ended), s.mine ? "" : "by " + ((s.owner && s.owner.name) || "someone")].filter(Boolean).join(" · ");

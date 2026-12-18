@@ -11,10 +11,13 @@
 //   GET  .../package/versions, GET .../package/versions/<vid> -> {name, by, at, text}
 //   GET  /api/library/packages                          -> {packages: [{id, key, title, ready, size, lengthSeconds, updated, versions, sharedCount}]}   (the caller's own)
 //   POST .../package/remove {deleteCopy}                (owner) -> {ok}
+//   GET  /api/library/sessions/<id>/preview             -> {kind: export|recording, name, type, size, url, poster?, expiresAt, maybeUnplayable}   (anyone with access; W127)
+//   GET  /api/library/sessions/<id>/preview/stream?t=<ticket>   the bytes, through this server with the OWNER's token, Range only (app.js calls stream())
 // UNVERIFIED WorkDrive calls (each in ONE function): createDownloadLink (POST links), the children list shape, the upload answer shape.
 const R = require('./packages-rules');
 const { fromOurPage } = require('./auth');
 const { WdError } = require('./workdrive');
+const { Readable, Transform } = require('node:stream');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
@@ -27,13 +30,19 @@ const TREE_TTL_MS = 60 * 1000;
 const MAX_DOWNLOAD_BYTES = 2500000;
 const VERSIONS_PER_HOUR = 30;
 const HOUR = 3600000;
+const STREAMS_PER_USER = 4;
+const STREAMS_TOTAL = 8;           // AppSail has 512 MB: a few pipes at a time, each moving small chunks
+const FIRST_BYTE_MS = 15000;       // WorkDrive must start answering within this
+const STALL_MS = 30000;            // and must not go quiet for longer than this mid-chunk
 
 class PkgError extends Error { constructor(res) { super('pkg'); this.res = res; } }
 
-function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Date.now }) {
+function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
   const trees = new Map();       // folderId -> {until, files}
   const versionDirs = new Map(); // folderId -> versions folder id
   const rates = new Map();       // userId -> [ms]
+  const live = new Map();        // userId -> streams open now
+  let liveTotal = 0;
 
   // ---- WorkDrive, with the owner's token (the token stays in this scope)
   async function owner(row, req) {
@@ -200,6 +209,89 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     return out(200, { files: result, expiresAt: expiry.expiresAt, ...(paths ? {} : { all: files.map((f) => ({ path: f.path, size: f.size })) }), ...(pick.length > sent.length ? { truncated: true } : {}) });
   }
 
+  // ---- web preview (W127 and on): a signed address for the best video, and the proxy that serves it.
+  const hasAccess = async (lib, row, c) => {
+    if (String(row.owner_id) === String(c.u)) return true;
+    const email = normEmail(c.e);
+    return !!email && !!(await lib.select('LibAccess', { session: String(row.id), email }))[0];
+  };
+  const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
+  async function preview({ lib, me, row, req, now }) {
+    const pkg = await packageOf(lib, row.id);
+    if (!pkg || !pkg.folder_id) return err(404, 'There is no cloud copy to play.', 'no_package');
+    const t = await owner(row, req);
+    const files = await tree(t, pkg.folder_id);
+    const pick = R.pickPreview(files);
+    if (!pick) return err(404, 'This cloud copy has no video to play.', 'no_video');
+    const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email) };
+    const ticket = R.signPreview({ ...claims, f: pick.file.id, k: 'v' }, env, now);
+    if (!ticket) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
+    const poster = R.pickPoster(files);
+    const type = R.videoType(pick.file.path);
+    return out(200, {
+      kind: pick.kind, name: pick.file.path.split('/').pop(), type, size: pick.file.size,
+      url: previewUrl(row.id, ticket), ...(poster ? { poster: previewUrl(row.id, R.signPreview({ ...claims, f: poster.id, k: 'p' }, env, now)) } : {}),
+      expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),
+    });
+  }
+  // One range request of the preview. Returns {status, headers, body (a Readable) | null, done()}; the caller pipes body to the response
+  // and calls done() when the response ends or the client goes away. Nothing is buffered: WorkDrive's body is piped through a byte cap.
+  async function stream({ sessionId, ticket, range, req }) {
+    const bad = (status, error) => ({ status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: Readable.from([JSON.stringify({ error })]), done() {} });
+    const now = clock();
+    const c = R.verifyPreview(ticket, env, now);
+    if (!c || String(c.s) !== String(sessionId) || (c.k !== 'v' && c.k !== 'p')) return bad(403, 'This preview address has run out. Reload the page.');
+    const rng = R.previewRange(range);
+    if (!rng) return { status: 416, headers: { 'Content-Range': 'bytes */0', 'Cache-Control': 'no-store' }, body: null, done() {} };
+    const lib = libFor(req);
+    const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
+    if (!row || !(await hasAccess(lib, row, c))) return bad(404, 'not found');   // access is checked again on every request
+    const pkg = await packageOf(lib, row.id);
+    if (!pkg || !pkg.folder_id) return bad(404, 'not found');
+    let t;
+    try { t = await owner(row, req); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
+    let files;
+    try { files = await tree(t, pkg.folder_id); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
+    const file = files.find((f) => f.id === String(c.f));
+    const type = file && (c.k === 'p' ? R.imageType(file.path) : R.videoType(file.path));
+    if (!file || !type) return bad(404, 'not found');
+    const mine = live.get(String(c.u)) || 0;
+    if (mine >= STREAMS_PER_USER || liveTotal >= STREAMS_TOTAL) return { ...bad(429, 'Too many videos playing at once. Try again in a moment.'), headers: { 'Content-Type': 'application/json', 'Retry-After': '2', 'Cache-Control': 'no-store' } };
+    live.set(String(c.u), mine + 1); liveTotal++;
+    let released = false;
+    const ctl = new AbortController();
+    const done = () => { if (released) return; released = true; ctl.abort(); live.set(String(c.u), Math.max(0, (live.get(String(c.u)) || 1) - 1)); liveTotal = Math.max(0, liveTotal - 1); };
+    const first = setTimeout(() => ctl.abort(), FIRST_BYTE_MS);
+    let up;
+    try {
+      up = await fetch(`${t.download}/v1/workdrive/download/${file.id}`, { method: 'GET', headers: { Authorization: 'Zoho-oauthtoken ' + t.accessToken, Accept: '*/*', Range: `bytes=${rng.start}-${rng.end}` }, signal: ctl.signal });
+    } catch (_) { clearTimeout(first); done(); return bad(502, WD_TROUBLE); }
+    clearTimeout(first);
+    const cr = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(up.headers && up.headers.get && up.headers.get('content-range') || '');
+    const total = cr && cr[3] !== '*' ? Number(cr[3]) : (up.status === 200 ? Number(up.headers.get('content-length')) || file.size : file.size);
+    if (up.status === 416) { done(); return { status: 416, headers: { 'Content-Range': `bytes */${total || file.size}`, 'Cache-Control': 'no-store' }, body: null, done() {} }; }
+    // WorkDrive that ignores Range answers 200 with everything: fine from the start (we cut it at one chunk), impossible from the middle.
+    if (!(up.status === 206 || (up.status === 200 && rng.start === 0)) || !up.body) { done(); return bad(502, WD_TROUBLE); }
+    const start = up.status === 206 && cr ? Number(cr[1]) : rng.start;
+    const want = Math.min(rng.end - start + 1, R.CHUNK_BYTES, Math.max(0, (total || Infinity) - start));
+    let left = want, stall;
+    const arm = () => { clearTimeout(stall); stall = setTimeout(() => body.destroy(new Error('stalled')), STALL_MS); };
+    const body = new Transform({
+      transform(chunk, _enc, cb) {
+        if (left === 0) return cb();
+        arm();
+        if (chunk.length >= left) { this.push(chunk.subarray(0, left)); left = 0; ctl.abort(); clearTimeout(stall); this.push(null); return cb(); }
+        left -= chunk.length; cb(null, chunk);
+      },
+      flush(cb) { clearTimeout(stall); cb(); },
+      destroy(e, cb) { clearTimeout(stall); done(); cb(e); },
+    });
+    const src = typeof up.body.pipe === 'function' ? up.body : Readable.fromWeb(up.body);
+    src.on('error', (e) => { if (left > 0) body.destroy(e); }); body.on('close', done); arm();
+    src.pipe(body);
+    return { status: 206, headers: { 'Content-Type': type, 'Content-Length': want, 'Content-Range': `bytes ${start}-${start + want - 1}/${total || '*'}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }, body, done };
+  }
+
   function allowVersion(userId, now) {
     const arr = (rates.get(userId) || []).filter((x) => now - x < HOUR);
     if (arr.length >= VERSIONS_PER_HOUR) { rates.set(userId, arr); return false; }
@@ -276,7 +368,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
       throw e;
     }
   }
-  return { mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  return { preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

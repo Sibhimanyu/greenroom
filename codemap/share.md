@@ -1,6 +1,6 @@
 # App/Share
 
-Sharing a session with other Greenroom accounts, in its editable form (spec `docs/specs/workdrive-sharing.md`, W1 to W119). Zoho WorkDrive is a HIDDEN carrier: the package sits in the sharer's own WorkDrive, the Greenroom service (`server/questions/appsail/workdrive.js`, `packages.js`) holds the one Zoho client and its secret, and people only see "Share" with emails and "Shared in Greenroom". Big files go straight Mac to WorkDrive and WorkDrive to Mac, never through the service.
+Sharing a session with other Greenroom accounts, in its editable form (spec `docs/specs/workdrive-sharing.md`, W1 to W131). Zoho WorkDrive is a HIDDEN carrier: the package sits in the sharer's own WorkDrive, the Greenroom service (`server/questions/appsail/workdrive.js`, `packages.js`) holds the one Zoho client and its secret, and people only see "Share" with emails and "Shared in Greenroom". Big files go straight Mac to WorkDrive and WorkDrive to Mac, never through the service.
 
 ## Files
 
@@ -44,3 +44,8 @@ Shared sessions are rows of the Sessions list (sidebar Library > Shared with me;
 - The library rows (`LibraryClient.rows`, with `cloud` and `sharedCount`) are matched to folders by this Mac's record, else by the folder name's key (`CarrierRules.packageKey`), so a second Mac finds the same session.
 - `greenroom://session?id=` is read in `AppDelegate.application(_:open:)`; `ShareController.pendingLibraryOpen` holds it until the Sessions page is up.
 - Gotcha: a record whose folder was removed from this Mac must never run an update (it would read as every file deleted); `start` and `refreshChangeState` guard it.
+
+
+## Web preview (W127 to W131)
+
+`server/questions/appsail/packages.js` `preview` (mint) and `stream` (Range proxy with the owner's token; `app.js` `previewStream` pipes it, before the library router); rules in `packages-rules.js` (`pickPreview`, `pickPoster`, `signPreview`/`verifyPreview`, `previewRange`); route `GET .../preview` in `library.js`. Page: `server/short-link/site/app/session/session.js` (`mountCloud`), `rules.js` (`videoSource`, `canPlayHere`, `previewStale`), CSP `media-src 'self'` in `static-rules.js`. Demo clip: `site/app/demo-clip.mp4`. Tests: `server/questions/test/preview.test.js`. To change which file plays: `pickPreview`. To change chunk size, limits or timeouts: `CHUNK_BYTES` (rules), `STREAMS_*`, `FIRST_BYTE_MS`, `STALL_MS` (packages.js).

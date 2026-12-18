@@ -8,6 +8,7 @@
 //   POST   /api/library/sessions/<id>/unshare        {email}   the host only (also DELETE /api/library/sessions/<id>/share/<email>)
 //   POST   /api/library/sessions/<id>/video          {youtube}  owner: a YouTube id or link
 //   share takes an optional role: 'view' (default) or 'edit' (LibAccess.role 'invited' or 'editor'); rows say hasPackage and canEdit.
+//   GET    /api/library/sessions/<id>/preview        -> a signed, short-lived address to play the cloud video in the browser (packages.js; the bytes come from .../preview/stream)
 //   GET    /api/library/packages                     -> {packages: [...]}   the caller's own cloud packages
 //   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
@@ -229,6 +230,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       if (parts.length === 1) return method === 'GET' ? await detail({ lib, me, row, role, store }) : err(405, 'method not allowed');
       const isOwner = role === 'owner';
       const canShare = isOwner || crewRole(row, me) === 'operator';
+      if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, req, now }) : err(405, 'method not allowed');
       if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, role, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'share' || parts[1] === 'unshare') {
         const del = method === 'DELETE' && parts[1] === 'share';

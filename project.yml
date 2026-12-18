@@ -443,6 +443,7 @@ targets:
       - path: App/Editor/ScreenEdits.swift
       - path: App/Editor/LegacyLayerAdapter.swift
       - path: App/Editor/LayerCompositor.swift
+      - path: App/Editor/ExportProbe.swift
       - path: App/Editor/TakeComposeSource.swift
       - path: App/Stage/CameraEffects.swift
       - path: App/UI/PreviewFrameRules.swift

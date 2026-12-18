@@ -148,6 +148,81 @@ enum OverlayPlaybackRules {
         return (frame, layout.regions)
     }
 
+    /// The same answer as `frame(at:timeline:edits:)`, from a timeline read ONCE. `frame` reads every entry on every call (and
+    /// `chatWindows()` compares each message with all the ones before it), which is fine for a player asking now and then but
+    /// was a growing cost per picture when a save asks for every frame of a long take with a busy chat. Here the layouts,
+    /// the chat windows and the reactions are put in order once, and a frame finds its place by bisection and reads at most
+    /// 40 of each. A timeline whose entries are not in time order (nothing writes one) falls back to `frame` itself.
+    struct Prepared {
+        let timeline: ProgramLayoutTimeline
+        private let ordered: Bool
+        private let layoutTimes: [Double]
+        private let layouts: [ProgramLayoutSnapshot]
+        private let windows: [(id: String, sender: String, text: String, shown: Double, hidden: Double?)]
+        private let windowTimes: [Double]
+        private let reactions: [OverlayReaction]
+        private let reactionTimes: [Double]
+
+        init(_ timeline: ProgramLayoutTimeline) {
+            self.timeline = timeline
+            var times: [Double] = [], snapshots: [ProgramLayoutSnapshot] = []
+            var reactionList: [OverlayReaction] = []
+            var inOrder = true, last = -Double.infinity
+            for e in timeline.entries {
+                if e.t < last { inOrder = false }
+                last = e.t
+                if let layout = e.layout { times.append(e.t); snapshots.append(layout) }
+                if let id = e.reaction {
+                    reactionList.append(OverlayReaction(id: id, sender: e.sender ?? "", glyph: e.glyph ?? "", arrival: e.t))
+                }
+            }
+            ordered = inOrder
+            layoutTimes = times; layouts = snapshots; reactions = reactionList; reactionTimes = reactionList.map(\.arrival)
+            // Stable by arrival, as the sort in `frame` is (ties keep the order they were logged in).
+            let sortedWindows = timeline.chatWindows().enumerated().sorted { ($0.element.shown, $0.offset) < ($1.element.shown, $1.offset) }.map(\.element)
+            windows = sortedWindows; windowTimes = sortedWindows.map(\.shown)
+        }
+
+        /// How many of `times` are at or before `t`.
+        private static func count(_ times: [Double], through t: Double) -> Int {
+            var lo = 0, hi = times.count
+            while lo < hi { let mid = (lo + hi) / 2; if times[mid] <= t { lo = mid + 1 } else { hi = mid } }
+            return lo
+        }
+
+        func frame(at t: Double, edits: TimelineEdits) -> (frame: OverlayFrame, regions: OverlayRegions)? {
+            guard ordered else { return OverlayPlaybackRules.frame(at: t, timeline: timeline, edits: edits) }
+            let upTo = Self.count(layoutTimes, through: t)
+            guard let layout = upTo > 0 ? layouts[upTo - 1] : layouts.first else { return nil }
+            let settings = layout.settings
+            guard !settings.isOff else { return nil }
+            var messages: [OverlayMessage] = []
+            if settings.chatOn {
+                var i = Self.count(windowTimes, through: t) - 1
+                while i >= 0, messages.count < 40 {
+                    let w = windows[i]
+                    if !edits.hidesChat(w.id) && !(w.hidden.map { $0 <= t } ?? false) {
+                        messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown))
+                    }
+                    i -= 1
+                }
+                messages.reverse()
+            }
+            var shown: [OverlayReaction] = []
+            if settings.reactionsOn {
+                var i = Self.count(reactionTimes, through: t) - 1
+                while i >= 0, shown.count < 40 {
+                    if !edits.hidesReaction(reactions[i].id) { shown.append(reactions[i]) }
+                    i -= 1
+                }
+                shown.reverse()
+            }
+            let frame = OverlayFrame(settings: settings, messages: messages, reactions: shown, now: t)
+            guard OverlayRules.hasContent(frame) else { return nil }
+            return (frame, layout.regions)
+        }
+    }
+
     /// R63.6: Timeline rows for chat and reactions of a take with the overlays burned in cannot be removed.
     static func canRemove(burnedIn: Bool) -> Bool { !burnedIn }
     static func rowNote(burnedIn: Bool) -> String? { burnedIn ? "Already in this video" : nil }

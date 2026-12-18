@@ -54,8 +54,8 @@
   };
   // The link a presenter's laptop reads from the QR on the co-host's screen: the TEAM code, as the home page and /present/ take it.
   // "" when the code is not six digits.
-  Rules.PRESENT_ORIGIN = "https://greenroom.onslate.in";
-  // `origin` is the site's address as the page knows it (GreenroomApi.SITE); Slate when omitted.
+  Rules.PRESENT_ORIGIN = "https://greenroom.catalystappsail.in";
+  // `origin` is the site's address as the page knows it (GreenroomApi.SITE); production when omitted.
   Rules.presenterLink = (code, origin) => { const c = Rules.cleanCode(code); return c.length === 6 ? (origin || Rules.PRESENT_ORIGIN) + "/present/#" + c : ""; };
   Rules.groupCode = (s) => { const c = Rules.cleanCode(s); return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c; };
   Rules.cleanName = (s) => String(s || "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);

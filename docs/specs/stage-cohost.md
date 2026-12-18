@@ -7,7 +7,7 @@ console."
 ## C1 What a co-host is
 
 - C1.1 A helper who runs a Stage session from a browser: laptop (desktop layout) or phone (its own layout),
-  at `greenroom.onslate.in/cohost/`. No app to install, no account.
+  at `greenroom.catalystappsail.in/cohost/` (Development: `greenroom-50047860247.development.catalystappsail.in/cohost/`; the old `greenroom.onslate.in` only redirects there). No app to install, no account.
 - C1.2 Works from anywhere. Controls do not need the same Wi-Fi (C3).
 - C1.3 The Mac stays the one source of truth. A co-host sends requests; the Mac applies them through the
   same entry point as the console's own buttons (`StageConsoleActions`) and sends the new state back. The
@@ -17,7 +17,7 @@ console."
 ## C2 Joining and safety
 
 - C2.1 (owner, 2026-12-15, replaces the private invite link) A co-host joins with the same session code as the audience and
-  the presenter: six digits, shown "483 920", typed with or without spaces. The page greenroom.onslate.in/cohost/ asks for the code and a
+  the presenter: six digits, shown "483 920", typed with or without spaces. The page greenroom.catalystappsail.in/cohost/ asks for the code and a
   name. Knowing the code is not enough to get in: every co-host knocks and the host must Allow (so there is no private token, no
   `#fragment`, no QR for it). The code is also what the host shares for co-hosting.
 - C2.2 The page asks for the code and a name, then knocks. The host allows or declines on the Mac (like the
@@ -113,7 +113,7 @@ code (six digits). In memory only: after a server restart the Mac calls `open` a
   POSTs (JPEG, upload chunks) are raw bytes in a `Blob` sent as `text/plain`: the server reads them whatever the type.
 - Errors: `{error: "<words a person can read>"}` with 400 bad input, 403 auth, 404 unknown, 409 conflict, 413 too big, 415 wrong type,
   429 slow down.
-- Page: `https://greenroom.onslate.in/cohost/`, no token in the address: the person types the session code. Wrong guesses are limited per IP (15 misses a minute, 100 an hour; then 429 before any lookup), because six digits are only a million codes.
+- Page: `https://greenroom.catalystappsail.in/cohost/` (onslate redirects there), no token in the address: the person types the session code. Wrong guesses are limited per IP (15 misses a minute, 100 an hour; then 429 before any lookup), because six digits are only a million codes.
 
 ### C7.2 Host calls
 
@@ -301,7 +301,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   "showJoinCard": false,
   "shownQuestion": {"id","text","name"}|null,
   "questions": [{"id","text","name","votes","status":"new"|"shown"|"answered"|"hidden","created":"<ISO>"}],   // newest 100
-  "questionsNote": null, "questionsProblem": null, "questionsLink": "https://greenroom.onslate.in/ask/#K7P2QM"|null,
+  "questionsNote": null, "questionsProblem": null, "questionsLink": "https://greenroom.catalystappsail.in/ask/#K7P2QM"|null,
   "cameras": [{"id","name","symbol","on"}], "cameraNote": null,
   "microphones": [{"id","name"}], "micSelection": "", "micName": "System default",
   "macSound": false, "recordsMacSound": false,

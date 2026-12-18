@@ -704,7 +704,7 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .tabbar{display:none}
 @media (max-width:1200px){#console .app{--side-w:64px}
 #console .side-in{padding:16px 8px 56px;align-items:stretch}
-#console .side .lbl, #console .side .count, #console .side-label, #console .sess>div, #console .me-row>div, #console .report span, #console .dm small{display:none}
+#console .side .lbl, #console .side .count, #console .side-label, #console .sess>div, #console .me-row>div, #console .report .lbl, #console .dm small{display:none}
 #console .side .nav a, #console .side .dm{justify-content:center;padding:0;position:relative}
 #console .side .dm .udot{position:absolute;right:8px;top:6px;margin:0;border:2px solid var(--soft)}
 #console .side .nav a .dotn{display:block}
@@ -713,7 +713,7 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .report{justify-content:center}
 #console .side-toggle{display:inline-grid}
 #console .app.side-open .side-in{position:fixed;left:0;top:0;bottom:0;width:240px;box-shadow:var(--shadow);z-index:40;padding:16px 12px 56px}
-#console .app.side-open .side .lbl, #console .app.side-open .side .count, #console .app.side-open .side-label, #console .app.side-open .sess>div, #console .app.side-open .me-row>div, #console .app.side-open .report span, #console .app.side-open .dm small{display:revert}
+#console .app.side-open .side .lbl, #console .app.side-open .side .count, #console .app.side-open .side-label, #console .app.side-open .sess>div, #console .app.side-open .me-row>div, #console .app.side-open .report .lbl, #console .app.side-open .dm small{display:revert}
 #console .app.side-open .side .nav a, #console .app.side-open .side .dm{justify-content:flex-start;padding:0 12px}
 #console .app.side-open .side .dm .udot{position:static;border:0;margin-left:auto}
 #console .app.side-open .sess{justify-content:flex-start;padding:4px 8px 16px}

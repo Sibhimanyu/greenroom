@@ -130,7 +130,7 @@ to `--net-text`.
 | `--bg-soft` | `#F9FAFB` | Alternating section bands |
 | surface | `#FFFFFF` | Cards, diagram frames, page |
 
-**Dark mode (site: the short-link pages only).** The pages at greenroom.onslate.in
+**Dark mode (site: the short-link pages only).** The pages at greenroom.catalystappsail.in
 (home, audience, co-host, presenter) declare `color-scheme: light dark` on `:root`
 in their CSS and follow the device setting with a redesigned surface set, never an
 inversion. A page whose used colour scheme includes dark counts as dark-aware, so

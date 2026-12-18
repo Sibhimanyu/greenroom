@@ -56,9 +56,12 @@ test('layoutFor: everyone sees -> Top/New and votes; private -> "Your questions"
   assert.equal(group('483920'), '483 920');
 });
 
-test('joinLink uses the origin the page gives, Slate when none', () => {
-  const { joinLink, SITE_HOSTS, parseQr } = require('../../short-link/site/ask/qrparse.js');
-  assert.equal(joinLink('483920'), 'https://greenroom.onslate.in/ask/#483920');
+test('joinLink uses the origin the page gives, production when none (never onslate); old onslate links still read', () => {
+  const { joinLink, SITE_HOSTS, RETIRED_HOSTS, parseQr } = require('../../short-link/site/ask/qrparse.js');
+  assert.equal(joinLink('483920'), 'https://greenroom.catalystappsail.in/ask/#483920');
+  assert.ok(!SITE_HOSTS.some((h) => /onslate/.test(h)));
+  assert.deepEqual(RETIRED_HOSTS, ['greenroom.onslate.in']);
+  for (const u of ['https://greenroom.onslate.in/ask/#483920', 'https://greenroom.onslate.in/483920', 'https://greenroom.onslate.in/ask/?c=483920']) assert.equal(parseQr(u, SITE_HOSTS.concat(RETIRED_HOSTS)), '483920', u);
   assert.equal(joinLink('483 920', 'https://greenroom.catalystappsail.in'), 'https://greenroom.catalystappsail.in/ask/#483920');
   assert.equal(joinLink('483920', 'https://greenroom-50047860247.development.catalystappsail.in'), 'https://greenroom-50047860247.development.catalystappsail.in/ask/#483920');
   for (const h of SITE_HOSTS) {
@@ -66,5 +69,5 @@ test('joinLink uses the origin the page gives, Slate when none', () => {
     assert.equal(parseQr('https://' + h + '/483920', SITE_HOSTS), '483920', h);
     assert.equal(parseQr(joinLink('483920', 'https://' + h), SITE_HOSTS), '483920', h);
   }
-  assert.equal(SITE_HOSTS.length, 3);
+  assert.equal(SITE_HOSTS.length, 2);
 });

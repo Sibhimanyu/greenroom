@@ -23,7 +23,7 @@ Status: planned 2026-12-18. A1 and A2 (web sign-in, operator sign-in) built 2026
 ## A2 Where it runs
 - One origin: the AppSail app (`greenroom.catalystappsail.in`, Development `greenroom-50047860247.development.catalystappsail.in`).
   Login, the crew page, the web app (`/app/`) and the API share it, so the Catalyst session cookie reaches the API.
-  Not onslate.
+  Not onslate: `greenroom.onslate.in` is retired and only redirects here (keeping path, query and hash).
 - The API reads the signed-in user with `getCurrentUser` on the request; nothing trusts a user id sent by the page.
 - ZAID and the Google client differ per environment: Development is set up first; Production is set up again before release. Nothing in the code names a ZAID: `/__catalyst/sdk/init.js`, served by each app's own gateway, carries it.
 - Built: `GET /api/account/me` (`appsail/auth.js`) answers `{signedIn, userId, email, name}` from `zcatalyst-sdk-node` `initialize(req)` + `getCurrentUser()`; a project collaborator or any failure reads as signed out. The `/app/` pages carry a strict Content-Security-Policy (scripts from here and static.zohocdn.com; frames from here and the Zoho/Catalyst account origins).

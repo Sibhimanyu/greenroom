@@ -1,5 +1,5 @@
 'use strict';
-// A POST body is JSON whatever its Content-Type. The audience and presenter pages live on another origin (greenroom.onslate.in)
+// A POST body is JSON whatever its Content-Type. The audience and presenter pages may call the other AppSail app (another origin)
 // and send text/plain so the browser makes no CORS preflight (the gateway answers preflights without CORS headers).
 // Resolves to the parsed object ({} when empty), or null when it is too long or not JSON.
 function readBody(req, limit = 10000) {

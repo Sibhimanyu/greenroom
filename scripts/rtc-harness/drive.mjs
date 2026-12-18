@@ -1,4 +1,4 @@
-// Drives the real presenter page (https://greenroom.onslate.in/present/) in headless Chrome against the command-line Mac host
+// Drives the real presenter page (https://greenroom.catalystappsail.in/present/) in headless Chrome against the command-line Mac host
 // (the rtc-harness binary, which runs the app's own PresenterRTC / PresenterPeer). No window is shown, no screen is captured:
 // getDisplayMedia is replaced by an animated canvas. Plain Node 22 (built-in WebSocket and fetch); no packages.
 //
@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [, , HARNESS, SCRATCH] = process.argv;
-const PAGE = process.env.PRESENT_URL || 'https://greenroom.onslate.in/present/';
+const PAGE = process.env.PRESENT_URL || 'https://greenroom.catalystappsail.in/present/';
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const PORT = 9333 + Math.floor(Math.random() * 500);
 mkdirSync(SCRATCH, { recursive: true });

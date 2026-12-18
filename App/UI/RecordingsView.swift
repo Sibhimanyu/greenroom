@@ -195,7 +195,14 @@ struct RecordingsView: View {
     @State private var renaming: Session?
     /// Share with a Greenroom user through WorkDrive (docs/specs/workdrive-sharing.md).
     @State private var shareRequest: ShareRequest?
-    /// The sidebar's Shared item is picked: the Shared page stands in for the grid.
+    /// The page of a session that is not on this Mac (in the cloud only, or shared with this account).
+    @State private var remoteOpen: String?
+    @State private var confirmingRemoveFromMac: Session?
+    @State private var confirmingDeleteEverywhere: Session?
+    @State private var confirmingDeleteRemote: AccountRules.Row?
+    @ObservedObject private var share = ShareController.shared
+    @ObservedObject private var library = LibraryClient.shared
+    @ObservedObject private var cloudAccount = AccountStore.shared
     /// A downloaded share to open as soon as the next scan has it.
     @State private var pendingOpenPath: String?
     /// The pending open is "Open in editor" (a shared session), not the Watch page.
@@ -263,7 +270,9 @@ struct RecordingsView: View {
             // its search field in the window toolbar. Filters live here, so
             // Back finds them; the grid scrolls back to the last opened card.
             if detailSession == nil {
-                if sidebar.showAccountShared { AccountSharedPage() } else { grid }
+                if let id = remoteOpen, let row = library.rows.first(where: { RemoteSession.cloudPrefix + $0.id == id || RemoteSession.sharedPrefix + $0.id == id }) {
+                    CloudSessionPage(row: row, back: { remoteOpen = nil })
+                } else { grid }
             }
             if let session = detailSession {
                 detailPage(session)
@@ -371,6 +380,8 @@ struct RecordingsView: View {
     /// loaded here, because picking the card that is already selected changes
     /// neither selectedID nor selection, which is what load hangs off.
     private func open(_ id: String) {
+        if RemoteSession.isRemote(id) { remoteOpen = id; return }
+        remoteOpen = nil
         let unchanged = selectedID == id
         selectedID = id
         coordinator.mainPage = .detail(id)
@@ -393,7 +404,7 @@ struct RecordingsView: View {
             spaceWarning: spaceWarning,
             onDeleteKey: { if let selection { confirmingDelete = selection } },
             marked: $marked,
-            onTrashMany: requestTrash,
+            onTrashMany: { requestTrash($0.filter { !RemoteSession.isRemote($0) }) },
             onRevealMany: { ids in
                 let urls = ids.compactMap { id in
                     sessions.first { $0.id == id }.flatMap { $0.folder ?? $0.primaryTake?.url }
@@ -413,7 +424,9 @@ struct RecordingsView: View {
                     }
                 }
             },
-            onBack: { coordinator.goBack() })
+            onBack: { coordinator.goBack() },
+            cloudSignedIn: cloudAccount.isSignedIn, cloudConnected: share.isConnected,
+            onSignIn: { cloudAccount.signIn() }, onConnect: { share.connectWorkDrive() })
     }
 
     /// A session as one watch page: the picture at its own shape, one
@@ -449,7 +462,15 @@ struct RecordingsView: View {
         .id(session.id)
     }
 
+    /// The cloud's hooks wrap the page (a second `body` link) so each chain stays small enough to type-check.
     var body: some View {
+        pageBody
+            .modifier(CloudHooks(opening: $remoteOpen, onLibraryLink: openLibrarySession,
+                                 removeFromMac: $confirmingRemoveFromMac, deleteEverywhere: $confirmingDeleteEverywhere,
+                                 deleteRemote: $confirmingDeleteRemote, rows: library.rows))
+    }
+
+    private var pageBody: some View {
         layers
         .modifier(ShareHooks(request: $shareRequest, onSharedChanged: { path, editor in
             if let path { pendingOpenPath = path; pendingOpenEditor = editor }
@@ -591,8 +612,10 @@ struct RecordingsView: View {
     // MARK: Cards
 
     private var cards: [SessionCardModel] {
-        sessions.map { session in
-            SessionCardModel(id: session.id,
+        let rows = library.rows
+        var matched = Set<String>()
+        var out: [SessionCardModel] = sessions.map { session in
+            var card = SessionCardModel(id: session.id,
                              title: session.displayTitle,
                              kind: session.sessionKind,
                              date: session.date,
@@ -601,11 +624,28 @@ struct RecordingsView: View {
                              },
                              isUploaded: session.uploadCount > 0,
                              isAnalysed: session.isAnalysed)
+            if session.folder != nil {
+                card.cloud = share.cloudStatus(forFolder: session.id, rows: rows)
+                if let row = share.libraryRow(forFolder: session.id, rows: rows) { matched.insert(row.id) }
+            }
+            return card
         }
+        let remote = CloudMerge.remote(rows: rows.map(AccountRules.info), matched: matched, hidden: share.hiddenSessionIDs, uploading: [:])
+        for r in remote {
+            var card = SessionCardModel(id: r.id, title: r.title, kind: .recording, date: r.date, duration: r.lengthSeconds,
+                                        isUploaded: false, isAnalysed: false)
+            card.cloud = r.status
+            card.isRemote = true
+            card.remoteOwner = r.status.sharedWithMe ? r.ownerName : ""
+            out.append(card)
+        }
+        return out
     }
 
     @ViewBuilder private func cardMenu(_ card: SessionCardModel) -> some View {
-        if let session = sessions.first(where: { $0.id == card.id }) {
+        if card.isRemote {
+            remoteMenu(card)
+        } else if let session = sessions.first(where: { $0.id == card.id }) {
             if session.folder != nil {
                 Button("Rename\u{2026}") {
                     renameDraft = session.customTitle ?? ""
@@ -617,6 +657,7 @@ struct RecordingsView: View {
                     [session.folder ?? session.primaryTake?.url ?? SessionFolders.recordingsDirectory])
             }
             if session.folder != nil {
+                cloudMenu(card, session)
                 Button("Share with a Greenroom user\u{2026}") { requestShare(session) }
             }
             if let take = session.primaryTake, let upload = take.upload, let url = URL(string: upload.url) {
@@ -634,6 +675,72 @@ struct RecordingsView: View {
                 Button("Move to Trash\u{2026}", role: .destructive) { confirmingDelete = take }
             }
         }
+    }
+
+    /// Save to cloud, Update, Remove from this Mac and Delete everywhere in a session's menu, each off with its reason as the help.
+    @ViewBuilder private func cloudMenu(_ card: SessionCardModel, _ session: Session) -> some View {
+        let list = CloudRules.actions(for: card.cloud, context: share.cloudContext)
+        ForEach(list.filter { $0.action != .share && $0.action != .download }) { a in
+            Button(a.action.rawValue, role: a.action.isDestructive ? .destructive : nil) {
+                switch a.action {
+                case .saveToCloud, .updateCloud: saveToCloud(session)
+                case .removeFromMac: confirmingRemoveFromMac = session
+                case .deleteEverywhere: confirmingDeleteEverywhere = session
+                default: break
+                }
+            }
+            .unavailable(because: a.reason)
+        }
+    }
+
+    @ViewBuilder private func remoteMenu(_ card: SessionCardModel) -> some View {
+        let rowID = card.id.replacingOccurrences(of: RemoteSession.cloudPrefix, with: "").replacingOccurrences(of: RemoteSession.sharedPrefix, with: "")
+        if let row = library.rows.first(where: { $0.id == rowID }) {
+            Button("Open") { open(card.id) }
+            let list = CloudRules.actions(for: card.cloud, context: share.cloudContext)
+            ForEach(list) { a in
+                if a.action == .download {
+                    Button("Download") { downloadRemote(row) }.unavailable(because: a.reason)
+                } else if a.action == .deleteEverywhere {
+                    Divider()
+                    Button("Delete everywhere\u{2026}", role: .destructive) { confirmingDeleteRemote = row }.unavailable(because: a.reason)
+                }
+            }
+            if !row.mine, let shared = share.row(for: row.id) {
+                Divider()
+                Button("Remove from this list") { share.removeFromShared(shared) }
+            }
+        }
+    }
+
+    private func downloadRemote(_ row: AccountRules.Row) {
+        if row.mine, let cloud = row.cloud {
+            share.downloadOwn(sessionID: row.id, title: row.title, cloud: cloud)
+        } else if let shared = share.row(for: row.id) {
+            share.download(shared)
+        } else {
+            Task {
+                await share.refreshShared(libraryRows: library.sharedRows, force: true)
+                if let shared = share.row(for: row.id) { share.download(shared) }
+            }
+        }
+    }
+
+    /// `greenroom://session?id=`: the local folder that is the cloud copy opens as itself, else the library session's own page.
+    private func openLibrarySession(_ id: String) {
+        let rows = library.rows
+        if let session = sessions.first(where: { $0.folder != nil && share.libraryRow(forFolder: $0.id, rows: rows)?.id == id }) {
+            open(session.id)
+        } else if let row = rows.first(where: { $0.id == id }) {
+            open((row.mine ? RemoteSession.cloudPrefix : RemoteSession.sharedPrefix) + id)
+        }
+    }
+
+    private func saveToCloud(_ session: Session) {
+        guard let folder = session.folder else { return }
+        share.saveToCloud(ShareRequest(
+            folder: folder, title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle),
+            lengthSeconds: session.primaryTake.flatMap { thumbnails.durations[$0.url] }.flatMap { $0 > 0 ? $0 : nil }))
     }
 
     // MARK: Inspector model
@@ -668,6 +775,8 @@ struct RecordingsView: View {
         model.canTrash = take != nil
         model.canEdit = take != nil
         model.folderPath = session.folder?.path
+        model.takeURL = take?.url
+        if case .version(let id) = versionChoice { model.watchingVersion = id }
         return model
     }
 
@@ -850,6 +959,10 @@ struct RecordingsView: View {
         }
         actions.trash = { if let take { confirmingDelete = take } }
         actions.shareToGreenroom = { requestShare(session) }
+        actions.saveToCloud = { saveToCloud(session) }
+        actions.removeFromMac = { confirmingRemoveFromMac = session }
+        actions.deleteEverywhere = { confirmingDeleteEverywhere = session }
+        actions.watchVersion = { id in versionChoice = .version(id) }
         actions.edit = {
             guard let take else { return }
             let at = playhead
@@ -863,6 +976,24 @@ struct RecordingsView: View {
                 await editor.load(url: take.url)
                 // Edit opens where Watch was.
                 if at > 0.05 { editor.seek(to: at) }
+            }
+        }
+        // Versions > Open: the editor with that saved version as the working draft. Changes not yet saved are never replaced.
+        actions.editVersion = { id in
+            guard let take else { return }
+            editor.onSwitchTake = { url in
+                if let next = session.takes.first(where: { $0.url == url }) { selection = next }
+                Task { await editor.load(url: url) }
+            }
+            coordinator.mainPage = .editor(session.id)
+            Task {
+                await editor.load(url: take.url)
+                guard let entry = TakeVersionStore.scan(take: take.url).first(where: { $0.id == id && $0.isReadable }) else { return }
+                if editor.hasUnsavedEdits {
+                    editor.exportMessage = "You have changes that are not saved. Open History in the editor to restore this version."
+                } else {
+                    await editor.restoreVersionAsDraft(entry)
+                }
             }
         }
         return actions

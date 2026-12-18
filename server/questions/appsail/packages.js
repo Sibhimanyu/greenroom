@@ -9,6 +9,7 @@
 //   POST .../package/access {paths?}                    -> {files:[{path,size,url}], expiresAt, all?, truncated?}   (anyone with access)
 //   POST .../package/versions {name, text}              (owner or can edit) -> {id}
 //   GET  .../package/versions, GET .../package/versions/<vid> -> {name, by, at, text}
+//   GET  /api/library/packages                          -> {packages: [{id, key, title, ready, size, lengthSeconds, updated, versions, sharedCount}]}   (the caller's own)
 //   POST .../package/remove {deleteCopy}                (owner) -> {ok}
 // UNVERIFIED WorkDrive calls (each in ONE function): createDownloadLink (POST links), the children list shape, the upload answer shape.
 const R = require('./packages-rules');
@@ -123,10 +124,18 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     if (!R.isKey(key)) return err(400, 'Give the session a key.');
     const title = clean(body.title, 80) || 'Untitled session';
     const have = (await lib.select('LibPackage', { owner_id: me.userId, pkg_key: key }))[0];
-    if (have) return out(200, { id: String(have.session), existing: true });
-    const s = await lib.insert('LibSession', { code: '', owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email), title, started: now, ended: now, youtube_id: '', crew: '[]' });
+    if (have) {
+      const t = clean(body.title, 80);
+      if (t) { await lib.update('LibPackage', have.id, { title: t }); await lib.update('LibSession', have.session, { title: t }); }
+      return out(200, { id: String(have.session), existing: true });
+    }
+    // The Mac may say when the session happened (a plausible past time), so the web shows a real date and length.
+    const at = Math.floor(num(body.started));
+    const started = at > 0 && at <= now + HOUR ? at : now;
+    const len = Math.max(0, Math.floor(num(body.lengthSeconds)));
+    const s = await lib.insert('LibSession', { code: '', owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email), title, started, ended: started + len * 1000, youtube_id: '', crew: '[]' });
     if (me.email) await lib.insert('LibAccess', { session: s.id, email: normEmail(me.email), role: 'owner', invited_by: me.userId });
-    await lib.insert('LibPackage', { session: s.id, owner_id: me.userId, pkg_key: key, title, folder_id: '', dc: '', size: 0, length_s: Math.max(0, Math.floor(num(body.lengthSeconds))), updated: now, created: now });
+    await lib.insert('LibPackage', { session: s.id, owner_id: me.userId, pkg_key: key, title, folder_id: '', dc: '', size: 0, length_s: len, updated: now, created: now });
     return out(200, { id: s.id, existing: false, ...(s.stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
@@ -140,10 +149,27 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     await wdJson(t, 'GET', `files/${folderId}`);   // the folder must exist in the owner's WorkDrive
     const patch = { folder_id: folderId, dc: t.dc, size: Math.max(0, Math.floor(num(body.size))), length_s: Math.max(0, Math.floor(num(body.lengthSeconds))), updated: now };
     const title = clean(body.title, 80);
-    if (title) { patch.title = title; await lib.update('LibSession', row.id, { title }); }
+    const sessionPatch = {};
+    if (title) { patch.title = title; sessionPatch.title = title; }
+    if (!row.code && patch.length_s > 0) sessionPatch.ended = num(row.started) + patch.length_s * 1000;
+    if (Object.keys(sessionPatch).length) await lib.update('LibSession', row.id, sessionPatch);
     await lib.update('LibPackage', pkg.id, patch);
     trees.delete(folderId);
     return out(200, { ok: true });
+  }
+
+  // The caller's own packages (GET /api/library/packages): what the Mac asks to see what it has in the cloud.
+  async function mine({ lib, me }) {
+    const rows = await lib.select('LibPackage', { owner_id: me.userId });
+    const packages = [];
+    for (const p of rows) {
+      const versions = (await lib.select('LibVersion', { session: String(p.session) })).length;
+      const own = normEmail(me.email);
+      const shared = (await lib.select('LibAccess', { session: String(p.session) })).filter((a) => a.role !== 'owner' && a.email !== own).length;
+      packages.push({ id: String(p.session), key: String(p.pkg_key || ''), folderId: String(p.folder_id || ''), title: p.title || '', ready: !!p.folder_id, size: num(p.size), lengthSeconds: num(p.length_s), updated: num(p.updated), versions, sharedCount: shared });
+    }
+    packages.sort((a, b) => b.updated - a.updated);
+    return out(200, { packages });
   }
 
   async function info({ lib, row, role }) {
@@ -208,7 +234,9 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     if (!pkg) return out(200, { ok: true });
     if (body && body.deleteCopy === true && pkg.folder_id) {
       const t = await owner(row, req);
-      await wdJson(t, 'PATCH', `files/${pkg.folder_id}`, { data: { attributes: { status: '51' }, type: 'files' } });
+      try { await wdJson(t, 'PATCH', `files/${pkg.folder_id}`, { data: { attributes: { status: '51' }, type: 'files' } }); } catch (e) {
+        if (!(e instanceof PkgError && e.res.status === 404)) throw e;   // already gone from WorkDrive: that is what was wanted
+      }
       trees.delete(pkg.folder_id); versionDirs.delete(pkg.folder_id);
     }
     for (const v of await lib.select('LibVersion', { session: String(row.id) })) await lib.remove('LibVersion', v.id);
@@ -248,7 +276,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
       throw e;
     }
   }
-  return { create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  return { mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

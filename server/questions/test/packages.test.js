@@ -36,7 +36,7 @@ function setup({ connected = ['1'] } = {}) {
       return jres({ data: [{ id, attributes: { name } }] });
     }
     if (o.method === 'GET' && (m = /\/v1\/workdrive\/download\/(\w+)$/.exec(url))) return wdState.files[m[1]] ? jres(wdState.files[m[1]]) : jres({}, 404);
-    if (o.method === 'PATCH') { wdState.trashed = url; return jres({ data: {} }); }
+    if (o.method === 'PATCH') { if (wdState.gone) return jres({}, 404); wdState.trashed = url; return jres({ data: {} }); }
     return jres({}, 404);
   };
   const workdrive = { async tokenFor(uid) {
@@ -239,4 +239,102 @@ test('a session with a live room keeps its rows when its package is removed', as
   s.backend.tables.LibSession.find((r) => r.id === id).code = '123456';
   await s.call(ADA, 'POST', `/api/library/sessions/${id}/package/remove`, { body: {} });
   assert.equal(s.backend.tables.LibSession.length, 1);
+});
+
+// ---- cloud-only sessions: stored in the owner's WorkDrive, not shared
+test('an unshared cloud package: the owner’s list and detail carry cloud and sharedCount; nobody else sees it', async () => {
+  const s = setup();
+  const { id } = await published(s);
+  const mine = (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions;
+  assert.equal(mine.length, 1);
+  assert.deepEqual(mine[0].cloud, { key: 'optics-3', folderId: 'PKGFOLDER1', ready: true, size: 12345, lengthSeconds: 600, updated: T0 + 60_000, versions: 0 });
+  assert.equal(mine[0].sharedCount, 0); assert.equal(mine[0].hasPackage, true); assert.equal(mine[0].canEdit, true);
+  const d = (await s.call(ADA, 'GET', `/api/library/sessions/${id}`)).body.session;
+  assert.deepEqual([d.cloud.key, d.cloud.ready, d.sharedCount], ['optics-3', true, 0]);
+  assert.deepEqual((await s.call(MEERA, 'GET', '/api/library/sessions')).body.sessions, []);
+  assert.equal((await s.call(MEERA, 'GET', `/api/library/sessions/${id}`)).status, 404);
+});
+
+test('a package that is not uploaded yet is cloud with ready false', async () => {
+  const s = setup();
+  await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'k1', title: 'T' } });
+  const r = (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.deepEqual([r.hasPackage, r.cloud.ready], [false, false]);
+});
+
+test('a shared cloud package: owner sees sharedCount 1 and versions; the grantee sees hasPackage and an empty key', async () => {
+  const s = setup();
+  const { id } = await published(s);
+  await share(s, id, 'meera@x.org', 'edit');
+  await s.call(ADA, 'POST', `/api/library/sessions/${id}/package/versions`, { body: { name: 'a', text: '{}' } });
+  const a = (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.deepEqual([a.sharedCount, a.cloud.versions, a.cloud.key], [1, 1, 'optics-3']);
+  const m = (await s.call(MEERA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.deepEqual([m.hasPackage, m.cloud.key, m.cloud.folderId, m.cloud.versions, m.cloud.ready], [true, '', '', 1, true]);
+  assert.equal('sharedCount' in m, false);
+  const md = (await s.call(MEERA, 'GET', `/api/library/sessions/${id}`)).body.session;
+  assert.equal(md.cloud.key, ''); assert.equal(md.cloud.folderId, ''); assert.equal('sharedCount' in md, false);
+});
+
+test('create with started and lengthSeconds sets ended; a bad started is ignored; an existing package keeps its times', async () => {
+  const s = setup();
+  const t = T0 - 86_400_000;
+  const a = await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'k1', title: 'T', started: t, lengthSeconds: 90 } });
+  let row = s.backend.tables.LibSession.find((r) => r.id === a.body.id);
+  assert.deepEqual([row.started, row.ended], [t, t + 90_000]);
+  const b = await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'k2', started: T0 + 10 * 3_600_000, lengthSeconds: 5 } });
+  row = s.backend.tables.LibSession.find((r) => r.id === b.body.id);
+  assert.deepEqual([row.started, row.ended], [T0 + 60_000, T0 + 65_000]);
+  const c = await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'k1', title: 'New title', started: 5, lengthSeconds: 1 } });
+  assert.equal(c.body.existing, true);
+  row = s.backend.tables.LibSession.find((r) => r.id === a.body.id);
+  assert.deepEqual([row.started, row.ended, row.title], [t, t + 90_000, 'New title']);
+  assert.equal(s.backend.tables.LibPackage.find((r) => r.session === a.body.id).length_s, 90);
+});
+
+test('publish updates ended for a package-only session from lengthSeconds', async () => {
+  const s = setup();
+  const t = T0 - 1000;
+  const c = await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'k1', started: t } });
+  await s.call(ADA, 'POST', `/api/library/sessions/${c.body.id}/package`, { body: { folderId: 'PKGFOLDER1', size: 1, lengthSeconds: 120 } });
+  const row = s.backend.tables.LibSession.find((r) => r.id === c.body.id);
+  assert.deepEqual([row.started, row.ended], [t, t + 120_000]);
+  const l = (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.equal(l.ended - l.started, 120_000);
+});
+
+test('remove with deleteCopy on an unshared cloud session trashes the folder and leaves no rows', async () => {
+  const s = setup();
+  const { id } = await published(s);
+  const r = await s.call(ADA, 'POST', `/api/library/sessions/${id}/package/remove`, { body: { deleteCopy: true } });
+  assert.deepEqual(r.body, { ok: true });
+  assert.match(s.wd.trashed, /\/files\/PKGFOLDER1$/);
+  for (const t of ['LibPackage', 'LibVersion', 'LibAccess', 'LibSession']) assert.equal((s.backend.tables[t] || []).length, 0, t);
+  assert.deepEqual((await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions, []);
+});
+
+test('remove when WorkDrive says the folder is already gone still succeeds', async () => {
+  const s = setup();
+  const { id } = await published(s);
+  s.wd.gone = true;   // Zoho answers 404 on the trash call
+  const r = await s.call(ADA, 'POST', `/api/library/sessions/${id}/package/remove`, { body: { deleteCopy: true } });
+  assert.deepEqual(r.body, { ok: true });
+  assert.equal(s.wd.trashed, undefined);
+  assert.equal(s.backend.tables.LibPackage.length, 0); assert.equal(s.backend.tables.LibSession.length, 0);
+});
+
+test('GET /api/library/packages lists only the caller’s own packages', async () => {
+  const s = setup();
+  const { id } = await published(s);
+  await share(s, id, 'meera@x.org', 'view');
+  await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'k2', title: 'Second', lengthSeconds: 7 } });
+  await s.call(MEERA, 'POST', '/api/library/packages', { body: { key: 'm1', title: 'Meera’s' } });
+  const a = await s.call(ADA, 'GET', '/api/library/packages');
+  assert.equal(a.status, 200);
+  assert.deepEqual(a.body.packages.map((p) => p.key).sort(), ['k2', 'optics-3']);
+  assert.deepEqual(a.body.packages.find((p) => p.key === 'optics-3'), { id, key: 'optics-3', folderId: 'PKGFOLDER1', title: 'Optics 3', ready: true, size: 12345, lengthSeconds: 600, updated: T0 + 60_000, versions: 0, sharedCount: 1 });
+  assert.equal(a.body.packages.find((p) => p.key === 'k2').ready, false);
+  assert.deepEqual((await s.call(MEERA, 'GET', '/api/library/packages')).body.packages.map((p) => p.key), ['m1']);
+  assert.equal((await s.call(null, 'GET', '/api/library/packages')).status, 401);
+  assert.equal((await s.call(ADA, 'PUT', '/api/library/packages')).status, 405);
 });

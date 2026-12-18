@@ -144,6 +144,10 @@ select.field { padding-right: 28px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; }
 .chip .icon { width: 15px; height: 15px; }
 .badge { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; background: var(--lime-tint); color: var(--ink); font-size: 12px; font-weight: 700; }
+.badge.cloud { gap: 4px; background: var(--soft2); border: 1px solid var(--line); }
+.badge.cloud .icon { width: 14px; height: 14px; color: var(--green-text); }
+.cloudline { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.cloudline .num { color: var(--body); font-size: 13px; }
 .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
 
 .tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -360,3 +364,14 @@ dialog::backdrop { background: var(--scrim); }
 .hint.flush { padding: 8px 0 0; }
 .card .list li { padding-left: 0; padding-right: 0; }
 .card .pad, .card .hint { padding: 12px 0 0; }
+
+/* ---- cloud sessions */
+.seg button .n { margin-left: 6px; font-size: 12px; color: var(--faint); font-weight: 700; }
+.cloudcard { padding: 16px; display: grid; gap: 12px; }
+.cloudcard h2 { font-size: 15px; font-weight: 800; padding: 0; }
+.cloudcard dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.cloudcard dt { color: var(--faint); }
+.cloudcard dd { margin: 0; color: var(--ink); font-weight: 600; }
+.cloudcard .hint { color: var(--faint); font-size: 13px; padding: 0; }
+.cloudcard .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.novideo.mac a.btn { width: auto; }

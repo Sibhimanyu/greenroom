@@ -12,6 +12,8 @@ final class LibraryClient: ObservableObject {
     static let shared = LibraryClient()
 
     @Published private(set) var sharedRows: [AccountRules.Row] = []
+    /// Every library row of this account: its own sessions (cloud copies included) and the ones shared with it.
+    @Published private(set) var rows: [AccountRules.Row] = []
     @Published private(set) var loaded = false
     @Published private(set) var listProblem: String?
     /// Set when the last ended session could not be saved to the account.
@@ -24,7 +26,7 @@ final class LibraryClient: ObservableObject {
         session = URLSession(configuration: c)
     }
 
-    func clear() { sharedRows = []; loaded = false; listProblem = nil; saveProblem = nil }
+    func clear() { sharedRows = []; rows = []; loaded = false; listProblem = nil; saveProblem = nil }
 
     func refresh() async {
         guard let r = AccountStore.shared.request("/api/library/sessions") else { clear(); return }
@@ -33,6 +35,7 @@ final class LibraryClient: ObservableObject {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { await AccountStore.shared.refresh(); loaded = true; return }
         guard status == 200, let rows = AccountRules.decodeList(data) else { listProblem = "Couldn\u{2019}t read the list. Try again."; loaded = true; return }
+        self.rows = rows
         sharedRows = AccountRules.sharedWithMe(rows)
         loaded = true
     }

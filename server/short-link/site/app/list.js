@@ -7,21 +7,29 @@
 
   async function start() {
     const q0 = new URLSearchParams(location.search).get("q") || "";
-    let q = q0, dir = "new", all = [];
+    let q = q0, dir = "new", all = [], cloud = false;
     const ctx = await Sh.boot({ page: view === "shared" ? "shared" : "sessions", search: { placeholder: "Search sessions", value: q0, live: (v) => { q = v; draw(); } } });
     const now = Date.now(), c = ctx.content;
     const count = el("p", { class: "muted", role: "status", "aria-live": "polite" });
     const sort = el("button", { class: "btn small", type: "button" });
     sort.addEventListener("click", () => { dir = dir === "new" ? "old" : "new"; draw(); });
-    const tools = el("div", { class: "tools" }, count, el("div", { class: "right" }, sort));
+    const segAll = el("button", { type: "button", "aria-pressed": "true" }), segCloud = el("button", { type: "button", "aria-pressed": "false" });
+    for (const [b, v] of [[segAll, false], [segCloud, true]]) b.addEventListener("click", () => { cloud = v; draw(); });
+    const seg = el("div", { class: "seg", role: "group", "aria-label": "Show" }, segAll, segCloud);
+    const tools = el("div", { class: "tools" }, seg, count, el("div", { class: "right" }, sort));
     const out = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading sessions" }));
     c.append(tools, out); c.focus({ preventScroll: true });
     tools.hidden = true;
 
     function draw() {
-      const rows = R.view(all, { view, q, dir });
-      const total = all.filter((s) => (view === "mine" ? s.mine : !s.mine)).length;
+      const rows = R.view(all, { view, q, dir, cloud });
+      const inView = all.filter((s) => (view === "mine" ? s.mine : !s.mine));
+      const total = inView.length, nCloud = R.counts(inView).cloud;
       tools.hidden = !total;
+      seg.hidden = !nCloud;
+      if (!nCloud) cloud = false;
+      segAll.replaceChildren("All", el("span", { class: "n" }, String(total))); segCloud.replaceChildren("In the cloud", el("span", { class: "n" }, String(nCloud)));
+      segAll.setAttribute("aria-pressed", cloud ? "false" : "true"); segCloud.setAttribute("aria-pressed", cloud ? "true" : "false");
       count.textContent = q ? R.plural(rows.length, "session") + " matching “" + q + "”" : R.plural(total, "session");
       sort.replaceChildren(Sh.icon("sort"), dir === "new" ? "Newest first" : "Oldest first");
       sort.setAttribute("aria-label", "Sort by date, " + (dir === "new" ? "newest first" : "oldest first") + ". Press to reverse.");
@@ -32,8 +40,8 @@
         return;
       }
       if (!rows.length) {
-        const clear = el("button", { class: "btn", type: "button" }, "Clear search");
-        clear.addEventListener("click", () => { q = ""; ctx.input.value = ""; draw(); ctx.input.focus(); });
+        const clear = el("button", { class: "btn", type: "button" }, q ? "Clear search" : "Show all sessions");
+        clear.addEventListener("click", () => { q = ""; cloud = false; ctx.input.value = ""; draw(); ctx.input.focus(); });
         out.replaceChildren(Sh.empty("search", "No sessions match", "Try a different word. Search looks at titles, owners and crew names.", clear));
         return;
       }
@@ -42,9 +50,19 @@
       const body = el("tbody");
       for (const s of rows) {
         const people = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
-        const act = view === "shared"
-          ? el("span", { class: "badge" }, s.hasPackage ? (s.canEdit ? "Can edit" : "Can view") : R.roleLabel(s.role))
-          : el("span", { class: "num" }, [s.noteCount !== undefined ? R.plural(s.noteCount, "note") : "", s.questionCount !== undefined ? R.plural(s.questionCount, "question") : ""].filter(Boolean).join(", ") || (s.youtubeId ? "Video added" : "No video yet"));
+        const info = R.cloudInfo(s);
+        const only = R.cloudOnly(s);
+        const live = [s.noteCount !== undefined ? R.plural(s.noteCount, "note") : "", s.questionCount !== undefined ? R.plural(s.questionCount, "question") : ""].filter(Boolean).join(", ");
+        const act = el("div", { class: "cloudline" });
+        if (view === "shared") act.append(el("span", { class: "badge" }, s.hasPackage ? (s.canEdit ? "Can edit" : "Can view") : R.roleLabel(s.role)));
+        else if (live) act.append(el("span", { class: "num" }, live));
+        else if (only) act.append(el("span", { class: "num" }, "Saved from the Mac app"));
+        else act.append(el("span", { class: "num" }, s.youtubeId ? "Video added" : "No video yet"));
+        if (info) {
+          act.append(Sh.cloudBadge(s));
+          if (info.versionsLabel) act.append(el("span", { class: "num" }, info.versionsLabel));
+          if (view !== "shared") act.append(el("span", { class: "num" }, s.sharedCount > 0 ? "Shared with " + s.sharedCount : "Only you"));
+        }
         const th2 = Sh.thumb(s, "th");
         body.append(el("tr", null,
           el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), view === "shared" ? el("div", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null))),

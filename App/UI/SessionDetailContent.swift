@@ -425,6 +425,7 @@ struct SessionShareCard: View {
                 uploaded(privacy: privacy)
             }
             if let path = model.folderPath {
+                CloudCardSection(folderPath: path, title: model.title, takeURL: model.takeURL, watchingVersion: model.watchingVersion, actions: actions)
                 ShareCardSection(folderPath: path, openSheet: actions.shareToGreenroom)
             }
         }

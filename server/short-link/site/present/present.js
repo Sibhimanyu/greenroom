@@ -1453,6 +1453,6 @@
       }
       el.chip.hidden = true; screen("ready"); return;
     } }
-  if (!window.RTCPeerConnection) { busy(el.codeBtn, true); codeMsg("This browser cannot present. Use a recent Chrome or Edge.", true); }
+  if (!window.RTCPeerConnection) { busy(el.codeBtn, true); codeMsg("This browser cannot present. Use a recent Ulaa, Chrome or Edge.", true); }
   }
 })();

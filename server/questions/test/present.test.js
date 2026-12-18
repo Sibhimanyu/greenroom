@@ -658,7 +658,7 @@ test('set-up: the words of each step, the platform hint and the indicator', () =
   const t = (step, ctx) => Rules.stepView(step, ctx);
   assert.strictEqual(t('browser').title, 'Open this in Chrome');
   assert.strictEqual(t('browser').button, 'Copy link');
-  assert.match(t('browser').line, /Chrome, Edge and Ulaa/); assert.match(t('browser').line, /Brave/);
+  assert.match(t('browser').line, /Ulaa, Chrome and Edge/); assert.match(t('browser').line, /Brave/);
   assert.match(t('extend', { platform: 'mac' }).line, /System Settings \u203A Displays and choose Extended/);
   assert.match(t('extend', { platform: 'windows' }).line, /Win\+P and choose Extend/);
   assert.match(t('extend', { platform: 'other' }).line, /display settings/);

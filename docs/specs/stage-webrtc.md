@@ -23,7 +23,7 @@ fallback until this is proven live, then goes.
 
 > **Update, owner 2026-12-17 (S13 guided set-up; whole laptop screen share).** After "Connected" the page walks one step at a time,
 > each one big line and a flat picture, moving on by itself (`rules.js` `setupStep` decides): (1) browser check: no `getScreenDetails`
-> (Safari, Firefox, or a phone or tablet) shows "Open this in Chrome" and Copy link, which copies `<origin>/present/#CODE`; this check runs BEFORE the knock (code, browser check, knock, allowed, then the steps), so the host never sees a knock from a browser that cannot present; each knock carries `browser` ("Chrome 131 on macOS", 40 chars) and `canPresent: true` (Chrome, Edge and Ulaa work; Brave may change screen values through Shields);
+> (Safari, Firefox, or a phone or tablet) shows "Open this in Chrome" and Copy link, which copies `<origin>/present/#CODE`; this check runs BEFORE the knock (code, browser check, knock, allowed, then the steps), so the host never sees a knock from a browser that cannot present; each knock carries `browser` ("Chrome 131 on macOS", 40 chars) and `canPresent: true` (Ulaa, Chrome and Edge work; Brave may change screen values through Shields);
 > (2) plug in and extend, one step (the page cannot tell mirrored from unplugged), with the Displays settings hint on macOS or Win+P on
 > Windows, done when `screen.isExtended` is true (`screen.onchange` plus a 1 s poll); (3) Allow screens, one button calling
 > `getScreenDetails()`, skipped when the `window-management` permission is granted; (4) Share screen: `getDisplayMedia` with `displaySurface: "monitor"`, `selfBrowserSurface`/`surfaceSwitching: "exclude"`; the track's

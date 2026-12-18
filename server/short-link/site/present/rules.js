@@ -442,7 +442,7 @@
   // ---------- The guided set-up (owner, 2026-12-17; docs/specs/stage-webrtc.md S13)
   // A presenter opens the link and is set up with no help: one big line and a picture per step, and the page moves on by itself.
   // Every decision is here: which step shows, the words, the hints, what to ask the browser for, and what to tell the Mac.
-  Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop with Chrome, Edge or Ulaa. Open this page on your laptop and enter the code again." };
+  Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop with Ulaa, Chrome or Edge. Open this page on your laptop and enter the code again." };
   Rules.LEFT_LINE = "Greenroom left the big screen.";
   Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the big screen.";
   Rules.SETUP_STEPS = ["extend", "allow", "share", "go"];   // the thin step indicator; "live" is all of them done
@@ -553,7 +553,7 @@
     ctx = ctx || {};
     switch (step) {
       case "laptop": return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "" };
-      case "browser": return { title: "Open this in Chrome", line: "Chrome, Edge and Ulaa can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
+      case "browser": return { title: "Open this in Chrome", line: "Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
       case "extend": return { title: "Plug in the big screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
       case "lost": return { title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.", button: "" };
       case "allow": return { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow. If you missed it, press the button again.", button: "Allow screens" };

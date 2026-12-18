@@ -25,6 +25,8 @@ final class AccountStore: ObservableObject {
     @Published private(set) var state: State = .signedOut
     /// One plain sentence when the last sign-in or sign-out did not work.
     @Published private(set) var problem: String?
+    /// The sign-in page this Mac opened, kept so the Account tab can offer it again (copy, or another browser) when the hand-off to the browser fails.
+    @Published private(set) var linkPage: URL?
 
     private let origin: String
     private let session: URLSession
@@ -94,6 +96,7 @@ final class AccountStore: ObservableObject {
             return
         }
         state = .signingIn(code: start.userCode)
+        linkPage = page
         NSWorkspace.shared.open(page)
         let deadline = Date().addingTimeInterval(TimeInterval(start.expiresIn))
         var slow = 0

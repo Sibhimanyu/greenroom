@@ -16,6 +16,11 @@ struct AccountSettingsTab: View {
     @State private var testing = false
     #endif
 
+    /// The browsers that can open a web page, for "Open in".
+    static func browsers(for page: URL) -> [URL] {
+        NSWorkspace.shared.urlsForApplications(toOpen: page).filter { !$0.path.contains("/Greenroom") }
+    }
+
     var body: some View {
         Form {
             switch account.state {
@@ -39,6 +44,26 @@ struct AccountSettingsTab: View {
                     }
                     if !code.isEmpty {
                         Text("The page shows the code \(code).").font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let page = account.linkPage {
+                        // The browser didn't come up? Open the same page again, in a browser of your choice, or copy it.
+                        HStack(spacing: 8) {
+                            Text("Nothing opened?").font(.callout).foregroundStyle(.secondary)
+                            Button("Open again") { NSWorkspace.shared.open(page) }
+                            Menu("Open in") {
+                                ForEach(Self.browsers(for: page), id: \.self) { app in
+                                    Button(FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")) {
+                                        NSWorkspace.shared.open([page], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                                    }
+                                }
+                            }
+                            .fixedSize()
+                            Button("Copy link") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(page.absoluteString, forType: .string)
+                            }
+                        }
+                        .controlSize(.small)
                     }
                 }
             case .signedIn(let profile):

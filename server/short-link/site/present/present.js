@@ -31,7 +31,8 @@
     chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"),
     screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
     heads: { knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
-    ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"),
+    ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
+    exitBar: $("exitBar"), exitStop: $("exitStop"), exitFs: $("exitFs"), exitCtl: $("exitCtl"),
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
@@ -74,9 +75,34 @@
     if (hereNow()) return false;
     const w = openOwnWindow(c);
     if (!w) { inTab = true; store.set("gr.intab", "1"); return false; }   // blocked: keep going here, the Go step warns
-    ownWin = w; ownGo = carryOn; busy(el.codeBtn, false); screen("ownwin");
+    ownWin = w; ownGo = carryOn; busy(el.codeBtn, false); screen("ownwin"); ownListen(c);
     return true;
   }
+  // The tab is also a way to stop (S13.10): the own window posts its state on a channel named for the code, the tab shows "You're live"
+  // with Stop presenting while it is live, and posts `stop` (the window runs its own Stop path). The tab sends nothing to the Mac.
+  const own = { ch: null, st: null, seenLive: false, last: 0, stopping: false, demo: false };
+  function ownTabDraw() {
+    const closed = !own.demo && own.last !== 0 && Rules.controlsClosed(own.last, Date.now());
+    const v = Rules.ownTabView(own.st, own.seenLive, closed);
+    if (!v.live) own.stopping = false;
+    el.ownwinTitle.textContent = v.title; el.ownwinLine.textContent = v.line;
+    el.ownwinStop.hidden = !v.stop; el.ownwinStop.disabled = own.stopping; el.ownwinStop.textContent = own.stopping ? "Stopping\u2026" : Rules.EXIT_BAR.stop;
+    el.ownwinHere.hidden = !v.here; el.ownwinNote.hidden = !v.here;
+    el.ownwinShow.classList.toggle("primary", !v.live);
+  }
+  function ownListen(c) {
+    if (IN_OWN || own.ch || !window.BroadcastChannel) return;
+    try { own.ch = new BroadcastChannel(Rules.ownChannel(c)); } catch (_) { return; }
+    own.ch.onmessage = (e) => {
+      const m = Rules.controlsMessage(e.data); if (!m) return;
+      if (m.t === "bye") own.last = -Infinity;
+      else if (m.t === "state" || m.t === "beat") { own.last = Date.now(); if (m.t === "state") { own.st = m; if (m.live) own.seenLive = true; } }
+      ownTabDraw();
+    };
+    const hello = () => { try { own.ch.postMessage({ t: "hello" }); } catch (_) {} };
+    hello(); setInterval(() => { if (!own.st) hello(); ownTabDraw(); }, Rules.CONTROLS.beatMs / 2);
+  }
+  el.ownwinStop.addEventListener("click", () => { own.stopping = true; ownTabDraw(); try { if (own.ch) own.ch.postMessage({ t: "stop" }); } catch (_) {} });
   el.ownwinShow.addEventListener("click", () => {
     let ok = false;
     try { if (ownWin && !ownWin.closed) { ownWin.focus(); ok = true; } } catch (_) {}
@@ -1059,11 +1085,20 @@
     ctlOpen();   // the same click: full screen first, then the controls window on the laptop
   }
   // ---------- The laptop controls window
-  function ctlPost(msg) { try { if (ctl.ch) ctl.ch.postMessage(msg); } catch (_) {} }
+  // In the own window the same messages also go to the original tab's channel (named for the code), so that tab can show Stop too.
+  let ownCh = null;
+  function ownChan() {
+    if (!IN_OWN || ownCh || !window.BroadcastChannel) return ownCh;
+    const c = Rules.cleanCode(code || getCode()); if (c.length !== 6) return null;
+    try { ownCh = new BroadcastChannel(Rules.ownChannel(c)); ownCh.onmessage = ctlOnMessage; ctl.last = ""; } catch (_) { ownCh = null; }
+    return ownCh;
+  }
+  function ctlPost(msg) { try { if (ctl.ch) ctl.ch.postMessage(msg); const o = ownChan(); if (o) o.postMessage(msg); } catch (_) {} }
   function ctlIsOpen() { try { return !!(ctl.win && !ctl.win.closed); } catch (_) { return false; } }
   // Tell the window what the tab knows, whenever it changes (render, connection, leaving the ready screen).
   function ctlSync(step) {
     if (!ctl.ch) return;
+    ownChan();
     step = step || document.body.dataset.step || "";
     const live = !!(presenting && mode === "room" && scr === "ready");
     const msg = Rules.controlsState({ live, roomState: Rules.controlsRoomState(step, live), conn: ctl.demo ? "ok" : Rules.controlsConn(el.chip.dataset.state), step });
@@ -1079,16 +1114,58 @@
     ctl.win = w || null; ctl.blocked = !w; ctl.last = "";
     return !!w;
   }
-  if (ctl.ch) ctl.ch.onmessage = (e) => {
+  function ctlOnMessage(e) {
     const m = Rules.controlsMessage(e.data); if (!m) return;
     if (m.t === "hello") { ctl.last = ""; ctlSync(); }
     else if (m.t === "stop") stopPresenting("");   // the same path as the Stop button
     else if (m.t === "back") { try { window.focus(); } catch (_) {} render(); }   // a window cannot grant full screen: the Go step shows here
     else if (m.t === "bye") render();
-  };
+  }
+  if (ctl.ch) ctl.ch.onmessage = ctlOnMessage;
   setInterval(() => ctlPost(Rules.controlsBeat()), Rules.CONTROLS.beatMs);
   window.addEventListener("pagehide", () => ctlPost({ t: "bye" }));
   el.ctlBtn.addEventListener("click", () => { if (fake) return; const ok = ctlOpen(); render(); if (!ok) showError("Your browser blocked the controls window. Allow pop-ups for this page, then press the button again."); });
+  // ---------- The way out on the big screen (S13.10; rules.js exitBarView). Part of #stage, so never in the capture (that is the laptop screen)
+  // and nothing here is sent to the Mac except the existing Stop. Shown for 2.5 s after the mouse, a key or a touch on THIS screen.
+  const bar = { lastMove: -1, closedAt: -1, wasOpen: false, fsAt: 0, force: "", fakeOpen: null, visible: false, x: null, y: null };
+  const barLive = () => (fake ? true : !!(presenting && mode === "room"));
+  function barUpdate() {
+    const now = Date.now(), live = barLive(), fs = inFullscreen();
+    const open = bar.fakeOpen != null ? bar.fakeOpen : ctlIsOpen();
+    if (live && fs) { if (bar.wasOpen && !open) bar.closedAt = now; bar.wasOpen = open; } else { bar.wasOpen = false; bar.closedAt = -1; }
+    const v = Rules.exitBarView({
+      live, fullscreen: fs, controlsOpen: open, hover: el.exitBar.matches(":hover"),
+      msSinceMove: bar.force ? 0 : bar.lastMove < 0 ? null : now - bar.lastMove,
+      msSinceControlsClosed: bar.force === "alert" ? 0 : bar.closedAt < 0 ? null : now - bar.closedAt,
+    });
+    const b = Rules.exitBarButtons({ controlsOpen: open });
+    bar.visible = v.visible;
+    el.exitBar.dataset.show = v.visible ? "1" : "0";
+    el.exitCtl.hidden = !b.controls; el.exitCtl.dataset.alert = v.alert ? "1" : "0";
+    [el.exitStop, el.exitFs, el.exitCtl].forEach((x) => { x.tabIndex = v.visible ? 0 : -1; });
+    el.stage.classList.toggle("nocursor", live && fs && !v.visible);
+  }
+  function barTouch() { bar.lastMove = Date.now(); barUpdate(); }
+  el.stage.addEventListener("mousemove", (e) => {
+    let dx = e.movementX, dy = e.movementY;
+    if (dx === undefined) { dx = bar.x == null ? 0 : e.clientX - bar.x; dy = bar.y == null ? 0 : e.clientY - bar.y; }
+    bar.x = e.clientX; bar.y = e.clientY;
+    if (Rules.exitBarMoved(dx, dy, Date.now() - bar.fsAt)) barTouch();
+  });
+  el.stage.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") barTouch(); });
+  el.stage.addEventListener("touchstart", barTouch, { passive: true });
+  document.addEventListener("keydown", (e) => {
+    if (!(barLive() && inFullscreen())) return;
+    if (Rules.exitBarKey(e.key, bar.visible, { meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey })) { e.preventDefault(); barStop(); return; }
+    barTouch();
+  });
+  document.addEventListener("fullscreenchange", () => { bar.fsAt = Date.now(); bar.lastMove = -1; barUpdate(); });
+  function barStop() { if (fake) { fake.fs = false; render(); } else stopPresenting(""); barUpdate(); }
+  el.exitStop.addEventListener("click", barStop);
+  el.exitFs.addEventListener("click", () => { leaveFullscreen(); render(); barUpdate(); });   // the page then shows the Go step: "Greenroom left the big screen."
+  el.exitCtl.addEventListener("click", () => { if (!fake) ctlOpen(); render(); barUpdate(); });
+  setInterval(barUpdate, 200);
+
   // The same-size question: No tries the other screen, and does not ask again.
   function notThisScreen() {
     tried.push(targetIdx);
@@ -1442,9 +1519,14 @@
       // ?step=<name> shows one screen with fixed words; no step (or ?step=auto) walks the REAL steps with this browser's real state
       // (screens, permission, window share, full screen), with no code, no network and nothing sent to a Mac.
       const st = q.get("step") || "auto";
-      if (st === "ownwindow") { el.chip.hidden = true; screen("ownwin"); return; }   // the original tab's screen, for screenshots (localhost only)
+      if (st === "ownwindow") {   // the original tab's screen, for screenshots (localhost only); &live=1 shows it while the own window is live
+        el.chip.hidden = true; screen("ownwin");
+        if (q.get("live") === "1") { own.demo = true; own.seenLive = true; own.st = Rules.controlsState({ live: true, roomState: "ok", conn: "ok", step: "live" }); }
+        ownTabDraw(); return;
+      }
+      if (q.get("bar")) { bar.force = q.get("bar") === "alert" ? "alert" : "1"; bar.fakeOpen = bar.force === "alert" || q.get("ctl") === "0" ? false : true; }
       stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
-      if (q.get("fake") === "letterbox") { fake = { fs: true, ext: true }; fakeLetterbox(); wasLive = true; mode = "room"; document.body.classList.add("fakeroom"); fakeButton(); }
+      if (q.get("fake") === "letterbox" || bar.force) { fake = { fs: true, ext: true }; fakeLetterbox(); wasLive = true; mode = "room"; document.body.classList.add("fakeroom"); fakeButton(); }
       if (st === "auto") { ctl.demo = true; controlOpen = true; ended = true; setPill("live", "Test mode: nothing is sent"); } else if (!fake) demoStep = st;
       if (st !== "auto") {   // a pinned step never moves on by itself: say so, and offer the real check
         const pv = document.createElement("p"); pv.className = "preview";

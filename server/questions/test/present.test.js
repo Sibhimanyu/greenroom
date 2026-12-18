@@ -1048,3 +1048,63 @@ test('rules: Go warns only while the page is still in a tab', () => {
   assert.strictEqual(Rules.OWN_WINDOW_VIEW.line, 'So only that window moves to the big screen. Your other tabs stay here.');
   assert.strictEqual(Rules.OWN_WINDOW_VIEW.button, 'Show the Greenroom window');
 });
+
+test('rules: the bar on the big screen shows only while live, full screen and the presenter is there', () => {
+  const base = { live: true, fullscreen: true, controlsOpen: true, msSinceMove: 100, msSinceControlsClosed: null, hover: false };
+  assert.deepStrictEqual(Rules.exitBarView(base), { visible: true, alert: false });
+  assert.strictEqual(Rules.exitBarView({ ...base, msSinceMove: 2499 }).visible, true);
+  assert.strictEqual(Rules.exitBarView({ ...base, msSinceMove: 2500 }).visible, false);   // hides after 2.5 s without movement
+  assert.strictEqual(Rules.exitBarView({ ...base, msSinceMove: null }).visible, false);   // the mouse never moved here: the audience sees nothing
+  assert.strictEqual(Rules.exitBarView({ ...base, live: false }).visible, false);
+  assert.strictEqual(Rules.exitBarView({ ...base, fullscreen: false }).visible, false);
+  assert.strictEqual(Rules.exitBarView({ ...base, msSinceMove: 9000, hover: true }).visible, true);   // resting on the bar keeps it
+  assert.strictEqual(Rules.exitBarView({ ...base, live: false, hover: true, controlsOpen: false, msSinceControlsClosed: 10 }).visible, false);
+  assert.strictEqual(Rules.exitBarView().visible, false);
+});
+
+test('rules: a closed controls window shows the bar once for 4 s with Open controls lit', () => {
+  const closed = { live: true, fullscreen: true, controlsOpen: false, msSinceMove: null, hover: false };
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 0 }), { visible: true, alert: true });
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 3999 }), { visible: true, alert: true });
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 4000 }), { visible: false, alert: false });
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: null }), { visible: false, alert: false });
+  assert.strictEqual(Rules.exitBarView({ ...closed, controlsOpen: true, msSinceControlsClosed: 10 }).alert, false);   // it came back
+  assert.strictEqual(Rules.exitBarView({ ...closed, live: false, msSinceControlsClosed: 10 }).visible, false);
+  assert.strictEqual(Rules.exitBarView({ ...closed, fullscreen: false, msSinceControlsClosed: 10 }).visible, false);
+});
+
+test('rules: the bar offers Open controls only when the controls window is not open; S stops only with the bar showing', () => {
+  assert.deepStrictEqual(Rules.exitBarButtons({ controlsOpen: true }), { stop: true, exit: true, controls: false });
+  assert.deepStrictEqual(Rules.exitBarButtons({ controlsOpen: false }), { stop: true, exit: true, controls: true });
+  assert.deepStrictEqual(Rules.exitBarButtons(), { stop: true, exit: true, controls: true });
+  assert.deepStrictEqual([Rules.EXIT_BAR.stop, Rules.EXIT_BAR.exit, Rules.EXIT_BAR.controls], ['Stop presenting', 'Exit full screen', 'Open controls']);
+  assert.strictEqual(Rules.exitBarKey('s', true), true);
+  assert.strictEqual(Rules.exitBarKey('S', true), true);
+  assert.strictEqual(Rules.exitBarKey('s', false), false);
+  assert.strictEqual(Rules.exitBarKey('x', true), false);
+  assert.strictEqual(Rules.exitBarKey('s', true, { meta: true }), false);
+  assert.strictEqual(Rules.exitBarKey('s', true, { ctrl: true }), false);
+});
+
+test('rules: a stray motionless mouse event or one just after full screen does not show the bar', () => {
+  assert.strictEqual(Rules.exitBarMoved(0, 0, 5000), false);
+  assert.strictEqual(Rules.exitBarMoved(2, 1, 5000), false);
+  assert.strictEqual(Rules.exitBarMoved(5, 0, 5000), true);
+  assert.strictEqual(Rules.exitBarMoved(30, 30, 300), false);
+  assert.strictEqual(Rules.exitBarMoved(30, 30, 600), true);
+  assert.strictEqual(Rules.exitBarMoved(30, 30, undefined), true);
+});
+
+test('rules: the original tab can stop a presentation that runs in its own window', () => {
+  assert.strictEqual(Rules.ownChannel('483 920'), 'greenroom-present-own-483920');
+  assert.notStrictEqual(Rules.ownChannel('483920'), Rules.ownChannel('111111'));
+  const live = Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live' });
+  assert.deepStrictEqual(Rules.ownTabView(live, true, false), { live: true, title: 'You’re live', line: 'Your slides are on the big screen.', stop: true, show: true, here: false, dot: 'ok' });
+  const left = Rules.controlsState({ live: true, roomState: 'left', conn: 'ok', step: 'go' });
+  assert.strictEqual(Rules.ownTabView(left, true, false).stop, true);
+  const idle = Rules.controlsState({ live: false, roomState: 'left', conn: 'ok', step: 'share' });
+  for (const v of [Rules.ownTabView(idle, true, false), Rules.ownTabView(null, false, false), Rules.ownTabView(live, true, true)]) {
+    assert.deepStrictEqual(v, { live: false, title: 'Greenroom is in its own window', line: 'So only that window moves to the big screen. Your other tabs stay here.', stop: false, show: true, here: true, dot: 'wait' });
+  }
+  assert.deepStrictEqual(Rules.controlsMessage({ t: 'stop' }), { t: 'stop' });   // the same wire as the controls window
+});

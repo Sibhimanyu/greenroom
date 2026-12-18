@@ -815,6 +815,38 @@
     return Object.assign(base, { key: "off", title: "Not on the big screen", line: "Your slides left the big screen. Press Go in the Greenroom tab to put them back.", dot: "wait", conn, stop: true, back: true });
   };
 
+  // ---------- The way out on the big screen (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.10)
+  // While live and full screen, moving the mouse over the big-screen page (or a key, or a touch) shows a small bar: Stop presenting,
+  // Exit full screen, and Open controls when the laptop controls window is not open. It hides after hideMs without movement. When the
+  // controls window is closed while live the bar shows once for alertMs with Open controls lit. The bar is page markup on the big
+  // screen: the capture is the laptop screen, so it is never in the picture and nothing about it goes to the Mac.
+  const BAR = Rules.EXIT_BAR = { hideMs: 2500, alertMs: 4000, moveSlop: 4, settleMs: 600,
+    stop: "Stop presenting", exit: "Exit full screen", controls: "Open controls" };
+  // o: { live, fullscreen, msSinceMove (null = the mouse has not moved on this screen), controlsOpen, msSinceControlsClosed (null = it has
+  // not just closed), hover (the pointer rests on the bar) } -> { visible, alert }.
+  Rules.exitBarView = function (o) {
+    o = o || {};
+    const on = !!o.live && !!o.fullscreen;
+    const within = (v, ms) => typeof v === "number" && isFinite(v) && v >= 0 && v < ms;
+    const alert = on && !o.controlsOpen && within(o.msSinceControlsClosed, BAR.alertMs);
+    return { visible: on && (alert || !!o.hover || within(o.msSinceMove, BAR.hideMs)), alert };
+  };
+  Rules.exitBarButtons = function (o) { return { stop: true, exit: true, controls: !(o && o.controlsOpen) }; };
+  // S is Stop only while the bar is showing and no modifier is held.
+  Rules.exitBarKey = function (key, visible, mods) { return !!visible && !(mods && (mods.meta || mods.ctrl || mods.alt)) && (key === "s" || key === "S"); };
+  // A mouse move counts when it really travelled (a window that just opened full screen can fire a stray, motionless move).
+  Rules.exitBarMoved = function (dx, dy, sinceFullscreenMs) { return Math.hypot(dx || 0, dy || 0) >= BAR.moveSlop && !(sinceFullscreenMs < BAR.settleMs); };
+
+  // The original tab while Greenroom runs in its own window (S13.9) can also stop it: the own window posts the same state messages on a
+  // channel named for the code (the controls channel's id is random per page load, so the tab cannot know it) and the tab posts `stop`.
+  Rules.ownChannel = function (code) { return Rules.controlsChannel("own-" + String(code || "").replace(/\D/g, "").slice(0, 6)); };
+  // What the tab shows: st/seenLive/closed as for controlsView. live: key live or off (stop + status), else the plain words.
+  Rules.ownTabView = function (st, seenLive, closed) {
+    const base = Rules.OWN_WINDOW_VIEW, v = Rules.controlsView(st, seenLive, closed);
+    if (v.key === "live" || v.key === "off") return { live: true, title: v.title, line: v.line, stop: true, show: true, here: false, dot: v.dot };
+    return { live: false, title: base.title, line: base.line, stop: false, show: true, here: true, dot: "wait" };
+  };
+
   // ---------- The host's slide on this page (docs/specs/stage-webrtc.md "The host's slide", stage-mode.md S15)
   // While the Mac has one of the host's own slides on air it sends it over `control`: `{"type":"hostslide","id":X}` (show X) or the
   // same with no id (take it off), `{"type":"hostslideData","id":X,"mime","size"}` followed by binary chunks of that picture once

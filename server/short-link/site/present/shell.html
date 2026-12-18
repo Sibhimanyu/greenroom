@@ -54,6 +54,7 @@
     <h1 id="ownwinTitle" tabindex="-1">Greenroom is in its own window</h1>
     <p id="ownwinLine" class="lede">So only that window moves to the big screen. Your other tabs stay here.</p>
     <div class="row">
+      <button id="ownwinStop" class="btn wide ownstop" type="button" hidden>Stop presenting</button>
       <button id="ownwinShow" class="btn primary wide" type="button">Show the Greenroom window</button>
       <button id="ownwinHere" class="textbtn" type="button">Present from this tab instead</button>
       <p id="ownwinNote" class="quiet ownnote">Go will then move this whole window, with its tabs, to the big screen.</p>
@@ -109,6 +110,13 @@
   </section>
 
   <div id="hsStage" class="hsl hsfull" hidden aria-hidden="true"></div>
+
+  <!-- The way out on the big screen (S13.10): shown for 2.5 s after the mouse moves here while live and full screen, never in the capture. -->
+  <div id="exitBar" class="exitbar" role="toolbar" aria-label="Presenting controls" data-show="0">
+    <button id="exitStop" class="xb stop" type="button" tabindex="-1">Stop presenting</button>
+    <button id="exitFs" class="xb" type="button" tabindex="-1">Exit full screen</button>
+    <button id="exitCtl" class="xb" type="button" tabindex="-1" hidden>Open controls</button>
+  </div>
 
   <div id="overlay" class="overlay" aria-live="polite">
     <div id="ovCard" class="ocard" hidden><h2 id="ovTitle"></h2><p id="ovBody"></p></div>

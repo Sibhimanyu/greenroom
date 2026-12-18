@@ -581,3 +581,26 @@ So the presenter page runs in a popup of its own before it ever goes to the big 
   (screenshots in `.context/ownwindow/`). The controls window (S13.8) is unchanged.
 - Tests: `present.test.js` (verdict, url, placement, warning, words). Not run live (needs a real Chrome): the popup placement on the laptop screen,
   the pop-up blocker prompt, and Go moving only the popup (the tabs staying), including the controls window opening from the popup.
+
+### S13.10 A way out from the big screen (owner, 2026-12-18)
+Problem: if the controls window (S13.8) is closed by accident, or the presenter just moves the mouse onto the big screen, the page there had only Esc.
+- Bar: while live (`presenting`, mode room) and full screen, a real mouse move (at least 4 px, and not within 600 ms of entering full screen, so the
+  window opening cannot trigger it), a key or a touch on the big screen shows a glass pill bottom centre of `#stage` for 2.5 s: "Stop presenting"
+  (`stopPresenting("")`, the same path), "Exit full screen" (`exitFullscreen`; the page then shows the Go step with "Greenroom left the big screen.")
+  and "Open controls" (`ctlOpen()`, only while the controls window is not open). Resting the pointer on the bar keeps it. The cursor hides with it.
+  Before any movement nothing shows, so the audience sees nothing. S stops while the bar shows (not with Cmd/Ctrl/Alt); Esc is the browser's. Fade
+  0.18 s; reduced motion: plain show/hide. Decisions: `rules.js` `exitBarView`, `exitBarButtons`, `exitBarKey`, `exitBarMoved`.
+- Controls window closed while live: `win.closed` is polled every 200 ms; on open to closed the bar shows once for 4 s with Open controls lit.
+  Nothing is sent to the Mac.
+- Never in the capture: the capture is the laptop screen (`getDisplayMedia`, whole monitor; a capture of the big screen is refused by `shareVerdict`);
+  the big-screen tab only plays it in a local `<video>`, and the stream goes straight to the track sender with no canvas of the page. The bar sends
+  nothing itself; only Stop sends the existing `stop`.
+- Original tab (S13.9): the own window also posts its state, beat and bye on a channel named for the code (`Rules.ownChannel(code)`; the controls
+  channel's id is random, so the tab cannot know it) and answers `hello`; the tab opens that channel when it opens the window, and while the window is
+  live shows "You're live" / "Your slides are on the big screen." with "Stop presenting" (posts `stop`) and "Show the Greenroom window"
+  (`ownTabView`). No beat for 6 s, or not live, gives the plain S13.9 screen back.
+- Preview (localhost): `?step=live&bar=1#demo-setup` (add `&ctl=0` to show Open controls, or `bar=alert` for the lit one); `?step=ownwindow&live=1#demo-setup`.
+  Screenshots in `.context/exitbar/`.
+- Tests: `present.test.js` (bar verdict, alert, buttons, S key, stray moves, own channel and view). Not run live (needs two screens): the bar over a
+  real full-screen window, the pointer events on an AirPlay screen, a popup opened from the bar's click while full screen, the own window's channel
+  reaching the original tab.

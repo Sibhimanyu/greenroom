@@ -187,7 +187,7 @@ select.field { padding-right: 28px; }
 .shead h1:focus { outline: none; }
 .shead .meta { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; color: var(--body); margin-top: 6px; font-size: 14.5px; }
 .shead .acts { display: flex; align-items: center; gap: 12px; }
-.split { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); gap: 20px; align-items: start; }
+.split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(400px, 1fr); gap: 20px; align-items: start; }
 .left { display: grid; gap: 20px; position: sticky; top: calc(var(--top) + 16px); }
 .frame { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #0b0d12; }
 .frame iframe, .frame > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -198,7 +198,7 @@ select.field { padding-right: 28px; }
 .panel > h2 { font-size: 15px; font-weight: 800; padding: 14px 16px 0; }
 .tabsbar { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .tabsbar::-webkit-scrollbar { display: none; }
-.tabsbar button { border: 0; background: none; padding: 10px 12px; min-height: 40px; font-weight: 700; color: var(--body); border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+.tabsbar button { border: 0; background: none; padding: 10px 9px; min-height: 40px; font-weight: 700; color: var(--body); border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
 .tabsbar button:hover { color: var(--ink); }
 .tabsbar button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--green); }
 .tabsbar .n { font-size: 12px; font-weight: 700; color: var(--faint); background: var(--soft2); border-radius: 999px; padding: 0 7px; }

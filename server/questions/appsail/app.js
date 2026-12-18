@@ -55,7 +55,7 @@ async function api(req, res, url) {
     if (isCohost) {
       const result = await cohost.handle({
         method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
-        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits,
+        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits, cache, notify: bus.notify,
       });
       if (result.stream) {
         res.writeHead(200, {

@@ -25,6 +25,20 @@ function votesQuery(questionIds, limit = BATCH) {
   return `SELECT ROWID FROM QVote WHERE question_id IN (${ids.map((i) => `'${i}'`).join(', ')}) LIMIT 0, ${limit}`;
 }
 
+// The crew's notes and messages of a session (CrewNote, CrewMessage: one row per version, all carry `code`).
+const CREW_TABLES = ['CrewNote', 'CrewMessage'];
+function crewRowsQuery(table, code, limit = BATCH) {
+  if (!CREW_TABLES.includes(table) || !isCode(code)) throw new Error('bad crew query');
+  return `SELECT ROWID FROM ${table} WHERE code = '${code}' LIMIT 0, ${limit}`;
+}
+// A table or column that was never created by hand (Development before the tables exist): nothing to delete there, not a failure.
+function isMissingTable(e) {
+  let text = '';
+  try { text = [e && e.code, e && e.errorCode, e && e.message, typeof e === 'string' ? e : ''].filter(Boolean).join(' '); } catch (_) { return false; }
+  return /INVALID_TABLE|TABLE_NOT_FOUND|UNKNOWN_TABLE|INVALID_COLUMN|COLUMN_NOT_FOUND|UNKNOWN_COLUMN/i.test(text) ||
+    (/(table|column)/i.test(text) && /(invalid|unknown|not\s+(found|exist|present|available)|no such|does\s*n[o']t\s+exist)/i.test(text));
+}
+
 function chunk(list, size = DELETE_CHUNK) {
   const out = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
@@ -33,4 +47,4 @@ function chunk(list, size = DELETE_CHUNK) {
 
 const shouldContinue = (remainingMs) => remainingMs > STOP_WHEN_LEFT_MS;
 
-module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, questionsQuery, votesQuery, chunk, shouldContinue, isCode, isRowId };
+module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, questionsQuery, votesQuery, crewRowsQuery, isMissingTable, CREW_TABLES, chunk, shouldContinue, isCode, isRowId };

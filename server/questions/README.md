@@ -52,6 +52,11 @@ Tables (Development): `QSession` (code, team_code text: added for S9.14, create 
 `Question` (session_code, qbody, qname, votes, status, device_id, created_ms, reply text: added for S9.11),
 `QVote` (question_id, device_id, created_ms). Created in the console/API, not by deploy.
 
+Crew tables (Development; `docs/specs/crew-catalyst-sync.md` K4): one row per VERSION of a note or message (an edit, delete, restore or reaction is another row with the same `rid` and a higher `seq`). All columns are text unless noted; create them in the console, then restart nothing (the server reads them on the next call):
+`CrewNote` (code, seq bigint, rid, cid, cid_by, session_key_hash, by_id, by_name, by_role, body text (up to 2000 chars: use a Long Text column), at_ms bigint, take_s bigint (-1 = none), edited_ms bigint (0 = never), deleted boolean, reactions text (JSON, e.g. `{"+1":[{"id":"..","name":".."}]}`: use Long Text)),
+`CrewMessage` (code, seq bigint, rid, cid, cid_by, session_key_hash, from_id, from_name, from_role, to_id, body text (up to 1000 chars), at_ms bigint).
+Until a table (or one of its columns) exists the server keeps those records in memory only, logs `crew records: Data Store table ... is missing` once per table, and answers each write with `stored: "memory"`; a restart then loses them. The nightly cleanup deletes both tables' rows of a session together with the session.
+
 ## One instance and the view cache
 
 **Assumption: AppSail runs ONE instance (set max instances to 1 in the console).** The SSE bus, the Stage and co-host rooms, the
@@ -78,7 +83,7 @@ it on the next read).
 ## Cleanup job (`functions/cleanup`)
 
 A Catalyst **Job function** (node20) that deletes every `QSession` whose `expires_at` is more than 7 days in the past, together with
-its `Question` and `QVote` rows. It selects 300 rows at a time (the ZCQL limit), deletes votes, then questions, then the session
+its `Question`, `QVote`, `CrewNote` and `CrewMessage` rows (a crew table that does not exist yet is skipped). It selects 300 rows at a time (the ZCQL limit), deletes votes, then questions, then the session
 (100 ids per delete call), and stops with a minute left so the job can close; the next day's run carries on. Sessions with no
 `expires_at` are never touched. The deciding parts are `functions/cleanup/rules.js` and `sweep.js`, tested in `test/cleanup.test.js`.
 
@@ -138,7 +143,7 @@ token as `?t=` and POST `text/plain` (no preflight); the Mac uses headers.
 | browser | `POST /<code>/action {id, rev, type, ...args}` | `{ok, seq}`; 120/min per token |
 | browser | `POST /<code>/upload {name, size, type}`, `POST /<code>/upload/<id>/chunk?n=` (raw 256 KB chunks), `POST /<code>/upload/<id>/finish` | image or PDF up to 25 MB; finish queues an `addSlide` action for the Mac |
 
-Limits: 5 pending knocks, a knock expires after 2 minutes, 3 co-hosts, 2 streams per co-host, 8 per IP, 400 in all, 80 MB of uploads in memory per room and 160 MB across all rooms (a new upload over either cap gets 503 "The server is busy with other uploads. Try again in a minute."; AppSail memory is 512 MB, `app-config.json`).
+Limits: 5 pending knocks, a knock expires after 2 minutes, 3 co-hosts, 2 streams per co-host, 50 per IP (a classroom behind one Wi-Fi), 600 in all, 80 MB of uploads in memory per room and 160 MB across all rooms (a new upload over either cap gets 503 "The server is busy with other uploads. Try again in a minute."; AppSail memory is 512 MB, `app-config.json`).
 
 ## Deploy
 

@@ -44,6 +44,8 @@ extension CoordinatorController: RecordSessionHost {
         closeStageConsole()
         clearEveryShare()
         Task { @MainActor in
+            // The crew's notes and messages are pulled to this Mac before the room is closed (crew-catalyst-sync K7.3).
+            await CoHostService.shared.finishCrewRecords()
             await QuestionsService.shared.closeSession()
             PresenterRTC.shared.restart()
         }

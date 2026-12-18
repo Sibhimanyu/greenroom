@@ -68,6 +68,19 @@ final class CoHostService: ObservableObject {
     private var presenterThumbSent: CGImage?
     private var lastPresenterJPEG: Data?
 
+    /// Thumbnails go up beside the snapshot, never in front of it (K6.3).
+    private var thumbTask: Task<Void, Never>?
+
+    // The loop's watchdog (K6.4): the phase it is in, and when it last did or heard anything (system uptime)
+    private var phase = CoHostRules.LoopPhase.openingRoom
+    private var lastActivity = ProcessInfo.processInfo.systemUptime
+    private var housekeeping: Task<Void, Never>?
+
+    // The crew's records (crew-catalyst-sync K2 to K4, K7)
+    private let crew = CrewStore()
+    private var pullChain: Task<Void, Never>?
+    private var pullWaiting = false
+
     // Actions
     private var actionChain: Task<Void, Never>?
     private var handled: [String] = []
@@ -149,11 +162,16 @@ final class CoHostService: ObservableObject {
         let mine = generation
         feed?.refreshDevices()
         OwnSlides.shared.loadIfNeeded()
+        enter(.openingRoom)
         loop = Task { [weak self] in await self?.run(generation: mine, code: code, key: key) }
+        housekeeping = Task { [weak self] in await self?.keepHouse(generation: mine) }
     }
 
     private func stop() {
         guard running else { return }
+        housekeeping?.cancel(); housekeeping = nil
+        thumbTask?.cancel(); thumbTask = nil
+        pullChain = nil; pullWaiting = false
         running = false
         generation += 1
         kick.detach()
@@ -179,10 +197,12 @@ final class CoHostService: ObservableObject {
     // MARK: The console's buttons
 
     /// Allow or decline a co-host who knocked. The knock leaves the list once the service took the answer.
-    func admit(_ id: String, allow: Bool) {
+    /// `makeOperator`: the host chose "Make operator" (C10); otherwise the new person is a moderator.
+    func admit(_ id: String, allow: Bool, makeOperator: Bool = false) {
         guard running, roomReady, let code = runCode, let key = runKey else { return }
         let mine = generation
-        let body = (try? JSONSerialization.data(withJSONObject: ["id": id, "allow": allow] as [String: Any])) ?? Data("{}".utf8)
+        let role = CoHostRules.admitRole(makeOperator: makeOperator, people: people)
+        let body = CoHostRules.admitBody(id: id, allow: allow, role: role) ?? Data("{}".utf8)
         Task { [weak self] in
             guard let self else { return }
             let result = await self.call(code: code, key: key, path: ["admit"], json: body)
@@ -194,6 +214,24 @@ final class CoHostService: ObservableObject {
                 await self.refreshListing(generation: mine)
             } else {
                 self.problem = CoHostRules.problemText(status: status, data: result?.0 ?? Data())
+            }
+            self.updatePanel()
+        }
+    }
+
+    /// Promote or demote someone who is in (C10). The list is read again once the service has taken it.
+    func setRole(_ id: String, role: String) {
+        guard running, roomReady, let code = runCode, let key = runKey, let body = CoHostRules.roleBody(id: id, role: role) else { return }
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.call(code: code, key: key, path: ["role"], json: body)
+            guard mine == self.generation else { return }
+            if let status = result?.1, (200..<300).contains(status) {
+                self.problem = nil
+                await self.refreshListing(generation: mine)
+            } else {
+                self.problem = CoHostRules.problemText(status: result?.1 ?? 0, data: result?.0 ?? Data())
             }
             self.updatePanel()
         }
@@ -225,6 +263,7 @@ final class CoHostService: ObservableObject {
         while !Task.isCancelled, mine == generation {
             // 1. the room, opened (again after a restart of the service)
             // A Wi-Fi switch cuts the request instead of letting it wait out its timeout.
+            enter(.openingRoom)
             let opened = await kick.interruptible { [self] in await openRoom(code: code, key: key) }
             if opened.kicked, mine == generation, !Task.isCancelled {
                 failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true)
@@ -239,8 +278,13 @@ final class CoHostService: ObservableObject {
                     let wait = StageRecoveryRules.delay(attempt: tried + 1)
                     log(StageRecoveryRules.logLine(what: "Co-host", attempt: tried, status: lastOpenStatus, waiting: wait))
                     recreateFailures = tried + 1
+                    enter(.waiting, "\(Int(wait)) s")
                     if await kick.nap(wait) { recreateFailures = 0 }
-                } else if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
+                } else {
+                    let wait = StageSignalRules.retryDelay(failures: failures)
+                    enter(.waiting, "\(Int(wait)) s, the room call answered \(lastOpenStatus)")
+                    if await kick.nap(wait) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
+                }
                 continue
             }
             guard mine == generation else { return }
@@ -254,8 +298,10 @@ final class CoHostService: ObservableObject {
             roomReady = true; problem = nil; failingSince = nil
             lastPublished = nil; thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
             updatePanel()
+            enter(.roomReady)
             await refreshListing(generation: mine)
             schedulePublish(force: true)
+            requestPull()
             // 2. what the co-hosts do: the stream, then polling while it is down
             var heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             // The other end closes a healthy stream about once a minute: open it again at once (it replays from `lastSeq`),
@@ -263,6 +309,7 @@ final class CoHostService: ObservableObject {
             while heard.value == .reopen, !heard.kicked, !Task.isCancelled, mine == generation {
                 try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9))
                 guard !Task.isCancelled, mine == generation else { return }
+                touch()
                 heard = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }
             }
             guard !Task.isCancelled, mine == generation else { return }
@@ -279,8 +326,50 @@ final class CoHostService: ObservableObject {
             case .dropped: failures += 1; reachFailed()
             case .ended: failures = 0
             }
+            enter(.waiting, "\(Int(StageSignalRules.retryDelay(failures: failures))) s")
             if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
         }
+    }
+
+    // MARK: The watchdog (K6.4)
+
+    private func enter(_ next: CoHostRules.LoopPhase, _ detail: String? = nil) {
+        phase = next
+        touch()
+        log(CoHostRules.phaseLine(next, detail: detail))
+    }
+
+    private func touch() { lastActivity = ProcessInfo.processInfo.systemUptime }
+
+    /// Once every few seconds: the watchdog, the safety-net pull of the crew's records.
+    private func keepHouse(generation mine: Int) async {
+        var sincePull: TimeInterval = 0
+        while !Task.isCancelled, mine == generation {
+            try? await Task.sleep(nanoseconds: UInt64(CoHostRules.watchdogTick * 1e9))
+            guard !Task.isCancelled, mine == generation else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if CoHostRules.watchdogExpired(lastActivity: lastActivity, now: now) {
+                restartLoop(silentFor: now - lastActivity)
+                return
+            }
+            sincePull += CoHostRules.watchdogTick
+            if sincePull >= CrewRules.safetyPullInterval, roomReady { sincePull = 0; requestPull() }
+        }
+    }
+
+    /// The loop is stuck (it neither heard nor did anything for `watchdogLimit`): cancel it and start it again, keeping the
+    /// place in the host stream so no action is replayed or missed.
+    private func restartLoop(silentFor: TimeInterval) {
+        guard running, let code = runCode, let key = runKey else { return }
+        log(CoHostRules.watchdogLine(silentFor: silentFor, phase: phase))
+        let seq = lastSeq
+        stop()
+        start(code: code, key: key)
+        lastSeq = seq
+        phase = .restarted
+        touch()
+        schedulePublish(force: true)
+        updatePanel()
     }
 
     // MARK: A change of network (stage-mode S18)
@@ -337,6 +426,7 @@ final class CoHostService: ObservableObject {
         case .reopen: return .reopen
         case .dropped:
             var polls = 0
+            enter(.polling)
             while !Task.isCancelled, mine == generation, polls < StageSignalRules.pollsBeforeStreamRetry {
                 switch await poll(code: code, key: key, generation: mine) {
                 case .gone: return .gone
@@ -363,11 +453,13 @@ final class CoHostService: ObservableObject {
             guard status == 200 else { return .dropped }
             problem = nil; failingSince = nil; updatePanel()
             let openedAt = Date()
+            enter(.streamOpen)
             log("listening for co-hosts")
             var parser = SSEParser()
             var line = [UInt8]()
             for try await byte in bytes {
                 if Task.isCancelled || mine != generation { return .ended }
+                touch()   // any byte, a keep-alive too: the stream is alive
                 if byte == 10 {
                     if line.last == 13 { line.removeLast() }
                     let text = String(decoding: line, as: UTF8.self)
@@ -382,9 +474,11 @@ final class CoHostService: ObservableObject {
                 }
             }
             let openFor = Date().timeIntervalSince(openedAt)
+            enter(.streamClosed, "after \(Int(openFor)) s")
             if StageSignalRules.isHealthyClose(openFor: openFor) { log("the co-host stream was closed after \(Int(openFor)) s; listening again at once"); return .reopen }
             return .dropped
         } catch {
+            if !Task.isCancelled { enter(.streamClosed, "went quiet or failed") }
             return Task.isCancelled ? .ended : .dropped
         }
     }
@@ -395,6 +489,7 @@ final class CoHostService: ObservableObject {
         guard (200..<300).contains(result.1) else { return .dropped }
         guard mine == generation else { return .ended }
         reachOK()
+        touch()
         let decoded = CoHostRules.decodePoll(result.0)
         for event in decoded.events { handle(event, generation: mine) }
         if let last = decoded.last { lastSeq = max(lastSeq, last) }
@@ -404,7 +499,14 @@ final class CoHostService: ObservableObject {
     // MARK: Events in
 
     private func handle(_ event: CoHostRules.HostEvent, generation mine: Int) {
-        guard mine == generation, event.seq > lastSeq else { return }
+        guard mine == generation else { return }
+        if case .record = event.payload {
+            // A crew note or message was written. Pulling is idempotent, so a replay does no harm; the event's own number is NOT
+            // taken as a place in the action stream (it may count records, not actions).
+            requestPull()
+            return
+        }
+        guard event.seq > lastSeq else { return }
         lastSeq = event.seq
         skew.observe(macNow: Self.nowMs, serverAt: event.at)
         switch event.payload {
@@ -420,7 +522,7 @@ final class CoHostService: ObservableObject {
             Task { [weak self] in await self?.refreshListing(generation: mine) }
         case .action(let incoming):
             enqueue(incoming, generation: mine)
-        case .other: break
+        case .record, .other: break
         }
     }
 
@@ -539,8 +641,9 @@ final class CoHostService: ObservableObject {
     /// One snapshot, sent. Nil: done (or nothing to send); a number: try again after that many seconds.
     private func publishOnce(force: Bool, generation mine: Int) async -> TimeInterval? {
         guard let code = runCode, let key = runKey, let (input, elapsed) = currentInput() else { return nil }
-        await uploadThumbs(input, code: code, key: key, generation: mine)
-        guard mine == generation else { return nil }
+        // K6.3: the snapshot goes first with the thumbnails already up there; new ones are uploaded beside it afterwards, and a second
+        // snapshot names them. Recording, pause and layout state never wait behind an upload.
+        startThumbs(input, code: code, key: key, generation: mine)
         let nowMs = Self.nowMs
         let nextClock = CoHostRules.takeClock(previous: clock, nowMs: nowMs, elapsedMs: elapsed, paused: input.paused)
         let snapshot = CoHostRules.snapshot(input, clock: nextClock, nowMs: nowMs, thumbs: thumbRevs)
@@ -574,7 +677,20 @@ final class CoHostService: ObservableObject {
         }
     }
 
-    // MARK: Thumbnails (uploaded before a snapshot names them)
+    // MARK: Thumbnails (uploaded beside the snapshot; a second snapshot names them)
+
+    /// Uploads what is missing in a task of its own (one at a time) and asks for another snapshot when the thumbnails changed.
+    private func startThumbs(_ input: CoHostRules.Input, code: String, key: String, generation mine: Int) {
+        guard thumbTask == nil else { return }
+        let before = thumbRevs
+        thumbTask = Task { [weak self] in
+            guard let self else { return }
+            await self.uploadThumbs(input, code: code, key: key, generation: mine)
+            guard mine == self.generation else { return }
+            self.thumbTask = nil
+            if self.thumbRevs != before { self.schedulePublish() }
+        }
+    }
 
     private func uploadThumbs(_ input: CoHostRules.Input, code: String, key: String, generation mine: Int) async {
         let shape = RecordingCameraShape(rawValue: input.cameraShape) ?? .rounded
@@ -657,6 +773,21 @@ final class CoHostService: ObservableObject {
     // MARK: Actions in (C7.4): one entry point, the console's own closures
 
     private func enqueue(_ action: CoHostRules.Incoming, generation mine: Int) {
+        guard !handled.contains(action.id) else { return }   // the service queues one id once; a retry or a replay must not run twice
+        handled.append(action.id)
+        if handled.count > 300 { handled.removeFirst(100) }
+        // K6.1: "received" at once, before anything runs. Off until the service can tell it from the final answer.
+        if CoHostRules.sendsReceivedAck {
+            Task { [weak self] in await self?.ack(action.id, received: true, generation: mine) }
+        }
+        // K6.2: slow commands run beside the queue; console commands keep their arrival order.
+        if case .command(let command) = action.decoded, CoHostRules.runsBesideQueue(command) {
+            Task { [weak self] in
+                guard let self, !Task.isCancelled, mine == self.generation else { return }
+                await self.run(action, generation: mine)
+            }
+            return
+        }
         let previous = actionChain
         actionChain = Task { [weak self] in
             await previous?.value
@@ -666,9 +797,6 @@ final class CoHostService: ObservableObject {
     }
 
     private func run(_ action: CoHostRules.Incoming, generation mine: Int) async {
-        guard !handled.contains(action.id) else { return }   // the service queues one id once; a retry or a replay must not run twice
-        handled.append(action.id)
-        if handled.count > 300 { handled.removeFirst(100) }
         let name = action.fromName
         if skew.isStale(macNow: Self.nowMs, serverAt: action.at) {
             log(CoHostRules.refusedLogLine(name: name, type: action.type, why: CoHostRules.tooOld))
@@ -761,7 +889,6 @@ final class CoHostService: ObservableObject {
         case .pickSlide(let id): a.pickSlide(id)
         case .removeSlide(let id): a.removeSlide(id)
         case .note(let text):
-            if let reason = SessionNotes.shared.noteBlockNow { return reason }
             if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
         case .addQuestion, .setEveryoneSees, .replyQuestion, .editQuestion, .clip: break   // `run` answers these after the service has
         case .addSlide: break   // `run` sends it to `importUpload`
@@ -802,13 +929,78 @@ final class CoHostService: ObservableObject {
 
     /// `POST /ack`: every action gets one answer (ok, or the words the co-host's page shows).
     /// `message` is what happened when it worked (a clip says which), shown by the page in place of its fixed line.
-    private func ack(_ id: String, error: String?, message: String? = nil, generation mine: Int) async {
-        guard mine == generation, let code = runCode, let key = runKey else { return }
-        var body: [String: Any] = ["id": id, "ok": error == nil]
-        if let error { body["error"] = error }
-        else if let message { body["message"] = message }
-        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+    private func ack(_ id: String, error: String? = nil, message: String? = nil, received: Bool = false, generation mine: Int) async {
+        guard mine == generation, let code = runCode, let key = runKey,
+              let data = CoHostRules.ackBody(id: id, error: error, message: message, received: received) else { return }
         _ = await call(code: code, key: key, path: ["ack"], json: data)
+    }
+
+    // MARK: The crew's records (crew-catalyst-sync K2 to K4, K7)
+
+    /// Notes written at this Mac can go to the service while the room is up.
+    var canPostNotes: Bool { running && roomReady }
+
+    /// A pull, soon: after a `record` event, on entering the room and every few seconds. Pulls run one after another; one that is
+    /// already waiting its turn covers a second request.
+    private func requestPull() {
+        guard running, !pullWaiting else { return }
+        pullWaiting = true
+        let previous = pullChain
+        let mine = generation
+        pullChain = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            self.pullWaiting = false
+            guard mine == self.generation else { return }
+            _ = await self.pullOnce(generation: mine)
+        }
+    }
+
+    /// Pulls `records?after=lastSeq` until an answer is empty, saves after each. Returns how many records it took in.
+    @discardableResult
+    private func pullOnce(generation mine: Int) async -> Int {
+        guard let code = runCode, let key = runKey, let feed else { return 0 }
+        crew.use(folder: feed.coordinator.sessionFolder)
+        var total = 0, rounds = 0, count = 0
+        repeat {
+            guard let (data, status) = await call(code: code, key: key, path: ["records"], query: CrewRules.recordsQuery(after: crew.lastSeq), method: "GET"),
+                  mine == generation, (200..<300).contains(status), let answer = CrewRules.decodeRecords(data) else { return total }
+            count = answer.records.count
+            total += count
+            rounds += 1
+            crew.apply(answer.records, last: answer.last)
+        } while CrewRules.pullContinues(lastCount: count, rounds: rounds)
+        return total
+    }
+
+    /// A note the host wrote on this Mac, sent to the service (it comes back through the pull). False when it did not go through,
+    /// so the caller keeps it itself.
+    func postHostNote(_ text: String, take: Double?) async -> Bool {
+        guard running, roomReady, let code = runCode, let key = runKey,
+              let body = CrewRules.noteBody(cid: UUID().uuidString, text: text, take: take) else { return false }
+        let mine = generation
+        guard let (data, status) = await call(code: code, key: key, path: ["note"], json: body), (200..<300).contains(status) else { return false }
+        if mine == generation, let record = CrewRules.decodeRecordAnswer(data) {
+            crew.use(folder: feed?.coordinator.sessionFolder)
+            crew.apply([record], last: nil)
+        }
+        return true
+    }
+
+    /// End session (K7.3): pull until nothing is left (at most 10 s), then tell the service the Mac has it all. Called before the room
+    /// is closed.
+    func finishCrewRecords() async {
+        guard running, roomReady, let code = runCode, let key = runKey else { return }
+        let mine = generation
+        await pullChain?.value
+        let started = Date()
+        var count = 0
+        repeat {
+            count = await pullOnce(generation: mine)
+        } while mine == generation && CrewRules.endPullContinues(lastCount: count, elapsed: Date().timeIntervalSince(started))
+        guard mine == generation, let body = CrewRules.doneBody(seq: crew.lastSeq) else { return }
+        _ = await call(code: code, key: key, path: ["records", "done"], json: body)
+        log("crew records saved up to \(crew.lastSeq)")
     }
 
     /// One host call: the host key on it, JSON or raw bytes (a picture) in the body. Nil when the service could not be reached.

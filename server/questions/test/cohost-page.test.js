@@ -514,3 +514,280 @@ test('a server restart: the page knocks again every 3 s for 90 s while the Mac m
   assert.strictEqual(R.vanishedStillWaiting(50000, 50000), false);
   assert.strictEqual(R.failKind(404), 'ended');   // the page treats this as "the room vanished" before it says the session ended
 });
+
+// ---------- Notes thread and private messages (stage-cohost C8, C9)
+const T0 = Date.UTC(2026, 11, 18, 12, 31);
+const ME = { id: 'me', role: 'cohost' }, HOST = { id: 'host', role: 'host' };
+const NOTES = [
+  { id: 'n2', by: { id: 'host', name: 'Meera S', role: 'host' }, text: 'Slide 3 is next', at: T0 + 60000, take: 252, editedAt: null },
+  { id: 'n1', by: { id: 'me', name: 'Ravi K', role: 'cohost' }, text: 'Echo on the mic', at: T0, take: null, editedAt: T0 + 5000 },
+  { id: 'n3', by: { id: 'c2', name: 'Arjun P', role: 'cohost' }, text: 'Gone', at: T0 + 120000, take: 3700, editedAt: null, deleted: true },
+  { id: 'n4', by: { id: 'c2', name: 'Arjun P', role: 'cohost' }, text: 'Q4 is a good one', at: T0 + 180000, take: 3700, editedAt: null },
+];
+
+test('note permissions: authors edit their own, the host edits any, a co-host never edits another person\'s', () => {
+  assert.strictEqual(R.canEdit(NOTES[1], ME), true);
+  assert.strictEqual(R.canEdit(NOTES[0], ME), false);
+  assert.strictEqual(R.canEdit(NOTES[0], HOST), true);
+  assert.strictEqual(R.canEdit(NOTES[1], HOST), true);
+  assert.strictEqual(R.canEdit(null, ME), false);
+  assert.strictEqual(R.canEdit(NOTES[1], null), false);
+  assert.strictEqual(R.canEdit(NOTES[1], { id: undefined, role: 'cohost' }), false);
+});
+
+test('note rows: oldest first, deleted hidden, author label, wall-clock time and the take chip', () => {
+  const rows = R.noteRows(NOTES, ME, { timeZone: 'UTC' });
+  assert.deepStrictEqual(rows.map((r) => r.id), ['n1', 'n2', 'n4']);
+  const [mine, host, other] = rows;
+  assert.deepStrictEqual([mine.label, mine.isMe, mine.isHost, mine.time, mine.take, mine.takeText, mine.edited, mine.canEdit], ['You', true, false, '12:31', null, '', true, true]);
+  assert.deepStrictEqual([host.label, host.isMe, host.isHost, host.time, host.take, host.takeText, host.edited, host.canEdit], ['Meera S', false, true, '12:32', '04:12', 'at 04:12 in the take', false, false]);
+  assert.deepStrictEqual([other.label, other.initial, other.take, other.canEdit], ['Arjun P', 'A', '1:01:40', false]);
+  assert.strictEqual(R.noteRows(NOTES, HOST, { timeZone: 'UTC' }).every((r) => r.canEdit), true, 'the host may edit every note');
+  assert.deepStrictEqual(R.noteRows(null, ME), []);
+});
+
+test('take stamps are mm:ss, and h:mm:ss from an hour', () => {
+  assert.strictEqual(R.takeStamp(0), '00:00'); assert.strictEqual(R.takeStamp(252), '04:12'); assert.strictEqual(R.takeStamp(3599.9), '59:59'); assert.strictEqual(R.takeStamp(3725), '1:02:05');
+  assert.strictEqual(R.wallClock(Date.UTC(2026, 0, 1, 0, 5), { timeZone: 'UTC' }), '00:05');
+});
+
+test('note and message actions are told apart by note id and recipient', () => {
+  assert.notStrictEqual(R.actionKey('noteDelete', { noteId: 'a' }), R.actionKey('noteDelete', { noteId: 'b' }));
+  assert.notStrictEqual(R.actionKey('dm', { to: 'host' }), R.actionKey('dm', { to: 'c2' }));
+  assert.strictEqual(R.noteOk('  '), false); assert.strictEqual(R.noteOk('hi'), true);
+});
+
+test('message unread counting: only theirs, only when that thread is not in view, never twice for one id', () => {
+  let s = R.dmStore();
+  const m = (id, from, to, at) => ({ id, from, to, text: 't' + id, at });
+  s = R.dmIngest(s, m('1', 'c2', 'me', 1), 'me', null);
+  s = R.dmIngest(s, m('2', 'c2', 'me', 2), 'me', null);
+  s = R.dmIngest(s, m('3', 'host', 'me', 3), 'me', null);
+  assert.deepStrictEqual(s.unread, { c2: 2, host: 1 });
+  assert.strictEqual(R.dmUnreadTotal(s), 3);
+  s = R.dmIngest(s, m('2', 'c2', 'me', 2), 'me', null);
+  assert.strictEqual(R.dmUnreadTotal(s), 3, 'a repeat id is ignored');
+  assert.strictEqual(s.threads.c2.length, 2);
+  s = R.dmIngest(s, m('4', 'me', 'c2', 4), 'me', null);
+  assert.strictEqual(R.dmUnreadTotal(s), 3, 'our own message is never unread');
+  assert.deepStrictEqual(s.threads.c2.map((x) => x.id), ['1', '2', '4']);
+  s = R.dmIngest(s, m('5', 'c2', 'me', 5), 'me', 'c2');
+  assert.strictEqual(s.unread.c2, 2, 'the open thread in view does not count');
+  s = R.dmRead(s, 'c2');
+  assert.deepStrictEqual(s.unread, { host: 1 });
+  assert.strictEqual(R.dmRead(s, 'nobody'), s);
+  assert.strictEqual(R.dmIngest(s, { id: 'x' }, 'me', null), s, 'a malformed message changes nothing');
+});
+
+test('peer list: host first, other co-hosts in order, never yourself, people who left are marked', () => {
+  let s = R.dmStore();
+  s = R.dmRemember(s, [{ id: 'me', name: 'Ravi K' }, { id: 'c2', name: 'Arjun P' }, { id: 'c3', name: 'Zoya' }]);
+  s = R.dmIngest(s, { id: '1', from: 'c3', to: 'me', text: 'bye', at: 1 }, 'me', null);
+  s = R.dmIngest(s, { id: '2', from: 'host', to: 'me', text: 'Ready?', at: 2 }, 'me', null);
+  s = R.dmIngest(s, { id: '3', from: 'me', to: 'c2', text: 'Hi', at: 3 }, 'me', null);
+  const list = R.peerList('Meera S', [{ id: 'me', name: 'Ravi K' }, { id: 'c2', name: 'Arjun P' }], 'me', s);
+  assert.deepStrictEqual(list.map((p) => p.id), ['host', 'c2', 'c3']);
+  assert.deepStrictEqual(list.map((p) => p.name), ['Meera S', 'Arjun P', 'Zoya']);
+  assert.deepStrictEqual(list.map((p) => p.left), [false, false, true]);
+  assert.deepStrictEqual(list.map((p) => p.unread), [1, 0, 1]);
+  assert.deepStrictEqual(list[1].last, { text: 'Hi', at: 3, mine: true });
+  assert.strictEqual(list.find((p) => p.id === 'me'), undefined);
+  assert.strictEqual(R.peerList(null, [], 'me', null)[0].name, 'Host');
+  assert.deepStrictEqual(R.peerList('Meera S', [{ id: 'c2', name: 'Arjun P' }], 'host', null).map((p) => p.id), ['c2'], 'the host sees only co-hosts');
+});
+
+test('the composer: disabled with the reason for someone who left; Enter sends, Shift+Enter does not', () => {
+  assert.deepStrictEqual(R.dmComposer({ name: 'Arjun', left: false }), { enabled: true, reason: '' });
+  const gone = R.dmComposer({ name: 'Zoya', left: true });
+  assert.strictEqual(gone.enabled, false); assert.match(gone.reason, /Zoya left the session/);
+  assert.strictEqual(R.dmComposer(null).enabled, false);
+  assert.strictEqual(R.enterSends('Enter', false, false), true);
+  assert.strictEqual(R.enterSends('Enter', true, false), false);
+  assert.strictEqual(R.enterSends('Enter', false, true), false);
+  assert.strictEqual(R.enterSends('a', false, false), false);
+  assert.strictEqual(R.dmOk(' '), false); assert.strictEqual(R.dmOk('x'.repeat(R.DM_MAX + 1)), false); assert.strictEqual(R.dmOk('hello'), true);
+});
+
+test('the message toast shows the name and the first words', () => {
+  assert.strictEqual(R.dmToast('Meera', 'Ready when you are'), 'Meera: Ready when you are');
+  const t = R.dmToast('Meera', 'Could you put the agenda slide up as soon as Priya finishes sharing her screen please');
+  assert.ok(t.startsWith('Meera: Could you put the agenda') && t.endsWith('…') && t.length < 64, t);
+});
+
+// ---------- Roles (C10)
+test('role capabilities: operators run everything, moderators only the questions, notes and messages', () => {
+  const stage = ['record', 'layout', 'screen', 'slides', 'presenter', 'addPresenter', 'projector', 'joinCard', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview'];
+  const talk = ['questions', 'questionShow', 'notes', 'messages'];
+  talk.forEach((c) => { ['host', 'operator', 'moderator'].forEach((r) => assert.strictEqual(R.can(r, c), true, r + ' ' + c)); });
+  stage.forEach((c) => { assert.strictEqual(R.can('operator', c), true, 'operator ' + c); assert.strictEqual(R.can('host', c), true); assert.strictEqual(R.can('moderator', c), false, 'moderator ' + c); });
+  assert.strictEqual(R.can('stranger', 'questions'), false); assert.strictEqual(R.can(undefined, 'record'), false);
+  assert.strictEqual(R.can('moderator', 'addPresenter'), false, 'a moderator cannot add a presenter');
+  assert.strictEqual(R.can('moderator', 'preview'), false, 'a moderator never sees the live feed');
+  assert.strictEqual(R.can('moderator', 'levels'), false);
+  ['host', 'operator'].forEach((r) => assert.strictEqual(R.can(r, 'preview'), true, r + ' preview'));
+});
+
+test('role words and the default: no role from an older Mac is an operator', () => {
+  assert.deepStrictEqual(['host', 'operator', 'moderator'].map(R.roleLabel), ['Host', 'Operator', 'Moderator']);
+  assert.strictEqual(R.roleOf(undefined), 'operator'); assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf('weird'), 'operator');
+  assert.strictEqual(R.youText('moderator'), 'You · Moderator');
+  assert.match(R.NEEDS_OPERATOR, /needs an operator/);
+});
+
+test('seats: 2 operators at once; moderators have no cap and show a plain count', () => {
+  const crew = (ops, mods) => [].concat(Array(ops).fill({ role: 'operator' }), Array(mods).fill({ role: 'moderator' }));
+  assert.strictEqual(R.seatsLeft([], 'operator'), 2); assert.strictEqual(R.seatsLeft([], 'moderator'), Infinity, 'no cap on moderators');
+  assert.strictEqual(R.seatsLeft(crew(1, 3), 'operator'), 1); assert.strictEqual(R.seatsLeft(crew(1, 3), 'moderator'), Infinity);
+  assert.strictEqual(R.seatsLeft(crew(2, 0), 'operator'), 0); assert.strictEqual(R.seatsLeft(crew(5, 0), 'operator'), 0, 'never below zero');
+  assert.strictEqual(R.seatsLeft([{}], 'operator'), 1, 'no role counts as operator');
+  assert.strictEqual(R.seatsLeft(crew(0, 40), 'moderator'), Infinity); assert.strictEqual(R.seatsLeft(null, 'bogus'), 0);
+  assert.strictEqual(R.seatsText(crew(2, 3)), 'Operators 2 of 2 · Moderators 3');
+});
+
+test('a moderator\'s top bar reads the recording as words', () => {
+  assert.strictEqual(R.recordReadout({ recording: true }, '12:04'), 'Recording 12:04');
+  assert.strictEqual(R.recordReadout({ recording: true, paused: true }, '12:04'), 'Paused 12:04');
+  assert.strictEqual(R.recordReadout({ recording: false }, '0:00'), 'Not recording');
+});
+
+test('peer list carries each person\'s role (none means operator)', () => {
+  const l = R.peerList('Meera S', [{ id: 'a', name: 'A', role: 'moderator' }, { id: 'b', name: 'B' }], 'me', null);
+  assert.deepStrictEqual(l.map((p) => p.role), ['host', 'moderator', 'operator']);
+});
+
+// ---------- crew sync (docs/specs/crew-catalyst-sync.md)
+const note = (id, seq, o) => Object.assign({ kind: 'note', seq, id, by: { id: 'me', name: 'Ravi', role: 'operator' }, text: 't' + id, at: 1000 * seq, take: null, editedAt: null, deleted: false }, o);
+const msg = (id, seq, from, to, text) => ({ kind: 'message', seq, id, from: { id: from, name: from, role: 'operator' }, to, text, at: 1000 * seq });
+
+test('K3 records: upsert by id, an older seq never overwrites, a tombstone hides and a restore brings it back', () => {
+  let s = R.recStore();
+  s = R.recIngest(s, note('a', 1)); s = R.recIngest(s, note('b', 2));
+  assert.strictEqual(R.recNotes(s).length, 2); assert.strictEqual(s.last, 2); assert.strictEqual(s.any, true);
+  const same = R.recIngest(s, note('a', 1, { text: 'old' }));
+  assert.strictEqual(same, s, 'a repeat changes nothing');
+  s = R.recIngest(s, note('a', 3, { text: 'edited', editedAt: 3000 }));
+  assert.strictEqual(R.recNotes(s).find((n) => n.id === 'a').text, 'edited');
+  assert.strictEqual(R.recIngest(s, note('a', 2, { text: 'stale' })).notes.a.text, 'edited', 'stale seq ignored');
+  s = R.recIngest(s, note('a', 4, { deleted: true, at: 1000 }));
+  assert.deepStrictEqual(R.noteRows(R.recNotes(s), { id: 'me', role: 'operator' }, { timeZone: 'UTC' }).map((r) => r.id), ['b']);
+  s = R.recIngest(s, note('a', 5, { deleted: false, at: 1000 }));
+  assert.deepStrictEqual(R.noteRows(R.recNotes(s), { id: 'me', role: 'operator' }, { timeZone: 'UTC' }).map((r) => r.id), ['a', 'b']);
+  assert.strictEqual(s.last, 5);
+  assert.strictEqual(R.recIngest(s, { kind: 'bogus', id: 'x', seq: 9 }), s);
+});
+
+test('K3 records: messages are kept apart from notes and turn into thread messages', () => {
+  const s = R.recIngestAll(null, [note('a', 1), msg('m1', 2, 'c2', 'me', 'hi'), msg('m2', 3, 'me', 'c2', 'yo')]);
+  assert.strictEqual(R.recNotes(s).length, 1);
+  assert.deepStrictEqual(R.recMessages(s).map((m) => [m.id, m.from, m.to, m.text]), [['m1', 'c2', 'me', 'hi'], ['m2', 'me', 'c2', 'yo']]);
+  const dm = R.recMessages(s).reduce((st, m) => R.dmIngest(st, m, 'me', null), R.dmStore());
+  assert.strictEqual(dm.unread.c2, 1); assert.strictEqual(dm.threads.c2.length, 2);
+});
+
+test('K3 records: notes come from records once any arrived, else from state.notes', () => {
+  const st = { notes: [note('old', 1)] };
+  assert.strictEqual(R.notesSource(R.recStore(), st)[0].id, 'old');
+  assert.strictEqual(R.notesSource(null, null).length, 0);
+  assert.strictEqual(R.notesSource(R.recIngest(R.recStore(), note('new', 1)), st)[0].id, 'new');
+  assert.strictEqual(R.notesSource(R.recIngest(R.recStore(), msg('m', 1, 'c2', 'me', 'x')), st).length, 0, 'once records flow, the server is the truth, even with no notes');
+});
+
+test('K4.3 outbox: no signal keeps it quietly sending, a refusal fails at once, server errors fail after three, success drops', () => {
+  const it = R.outboxItem('note', 'cid1', { text: 'hello' }, 5);
+  assert.deepStrictEqual([it.state, it.tries, it.kind, it.text], ['sending', 0, 'note', 'hello']);
+  assert.strictEqual(R.outboxAfter(it, { ok: true, status: 201 }).act, 'drop');
+  let r = R.outboxAfter(it, { ok: false, status: 0 });
+  assert.strictEqual(r.item.state, 'sending'); assert.strictEqual(r.item.tries, 0, 'no signal is not a try');
+  r = R.outboxAfter(it, { ok: false, status: 403, error: 'Only the author or the host can change this note.' });
+  assert.strictEqual(r.item.state, 'failed'); assert.strictEqual(r.item.error, 'Only the author or the host can change this note.');
+  let x = it; for (let i = 0; i < 2; i++) x = R.outboxAfter(x, { ok: false, status: 500 }).item;
+  assert.strictEqual(x.state, 'sending'); x = R.outboxAfter(x, { ok: false, status: 503 }).item;
+  assert.strictEqual(x.state, 'failed'); assert.strictEqual(x.text, 'hello', 'the typed words are kept');
+  assert.strictEqual(R.outboxRetry(x).state, 'sending'); assert.strictEqual(R.outboxRetry(x).tries, 0);
+  assert.strictEqual(R.outboxAfter(it, { ok: false, status: 429 }).item.tries, 1);
+});
+
+test('K4.3 outbox: keys by code and cid; resend is oldest first, only unsent and not already on the way', () => {
+  assert.strictEqual(R.outboxKey('205236', 'c1'), 'gr.cohost.out:205236:c1');
+  assert.strictEqual(R.outboxOwns('gr.cohost.out:205236:c1', '205236'), true);
+  assert.strictEqual(R.outboxOwns('gr.cohost.out:111111:c1', '205236'), false);
+  assert.strictEqual(R.outboxOwns('gr.cohost', '205236'), false);
+  const items = [R.outboxItem('note', 'b', {}, 20), R.outboxItem('message', 'a', {}, 10), Object.assign(R.outboxItem('note', 'f', {}, 5), { state: 'failed' }), R.outboxItem('note', 'c', {}, 30)];
+  assert.deepStrictEqual(R.outboxFlushable(items, new Set(['c'])).map((i) => i.cid), ['a', 'b']);
+});
+
+test('K4.3 outbox merge: unsent notes at the bottom as Sending, failed ones say so, edits and deletes show at once', () => {
+  const me = { id: 'me', role: 'operator', name: 'Ravi' }, notes = [note('a', 1), note('b', 2, { by: { id: 'c2', name: 'Arjun', role: 'operator' } })];
+  const ob = [R.outboxItem('note', 'k1', { text: 'new one' }, 5000), Object.assign(R.outboxItem('note', 'k2', { text: 'bad' }, 6000), { state: 'failed', error: 'Not sent.' })];
+  const rows = R.noteRowsWith(notes, ob, me, { timeZone: 'UTC' });
+  assert.deepStrictEqual(rows.map((r) => r.id), ['a', 'b', 'o:k1', 'o:k2']);
+  assert.deepStrictEqual(rows.slice(2).map((r) => [r.pending, r.label, r.canEdit]), [['sending', 'You', false], ['failed', 'You', false]]);
+  assert.strictEqual(rows[0].pending, undefined);
+  const edit = R.noteRowsWith(notes, [R.outboxItem('noteEdit', 'e', { noteId: 'a', text: 'changed' }, 9)], me, {});
+  assert.deepStrictEqual([edit[0].text, edit[0].edited, edit[0].pending], ['changed', true, 'sending']);
+  assert.deepStrictEqual(R.noteRowsWith(notes, [R.outboxItem('noteDelete', 'd', { noteId: 'a' }, 9)], me, {}).map((r) => r.id), ['b'], 'a delete hides it at once');
+  const failedDel = R.noteRowsWith(notes, [Object.assign(R.outboxItem('noteDelete', 'd', { noteId: 'a' }, 9), { state: 'failed' })], me, {});
+  assert.deepStrictEqual([failedDel.length, failedDel[0].pending], [2, 'failed']);
+  const gone = [note('a', 1, { deleted: true }), notes[1]];
+  assert.deepStrictEqual(R.noteRowsWith(gone, [R.outboxItem('noteRestore', 'r', { noteId: 'a' }, 9)], me, {}).map((r) => r.id), ['a', 'b'], 'undo shows it at once');
+});
+
+test('K4.3 outbox merge: unsent messages sit at the end of that person\'s thread only', () => {
+  const th = [{ id: 'm1', from: 'c2', to: 'me', text: 'hi', at: 1 }];
+  const ob = [R.outboxItem('message', 'k', { to: 'c2', text: 'later' }, 5), R.outboxItem('message', 'j', { to: 'host', text: 'elsewhere' }, 6), R.outboxItem('note', 'n', { text: 'x' }, 7)];
+  const t = R.dmThreadWith(th, ob, 'c2', 'me');
+  assert.deepStrictEqual(t.map((m) => [m.id, m.pending, m.from]), [['m1', undefined, 'c2'], ['o:k', 'sending', 'me']]);
+  assert.deepStrictEqual(R.dmThreadWith(null, [], 'c2', 'me'), []);
+});
+
+test('K5.2 the Mac offline: nothing known counts as online; controls and tiles fade with the reason; notes stay', () => {
+  assert.strictEqual(R.macOnline(null), true); assert.strictEqual(R.macOnline({ online: true }), true); assert.strictEqual(R.macOnline({ online: false }), false);
+  assert.strictEqual(R.needsMac('note'), false); assert.strictEqual(R.needsMac('message'), false); assert.strictEqual(R.needsMac('record'), true);
+  const st = { recording: true, presenter: { connected: true, phase: 'streaming' }, projector: { enabled: true, title: 'Projector' }, shownQuestion: { text: 'Why?' } };
+  const on = R.controls(st, true), off = R.controls(st, false);
+  assert.ok(on.pauseEnabled && on.stopEnabled && on.stopPresentingEnabled && on.removePresenterEnabled && on.projectorEnabled);
+  assert.ok(!off.pauseEnabled && !off.stopEnabled && !off.stopPresentingEnabled && !off.removePresenterEnabled && !off.projectorEnabled && !off.recordEnabled);
+  assert.strictEqual(off.pauseHelp, R.MAC_WAIT); assert.strictEqual(R.controls({ recording: false }, false).recordHelp, R.MAC_WAIT);
+  assert.strictEqual(R.controls(st).recordHelp, '', 'no argument means online');
+  const tiles = R.tiles(st, false).tiles;
+  const needs = tiles.filter((t) => t.id !== 'note' && t.id !== 'presenter');   // the QR is the server's, not the Mac's
+  assert.ok(needs.every((t) => !t.enabled && t.help === R.MAC_WAIT), 'every tile that needs the Mac is faded and says why');
+  assert.strictEqual(tiles.find((t) => t.id === 'note').enabled, true, 'notes keep working');
+  assert.ok(R.tiles(st, true).tiles.find((t) => t.id === 'joincard').enabled);
+  assert.match(R.MAC_OFFLINE, /Notes and messages still save/);
+});
+
+test('K6.1 an action: busy until received, quiet until done; no received in 5 s is lost; 20 s after received is a timeout', () => {
+  let a = R.ackStart(1000);
+  assert.ok(R.ackBusy(a) && !R.ackQuiet(a));
+  assert.strictEqual(R.ackTick(a, 5999, true), a);
+  assert.strictEqual(R.ackTick(a, 6000, true).phase, 'lost');
+  assert.match(R.LOST_TEXT, /did not get that/);
+  a = R.ackReceived(a, 1400);
+  assert.ok(!R.ackBusy(a) && R.ackQuiet(a), 'other controls and this one are not spinning, just quiet');
+  assert.strictEqual(R.ackTick(a, 20000, true), a, 'the 5 s no longer applies');
+  assert.strictEqual(R.ackTick(a, 21400, true).phase, 'timeout');
+  assert.strictEqual(R.ackReceived(R.ackReceived(a, 9000), 9500).at, 1400, 'a second received changes nothing');
+  assert.strictEqual(R.ackDone().phase, 'done');
+  assert.strictEqual(R.ackTick(R.ackDone(), 99999, true).phase, 'done');
+  assert.strictEqual(R.ACK_TIMEOUT_MS, 20000);
+});
+
+test('K5.2 no per-button timeouts while the Mac is offline: the clocks stand still, then run from the moment it is back', () => {
+  let a = R.ackStart(0);
+  a = R.ackTick(a, 30000, false); assert.strictEqual(a.phase, 'sending');
+  assert.strictEqual(R.ackTick(a, 34000, true).phase, 'sending');
+  assert.strictEqual(R.ackTick(a, 35000, true).phase, 'lost');
+  let b = R.ackReceived(R.ackStart(0), 100);
+  b = R.ackTick(b, 60000, false); assert.strictEqual(b.phase, 'received');
+  assert.strictEqual(R.ackTick(b, 79999, true).phase, 'received');
+  assert.strictEqual(R.ackTick(b, 80000, true).phase, 'timeout');
+});
+
+test('roles: the UI gates with can(); a 403 for an operator action has fixed words', () => {
+  assert.strictEqual(R.can('moderator', 'record'), false); assert.strictEqual(R.can('operator', 'record'), true);
+  assert.strictEqual(R.can('moderator', 'notes'), true); assert.strictEqual(R.can('moderator', 'messages'), true);
+  assert.strictEqual(R.NEEDS_OPERATOR, 'That needs an operator.');
+  assert.strictEqual(R.failText(403, R.NEEDS_OPERATOR), 'That needs an operator.');
+  assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf(undefined), 'operator');
+});

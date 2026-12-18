@@ -49,12 +49,27 @@ console."
 | Questions (the same piles and flow as the console, stage-questions Q1/Q4): show, hide, answered, remove, reopen, restore (Undo), reply, add, start fresh; join card on/off; clear | yes |
 | Projector on/off | yes (it opens on the Mac's second screen) |
 | Cameras on/off, microphone pick, Mac sound | yes |
-| Notes: write a note | yes (saved with the co-host's name) |
+| Notes: one shared thread, write, edit or delete your own (C8) | yes (a moderator too; saved with the author as a real field) |
+| Private messages with the host and each crew member (C9) | yes |
 | Clip: save the last 1, 2 or 5 minutes (C4.1) | yes (the Mac's own clip; it never changes the room) |
 | Add camera (pair a phone) | no: it needs the Mac's screen; the page says so |
 | Copy questions link | shown as text on the page instead |
 
-## C5 Two layouts
+## C5 Layouts (redesign 2026-12-18, status: page built in the localhost demo; server and Mac not built)
+
+Desktop (>= 1100 px, or any width from tablet up for a moderator, C10): a full-height app shell, the body never scrolls, each column scrolls alone.
+- Top bar, 56 px: logo, session name, the presenter's status, then "You · Operator", the crew's avatars (the host's ringed in lime), the Record pill (prominent) and the connection dot.
+- Left rail, 264 px, **People and sources**: the Presenter card (status, Stop, Remove, Put in recording, Add a presenter), the Crew list (avatar, name, role badge, message button; yourself marked "You"), then Cameras and Sound as collapsible sections.
+- Centre, flexible, **Stage**: the program picture as the hero (16:9, up to 960 px wide), then the Layout row, the Screen row and one compact row of quick controls (Projector, Join card, Clear question, Note, Clip). The host's "Are you sure?" and the knock banners sit at the top of this column. Nothing overflows at 1280 x 800 or 1440 x 900.
+- Right panel, 380 px, tabs **Questions, Notes, Messages**, with a count on Questions (new) and Messages (unread). Each tab has its own scroll and its composer pinned at the bottom. Questions keeps the keyboard shortcuts (they only act while that tab shows).
+
+Tablet (`?layout=tablet` in the demo, iPad landscape): two columns. Left: the Stage, then the presenter and crew. Right: the same panel with a fourth tab, People.
+
+Phone (< 640 px): a top strip (record pill, presenter, connection) and a bottom tab bar, tabs **Live, Questions, Notes, Messages, People** (a moderator has no Live: C10), badges on Questions and Messages, targets of 44 px or more. Notes and Messages keep their composer above the tab bar and above the on-screen keyboard (`visualViewport`).
+
+(The older two-layout text follows, for what it still says about the flow.)
+
+## C5.0 Earlier: Two layouts
 
 - C5.1 Desktop: the console's own layout (sidebar, program preview, layouts row, questions, notes, the bottom
   bar), in the same look (DESIGN.md).
@@ -69,7 +84,7 @@ parts tested in `server/questions/test/cohost-page.test.js`). Not deployed.
   stops waiting: there is no cancel call in C7, the knock lapses after 2 minutes), declined / expired screens with Try again, then the
   console. `bye` (rotated, removed, closed), 404 and 403 stop all retries and say why. Stream reopens with backoff 1 s to 15 s; while
   it is down the page polls every 1 s.
-- Layout is chosen by width: 900 px and up is desktop, below is phone; resizing across it rebuilds the other layout.
+- Layout is chosen by width (C5): phone under 640, tablet 640 to 1099, desktop from 1100 (the code's thresholds, `Rules.layoutFor`); resizing across one rebuilds the layout.
 - Questions card (both layouts, stage-questions Q4): header with Add (opens a box, Return adds and keeps it open, Esc closes) and a menu (Everyone sees all questions, Copy link, Start fresh); an Open / Answered switch with counts; the On screen row pinned on top of Open (Answered, Hide); Open rows Show, Reply (inline field), and a menu with Mark answered, Delete; Answered rows quiet with "Answered 12:48" and a menu with Reopen, Show again, Delete. Delete has no confirm: an Undo shows for 5 s (`restore`). The snapshot's question carries `answeredAt` (ms), `answeredTake` (seconds into the take) and, for the one on screen, `shownAt` (ms). The server's action list must include `reopen` and `restore` (`cohost-rules.js`), so the AppSail app needs deploying with the site.
 - Desktop: sidebar (Presenter, Cameras, Sound with meters, On the screen), centre (program still with "Updated Ns ago", a Layout card, then a Screen card: the presenter's screen, own slides, Add slide; two rows, two separate choices, stage-mode S15.8), right (Questions Top/New, Notes), bottom bar (Record group, Projector, End session).
 - Phone: tabs Live / Questions / Sources / Notes, Record bar and tab bar pinned at the bottom, End session and Projector in Sources.
@@ -108,7 +123,10 @@ code (six digits). In memory only: after a server restart the Mac calls `open` a
 |---|---|---|
 | `POST /<code>/open` | `{}` | `{ok}`. Makes the co-host room for the session code (idempotent: again changes nothing; call it after a server restart too). There are no invite tokens and no invite/rotate calls. When the host rotates the code (New code) the Mac closes the old session with `POST /api/questions/session/<old>/close` body `{"reason":"rotated"}`: every co-host stream gets `bye` `rotated`, every token and knock dies (without the reason it is `bye` `closed`). |
 | `GET /<code>/cohosts` | | `{cohosts:[{id,name,kind,label,joinedAt,connected}], knocks:[{id,label,name,kind,at}], watching}` (`kind`: `phone`\|`desktop`, `label` "Ravi · phone") |
-| `POST /<code>/admit` | `{id, allow}` | `{ok}`. Allow: the knock's token becomes a co-host token. At most **3** admitted: the 4th is 409 "Three co-hosts are already in. Remove one first." and stays pending. Unknown, answered or expired id: 404. |
+| `POST /<code>/admit` | `{id, allow, role?}` | `{ok, role}`. Allow: the knock's token becomes a crew token. `role` is `operator` or `moderator` (default **moderator**; anything else 400). At most **2 operators** (409 "Two operators are already in.") and **moderators up to a safety ceiling of 200** (not a product limit; 409 "This session is full."); the knock stays pending after a 409. Unknown, answered or expired id: 404. *(role: built locally, not deployed; C10)* |
+| `POST /<code>/role` | `{id, role}` | `{ok, role}`. Promote or demote an admitted person (same seat limits, 409 with the same words; same role again changes nothing; unknown id 404). Their `cohosts` entry changes and the Mac mailbox gets `role` `{id, role}`. *(built locally, not deployed)* |
+| `POST /<code>/records/done` | `{seq}` | `{ok, done}`. The Mac has every crew record up to `seq` (never goes back). Records are forgotten from the Data Store only when this covers them and the session expired. *(built locally, not deployed; crew-catalyst-sync K4.2)* |
+| `GET /<code>/records?after=`, `POST /<code>/note`, `/note/<id>`, `/message` | as the crew calls below | The same calls with `X-Host-Key`: the host reads every note and message, and writes as `by`/`from` `{id:"host", role:"host"}`. *(built locally, not deployed)* |
 | `POST /<code>/remove` | `{id}` | `{ok}`; that co-host's streams get `bye` `removed`, its token dies, its unfinished uploads are dropped |
 | `POST /<code>/state` | `{rev, state}` | `{ok, watching}`. `rev` integer >= 1 and strictly greater than the last: else 409 `{error:"stale", rev:<last>}`. JSON of `state` <= 64 KB (413). At most one per 50 ms (429 `{retryMs}`): coalesce, send the latest. |
 | `POST /<code>/levels` | `{levels:{microphone?:0..1, macSound?:0..1}}` | `{ok, watching}`; nothing is sent when `watching` is 0 (send nothing then); at most 4 a second (extra ones answer `dropped:true`) |
@@ -123,7 +141,7 @@ code (six digits). In memory only: after a server restart the Mac calls `open` a
 Host SSE: `retry: 3000`, then `id: <seq>` `event: host` `data: {"seq","type","data","at"}` (`at` = server ms), backlog after `after`
 first, `: keep-alive` every 20 s, 2 streams per room (a newer one drops the oldest). Events kept 5 minutes, 200 at most. `type`:
 
-- `knock` `{id,label,name,kind}`, `knock-gone` `{id}` (expired after 2 min), `joined` `{id,name,kind,label}` (allowed, or reloaded with its token)
+- `knock` `{id,label,name,kind}`, `knock-gone` `{id}` (expired after 2 min), `joined` `{id,name,kind,label,role}` (allowed, or reloaded with its token), `role` `{id,role}` (built locally, not deployed)
 - `watching` `{count}`: how many co-hosts have a stream open. Send levels and previews only while it is above 0.
 - `action`: `data` = `{id, rev, type, ...args, from:{id,name}, at}` (below).
 
@@ -141,9 +159,14 @@ first, `: keep-alive` every 20 s, 2 streams per room (a newer one drops the olde
 | `POST /<code>/upload?t=` | `{name, size, type}` | `{uploadId, chunkBytes: 262144, chunks}` |
 | `POST /<code>/upload/<id>/chunk?t=&n=<0-based>` | raw bytes | `{received}` |
 | `POST /<code>/upload/<id>/finish?t=` | `{}` | `{ok, actionId}` |
+| `POST /<code>/note?t=` | `{cid, text}` | 201 `{record}`; same `cid` again: 200 `{record, duplicate:true}`. 1..2000 chars, 600 notes a session, 60 writes a minute per person. *(built locally, not deployed; crew-catalyst-sync K2/K3)* |
+| `POST /<code>/note/<id>?t=` | `{cid, text}` or `{cid, deleted: true\|false}` | `{record}` (a new version, higher `seq`); 403 "Only the author or the host can change this note."; 404 "That note is gone." *(built locally, not deployed)* |
+| `POST /<code>/message?t=` | `{cid, to, text}` | 201 `{record}`; `to` = a crew id or `"host"`; 404 "That person is not in the session."; 1..1000 chars, 2000 a session. Private to the two people (and the host's Mac). *(built locally, not deployed)* |
+| `GET /<code>/records?t=&after=<seq>` | | `{records, last}`: the latest form of every note, and only this person's messages, with `seq > after` in seq order (500 at most; `last` is then the last one returned). *(built locally, not deployed)* |
 
 Co-host SSE: `retry: 3000`, then, in order, the latest `state`, the latest `preview`, `cohosts`, and any `ack` after `after`.
-Events: `state` `{rev, state}`; `preview` `{n}` (then GET `/preview`); `cohosts` `{cohosts:[{id,name,kind,label,joinedAt,connected}]}`
+Added, built locally, not deployed: `record` `{record}` with `id: <seq>` (every record carries the writer's `cid` (also in the POST answer and `GET /records`); a note to everyone, a message only to its two people; the host stream gets all of them), replayed after `?records=<seq>` on the stream (absent: none; the page pulls `GET /records`); `mac` `{online, seenAt}` (online while the Mac's host stream is open or it called in the last 8 s; sent when it changes and first on every stream; `poll` carries `mac` too); the `cohosts` list entries carry `role`; moderators never get the live feed: no `preview` or `levels` events, 403 "Only operators see the live picture." on `GET /preview` and `GET /thumb/<key>`, `previewN` 0 in `poll`; `watching` (and so the Mac's previews and levels) counts operators only. `POST /action` and `POST /upload` from a moderator for an operator-only type: 403 "That needs an operator." (table in `cohost-rules.js`, C10). Join and `knock` answers carry `role` once admitted.
+Events: `state` `{rev, state}`; `preview` `{n}` (then GET `/preview`); `cohosts` `{cohosts:[{id,name,kind,label,joinedAt,connected,role}]}`
 (also when someone connects or leaves); `levels` `{levels, t}`; `ack` `{seq,id,ok,error?,message?}` with `id: <seq>`; `bye` `{reason}` with
 `reason` = `rotated` \| `removed` \| `closed` (the questions room closed or expired), after which the server ends the stream and the page
 shows why and stops retrying. `: keep-alive` every 20 s. 2 streams per co-host (newer drops oldest), 8 per IP, 400 in all.
@@ -199,6 +222,59 @@ not recording, it cuts from the rolling clip buffer; with no session it says so.
 - Page: the Clip tile ("Save the last few minutes") opens the sheet (bottom sheet on a phone, a centred card on wider screens) with
   Last 1 min, Last 2 min, Last 5 min; one tap sends `clip` and closes the sheet.
 
+## C8 Notes thread (owner, 2026-12-18)
+
+Status: page built in the localhost demo; server and Mac not built.
+
+One shared thread: the host and the whole crew write into it, everyone sees every note, newest at the bottom, the composer pinned under the thread. Enter sends, Shift+Enter breaks the line (on a phone Return is a new line and the Send button sends). It replaces the old note box and its "N saved" counter. Notes do not need a take: with none rolling a note carries no take time.
+
+Each note shows its author (avatar initial and name; a "Host" badge for the host; "You" for yourself), the wall-clock time ("12:31") and, if a take was rolling, a mono chip "at 04:12 in the take". Edited notes show "edited". **Who may edit or delete:** an author their own notes, the host any. The page offers Edit and Delete only where it may. Delete shows an Undo for 5 s (the same as questions).
+
+Snapshot (`state.notes`, the full thread every time; the old `notesSaved` and `noteStamp` go away):
+```
+"hostName": "Meera S",                      // shown on the host's rows and in the crew list
+"notes": [{ "id", "by": {"id","name","role": "host"|"operator"|"moderator"}, "text",
+            "at": ms, "take": seconds into the take | null, "editedAt": ms | null, "deleted"?: true }]
+```
+A deleted note stays in the list with `deleted: true` until the Mac has saved the session, so `noteRestore` works; the page hides it. Actions: `note {text}`, `noteEdit {noteId, text}`, `noteDelete {noteId}`, `noteRestore {noteId}`. The Mac refuses an edit or delete of someone else's note from anyone but the host ("Only the author or the host can edit a note."). The Mac saves each note in the session with the author as a real field (not "Ravi (co-host): text"). "Clip last 1 · 2 · 5 min" links sit in the Notes header (operators only) and the Clip tile stays on the Stage.
+
+## C9 Private messages (owner, 2026-12-18)
+
+Status: page built in the localhost demo; server and Mac not built.
+
+One-to-one conversations between any two of: the host and each crew member. The host can join in. Saved in the session by the Mac. The empty thread says once, quietly: "Private between the two of you. Saved with the session."
+
+- **Not in the shared snapshot** (it is private). A stream event `dm {id, from, to, text, at}` goes only to the two people and the Mac; `from` and `to` are a crew id or `"host"`. The sender's own message comes back as the same event, so both sides draw it the same way; the page ignores a repeat `id`. Action: `dm {to, text}` (up to 1000 characters; `to` is a crew id or `"host"`).
+- Page state: threads by person, unread by person, cleared while that thread is open and the page is in front.
+- UI: a Messages tab. The list shows the host first, then the other crew, never yourself, each with role badge, last line and unread count; a person who has left but has a thread stays, marked "Left". Open one for the thread: bubbles (mine right on a lime tint with ink text, theirs left on a raised surface), the composer at the bottom, Back to the list. For someone who left the composer is faded with the reason ("Zoya left the session. You can read the thread, not add to it.").
+- Unread count on the Messages tab and on the person's message button; a toast "Meera: first words" when a message arrives while that thread is not showing.
+
+## C10 Roles: Operator and Moderator (owner, 2026-12-18)
+
+Status: page built in the localhost demo (`/cohost/?role=moderator#demo`, operator by default); server and Mac not built.
+
+"Crew" is the word for everyone helping (tentative); the path stays `/cohost/`. Each person in the `cohosts` list gets `role: "operator" | "moderator"` (none from an older Mac means operator); the host is `"host"`. The page learns its own role from the join answer and, live, from the list. A role change rebuilds the layout.
+
+| | Host | Operator (at most 2 at once) | Moderator (no product cap; a safety ceiling of 200) |
+|---|---|---|---|
+| Questions: show on the room screen, hide, answered, edit, reply, delete and undo, order, add | yes | yes | yes |
+| Notes thread, private messages | yes | yes | yes |
+| Record, pause, stop | yes | yes | no |
+| Layouts, Screen and slides, Add slide | yes | yes | no |
+| Presenter controls, Add a presenter | yes | yes | no |
+| Projector, Join card, Clip | yes | yes | no |
+| Cameras, Sound | yes | yes | no |
+| Start fresh (clears every question) | yes | yes | no |
+| Picture | full | full | small and slow (1 per second), no sound levels |
+
+The page asks `Rules.can(role, capability)` (table in `rules.js`, tested), counts seats with `Rules.seatsLeft(list, role)` (2 operators; moderators have no cap) and shows "Operators 2 of 2 · Moderators 1" under the crew list.
+
+- **The host chooses on Allow:** "Allow as moderator" is the default; "Make operator" appears while an operator seat is free (once 2 operators are in, only moderator). The host can promote or demote someone live.
+- **The server must refuse** an operator-only action from a moderator with 403 and the error "That needs an operator." (the page shows it as a toast and stays in the session; any other 403 still means "removed"). Moderators get the preview at 1 per second and no `levels`.
+- **Moderator desktop**: two columns. Questions are the main column (wide, comfortable); the right panel has a small picture (badge "Live" or "Recording 12:04") over the tabs Notes, Messages, Crew. No stage controls anywhere, not even faded ones. The top bar reads the recording as words ("Not recording", "Recording 12:04"), never a button. **Moderator phone**: tabs Questions, Notes, Messages, Crew; the small picture sits at the top of Crew.
+- **Crew list** (both roles): avatar, name, role badge (Host, Operator, Moderator), "You", a message button. The top bar shows "You · Moderator" once in.
+- The knock screen still says "Waiting for the host to let you in…"; the join title is "Join the crew".
+
 ### C7.5 State snapshot (`state`)
 
 One JSON object, the full state every time (never a diff), published on every change that a co-host can see, coalesced. Times are ms
@@ -230,7 +306,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   "microphones": [{"id","name"}], "micSelection": "", "micName": "System default",
   "macSound": false, "recordsMacSound": false,
   "projector": {"title","compactTitle","lit","enabled","help"},
-  "notesSaved": 2, "noteStamp": "12:31",
+  "hostName": "Meera S", "notes": [ ... ],   // C8; replaces notesSaved and noteStamp
   "clip": {"available": true, "reason": null}   // reason: why Clip is off ("The clip buffer isn't running. Start recording to clip."); a Mac without Clip sends no field and the page says to update it
 }
 ```
@@ -245,7 +321,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
 
 ### C7.6 Limits and lifetimes
 
-- Co-hosts: 3 admitted, 5 pending knocks, a knock expires after 2 minutes (answers kept 10 minutes). Rooms end with the questions
+- Crew: 2 operators and up to 200 moderators (a ceiling, C10; was 3 co-hosts), 5 pending knocks, a knock expires after 2 minutes (answers kept 10 minutes). Rooms end with the questions
   room (`close`) or its 90-day expiry; `rotate` and `remove` end tokens at once.
 - Rates: 120 actions/min and 120 polls/min per token, 400 chunks/min per token, 12 uploads/hour per token, 10 joins/min per IP.
 - Upload: image (JPEG, PNG, GIF, WebP, HEIC) or PDF, **25 MB**, one at a time per co-host, sent as 256 KB raw chunks (every chunk but

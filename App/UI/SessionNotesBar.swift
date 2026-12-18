@@ -227,18 +227,29 @@ final class SessionNotes: ObservableObject {
         }
     }
 
-    /// A note from a co-host's browser (stage-cohost C4), saved at the current moment with its author's name in the words.
-    /// Returns whether it was saved. The draft being typed is left alone.
+    /// A note from a co-host's browser through the old `note` action (stage-cohost C4), saved with its author as a field (K7.1),
+    /// not glued into the words. It needs no recording: without one it is timed from the session's start. Returns whether it
+    /// was saved. The draft being typed is left alone.
     @discardableResult
     func addNote(_ text: String, by author: String) -> Bool {
-        guard NotesRules.block(takePhase) == nil else { return false }
         guard let folder = folder ?? liveFolder else { return false }
         let at = position
-        var note = ScreenroomNote(atMs: at.ms, text: CoHostRules.noteText(name: author, text: text), markedAt: Date())
+        var note = ScreenroomNote(atMs: at.ms, text: text, markedAt: Date())
         note.timedFrom = at.timedFrom
+        note.by = NoteAuthor(id: "", name: author, role: CoHostRules.roleOperator)
         guard ScreenroomNotesFile.append(note, in: folder) else { return false }
         if folder == self.folder { notes.append(note) }
         return true
+    }
+
+    /// The crew's notes, pulled from the service (K7): folded into this session's `notes.jsonl` by their id (an edit replaces,
+    /// a delete removes), each with its author as a field.
+    func applyCrewNotes(_ crew: [CrewRules.Note], in folder: URL) {
+        let start = coordinator?.sessionStartedAt.map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) }
+        let existing = ScreenroomNotesFile.load(in: folder)
+        guard let next = CrewRules.syncNotes(crew, into: existing, sessionStartMs: start) else { return }
+        ScreenroomNotesFile.replace(next, in: folder)
+        if folder == self.folder { notes = ScreenroomNotesFile.load(in: folder) }
     }
 
     /// Commits the note being typed. Bound to Return. Only while a take is open (`NotesRules`).
@@ -256,7 +267,15 @@ final class SessionNotes: ObservableObject {
         var note = ScreenroomNote(atMs: draftAtMs ?? at.ms, text: text,
                                   markedAt: draftStartedAt ?? Date())
         note.timedFrom = draftAtMs == nil ? at.timedFrom : draftTimedFrom
-        if ScreenroomNotesFile.append(note, in: folder) {
+        if CoHostService.shared.canPostNotes {
+            // The crew is in the room: the note goes to the service too, so everyone sees it, and comes back through the pull
+            // (K7). If the service does not take it, it is saved here as before; the host's note is never lost.
+            let take = note.timedFrom == nil ? Double(note.atMs) / 1000 : nil
+            Task { @MainActor [weak self] in
+                if await CoHostService.shared.postHostNote(text, take: take) { return }
+                if ScreenroomNotesFile.append(note, in: folder), folder == self?.folder { self?.notes.append(note) }
+            }
+        } else if ScreenroomNotesFile.append(note, in: folder) {
             notes.append(note)
         }
         clearDraft()

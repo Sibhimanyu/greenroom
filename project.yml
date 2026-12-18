@@ -528,6 +528,7 @@ targets:
       - path: App/Network/NetworkChangeRules.swift
       - path: App/Network/KickGate.swift
       - path: App/CoHost/CoHostRules.swift
+      - path: App/CoHost/CrewRules.swift
       - path: App/Presentation/PresenterVideoRules.swift
       - path: App/Presentation/StillRules.swift
       - path: App/Presentation/StageCropRules.swift

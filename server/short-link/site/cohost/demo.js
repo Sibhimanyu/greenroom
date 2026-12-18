@@ -3,6 +3,11 @@
 // a knock 6 s after the Add a presenter sheet opens. No network, no join, no knock of its own.
 "use strict";
 (function () {
+  // Demo only: /cohost/?role=moderator#demo shows the moderator's page; the default is an operator.
+  const ROLE = /[?&]role=moderator/.test(location.search) ? "moderator" : "operator";
+  // Demo only: ?mac=offline starts with the Mac not connected; Alt+O flips it while the page is open.
+  let macOnline = !/[?&]mac=offline/.test(location.search), recSeq = 0;
+  const records = [], cids = {};
   let hooks = null, rev = 0, previewN = 0, seq = 0, st = null, knockTimer = 0, askTimer = 0;
   const now = () => Date.now();
   const iso = (minAgo) => new Date(now() - minAgo * 60000).toISOString();
@@ -48,13 +53,24 @@
   }
 
   // ---------- the pretend Mac's snapshot
+  const MEERA = { id: "host", name: "Meera S", role: "host" }, ME = { id: "me", name: "Ravi K", role: ROLE }, ARJUN = { id: "c2", name: "Arjun P", role: "operator" };
+  function seedNotes() {
+    const t = (min) => now() - min * 60000;
+    return [
+      { id: "n1", by: MEERA, text: "Welcome everyone. Priya shares her screen in about five minutes.", at: t(26), take: null, editedAt: null },
+      { id: "n2", by: ARJUN, text: "Mic level on the desk camera is low. Might need to move it closer.", at: t(19), take: 252, editedAt: null },
+      { id: "n3", by: ME, text: "Fixed the desk mic. Clip this part for the recap?", at: t(18), take: 311, editedAt: t(17) },
+      { id: "n4", by: MEERA, text: "Yes, clip the last 2 min once the borrow checker example ends.", at: t(12), take: 704, editedAt: null },
+      { id: "n5", by: ARJUN, text: "Neha's question about Box and Rc is a good one. Worth answering on screen.", at: t(6), take: 1021, editedAt: null },
+    ];
+  }
   function seed() {
     return {
-      sessionName: "Intro to Rust, Evening Class", macNow: now(), recording: false, paused: false, countingDown: false, saving: false, takeBusy: false,
+      sessionName: "Intro to Rust, Evening Class", hostName: "Meera S", macNow: now(), recording: false, paused: false, countingDown: false, saving: false, takeBusy: false,
       takeStartedAt: null, pausedAt: null, pausedTotalMs: 0, endAsk: null, recordHelp: "", pauseHelp: "", endHelp: "",
       projector: { title: "Projector", compactTitle: "Projector on", lit: false, enabled: true, help: "" },
       showJoinCard: false, everyoneSees: true, questionsLink: ((window.GreenroomApi && window.GreenroomApi.SITE) || "https://greenroom.onslate.in") + "/ask/#483920",
-      notesSaved: 0, noteStamp: "", clip: { available: true, reason: null }, cameraNote: "", questionsNote: "", questionsProblem: "",
+      clip: { available: true, reason: null }, cameraNote: "", questionsNote: "", questionsProblem: "",
       presenter: { phase: "streaming", text: "Priya’s MacBook · Presenting on the room screen", tone: "live", code: null, slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false, tile: "", connected: true, stats: null },
       layoutCards: [{ id: "slide", title: "Screen only", selected: false, thumb: "slide" }, { id: "pip", title: "Screen and you", selected: true, thumb: "pip" }, { id: "side", title: "Side by side", selected: false, thumb: "side" }, { id: "cutout", title: "Cut-out", selected: false, thumb: "cutout" }, { id: "cam", title: "Just you", selected: false, thumb: "cam" }],
       slideCards: [{ id: "presenter", title: "Priya’s screen", isPresenter: true, onAir: true, thumb: "presenter", thumbRev: 1 }, { id: "slide1", title: "Welcome", onAir: false, thumb: "slide1" }, { id: "slide2", title: "Agenda", onAir: false, thumb: "slide2" }],
@@ -75,8 +91,17 @@
   // The presenter card carries a picture only while a presenter is there (the Mac sends none otherwise).
   function presCard(on) { const c = st.slideCards.find((x) => x.isPresenter); if (!c) return; if (on) { c.thumb = "presenter"; c.thumbRev = (c.thumbRev || 0) + 1; } else { c.thumb = null; c.thumbRev = 0; } }
   function push() { st.macNow = now(); hooks.onState(++rev, JSON.parse(JSON.stringify(st))); }
-  function nudge() { hooks.onPreview(++previewN); }
+  function nudge() { if (ROLE !== "moderator") hooks.onPreview(++previewN); }   // a moderator gets no live feed
   const q = (id) => st.questions.find((x) => x.id === id);
+  // Seconds into the take for a note written now, or null when no take is rolling.
+  const takeSec = () => (st.recording && st.takeStartedAt ? Math.max(0, Math.floor(((st.paused ? st.pausedAt : now()) - st.takeStartedAt - st.pausedTotalMs) / 1000)) : null);
+  // The two other people in the room, and what they say back. Private messages never touch the snapshot: they go through hooks.onDm.
+  let dmN = 0;
+  const PEERS = {
+    host: { replies: ["Got it, thanks.", "Good call. Let's do that after this slide.", "Perfect, I'll watch for it."] },
+    c3: { replies: ["Noted, thanks.", "Will do.", "Got it. I'll flag the good ones."] },
+    c2: { replies: ["On it.", "Sure. Give me a minute and I'll do it.", "Sounds good. I'll keep an eye on the questions too."] },
+  };
 
   // ---------- an action from the page: do it on the fake state, then acknowledge it like the Mac would
   function handle(id, type, a) {
@@ -95,7 +120,6 @@
       case "toggleProjector": st.projector.lit = !st.projector.lit; break;
       case "setJoinCard": st.showJoinCard = !!a.on; break;
       case "clearQuestion": { const s = st.questions.find((x) => x.status === "shown"); if (s) s.status = "new"; st.shownQuestion = null; nudge(); break; }
-      case "note": st.notesSaved++; st.noteStamp = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); break;
       case "clip": message = "Clipped the last " + a.minutes + " min. " + (st.recording ? "It\u2019s in Recordings after the session." : "It\u2019s saved with this session."); break;
       case "pickLayout": st.layoutCards.forEach((c) => { c.selected = c.id === a.preset; }); nudge(); break;
       case "pickSlide": st.slideCards.forEach((c) => { c.onAir = c.id === a.slideId; }); nudge(); break;
@@ -126,8 +150,43 @@
       default: break;
     }
     push();
-    setTimeout(() => hooks.onAck({ id, seq: ++seq, ok, error, message }), 220);
+    // K6.1: `received` at once, the answer a little later.
+    setTimeout(() => hooks.onAck({ id, received: true }), 150);
+    setTimeout(() => hooks.onAck({ id, seq: ++seq, ok, error, message }), 900);
   }
+
+  // ---------- the pretend server's crew calls (K3): the page calls these paths exactly as it would the real server.
+  // ?lag=2500 makes the pretend server slow, so the Sending state can be looked at.
+  const LAG = +((/[?&]lag=(\d+)/.exec(location.search) || [])[1]) || 120;
+  const done = (status, body) => new Promise((res) => setTimeout(() => res({ ok: status >= 200 && status < 300, status, body }), LAG));
+  const byId = (id) => records.find((r) => r.id === id);
+  function emit(rec, cid) { if (cid) rec.cid = cid; rec.seq = ++recSeq; const i = records.findIndex((r) => r.id === rec.id); if (i >= 0) records[i] = rec; else records.push(rec); setTimeout(() => hooks.onRecord(rec), LAG + 30); return rec; }
+  function call(method, path, body) {
+    const m = /\/(?:note\/([^/?]+)|(note)|(message)|records)(?:\?after=(\d+))?$/.exec(path);
+    body = body || {};
+    if (!m) return done(404, { error: "Not found." });
+    if (method === "GET") { const after = +m[4] || 0; return done(200, { records: records.filter((r) => r.seq > after && (r.kind === "note" || r.from.id === ME.id || r.to === ME.id)), last: recSeq }); }
+    if (body.cid && cids[body.cid]) return done(200, { record: cids[body.cid] });
+    let rec;
+    if (m[2]) {
+      const t = String(body.text || "").trim(); if (!t || t.length > 2000) return done(400, { error: "A note is 1 to 2000 characters." });
+      rec = emit({ kind: "note", id: "n" + now() + (++seq), by: ME, text: t, at: now(), take: takeSec(), editedAt: null, deleted: false }, body.cid);
+    } else if (m[1]) {
+      const n = byId(m[1]); if (!n) return done(404, { error: "That note is gone." });
+      if (n.by.id !== ME.id) return done(403, { error: "Only the author or the host can change this note." });
+      rec = emit(Object.assign({}, n, typeof body.deleted === "boolean" ? { deleted: body.deleted } : { text: String(body.text || "").trim(), editedAt: now() }), body.cid);
+    } else {
+      if (!PEERS[body.to]) return done(404, { error: "That person is not in the session." });
+      const t = String(body.text || "").trim(); if (!t || t.length > 1000) return done(400, { error: "A message is 1 to 1000 characters." });
+      rec = emit({ kind: "message", id: "d" + now() + (++seq), from: ME, to: body.to, text: t, at: now() }, body.cid);
+      const to = body.to;
+      setTimeout(() => emit({ kind: "message", id: "d" + now() + (++seq), from: PEER_WHO[to], to: ME.id, text: PEERS[to].replies[dmN++ % PEERS[to].replies.length], at: now() }), 2000 + Math.random() * 2000);
+    }
+    if (body.cid) cids[body.cid] = rec;
+    return done(rec.kind === "note" && m[2] ? 201 : 200, { record: rec });
+  }
+  const PEER_WHO = { host: MEERA, c2: ARJUN, c3: { id: "c3", name: "Divya N", role: "moderator" } };
+  function setMac(on) { macOnline = on; hooks.onMac({ online: on, seenAt: on ? now() : now() - 30000 }); }
 
   let upN = 0;
   // A file added from the page: the card appears in the Screen row (not on air), its picture the file itself.
@@ -146,15 +205,20 @@
 
   function start(h) {
     hooks = h; st = seed();
-    hooks.onCohosts([{ id: "me", name: "Ravi K", label: "Ravi K" }, { id: "c2", name: "Meera S", label: "Meera S" }]);
-    push(); nudge();
+    hooks.onCohosts([{ id: "me", name: "Ravi K", label: "Ravi K", role: ROLE }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);
+    push(); nudge(); hooks.onMac({ online: macOnline, seenAt: now() });
+    // The records the server already holds: the earlier notes.
+    seedNotes().forEach((n) => { n.kind = "note"; n.deleted = false; n.seq = ++recSeq; records.push(n); hooks.onRecord(n, true); });
+    document.addEventListener("keydown", (ev) => { if (ev.altKey && ev.code === "KeyO") setMac(!macOnline); });
+    // Arjun writes first, 10 s after the page loads, so an unread badge shows without anyone asking.
+    setTimeout(() => emit({ kind: "message", id: "d-first", from: ARJUN, to: "me", text: "Can you put the Agenda slide up once Priya is done?", at: now() }), 10000);
     setInterval(() => {
       const live = st.recording && !st.paused;
-      hooks.onLevels({ microphone: live ? 0.25 + Math.random() * 0.5 : 0.04 + Math.random() * 0.05, macSound: st.macSound ? Math.random() * 0.4 : 0, phoneMic: 0.1 + Math.random() * 0.3 });
+      if (ROLE !== "moderator") hooks.onLevels({ microphone: live ? 0.25 + Math.random() * 0.5 : 0.04 + Math.random() * 0.05, macSound: st.macSound ? Math.random() * 0.4 : 0, phoneMic: 0.1 + Math.random() * 0.3 });
     }, 200);
     setInterval(() => push(), 1000 * 20);
     // The Mac refreshes the presenter's thumbnail about every 3 s while it changes: here it always changes.
     setInterval(() => { if (st.presenter.connected && st.presenter.phase === "streaming") { presCard(true); push(); } }, 3000);
   }
-  window.CohostDemo = { start, handle, thumb, program, onPresenterSheet, addSlide };
+  window.CohostDemo = { role: ROLE, call, start, handle, thumb, program, onPresenterSheet, addSlide };
 })();

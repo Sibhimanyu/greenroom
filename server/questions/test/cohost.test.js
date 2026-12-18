@@ -43,7 +43,7 @@ async function setup() {
 // A co-host who knocked and was allowed.
 async function joined(ctx, name = 'Ravi', o = {}) {
   const j = await ctx.call('POST', '/join', { body: { code: ctx.code, name }, headers: o.headers });
-  const admit = await ctx.call('POST', `/${ctx.code}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true } });
+  const admit = await ctx.call('POST', `/${ctx.code}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true, role: o.role || 'operator' } });
   return { token: j.body.cohostToken, q: { t: j.body.cohostToken }, id: j.body.knockId, j, admit };
 }
 const hostEvents = async (ctx, after = 0) => (await ctx.call('GET', `/${ctx.code}/host/actions`, { headers: ctx.host, query: { after: String(after) } })).body.events;
@@ -139,12 +139,14 @@ test('knocks expire after 2 minutes and the host hears knock-gone; 5 pending at 
   assert.strictEqual((await c2.call('POST', '/join', { body: { code: c2.code, name: 'P6' }, now: 5000 })).status, 429);
 });
 
-test('at most 3 admitted co-hosts; remove frees a place and says bye removed', async () => {
+test('seats: 2 operators, moderators up to the ceiling; remove frees a place and says bye removed', async () => {
   const c = await setup();
-  const a = await joined(c, 'A'); await joined(c, 'B'); await joined(c, 'C');
+  const a = await joined(c, 'A'); await joined(c, 'B');
   const d = await c.call('POST', '/join', { body: { code: c.code, name: 'D' } });
-  const no = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: d.body.knockId, allow: true } });
+  const no = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: d.body.knockId, allow: true, role: 'operator' } });
   assert.strictEqual(no.status, 409);
+  assert.strictEqual(no.body.error, 'Two operators are already in.');
+  await joined(c, 'M1', { role: 'moderator' });
   const list = (await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body;
   assert.strictEqual(list.cohosts.length, 3);
   assert.strictEqual(list.knocks.length, 1);

@@ -1,6 +1,6 @@
 'use strict';
 // The Data Store behind core.js's `store` interface (tables QSession,
-// Question, QVote). Every value that goes into a ZCQL string has already been
+// Question, QVote; and CrewNote, CrewMessage for the crew's notes and messages). Every value that goes into a ZCQL string has already been
 // checked by rules.js (codes, digit-only ids, device ids from a safe alphabet,
 // integers), so nothing free-form is ever interpolated. Free text goes in
 // through insertRow, never through a query.
@@ -146,6 +146,55 @@ function storeFor(req) {
     },
     async setVotes(id, votes) {
       await ds.table('Question').updateRow({ ROWID: id, votes });
+    },
+
+    // ---- Crew records (docs/specs/crew-catalyst-sync.md K4.1). Tables CrewNote and CrewMessage, made by hand in the console
+    // (never run yet). One row per VERSION of a record: an edit or a delete is another row with the same rid and a higher seq.
+    // `code` is checked by the caller (digits); every number is an integer; free text only goes in through insertRow.
+    // CrewNote:    code, seq, rid, cid, cid_by, session_key_hash, by_id, by_name, by_role, body, at_ms, take_s (-1 = none), edited_ms (0 = never), deleted
+    // CrewMessage: code, seq, rid, cid, cid_by, session_key_hash, from_id, from_name, from_role, to_id, body, at_ms
+    async insertCrewRecord(code, item) {
+      const r = item.record;
+      const base = { code, seq: r.seq, rid: r.id, cid: item.cid || '', cid_by: item.cidBy || '', session_key_hash: item.keyHash || '' };
+      if (r.kind === 'note') {
+        await ds.table('CrewNote').insertRow({
+          ...base, by_id: r.by.id, by_name: r.by.name, by_role: r.by.role, body: r.text, at_ms: r.at,
+          take_s: r.take == null ? -1 : r.take, edited_ms: r.editedAt == null ? 0 : r.editedAt, deleted: r.deleted === true,
+        });
+      } else {
+        await ds.table('CrewMessage').insertRow({
+          ...base, from_id: r.from.id, from_name: r.from.name, from_role: r.from.role, to_id: r.to, body: r.text, at_ms: r.at,
+        });
+      }
+    },
+    // Every stored version of the session's records: [{record, cid, cidBy}], any order (the caller sorts by seq).
+    async listCrewRecords(code) {
+      const items = [];
+      for (const table of ['CrewNote', 'CrewMessage']) {
+        for (let from = 0; ; from += 300) {
+          const rows = flat(await run(`SELECT * FROM ${table} WHERE code = '${code}' ORDER BY seq ASC LIMIT ${from}, 300`), table);
+          for (const x of rows) {
+            const record = table === 'CrewNote'
+              ? { kind: 'note', seq: num(x.seq), id: x.rid, by: { id: x.by_id, name: x.by_name, role: x.by_role }, text: x.body || '', at: num(x.at_ms),
+                  take: num(x.take_s) < 0 || x.take_s == null || x.take_s === '' ? null : num(x.take_s), editedAt: num(x.edited_ms) > 0 ? num(x.edited_ms) : null,
+                  deleted: x.deleted === true || x.deleted === 'true' }
+              : { kind: 'message', seq: num(x.seq), id: x.rid, from: { id: x.from_id, name: x.from_name, role: x.from_role }, to: x.to_id, text: x.body || '', at: num(x.at_ms) };
+            record.cid = x.cid || '';
+            items.push({ record, cid: x.cid || '', cidBy: x.cid_by || '' });
+          }
+          if (rows.length < 300) break;
+        }
+      }
+      return items;
+    },
+    async deleteCrewRecords(code) {
+      for (const table of ['CrewNote', 'CrewMessage']) {
+        for (;;) {
+          const rows = flat(await run(`SELECT ROWID FROM ${table} WHERE code = '${code}' LIMIT 0, 300`), table);
+          for (const x of rows) await ds.table(table).deleteRow(x.ROWID);
+          if (rows.length < 300) break;
+        }
+      }
     },
   };
 }

@@ -51,7 +51,7 @@
   // ---------- why a stream ended (bye) and what an HTTP failure means
   Rules.byeMessage = (reason) => {
     if (reason === "rotated") return { title: "The host made a new code", text: "The old code stopped working. Ask the host for the new one and join again.", retry: false };
-    if (reason === "removed") return { title: "You were removed", text: "The host took you off the co-host list.", retry: false };
+    if (reason === "removed") return { title: "You were removed", text: "The host took you off the crew.", retry: false };
     if (reason === "closed") return { title: "The session ended", text: "The host closed this session. Nothing more to do here.", retry: false };
     return { title: "Disconnected", text: "The host ended your connection.", retry: false };
   };
@@ -110,7 +110,7 @@
   // Two presses of the same control are one pending thing: the key names the control.
   Rules.actionKey = (type, args) => {
     const a = args || {};
-    const parts = [type, a.action, a.cameraId, a.preset, a.slideId, a.questionId, a.knockId, a.micId, a.on !== undefined ? String(a.on) : undefined, a.to !== undefined ? String(a.to) : undefined, a.minutes !== undefined ? String(a.minutes) : undefined];
+    const parts = [type, a.action, a.cameraId, a.preset, a.slideId, a.questionId, a.noteId, a.knockId, a.micId, a.on !== undefined ? String(a.on) : undefined, a.to !== undefined ? String(a.to) : undefined, a.minutes !== undefined ? String(a.minutes) : undefined];
     return parts.filter((x) => x !== undefined && x !== "").join(":");
   };
   Rules.NOTE_MAX = 2000;
@@ -127,7 +127,7 @@
   Rules.failText = (status, serverError) => {
     if (serverError) return String(serverError);
     if (status === 429) return "Slow down a little, then try again.";
-    if (status === 403) return "You are no longer a co-host here.";
+    if (status === 403) return "You are no longer on the crew here.";
     if (status === 404) return "The session ended.";
     return "That did not go through. Check your connection and try again.";
   };
@@ -193,33 +193,35 @@
   // ---------- the snapshot, as the page shows it (C7.5)
   const pres = (st) => st.presenter || {};
   // Everything a button needs: its words and whether it may be pressed. Disabled mirrors the snapshot.
-  Rules.controls = (st) => {
+  Rules.controls = (st, macOnline) => {
     if (!st) return null;
+    const on = macOnline !== false, W = Rules.MAC_WAIT;
     const p = pres(st);
     const idle = !st.countingDown && !st.saving && !st.takeBusy;
     const ask = st.endAsk || null;
     const slide = p.slide || null;
     return {
       mode: st.recording ? "recording" : st.countingDown ? "counting" : st.saving ? "saving" : "idle",
-      recordEnabled: !st.recording && idle,
-      recordHelp: st.recordHelp || "",
+      recordEnabled: on && !st.recording && idle,
+      recordHelp: on ? st.recordHelp || "" : W,
       pauseLabel: st.paused ? "Resume" : "Pause",
-      pauseHelp: st.pauseHelp || "",
-      pauseEnabled: !!st.recording && !st.takeBusy && !st.saving,
-      stopEnabled: !!st.recording && !st.saving,
-      endHelp: st.endHelp || "",
+      pauseHelp: on ? st.pauseHelp || "" : W,
+      pauseEnabled: on && !!st.recording && !st.takeBusy && !st.saving,
+      stopEnabled: on && !!st.recording && !st.saving,
+      endHelp: on ? st.endHelp || "" : W,
+      macOnline: on,
       ask,
       // Only the host ends the session (owner, 2026-12-16): a co-host sees the host's end ask, with no button to confirm it.
       askConfirmType: ask && ask.kind !== "endSession" ? "stopRecording" : null,
-      prevEnabled: !!slide && p.prevTarget != null,
-      nextEnabled: !!slide && p.nextTarget != null,
-      stopPresentingEnabled: p.phase === "slides" || p.phase === "streaming",
-      removePresenterEnabled: !!p.connected,
-      usePresentationEnabled: p.phase === "slides" || p.phase === "streaming",
+      prevEnabled: on && !!slide && p.prevTarget != null,
+      nextEnabled: on && !!slide && p.nextTarget != null,
+      stopPresentingEnabled: on && (p.phase === "slides" || p.phase === "streaming"),
+      removePresenterEnabled: on && !!p.connected,
+      usePresentationEnabled: on && (p.phase === "slides" || p.phase === "streaming"),
       knock: p.knock || null,
       slideText: slide ? "Slide " + slide.current + " of " + slide.count : "",
       projector: st.projector || null,
-      projectorEnabled: !!(st.projector && st.projector.enabled),
+      projectorEnabled: on && !!(st.projector && st.projector.enabled),
     };
   };
 
@@ -309,21 +311,205 @@
   };
   Rules.questionEmpty = (pile, total) => (total === 0 ? "No questions yet." : pile === "open" ? "No open questions." : "Nothing answered yet.");
 
+
+
+  // ---------- Roles (C10): an Operator runs the show (2 at once); a Moderator runs the questions, notes and messages (15 at once); the host is the Mac.
+  // The umbrella word for everyone helping is "Crew". The server refuses an operator-only action from a moderator with 403 NEEDS_OPERATOR.
+  Rules.NEEDS_OPERATOR = "That needs an operator.";
+  Rules.SEATS = { operator: 2 };   // moderators have no cap
+  const MOD_CAPS = ["questions", "questionShow", "notes", "messages"];   // no live feed for a moderator: no "preview", no "levels"
+  const OP_CAPS = MOD_CAPS.concat(["preview", "record", "layout", "screen", "slides", "presenter", "addPresenter", "projector", "joinCard", "clip", "cameras", "sound", "startFresh", "levels", "fullPreview"]);
+  Rules.CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
+  Rules.can = (role, cap) => (Rules.CAPS[role] || []).indexOf(cap) >= 0;
+  Rules.roleOf = (r) => (r === "moderator" || r === "host" ? r : "operator");   // an older Mac names no role: that is an operator
+  Rules.roleLabel = (role) => (role === "host" ? "Host" : role === "moderator" ? "Moderator" : "Operator");
+  // Seats still free for a role: list is the crew [{role}] (never counting the host).
+  Rules.seatsLeft = (list, role) => role === "moderator" ? Infinity : Math.max(0, (Rules.SEATS[role] || 0) - (list || []).filter((c) => c && Rules.roleOf(c.role) === role).length);
+  Rules.seatsText = (list) => "Operators " + (Rules.SEATS.operator - Rules.seatsLeft(list, "operator")) + " of " + Rules.SEATS.operator + " \u00B7 Moderators " + (list || []).filter((c) => c && Rules.roleOf(c.role) === "moderator").length;
+  // "You · Moderator", for the top bar.
+  Rules.youText = (role) => "You · " + Rules.roleLabel(role);
+  // A moderator's top bar shows the recording as words, never a button.
+  Rules.recordReadout = (st, clock) => { const rw = Rules.recordWords(st); return rw.on ? rw.text + " " + clock : rw.text; };
+
+  // ---------- Notes: one shared thread (docs/specs/stage-cohost.md C8). state.notes: [{id, by:{id,name,role:"host"|"cohost"}, text, at, take, editedAt, deleted?}]
+  // `me` is {id, role} (role "host" edits any note; every crew role only its own): the Mac's own rule for the host is the same function with role "host".
+  Rules.canEdit = (note, me) => !!(note && me && me.id != null && ((note.by && note.by.id === me.id) || me.role === "host"));
+  // "04:12" (or "1:04:12"): seconds into a take, mono chip. Zero padded minutes so the chips line up.
+  Rules.takeStamp = (sec) => {
+    const s = Math.max(0, Math.floor(sec)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60, two = (n) => (n < 10 ? "0" : "") + n;
+    return h > 0 ? h + ":" + two(m) + ":" + two(r) : two(m) + ":" + two(r);
+  };
+  // The wall-clock time of a note or message, 24 hour ("12:31"). opts.timeZone is for tests.
+  Rules.wallClock = (ms, opts) => {
+    const o = opts || {};
+    return new Date(ms).toLocaleTimeString(o.locale || "en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: o.timeZone });
+  };
+  // The thread as the page draws it: oldest first (newest at the bottom), deleted ones hidden, each row says who, when and what it may do.
+  Rules.noteRows = (notes, me, opts) => (notes || []).filter((n) => n && !n.deleted).slice()
+    .sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((n) => {
+      const by = n.by || {}, isMe = !!me && by.id === me.id, name = String(by.name || "Someone").trim() || "Someone";
+      return {
+        id: n.id, text: String(n.text || ""), name, label: isMe ? "You" : name, initial: (name[0] || "?").toUpperCase(), isMe, isHost: by.role === "host",
+        time: Rules.wallClock(n.at, opts), take: n.take != null ? Rules.takeStamp(n.take) : null, takeText: n.take != null ? "at " + Rules.takeStamp(n.take) + " in the take" : "",
+        edited: n.editedAt != null, canEdit: Rules.canEdit(n, me),
+      };
+    });
+
+  // ---------- Private messages (C9): one-to-one threads between the host and each co-host. Never in the shared snapshot: a `dm` stream event
+  // {id, from, to, text, at} reaches only the two people. `store` = {threads: {peerId: [msg]}, unread: {peerId: n}}; the host's id is "host".
+  Rules.HOST_ID = "host";
+  Rules.DM_MAX = 1000;
+  Rules.dmOk = (text) => { const t = String(text || "").trim(); return t.length >= 1 && t.length <= Rules.DM_MAX; };
+  Rules.dmStore = () => ({ threads: {}, unread: {} });
+  // A message arrived (or our own echoed back). `viewing` is the peer whose thread is open AND visible, or null. Returns a new store; a repeat id changes nothing.
+  Rules.dmIngest = (store, msg, myId, viewing) => {
+    const s = store || Rules.dmStore();
+    if (!msg || !msg.id || msg.from == null || msg.to == null) return s;
+    const peer = msg.from === myId ? msg.to : msg.from, list = s.threads[peer] || [];
+    if (list.some((m) => m.id === msg.id)) return s;
+    const threads = Object.assign({}, s.threads, { [peer]: list.concat([msg]).sort((a, b) => (a.at || 0) - (b.at || 0)) });
+    const unread = Object.assign({}, s.unread);
+    if (msg.from !== myId && peer !== viewing) unread[peer] = (unread[peer] || 0) + 1;
+    return Object.assign({}, s, { threads, unread });
+  };
+  Rules.dmRead = (store, peer) => { const s = store || Rules.dmStore(); if (!s.unread[peer]) return s; const unread = Object.assign({}, s.unread); delete unread[peer]; return Object.assign({}, s, { unread }); };
+  // Remember each co-host's name, so a person who left can still be named above their old thread.
+  Rules.dmRemember = (store, cohosts) => { const s = store || Rules.dmStore(), names = Object.assign({}, s.names); (cohosts || []).forEach((c) => { names[c.id] = c.label || c.name; }); return Object.assign({}, s, { names }); };
+  Rules.dmUnreadTotal = (store) => Object.keys((store && store.unread) || {}).reduce((n, k) => n + (store.unread[k] || 0), 0);
+  // The list of people to message: the host first, then the other co-hosts in the order given, never yourself. Someone who is gone but has a
+  // thread stays in the list marked `left` (their words are still there to read). Each carries unread and the last line.
+  Rules.peerList = (hostName, cohosts, myId, store) => {
+    const s = store || Rules.dmStore(), out = [], seen = new Set([myId]);
+    const add = (id, name, role, left) => {
+      if (seen.has(id)) return; seen.add(id);
+      const th = s.threads[id] || [], last = th[th.length - 1] || null;
+      out.push({ id, name: String(name || "Crew"), role, left, unread: s.unread[id] || 0, last: last ? { text: last.text, at: last.at, mine: last.from === myId } : null });
+    };
+    if (myId !== Rules.HOST_ID) add(Rules.HOST_ID, hostName || "Host", "host", false);
+    (cohosts || []).forEach((c) => add(c.id, c.label || c.name, Rules.roleOf(c.role), false));
+    Object.keys(s.threads).forEach((id) => { if (!seen.has(id)) add(id, (s.names && s.names[id]) || "Crew", "operator", true); });
+    return out;
+  };
+  // The toast for a message that arrives while its thread is not in view: "Meera: first few words".
+  Rules.dmToast = (name, text) => {
+    const t = String(text || "").replace(/\s+/g, " ").trim(), cut = t.length > 48 ? t.slice(0, 48).replace(/\s+\S*$/, "") + "…" : t;
+    return String(name || "Someone") + ": " + cut;
+  };
+  // Whether the composer for a person can send, and if not, why (DESIGN.md: a faded button says what is missing).
+  Rules.dmComposer = (peer) => !peer ? { enabled: false, reason: "" } : peer.left ? { enabled: false, reason: peer.name + " left the session. You can read the thread, not add to it." } : { enabled: true, reason: "" };
+  // Enter sends; Shift+Enter is a new line; Enter while an input method is composing (Japanese, Chinese) is for the method.
+  Rules.enterSends = (key, shift, composing) => key === "Enter" && !shift && !composing;
+  Rules.DM_EMPTY = "Private between the two of you. Saved with the session.";
+
+  // ---------- Crew records from the server (docs/specs/crew-catalyst-sync.md K2, K3): notes and messages arrive as `record` events and from
+  // GET /records?after=<seq>. Each carries the record's full latest form, so the page only upserts by id; a tombstone (`deleted: true`) hides a note
+  // and a later record with `deleted: false` brings it back. The store is {notes: {id: rec}, messages: {id: rec}, last: seq, any: bool}.
+  Rules.recStore = () => ({ notes: {}, messages: {}, last: 0, any: false });
+  Rules.recIngest = (store, rec) => {
+    const s = store || Rules.recStore();
+    if (!rec || rec.id == null || (rec.kind !== "note" && rec.kind !== "message")) return s;
+    const bucket = rec.kind === "note" ? "notes" : "messages", cur = s[bucket][rec.id];
+    const last = Number.isFinite(rec.seq) && rec.seq > s.last ? rec.seq : s.last;
+    if (cur && Number.isFinite(cur.seq) && Number.isFinite(rec.seq) && rec.seq <= cur.seq) return last === s.last ? s : Object.assign({}, s, { last });
+    return Object.assign({}, s, { [bucket]: Object.assign({}, s[bucket], { [rec.id]: rec }), last, any: true });
+  };
+  Rules.recIngestAll = (store, list) => (list || []).reduce((s, r) => Rules.recIngest(s, r), store || Rules.recStore());
+  // Tombstones stay in the list (noteRows hides them), so a restore has its words.
+  Rules.recNotes = (store) => Object.keys((store && store.notes) || {}).map((k) => store.notes[k]);
+  // The notes the page shows: the records once any arrived, else the snapshot's `notes` (a Mac from before the records).
+  Rules.notesSource = (store, st) => (store && store.any ? Rules.recNotes(store) : (st && st.notes) || []);
+  // A message record in the shape dmIngest takes.
+  Rules.recToDm = (rec) => (rec && rec.kind === "message" && rec.from ? { id: rec.id, from: rec.from.id, to: rec.to, text: rec.text, at: rec.at } : null);
+  Rules.recMessages = (store) => Object.keys((store && store.messages) || {}).map((k) => Rules.recToDm(store.messages[k])).filter(Boolean);
+
+  // ---------- The outbox (K4.3): a note or message is kept (localStorage, by code + cid) until the server has stored it, shown at once as
+  // "Sending…", sent again on reconnect, and shown "Not sent. Retry" if the server refused it or kept failing. Typed words are never dropped.
+  Rules.OUTBOX_PREFIX = "gr.cohost.out:";
+  Rules.OUTBOX_TRIES = 3;
+  Rules.outboxKey = (code, cid) => Rules.OUTBOX_PREFIX + code + ":" + cid;
+  Rules.outboxOwns = (key, code) => String(key || "").indexOf(Rules.OUTBOX_PREFIX + code + ":") === 0;
+  // kind: note | noteEdit | noteDelete | noteRestore | message. fields: {text, noteId, to}.
+  Rules.outboxItem = (kind, cid, fields, now) => Object.assign({ kind, cid, at: now, state: "sending", tries: 0, error: "" }, fields || {});
+  // What happened to a send. 200s: drop. No signal (status 0): stays quiet "sending" for the next reconnect. 429 and 5xx: counted, failed after three.
+  // Any other refusal (400, 403, 404): failed at once with the server's words.
+  Rules.outboxAfter = (item, res) => {
+    if (res && res.ok) return { act: "drop" };
+    const status = (res && res.status) || 0;
+    if (status === 0) return { act: "keep", item: Object.assign({}, item, { state: "sending" }) };
+    if (status === 429 || status >= 500) {
+      const tries = (item.tries || 0) + 1;
+      return { act: "keep", item: Object.assign({}, item, { tries, state: tries >= Rules.OUTBOX_TRIES ? "failed" : "sending", error: tries >= Rules.OUTBOX_TRIES ? Rules.failText(status, res.error) : "" }) };
+    }
+    return { act: "keep", item: Object.assign({}, item, { state: "failed", error: Rules.failText(status, res && res.error) }) };
+  };
+  Rules.outboxRetry = (item) => Object.assign({}, item, { state: "sending", tries: 0, error: "" });
+  // Oldest first, only those still to send and not already on their way.
+  Rules.outboxFlushable = (items, inflight) => (items || []).filter((i) => i.state === "sending" && !(inflight && inflight.has(i.cid))).sort((a, b) => a.at - b.at);
+  Rules.outboxStatusText = (state) => (state === "failed" ? "Not sent." : "Sending…");
+  // The shared thread with what is still in the outbox laid over it: new notes at the bottom, edits and deletes applied at once.
+  Rules.noteRowsWith = (notes, outbox, me, opts) => {
+    const items = (outbox || []).filter((i) => /^note/.test(i.kind)).sort((a, b) => a.at - b.at);
+    let list = (notes || []).slice();
+    const mark = {};
+    items.forEach((i) => {
+      if (i.kind === "note") return;
+      list = list.map((n) => (n.id !== i.noteId ? n : Object.assign({}, n, i.kind === "noteEdit" ? { text: i.text, editedAt: i.at } : { deleted: i.kind === "noteDelete" && i.state === "sending" })));
+      mark[i.noteId] = i;
+    });
+    const rows = Rules.noteRows(list, me, opts).map((r) => (mark[r.id] ? Object.assign(r, { pending: mark[r.id].state, cid: mark[r.id].cid, error: mark[r.id].error }) : r));
+    const name = String((me && me.name) || "You");
+    items.filter((i) => i.kind === "note").forEach((i) => rows.push({
+      id: "o:" + i.cid, cid: i.cid, pending: i.state, error: i.error, text: String(i.text || ""), name, label: "You", initial: (name[0] || "?").toUpperCase(), isMe: true,
+      isHost: !!me && me.role === "host", time: Rules.wallClock(i.at, opts), take: null, takeText: "", edited: false, canEdit: false,
+    }));
+    return rows;
+  };
+  // One private thread with the unsent messages to that person at the end.
+  Rules.dmThreadWith = (thread, outbox, peer, myId) => (thread || []).concat((outbox || []).filter((i) => i.kind === "message" && i.to === peer).sort((a, b) => a.at - b.at)
+    .map((i) => ({ id: "o:" + i.cid, cid: i.cid, from: myId, to: peer, text: i.text, at: i.at, pending: i.state, error: i.error })));
+
+  // ---------- Is the Mac there? (K5) `mac` = {online, seenAt} from the server's `mac` event; nothing known yet counts as online.
+  Rules.MAC_OFFLINE = "The Mac is not connected. Notes and messages still save. Recording controls wait for it.";
+  Rules.MAC_WAIT = "Waiting for the Mac";
+  Rules.macOnline = (mac) => !mac || mac.online !== false;
+  // An action goes to the Mac; notes and messages do not (they are stored by the server), so they never wait for it.
+  Rules.needsMac = (type) => type !== "note" && type !== "message";
+
+  // ---------- An action's life on the page (K6.1): sending -> received (the Mac got it) -> done. No `received` in 5 s: lost. No final answer in
+  // 20 s after received: timeout. Both clocks stand still while the Mac is known to be offline.
+  Rules.RECEIVED_MS = 5000;
+  Rules.LOST_TEXT = "The Mac did not get that. Try again.";
+  Rules.ackStart = (now) => ({ phase: "sending", at: now });
+  Rules.ackReceived = (st, now) => (st && st.phase === "sending" ? { phase: "received", at: now } : st);
+  Rules.ackDone = () => ({ phase: "done" });
+  Rules.ackTick = (st, now, macOnline) => {
+    if (!st || st.phase === "done" || st.phase === "lost" || st.phase === "timeout") return st;
+    if (macOnline === false) return Object.assign({}, st, { at: now });
+    if (st.phase === "sending" && now - st.at >= Rules.RECEIVED_MS) return { phase: "lost", at: now };
+    if (st.phase === "received" && now - st.at >= Rules.ACK_TIMEOUT_MS) return { phase: "timeout", at: now };
+    return st;
+  };
+  Rules.ackBusy = (st) => !!st && st.phase === "sending";      // the control spins
+  Rules.ackQuiet = (st) => !!st && st.phase === "received";    // "Sent to the Mac", nothing else blocked
+  Rules.SENT_TEXT = "Sent to the Mac";
+
   // ---------- the phone and tablet quick controls: the tiles under the program picture (the data, not the markup)
   // -> { step: null (kept for callers), tiles: [{id, title, sub, on, enabled, act, args, local, kind}] }. `on` is a switch that is on (the tile
   // shows filled); kind "action" is a press with no state.
-  Rules.tiles = (st) => {
-    const c = Rules.controls(st);
+  // `macOnline` false: every tile that needs the Mac is faded and says why (K5.2). 
+  Rules.tiles = (st, macOnline) => {
+    const c = Rules.controls(st, macOnline);
     if (!c) return { step: null, tiles: [] };
+    const on = c.macOnline, W = Rules.MAC_WAIT;
     const p = pres(st), pj = c.projector, tiles = [];
-    if (pj) tiles.push({ id: "projector", title: pj.title || "Projector", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "toggleProjector", args: {}, help: pj.help || "" });
-    tiles.push({ id: "joincard", title: "Join card", sub: st.showJoinCard ? "On" : "Off", on: !!st.showJoinCard, enabled: true, act: "setJoinCard", args: { on: !st.showJoinCard } });
-    if (st.shownQuestion) tiles.push({ id: "clear", title: "Clear question", sub: String(st.shownQuestion.text || "").slice(0, 40), on: false, enabled: true, act: "clearQuestion", args: {}, kind: "action" });
-    const block = Rules.notesBlock(st);
-    tiles.push({ id: "note", title: "Note", sub: block ? "Needs a recording" : "Write a note", on: false, enabled: true, local: "noteSheet", kind: "action" });
+    if (pj) tiles.push({ id: "projector", title: pj.title || "Projector", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "toggleProjector", args: {}, help: on ? pj.help || "" : W });
+    tiles.push({ id: "joincard", title: "Join card", sub: st.showJoinCard ? "On" : "Off", on: !!st.showJoinCard, enabled: on, act: "setJoinCard", args: { on: !st.showJoinCard }, help: on ? "" : W });
+    if (st.shownQuestion) tiles.push({ id: "clear", title: "Clear question", sub: String(st.shownQuestion.text || "").slice(0, 40), on: false, enabled: on, act: "clearQuestion", args: {}, kind: "action", help: on ? "" : W });
+    tiles.push({ id: "note", title: "Note", sub: "Shared with the crew", on: false, enabled: true, local: "noteSheet", kind: "action" });   // notes work with the Mac offline
     const clip = Rules.clipState(st);
-    tiles.push({ id: "clip", title: "Clip", sub: clip.available ? Rules.CLIP_SUB : clip.reason, help: clip.reason || "", on: false, enabled: clip.available, local: "clipSheet", kind: "action" });
-    tiles.push({ id: "addslide", title: "Add slide", sub: "Photo, PDF or paste", on: false, enabled: true, local: "addSlide", kind: "action" });
+    tiles.push({ id: "clip", title: "Clip", sub: clip.available ? Rules.CLIP_SUB : clip.reason, help: on ? clip.reason || "" : W, on: false, enabled: on && clip.available, local: "clipSheet", kind: "action" });
+    tiles.push({ id: "addslide", title: "Add slide", sub: "Photo, PDF or paste", on: false, enabled: on, local: "addSlide", kind: "action", help: on ? "" : W });
     tiles.push({ id: "presenter", title: "Add a presenter", sub: "Show a QR code", on: false, enabled: true, local: "addPresenter", kind: "action" });
     // No slide steppers here: presenting is screen share on the room screen only, so there are no slides to step.
     const step = null;

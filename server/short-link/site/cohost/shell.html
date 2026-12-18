@@ -17,8 +17,8 @@
 <main id="main">
   <section id="joinScreen" class="screen" aria-labelledby="joinTitle" hidden>
     <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="joinTitle" tabindex="-1">Co-host this session</h1>
-    <p id="joinLede" class="lede">Enter the session code and your name. The host lets you in, then you can run the recording from this <span id="deviceWord">device</span>.</p>
+    <h1 id="joinTitle" tabindex="-1">Join the crew</h1>
+    <p id="joinLede" class="lede">Enter the session code and your name. The host lets you in and picks your role, then you can help from this <span id="deviceWord">device</span>.</p>
     <form id="joinForm" class="form" autocomplete="off" novalidate>
       <label id="ccodeField" class="namefield" for="ccode"><span>Code from Greenroom</span>
         <input id="ccode" class="codein" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="7" autocorrect="off" spellcheck="false" placeholder="483 920" aria-describedby="joinMsg"></label>
@@ -50,6 +50,7 @@
   </section>
 
   <div id="console" hidden>
+    <p id="macBanner" class="macb" role="status" hidden></p>
     <div id="desk" class="desk" hidden></div>
     <div id="tablet" class="tablet" hidden></div>
     <div id="phone" class="phone" hidden></div>
@@ -95,6 +96,7 @@
 </div>
 <div id="dropOv" class="dropov" hidden aria-hidden="true"><div class="dropbox"><p id="dropT" class="dropt">Drop to add to Screen</p><p id="dropS" class="drops"></p></div></div>
 <span id="holdSay" class="sr" role="status" aria-live="polite"></span>
+<div id="sentNote" class="toast quiet" role="status" aria-live="polite" hidden>Sent to the Mac</div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <input id="photoIn" type="file" multiple accept="image/*" hidden>
 <input id="fileIn" type="file" multiple accept="image/*,application/pdf,.pdf,.heic,.heif" hidden>

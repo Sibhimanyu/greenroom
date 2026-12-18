@@ -217,6 +217,8 @@ final class StageConsoleFeed: ObservableObject {
         a.cohostAllow = { CoHostService.shared.admit($0, allow: true) }
         a.cohostDecline = { CoHostService.shared.admit($0, allow: false) }
         a.cohostRemove = { CoHostService.shared.remove($0) }
+        a.cohostAllowAsOperator = { CoHostService.shared.admit($0, allow: true, makeOperator: true) }
+        a.cohostSetRole = { CoHostService.shared.setRole($0, role: $1) }
         a.newTeamCode = { QuestionsService.shared.newCode() }
         return a
     }

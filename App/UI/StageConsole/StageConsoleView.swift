@@ -71,6 +71,9 @@ struct StageConsoleActions {
     var cohostAllow: (String) -> Void = { _ in }
     var cohostDecline: (String) -> Void = { _ in }
     var cohostRemove: (String) -> Void = { _ in }
+    /// Allow as an operator (C10); `cohostAllow` makes a moderator. And promote or demote someone who is in: id, then the new role.
+    var cohostAllowAsOperator: (String) -> Void = { _ in }
+    var cohostSetRole: (String, String) -> Void = { _, _ in }
     /// "New code" on the team QR window (S9.14): a new TEAM code in the same session.
     var newTeamCode: () -> Void = {}
 }
@@ -706,6 +709,8 @@ struct KnockRow: View {
     var detail: String? = nil
     let allow: () -> Void
     let decline: () -> Void
+    /// A second way to let them in ("Make operator", C10); nil for none.
+    var secondaryAllow: (title: String, action: () -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
     @State private var glow = false
@@ -718,6 +723,7 @@ struct KnockRow: View {
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
+                if let secondaryAllow { Button(secondaryAllow.title, action: secondaryAllow.action) }
                 Button(StageKnockRules.allow, action: allow).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
                 Button(StageKnockRules.decline, action: decline)
             }
@@ -766,7 +772,9 @@ private struct CoHostCard: View {
 
     private func knockRow(_ request: CoHostRules.Request) -> some View {
         KnockRow(text: CoHostRules.knockLine(request.label),
-                 allow: { actions.cohostAllow(request.id) }, decline: { actions.cohostDecline(request.id) })
+                 allow: { actions.cohostAllow(request.id) }, decline: { actions.cohostDecline(request.id) },
+                 secondaryAllow: CoHostRules.canMakeOperator(panel.people)
+                    ? (title: CoHostRules.makeOperatorTitle, action: { actions.cohostAllowAsOperator(request.id) }) : nil)
     }
 
     private func personRow(_ person: CoHostRules.Person) -> some View {
@@ -774,10 +782,15 @@ private struct CoHostCard: View {
             ConsoleGlyph(symbol: person.kind == "phone" ? "iphone" : "laptopcomputer")
             VStack(alignment: .leading, spacing: 1) {
                 Text(person.label).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(CoHostRules.personDetail(person)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(CoHostRules.roleTitle(person.role) + " \u{00B7} " + CoHostRules.personDetail(person)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            ConsoleLinkButton(title: CoHostRules.removeTitle, help: CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
+            VStack(alignment: .trailing, spacing: 2) {
+                if let change = CoHostRules.roleChange(of: person, among: panel.people) {
+                    ConsoleLinkButton(title: change.title, help: "Changes what \(person.name) can do in the session.") { actions.cohostSetRole(person.id, change.role) }
+                }
+                ConsoleLinkButton(title: CoHostRules.removeTitle, help: CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
+            }
         }
     }
 }

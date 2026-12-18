@@ -2,7 +2,9 @@
 // Pure decisions for the co-host path (docs/specs/stage-cohost.md C7): limits, action validation, file sniffing,
 // SSE frames. No I/O, no clock, no randomness.
 
-const MAX_COHOSTS = 3;                 // admitted at once
+const MAX_OPERATORS = 2;               // C10: at most 2 operators at once
+const MAX_MODERATORS = 200;            // not a product limit: a safety ceiling per session (owner, 2026-12-18)
+const MAX_COHOSTS = MAX_OPERATORS + MAX_MODERATORS;   // admitted at once, both roles together
 const MAX_PENDING_KNOCKS = 5;
 const KNOCK_TTL_MS = 2 * 60 * 1000;
 const KNOCK_KEEP_MS = 10 * 60 * 1000;
@@ -30,7 +32,7 @@ const RATE = {
 };
 const MAX_STREAMS_PER_COHOST = 2;
 const MAX_HOST_STREAMS = 2;
-const MAX_STREAMS_TOTAL = 400;
+const MAX_STREAMS_TOTAL = 600;        // a moderator holds one stream; 200 of them plus operators fit with room to spare
 const MAX_STREAMS_PER_IP = 8;
 const MAX_ROOMS = 2000;
 const ACK_KEEP = 50;
@@ -100,6 +102,101 @@ function validateAction(body) {
   const clean = ACTIONS[body.type](args);
   if (clean === null) return { ok: false, error: 'bad arguments' };
   return { ok: true, action: { id, rev, type: body.type, ...clean } };
+}
+
+// ---- Roles (docs/specs/stage-cohost.md C10). The host is "host"; everyone admitted is "operator" or "moderator".
+const ROLES = ['operator', 'moderator'];
+const DEFAULT_ROLE = 'moderator';
+const NEEDS_OPERATOR = 'That needs an operator.';
+const OPERATORS_SEE_PICTURE = 'Only operators see the live picture.';   // moderators never get the preview, thumbnails or levels
+const MOD_CAPS = ['questions', 'notes', 'messages', 'preview'];
+const OP_CAPS = MOD_CAPS.concat(['record', 'layout', 'screen', 'slides', 'presenter', 'projector', 'joinCard', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']);
+const CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
+const can = (role, cap) => (CAPS[role] || []).includes(cap);
+// The capability each /action type needs (every type in ACTIONS has one: tested). `addSlide` is the server's own upload action.
+const ACTION_CAP = {
+  record: 'record', togglePause: 'record', stopRecording: 'record', keepRecording: 'record', end: 'record',
+  pickLayout: 'layout',
+  toggleCamera: 'cameras', pickMic: 'sound', setMacSound: 'sound',
+  usePresentation: 'screen', goToSlide: 'screen', pickSlide: 'slides', removeSlide: 'slides', toggleSlideCamera: 'slides', addSlide: 'slides',
+  stopPresenting: 'presenter', removePresenter: 'presenter', allowKnock: 'presenter', declineKnock: 'presenter',
+  setJoinCard: 'joinCard', toggleProjector: 'projector', clip: 'clip', startFresh: 'startFresh',
+  clearQuestion: 'questions', question: 'questions', setEveryoneSees: 'questions', replyQuestion: 'questions', editQuestion: 'questions', addQuestion: 'questions',
+  note: 'notes',
+};
+const actionAllowed = (role, type) => !!ACTION_CAP[type] && can(role, ACTION_CAP[type]);
+const isRole = (r) => ROLES.includes(r);
+// null when one more person can take `role` given the people already in (`except` is the one whose role is changing), else the words.
+function seatFree(list, role, exceptId = null) {
+  const others = list.filter((c) => c.id !== exceptId && c.role === role);
+  if (role === 'operator') return others.length < MAX_OPERATORS ? null : 'Two operators are already in.';
+  return others.length < MAX_MODERATORS ? null : 'This session is full.';
+}
+
+// ---- Crew records (docs/specs/crew-catalyst-sync.md K2): notes and private messages
+const MAX_MESSAGE = 1000;
+const MAX_NOTES_PER_SESSION = 600;
+const MAX_MESSAGES_PER_SESSION = 2000;
+const RECORD_WRITES_PER_MINUTE = 60;
+const RECORDS_PER_CALL = 500;
+const MAC_ONLINE_MS = 8000;            // K5.1: the Mac is online while its host stream is open or it called within this long
+const cleanBody = (v, max) => {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u2028\u2029]+/g, '').trim();
+  return t.length >= 1 && t.length <= max ? t : null;
+};
+const cidOf = (v) => (typeof v === 'string' && ID_RE.test(v) ? v : null);
+const tooLong = (v, max) => typeof v === 'string' && v.trim().length > max;
+// POST /note {cid, text}
+function validateNoteCreate(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad request' };
+  const cid = cidOf(body.cid);
+  if (!cid) return { ok: false, error: 'bad cid' };
+  const text = cleanBody(body.text, MAX_NOTE);
+  if (!text) return { ok: false, error: tooLong(body.text, MAX_NOTE) ? 'A note is at most 2000 characters.' : 'Type the note first.' };
+  return { ok: true, cid, text };
+}
+// POST /note/<id> {cid, text} (edit) or {cid, deleted: true|false}
+function validateNoteChange(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad request' };
+  const cid = cidOf(body.cid);
+  if (!cid) return { ok: false, error: 'bad cid' };
+  if (typeof body.deleted === 'boolean') return { ok: true, cid, deleted: body.deleted };
+  const text = cleanBody(body.text, MAX_NOTE);
+  if (!text) return { ok: false, error: tooLong(body.text, MAX_NOTE) ? 'A note is at most 2000 characters.' : 'Type the note first.' };
+  return { ok: true, cid, text };
+}
+// POST /message {cid, to, text}; `to` is a crew id or "host"
+function validateMessage(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad request' };
+  const cid = cidOf(body.cid);
+  if (!cid) return { ok: false, error: 'bad cid' };
+  const to = cidOf(body.to);
+  if (!to) return { ok: false, error: 'bad recipient' };
+  const text = cleanBody(body.text, MAX_MESSAGE);
+  if (!text) return { ok: false, error: tooLong(body.text, MAX_MESSAGE) ? 'A message is at most 1000 characters.' : 'Type the message first.' };
+  return { ok: true, cid, to, text };
+}
+const canChangeNote = (note, actor) => !!note && !!actor && (actor.role === 'host' || note.by.id === actor.id);
+// Notes are for everyone in the crew; a message only for the two people it is between. The host (the Mac) sees everything.
+function visibleTo(rec, personId, isHost) {
+  if (isHost || rec.kind === 'note') return true;
+  return rec.from.id === personId || rec.to === personId;
+}
+// Seconds into the take at `now` (server clock), from the latest snapshot received at `stateAt`; null when not recording.
+function takeSeconds(state, stateAt, now) {
+  if (!state || typeof state !== 'object' || state.recording === false) return null;
+  const started = state.takeStartedAt;
+  if (typeof started !== 'number' || !Number.isFinite(started)) return null;
+  const macNow = typeof state.macNow === 'number' ? state.macNow : null;
+  const ref = typeof state.pausedAt === 'number' ? state.pausedAt : (macNow === null ? null : macNow + Math.max(0, now - stateAt));
+  if (ref === null) return null;
+  const paused = typeof state.pausedTotalMs === 'number' ? state.pausedTotalMs : 0;
+  return Math.max(0, Math.floor((ref - started - paused) / 1000));
+}
+function parseDoneSeq(body) {
+  const n = body && body.seq;
+  return Number.isInteger(n) && n >= 0 ? n : null;
 }
 
 function cleanName(name) {
@@ -179,7 +276,10 @@ function uploadRoomFor(size, roomBytes, allBytes) {
 }
 
 module.exports = {
-  MAX_COHOSTS, MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_NAME, MAX_STATE_JSON, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_THUMBS,
+  MAX_COHOSTS, MAX_OPERATORS, MAX_MODERATORS, ROLES, DEFAULT_ROLE, NEEDS_OPERATOR, OPERATORS_SEE_PICTURE, CAPS, ACTION_CAP, can, actionAllowed, isRole, seatFree,
+  MAX_MESSAGE, MAX_NOTES_PER_SESSION, MAX_MESSAGES_PER_SESSION, RECORD_WRITES_PER_MINUTE, RECORDS_PER_CALL, MAC_ONLINE_MS,
+  validateNoteCreate, validateNoteChange, validateMessage, canChangeNote, visibleTo, takeSeconds, parseDoneSeq,
+  MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_NAME, MAX_STATE_JSON, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_THUMBS,
   CHUNK_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_TOTAL, MAX_UPLOAD_ALL_ROOMS, uploadRoomFor, UPLOAD_OPEN_TTL_MS, UPLOAD_READY_TTL_MS, MAX_NOTE, RATE, MAX_STREAMS_PER_COHOST,
   MAX_HOST_STREAMS, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP, MAX_ROOMS, ACK_KEEP, ACTION_STALE_MS, ACTION_TYPES, SERVER_ACTIONS,
   THUMB_KEY_RE, ID_RE, validateAction, cleanName, deviceKind, label, validateState, validateLevels, isJpeg,

@@ -6,7 +6,8 @@
 //  host (X-Host-Key of the questions session)
 //   POST /api/cohost/<code>/open          {}                       -> {ok}   (makes the room; again = no change; `created` says which. A room made after a server restart starts its signal numbers at the process start time)
 //   GET  /api/cohost/<code>/cohosts                                -> {cohosts, knocks}
-//   POST /api/cohost/<code>/admit         {id, allow}              -> {ok}
+//   POST /api/cohost/<code>/admit         {id, allow, role?}       -> {ok, role}   (role operator|moderator, default moderator; operators <= 2, moderators <= 15: 409; C10)
+//   POST /api/cohost/<code>/role          {id, role}               -> {ok, role}   (promote or demote a crew member; same seat limits)
 //   POST /api/cohost/<code>/remove        {id}                     -> {ok}
 //   POST /api/cohost/<code>/state         {rev, state}             -> {ok, watching}
 //   POST /api/cohost/<code>/levels        {levels}                 -> {ok, watching}
@@ -14,13 +15,21 @@
 //   POST /api/cohost/<code>/thumb/<key>   raw JPEG <= 20 KB        -> {ok, rev}
 //   GET  /api/cohost/<code>/host/stream?after=   SSE, event "host"   |   GET .../host/actions?after= polling
 //   POST /api/cohost/<code>/ack           {id, ok, error?, message?} -> {ok}
+//   POST /api/cohost/<code>/records/done  {seq}                    -> {ok, done}   (the Mac has everything up to seq: K4.2)
+//   host GET .../records?after=  every note and message {records, last}; host POST .../note, .../note/<id>, .../message: as the crew's, `by`/`from` is the host
+//   (the host stream also carries event `record` {record}, SSE id = seq, replayed after ?records=<seq>; built locally, not deployed: docs/specs/crew-catalyst-sync.md)
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
 //   POST /api/cohost/join                 {code, name, device?, cohostToken?} -> {code, id, knockId?, cohostToken}   (the code is the session code, digits; no invite link)
 //   GET  /api/cohost/<code>/knock         -> {state}
 //   GET  /api/cohost/<code>/stream        SSE: state, preview, cohosts, levels, ack, bye   |   GET .../poll?rev=&ack=
-//   GET  /api/cohost/<code>/preview       latest JPEG        |   GET .../thumb/<key>
-//   POST /api/cohost/<code>/action        {id, rev, type, ...args} -> {ok, seq}
+//   GET  /api/cohost/<code>/preview       latest JPEG        |   GET .../thumb/<key>   (403 "Only operators see the live picture." for a moderator: no preview, thumbnail or levels for moderators; `watching` counts operators only)
+//   POST /api/cohost/<code>/action        {id, rev, type, ...args} -> {ok, seq}   (403 "That needs an operator." for an operator-only type from a moderator)
+//   POST /api/cohost/<code>/note          {cid, text}              -> 201 {record}   (K2/K3; the same cid again returns the first record)
+//   POST /api/cohost/<code>/note/<id>     {cid, text} | {cid, deleted}  -> {record}   (author or host only)
+//   POST /api/cohost/<code>/message       {cid, to, text}          -> 201 {record}   (to = a crew id or "host"; private to the two)
+//   GET  /api/cohost/<code>/records?after=<seq>  -> {records, last}   (all notes, only this person's messages)
+//   the crew stream also carries `record` {record} (SSE id = seq, replayed after ?records=<seq>) and `mac` {online, seenAt} (K5)
 //   POST /api/cohost/<code>/upload        {name, size, type}  -> {uploadId, chunkBytes, chunks}
 //   POST /api/cohost/<code>/upload/<id>/chunk?n=   raw bytes   |   POST .../upload/<id>/finish
 //
@@ -33,6 +42,8 @@ const { findTeamSession } = require('./team');
 const S = require('./stage-rules');
 const { hashKey, sameHash } = require('./core');
 
+// ?records=<seq> on a stream asks for the records after seq to be replayed (absent: none, the page pulls GET /records).
+const recordsAfterOf = (q) => (q && q.records !== undefined && /^\d+$/.test(String(q.records)) ? parseInt(q.records, 10) : null);
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
 
@@ -44,10 +55,11 @@ function limitsFor(method, path) {
   if (/\/thumb\/[^/]+\/?$/.test(p)) return { raw: C.MAX_THUMB_BYTES };
   if (/\/upload\/[^/]+\/chunk\/?$/.test(p)) return { raw: C.CHUNK_BYTES };
   if (/\/state\/?$/.test(p)) return { json: C.MAX_STATE_JSON + 1024 };
+  if (/\/(note|message)(\/[^/]+)?\/?$/.test(p)) return { json: 16000 };
   return { json: 10000 };
 }
 
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now() } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now(), clock = Date.now } = {}) {
   const rooms = new Map();      // questions code -> room
   let streamTotal = 0;
   const perIp = new Map();
@@ -68,16 +80,18 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
   const allowed = (room) => [...room.cohosts.values()].filter((c) => c.state === 'allowed');
   const connectedIds = (room) => new Set([...room.streams].map((e) => e.cohost.id));
-  const watching = (room) => connectedIds(room).size;
+  // The Mac sends previews and levels only while an OPERATOR watches: moderators never get the live feed.
+  const watching = (room) => new Set([...room.streams].filter((e) => e.cohost.role !== 'moderator').map((e) => e.cohost.id)).size;
   const publicList = (room) => {
     const on = connectedIds(room);
-    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id) }));
+    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id), role: c.role || C.DEFAULT_ROLE }));
   };
 
-  function send(room, event, data, { id = null, only = null } = {}) {
+  function send(room, event, data, { id = null, only = null, filter = null } = {}) {
     const text = C.frame(event, data, id);
     for (const e of room.streams) {
       if (only && e.cohost.id !== only) continue;
+      if (filter && !filter(e)) continue;
       try { e.res.write(text); } catch (_) { /* gone */ }
     }
   }
@@ -93,6 +107,113 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const n = watching(room);
     send(room, 'cohosts', { cohosts: publicList(room) });
     if (n !== room.lastWatching) { room.lastWatching = n; hostPush(room, 'watching', { count: n }, now); }
+  }
+
+  // ---- Is the Mac there? (K5.1) Online while a host stream is open or a host call came within MAC_ONLINE_MS.
+  const macOnline = (room, now) => room.hostStreams.size > 0 || (room.hostSeenAt > 0 && now - room.hostSeenAt <= C.MAC_ONLINE_MS);
+  const macFrame = (room, now) => C.frame('mac', { online: macOnline(room, now), seenAt: room.hostSeenAt || null });
+  function macCheck(room, now) {
+    const on = macOnline(room, now);
+    if (on === room.macOn) return;
+    room.macOn = on;
+    send(room, 'mac', { online: on, seenAt: room.hostSeenAt || null });
+  }
+
+  // ---- Crew records (crew-catalyst-sync.md K2 to K4). room.recs holds the latest form of every record by id; the Data Store
+  // (when the store has the methods) holds every version, written BEFORE the writer gets its answer.
+  const newRecs = () => ({ seq: 0, byId: new Map(), cids: new Map(), notes: 0, messages: 0, doneSeq: 0, loaded: false, loading: null, chain: Promise.resolve() });
+  function absorb(r, item) {
+    const rec = item.record;
+    const prev = r.byId.get(rec.id);
+    if (!prev) { if (rec.kind === 'note') r.notes++; else r.messages++; }
+    if (!prev || prev.seq < rec.seq) r.byId.set(rec.id, rec);
+    if (rec.seq > r.seq) r.seq = rec.seq;
+    if (item.cid) r.cids.set(item.cidBy + ':' + item.cid, rec.id);
+  }
+  const hasRecordStore = (store) => !!store && typeof store.insertCrewRecord === 'function' && typeof store.listCrewRecords === 'function';
+  // After a restart the room is empty: the first call that needs records reads them back from the store (K4.1).
+  async function loadRecords(room, store) {
+    const r = room.recs;
+    if (r.loaded) return;
+    if (!hasRecordStore(store)) { r.loaded = true; return; }
+    if (!r.loading) {
+      r.loading = (async () => {
+        const items = (await store.listCrewRecords(room.storeCode)).slice().sort((x, y) => x.record.seq - y.record.seq);
+        for (const it of items) absorb(r, it);
+        r.loaded = true;
+      })().finally(() => { r.loading = null; });
+    }
+    await r.loading;
+  }
+  // One write at a time per room, so seq order is the order they were stored and published.
+  function serial(room, fn) {
+    const run = room.recs.chain.then(fn, fn);
+    room.recs.chain = run.catch(() => {});
+    return run;
+  }
+  function recordsFor(room, personId, isHost, after) {
+    return [...room.recs.byId.values()].filter((x) => x.seq > after && C.visibleTo(x, personId, isHost)).sort((x, y) => x.seq - y.seq);
+  }
+  function publishRecord(room, rec) {
+    const text = C.frame('record', { record: rec }, rec.seq);
+    for (const e of room.streams) if (C.visibleTo(rec, e.cohost.id, false)) { try { e.res.write(text); } catch (_) { /* gone */ } }
+    // The Mac reads only `host` frames and keeps its own action seq from their SSE ids: a record is a nudge to pull
+    // (GET records), sent with NO SSE id so it never moves the Mac's action position.
+    const nudge = C.frame('host', { seq: 0, type: 'record', data: { seq: rec.seq, kind: rec.kind }, at: Date.now() });
+    for (const e of room.hostStreams) { try { e.res.write(nudge); } catch (_) { /* gone */ } }
+  }
+  const hostActor = (room) => ({ id: 'host', role: 'host', name: (room.state && room.state.state && typeof room.state.state.hostName === 'string' && room.state.state.hostName) || 'Host' });
+  const crewActor = (c) => ({ id: c.id, role: c.role || C.DEFAULT_ROLE, name: c.name });
+  const whoOf = (a) => ({ id: a.id, name: a.name, role: a.role });
+  // Stores the next version, then publishes it. Throws when the store fails (nothing is kept or sent then).
+  async function commitRecord(room, store, actor, cid, rec) {
+    const r = room.recs;
+    rec.seq = r.seq + 1;
+    const item = { record: rec, cid, cidBy: actor.id };
+    if (hasRecordStore(store)) await store.insertCrewRecord(room.storeCode, { ...item, keyHash: room.hostHash });
+    absorb(r, item);
+    publishRecord(room, rec);
+    return rec;
+  }
+  const SAVE_FAILED = 'That could not be saved. Try again.';
+  // Every record write: POST /note, /note/<id>, /message (crew or host).
+  function writeRecord(room, store, actor, rate, kind, noteId, body, now) {
+    return serial(room, async () => {
+      try { await loadRecords(room, store); } catch (_) { return err(503, SAVE_FAILED); }
+      const r = room.recs;
+      const v = kind === 'message' ? C.validateMessage(body) : noteId ? C.validateNoteChange(body) : C.validateNoteCreate(body);
+      if (!v.ok) return err(400, v.error);
+      const dup = r.byId.get(r.cids.get(actor.id + ':' + v.cid));
+      if (dup) return out(200, { record: { ...dup, cid: v.cid }, duplicate: true });
+      let prev = null;
+      if (kind === 'note' && noteId) {
+        prev = r.byId.get(noteId);
+        if (!prev || prev.kind !== 'note') return err(404, 'That note is gone.');
+        if (!C.canChangeNote(prev, actor)) return err(403, 'Only the author or the host can change this note.');
+      }
+      if (kind === 'message') {
+        if (v.to === actor.id) return err(400, 'You cannot message yourself.');
+        if (v.to !== 'host') { const k = room.cohosts.get(v.to); if (!k || k.state !== 'allowed') return err(404, 'That person is not in the session.'); }
+        else if (actor.id === 'host') return err(400, 'You cannot message yourself.');
+        if (r.messages >= C.MAX_MESSAGES_PER_SESSION) return err(413, 'This session has reached 2000 messages.');
+      } else if (!noteId && r.notes >= C.MAX_NOTES_PER_SESSION) return err(413, 'This session has reached 600 notes.');
+      if (!C.rateOk(rate, now, C.RECORD_WRITES_PER_MINUTE)) return err(429, 'Slow down a little, then try again.');
+      let rec;
+      if (kind === 'message') rec = { kind: 'message', seq: 0, id: 'm' + hex(6), from: whoOf(actor), to: v.to, text: v.text, at: now };
+      else if (!noteId) rec = { kind: 'note', seq: 0, id: 'n' + hex(6), by: whoOf(actor), text: v.text, at: now, take: C.takeSeconds(room.state && room.state.state, room.stateAt, now), editedAt: null, deleted: false };
+      else if (typeof v.deleted === 'boolean') rec = { ...prev, seq: 0, deleted: v.deleted, editedAt: now };
+      else rec = { ...prev, seq: 0, text: v.text, editedAt: now };
+      rec.cid = v.cid;   // the writer's client id rides on every version, so a page can match a stream echo to its outbox item
+      try { await commitRecord(room, store, actor, v.cid, rec); } catch (_) { return err(503, SAVE_FAILED); }
+      return out(noteId ? 200 : 201, { record: rec });
+    });
+  }
+  // The session is over (it expired) and the Mac said it has every record: forget them (K4.2). Never for a room the Mac did not cover.
+  function forgetRecords(room) {
+    const r = room.recs;
+    if (!r.loaded || r.seq === 0 || r.doneSeq < r.seq || !room.store || typeof room.store.deleteCrewRecords !== 'function') return;
+    const store = room.store;
+    Promise.resolve().then(() => store.deleteCrewRecords(room.storeCode)).catch(() => {});
   }
 
   function dropUploads(room, cohostId) {
@@ -122,7 +243,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function sweep(now) {
     for (const r of [...rooms.values()]) {
       if (r.hostStreams.size > 0) extend(r, now);
-      if (r.expiresAt <= now) destroy(r, now, 'closed'); else sweepRoom(r, now);
+      if (r.expiresAt <= now) { forgetRecords(r); destroy(r, now, 'closed'); } else { sweepRoom(r, now); macCheck(r, now); }
     }
   }
   // reason 'rotated' when the host made a new code, else 'closed' (Stage left). Every co-host hears `bye` with it.
@@ -143,9 +264,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const c = R.normalizeCode(code);
     const r = c && rooms.get(c);
     if (!r) return null;
+    if (headers && hostOk(r, headers)) r.hostSeenAt = now;
     if (r.hostStreams.size > 0 || (headers && hostOk(r, headers))) extend(r, now);
-    if (r.expiresAt <= now) { destroy(r, now, 'closed'); return null; }
+    if (r.expiresAt <= now) { forgetRecords(r); destroy(r, now, 'closed'); return null; }
     sweepRoom(r, now);
+    macCheck(r, now);
     return r;
   }
   function hostOk(room, headers) {
@@ -164,7 +287,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const c = cohostByToken(room, headers['x-cohost-token'] || query.t);
     return c && c.state === 'allowed' ? c : null;
   };
-  const newCohostRate = () => ({ actions: [], chunks: [], polls: [], uploads: [] });
+  const newCohostRate = () => ({ actions: [], chunks: [], polls: [], uploads: [], records: [] });
 
   async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null }) {
     const parts = String(path || '/').replace(/^\/api\/cohost(?=\/|$)/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch (_) { return ''; } });
@@ -181,8 +304,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       // A replaced code (New code) still lets back in whoever was already let in, but takes no new knock.
       if (!(had && had.state === 'allowed') && room.code !== R.normalizeCode(body.code)) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       if (had && had.state === 'allowed') {
-        hostPush(room, 'joined', { id: had.id, name: had.name, kind: had.kind, label: had.label }, now);
-        return out(200, { code: room.code, id: had.id, cohostToken: body.cohostToken });
+        hostPush(room, 'joined', { id: had.id, name: had.name, kind: had.kind, label: had.label, role: had.role || C.DEFAULT_ROLE }, now);
+        return out(200, { code: room.code, id: had.id, cohostToken: body.cohostToken, role: had.role || C.DEFAULT_ROLE });
       }
       const name = C.cleanName(body.name);
       if (!name) return err(400, 'Type your name first.');
@@ -210,8 +333,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           code, codes: new Set([code]), hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox(), seq: startSeq },
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
+          recs: newRecs(), storeCode: code, store, hostSeenAt: now, macOn: false, hostRate: [],
         });
-      } else { extend(rooms.get(code), now); return out(200, { ok: true, created: false }); }
+      } else { const had = rooms.get(code); extend(had, now); had.store = store; had.hostSeenAt = now; macCheck(had, now); return out(200, { ok: true, created: false }); }
       return out(200, { ok: true, created: true });
     }
 
@@ -221,9 +345,31 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (limits && limits.blocked(ip, now) && !(room && hostOk(room, headers))) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       if (!room) { if (limits && !(await known(store, a))) limits.miss(ip, now); return err(404, 'not found'); }
       const rest = parts.slice(2);
+      if (store) room.store = store;
+
+      // ================= notes and messages: the host (X-Host-Key) or a crew member (token), same calls
+      if ((b === 'note' || b === 'message' || b === 'records') && !(b === 'records' && c === 'done')) {
+        const isHost = hostOk(room, headers);
+        const crew = isHost ? null : authCohost(room, headers, query);
+        if (!isHost && !crew) return err(403, 'forbidden');
+        const actor = isHost ? hostActor(room) : crewActor(crew);
+        if (b === 'records') {
+          if (method !== 'GET') return err(404, 'not found');
+          if (crew && !C.rateOk(crew.rate.polls, now, C.RATE.pollsPerMinute)) return err(429, 'Slow down a little, then try again.');
+          try { await loadRecords(room, store); } catch (_) { return err(503, 'Try again in a moment.'); }
+          const after = C.parseAfter(query, {});
+          const all = recordsFor(room, actor.id, isHost, after);
+          const cut = all.length > C.RECORDS_PER_CALL;
+          const records = cut ? all.slice(0, C.RECORDS_PER_CALL) : all;
+          return out(200, { records, last: cut ? records[records.length - 1].seq : Math.max(after, room.recs.seq) });
+        }
+        if (method !== 'POST') return err(404, 'not found');
+        if (b === 'note' && rest.length > 1) return err(404, 'not found');
+        return writeRecord(room, store, actor, isHost ? room.hostRate : crew.rate.records, b, b === 'note' ? c : null, body, now);
+      }
 
       // ================= host calls
-      if (['cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
+      if (['role', 'records', 'cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
           (b === 'thumb' && method === 'POST') || (b === 'upload' && method === 'GET') || (b === 'upload' && c && rest[1] === 'delete')) {
         if (!hostOk(room, headers)) return err(403, 'forbidden');
 
@@ -235,12 +381,35 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           const k = body && typeof body.id === 'string' ? room.cohosts.get(body.id) : null;
           if (!k || k.state !== 'pending') return err(404, 'not found');
           if (body.allow === true) {
-            if (allowed(room).length >= C.MAX_COHOSTS) return err(409, 'Three co-hosts are already in. Remove one first.');
-            k.state = 'allowed'; k.at = now; k.joinedAt = now;
-            hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label }, now);
+            if (body.role !== undefined && !C.isRole(body.role)) return err(400, 'bad role');
+            const role = body.role || C.DEFAULT_ROLE;
+            const full = C.seatFree(allowed(room), role);
+            if (full) return err(409, full);
+            k.state = 'allowed'; k.at = now; k.joinedAt = now; k.role = role;
+            hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role }, now);
             send(room, 'cohosts', { cohosts: publicList(room) });
+            return out(200, { ok: true, role });
           } else { k.state = 'declined'; k.at = now; }
           return out(200, { ok: true });
+        }
+        if (b === 'role' && method === 'POST') {
+          const k = body && typeof body.id === 'string' ? room.cohosts.get(body.id) : null;
+          if (!k || k.state !== 'allowed') return err(404, 'not found');
+          if (!C.isRole(body.role)) return err(400, 'bad role');
+          if (k.role !== body.role) {
+            const full = C.seatFree(allowed(room), body.role, k.id);
+            if (full) return err(409, full);
+            k.role = body.role;
+            hostPush(room, 'role', { id: k.id, role: k.role }, now);
+            send(room, 'cohosts', { cohosts: publicList(room) });
+          }
+          return out(200, { ok: true, role: k.role });
+        }
+        if (b === 'records' && c === 'done' && method === 'POST') {
+          const seq = C.parseDoneSeq(body);
+          if (seq === null) return err(400, 'bad seq');
+          room.recs.doneSeq = Math.max(room.recs.doneSeq, seq);
+          return out(200, { ok: true, done: room.recs.doneSeq });
         }
         if (b === 'remove' && method === 'POST') {
           const k = body && typeof body.id === 'string' ? room.cohosts.get(body.id) : null;
@@ -268,7 +437,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (!levels) return err(400, 'bad levels');
           if (room.levelsAt && now - room.levelsAt < C.RATE.levelsMinGapMs) return out(200, { ok: true, dropped: true, watching: n });
           room.levelsAt = now;
-          send(room, 'levels', { levels, t: now });
+          send(room, 'levels', { levels, t: now }, { filter: (e) => e.cohost.role !== 'moderator' });
           return out(200, { ok: true, watching: n });
         }
         if (b === 'preview' && method === 'POST') {
@@ -277,7 +446,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (room.previewAt && now - room.previewAt < C.RATE.previewMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.previewMinGapMs });
           const n = (room.preview ? room.preview.n : 0) + 1;
           room.preview = { n, buf: raw, at: now }; room.previewAt = now;
-          send(room, 'preview', { n });
+          send(room, 'preview', { n }, { filter: (e) => e.cohost.role !== 'moderator' });
           return out(200, { n, watching: watching(room) });
         }
         if (b === 'thumb' && method === 'POST') {
@@ -293,7 +462,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           const id = body && body.id;
           const owner = typeof id === 'string' ? room.owners.get(id) : null;
           if (!owner) return err(404, 'unknown action');
-          const item = { seq: ++room.ackSeq, to: owner, id, ok: body.ok === true };
+          // K6.1: "received" is not the answer: it goes to the sender at once and is not kept for replay (a reconnect only needs the final one).
+          if (body.received === true) { send(room, 'ack', { id, received: true }, { only: owner }); return out(200, { ok: true }); }
+          const item ={ seq: ++room.ackSeq, to: owner, id, ok: body.ok === true };
           if (!item.ok) item.error = typeof body.error === 'string' ? body.error.slice(0, 200) : 'failed';
           else if (typeof body.message === 'string' && body.message) item.message = body.message.slice(0, 200);   // what happened, for actions that report (clip)
           room.acks.push(item);
@@ -301,7 +472,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           send(room, 'ack', { seq: item.seq, id: item.id, ok: item.ok, error: item.error, message: item.message }, { id: item.seq, only: owner });
           return out(200, { ok: true });
         }
-        if (b === 'host' && c === 'stream' && method === 'GET') return { status: 200, body: null, stream: { kind: 'host', room, after: C.parseAfter(query, headers) } };
+        if (b === 'host' && c === 'stream' && method === 'GET') {
+          try { await loadRecords(room, store); } catch (_) { return err(503, 'Try again in a moment.'); }
+          return { status: 200, body: null, stream: { kind: 'host', room, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
+        }
         if (b === 'host' && c === 'actions' && method === 'GET') {
           S.pruneMailbox(room.box, now);
           const items = S.signalsAfter(room.box, 'host', C.parseAfter(query, {}), now).map((i) => ({ seq: i.seq, type: i.type, data: i.data, at: i.at }));
@@ -324,12 +498,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
         const k = cohostByToken(room, headers['x-cohost-token'] || query.t);
         if (!k) return err(403, 'forbidden');
-        return out(200, { state: k.state, id: k.id });
+        return out(200, { state: k.state, id: k.id, role: k.state === 'allowed' ? (k.role || C.DEFAULT_ROLE) : null });
       }
       const me = authCohost(room, headers, query);
       if (!me) return err(403, 'forbidden');
 
-      if (b === 'stream' && method === 'GET') return { status: 200, body: null, stream: { kind: 'cohost', room, cohost: me, after: C.parseAfter(query, headers) } };
+      if (b === 'stream' && method === 'GET') {
+        try { await loadRecords(room, store); } catch (_) { return err(503, 'Try again in a moment.'); }
+        return { status: 200, body: null, stream: { kind: 'cohost', room, cohost: me, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
+      }
 
       if (b === 'poll' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
@@ -337,13 +514,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const rev = parseInt(query.rev, 10) || 0;
         const ack = parseInt(query.ack, 10) || 0;
         const res = {
-          rev: room.state ? room.state.rev : 0, previewN: room.preview ? room.preview.n : 0,
+          rev: room.state ? room.state.rev : 0, previewN: room.preview && me.role !== 'moderator' ? room.preview.n : 0,
           acks: room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
-          lastAck: room.ackSeq, cohosts: publicList(room),
+          lastAck: room.ackSeq, cohosts: publicList(room), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
         };
         if (room.state && room.state.rev > rev) res.state = room.state.state;
         return out(200, res);
       }
+      if ((b === 'preview' || b === 'thumb') && method === 'GET' && me.role === 'moderator') return err(403, C.OPERATORS_SEE_PICTURE);
       if (b === 'preview' && method === 'GET') {
         if (!room.preview) return err(404, 'no preview yet');
         return { status: 200, raw: room.preview.buf, contentType: 'image/jpeg', headers: { 'X-Preview-N': String(room.preview.n) } };
@@ -358,6 +536,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (!C.rateOk(me.rate.actions, now, C.RATE.actionsPerMinute)) return err(429, 'Slow down a little, then try again.');
         const v = C.validateAction(body);
         if (!v.ok) return err(400, v.error);
+        if (!C.actionAllowed(me.role || C.DEFAULT_ROLE, v.action.type)) return err(403, C.NEEDS_OPERATOR);
         if (room.owners.has(v.action.id)) return out(200, { ok: true, duplicate: true });
         room.owners.set(v.action.id, me.id);
         while (room.owners.size > 400) room.owners.delete(room.owners.keys().next().value);
@@ -367,6 +546,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
       if (b === 'upload' && c === undefined && method === 'POST') {
         if (!C.rateOk(me.rate.uploads, now, C.RATE.uploadsPerHour, 3600 * 1000)) return err(429, 'Too many uploads. Try again later.');
+        if (!C.can(me.role || C.DEFAULT_ROLE, 'slides')) return err(403, C.NEEDS_OPERATOR);
         const v = C.validateUploadStart(body);
         if (!v.ok) return err(v.status, v.error);
         dropUploads(room, me.id);
@@ -419,10 +599,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const same = [...room.hostStreams];
       while (same.length >= C.MAX_HOST_STREAMS) { const o = same.shift(); o.drop(); try { o.res.end(); } catch (_) { /* gone */ } }
       const entry = { res, drop: null };
-      entry.drop = () => { clearInterval(beat); room.hostStreams.delete(entry); };
+      entry.drop = () => { clearInterval(beat); if (room.hostStreams.delete(entry)) room.hostSeenAt = clock(); };
       room.hostStreams.add(entry);
       res.on('close', entry.drop);
+      room.hostSeenAt = now; macCheck(room, now);
       for (const it of S.signalsAfter(room.box, 'host', stream.after, now)) res.write(hostFrame(it));
+      if (stream.recordsAfter !== null && stream.recordsAfter !== undefined) for (const rec of recordsFor(room, 'host', true, stream.recordsAfter)) res.write(C.frame('record', { record: rec }, rec.seq));
       return true;
     }
     if (streamTotal >= C.MAX_STREAMS_TOTAL || (perIp.get(ip) || 0) >= C.MAX_STREAMS_PER_IP) { clearInterval(beat); return false; }
@@ -439,14 +621,19 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     res.on('close', entry.drop);
     // What this side has not seen yet: the latest state and preview, the list, and the acks after Last-Event-ID.
     if (room.state) res.write(C.frame('state', room.state));
-    if (room.preview) res.write(C.frame('preview', { n: room.preview.n }));
+    if (room.preview && stream.cohost.role !== 'moderator') res.write(C.frame('preview', { n: room.preview.n }));
     for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
+    macCheck(room, now);
+    res.write(macFrame(room, now));
+    if (stream.recordsAfter !== null && stream.recordsAfter !== undefined) for (const rec of recordsFor(room, stream.cohost.id, false, stream.recordsAfter)) res.write(C.frame('record', { record: rec }, rec.seq));
     announce(room, now);
     return true;
   }
 
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
+  const macTimer = setIv(() => { const t = clock(); for (const r of rooms.values()) macCheck(r, t); }, 2000);
+  if (macTimer.unref) macTimer.unref();
   return { handle, subscribe, sweep, closeRoom, rotate, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 

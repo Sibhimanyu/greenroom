@@ -113,6 +113,8 @@ enum CoHostRules {
         /// "Ravi \u{00B7} phone".
         var label: String
         var connected: Bool
+        /// `operator` or `moderator` (C10). A service that sends none (an older one) means operator: everyone could do everything.
+        var role: String = CoHostRules.roleOperator
     }
 
     /// A co-host waiting at the door.
@@ -150,7 +152,8 @@ enum CoHostRules {
         guard let o = any as? [String: Any], let id = text(o["id"], max: 64), let name = text(o["name"], max: 120) else { return nil }
         let kind = (o["kind"] as? String) == "phone" ? "phone" : "desktop"
         return Person(id: id, name: name, kind: kind, label: (o["label"] as? String) ?? "\(name) \u{00B7} \(kind)",
-                      connected: (o["connected"] as? Bool) ?? false)
+                      connected: (o["connected"] as? Bool) ?? false,
+                      role: (o["role"] as? String) == roleModerator ? roleModerator : roleOperator)
     }
 
     private static func request(_ any: Any?) -> Request? {
@@ -189,6 +192,8 @@ enum CoHostRules {
             case joined(Person)
             case watching(Int)
             case action(Incoming)
+            /// A crew note or message was written at the service (K3): the Mac pulls `records?after=`.
+            case record
             case other
         }
         var seq: Int
@@ -224,6 +229,7 @@ enum CoHostRules {
         case "knock-gone": payload = text(d["id"], max: 64).map { .knockGone($0) } ?? .other
         case "joined": payload = person(d).map { .joined($0) } ?? .other
         case "watching": payload = .watching(max(0, int(d["count"]) ?? 0))
+        case "record": payload = .record
         case "action":
             guard let id = text(d["id"], max: 64), let kind = d["type"] as? String else { payload = .other; break }
             let from = (d["from"] as? [String: Any]) ?? [:]
@@ -446,6 +452,96 @@ enum CoHostRules {
 
     /// A co-host's note, saved with its name so the report says who wrote it.
     static func noteText(name: String, text: String) -> String { "\(name) (co-host): \(text)" }
+
+
+    // MARK: Roles (C10)
+
+    static let roleOperator = "operator"
+    static let roleModerator = "moderator"
+    static let maxOperators = 2
+    static let maxModerators = 15
+    static let makeOperatorTitle = "Make operator"
+    static let makeModeratorTitle = "Make moderator"
+
+    static func operatorCount(_ people: [Person]) -> Int { people.filter { $0.role == roleOperator }.count }
+    /// An operator seat is free (at most two operators at once).
+    static func canMakeOperator(_ people: [Person]) -> Bool { operatorCount(people) < maxOperators }
+    /// The role Allow gives: a moderator unless the host chose "Make operator" (offered only while a seat is free).
+    static func admitRole(makeOperator: Bool, people: [Person]) -> String {
+        makeOperator && canMakeOperator(people) ? roleOperator : roleModerator
+    }
+    static func roleTitle(_ role: String) -> String { role == roleModerator ? "Moderator" : "Operator" }
+    /// The button on a person's row: demote an operator, or promote a moderator (only while a seat is free).
+    static func roleChange(of person: Person, among people: [Person]) -> (role: String, title: String)? {
+        if person.role == roleOperator { return (roleModerator, makeModeratorTitle) }
+        return canMakeOperator(people) ? (roleOperator, makeOperatorTitle) : nil
+    }
+    static func admitBody(id: String, allow: Bool, role: String) -> Data? {
+        var o: [String: Any] = ["id": id, "allow": allow]
+        if allow { o["role"] = role == roleOperator ? roleOperator : roleModerator }
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+    static func roleBody(id: String, role: String) -> Data? {
+        try? JSONSerialization.data(withJSONObject: ["id": id, "role": role == roleOperator ? roleOperator : roleModerator], options: [.sortedKeys])
+    }
+
+    // MARK: The loop's watchdog and its log (K6.4)
+
+    /// The host stream's keep-alive comes every 20 s: no event, no byte and no phase change for this long means the loop is stuck
+    /// (a half-open connection that never delivers an error), so it is cancelled and started again.
+    static let watchdogLimit: TimeInterval = 45
+    static let watchdogTick: TimeInterval = 5
+
+    static func watchdogExpired(lastActivity: TimeInterval, now: TimeInterval) -> Bool { now - lastActivity >= watchdogLimit }
+
+    enum LoopPhase: String, Equatable {
+        case openingRoom, roomReady, streamOpen, streamClosed, polling, waiting, restarted
+    }
+
+    /// One log line per phase change, so a silent loop cannot happen again.
+    static func phaseLine(_ phase: LoopPhase, detail: String? = nil) -> String {
+        let words: String
+        switch phase {
+        case .openingRoom: words = "opening the room"
+        case .roomReady: words = "the room is ready"
+        case .streamOpen: words = "the stream is open"
+        case .streamClosed: words = "the stream closed"
+        case .polling: words = "polling for actions"
+        case .waiting: words = "waiting before trying again"
+        case .restarted: words = "restarted by the watchdog"
+        }
+        guard let detail, !detail.isEmpty else { return "loop: \(words)" }
+        return "loop: \(words) (\(detail))"
+    }
+
+    static func watchdogLine(silentFor: TimeInterval, phase: LoopPhase) -> String {
+        phaseLine(.restarted, detail: "nothing heard for \(Int(silentFor)) s, last phase: \(phase.rawValue)")
+    }
+
+    // MARK: Acks (K6.1)
+
+    /// Whether the Mac sends `{id, ok:true, received:true}` the moment an action arrives. OFF until the service tells a received-ack
+    /// from the final one: today `POST /ack` takes ANY `ok:true` as the action's end (the page would stop waiting for the result).
+    static let sendsReceivedAck = true
+
+    static func ackBody(id: String, error: String? = nil, message: String? = nil, received: Bool = false) -> Data? {
+        var o: [String: Any] = ["id": id, "ok": received ? true : error == nil]
+        if received { o["received"] = true }
+        else if let error { o["error"] = error }
+        else if let message { o["message"] = message }
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+
+    // MARK: Which actions run beside the queue (K6.2)
+
+    /// Slow ones (the service answers over the network, or a file is fetched) must not hold up the console commands behind them.
+    /// Console commands (record, pause, stop, layouts, slides, presenter, cameras, sound, projector) stay in arrival order (C2.6).
+    static func runsBesideQueue(_ command: Command) -> Bool {
+        switch command {
+        case .addQuestion, .editQuestion, .replyQuestion, .setEveryoneSees, .clip, .addSlide: return true
+        default: return false
+        }
+    }
 
     // MARK: Slides sent from a phone (C4: Add slide)
 

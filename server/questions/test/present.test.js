@@ -29,6 +29,7 @@ test('rules: browsers, codes, bye, chunks, scale', () => {
   assert.match(Rules.byeAction({ reason: 'replaced' }).message, /Another presenter/);
   assert.match(Rules.byeAction({ reason: 'rotated' }).message, /new session/);
   assert.match(Rules.byeAction({ reason: 'removed' }).message, /The host removed you from presenting\./);
+  assert.match(Rules.byeAction({ reason: 'closed' }).message, /The host ended the session\./);
   assert.strictEqual(Rules.byeAction({ reason: 'removed' }).rejoin, false);
   assert.match(Rules.byeAction({}).message, /ended/);
   assert.strictEqual(Rules.cleanName('  Priya \n  Raman '), 'Priya Raman');

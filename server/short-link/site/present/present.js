@@ -441,19 +441,22 @@
     vanishedUntil = Date.now() + Rules.vanishGraceMs;
     token = ""; store.del("gr.ptoken");
     closeSignals(); teardownPeer(); resetPresenting();
+    if (scr === "ready") screen("connect");   // never the setup steps while the room is gone: the session may have ended
     setConn("connecting", "Reconnecting…");
     begin(code);
   }
   function onSignal(m) {
-    if (!m || typeof m.seq !== "number" || m.seq <= lastSeq) return;
+    if (!m || typeof m.seq !== "number") return;
+    // A bye is final whatever its number: the service's own bye reuses the last number the page already has, and a seq check dropped it,
+    // so an ended session fell into "the room vanished" and showed the setup steps for 90 s (S12.5).
+    if (m.type === "bye") { endSession(Rules.byeAction(m.data).message, true); return; }
+    if (m.seq <= lastSeq) return;
     lastSeq = m.seq;
     if (m.type === "answer" && pc && m.data && m.data.sdp) {
       pc.setRemoteDescription({ type: "answer", sdp: m.data.sdp }).then(() => { haveRemote = true; const q = pendingIce; pendingIce = []; q.forEach(addIce); }).catch(() => lost("The Mac's answer did not fit."));
     } else if (m.type === "ice") {
       if (!m.data || !m.data.candidate) return;
       if (haveRemote) addIce(m.data); else pendingIce.push(m.data);
-    } else if (m.type === "bye") {
-      endSession(Rules.byeAction(m.data).message, true);
     }
   }
   function addIce(c) { if (pc) pc.addIceCandidate(c).catch(() => {}); }

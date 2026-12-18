@@ -45,7 +45,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
 
   function frame(item) { return S.sseFrame(item); }
   // Server-made bye: data.reason says why (the Mac's own bye has no reason): replaced (another presenter joined) rotated (new code) or removed (the host kicked it).
-  function byeItem(state, now, reason) { return { seq: state.box.seq, to: 'presenter', type: 'bye', data: { reason }, at: now }; }
+  function byeItem(state, now, reason) { return { seq: state.box.seq + 1, to: 'presenter', type: 'bye', data: { reason }, at: now }; }
 
   function endStreams(state, role, { say = null } = {}) {
     for (const e of [...state.streams]) {

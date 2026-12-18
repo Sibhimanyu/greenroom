@@ -77,6 +77,7 @@
     const reason = data && data.reason;
     if (reason === "replaced") return { rejoin: false, message: "Another presenter took over." };
     if (reason === "removed") return { rejoin: false, message: "The host removed you from presenting." };
+    if (reason === "closed") return { rejoin: false, message: "The host ended the session." };
     if (reason === "rotated") return { rejoin: false, message: "The host started a new session. Enter the code to ask to join again." };
     return { rejoin: false, message: "Greenroom ended the presentation." };
   };

@@ -93,6 +93,19 @@ test('allowing a second presenter sends bye `replaced` to the first presenter an
   assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: two.pres, body: { to: 'host', type: 'ice' } })).status, 200);
 });
 
+test('closing the room: the presenter hears bye "closed" with a number above the last it saw', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  const res = fakeRes();
+  c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: p.pres, query: { role: 'presenter' } })).stream);
+  const seqs = [...res.text().matchAll(/"seq":(\d+)/g)].map((m) => +m[1]);
+  c.stage.closeRoom(c.code);
+  const bye = JSON.parse(res.text().match(/data: (\{[^\n]*"type":"bye"[^\n]*\})/)[1]);
+  assert.strictEqual(bye.data.reason, 'closed');
+  assert.ok(bye.seq > Math.max(0, ...seqs));
+  assert.ok(res.ended);
+});
+
 test('reset: a repeat /session keeps the code but drops the presenter (bye rotated) and clears knocks', async () => {
   const c = await setup();
   const p = await joined(c);

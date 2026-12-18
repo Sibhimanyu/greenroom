@@ -19,6 +19,10 @@ const P = (k, d) => (q.has(k) ? +q.get(k) : d);
 // ================= tokens (DESIGN.md, light) =================
 const C = { lime: "#78C000", limeTint: "#EEF6DC", ink: "#101828", body: "#475467", faint: "#667085", line: "#EAECF0", line2: "#D0D5DD", bg: "#FAFAF7", amber: "#B54708" };
 const HOST = "greenroom.catalystappsail.in";
+const DARK = (q.get("bg") || "").toUpperCase() === "0F1115";
+// the page and the browser draw themselves in the page's theme; Chrome keeps its own colours (tonal blue buttons), never Greenroom lime
+const T = DARK ? { bg: "#0F1115", ink: "#F2F4F7", body: "#C5CBD5", box: "#171A20", boxLine: "#3A404B", strip: "#202124", tool: "#35363A", omni: "#202124", tab: "#35363A", tabInk: "#E8EAED", url: "#E8EAED", urlDim: "#9AA0A6", ctl: "#3C4043" }
+                : { bg: "#FAFAF7", ink: "#101828", body: "#475467", box: "#fff", boxLine: "#D0D5DD", strip: "#DEE1E6", tool: "#fff", omni: "#EEF1F6", tab: "#fff", tabInk: "#101828", url: "#101828", urlDim: "#5F6368", ctl: "#E8EAED" };
 
 // ================= canvas helpers =================
 function mk(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; }
@@ -44,81 +48,83 @@ function menubar(g, w, h, notch) {
   if (notch) { const nw = w * 0.108, nh = mh * 0.95; g.fillStyle = "#000"; g.beginPath(); g.roundRect(w / 2 - nw / 2, -nh, nw, nh * 2, [0, 0, nh * 0.45, nh * 0.45]); g.fill(); }
 }
 function greenroomPage(g, x, y, w, h, v) {   // the presenter page, inside a browser viewport
-  g.fillStyle = C.bg; g.fillRect(x, y, w, h);
+  g.fillStyle = T.bg; g.fillRect(x, y, w, h);
   const s = w / 1400, cx = x + w / 2;
   // logo word and mark (a lime square-ish tile)
-  fillRR(g, x + 56 * s, y + 40 * s, 36 * s, 36 * s, 10 * s, C.ink); fillRR(g, x + 76 * s, y + 46 * s, 12 * s, 12 * s, 4 * s, C.lime);
-  txt(g, "Greenroom", x + 104 * s, y + 58 * s, 24 * s, 700, C.ink);
+  fillRR(g, x + 56 * s, y + 40 * s, 36 * s, 36 * s, 10 * s, T.ink); fillRR(g, x + 76 * s, y + 46 * s, 12 * s, 12 * s, 4 * s, C.lime);
+  txt(g, "Greenroom", x + 104 * s, y + 58 * s, 24 * s, 700, T.ink);
   const d = v || {};
   const title = d.title || "Present on the big screen", line = d.line === undefined ? "Enter the code from Greenroom." : d.line;
   const ty0 = y + h * (d.top || 0.34);
-  txt(g, title, cx, ty0, 64 * s, 700, C.ink, "center");
-  if (line) txt(g, line, cx, ty0 + 62 * s, 26 * s, 400, C.body, "center");
+  txt(g, title, cx, ty0, 64 * s, 700, T.ink, "center");
+  if (line) txt(g, line, cx, ty0 + 62 * s, 26 * s, 400, T.body, "center");
   if (d.boxes !== false) {
     const bw = 76 * s, gap = 12 * s, total = 6 * bw + 5 * gap + 28 * s; let bx = cx - total / 2;
-    for (let i = 0; i < 6; i++) { if (i === 3) bx += 28 * s; fillRR(g, bx, ty0 + 120 * s, bw, 96 * s, 14 * s, "#fff", C.line2, 2 * s); txt(g, String("483920"[i]), bx + bw / 2, ty0 + 168 * s, 44 * s, 700, C.ink, "center"); bx += bw + gap; }
+    for (let i = 0; i < 6; i++) { if (i === 3) bx += 28 * s; fillRR(g, bx, ty0 + 120 * s, bw, 96 * s, 14 * s, T.box, T.boxLine, 2 * s); txt(g, String("483920"[i]), bx + bw / 2, ty0 + 168 * s, 44 * s, 700, T.ink, "center"); bx += bw + gap; }
   }
   const by = d.boxes === false ? ty0 + 120 * s : ty0 + 250 * s;
-  if (d.button) { const bw = 360 * s; fillRR(g, cx - bw / 2, by, bw, 84 * s, 18 * s, d.btnFill || C.lime); txt(g, d.button, cx, by + 42 * s, 30 * s, 700, C.ink, "center"); }
+  if (d.button) { const bw = 360 * s; fillRR(g, cx - bw / 2, by, bw, 84 * s, 18 * s, d.btnFill || C.lime); txt(g, d.button, cx, by + 42 * s, 30 * s, 700, T.ink, "center"); }
 }
-function chromeWindow(g, w, h, v) {   // a Chrome-like browser window filling the screen below the menu bar
-  const mh = h * 0.034, x = 0, y = mh, ww = w, wh = h - mh;   // maximised: edge to edge below the menu bar, no wallpaper showing
-  fillRR(g, x, y, ww, wh, 0, "#fff");
-  const tb = wh * 0.058, ab = wh * 0.085;
-  g.save(); rr(g, x, y, ww, wh, 0); g.clip();
-  g.fillStyle = "#DEE1E6"; g.fillRect(x, y, ww, tb);
-  fillRR(g, x + ww * 0.1, y + tb * 0.22, ww * 0.2, tb * 0.78, tb * 0.3, "#fff");
-  txt(g, "Greenroom", x + ww * 0.13, y + tb * 0.62, tb * 0.34, 500, C.ink);
+function chromeWindow(g, w, h, v) {   // a Chrome-like browser window, maximised: edge to edge below the menu bar. Returns the places the dialogs hang from.
+  const mh = h * 0.034, x = 0, y = mh, ww = w, wh = h - mh;
+  g.fillStyle = T.tool; g.fillRect(x, y, ww, wh);
+  const tb = wh * 0.058, ab = wh * 0.085, k = w / 1512;
+  g.fillStyle = T.strip; g.fillRect(x, y, ww, tb);
+  fillRR(g, x + ww * 0.1, y + tb * 0.22, ww * 0.2, tb * 0.78, tb * 0.3, T.tab);
+  txt(g, "Greenroom", x + ww * 0.13, y + tb * 0.62, tb * 0.34, 500, T.tabInk);
   ["#FF5F57", "#FEBC2E", "#28C840"].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x + ww * 0.02 + i * ww * 0.0215, y + tb * 0.52, tb * 0.17, 0, 7); g.fill(); });
-  g.fillStyle = "#fff"; g.fillRect(x, y + tb, ww, ab);
-  fillRR(g, x + ww * 0.14, y + tb + ab * 0.18, ww * 0.72, ab * 0.64, ab * 0.32, "#EEF1F6");
-  txt(g, "\u{1F512}︎", x + ww * 0.155, y + tb + ab * 0.52, ab * 0.3, 500, C.body);
-  txt(g, HOST + "/present", x + ww * 0.18, y + tb + ab * 0.52, ab * 0.36, 500, C.ink);
-  g.fillStyle = C.line; g.fillRect(x, y + tb + ab, ww, 2);
+  const oy = y + tb + ab * 0.5, ox = x + ww * 0.12, ow = ww * 0.76;
+  fillRR(g, ox, oy - ab * 0.32, ow, ab * 0.64, ab * 0.32, T.omni);
+  // the site-info icon (round, two sliders) at the start of the address bar: where Chrome's permission bubble hangs from
+  const ic = { x: ox + ab * 0.34, y: oy, r: ab * 0.24 };
+  g.fillStyle = T.ctl; g.beginPath(); g.arc(ic.x, ic.y, ic.r, 0, 7); g.fill();
+  g.strokeStyle = T.url; g.lineWidth = Math.max(1.5, ab * 0.026); g.lineCap = "round";
+  for (const [dy, cx2] of [[-0.07, 0.05], [0.07, -0.05]]) { g.beginPath(); g.moveTo(ic.x - ic.r * 0.5, ic.y + dy * ab * 1.2); g.lineTo(ic.x + ic.r * 0.5, ic.y + dy * ab * 1.2); g.stroke(); g.fillStyle = T.url; g.beginPath(); g.arc(ic.x + cx2 * ab * 2, ic.y + dy * ab * 1.2, ab * 0.04, 0, 7); g.fill(); }
+  txt(g, HOST + "/present", ox + ab * 0.82, oy, ab * 0.36, 500, T.url);
+  g.fillStyle = DARK ? "#1a1b1e" : C.line; g.fillRect(x, y + tb + ab, ww, 2);
   greenroomPage(g, x, y + tb + ab, ww, wh - tb - ab, v);
-  g.restore();
-  return { x, y, tb, ab, ww, wh, py: y + tb + ab };
+  return { x, y, tb, ab, ww, wh, py: y + tb + ab, ic, oy, ob: oy + ab * 0.32, k };
 }
-function allowBubble(g, win, lit) {   // Chrome's "wants to manage windows on all your displays" prompt, top-left of the page
-  const s = win.ww / 1500, bx = win.x + 40 * s, by = win.y + win.tb + win.ab + 14 * s, bw = 560 * s, bh = 300 * s;
-  shadow(g, 40 * s, 14 * s, 0.35); fillRR(g, bx, by, bw, bh, 22 * s, "#fff", C.line2, 2 * s); noShadow(g);
-  txt(g, HOST, bx + 34 * s, by + 52 * s, 25 * s, 700, C.ink);
-  txt(g, "wants to", bx + 34 * s, by + 88 * s, 23 * s, 400, C.body);
-  g.fillStyle = C.line; g.fillRect(bx + 34 * s, by + 118 * s, bw - 68 * s, 2 * s);
-  txt(g, "Manage windows on all your displays", bx + 34 * s, by + 158 * s, 27 * s, 600, C.ink);
-  const bY = by + 205 * s, bH = 70 * s;
-  fillRR(g, bx + 34 * s, bY, 150 * s, bH, bH / 2, "#fff", C.line2, 2 * s); txt(g, "Block", bx + 109 * s, bY + bH / 2, 26 * s, 600, C.ink, "center");
-  if (lit) {
-    shadow(g, 26 * s, 0, 0.0); g.save(); g.shadowColor = "rgba(120,192,0,.85)"; g.shadowBlur = 36 * s;
-    fillRR(g, bx + 204 * s, bY, 170 * s, bH, bH / 2, C.lime); g.restore(); noShadow(g);
-    txt(g, "Allow", bx + 289 * s, bY + bH / 2, 27 * s, 800, C.ink, "center");
-  } else {
-    fillRR(g, bx + 204 * s, bY, 170 * s, bH, bH / 2, "#fff", "#1A73E8", 2.5 * s); txt(g, "Allow", bx + 289 * s, bY + bH / 2, 27 * s, 600, "#1A73E8", "center");
-  }
+// macOS arrow cursor (black, white outline) with a soft neutral click ripple at its tip
+function pointer(g, px, py, k) {
+  g.save(); g.fillStyle = "rgba(255,255,255,.26)"; g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 2 * k; g.beginPath(); g.arc(px, py, 22 * k, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = "rgba(255,255,255,.16)"; g.beginPath(); g.arc(px, py, 34 * k, 0, 7); g.fill();
+  g.translate(px, py); g.scale(1.5 * k, 1.5 * k); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 16.5); g.lineTo(4, 12.8); g.lineTo(6.6, 18.8); g.lineTo(9.2, 17.7); g.lineTo(6.6, 11.8); g.lineTo(11.8, 11.8); g.closePath();
+  g.shadowColor = "rgba(0,0,0,.4)"; g.shadowBlur = 4; g.shadowOffsetY = 1.5; g.fillStyle = "#000"; g.lineWidth = 1.7; g.strokeStyle = "#fff"; g.lineJoin = "round"; g.stroke(); g.fill(); g.restore();
 }
-function sharePicker(g, w, h, lit) {   // Chrome's "Choose what to share" dialog, centred; the laptop's own screen picked
-  g.fillStyle = "rgba(16,24,40,.38)"; g.fillRect(0, h * 0.034, w, h);
-  const dw = w * 0.5, dh = h * 0.6, x = (w - dw) / 2, y = h * 0.075, s = dw / 760;
-  shadow(g, 60 * s, 20 * s, 0.4); fillRR(g, x, y, dw, dh, 26 * s, "#fff"); noShadow(g);
-  txt(g, "Choose what to share with", x + 40 * s, y + 52 * s, 25 * s, 400, C.body);
-  txt(g, HOST, x + 40 * s, y + 88 * s, 28 * s, 700, C.ink);
-  const tw = (dw - 80 * s) / 3, ty = y + 134 * s;
-  ["Chrome Tab", "Window", "Entire Screen"].forEach((t, i) => txt(g, t, x + 40 * s + tw * i + tw / 2, ty + 20 * s, 23 * s, i === 2 ? 700 : 500, i === 2 ? "#1A73E8" : C.body, "center"));
-  g.fillStyle = C.line; g.fillRect(x + 40 * s, ty + 46 * s, dw - 80 * s, 2 * s);
-  g.fillStyle = "#1A73E8"; g.fillRect(x + 40 * s + tw * 2, ty + 43 * s, tw, 6 * s);
-  const cw = (dw - 80 * s - 28 * s) / 2, chh = 210 * s, cy = ty + 80 * s;
-  [["Built-in Retina Display", 0], ["Extended display", 1]].forEach(([name, i]) => {
-    const cx = x + 40 * s + i * (cw + 28 * s), on = i === 0;
-    fillRR(g, cx, cy, cw, chh, 16 * s, "#fff", on ? "#1A73E8" : C.line2, on ? 6 * s : 2 * s);
-    const th = "#4A4D53";
-    fillRR(g, cx + 14 * s, cy + 14 * s, cw - 28 * s, chh - 78 * s, 10 * s, i ? "#1D2433" : th);
-    txt(g, name, cx + cw / 2, cy + chh - 30 * s, 22 * s, on ? 700 : 500, C.ink, "center");
-    if (on) { g.fillStyle = "#1A73E8"; g.beginPath(); g.arc(cx + cw - 30 * s, cy + 30 * s, 17 * s, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4 * s; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath(); g.moveTo(cx + cw - 38 * s, cy + 30 * s); g.lineTo(cx + cw - 31 * s, cy + 37 * s); g.lineTo(cx + cw - 22 * s, cy + 23 * s); g.stroke(); }
-  });
-  const by = y + dh - 96 * s, bh = 64 * s;
-  fillRR(g, x + dw - 360 * s, by, 150 * s, bh, bh / 2, "#fff", C.line2, 2 * s); txt(g, "Cancel", x + dw - 285 * s, by + bh / 2, 24 * s, 600, C.ink, "center");
-  if (lit) { g.save(); g.shadowColor = "rgba(120,192,0,.85)"; g.shadowBlur = 36 * s; fillRR(g, x + dw - 190 * s, by, 150 * s, bh, bh / 2, C.lime); g.restore(); txt(g, "Share", x + dw - 115 * s, by + bh / 2, 26 * s, 800, C.ink, "center"); }
-  else { fillRR(g, x + dw - 190 * s, by, 150 * s, bh, bh / 2, "#E4E7EC"); txt(g, "Share", x + dw - 115 * s, by + bh / 2, 26 * s, 600, "#98A2B3", "center"); }
+const CHB = DARK ? { bubble: "#2B2D31", line: "#44464B", ink: "#E3E3E3", dim: "#C4C7C5", btn: "#004A77", btnInk: "#C2E7FF", prim: "#A8C7FA", primInk: "#062E6F", grey: "#3A3C40", greyInk: "#7A7D82", blue: "#A8C7FA" }
+                  : { bubble: "#FFFFFF", line: "#DADCE0", ink: "#1F1F1F", dim: "#444746", btn: "#D3E3FD", btnInk: "#0B57D0", prim: "#0B57D0", primInk: "#FFFFFF", grey: "#E3E3E3", greyInk: "#9AA0A6", blue: "#0B57D0" };
+function allowBubble(g, win, press) {   // Chrome's own permission bubble, hanging from the site-info icon; state B: a pointer on Allow
+  const k = win.k * 1.32, bx = win.ic.x - 20 * k, by = win.ob + 10 * k, bw = 420 * k, bh = 176 * k;
+  shadow(g, 30 * k, 8 * k, DARK ? 0.6 : 0.28); fillRR(g, bx, by, bw, bh, 14 * k, CHB.bubble, CHB.line, 1 * k); noShadow(g);
+  txt(g, HOST + " wants to", bx + 24 * k, by + 32 * k, 16 * k, 500, CHB.ink);
+  txt(g, "×", bx + bw - 26 * k, by + 30 * k, 26 * k, 300, CHB.dim, "center");
+  // window icon + the request
+  g.strokeStyle = CHB.dim; g.lineWidth = 1.8 * k; rr(g, bx + 26 * k, by + 62 * k, 24 * k, 18 * k, 3 * k); g.stroke(); g.beginPath(); g.moveTo(bx + 26 * k, by + 68 * k); g.lineTo(bx + 50 * k, by + 68 * k); g.stroke();
+  txt(g, "Manage windows on all your displays", bx + 62 * k, by + 72 * k, 15 * k, 400, CHB.ink);
+  const bY = by + 108 * k, bH = 42 * k, bW = (bw - 24 * k * 2 - 12 * k) / 2;
+  fillRR(g, bx + 24 * k, bY, bW, bH, bH / 2, CHB.btn); txt(g, "Block", bx + 24 * k + bW / 2, bY + bH / 2, 15 * k, 600, CHB.btnInk, "center");
+  fillRR(g, bx + 36 * k + bW, bY, bW, bH, bH / 2, CHB.btn); txt(g, "Allow", bx + 36 * k + bW * 1.5, bY + bH / 2, 15 * k, 600, CHB.btnInk, "center");
+  if (press) pointer(g, bx + 36 * k + bW * 1.5 + 22 * k, bY + bH / 2 + 8 * k, k);
+}
+function sharePicker(g, w, h, press) {   // Chrome's own screen-share dialog on a Mac (the system picker does the choosing); state B: a pointer on "Choose a screen"
+  const k0 = w / 1512, k = k0 * 1.18, dw = 640 * k, dh = 440 * k, x = (w - dw) / 2, y = 37 * k0 + 100 * k0;
+  g.fillStyle = DARK ? "rgba(0,0,0,.22)" : "rgba(0,0,0,.1)"; g.fillRect(0, 37 * k0, w, h);
+  shadow(g, 40 * k, 12 * k, DARK ? 0.6 : 0.3); fillRR(g, x, y, dw, dh, 16 * k, CHB.bubble, CHB.line, 1 * k); noShadow(g);
+  txt(g, "Choose what to share with http://" + HOST, x + 28 * k, y + 38 * k, 17 * k, 600, CHB.ink);
+  txt(g, "The site will be able to see the contents of your screen", x + 28 * k, y + 68 * k, 14 * k, 400, CHB.dim);
+  const tw = (dw - 56 * k) / 3, ty = y + 112 * k;
+  ["Chrome tab", "Window", "Entire screen"].forEach((t, i) => txt(g, t, x + 28 * k + tw * i + tw / 2, ty, 14.5 * k, i === 2 ? 600 : 500, i === 2 ? CHB.blue : CHB.dim, "center"));
+  g.fillStyle = CHB.line; g.fillRect(x + 28 * k, ty + 22 * k, dw - 56 * k, 1 * k); g.fillStyle = CHB.blue; g.fillRect(x + 28 * k + tw * 2 + tw * 0.16, ty + 20.5 * k, tw * 0.68, 3 * k);
+  const px = x + 28 * k, py = ty + 44 * k, pw = dw - 56 * k, ph = dh - 44 * k - 112 * k - 76 * k + 44 * k;
+  fillRR(g, px, py, pw, 190 * k, 12 * k, null, CHB.line, 1.2 * k);
+  txt(g, "To share your screen, use your system’s screen picker", px + pw / 2, py + 70 * k, 15 * k, 400, CHB.ink, "center");
+  const bw = 152 * k, bh = 40 * k, bx = px + pw / 2 - bw / 2, by = py + 100 * k;
+  fillRR(g, bx, by, bw, bh, bh / 2, CHB.prim); txt(g, "Choose a screen", bx + bw / 2, by + bh / 2, 14.5 * k, 600, CHB.primInk, "center");
+  const fy = y + dh - 56 * k;
+  txt(g, "Cancel", x + dw - 150 * k, fy, 14.5 * k, 600, CHB.blue, "center");
+  fillRR(g, x + dw - 100 * k, fy - 19 * k, 76 * k, 38 * k, 19 * k, CHB.grey); txt(g, "Share", x + dw - 62 * k, fy, 14.5 * k, 600, CHB.greyInk, "center");
+  if (press) pointer(g, bx + bw * 0.62, by + bh * 0.62, k);
 }
 function slideScreen(g, w, h) {   // a slide on the big display
   g.fillStyle = "#142033"; g.fillRect(0, 0, w, h);
@@ -230,7 +236,6 @@ scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture;
 scene.environmentIntensity = P("env", 1.0);
 
 // light page: silver. Dark page: space grey, every picture, with the edge highlight held down (no white outline against the black page).
-const DARK = (q.get("bg") || "").toUpperCase() === "0F1115";
 const silver = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x42454b, metalness: 1, roughness: 0.55, envMapIntensity: 0.24 })
                     : new THREE.MeshPhysicalMaterial({ color: 0xc4c7cc, metalness: 1, roughness: 0.32, clearcoat: 0.05, clearcoatRoughness: 0.45, envMapIntensity: 0.95 });
 const rimMat = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x373a40, metalness: 1, roughness: 0.7, envMapIntensity: 0.1 })

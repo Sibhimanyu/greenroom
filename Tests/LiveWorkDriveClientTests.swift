@@ -43,24 +43,39 @@ final class LiveWorkDriveClientTests: XCTestCase {
         return LiveWorkDriveClient(tokens: FixedTokens(region), session: URLSession(configuration: c))
     }
 
-    func testMyFoldersWalksUsersTeamsCurrentUserPrivatespace() async throws {
+    /// Live (2026-12-18, a Zoho Corporation Enterprise account): users/me names My Folders in preferred_org_info.privatespace_id,
+    /// and the team routes answer empty. That id is used with no further call.
+    func testMyFoldersFromUsersMeOrgInfo() async throws {
+        let client = make()
+        StubProtocol.queue = [(200, #"{"data":{"id":"Z1","attributes":{"display_name":"Sam","email_id":"s@x.com","preferred_org_info":{"privatespace_id":"MF0"}}}}"#)]
+        let mf0 = try await client.myFoldersID(); XCTAssertEqual(mf0, "MF0")
+        XCTAssertEqual(StubProtocol.seen.map { $0.url!.absoluteString }, ["https://www.zohoapis.in/workdrive/api/v1/users/me"])
+        XCTAssertEqual(StubProtocol.seen[0].value(forHTTPHeaderField: "Authorization"), "Zoho-oauthtoken TOK")
+        XCTAssertEqual(StubProtocol.seen[0].value(forHTTPHeaderField: "Accept"), "application/vnd.api+json")
+    }
+
+    /// No org info: users/{zuid}/privatespace (answers for org accounts too); remembered after.
+    func testMyFoldersFromUsersPrivatespace() async throws {
         let client = make()
         StubProtocol.queue = [(200, #"{"data":{"id":"Z1","attributes":{"display_name":"Sam","email_id":"s@x.com"}}}"#),
+                              (200, #"{"data":[{"id":"MF1","type":"privatespace"}]}"#)]
+        let mf1 = try await client.myFoldersID(); XCTAssertEqual(mf1, "MF1")
+        XCTAssertEqual(StubProtocol.seen.map { $0.url!.absoluteString }, ["https://www.zohoapis.in/workdrive/api/v1/users/me",
+                                                                          "https://www.zohoapis.in/workdrive/api/v1/users/Z1/privatespace"])
+        _ = try await client.myFoldersID()
+        XCTAssertEqual(StubProtocol.seen.count, 2)
+    }
+
+    /// Both fail: the documented walk through the team member.
+    func testMyFoldersFallsBackToTeamWalk() async throws {
+        let client = make()
+        StubProtocol.queue = [(200, #"{"data":{"id":"Z1","attributes":{"display_name":"Sam","email_id":"s@x.com"}}}"#),
+                              (200, #"{"data":[]}"#),
                               (200, #"{"data":[{"id":"T1","type":"teams"}]}"#),
                               (200, #"{"data":{"id":"TM1"}}"#),
                               (200, #"{"data":[{"id":"MF1","type":"privatespace"}]}"#)]
-        let id = try await client.myFoldersID()
-        XCTAssertEqual(id, "MF1")
-        let urls = StubProtocol.seen.map { $0.url!.absoluteString }
-        XCTAssertEqual(urls, ["https://www.zohoapis.in/workdrive/api/v1/users/me",
-                              "https://www.zohoapis.in/workdrive/api/v1/users/Z1/teams",
-                              "https://www.zohoapis.in/workdrive/api/v1/teams/T1/currentuser",
-                              "https://www.zohoapis.in/workdrive/api/v1/users/TM1/privatespace"])
-        XCTAssertEqual(StubProtocol.seen[0].value(forHTTPHeaderField: "Authorization"), "Zoho-oauthtoken TOK")
-        XCTAssertEqual(StubProtocol.seen[0].value(forHTTPHeaderField: "Accept"), "application/vnd.api+json")
-        // Remembered: no more calls.
-        _ = try await client.myFoldersID()
-        XCTAssertEqual(StubProtocol.seen.count, 4)
+        let mf1 = try await client.myFoldersID(); XCTAssertEqual(mf1, "MF1")
+        XCTAssertEqual(StubProtocol.seen.map { $0.url!.path }.suffix(3), ["/workdrive/api/v1/users/Z1/teams", "/workdrive/api/v1/teams/T1/currentuser", "/workdrive/api/v1/users/TM1/privatespace"])
     }
 
     func testCreateFolderBody() async throws {

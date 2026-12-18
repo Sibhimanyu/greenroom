@@ -1,5 +1,5 @@
 // Demo mode of the web app (localhost only, open /app/#demo): a pretend account with sample sessions, so every page can be looked at without a server.
-// It replaces S.me, S.api and S.signOut; nothing here is ever loaded on a real address (shell.js asks AppRules.demoMode first).
+// Session 302 plays the sample clip (demo-clip.mp4, a generated test pattern; no footage of anyone) in the cloud video player. It replaces S.me, S.api and S.signOut; nothing here is ever loaded on a real address (shell.js asks AppRules.demoMode first).
 "use strict";
 (function () {
   const S = window.GreenroomSignin;
@@ -14,7 +14,7 @@
     { id: "104", title: "Customer panel: retail", started: now - 12 * D, ended: now - 12 * D + 48 * 60000, owner: { name: "Ada Lovelace" }, mine: true, role: "owner", youtubeId: "", crew: [], crewCount: 0 },
     { id: "201", title: "Design critique with the Lisbon team", started: now - 3 * D, ended: now - 3 * D + 62 * 60000, owner: { name: "Meera Iyer" }, mine: false, role: "editor", youtubeId: VIDEO, crew: [{ name: "Ada Lovelace", role: "moderator" }], crewCount: 1, hasPackage: true, canEdit: true, cloud: { key: "", folderId: "", ready: true, size: 4800000000, lengthSeconds: 3720, updated: now - 2 * D, versions: 2 } },
     { id: "301", title: "Studio rehearsal: take 2 (saved from the Mac)", started: now - 4 * D, ended: now - 4 * D + 41 * 60000, owner: { name: "Ada Lovelace" }, mine: true, role: "owner", youtubeId: "", crew: [], crewCount: 0, hasPackage: true, canEdit: true, sharedCount: 0, cloud: { key: "studio-take-2", folderId: "DEMOFOLDER1", ready: true, size: 3400000000, lengthSeconds: 2460, updated: now - 4 * D + 2 * H, versions: 0 } },
-    { id: "302", title: "Launch keynote edit", started: now - 8 * D, ended: now - 8 * D + 58 * 60000, owner: { name: "Ada Lovelace" }, mine: true, role: "owner", youtubeId: "", crew: [], crewCount: 0, hasPackage: true, canEdit: true, sharedCount: 2, cloud: { key: "launch-keynote", folderId: "DEMOFOLDER2", ready: true, size: 5200000000, lengthSeconds: 3480, updated: now - 40 * 60000, versions: 3 } },
+    { id: "302", title: "Launch keynote edit", started: now - 8 * D, ended: now - 8 * D + 58 * 60000, owner: { name: "Ada Lovelace" }, mine: true, role: "owner", youtubeId: "", crew: [{ name: "Meera Iyer", role: "operator" }], crewCount: 1, noteCount: 6, questionCount: 4, hasPackage: true, canEdit: true, sharedCount: 2, cloud: { key: "launch-keynote", folderId: "DEMOFOLDER2", ready: true, size: 5200000000, lengthSeconds: 3480, updated: now - 40 * 60000, versions: 3 } },
     { id: "303", title: "Workshop recording: Lisbon", started: now - 9 * D, ended: now - 9 * D + 75 * 60000, owner: { name: "Meera Iyer" }, mine: false, role: "invited", youtubeId: "", crew: [], crewCount: 0, hasPackage: true, canEdit: false, cloud: { key: "", folderId: "", ready: true, size: 2100000000, lengthSeconds: 4500, updated: now - 2 * D, versions: 1 } },
     { id: "202", title: "Security briefing", started: now - 20 * D, ended: now - 20 * D + 35 * 60000, owner: { name: "Jon Ames" }, mine: false, role: "invited", youtubeId: "", crew: [], crewCount: 0, hasPackage: false, canEdit: false },
   ];
@@ -28,8 +28,8 @@
   const QS = [["Sam", "Will the new tier include audience polls?", 3, "answered"], ["", "Is the recording available afterwards?", 5, "answered"], ["Priya", "How do crew members get in?", 2, "new"], ["", "Can we use our own logo on the stage?", 1, "new"], ["Jon", "What happens if the Wi-Fi drops mid-session?", 4, "answered"], ["", "Does it work with Teams?", 0, "new"], ["Lena", "Any plan for Windows?", 6, "new"], ["", "Where do the notes go?", 1, "answered"], ["Ravi", "Can viewers react with emoji?", 2, "answered"]];
   function detail(s) {
     const t0 = s.started;
-    const bare = ["104", "202", "301", "302", "303"].includes(s.id);
-    const notes = bare ? [] : NOTES.slice(0, s.noteCount || 4).map((n, i) => ({ id: "n" + i, by: n[0], role: n[1], text: n[2], at: t0 + n[3] * 1000, take: s.youtubeId || s.id === "102" ? n[3] : null, reactions: n[4] }));
+    const bare = ["104", "202", "301", "303"].includes(s.id);
+    const notes = bare ? [] : NOTES.slice(0, s.noteCount || 4).map((n, i) => ({ id: "n" + i, by: n[0], role: n[1], text: n[2], at: t0 + n[3] * 1000, take: s.youtubeId || s.id === "102" ? n[3] : s.id === "302" ? Math.round(n[3] / 18) : null, reactions: n[4] }));
     const questions = bare ? [] : QS.slice(0, s.questionCount || 5).map((q, i) => ({ id: "q" + i, text: q[1], name: q[0], votes: q[2], status: q[3], at: t0 + (90 + i * 160) * 1000 }));
     const len = Math.round((s.ended - s.started) / 10000), buckets = [];
     if (!bare) for (let i = 3; i < len; i += 1 + (i * 7) % 5) buckets.push({ t: t0 + i * 10000, take: i * 10, n: 1 + ((i * 13) % 9) + (i > len / 2 && i < len / 2 + 6 ? 14 : 0) });
@@ -57,6 +57,7 @@
     if (m) {
       const s = sessions.find((x) => x.id === m[1]); if (!s) return { status: 404, body: { error: "not found" } };
       if (!m[2]) return ok(detail(s));
+      if (m[2] === "preview") return s.cloud && s.cloud.ready ? ok({ kind: "recording", name: "Demo clip.mp4", type: "video/mp4", size: 150156, url: "/app/demo-clip.mp4", expiresAt: Date.now() + 3600000, maybeUnplayable: false }) : { status: 404, body: { error: "no", code: "no_package" } };
       if (m[2] === "package") return ok({ package: s.cloud ? { title: s.title, ready: true, canEdit: s.canEdit } : null, versions: s.cloud ? versions.slice(0, s.cloud.versions || (s.id === "101" ? 3 : 0)) : [] });
       if (m[2] === "share") { const list = people[s.id] || (people[s.id] = []); if (!list.some((x) => x.email === data.email)) list.push({ email: data.email, role: data.role === "edit" ? "editor" : "invited", canEdit: data.role === "edit" }); return ok({ ok: true }); }
       if (m[2] === "unshare") { people[s.id] = (people[s.id] || []).filter((x) => x.email !== data.email); return ok({ ok: true }); }

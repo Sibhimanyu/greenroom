@@ -104,4 +104,4 @@ function authUrl({ clientId, origin, state }) {
 }
 const looksLikeAdminBlock = (t) => /restricted|administrator|admin has|not allowed by|blocked by/i.test(String(t || ''));
 
-module.exports = { DCS, ENTRY_ACCOUNTS, SCOPES, TICKET_TTL_MS, dcFromHost, resolveDc, hostsFor, encryptToken, decryptToken, signTicket, verifyTicket, readConfig, originOf, redirectUri, authUrl, looksLikeAdminBlock };
+module.exports = { deriveKey, DCS, ENTRY_ACCOUNTS, SCOPES, TICKET_TTL_MS, dcFromHost, resolveDc, hostsFor, encryptToken, decryptToken, signTicket, verifyTicket, readConfig, originOf, redirectUri, authUrl, looksLikeAdminBlock };

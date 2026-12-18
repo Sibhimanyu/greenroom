@@ -1,10 +1,10 @@
 // /app/session/?id=<id>: one saved session (docs/specs/accounts.md A5, A6, A7; workdrive-sharing.md W90 to W92). Header with people and Share; the video on the
-// left (YouTube IFrame API, so a note can seek it); on the right Timeline, Questions, Notes, Messages (only my chats) and Reactions; versions if the session is a package.
+// left (YouTube IFrame API, so a note can seek it; with no YouTube video, the cloud copy in an HTML5 <video> through the server's preview stream); on the right Timeline, Questions, Notes, Messages (only my chats) and Reactions; versions if the session is a package.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
-  let ctx = null, d = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
+  let ctx = null, d = null, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
 
   // ---- the YouTube player (IFrame API from www.youtube.com, the frame itself from youtube-nocookie.com). Without the API the plain embed still plays; notes just do not seek.
   let apiPromise = null;
@@ -34,16 +34,58 @@
       slot.replaceWith(el("iframe", { src: "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(videoId), title: "Session video", allow: "encrypted-media; picture-in-picture", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" }));
     });
   }
+
+  // ---- the cloud copy: an HTML5 <video> on this server's own preview stream (packages.js; W127 to W131). Same timeline behaviour as YouTube.
+  let cloudNote = "";   // why the cloud video cannot play, once known
+  function mountCloud(host) {
+    stopTick(); player = null; playerReady = false; vid = null; cloudNote = "";
+    const frame = el("div", { class: "frame" }); host.append(frame);
+    const say = (title, text, extra) => { frame.replaceChildren(el("div", { class: "vmsg", role: "status" }, el("b", null, title), text ? el("p", null, text) : null, extra || null)); };
+    const macBtn = () => el("a", { class: "btn primary", href: R.openInMacLink(d.session.id) }, "Open in the Mac app");
+    const unplayable = () => { vid = null; stopTick(); cloudNote = R.UNPLAYABLE; say("This recording can’t play in the browser", "Open it in the Greenroom app.", macBtn()); };
+    say("Loading the video…", "");
+    const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview");
+    const attach = (p) => {
+      if (!R.canPlayHere(p.type, (t) => document.createElement("video").canPlayType(t))) { unplayable(); return; }
+      const v = el("video", { controls: true, playsinline: true, preload: "metadata", "aria-label": "Session video" });
+      if (p.poster) v.poster = p.poster;
+      let expires = p.expiresAt, retried = false;
+      v.src = p.url;
+      v.addEventListener("play", startTick); v.addEventListener("pause", stopTick); v.addEventListener("ended", stopTick); v.addEventListener("seeked", markNow);
+      v.addEventListener("error", async () => {
+        const code = v.error ? v.error.code : 0;
+        // The address ran out (or the network blinked): ask for a fresh one once and carry on from where it was. Anything else is a file this browser cannot read.
+        if (!retried && (code === 2 || code === 4 || R.previewStale(expires, Date.now()))) {
+          retried = true; const at = v.currentTime, wasPlaying = !v.paused;
+          const r = await ask();
+          if (r.status === 200 && r.body.url) { expires = r.body.expiresAt; v.src = r.body.url; v.addEventListener("loadedmetadata", () => { if (at) v.currentTime = at; if (wasPlaying) { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } }, { once: true }); v.load(); return; }
+        }
+        unplayable();
+      });
+      frame.replaceChildren(v); vid = v;
+    };
+    ask().then((r) => {
+      if (r.status === 200 && r.body.url) { attach(r.body); return; }
+      cloudNote = "There is no video to play yet.";
+      const why = r.body && r.body.code === "owner_not_connected" ? r.body.error : r.body && r.body.code === "no_video" ? "This cloud copy has no video the browser can play." : "Couldn’t load the video. Reload to try again.";
+      say("Video not available", why, d.session.cloud && d.session.cloud.ready ? macBtn() : null);
+    });
+  }
   const startTick = () => { stopTick(); tickTimer = setInterval(markNow, 500); };
   const stopTick = () => { clearInterval(tickTimer); tickTimer = 0; };
   function markNow() {
-    if (!player || !playerReady || !player.getCurrentTime) return;
-    const t = player.getCurrentTime();
+    if (!vid && (!player || !playerReady || !player.getCurrentTime)) return;
+    const t = vid ? vid.currentTime : player.getCurrentTime();
     let hit = null;
     for (const x of nowItems) if (x.seek <= t) hit = x;
     for (const x of nowItems) x.node.classList.toggle("now", x === hit);
   }
   function seek(sec) {
+    if (vid || cloudNote) {
+      if (cloudNote) { Sh.toast(cloudNote); return; }
+      if (vid.readyState === 0 && !vid.currentSrc) { Sh.toast("The video is still loading."); return; }
+      vid.currentTime = sec; const p = vid.play(); if (p && p.catch) p.catch(() => {}); markNow(); return;
+    }
     if (!player || !playerReady) { Sh.toast("The video is still loading."); return; }
     player.seekTo(sec, true); player.playVideo();
   }
@@ -123,6 +165,8 @@
   function videoPanel() {
     const s = d.session, owner = d.session.you.role === "owner";
     const box = el("section", { "aria-label": "Video" });
+    vid = null; cloudNote = "";
+    if (R.videoSource(s) === "cloud") { mountCloud(box); return box; }
     if (cloudOnly() && !s.youtubeId) {
       box.append(el("div", { class: "novideo mac" }, el("b", null, "A saved, editable session"),
         el("p", { class: "muted" }, "Editing and downloading happen in the Greenroom Mac app."),
@@ -217,7 +261,7 @@
   }
   function tabBody(tab) {
     nowItems = [];
-    const canSeek = !!d.session.youtubeId;
+    const canSeek = R.videoSource(d.session) !== "none";
     const wrap = el("div", { class: "tabbody" });
     const none = (t) => wrap.append(el("p", { class: "none" }, t));
     if (tab === "timeline" || tab === "questions" || tab === "notes") {

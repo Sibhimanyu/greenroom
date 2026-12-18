@@ -62,7 +62,25 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+// The preview bytes (packages.js stream): the signed address in the URL stands in for the cookie, so a <video> tag can play it. Range only; one chunk per answer.
+async function previewStream(req, res, url, id) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
+  try {
+    const r = await packages.stream({ sessionId: id, ticket: url.searchParams.get('t'), range: req.headers.range, req });
+    res.writeHead(r.status, r.headers);
+    if (!r.body || req.method === 'HEAD') { r.done(); return res.end(); }
+    res.on('close', r.done);
+    r.body.on('error', () => res.destroy());
+    r.body.pipe(res);
+  } catch (e) {
+    console.error('preview error', e && e.message ? e.message : String(e));
+    if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
+  }
+}
+
 async function api(req, res, url) {
+  const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
+  if (pv) return previewStream(req, res, url, pv[1]);
   // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
   if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/')) {

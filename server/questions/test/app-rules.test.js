@@ -170,3 +170,17 @@ test('cloud: cloudInfo labels, the cloud filter and count, the Mac link, sizes, 
   assert.equal(R.cloudOnly({ cloud: {}, noteCount: 2 }), false);
   assert.equal(R.cloudOnly({ crewCount: 0 }), false);
 });
+
+test('the session video: YouTube first, then the cloud copy, else none; browser support and stale addresses', () => {
+  assert.equal(R.videoSource({ youtubeId: 'abcdefg', cloud: { ready: true } }), 'youtube');
+  assert.equal(R.videoSource({ youtubeId: '', cloud: { ready: true } }), 'cloud');
+  assert.equal(R.videoSource({ youtubeId: '', cloud: { ready: false } }), 'none');
+  assert.equal(R.videoSource({ youtubeId: '' }), 'none');
+  assert.equal(R.canPlayHere('video/mp4', () => 'maybe'), true);
+  assert.equal(R.canPlayHere('video/quicktime', () => ''), false);
+  assert.equal(R.canPlayHere('', () => 'probably'), false);
+  assert.equal(R.previewStale(NOW + 3600000, NOW), false);
+  assert.equal(R.previewStale(NOW + 60000, NOW), true);
+  assert.equal(R.previewStale(undefined, NOW), true);
+  assert.match(R.UNPLAYABLE, /Open it in the Greenroom app/);
+});

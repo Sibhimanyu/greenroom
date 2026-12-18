@@ -14,6 +14,8 @@
 const PICS = {
   browser: ["browser"], extend: ["extend-out", "extend-in"], allow: ["allow-a", "allow-b"], share: ["share-a", "share-b"],
   go: ["go-a", "go-b"], confirm: ["confirm"], lost: ["lost"], live: ["live"],
+  // the share flow (the Mac's Projector draws the room screen; S27) reuses the share and live pictures
+  pshare: ["share-a", "share-b"], plive: ["live"],
 };
 const FIX = {
   mac: { frames: ["fix-1", "fix-2", "fix-3"], caps: ["1  Click Control Center", "2  Screen Mirroring", "3  Use As Separate Display (or Display Settings… › Extended)"] },

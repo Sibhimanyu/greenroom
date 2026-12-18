@@ -660,3 +660,69 @@ service" with no code.
 - Not proven: a real redeploy of the dev AppSail with a Debug Mac in Stage (code stays on screen, the room is back, a presenter and a co-host
   knock again, a card shows after the presenter returns). If the dev panel still says "Can't reach the presenter service", the log now names
   the service's status for each try.
+
+## S27 Presenting while the Projector is on: share only (owner, 2026-12-18)
+
+If the Projector is open on the host Mac, the Mac draws the presenter's screen on the room display itself. The presenter is then
+taken through Share and nothing else: no big-screen set-up, no Allow screens, no Go, no full screen. When it is not, the room flow of
+S13 is unchanged.
+
+### Contract
+- `caps` carries `projector: true|false` (the Projector window is open and showing the presenter), apart from `fps`, and
+  `reason: "noDisplay"` only while it is false because its display is gone (`ProjectorStateRules.capsFacts`, `StageControlWords.capsAsking`).
+  Sent on connect and whenever either changes (`PresenterPeer.sendCaps`). A Mac that never says `projector` is the room flow.
+- Page, `Rules.setupStep` with `projector`: `pshare` (one big line "Share your screen", one quiet line "Greenroom shows it on the room
+  screen.", one button; `getDisplayMedia` asks for a whole screen but a window or tab is accepted, no verdict, no `isExtended`, no
+  window-management permission, no own pop-up needed) then `plive` ("You're on the room screen", Stop sharing). The room flow's
+  `extend`, `allow`, `go`, `confirm`, `lost` never show there. `Rules.flowFor` decides: `soLive` (live in the share flow) stays share;
+  `projector` and not `roomLive` is share; else room. `roomLive` = live in room mode, still full screen and still extended
+  (`Rules.roomLiveNow`).
+- Browser gate: any desktop browser with `getDisplayMedia` may knock (`Rules.canKnockHere`: Safari and Firefox too). `canPresentHere`
+  (needs `getScreenDetails`) now only decides the room flow: with no Projector (or an old Mac) such a browser gets "Open this in Ulaa
+  or Chrome". The knock sends `canPresent` as that room-flow answer. The "Connected" screen waits (up to 4 s) for the first `caps`, so a
+  presenter never sees a room step flash first.
+- Debounce: the page acts on `caps` only after the same value held 2 s (`Rules.debounceCaps`; the first `caps` at once).
+- Principle: the presenter's share is never stopped or restarted by Greenroom because of a display or Projector change. Only the
+  presenter, or the host's Stop / Remove, ends it. The recording keeps getting the screen throughout.
+- Share-only asks with `surfaceSwitching: "include"` (the browser's "share this tab / window instead" works); room mode keeps "exclude".
+- The page tells the Mac when its capture goes quiet (`{"type":"quiet","on":true|false}` from the track's `mute` / `unmute`). The Mac then
+  holds the last frame on the Projector for 3 s and shows the calm "Waiting for the presenter" card, and says "No new picture from the
+  presenter for 10 s" to the console and crew after 10 s (`ProjectorStateRules.freshness`, `quietNote`). A still screen is NOT quiet: only
+  the track saying so counts.
+- Projector display (`RoomScreen`, `ProjectorStateRules.onDisplaysChanged`): when its display goes the window closes (never onto the main
+  screen) and the Projector waits; when a display returns it goes back to the same one if identifiable, else the first that is not the
+  main screen (`returnTarget`), and `caps` says projector true again.
+
+### Edge cases
+| # | Case | Presenter sees | Room screen shows | Crew / console shows | Recording gets |
+|---|------|----------------|-------------------|----------------------|----------------|
+| E1 | Projector turned off mid-share (share-only live) | Stays live. "The room screen is off on the Mac. Keep sharing: the recording still gets your screen." No room steps. | Window closed | "Projector off · presenter still sharing" (`projectorLine`) | The screen |
+| E2 | Projector's display unplugged / AirPlay drops | Stays live. "The room screen isn't showing right now. Keep sharing." (`reason: noDisplay`). Display back: "Back on the room screen" for 3 s | Nothing (no display); the window never jumps to the main screen. On return the Projector reopens on that display | "Projector waiting for its display · presenter still sharing" | The screen |
+| E3 | Projector turned on while live in room mode | Keeps going. "Greenroom's projector is on. You can unplug the big screen from this laptop and leave full screen." Leaving full screen or unplugging moves to `plive` (no "lost"), share kept | Mac's picture on the Projector | Presenter streaming | The screen |
+| E4 | Projector on mid set-up, before Go | At once `pshare`; a whole-screen share already made goes straight to `plive` | The Projector | as normal | The screen |
+| E5 | Projector toggled quickly | Nothing flashes, nothing restarts (2 s debounce) | Follows the Mac's own window | n/a | The screen |
+| E6 | Old Mac, no `projector` flag | The room flow, unchanged | The laptop's big screen | as before | The screen |
+| E7 | Host Mac sleeps, Greenroom quits, network drops | Keeps the capture, "Reconnecting to the Mac…", resumes sending on reconnect (existing S22/S26 logic) | The reconnecting card, then the waiting card until frames arrive | Presenter reconnecting | The Mac's own recording, if it runs |
+| E8 | Presenter presses the browser's "Stop sharing" | Back at Share with a "Share again" button | The stopped card | "Presenter stopped" (stopped card; the line `Presenter stopped sharing`) | The stopped card |
+| E9 | Shared window closed: as E8. Window minimised / hidden (track `mute`) | Closed: as E8. Hidden: "Nothing new is coming from the window you share. Bring it back to show it on the room screen." | Last frame 3 s, then "Waiting for the presenter" | After 10 s: "No new picture from the presenter for 10 s" | Unchanged (the last picture) |
+| E10 | Switch to another tab or window in the browser's picker | Allowed in share-only | The new picture, scaled | as normal | The new picture |
+| E11 | Presenter unplugs their own monitor | If it was the shared surface the track ends (E8), else nothing | as E8 / unchanged | as E8 / unchanged | as E8 / unchanged |
+| E12 | Presenter unplugs the big screen in room mode | Projector on: share-only live, no "lost". Projector off: the existing "lost" screen | Projector on: the Projector's picture | as normal | The screen |
+| E13 | Presenter closes the tab or the lid | (gone) | Disconnected card ("Waiting for the presenter") | "Presenter left" / disconnected | The disconnected card |
+| E14 | Resolution or scale changes mid-share | Nothing | Scales, no restart (existing size logic) | New size in the stats | New size |
+| E15 | A new presenter replaces a live one | The new one goes through Share | Switches to the new picture, no black flash | New presenter | New picture |
+| E16 | Projector on, nobody presenting | n/a | What it shows today (the program) | The presenter slot in layouts shows the waiting card, not black | The waiting card |
+| E17 | Safari / Firefox: the data-video encoder fails | Nothing; the track path carries it. Both fail: "Your browser could not send the picture. Try Chrome." | Same picture | Presenter streaming | The screen |
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (`setupStep` with projector, `flowFor`, `roomLiveNow`, `debounceCaps`, `stepView` words and notes,
+  `shareOnlyOptions`, the two browser gates); `Tests/ProjectorStateRulesTests.swift` (caps facts and words, display gone / back and
+  `returnTarget`, freshness, console lines, the `quiet` message).
+- Demo (localhost): `/present/?step=pshare|plive|live&platform=mac|windows|linux&projector=1|0&reason=noDisplay&back=1&quiet=1&stopped=1#demo-setup`.
+- Not run live: a real display unplug with the Projector open, AirPlay dropping, Chrome firing `mute` for a minimised window (the 3 s / 10 s
+  rules hang on it; a window Chrome keeps painting never goes quiet), Safari and Firefox sharing end to end, the new `caps` reaching a page
+  already open. E2's reopen puts the window back full screen on that display; a layout that owns the Projector places it again on its own pass.
+- Pictures: the share-only steps reuse the existing share and live renders (a Mac laptop); the pointers round the picker use the Mac,
+  Windows and Linux words (`pickerStepsShareOnly`). No new renders were made.
+- E7 to E9, E13, E15 and E16 on the Mac side rest on existing cards; the console line strings are exposed as
+  `PresentationFeed.projectorLine` and `quietNote` and are not yet shown in the console (App/UI is another agent's).

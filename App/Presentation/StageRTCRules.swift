@@ -330,6 +330,8 @@ enum StageControlMessage: Equatable {
     case stop
     /// The presenter's tab lost (or got back) the big screen while it shows the slides: `{"type":"room","state":"lost"|"ok"}`.
     case room(lost: Bool)
+    /// S27: the presenter's capture went quiet (a hidden window: the track `mute`d) or is back: `{"type":"quiet","on":true|false}`.
+    case quiet(on: Bool)
     /// How the page shares (`kind`: greenroomTab, otherTab, screen, pdf, none); see `CardOwnerRules`.
     case share(CardOwnerRules.ShareKind)
     /// What the page's encoder is doing (every 5 s while it sends video).
@@ -363,6 +365,9 @@ enum StageControlMessage: Equatable {
             case "ok": return .room(lost: false)
             default: return .unknown
             }
+        case "quiet":
+            guard let on = obj["on"] as? Bool else { return .unknown }
+            return .quiet(on: on)
         case "share": return .share(CardOwnerRules.ShareKind(wire: obj["kind"] as? String ?? ""))
         case "stats": return .stats(StagePageStats(obj))
         case "video":
@@ -393,7 +398,13 @@ enum StageControlWords {
     /// Said once when `control` opens: this Mac can decode the steady video on the "video" channel (S15), takes sharp stills on
     /// the "still" channel (S16) and answers the connection check (S17: `ping` on `control`, filler on "probe").
     /// S18: `fps` is the frame rate the Mac wants (60 while its Projector is open and the connection is great, else 30).
-    static func capsAsking(fps: Int) -> String { #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"still":true,"videoData":true}"# }
+    /// `projector` says whether the Projector window is open and drawing the presenter (the page then walks a share-only flow);
+    /// it is separate from `fps`, because a weak link drops fps to 30 with the Projector still open.
+    /// `reason` ("noDisplay") only while `projector` is false and the Projector waits for its display (S27).
+    static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil) -> String {
+        let why = (!projector && reason == "noDisplay") ? #","reason":"noDisplay""# : ""
+        return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true}"#
+    }
     static let caps = capsAsking(fps: ProjectorPacing.normalFPS)
 }
 

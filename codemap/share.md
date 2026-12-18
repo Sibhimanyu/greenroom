@@ -51,3 +51,6 @@ Shared sessions are rows of the Sessions list (sidebar Library > Shared with me;
 ## Web preview (W127 to W131)
 
 `server/questions/appsail/packages.js` `preview` (mint) and `stream` (Range proxy with the owner's token; `app.js` `previewStream` pipes it, before the library router); rules in `packages-rules.js` (`pickPreview`, `pickPoster`, `signPreview`/`verifyPreview`, `previewRange`); route `GET .../preview` in `library.js`. Page: `server/short-link/site/app/session/session.js` (`mountCloud`), `rules.js` (`videoSource`, `canPlayHere`, `previewStale`), CSP `media-src 'self'` in `static-rules.js`. Demo clip: `site/app/demo-clip.mp4`. Tests: `server/questions/test/preview.test.js`. To change which file plays: `pickPreview`. To change chunk size, limits or timeouts: `CHUNK_BYTES` (rules), `STREAMS_*`, `FIRST_BYTE_MS`, `STALL_MS` (packages.js).
+## Jobs (docs/specs/background-jobs.md)
+
+`ShareController` registers every upload, download and version upload with `JobCenter` (`App/Jobs/`): `start` queues a `cloud:<folder>` job and marks the record open (so a queued upload survives a restart); the centre's queue starts it (`begin`) when no other upload runs, which replaced the old `queued` array. `setProgress`, `finished` and the error paths report back; its banner moved to the centre. The user's Pause is `userPause` (checked between files).

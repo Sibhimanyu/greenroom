@@ -101,6 +101,12 @@ final class MenuBarStatusItem: NSObject {
         Publishers.CombineLatest3(coordinator.$cuesListening, coordinator.$cuesPaused, coordinator.$cuesOnRail)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.renderLabel() } }
             .store(in: &bag)
+        // The icon shows a progress line while jobs run; redrawn on a visible change only (a few percent).
+        JobCenter.shared.$items
+            .map { JobActivityRules.iconFraction($0).map { Int($0 * 20) } }
+            .removeDuplicates()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.renderLabel() } }
+            .store(in: &bag)
         Publishers.CombineLatest(coordinator.$stageLive, coordinator.$recordOnlyActive)
             .map { $0 || $1 }.removeDuplicates()
             .sink { [weak self] _ in self?.loadLastSession() }
@@ -115,7 +121,7 @@ final class MenuBarStatusItem: NSObject {
     private func renderLabel() {
         guard let button = item.button else { return }
         let mark = NSImage(named: "MenuBarMark")
-        let image: NSImage?
+        var image: NSImage?
         if coordinator.cuesListening && coordinator.cuesOnRail, let mark {
             let symbol = coordinator.cuesPaused ? "waveform.slash" : "waveform"
             let wave = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
@@ -134,8 +140,21 @@ final class MenuBarStatusItem: NSObject {
         } else {
             image = mark
         }
+        // Jobs running (JobCenter): a thin progress line under the mark, drawn in the same template colour.
+        if let base = image, let fraction = JobCenter.shared.iconFraction {
+            let bar: CGFloat = 2, gap: CGFloat = 1
+            let size = NSSize(width: base.size.width, height: base.size.height + bar + gap)
+            image = NSImage(size: size, flipped: false) { _ in
+                base.draw(in: NSRect(x: 0, y: bar + gap, width: base.size.width, height: base.size.height))
+                NSColor.black.withAlphaComponent(0.3).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: size.width, height: bar), xRadius: 1, yRadius: 1).fill()
+                NSColor.black.setFill()
+                NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: max(bar, size.width * fraction), height: bar), xRadius: 1, yRadius: 1).fill()
+                return true
+            }
+        }
         image?.isTemplate = true
-        image?.accessibilityDescription = "Greenroom"
+        image?.accessibilityDescription = JobActivityRules.iconDescription(JobCenter.shared.items)
         button.image = image
     }
 
@@ -217,9 +236,12 @@ final class MenuBarStatusItem: NSObject {
     // MARK: Items as entries
 
     private func menuEntries() -> [MenuEntry] {
-        MenuBarModel.items(state: state(), problems: problems(),
-                           lastSession: lastSession, shortcuts: shortcuts.shownBindings)
+        let rows = MenuBarModel.items(state: state(), problems: problems(),
+                                      lastSession: lastSession, shortcuts: shortcuts.shownBindings)
             .map(entry(for:))
+        // Activity first, while anything runs or finished lately (JobViews).
+        let jobs = JobCenter.shared
+        return jobs.activity.isEmpty && jobs.recentlyFinished.isEmpty ? rows : [.activity, .separator] + rows
     }
 
     private func entry(for item: MenuBarItem) -> MenuEntry {

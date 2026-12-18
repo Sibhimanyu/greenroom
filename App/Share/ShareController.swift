@@ -118,8 +118,8 @@ final class ShareController: ObservableObject {
     private var recordingWatch: AnyCancellable?
     private var versionObserver: NSObjectProtocol?
     private var finishedObserver: NSObjectProtocol?
-    /// Cloud saves asked for while another upload runs; they go one after the other.
-    private var queued: [ShareRequest] = []
+    /// The person's own Pause on the Activity row (the recording's pause is `pause`).
+    private let userPause = PauseFlag()
     /// A library session a `greenroom://session?id=` link named before the Sessions page was up.
     var pendingLibraryOpen: String?
     /// A Share modal asked for from outside the Sessions page (the card after a recording); the page opens it.
@@ -310,8 +310,11 @@ final class ShareController: ObservableObject {
         store.save(r)
     }
 
+    static func jobID(_ folderPath: String) -> String { "cloud:\(folderPath)" }
+
+    /// Asks for an upload: it joins the Activity centre, which starts it when no other upload runs (one big upload at a time).
+    /// The record is marked open at once, so a queued upload survives a restart too (`resumeIfNeeded`).
     private func start(_ record: ShareRecord, updating: Bool) {
-        guard job == nil else { return }
         guard AccountStore.shared.isSignedIn else { problem = .signedOut; return }
         guard isConnected else { problem = connection == .notSetUp ? .notSetUp : .notConnected; return }
         let folder = URL(fileURLWithPath: record.folderPath)
@@ -320,9 +323,42 @@ final class ShareController: ObservableObject {
             shareProblems[record.folderPath] = "This session is not on this Mac. Download it first."
             return
         }
+        let id = Self.jobID(record.folderPath)
+        guard !JobCenter.shared.isActive(id) else { return }
+        shareProblems[record.folderPath] = nil
+        var open = record
+        open.jobOpen = true; open.stopped = false; open.lastProblem = nil
+        upsert(open)
+        let path = record.folderPath
+        var item = JobItem(id: id, kind: .cloudUpload, title: record.title, state: .queued)
+        item.sessionPath = path
+        var controls = JobCenter.Controls()
+        controls.pause = { [weak self] in self?.userPause.isSet = true }
+        controls.resume = { [weak self] in self?.userPause.isSet = false }
+        controls.cancel = { [weak self] in self?.cancelUpload(folder: path) }
+        controls.retry = { [weak self] in
+            guard let self, let r = self.record(for: path) else { return }
+            self.start(r, updating: updating)
+        }
+        controls.start = { [weak self] in
+            guard let self else { return }
+            self.begin(self.record(for: path) ?? open, updating: updating)
+        }
+        JobCenter.shared.add(item, controls: controls)
+    }
+
+    /// Cancel from the Activity row: a running upload stops; one still waiting is taken off the queue.
+    private func cancelUpload(folder path: String) {
+        if job?.folderPath == path { cancelJob(); return }
+        if var r = record(for: path) { r.jobOpen = false; r.stopped = true; upsert(r) }
+    }
+
+    /// The queue let this upload go: it is the only one running.
+    private func begin(_ record: ShareRecord, updating: Bool) {
+        guard job == nil else { return }
+        let folder = URL(fileURLWithPath: record.folderPath)
         let ctl = TransferControl()
         control = ctl
-        shareProblems[record.folderPath] = nil
         job = Job(folderPath: record.folderPath, title: record.title,
                   progress: ShareProgress(doneBytes: 0, totalBytes: 0, currentName: ""), updating: updating)
         awake.begin()
@@ -331,21 +367,25 @@ final class ShareController: ObservableObject {
         let identity = ShareIdentity(name: AccountStore.shared.profile?.name ?? "", zuid: "",
                                      greenroomVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         let flag = pause
+        let mine = userPause
+        let jobID = Self.jobID(record.folderPath)
         let engine = ShareEngine(client: client, service: carrier, store: store)
         jobTask = Task { [weak self] in
             var scan = await Task.detached(priority: .utility) { ShareScanner.scan(folder: folder, options: record.options) }.value
             scan.lengthSeconds = length
             do {
                 let done = try await engine.run(record: record, scan: scan, identity: identity, control: ctl,
-                                                shouldPause: { flag.isSet },
+                                                shouldPause: { flag.isSet || mine.isSet },
                                                 progress: { p in Task { @MainActor in self?.setProgress(p) } })
                 self?.finished(done, updating: updating)
             } catch is CancellationError {
                 self?.ended(folder: record.folderPath, message: nil)
+                JobCenter.shared.remove(jobID)
             } catch {
                 let p = ShareProblemRules.map(error: error)
                 self?.note(p)
                 self?.ended(folder: record.folderPath, message: p.message)
+                JobCenter.shared.fail(jobID, reason: p.message, network: p == .noNetwork)
             }
         }
     }
@@ -355,19 +395,26 @@ final class ShareController: ObservableObject {
         if abs(p.fraction - j.progress.fraction) < 0.002, p.paused == j.progress.paused, p.currentName == j.progress.currentName { return }
         j.progress = p
         job = j
+        let userPaused = userPause.isSet
+        let state: JobState? = p.paused ? .paused : (userPaused ? nil : .running)
+        let detail: String??
+        if p.paused { detail = .some(userPaused ? "Paused \u{B7} \(JobTextRules.percent(p.fraction))" : "Waiting for the recording to finish") }
+        else { detail = userPaused ? nil : .some(nil) }
+        JobCenter.shared.update(Self.jobID(j.folderPath), progress: p.fraction, bytesDone: p.doneBytes, bytesTotal: p.totalBytes,
+                                state: state, detail: detail)
     }
 
     private func finished(_ record: ShareRecord, updating: Bool) {
         upsert(record)
         changedFolders.remove(record.folderPath)
-        if record.recipients.isEmpty {
-            Notifier.post(title: updating ? "Cloud copy updated" : "Saved to the cloud", body: "\(record.title) is in your cloud.")
-        } else {
-            let who = record.recipients.count == 1 ? record.recipients[0] : ShareAgoRules.people(record.recipients.count)
-            Notifier.post(title: updating ? "Share updated" : "Shared", body: "\(record.title) is ready for \(who) in Greenroom.")
-        }
         Task { await refreshOwn(record); await LibraryClient.shared.refresh() }
         ended(folder: record.folderPath, message: nil)
+        var note: String?
+        if !record.recipients.isEmpty {
+            let who = record.recipients.count == 1 ? record.recipients[0] : ShareAgoRules.people(record.recipients.count)
+            note = "Ready for \(who) in Greenroom."
+        }
+        JobCenter.shared.finish(Self.jobID(record.folderPath), note: note)
     }
 
     private func ended(folder: String, message: String?) {
@@ -375,9 +422,9 @@ final class ShareController: ObservableObject {
         awake.end()
         recordingWatch = nil
         pause.isSet = false
+        userPause.isSet = false
         records = store.load()
         if let message { shareProblems[folder] = message }
-        if !queued.isEmpty { let next = queued.removeFirst(); saveToCloud(next) }
     }
 
     private func watchRecording() {
@@ -475,10 +522,6 @@ final class ShareController: ObservableObject {
     /// progress), with nobody added. The library session is made at once, so the web shows it as soon as it is published.
     func saveToCloud(_ request: ShareRequest) {
         guard AccountStore.shared.isSignedIn else { problem = .signedOut; return }
-        if job != nil {
-            if job?.folderPath != request.folder.path, !queued.contains(where: { $0.folder == request.folder }) { queued.append(request) }
-            return
-        }
         var r = record(for: request.folder.path)
             ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: .viewer, note: "", options: ShareOptions())
         r.title = request.title
@@ -607,6 +650,8 @@ final class ShareController: ObservableObject {
         downloadFailures[sessionID] = nil
         downloadProgress[sessionID] = 0
         if thenEditor { openAfter[sessionID] = true }
+        registerDownload(sessionID, title: title, folder: folder,
+                         retry: { [weak self] in self?.downloadOwn(sessionID: sessionID, title: title, cloud: cloud, thenEditor: thenEditor) })
         let ctl = TransferControl()
         let rx = receiver
         let updated = cloud.updated.map { String(Int64($0.timeIntervalSince1970 * 1000)) } ?? ""
@@ -637,6 +682,7 @@ final class ShareController: ObservableObject {
         upsert(r)
         await installVersions(sessionID: id, into: folder)
         let open = openAfter.removeValue(forKey: id)
+        JobCenter.shared.finish(Self.downloadJobID(id))
         downloadEnded(id, failure: nil)
         NotificationCenter.default.post(name: .sharedSessionsChanged, object: open == nil ? nil : folder.path,
                                         userInfo: open == true ? ["editor": true] : nil)
@@ -697,6 +743,8 @@ final class ShareController: ObservableObject {
         downloadFailures[id] = nil
         downloadProgress[id] = 0
         if thenOpen || inEditor { openAfter[id] = inEditor }
+        registerDownload(id, title: row.entry.title, folder: folder,
+                         retry: { [weak self] in self?.download(row, thenOpen: thenOpen, inEditor: inEditor) })
         rebuildRows()
         let ctl = TransferControl()
         let rx = receiver
@@ -718,8 +766,21 @@ final class ShareController: ObservableObject {
         downloadTasks[id] = (task, ctl)
     }
 
+    static func downloadJobID(_ sessionID: String) -> String { "download:\(sessionID)" }
+
+    /// A download is a job too: it runs at once (it does not wait in a queue) and shows in the Activity centre.
+    private func registerDownload(_ id: String, title: String, folder: URL, retry: @escaping () -> Void) {
+        var item = JobItem(id: Self.downloadJobID(id), kind: .download, title: title, state: .running)
+        item.sessionPath = folder.path
+        var controls = JobCenter.Controls()
+        controls.cancel = { [weak self] in self?.cancelDownload(id) }
+        controls.retry = retry
+        JobCenter.shared.add(item, controls: controls)
+    }
+
     private func setDownloadProgress(_ id: String, _ f: Double) {
         guard downloadProgress[id] != nil else { return }
+        JobCenter.shared.update(Self.downloadJobID(id), progress: f)
         downloadProgress[id] = f
         rebuildRows()
     }
@@ -732,6 +793,7 @@ final class ShareController: ObservableObject {
             setReceived(r)
         }
         await installVersions(sessionID: id, into: folder)
+        JobCenter.shared.finish(Self.downloadJobID(id))
         downloadEnded(id, failure: nil)
         let open = openAfter.removeValue(forKey: id)
         NotificationCenter.default.post(name: .sharedSessionsChanged, object: open == nil ? nil : folder.path,
@@ -742,6 +804,9 @@ final class ShareController: ObservableObject {
         downloadTasks[id] = nil
         downloadProgress[id] = nil
         openAfter[id] = nil
+        let jid = Self.downloadJobID(id)
+        if let failure { JobCenter.shared.fail(jid, reason: failure) }
+        else if JobCenter.shared.isActive(jid) { JobCenter.shared.remove(jid) }
         if let failure { downloadFailures[id] = failure }
         rebuildRows()
     }
@@ -848,8 +913,13 @@ final class ShareController: ObservableObject {
         for p in Self.loadPending(pendingURL) {
             let file = URL(fileURLWithPath: p.folder).appendingPathComponent(p.path)
             guard CarrierRules.isVersionPath(p.path), let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { continue }
-            do { try await carrier.uploadVersion(sessionID: p.sessionID, path: p.path, content: text) }
+            // A few kilobytes: runs at once beside a big upload and never speaks (JobNotificationRules).
+            let jid = "version:\(p.folder)/\(p.path)"
+            JobCenter.shared.add(JobItem(id: jid, kind: .versionUpload, title: (p.folder as NSString).lastPathComponent, state: .running,
+                                         progress: 0), controls: JobCenter.Controls())
+            do { try await carrier.uploadVersion(sessionID: p.sessionID, path: p.path, content: text); JobCenter.shared.finish(jid) }
             catch {
+                JobCenter.shared.remove(jid)
                 let problem = ShareProblemRules.map(error: error)
                 if problem.isRetryable || problem == .signedOut { left.append(p) }
                 else { shareProblems[p.folder] = problem.message }

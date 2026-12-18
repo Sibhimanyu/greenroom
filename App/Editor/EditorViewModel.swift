@@ -1574,47 +1574,65 @@ final class EditorViewModel: ObservableObject {
     }
 
     /// "Export video": the working draft, as the editor shows it now, rendered to a file. A video file is for sharing; saving
-    /// the edit is `saveVersion()`, which renders nothing.
+    /// the edit is `saveVersion()`, which renders nothing. One render runs at a time: a second waits in the Activity centre.
     func exportDraft(to outputURL: URL) {
         guard let take = sourceURL, let recipe = currentRecipe() else { return }
-        guard EditorSaveRules.canStart(saveRunning: isExporting) else {
-            errorMessage = EditorSaveRules.alreadyRunning
-            return
-        }
         // The draft is written first, so what is exported is what opens again.
         saveEditDocument()
-        runExport(recipe: recipe, take: take, to: outputURL)
+        submitExport(take: take, output: outputURL) { [weak self] in
+            self?.runExport(recipe: recipe, take: take, to: outputURL)
+        }
     }
 
     /// "Export video" for a saved version, from Watch or the history: the version's own edit, rendered from the original take.
     func exportVersion(_ entry: VersionEntry, take: URL, to outputURL: URL) {
-        guard EditorSaveRules.canStart(saveRunning: isExporting) else {
-            errorMessage = EditorSaveRules.alreadyRunning
-            return
-        }
         guard let edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else {
             errorMessage = VersionRules.cannotOpenLine + "."
             return
         }
-        // Shown at once (the pill), while the recipe is built.
-        exportingSource = take
-        exportingName = Self.takeName(for: take)
-        isExporting = true
-        exportProgress = 0
-        Task {
-            guard let recipe = await VersionRender.recipe(take: take, edit: edit) else {
-                isExporting = false
-                errorMessage = "Could not read this version's video to export it."
-                return
+        submitExport(take: take, output: outputURL) { [weak self] in
+            guard let self else { return }
+            // Shown at once (the pill), while the recipe is built.
+            exportingSource = take
+            exportingName = Self.takeName(for: take)
+            isExporting = true
+            exportProgress = 0
+            Task {
+                guard let recipe = await VersionRender.recipe(take: take, edit: edit) else {
+                    self.isExporting = false
+                    self.errorMessage = "Could not read this version's video to export it."
+                    JobCenter.shared.fail(Self.renderJobID(outputURL), reason: "Could not read this version's video to export it.")
+                    return
+                }
+                self.runExport(recipe: recipe, take: take, to: outputURL)
             }
-            runExport(recipe: recipe, take: take, to: outputURL)
         }
+    }
+
+    static func renderJobID(_ output: URL) -> String { "render:\(output.path)" }
+
+    /// Puts a render in the Activity centre; it starts when no other render runs (renders go one at a time).
+    private func submitExport(take: URL, output: URL, start: @escaping () -> Void) {
+        let id = Self.renderJobID(output)
+        guard !JobCenter.shared.isActive(id) else { errorMessage = EditorSaveRules.alreadyRunning; return }
+        var item = JobItem(id: id, kind: .render, title: Self.takeName(for: take), state: .queued)
+        item.sessionPath = take.deletingLastPathComponent().path
+        item.outputPath = output.path
+        var controls = JobCenter.Controls()
+        controls.cancel = { [weak self] in
+            guard let self, isExporting, exportOutput == output else { return }
+            cancelExport()
+        }
+        controls.retry = { [weak self] in self?.submitExport(take: take, output: output, start: start) }
+        controls.start = start
+        JobCenter.shared.add(item, controls: controls)
     }
 
     private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL) {
         let format = exportFormat
         let maxHeight = exportQuality.maxHeight
         let takeName = Self.takeName(for: originalURL)
+        let jobID = Self.renderJobID(outputURL)
         exportingSource = originalURL
         exportingName = takeName
         exportOutput = outputURL
@@ -1631,28 +1649,26 @@ final class EditorViewModel: ObservableObject {
                                                fileType: format.fileType) { [weak self] fraction in
                     Task { @MainActor in
                         self?.exportProgress = fraction
+                        JobCenter.shared.update(jobID, progress: fraction)
                     }
                 }
                 isExporting = false
                 exportOutput = nil
                 lastExportURL = outputURL
                 exportMessage = EditorSaveRules.savedTitle(outputURL.lastPathComponent)
-                if EditorSaveRules.shouldNotify(viewerOnThisTake: sourceURL == originalURL, appActive: NSApp.isActive) {
-                    Notifier.post(title: EditorSaveRules.savedTitle(takeName), body: EditorSaveRules.savedBody)
-                }
+                JobCenter.shared.finish(jobID, outputPath: outputURL.path)
             } catch is CancellationError {
                 isExporting = false
                 exportOutput = nil
                 exportMessage = nil
                 try? FileManager.default.removeItem(at: outputURL)
+                JobCenter.shared.remove(jobID)
             } catch {
                 isExporting = false
                 exportOutput = nil
                 try? FileManager.default.removeItem(at: outputURL)
                 errorMessage = "Export failed: \(error.localizedDescription)"
-                if EditorSaveRules.shouldNotify(viewerOnThisTake: sourceURL == originalURL, appActive: NSApp.isActive) {
-                    Notifier.post(title: EditorSaveRules.failedTitle(takeName), body: error.localizedDescription)
-                }
+                JobCenter.shared.fail(jobID, reason: error.localizedDescription)
             }
         }
     }

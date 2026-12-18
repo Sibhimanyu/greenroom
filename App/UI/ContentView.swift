@@ -15,6 +15,7 @@ import AppKit
 struct ContentView: View {
     @EnvironmentObject private var coordinator: CoordinatorController
     @EnvironmentObject private var editor: EditorViewModel
+    @ObservedObject private var jobs = JobCenter.shared
     /// The crash prompt (docs/specs/crash-reports.md R5).
     @Environment(\.openSettings) private var openSettings
     /// Hidden by default: the log is diagnostic detail, opened when something
@@ -342,6 +343,10 @@ struct ContentView: View {
         .pageToolbar(back: chromeOnPage ? PageBack(label: backLabel, action: { if isEditorPage { editor.backRequests += 1 } else { coordinator.goBack() } }) : nil,
                      subtitle: chromeOnPage ? pageSubtitle : homeSubtitle)
         .toolbar {
+            // Activity: uploads, saves and exports, on every page while any runs or finished lately.
+            if !jobs.activity.isEmpty || !jobs.recentlyFinished.isEmpty {
+                ToolbarItem(placement: .primaryAction) { ActivityToolbarButton() }
+            }
             // The Stage console's controls are a labelled bar along the page's bottom (S10.9), not toolbar items.
             if !chromeOnPage {
                 // The switcher is the toolbar's centre and the only main choice;

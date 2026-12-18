@@ -1,0 +1,189 @@
+'use strict';
+// Audience reactions (docs/specs/stage-mode.md S9 "Audience reactions"): a tap on the ask page, counted, never stored per tap.
+//   - taps are counted in memory into 10-second buckets per session: {t (bucket start ms), take (seconds into the take, or null),
+//     counts: {emoji: n}}. A closed bucket is written to the Data Store table QReaction (one row per bucket) and kept in memory;
+//     a missing table keeps them in memory only (store.insertReactionBucket answers false).
+//   - the session's five default reactions and the on/off switch live on the QSession row (reaction_set, reactions_on); a missing
+//     column keeps them in memory only. Defaults: the five in rules.DEFAULT_REACTIONS, on.
+//   - fan-out goes through hooks that app.js wires to the co-host rooms: `crew(code, {t, recent, total})` at most once a second while
+//     taps come in, `mac(code)` (a nudge to pull GET /reactions) at most every 5 seconds, after a bucket closes.
+// Everything here is a cache of recent activity except the closed buckets and the config, which are written through.
+const R = require('./rules');
+
+const BUCKET_MS = 10000;
+const CREW_EVERY_MS = 1000;
+const MAC_EVERY_MS = 5000;
+const DEVICE_BURST = 5;            // a device may tap 5 times at once, then one a second
+const DEVICE_REFILL_MS = 1000;
+const MAX_DISTINCT = 60;           // different emoji in one bucket (the rest of a flood of odd ones is dropped)
+const MAX_TOTAL_DISTINCT = 300;
+const KEEP_BUCKETS = 2000;         // closed buckets kept in memory per session (5.5 hours)
+const MAX_RECENT = 20000;
+const MAX_STATES = 300;
+const PER_CALL = 500;
+
+function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, log = console.error } = {}) {
+  const sessions = new Map();      // audience code -> state
+  const devices = new Map();       // code:device -> {tokens, at}
+  const hooks = { takeFor: () => null, crew: () => {}, mac: () => {} };
+  const unref = (t) => { if (t && t.unref) t.unref(); return t; };
+
+  function stateOf(code, row) {
+    let s = sessions.get(code);
+    if (!s) {
+      if (sessions.size >= MAX_STATES) prune();
+      s = {
+        code, set: R.parseReactionSet(row && row.reaction_set), enabled: !(row && (row.reactions_on === false || row.reactions_on === 'false')),
+        title: undefined, cur: null, curTimer: null, closed: [], total: {}, recent: [], store: null, touched: clock(),
+        crewAt: 0, crewTimer: null, crewDirty: false, macAt: 0, macTimer: null, macDirty: false, memoryOnly: false,
+      };
+      sessions.set(code, s);
+    }
+    s.touched = clock();
+    return s;
+  }
+  function prune() {
+    const cut = clock() - 13 * 3600 * 1000;
+    for (const [k, s] of sessions) if (!s.cur && s.touched < cut) { clearTimer(s.crewTimer); clearTimer(s.macTimer); sessions.delete(k); }
+    if (sessions.size >= MAX_STATES) sessions.delete(sessions.keys().next().value);
+  }
+
+  // ---- the session's set and switch
+  const configOf = (s) => ({ enabled: s.enabled, emoji: s.set.slice() });
+  // `row` is the stored session (first sight only: after that memory is the truth).
+  const config = (code, row) => configOf(stateOf(code, row));
+  const known = (code) => sessions.has(code);
+  // What a change event to the audience pages carries.
+  function live(code) {
+    const s = sessions.get(code);
+    return s ? { reactions: configOf(s), ...(s.title !== undefined ? { title: s.title } : {}) } : {};
+  }
+  // {enabled?, emoji?} already validated. Throws when the store fails for any reason but a missing column.
+  async function setConfig(store, code, row, patch) {
+    const s = stateOf(code, row);
+    const next = { set: patch.emoji || s.set, enabled: typeof patch.enabled === 'boolean' ? patch.enabled : s.enabled };
+    let stored = 'memory';
+    if (store && typeof store.setReactionConfig === 'function') stored = (await store.setReactionConfig(code, next.set, next.enabled)) === false ? 'memory' : 'catalyst';
+    s.set = next.set; s.enabled = next.enabled;
+    return { ...configOf(s), stored };
+  }
+  function setTitle(code, title) { stateOf(code).title = title; }
+
+  // ---- taps
+  function deviceOk(code, device, now) {
+    const k = code + ':' + device;
+    const d = devices.get(k) || { tokens: DEVICE_BURST, at: now };
+    d.tokens = Math.min(DEVICE_BURST, d.tokens + (now - d.at) / DEVICE_REFILL_MS);
+    d.at = now;
+    const ok = d.tokens >= 1;
+    if (ok) d.tokens -= 1;
+    devices.delete(k); devices.set(k, d);
+    if (devices.size > 50000) for (const [key, v] of devices) { if (now - v.at > 60000) devices.delete(key); if (devices.size <= 40000) break; }
+    return ok;
+  }
+
+  function closeBucket(s) {
+    const b = s.cur;
+    if (!b) return;
+    clearTimer(s.curTimer); s.curTimer = null; s.cur = null;
+    const done = { t: b.t, take: b.take, counts: b.counts };
+    s.closed.push(done);
+    while (s.closed.length > KEEP_BUCKETS) s.closed.shift();
+    const store = s.store;
+    if (store && typeof store.insertReactionBucket === 'function') {
+      Promise.resolve().then(() => store.insertReactionBucket(s.code, done)).then((ok) => { if (ok === false) s.memoryOnly = true; })
+        .catch((e) => { s.memoryOnly = true; log('reactions: could not save a bucket (' + (e && e.message ? e.message : String(e)) + ')'); });
+    }
+    s.macDirty = true; macSoon(s);
+  }
+  function bucketFor(s, now) {
+    const t = Math.floor(now / BUCKET_MS) * BUCKET_MS;
+    if (s.cur && s.cur.t === t) return s.cur;
+    if (s.cur) closeBucket(s);
+    let take = null;
+    try { const x = hooks.takeFor(s.code, now); take = Number.isFinite(x) ? x : null; } catch (_) { take = null; }
+    s.cur = { t, take, counts: {} };
+    // Closes by itself when the bucket's time is up, so it is saved even if nobody taps again.
+    s.curTimer = unref(setTimer(() => { if (s.cur && s.cur.t === t && clock() >= t + BUCKET_MS) closeBucket(s); }, t + BUCKET_MS - now + 20));
+    return s.cur;
+  }
+  function count(s, emoji, now) {
+    const b = bucketFor(s, now);
+    if (b.counts[emoji] !== undefined || Object.keys(b.counts).length < MAX_DISTINCT) b.counts[emoji] = (b.counts[emoji] || 0) + 1;
+    if (s.total[emoji] !== undefined || Object.keys(s.total).length < MAX_TOTAL_DISTINCT) s.total[emoji] = (s.total[emoji] || 0) + 1;
+    s.recent.push([now, emoji]);
+    if (s.recent.length > MAX_RECENT) s.recent.splice(0, s.recent.length - MAX_RECENT);
+    s.crewDirty = true; crewSoon(s, now);
+  }
+
+  // ---- fan-out, throttled
+  function crewSoon(s, now) {
+    if (s.crewTimer) return;
+    const wait = s.crewAt ? s.crewAt + CREW_EVERY_MS - now : 0;
+    if (wait <= 0) return emitCrew(s, now);
+    s.crewTimer = unref(setTimer(() => { s.crewTimer = null; emitCrew(s, clock()); }, wait));
+  }
+  function emitCrew(s, now) {
+    if (!s.crewDirty) return;
+    s.crewDirty = false; s.crewAt = now;
+    const cut = now - BUCKET_MS;
+    while (s.recent.length && s.recent[0][0] <= cut) s.recent.shift();
+    const recent = {};
+    for (const [, e] of s.recent) recent[e] = (recent[e] || 0) + 1;
+    try { hooks.crew(s.code, { t: now, recent, total: { ...s.total } }); } catch (_) { /* a room that is gone */ }
+  }
+  function macSoon(s) {
+    if (s.macTimer || !s.macDirty) return;
+    const now = clock();
+    const wait = s.macAt ? s.macAt + MAC_EVERY_MS - now : 0;
+    if (wait <= 0) return emitMac(s, now);
+    s.macTimer = unref(setTimer(() => { s.macTimer = null; emitMac(s, clock()); }, wait));
+  }
+  function emitMac(s, now) {
+    if (!s.macDirty) return;
+    s.macDirty = false; s.macAt = now;
+    try { hooks.mac(s.code); } catch (_) { /* a room that is gone */ }
+  }
+
+  // POST /api/questions/<code>/react: `session` is the live audience session (core.js found it).
+  async function react({ session, body, store, ip = 'unknown', limits = null, now = clock() }) {
+    const code = session.code;
+    const s = stateOf(code, session);
+    if (store) s.store = store;
+    if (!session.is_open) return { status: 409, body: { error: 'This session is closed.' } };
+    if (!s.enabled) return { status: 409, body: { error: 'Reactions are off.', reactions: configOf(s) } };
+    const device = body && body.device;
+    if (!R.isValidDeviceId(device)) return { status: 400, body: { error: 'bad device id' } };
+    const emoji = R.singleEmoji(body.emoji);
+    if (!emoji) return { status: 400, body: { error: 'Pick one emoji.' } };
+    const slow = { status: 429, body: { error: 'Slow down a little.', retryMs: DEVICE_REFILL_MS } };
+    // Per IP only (600 a minute): a venue's Wi-Fi is one address for the whole room, so "new devices per hour" would shut people out.
+    if (limits && !limits.allow('react', ip, now)) return slow;
+    if (!deviceOk(code, device, now)) return slow;
+    count(s, emoji, now);
+    return { status: 200, body: { ok: true, emoji } };
+  }
+
+  // ---- reading closed buckets (the Mac): after = bucket start ms; the store's rows and memory merged (memory wins).
+  async function closedAfter(store, code, after) {
+    const s = sessions.get(code);
+    const byT = new Map();
+    if (store && typeof store.listReactionBuckets === 'function') {
+      try { for (const b of await store.listReactionBuckets(code, after)) byT.set(b.t, b); } catch (e) { log('reactions: could not read buckets (' + (e && e.message ? e.message : String(e)) + ')'); }
+    }
+    if (s) for (const b of s.closed) if (b.t > after) byT.set(b.t, b);
+    const all = [...byT.values()].sort((x, y) => x.t - y.t);
+    const buckets = all.slice(0, PER_CALL);
+    const open = s && s.cur && s.cur.t > after ? { t: s.cur.t, take: s.cur.take, counts: { ...s.cur.counts } } : null;
+    return { buckets, last: buckets.length ? buckets[buckets.length - 1].t : after, more: all.length > buckets.length, open };
+  }
+
+  return {
+    attach: (h) => Object.assign(hooks, h),
+    config, known, live, setConfig, setTitle, react, closedAfter, stateOf,
+    // For tests: close the open bucket now.
+    flush(code) { const s = sessions.get(code); if (s) closeBucket(s); },
+  };
+}
+
+module.exports = { makeReactions, BUCKET_MS, CREW_EVERY_MS, MAC_EVERY_MS, DEVICE_BURST };

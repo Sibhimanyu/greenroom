@@ -133,6 +133,7 @@
   function showEnter(message, bad) {
     $('room').hidden = true; $('ask-form').hidden = true; $('enter').hidden = false;
     body.classList.remove('in-room', 'closed');
+    applyReactions(null); closeSheet(true);
     say(message, bad);
     document.title = 'Ask a question';
     if (!getCode()) boxes[0].focus();
@@ -155,6 +156,7 @@
     if (live) { live.close(); live = null; }
     sseOpen = false; code = null; busy = false; seenV = null;
     if (typeof inviteCard !== 'undefined' && inviteCard) inviteCard.hidden = true;
+    applyReactions(null); closeSheet(true);
     last = []; Object.keys(items).forEach(function (id) { items[id].li.remove(); delete items[id]; });
   }
 
@@ -179,8 +181,8 @@
       try { voted = JSON.parse(store.get('gr.voted.' + c) || '{}'); } catch (e) { voted = {}; }
       $('enter').hidden = true; $('room').hidden = false; $('ask-form').hidden = false;
       body.classList.add('in-room');
-      var t = r.body.title || 'Ask a question';
-      $('title').textContent = t; document.title = t;
+      applyTitle(r.body.title);
+      applyReactions(r.body.reactions);
       renderAsker();
       setClosed(!r.body.open);
       refresh(); schedule(); openStream();   // openStream does nothing while closed
@@ -203,6 +205,126 @@
       openStream(); schedule();
     }
   }
+
+  /* ---------- the session's name, live ---------- */
+  function applyTitle(t) {
+    t = (typeof t === 'string' && t.trim()) || 'Ask a question';
+    if ($('title').textContent !== t) $('title').textContent = t;
+    if (document.title !== t) document.title = t;
+  }
+
+  /* ---------- reactions: "How is it going?" (stage-mode.md S9). Five round buttons from the session, and + for any emoji ---------- */
+  var COMMON = ['😀', '😂', '🤣', '😍', '🤩', '😎', '🥳', '🤯', '😮', '😬', '😅', '😢', '😭', '😡', '😴', '🤔', '🥹', '🤞',
+    '👍', '👎', '👏', '🙌', '🙏', '💪', '👌', '🤝', '👀', '🔥', '❤️', '💔', '💯', '✨', '🎉', '💡', '✅', '❌', '❓', '❗', '🚀', '⭐'];
+  // One emoji only: a flag, keycap, skin tone or joined sequence counts as one; the server checks the same way.
+  var EMO = '\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?';
+  var EMOJI_RE = null;
+  try { EMOJI_RE = new RegExp('^(?:\\p{Regional_Indicator}{2}|[0-9#*]\\uFE0F?\\u20E3|' + EMO + '(?:\\u200D' + EMO + ')*(?:[\\u{E0020}-\\u{E007E}]+\\u{E007F})?)$', 'u'); } catch (e) {}
+  function oneEmoji(s) {
+    s = (s || '').trim();
+    if (!s) return null;
+    if (window.Intl && Intl.Segmenter) { var n = 0, it = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)[Symbol.iterator](); while (!it.next().done) n++; if (n !== 1) return null; }
+    return !EMOJI_RE || EMOJI_RE.test(s) ? s : null;
+  }
+  var reactSet = null, reactOn = false, reactBtns = {}, plusBtn = null, reactMsgTimer = null, lastFocus = null;
+  var calm = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+
+  function reactSay(text) {
+    var m = $('react-msg'); m.textContent = text || '';
+    clearTimeout(reactMsgTimer);
+    if (text) reactMsgTimer = setTimeout(function () { m.textContent = ''; }, 1400);
+  }
+  function applyReactions(cfg) {
+    var on = !!(cfg && cfg.enabled && cfg.emoji && cfg.emoji.length);
+    reactOn = on;
+    $('react').hidden = !on;
+    if (!on) { closeSheet(true); return; }
+    var key = cfg.emoji.join('|');
+    if (reactSet === key) return;
+    reactSet = key;
+    var row = $('react-row'); row.textContent = ''; reactBtns = {};
+    cfg.emoji.forEach(function (e) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'rbtn';
+      var s = document.createElement('span'); s.textContent = e; b.appendChild(s);
+      b.setAttribute('aria-label', 'Send reaction ' + e);
+      b.addEventListener('click', function () { sendReaction(e, b); });
+      row.appendChild(b); reactBtns[e] = b;
+    });
+    plusBtn = document.createElement('button'); plusBtn.type = 'button'; plusBtn.className = 'rbtn';
+    plusBtn.setAttribute('aria-label', 'More reactions'); plusBtn.setAttribute('aria-haspopup', 'dialog');
+    plusBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+    plusBtn.addEventListener('click', openSheet);
+    row.appendChild(plusBtn);
+  }
+
+  function cool(btn, ms) {
+    if (!btn) return;
+    btn.classList.add('cool'); btn.setAttribute('aria-disabled', 'true'); btn.style.setProperty('--cool', ms + 'ms');
+    setTimeout(function () { btn.classList.remove('cool'); btn.removeAttribute('aria-disabled'); }, ms);
+  }
+  // A short float-up of the emoji from the button (transform and opacity only). With reduced motion there is no float: the button dims
+  // for its cooldown and the line under the row says "Sent".
+  function fly(emoji, btn) {
+    if (calm.matches || !btn) return;
+    var box = $('react'), a = btn.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (box.querySelectorAll('.fly').length > 10) return;
+    var f = document.createElement('span'); f.className = 'fly'; f.setAttribute('aria-hidden', 'true'); f.textContent = emoji;
+    f.style.setProperty('--x', Math.round(a.left - b.left + a.width / 2) + 'px');
+    f.style.setProperty('--y', Math.round(a.top - b.top + a.height / 2) + 'px');
+    f.style.setProperty('--dx', Math.round((Math.random() - .5) * 56) + 'px');
+    box.appendChild(f);
+    var gone = function () { if (f.parentNode) f.parentNode.removeChild(f); };
+    f.addEventListener('animationend', gone); setTimeout(gone, 1400);
+  }
+  function sendReaction(emoji, btn) {
+    if (!code || !reactOn || (btn && btn.classList.contains('cool'))) return;
+    cool(btn, 900);
+    fly(emoji, btn);
+    reactSay('Sent ' + emoji);
+    var asked = code;
+    api('POST', '/questions/' + asked + '/react', { emoji: emoji, device: DEVICE }).then(function (r) {
+      if (code !== asked) return;
+      if (r.status === 409) { if (r.body && r.body.error === 'Reactions are off.') applyReactions(null); else refresh(); return; }
+      if (r.status === 429) { cool(btn, 1500); reactSay('Easy now, a moment.'); return; }
+      if (r.status === 400 && r.body && r.body.error === 'Pick one emoji.') { reactSay('That is not an emoji.'); return; }
+      if (r.status === 404) { refresh(); return; }
+      if (r.status !== 200) reactSay('Could not send. Try again.');
+    }).catch(function () { reactSay('Could not send. Check your connection.'); });
+  }
+
+  /* the + sheet: a grid of common emoji, and a field for any emoji */
+  function buildGrid() {
+    var g = $('react-grid'); if (g.firstChild) return;
+    COMMON.forEach(function (e) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = e; b.setAttribute('aria-label', e);
+      b.addEventListener('click', function () { var to = plusBtn; closeSheet(); sendReaction(e, to); });
+      g.appendChild(b);
+    });
+  }
+  function openSheet() {
+    if (!reactOn) return;
+    buildGrid();
+    lastFocus = document.activeElement;
+    $('react-custom').value = ''; $('react-custom-err').textContent = '';
+    $('react-sheet').hidden = false;
+    $('react-sheet-card').focus();
+  }
+  function closeSheet(quiet) {
+    if ($('react-sheet').hidden) return;
+    $('react-sheet').hidden = true;
+    if (!quiet && lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  $('react-close').addEventListener('click', function () { closeSheet(); });
+  $('react-sheet').addEventListener('click', function (e) { if (e.target === $('react-sheet')) closeSheet(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('react-sheet').hidden) closeSheet(); });
+  $('react-custom-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var em = oneEmoji($('react-custom').value);
+    if (!em) { $('react-custom-err').textContent = 'Type one emoji, nothing else.'; return; }
+    var to = plusBtn; closeSheet(); sendReaction(em, to);
+  });
+  $('react-custom').addEventListener('input', function () { $('react-custom-err').textContent = ''; });
+
   function setOffline(off) { $('offline').hidden = !off; }
   window.addEventListener('offline', function () { setOffline(true); });
   window.addEventListener('online', function () { refresh(); });
@@ -222,7 +344,10 @@
     live.addEventListener('change', function (ev) {
       if (live !== mine) return;
       // The event carries the session's version. A page that already holds it has nothing new to read.
-      var v = null; try { v = JSON.parse(ev.data).v; } catch (e) {}
+      var v = null, d = {}; try { d = JSON.parse(ev.data) || {}; v = d.v; } catch (e) {}
+      // The reactions and the session's name ride on the event, and apply at once (they do not move the list's version).
+      if (d.reactions) applyReactions(d.reactions);
+      if (typeof d.title === 'string') applyTitle(d.title);
       if (typeof v === 'number' && v === seenV) return;
       refresh();
     });
@@ -248,6 +373,8 @@
       if (r.status !== 200) return setOffline(true);   // includes 429: the page keeps what it has and tries again on its next poll
       setOffline(false);
       setClosed(!r.body.open);
+      if (typeof r.body.title === 'string') applyTitle(r.body.title);
+      applyReactions(r.body.reactions);
       everyone = r.body.everyoneSees === true;
       if (typeof r.body.v === 'number') seenV = r.body.v;
       last = r.body.questions || [];

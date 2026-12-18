@@ -3,7 +3,7 @@
 // environment (development, production) has its own pages talking to its own API.
 //   /, /ask/, /present/, /cohost/, ...  the pages (static.js; files copied into ./public by scripts/appsail-site.sh)
 //   /<CODE>      302 to /ask/#<CODE> (the old audience links)
-//   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE
+//   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE; POST /api/questions/<code>/react is an audience reaction (reactions.js)
 //   /api/stage/...      the presenter path: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
 //   /health      health check
@@ -19,13 +19,17 @@ const { makeStage } = require('./stage');
 const { serveStatic } = require('./static');
 const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
+const { makeReactions } = require('./reactions');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
-const bus = makeBus({ payload: (code) => ({ v: cache.version(code) }) });
+const reactions = makeReactions();
+// A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
+const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code) }) });
 const limits = makeLimits();
 const stage = makeStage();
 const cohost = makeCohost();
+reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and the pages still on Slate (greenroom.onslate.in)
 // call this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
 // Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
@@ -55,7 +59,7 @@ async function api(req, res, url) {
     if (isCohost) {
       const result = await cohost.handle({
         method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
-        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits, cache, notify: bus.notify,
+        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits, cache, notify: bus.notify, reactions,
       });
       if (result.stream) {
         res.writeHead(200, {
@@ -90,7 +94,7 @@ async function api(req, res, url) {
     }
     const result = await handle({
       method: req.method, path: url.pathname, headers: req.headers,
-      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache,
+      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions,
     });
     if (result.stream) {
       res.writeHead(200, {

@@ -215,6 +215,38 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     sound check works with no take and with a take paused. A connected Wi-Fi phone adds a row "<phone> mic" with the note
     "Recorded on its own track" (studio-recording R122.7).
 
+### S9 Audience reactions and the session's name (owner, 2026-12-18)
+
+The people on the ask page can say how it is going, separately from notes (notes are the crew's own; reactions are what the audience
+thinks of what is on screen). Built in `server/questions/appsail/reactions.js` and `server/short-link/site/ask/`; the Mac and the crew
+page contracts are in `docs/specs/crew-catalyst-sync.md` K9 and K10. Not deployed yet.
+
+- Ask page: a card "How is it going?" above the question box: five round buttons (72 px, 56 px minimum) and a sixth `+`. A tap sends at
+  once (no account; the same device id the page uses for votes), floats the emoji up (transform and opacity only), dims that button for
+  about a second (a draining lime tint), and says "Sent". With reduced motion there is no float; the dim and the "Sent" line remain.
+  `+` opens a sheet (bottom sheet on a phone, centred card on a desktop) with 40 common emoji and a field "Or type any emoji", which
+  accepts exactly one emoji (a flag, skin tone, joined family or keycap counts as one; text is refused, here and on the server).
+  The page works in light and dark (tokens only).
+- The row is hidden while the session is closed, when reactions are off, and when the server does not send `reactions` (an older
+  server). It hides at once when the switch goes off (the live change event), and quietly if a tap ever answers 409 "Reactions are off.".
+- Server: `POST /api/questions/<code>/react {emoji, device}` (also `/session/<code>/react`). 200 `{ok, emoji}`; 400 bad device or
+  not one emoji; 409 closed session or reactions off; 429 too fast. Limits: per device a burst of 5 then one a second, per IP 600 a
+  minute (a venue is one address, so "new devices per hour" does not apply).
+- Nothing is stored per tap. Taps are counted in memory into 10-second buckets per session `{t (bucket start, ms), take (seconds into the
+  take from the co-host room's latest snapshot, else null), counts: {emoji: n}}`. A closed bucket (by its own timer) is written to the
+  Data Store table `QReaction` (code, bucket_ms bigint, take_s bigint (-1 = none), counts text JSON) and kept in memory (2000 per
+  session). A missing table keeps buckets in memory only, logged once.
+- The session's five: `QSession.reaction_set` (text, JSON array of exactly 5 distinct single emoji; default
+  `["❤️","👍","👏","😂","🤔"]`) and `QSession.reactions_on` (boolean, default on). A missing column keeps them in memory only
+  (the answer then says `"stored":"memory"`). Operators, moderators and the host choose them (K9.2). Any other emoji is still sent with `+`.
+- Ask pages learn changes live: the change event of the existing session stream carries `reactions {enabled, emoji}` and `title` once a
+  session has them, and the page applies them before its version check. The polling answers (`GET /session/<code>`, `.../public`) carry
+  the same, so a page without a stream catches up on its next poll.
+- The session's name: operators and the host name the session (K10). The ask page's big title shows it live, and the Mac saves it as
+  the session's name. 1 to 80 characters, written to `QSession.title`.
+- Console: create columns `QSession.reaction_set` (Long Text) and `QSession.reactions_on` (Boolean), and table `QReaction`
+  (`code` text, `bucket_ms` bigint, `take_s` bigint, `counts` text) by hand; until then everything works from memory.
+
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or
 a timer on the presenter's side; more than one presenter at a time.

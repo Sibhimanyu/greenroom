@@ -1,6 +1,6 @@
 'use strict';
 // The Data Store behind core.js's `store` interface (tables QSession,
-// Question, QVote; and CrewNote, CrewMessage for the crew's notes and messages). Every value that goes into a ZCQL string has already been
+// Question, QVote, QReaction; and CrewNote, CrewMessage for the crew's notes and messages). Every value that goes into a ZCQL string has already been
 // checked by rules.js (codes, digit-only ids, device ids from a safe alphabet,
 // integers), so nothing free-form is ever interpolated. Free text goes in
 // through insertRow, never through a query.
@@ -53,6 +53,7 @@ function storeFor(req) {
     code: r.code, team_code: r.team_code || '', host_key_hash: r.host_key_hash, title: r.title || '',
     is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), opened_ms: num(r.opened_ms), id: r.ROWID,
     // Never set (a session from before the setting, or the column not added yet): today's behaviour, everyone sees.
+    reaction_set: r.reaction_set || '', reactions_on: r.reactions_on == null || r.reactions_on === '' ? true : (r.reactions_on === true || r.reactions_on === 'true'),
     everyone_sees: r.everyone_sees == null || r.everyone_sees === '' ? true : (r.everyone_sees === true || r.everyone_sees === 'true'),
   });
   const question = (r) => ({
@@ -88,6 +89,46 @@ function storeFor(req) {
     async setTeamCode(code, teamCode) {
       const s = await this.getSession(code);
       if (s) await ds.table('QSession').updateRow({ ROWID: s.id, team_code: teamCode });
+    },
+    async setTitle(code, title) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, title });
+    },
+    // Audience reactions (stage-mode.md S9). QSession columns reaction_set (text, JSON array of 5 emoji) and reactions_on (boolean),
+    // table QReaction (code, bucket_ms, take_s (-1 = none), counts (JSON text)): all made by hand in the console. False when a
+    // column or the table is missing: the caller keeps the value in memory only.
+    async setReactionConfig(code, set, on) {
+      const s = await this.getSession(code);
+      if (!s) return false;
+      try { await ds.table('QSession').updateRow({ ROWID: s.id, reaction_set: JSON.stringify(set), reactions_on: on }); return true; } catch (e) {
+        if (!crewMissing(e)) throw e;
+        warnOnce('QSession.reaction_set', e);
+        return false;
+      }
+    },
+    async insertReactionBucket(code, b) {
+      try {
+        await ds.table('QReaction').insertRow({ code, bucket_ms: b.t, take_s: b.take == null ? -1 : b.take, counts: JSON.stringify(b.counts) });
+        return true;
+      } catch (e) {
+        if (!crewMissing(e)) throw e;
+        warnOnce('QReaction', e);
+        return false;
+      }
+    },
+    async listReactionBuckets(code, afterMs) {
+      const out = [];
+      for (let from = 0; ; from += 300) {
+        let rows;
+        try { rows = flat(await run(`SELECT * FROM QReaction WHERE code = '${code}' AND bucket_ms > ${Math.floor(num(afterMs))} ORDER BY bucket_ms ASC LIMIT ${from}, 300`), 'QReaction'); } catch (e) {
+          if (!crewMissing(e)) throw e;
+          warnOnce('QReaction', e);
+          return out;
+        }
+        for (const x of rows) out.push({ t: num(x.bucket_ms), take: x.take_s == null || x.take_s === '' || num(x.take_s) < 0 ? null : num(x.take_s), counts: parseReactions(x.counts) });
+        if (rows.length < 300 || out.length >= 600) break;
+      }
+      return out;
     },
     async extendSession(code, expiresAt) {
       const s = await this.getSession(code);

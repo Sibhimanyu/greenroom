@@ -129,7 +129,52 @@ function publicView(questions, deviceId, everyoneSees) {
   return questions.filter((q) => everyoneSees || mineOf(q)).map((q) => ({ q, mine: mineOf(q) }));
 }
 
+// ---- Audience reactions (stage-mode.md S9 "Audience reactions") ----
+const DEFAULT_REACTIONS = ['❤️', '👍', '👏', '😂', '🤔'];
+const REACTION_COUNT = 5;
+const MAX_CREW_TITLE = 80;
+const EMO = '\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?';
+const EMOJI_RE = new RegExp('^(?:\\p{Regional_Indicator}{2}|[0-9#*]\\uFE0F?\\u20E3|' + EMO + '(?:\\u200D' + EMO + ')*(?:[\\u{E0020}-\\u{E007E}]+\\u{E007F})?)$', 'u');
+const graphemes = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null;
+// Exactly one emoji (a flag, a skin-tone face, a family joined with ZWJ, a keycap each count as ONE), or null. Text, two emoji,
+// digits alone and anything else are refused. A bare symbol that is text by default (the heart) gets its emoji marker, so a typed
+// heart and the default heart are the same key.
+function singleEmoji(input) {
+  if (typeof input !== 'string' || !input || input.length > 40) return null;
+  const s = input.normalize('NFC');
+  if (graphemes) { let n = 0; for (const _ of graphemes.segment(s)) { if (++n > 1) return null; } }
+  if (!EMOJI_RE.test(s)) return null;
+  if (/^\p{Extended_Pictographic}$/u.test(s) && !/^\p{Emoji_Presentation}$/u.test(s)) return s + '️';
+  return s;
+}
+// {emoji: [5]} -> {ok, emoji} (five DISTINCT single emoji, in order).
+function validateReactionSet(list) {
+  if (!Array.isArray(list) || list.length !== REACTION_COUNT) return { ok: false, error: 'Pick exactly five reactions.' };
+  const out = [];
+  for (const x of list) {
+    const e = singleEmoji(x);
+    if (!e) return { ok: false, error: 'Each reaction must be one emoji.' };
+    if (out.includes(e)) return { ok: false, error: 'Each reaction must be different.' };
+    out.push(e);
+  }
+  return { ok: true, emoji: out };
+}
+// What the row holds (JSON text) -> a valid set, or the default.
+function parseReactionSet(v) {
+  try { const r = validateReactionSet(typeof v === 'string' ? JSON.parse(v) : v); if (r.ok) return r.emoji; } catch (_) { /* default */ }
+  return DEFAULT_REACTIONS.slice();
+}
+// The name an operator gives the session: 1 to 80 characters once cleaned.
+function validateCrewTitle(t) {
+  if (typeof t !== 'string') return { ok: false, error: 'Type a name first.' };
+  const title = cleanText(t);
+  if (!title) return { ok: false, error: 'Type a name first.' };
+  if (title.length > MAX_CREW_TITLE) return { ok: false, error: `Keep the name to ${MAX_CREW_TITLE} characters or fewer.` };
+  return { ok: true, title };
+}
+
 module.exports = {
+  DEFAULT_REACTIONS, REACTION_COUNT, MAX_CREW_TITLE, singleEmoji, validateReactionSet, parseReactionSet, validateCrewTitle,
   MAX_REPLY, cleanReply, cleanEdit, publicView,
   CODE_LENGTH, SESSION_TTL_MS, LEGACY_TTL_MS, TOUCH_EVERY_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
   makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,

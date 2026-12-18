@@ -137,3 +137,53 @@ Errors: 400 bad action/ids/text, 403 no token or role, 404 "That question is gon
 Every success also sends the crew stream a `question` event `{action, by:{id,name}, at, id?, text?, reply?, status?, cleared?, on?}` so the
 page can update its list at once, before the Mac's next snapshot. A crew-added question shows on the Mac as an audience question
 (the Mac keeps authors only for questions it added itself).
+
+## K9 Audience reactions (owner, 2026-12-18)
+
+The audience sends reactions from the ask page (stage-mode.md S9 "Audience reactions"). They are not notes. The server counts them;
+the crew page shows them live; the Mac saves them into the session. Built locally (`appsail/reactions.js`, `cohost.js`), not deployed.
+
+**K9.1 Crew stream** (operators and moderators alike, both streams): SSE event `reactions`, at most once a second and only while taps
+came in: `{t, recent: {emoji: n}, total: {emoji: n}}`. `t` is server ms; `recent` is the taps of the last 10 s before `t`; `total` is
+all taps since the server began counting this session (resets if the server restarts). When taps stop no event follows, so the page
+treats `recent` as valid for 10 s from `t` and fades to zero by itself. Emoji are any single emoji (the five defaults and whatever came
+in through `+`); show the session's five by name and the rest as "other" or a top-few list.
+
+**K9.2 Choosing the five and the switch.** `POST /api/cohost/<code>/reaction-set` (header `X-Cohost-Token` or `?t=`, or the host key).
+Body `{enabled?: bool, emoji?: [5]}`, at least one field. `emoji` is exactly 5 DISTINCT single emoji (flags, skin tones and joined
+sequences count as one; a text-style heart is normalised to the emoji heart `❤️`). Allowed for every crew member (operators and
+moderators) and the host. Answers `{ok, enabled, emoji}` (plus `stored: "memory"` when the columns are missing); 400 `{error}` for a bad
+body; 403 for no token; 429 past 30 a minute. `GET` on the same path answers `{ok, enabled, emoji}`.
+The change is pushed to: the ask pages (their change event, so the row appears, changes or hides with no reload), every crew stream
+as event `reactionSet` `{enabled, emoji, by?: {id, name}}`, and the Mac's host stream as a nudge (K9.4). A crew stream also gets one
+`reactionSet` when it connects, so a page always starts with the right five. Off keeps the five; on again brings them back.
+The crew page UI: a picker of five slots (tap a slot, pick an emoji, no duplicates) and an on/off switch, in the console for both roles.
+
+**K9.3 The Mac saves them.** `GET /api/cohost/<code>/reactions?after=<bucket_ms>` (host key only) answers
+`{buckets: [{t, take, counts}], last, more, open}`: the CLOSED 10-second buckets with `t > after`, oldest first, at most 500 (`more`
+true when there are more; call again with `after = last`). `take` is seconds into the take at the bucket's start (null when no take was
+running). `open` is the bucket still filling (`{t, take, counts}` or null): read it once at End session and save it too. Buckets are
+read from the Data Store as well as memory, so a server restart loses at most the open bucket. Save them into the session folder as
+`reactions.json` (`{buckets: [...]}`, keyed by `t`, merge by `t`), for the editor's timeline and the report. Call it when a
+`{type:"reactions"}` nudge arrives, on connect, and at End session.
+
+**K9.4 Host stream nudges.** The host stream (`event: host`) carries frames with `seq: 0` and NO SSE id, so they never move the Mac's
+action position (the same as `record`):
+`{type: "reactions", data: {}}` (at most every 5 s, after a bucket closed: pull K9.3),
+`{type: "reactionSet", data: {enabled, emoji}}` (the crew changed the five or the switch: mirror it in the Mac's console),
+`{type: "title", data: {title, by}}` (K10).
+Ignore unknown types.
+
+## K10 The session's name (owner, 2026-12-18)
+
+Operators and the host name the session. The ask page shows the name as its big title, live; the Mac saves it as the session's name.
+
+`POST /api/cohost/<code>/title` (crew token or host key) body `{title}`; answers `{ok, title}` with the cleaned title (control
+characters out, spaces collapsed). 1 to 80 characters (400 `{error}` otherwise). A moderator gets 403 `That needs an operator.`; no
+token 403; 429 past 10 a minute. It writes `QSession.title` (the existing column), so a reload of the ask page shows it too.
+The host can also set it with its own key: `POST /api/questions/session/<audience code>/title {title}`.
+Pushed to: the ask pages (change event `title`, and `title` in the polling answers), every crew stream as event
+`title` `{title, by: {id, name}}`, and the Mac's host stream as the nudge `{type:"title", data:{title, by}}`: the Mac sets the
+session's name from it (`by.id` is `host` when the Mac's own host key did it). The crew page shows the current title as an editable
+field for operators (read-only for moderators); its current value comes from the `state` snapshot's title if the Mac sends one, else the
+last `title` event.

@@ -27,7 +27,7 @@ const MAX_REPLY = 500;      // rules.js
 const MAX_QUESTION = 280;   // the audience limit (rules.js)
 
 const RATE = {
-  actionsPerMinute: 120, chunksPerMinute: 400, pollsPerMinute: 120, uploadsPerHour: 12,
+  titlesPerMinute: 10, reactionSetsPerMinute: 30, actionsPerMinute: 120, chunksPerMinute: 400, pollsPerMinute: 120, uploadsPerHour: 12,
   previewMinGapMs: 250, levelsMinGapMs: 250, stateMinGapMs: 50,
 };
 const MAX_STREAMS_PER_COHOST = 2;

@@ -212,7 +212,7 @@ struct EditorTransport: View {
     var body: some View {
         HStack(spacing: 8) {
             playControls
-            if vm.isExporting {
+            if vm.isExportingHere {
                 ProgressView(value: vm.exportProgress).frame(width: 120)
                 Text("\(Int(vm.exportProgress * 100))%").font(.caption.monospaced())
                 Button("Cancel") { vm.cancelExport() }

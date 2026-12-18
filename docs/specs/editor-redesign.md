@@ -612,3 +612,29 @@ Differences from the design:
 - `scripts/render/editor-p1.sh` and `editor-layers.sh` did not compile before P6 (they miss files the lanes and layers need
   since P4 and P5); they were left as they were.
 
+
+## P7: a save runs on while you do something else
+
+Owner report: a 46 minute Stage take (screen, two cameras, Follow person) took tens of minutes to save and held the owner in
+the editor the whole time (Back did nothing). Pure decisions: `App/Editor/EditorSaveRules.swift`, `StayAwakeRules`
+(`Tests/EditorSaveRulesTests.swift`).
+
+- R91 Done: Leaving the editor is never blocked by a save. Back, the Edit/Watch switch and every other road out work; the
+  save keeps running and keeps its edits (they are in its recipe, and the take's edit file is written when it begins and when
+  the video closes). When the take being saved is the one open, Back closes it without the "unsaved edits" question.
+  Only a second save is refused, with "A save is already running."
+- R92 Done: When a save ends it closes the open video only if that is still the take it saved. If another video was opened
+  meanwhile it is left alone and a toast says "Saved <take>". With nothing open, the saved card is set and shows the next
+  time the editor page is up.
+- R93 Done: While a save runs and the editor is not showing that take, a small card at the window's bottom right, over every
+  page, says "Saving <take>... 37%" with a thin bar and Cancel. Clicking the words opens that take in the editor again (its
+  edits come back from the edit file); there the save's own progress shows as before.
+- R94 Done: A running save holds the Mac awake (idle system and display sleep), reason "Greenroom is saving an edit",
+  released on success, failure and cancel (`EditorViewModel.isExporting` drives it).
+- R95 Done: Quitting while a save runs asks "A save is still running. Quit and stop it?" (Quit and Stop / Keep Saving); a
+  system logout or restart does not ask. Quit and Stop cancels the save and removes its half-made folder.
+- R96 Done: A save that ends while the owner is elsewhere (another page, or Greenroom behind another app) posts a macOS
+  banner "Saved <take>" (or "Could not save <take>" with the reason), through `Notifier.post` (asks for permission the way
+  the rest of the app does). A failure also sets the editor's error message.
+
+Not checked in the running app: all of the above (build and unit tests only).

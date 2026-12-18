@@ -185,7 +185,7 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
                     model: model, actions: actions,
                     isEditing: isEditing, onMode: onMode,
                     canUndo: editor.canUndo, canRedo: editor.canRedo,
-                    canSave: !editor.isExporting && editor.hasVideo && editor.hasUnsavedEdits,
+                    canSave: editor.hasVideo && editor.hasUnsavedEdits,
                     onUndo: { editor.undo() }, onRedo: { editor.redo() },
                     onSave: { editor.showExportOptions = true },
                     onShare: { showShare.toggle() },

@@ -83,13 +83,13 @@ struct EditorSupport: ViewModifier {
     }
 
     private func handleBack() {
-        guard !vm.isExporting, vm.savedExportURL == nil else { return }
-        if !vm.hasVideo {
-            onBack()
-        } else if vm.hasUnsavedEdits {
-            chrome.showDiscardConfirm = true
-        } else {
-            vm.closeVideo()
+        // A save never holds the owner in the editor: it runs on without the open video (editor-redesign R91).
+        switch EditorSaveRules.back(hasVideo: vm.hasVideo, hasUnsavedEdits: vm.hasUnsavedEdits,
+                                    savedCardUp: vm.savedExportURL != nil, savingThisTake: vm.isExportingHere) {
+        case .ignore: break
+        case .leavePage: onBack()
+        case .askAboutEdits: chrome.showDiscardConfirm = true
+        case .closeVideo: vm.closeVideo()
         }
     }
 }
@@ -213,16 +213,16 @@ struct EditStage: View {
             // Saving takes a while (two encode passes with effects): make the
             // progress impossible to miss.
             .overlay {
-                if vm.isExporting {
+                if vm.isExportingHere {
                     ZStack {
                         Color.black.opacity(0.55)
                         VStack(spacing: 14) {
                             ProgressView(value: vm.exportProgress)
                                 .progressViewStyle(.circular)
                                 .controlSize(.large)
-                            Text("Saving\u{2026} \(Int(vm.exportProgress * 100))%")
+                            Text("Saving\u{2026} \(EditorSaveRules.percent(vm.exportProgress))%")
                                 .font(.title3.weight(.semibold))
-                            Text("Your edits are being put into the video.")
+                            Text("Your edits are being put into the video. You can leave; it keeps saving.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Button("Cancel") { vm.cancelExport() }
@@ -337,7 +337,7 @@ final class EditorKeyMonitor {
 
     @MainActor
     private static func handle(_ event: NSEvent, vm: EditorViewModel) -> Bool {
-        guard vm.hasVideo, vm.savedExportURL == nil, !vm.isExporting,
+        guard vm.hasVideo, vm.savedExportURL == nil, !vm.isExportingHere,
               let window = event.window,
               window.styleMask.contains(.titled), window.attachedSheet == nil,
               window.title == "Greenroom" else { return false }

@@ -89,7 +89,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
-            guard let coordinator = CoordinatorController.shared else { return .terminateNow }
+            // A save that is still running dies with the app: ask first (editor-redesign R95). A system
+            // logout or restart gets no question.
+            let quitReason = NSAppleEventManager.shared().currentAppleEvent?
+                .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
+            var savingEditor: EditorViewModel?
+            if let editor = EditorViewModel.current, editor.isExporting, !LiveExit.isSystemEnd(quitReason: quitReason) {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = EditorSaveRules.quitTitle
+                alert.informativeText = EditorSaveRules.quitMessage
+                alert.alertStyle = .warning
+                alert.addButton(withTitle: "Quit and Stop")
+                alert.addButton(withTitle: "Keep Saving")
+                guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+                savingEditor = editor
+            }
+            guard let coordinator = CoordinatorController.shared else { savingEditor?.abandonSaveForQuit(); return .terminateNow }
             // Before prepareForTermination, not after: that begins tearing the
             // session down, so asking afterwards would be asking about something
             // already half-ended.
@@ -99,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
             let systemEnding = LiveExit.isSystemEnd(quitReason: reason)
             guard coordinator.confirmQuitWhileLive(systemEnding: systemEnding) else { return .terminateCancel }
+            savingEditor?.abandonSaveForQuit()
             coordinator.prepareForTermination()
             // A recording gets a graceful, WAITED-FOR finish before this
             // process exits, and the cameras and screen capture are stopped,

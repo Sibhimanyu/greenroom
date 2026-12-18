@@ -332,6 +332,8 @@ struct ContentView: View {
                    minHeight: max(0, heldMinHeight - Self.titleBarCredit), maxHeight: .infinity)
             .overlay(alignment: .topLeading) { pageLayers }
             .clipped()
+            // A save outlives the editor page: its progress stays in view everywhere else (editor-redesign R93).
+            .overlay(alignment: .bottomTrailing) { saveIndicator }
         // The toolbar: Back (and \u{2318}[) on a page, Sessions / Setup guide /
         // Settings on Home. One unified toolbar on every page, so the title bar
         // never changes height during a page change. Subtitle only, never a
@@ -415,6 +417,24 @@ struct ContentView: View {
     /// Home and the pages, one over the other. Mounted by state (not by
     /// `onPage`) so the outgoing one stays up for the whole change, and so a
     /// new page is mounted already at opacity 0.
+    @ViewBuilder private var saveIndicator: some View {
+        if EditorSaveRules.showsIndicator(saving: editor.isExporting, progressShownHere: editor.isExportingHere) {
+            SaveProgressPill(name: editor.exportingName, fraction: editor.exportProgress,
+                             open: { returnToSavingTake() },
+                             cancel: { editor.cancelExport() })
+                .padding(16)
+                .transition(.opacity)
+        }
+    }
+
+    /// Back to the take being saved: its editor page, with its edits (they were written when the save began).
+    private func returnToSavingTake() {
+        guard let take = editor.exportingSource else { return }
+        let folder = take.deletingLastPathComponent()
+        coordinator.mainPage = .editor(folder.path)
+        Task { await editor.load(url: take) }
+    }
+
     private var pageLayers: some View {
         ZStack(alignment: .topLeading) {
             if homeMounted {

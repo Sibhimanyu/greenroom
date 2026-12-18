@@ -217,7 +217,28 @@ final class EditorViewModel: ObservableObject {
     }
 
     // MARK: export
-    @Published var isExporting = false
+    @Published var isExporting = false {
+        didSet { saveAwake.update(editorSaving: isExporting) }
+    }
+    /// The take being saved (the original, as the recipe renders from it) and its name for the indicator and banners.
+    /// They outlive the editor's open video: a save keeps running when the owner leaves (editor-redesign R91).
+    @Published private(set) var exportingSource: URL?
+    @Published private(set) var exportingName = ""
+    /// Holds the Mac awake while a save runs (StayAwakeRules, editor-redesign R94).
+    private lazy var saveAwake = StayAwake(
+        hold: .editorSave, log: { CoordinatorController.sessionLog($0) },
+        beginLine: "Keeping the Mac awake while saving an edit.",
+        endLine: "The Mac may sleep again (the save ended).")
+    private var exportFolder: URL?
+    /// The one editor of the app (set when it is made): the app delegate asks it before quitting.
+    static weak var current: EditorViewModel?
+
+    init() { Self.current = self }
+
+    /// The save's progress belongs in the editor only while it shows the take being saved.
+    var isExportingHere: Bool {
+        EditorSaveRules.showsProgressHere(saving: isExporting, savingSource: exportingSource, openSource: sourceURL)
+    }
     @Published var exportProgress: Double = 0
     @Published var exportMessage: String?
     @Published var errorMessage: String?
@@ -1536,6 +1557,11 @@ final class EditorViewModel: ObservableObject {
 
     func exportPanelAndRun() {
         guard sourceURL != nil, let recipe = currentRecipe() else { return }
+        // Only a second save is refused; leaving the editor never is (editor-redesign R91).
+        guard EditorSaveRules.canStart(saveRunning: isExporting) else {
+            errorMessage = EditorSaveRules.alreadyRunning
+            return
+        }
         // Save writes the take's edit document first and renders from the original take: the edit stays re-openable.
         saveEditDocument()
         let format = exportFormat
@@ -1556,6 +1582,10 @@ final class EditorViewModel: ObservableObject {
         }
         let outputURL = folder.appendingPathComponent(name).appendingPathExtension(format.fileExtension)
 
+        let takeName = Self.takeName(for: originalURL)
+        exportingSource = originalURL
+        exportingName = takeName
+        exportFolder = folder
         isExporting = true
         exportProgress = 0
         exportMessage = nil
@@ -1571,21 +1601,47 @@ final class EditorViewModel: ObservableObject {
                     }
                 }
                 isExporting = false
+                exportFolder = nil
                 EditorConfig.writeMetadata(forEditIn: folder, source: originalURL)
-                // The editing session is finished: return to the editor's
-                // start page, with the saved file offered in a popup card.
-                closeVideo()
-                savedExportURL = outputURL
+                finishSave(of: originalURL, name: takeName, to: outputURL)
             } catch is CancellationError {
                 isExporting = false
+                exportFolder = nil
                 exportMessage = nil
                 try? FileManager.default.removeItem(at: folder)
             } catch {
                 isExporting = false
+                exportFolder = nil
                 try? FileManager.default.removeItem(at: folder)
                 errorMessage = "Export failed: \(error.localizedDescription)"
+                if EditorSaveRules.shouldNotify(viewerOnThisTake: sourceURL == originalURL, appActive: NSApp.isActive) {
+                    Notifier.post(title: EditorSaveRules.failedTitle(takeName), body: error.localizedDescription)
+                }
             }
         }
+    }
+
+    /// A save finished. The editor may have moved on since it began: close the video only when it is still the saved
+    /// take, never a different one opened later (editor-redesign R92).
+    private func finishSave(of originalURL: URL, name: String, to outputURL: URL) {
+        let notify = EditorSaveRules.shouldNotify(viewerOnThisTake: sourceURL == originalURL, appActive: NSApp.isActive)
+        switch EditorSaveRules.finish(openSource: sourceURL, savedFrom: originalURL) {
+        case .closeAndShowCard:
+            // The editing session is finished: return to the editor's start page, with the saved file offered in a card.
+            closeVideo()
+            savedExportURL = outputURL
+        case .showCard:
+            savedExportURL = outputURL
+        case .toastOnly:
+            exportMessage = EditorSaveRules.savedTitle(name)
+        }
+        if notify { Notifier.post(title: EditorSaveRules.savedTitle(name), body: EditorSaveRules.savedBody) }
+    }
+
+    /// Quit asked to stop the save: cancel it and take its half-made folder away now, as the process is ending.
+    func abandonSaveForQuit() {
+        exportTask?.cancel()
+        if let exportFolder { try? FileManager.default.removeItem(at: exportFolder) }
     }
 
     func cancelExport() {
@@ -1595,9 +1651,13 @@ final class EditorViewModel: ObservableObject {
     /// "<source name> (edited)" — the prefill for the export's Save-as name.
     func defaultExportName() -> String {
         guard let sourceURL else { return "Recording (edited)" }
-        // The name someone gave the take, when it has one (editor-redesign R13).
-        let named = SessionMetadata.load(in: sourceURL.deletingLastPathComponent()).name(for: sourceURL)
-        return (named ?? sourceURL.deletingPathExtension().lastPathComponent) + " (edited)"
+        return Self.takeName(for: sourceURL) + " (edited)"
+    }
+
+    /// The name someone gave the take, when it has one (editor-redesign R13), else its file name.
+    static func takeName(for url: URL) -> String {
+        let named = SessionMetadata.load(in: url.deletingLastPathComponent()).name(for: url)
+        return named ?? url.deletingPathExtension().lastPathComponent
     }
 
     /// Closes the editing session entirely — back to the empty "Load a video"
@@ -1641,8 +1701,11 @@ final class EditorViewModel: ObservableObject {
         history.clear()
         playhead = 0
         isCropping = false
-        errorMessage = nil
-        exportMessage = nil
+        // A save that runs on keeps its say (a failure or "saved" arrives after the video is closed).
+        if !isExporting {
+            errorMessage = nil
+            exportMessage = nil
+        }
         lastExportURL = nil
         savedDocument = TakeEditDocument()
     }

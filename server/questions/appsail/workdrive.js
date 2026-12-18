@@ -21,11 +21,38 @@ const REFRESH_LEAD_MS = 2 * 60 * 1000;
 class WdError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
+// The pages Zoho's consent lands on (connected, or why not): a Greenroom card in the portal's tokens (app.css, DESIGN.md), light and dark.
+const PAGE_CSS = ':root{--bg:#FAFAF7;--soft:#FFFFFF;--ink:#101828;--body:#475467;--faint:#667085;--line:#EAECF0;--green:#78C000;--green-text:#2F6118;--on-green:#101828;--tint:#EEF6DC;--warn-bg:#FEF6E7;--warn:#96600A;--shadow:0 12px 40px rgba(16,24,40,.10);color-scheme:light dark}' +
+  '@media (prefers-color-scheme:dark){:root{--bg:#0F1115;--soft:#171A20;--ink:#F2F4F7;--body:#C5CBD5;--faint:#98A2B3;--line:#2A2F38;--green:#72B60C;--green-text:#8FD14F;--tint:#1E2A12;--warn-bg:#2B2210;--warn:#F0B24A;--shadow:0 12px 40px rgba(0,0,0,.5)}.logo-l{display:none}.logo-d{display:block!important}}' +
+  '*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:auto 1fr auto;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
+  'background-image:radial-gradient(60rem 30rem at 50% -10%,var(--tint),transparent 70%)}' +
+  'header{padding:20px 28px}header img{height:26px;display:block}.logo-d{display:none}' +
+  'main{display:grid;place-items:center;padding:24px}' +
+  '.card{width:min(440px,100%);background:var(--soft);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:40px 36px 32px;text-align:center}' +
+  '.pair{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:24px}' +
+  '.tile{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--bg);border:1px solid var(--line)}.tile img{width:30px;height:30px}' +
+  '.link{display:flex;gap:5px}.link i{width:6px;height:6px;border-radius:50%;background:var(--line)}.ok .link i{background:var(--green)}' +
+  '.badge{width:56px;height:56px;border-radius:50%;display:grid;place-items:center}.ok .badge{background:var(--green);color:var(--on-green)}.no .badge{background:var(--warn-bg);color:var(--warn)}' +
+  'h1{font-size:24px;line-height:1.25;letter-spacing:-.01em;margin:0 0 10px}p{margin:0 auto;max-width:30ch;color:var(--body)}' +
+  '.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;margin-top:28px;border-radius:12px;background:var(--green);color:var(--on-green);font-weight:700;text-decoration:none}' +
+  '.btn:focus-visible{outline:3px solid var(--green-text);outline-offset:3px}.hint{margin-top:14px;font-size:13px;color:var(--faint)}' +
+  'footer{padding:20px;text-align:center;font-size:13px;color:var(--faint)}' +
+  '@media (prefers-reduced-motion:no-preference){.ok .link i{animation:p 1.4s ease-in-out infinite}.ok .link i:nth-child(2){animation-delay:.15s}.ok .link i:nth-child(3){animation-delay:.3s}@keyframes p{0%,100%{opacity:.35}50%{opacity:1}}}';
+const TICK = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const BANG = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6"/><path d="M12 17h.01"/></svg>';
+const DRIVE = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" style="color:var(--body)"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2h7A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>';
 const page = (title, message, ok) => ({
   status: ok ? 200 : 400,
-  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>` +
-    '<style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7f4;color:#1c1f1a}main{max-width:26rem;padding:2rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0;color:#4a4f45;line-height:1.5}</style></head>' +
-    `<body><main><h1>${title}</h1><p>${message}</p></main></body></html>`,
+  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Greenroom</title>` +
+    '<link rel="icon" href="/favicon.svg"><style>' + PAGE_CSS + '</style></head>' +
+    '<body><header><a href="/app/" aria-label="Greenroom home"><img class="logo-l" src="/logo.svg" alt="Greenroom"><img class="logo-d" src="/logo-dark.svg" alt=""></a></header>' +
+    `<main><section class="card ${ok ? 'ok' : 'no'}" role="${ok ? 'status' : 'alert'}">` +
+    '<div class="pair"><div class="tile"><img src="/mark.svg" alt=""></div><div class="link"><i></i><i></i><i></i></div>' +
+    `<div class="badge">${ok ? TICK : BANG}</div><div class="link"><i></i><i></i><i></i></div><div class="tile">${DRIVE}</div></div>` +
+    `<h1>${title}</h1><p>${message}</p>` +
+    (ok ? '<a class="btn" href="/app/">Go to your sessions</a><p class="hint">Or close this tab: the Mac app has already picked it up.</p>'
+        : '<a class="btn" href="/app/account/">Try again from your account</a>') +
+    '</section></main><footer>Greenroom keeps your sessions in your own WorkDrive.</footer></body></html>',
 });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -116,7 +143,7 @@ function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.e
       if (have) await lib.update('WorkDriveLink', have.id, row); else await lib.insert('WorkDriveLink', { ...row, created: now });
     } catch (e) { console.error('workdrive store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false); }
     cache.delete(String(userId));
-    return page('WorkDrive is connected', 'WorkDrive is connected. You can close this tab and go back to Greenroom.', true);
+    return page('WorkDrive is connected', 'Greenroom can now save and share your sessions through your WorkDrive.', true);
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {} }) {

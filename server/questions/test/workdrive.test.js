@@ -63,10 +63,10 @@ async function connected(s) {
   return s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'CODE1', state: t, 'accounts-server': 'https://accounts.zoho.in', location: 'in' } });
 }
 
-test('callback: exchanges the code with the secret, stores the refresh token ENCRYPTED, and shows a plain page', async () => {
+test('callback: exchanges the code with the secret, stores the refresh token ENCRYPTED, and shows the connected page', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
   const r = await connected(s);
-  assert.equal(r.status, 200); assert.match(r.html, /WorkDrive is connected\. You can close this tab and go back to Greenroom\./);
+  assert.equal(r.status, 200); assert.match(r.html, /WorkDrive is connected/); assert.match(r.html, /Go to your sessions/);
   const call = s.calls[0];
   assert.equal(call.url, 'https://accounts.zoho.in/oauth/v2/token');
   const sent = new URLSearchParams(call.opts.body);

@@ -86,8 +86,13 @@ final class LiveWorkDriveClient: WorkDriveClient {
     private func teamMemberID() async throws -> String {
         if let t = cachedTeamMember { return t }
         let user = try await currentUser()
-        let teams = json(try await send(try await request("GET", "users/\(user.zuid)/teams")))["data"] as? [[String: Any]] ?? []
-        guard let team = teams.first?["id"] as? String else { throw ShareProblem.other("Your Zoho account has no WorkDrive team.") }
+        let raw = try await send(try await request("GET", "users/\(user.zuid)/teams"))
+        let teams = json(raw)["data"] as? [[String: Any]] ?? []
+        guard let team = teams.first?["id"] as? String else {
+            // Show what WorkDrive actually answered (team names and ids only; no tokens), so a live failure can be read.
+            let said = String(data: raw.prefix(400), encoding: .utf8) ?? ""
+            throw ShareProblem.other("Your Zoho account has no WorkDrive team. WorkDrive said: \(said)")
+        }
         let me = json(try await send(try await request("GET", "teams/\(team)/currentuser")))["data"] as? [String: Any]
         guard let id = me?["id"] as? String else { throw ShareProblem.other("WorkDrive did not say who you are in your team.") }
         cachedTeamMember = id

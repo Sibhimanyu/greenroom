@@ -235,10 +235,16 @@ final class LiveWorkDriveClient: WorkDriveClient {
             let result = try await streamer.run(r)
             if let failure = result.failure {
                 let e = ShareProblemRules.zohoError(in: failure.body)
+                #if DEBUG
+                // Live diagnosis (2026-12-18): the debug test's download came back "connect again"; show what WorkDrive said.
+                let said = String(data: failure.body.prefix(300), encoding: .utf8) ?? ""
+                throw ShareProblem.other("WorkDrive refused the download (\(failure.status)) at \(r.url?.host ?? "?"): \(said)")
+                #else
                 throw ShareProblemRules.map(status: failure.status, zohoID: e.id, text: e.text)
+                #endif
             }
             return result.total
-        } catch { throw ShareProblemRules.map(error: error) }
+        } catch let p as ShareProblem { throw p } catch { throw ShareProblemRules.map(error: error) }
     }
 
     func trash(id: String) async throws {

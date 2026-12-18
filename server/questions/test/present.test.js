@@ -1058,15 +1058,12 @@ test('rules: the bar on the big screen shows only while live, full screen and th
   assert.strictEqual(Rules.exitBarView().visible, false);
 });
 
-test('rules: a closed controls window shows the bar once for 4 s with Open controls lit', () => {
+test('rules: closing the controls window never shows the bar on the big screen by itself; Open controls is lit when the mouse moves there', () => {
   const closed = { live: true, fullscreen: true, controlsOpen: false, msSinceMove: null, hover: false };
-  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 0 }), { visible: true, alert: true });
-  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 3999 }), { visible: true, alert: true });
-  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 4000 }), { visible: false, alert: false });
-  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: null }), { visible: false, alert: false });
-  assert.strictEqual(Rules.exitBarView({ ...closed, controlsOpen: true, msSinceControlsClosed: 10 }).alert, false);   // it came back
-  assert.strictEqual(Rules.exitBarView({ ...closed, live: false, msSinceControlsClosed: 10 }).visible, false);
-  assert.strictEqual(Rules.exitBarView({ ...closed, fullscreen: false, msSinceControlsClosed: 10 }).visible, false);
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 0 }), { visible: false, alert: false });
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 3999 }), { visible: false, alert: false });
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceMove: 100 }), { visible: true, alert: true });
+  assert.deepStrictEqual(Rules.exitBarView({ ...closed, controlsOpen: true, msSinceMove: 100 }), { visible: true, alert: false });
 });
 
 test('rules: the bar offers Open controls only when the controls window is not open; S stops only with the bar showing', () => {

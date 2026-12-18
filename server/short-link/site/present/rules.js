@@ -827,8 +827,10 @@
     o = o || {};
     const on = !!o.live && !!o.fullscreen;
     const within = (v, ms) => typeof v === "number" && isFinite(v) && v >= 0 && v < ms;
-    const alert = on && !o.controlsOpen && within(o.msSinceControlsClosed, BAR.alertMs);
-    return { visible: on && (alert || !!o.hover || within(o.msSinceMove, BAR.hideMs)), alert };
+    // Closing the laptop controls never shows anything on the big screen by itself (owner, 2026-12-18: the audience would see it). The
+    // bar shows only when the presenter's own mouse moves there; "Open controls" is then lit if no controller is open.
+    const alert = on && !o.controlsOpen && within(o.msSinceMove, BAR.hideMs);
+    return { visible: on && (!!o.hover || within(o.msSinceMove, BAR.hideMs)), alert };
   };
   Rules.exitBarButtons = function (o) { return { stop: true, exit: true, controls: !(o && o.controlsOpen) }; };
   // S is Stop only while the bar is showing and no modifier is held.

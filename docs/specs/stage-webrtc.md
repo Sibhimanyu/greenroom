@@ -590,7 +590,7 @@ Problem: if the controls window (S13.8) is closed by accident, or the presenter 
   and "Open controls" (`ctlOpen()`, only while the controls window is not open). Resting the pointer on the bar keeps it. The cursor hides with it.
   Before any movement nothing shows, so the audience sees nothing. S stops while the bar shows (not with Cmd/Ctrl/Alt); Esc is the browser's. Fade
   0.18 s; reduced motion: plain show/hide. Decisions: `rules.js` `exitBarView`, `exitBarButtons`, `exitBarKey`, `exitBarMoved`.
-- Controls window closed while live: `win.closed` is polled every 200 ms; on open to closed the bar shows once for 4 s with Open controls lit.
+- Controls window closed while live: `win.closed` is polled every 200 ms; on open to closed nothing shows on the big screen (owner, 2026-12-18: the audience would see it); the next time the presenter moves the mouse there the bar shows with Open.
   Nothing is sent to the Mac.
 - Never in the capture: the capture is the laptop screen (`getDisplayMedia`, whole monitor; a capture of the big screen is refused by `shareVerdict`);
   the big-screen tab only plays it in a local `<video>`, and the stream goes straight to the track sender with no canvas of the page. The bar sends

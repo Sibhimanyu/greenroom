@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The Sessions page opens on this, so its window can grow without
             // waiting on a walk of the recordings folder.
             RecordingsView.prewarm()
+            // A share upload that was running when the app quit carries on (docs/specs/workdrive-sharing.md W22).
+            ShareController.resumeIfNeeded()
             // What each key does, and its default, is in ShortcutModel; the
             // bindings are Settings -> Shortcuts. ShortcutRuntime registers them
             // and keeps them registered as they change.
@@ -82,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated {
             for url in urls where url.scheme?.lowercased() == "greenroom" {
+                // greenroom://oauth/zoho is the Zoho sign-in coming back; the sign-in session reads it itself.
+                if url.host?.lowercased() == "oauth" { continue }
                 CoordinatorController.shared?.handleZoomURL(url)
             }
         }

@@ -47,6 +47,7 @@ struct SettingsView: View {
         case "account": return 560
         case "zoom": return 640
         case "youtube": return 640
+        case "workdrive": return 480
         default: return 730
         }
     }
@@ -94,6 +95,11 @@ struct SettingsView: View {
                 .settingsPageClip()
                 .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
                 .tag("youtube")
+
+            ZohoSettingsTab()
+                .settingsPageClip()
+                .tabItem { Label("WorkDrive", systemImage: "externaldrive.badge.icloud") }
+                .tag("workdrive")
 
             CuesSettingsTab()
                 .settingsPageClip()

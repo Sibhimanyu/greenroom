@@ -193,6 +193,12 @@ struct RecordingsView: View {
     /// because they are live.
     @State private var confirmingTrash: (ids: [String], skipped: Int)?
     @State private var renaming: Session?
+    /// Share with a Greenroom user through WorkDrive (docs/specs/workdrive-sharing.md).
+    @State private var shareRequest: ShareRequest?
+    /// The sidebar's Shared item is picked: the Shared page stands in for the grid.
+    @AppStorage("sessionsShowShared") private var showShared = false
+    /// A downloaded share to open as soon as the next scan has it.
+    @State private var pendingOpenPath: String?
     @State private var renameDraft = ""
     @State private var renamingVideo: (upload: SessionMetadata.Upload, folder: URL)?
     @State private var videoTitleDraft = ""
@@ -256,7 +262,7 @@ struct RecordingsView: View {
             // its search field in the window toolbar. Filters live here, so
             // Back finds them; the grid scrolls back to the last opened card.
             if detailSession == nil {
-                grid
+                if showShared { SharedPage() } else { grid }
             }
             if let session = detailSession {
                 detailPage(session)
@@ -444,6 +450,10 @@ struct RecordingsView: View {
 
     var body: some View {
         layers
+        .modifier(ShareHooks(request: $shareRequest, onSharedChanged: { path in
+            if let path { pendingOpenPath = path }
+            reload()
+        }))
         .sheet(isPresented: $review.showingSetup) {
             AnalysisSetupPanel(done: { review.showingSetup = false })
         }
@@ -605,6 +615,9 @@ struct RecordingsView: View {
                 NSWorkspace.shared.activateFileViewerSelecting(
                     [session.folder ?? session.primaryTake?.url ?? SessionFolders.recordingsDirectory])
             }
+            if session.folder != nil {
+                Button("Share with a Greenroom user\u{2026}") { requestShare(session) }
+            }
             if let take = session.primaryTake, let upload = take.upload, let url = URL(string: upload.url) {
                 Divider()
                 Button("Open on YouTube") { NSWorkspace.shared.open(url) }
@@ -653,6 +666,7 @@ struct RecordingsView: View {
         model.canRename = session.folder != nil
         model.canTrash = take != nil
         model.canEdit = take != nil
+        model.folderPath = session.folder?.path
         return model
     }
 
@@ -756,6 +770,13 @@ struct RecordingsView: View {
         return .ready(engine: engine, leavesMac: leaves)
     }
 
+    private func requestShare(_ session: Session) {
+        guard let folder = session.folder else { return }
+        shareRequest = ShareRequest(
+            folder: folder, title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle),
+            lengthSeconds: session.primaryTake.flatMap { thumbnails.durations[$0.url] }.flatMap { $0 > 0 ? $0 : nil })
+    }
+
     private func inspectorActions(_ session: Session) -> SessionInspectorActions {
         let take = selection
         let upload = take?.upload
@@ -827,6 +848,7 @@ struct RecordingsView: View {
                 [take?.url ?? session.folder ?? SessionFolders.recordingsDirectory])
         }
         actions.trash = { if let take { confirmingDelete = take } }
+        actions.shareToGreenroom = { requestShare(session) }
         actions.edit = {
             guard let take else { return }
             let at = playhead
@@ -1634,7 +1656,11 @@ struct RecordingsView: View {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
         let entries = contents(of: root)
-        let folders = entries.filter { isDirectory($0) && $0.lastPathComponent != "clips" }
+        // "Shared" holds the sessions downloaded from WorkDrive, one folder each (docs/specs/workdrive-sharing.md W44);
+        // they are listed like any other session.
+        let sharedHome = root.appendingPathComponent("Shared", isDirectory: true)
+        let folders = entries.filter { isDirectory($0) && $0.lastPathComponent != "clips" && $0.lastPathComponent != "Shared" }
+            + contents(of: sharedHome).filter { isDirectory($0) }
         var found: [Session] = folders.compactMap { folder in
             let all = Self.recordings(in: folder)
             let recordings = all.filter { !SessionClipExporter.isClip($0.url) }
@@ -1711,6 +1737,10 @@ struct RecordingsView: View {
         freeBytes = scan.freeBytes
         usedBytes = scan.usedBytes
         sessions = scan.sessions
+        if let path = pendingOpenPath, sessions.contains(where: { $0.id == path }) {
+            pendingOpenPath = nil
+            open(path)
+        }
         // The selected card must still exist; when it went to the Trash,
         // the newest session takes its place rather than an empty inspector.
         if selectedID == nil || !sessions.contains(where: { $0.id == selectedID }) {

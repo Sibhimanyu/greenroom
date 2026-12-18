@@ -26,6 +26,8 @@ final class StayAwake {
         static let system = Hold.system(reason: "Greenroom is recording")
         /// The editor's save (editor-redesign R94).
         static let editorSave = Hold.system(reason: "Greenroom is saving an edit")
+        /// A shared session going up to WorkDrive (docs/specs/workdrive-sharing.md W23).
+        static let shareUpload = Hold.system(reason: "Greenroom is uploading a shared session")
     }
 
     private let hold: Hold

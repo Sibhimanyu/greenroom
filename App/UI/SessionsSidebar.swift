@@ -41,11 +41,14 @@ struct SessionsSidebar: View {
     @AppStorage("sessionsNeed") private var needRaw = ""
     @ObservedObject private var index = SessionsIndex.shared
 
-    private enum Item: Hashable { case show(SessionsShow), need(SessionsNeed) }
+    /// The Shared page (sessions others shared through WorkDrive) stands in the grid's place.
+    @AppStorage("sessionsShowShared") private var showShared = false
+
+    private enum Item: Hashable { case show(SessionsShow), need(SessionsNeed), shared }
 
     var body: some View {
         let query = SessionsQuery(cards: index.enrich(model.snapshot.cards))
-        let selected: Item = SessionsNeed(rawValue: needRaw).map(Item.need) ?? .show(show)
+        let selected: Item = showShared ? .shared : (SessionsNeed(rawValue: needRaw).map(Item.need) ?? .show(show))
         List(selection: Binding<Item?>(get: { selected }, set: choose)) {
             Section("Library") {
                 ForEach(SessionsShow.allCases) { option in
@@ -53,6 +56,10 @@ struct SessionsSidebar: View {
                         .badge(query.count(for: option))
                         .tag(Item.show(option))
                 }
+            }
+            Section("Shared") {
+                Label("Shared with me", systemImage: "person.2")
+                    .tag(Item.shared)
             }
             Section("Needs you") {
                 ForEach(SessionsNeed.allCases) { option in
@@ -81,8 +88,9 @@ struct SessionsSidebar: View {
     private func choose(_ value: Item?) {
         guard let value else { return }
         switch value {
-        case .show(let option): show = option; needRaw = ""
-        case .need(let option): show = .everything; needRaw = option.rawValue
+        case .show(let option): show = option; needRaw = ""; showShared = false
+        case .need(let option): show = .everything; needRaw = option.rawValue; showShared = false
+        case .shared: showShared = true
         }
         if case .sessions = coordinator.mainPage { return }
         if !coordinator.mainPage.isHome { coordinator.mainPage = .sessions }

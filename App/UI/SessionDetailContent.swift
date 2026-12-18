@@ -424,6 +424,9 @@ struct SessionShareCard: View {
             case .uploaded(let privacy, _):
                 uploaded(privacy: privacy)
             }
+            if let path = model.folderPath {
+                ShareCardSection(folderPath: path, openSheet: actions.shareToGreenroom)
+            }
             // POST-TO-CLASS: another chat is adding a third button here, "Post to Thriveni"
             // (posts the link to the class). Put it after the upload states above, inside
             // this VStack, so the card keeps one primary action and one caption.

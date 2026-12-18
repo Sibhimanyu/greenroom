@@ -1,0 +1,126 @@
+//
+//  ShareProblem.swift
+//  Greenroom
+//
+//  Everything that can go wrong while sharing, in plain words (docs/specs/workdrive-sharing.md W30 to W33), and the
+//  one mapping from an HTTP status, a Zoho error id or a URL error to it. Foundation only (Tests/ShareProblemTests.swift).
+//
+import Foundation
+
+enum ShareProblem: Error, Equatable {
+    /// The Zoho admin has not allowed Greenroom.
+    case adminBlock
+    /// Not signed in, or the sign-in ran out and could not be renewed.
+    case signedOut
+    case noNetwork
+    /// `organization` true: the team's storage; false: the person's My Folders.
+    case storageFull(organization: Bool)
+    case tooBig
+    /// The folder or file is gone, or the person's access to it was taken away.
+    case accessRemoved
+    case nameExists
+    case licenseSuspended
+    case rateLimited
+    case virus
+    /// Zoho had trouble (500s).
+    case serverTrouble(Int)
+    case other(String)
+
+    var message: String {
+        switch self {
+        case .adminBlock:
+            return "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again."
+        case .signedOut: return "You are signed out of Zoho. Sign in again to continue."
+        case .noNetwork: return "No internet connection. Sharing will carry on when you are back online."
+        case .storageFull(let organization):
+            return organization ? "Your Zoho WorkDrive team is out of storage." : "Your My Folders in WorkDrive is full."
+        case .tooBig: return "This file is too big for your WorkDrive edition."
+        case .accessRemoved: return "This share is gone, or you no longer have access to it."
+        case .nameExists: return "A file with this name is already in WorkDrive."
+        case .licenseSuspended: return "Your WorkDrive plan is suspended. Ask your Zoho admin."
+        case .rateLimited: return "Zoho asked Greenroom to slow down. It will try again shortly."
+        case .virus: return "Zoho found a virus in a file and stopped."
+        case .serverTrouble: return "Zoho is having trouble right now. Greenroom will try again."
+        case .other(let text): return text.isEmpty ? "Something went wrong with Zoho." : text
+        }
+    }
+
+    /// Worth trying the same file again after a wait.
+    var isRetryable: Bool {
+        switch self {
+        case .noNetwork, .rateLimited, .serverTrouble: return true
+        default: return false
+        }
+    }
+
+    /// The whole job stops until the person acts (every other file would fail the same way).
+    var stopsEverything: Bool {
+        switch self {
+        case .adminBlock, .signedOut, .storageFull, .licenseSuspended, .accessRemoved: return true
+        default: return false
+        }
+    }
+
+    var needsSignIn: Bool { self == .signedOut || self == .adminBlock }
+}
+
+enum ShareProblemRules {
+    /// - Parameters:
+    ///   - status: the HTTP status.
+    ///   - zohoID: `errors[0].id` from the body (F7003, R008...), when there is one.
+    ///   - text: a title or description from the body, searched for the admin-block words.
+    static func map(status: Int, zohoID: String?, text: String? = nil) -> ShareProblem {
+        if ZohoAuthRules.looksLikeAdminBlock(text) { return .adminBlock }
+        switch zohoID {
+        case "F7003"?, "A001"?: return .signedOut
+        case "F7004"?: return .signedOut          // wrong scope: signing in again asks for the right ones
+        case "R004"?, "R009"?: return .accessRemoved
+        case "R008"?: return .accessRemoved
+        case "V001"?: return .virus
+        default: break
+        }
+        switch status {
+        case 200...299: return .other("")
+        case 401: return .signedOut
+        case 402: return .licenseSuspended
+        case 403, 404: return .accessRemoved
+        case 409: return .nameExists
+        case 413: return .tooBig
+        case 422: return .virus
+        case 429: return .rateLimited
+        case 507: return .storageFull(organization: true)
+        case 509: return .storageFull(organization: false)
+        case 500...599: return .serverTrouble(status)
+        default: return .other("Zoho answered with an error (\(status)).")
+        }
+    }
+
+    static func map(urlError code: URLError.Code) -> ShareProblem {
+        switch code {
+        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
+             .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed:
+            return .noNetwork
+        default: return .other("The connection to Zoho failed.")
+        }
+    }
+
+    static func map(error: Error) -> ShareProblem {
+        if let p = error as? ShareProblem { return p }
+        if let u = error as? URLError { return map(urlError: u.code) }
+        return .other((error as NSError).localizedDescription)
+    }
+
+    /// Reads `{"errors":[{"id":"F7003","title":"..."}]}`.
+    static func zohoError(in data: Data) -> (id: String?, text: String?) {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return (nil, nil) }
+        if let first = (json["errors"] as? [[String: Any]])?.first {
+            return (first["id"] as? String, first["title"] as? String ?? first["detail"] as? String)
+        }
+        return (nil, json["message"] as? String ?? json["error_description"] as? String)
+    }
+
+    /// Wait before try number `attempt` (1 for the first retry): 2, 4, 8... seconds, at most a minute.
+    static func backoff(attempt: Int) -> TimeInterval { min(pow(2, Double(max(attempt, 1))), 60) }
+
+    static let maxAttempts = 5
+}

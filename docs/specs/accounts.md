@@ -1,6 +1,6 @@
 # Accounts and the session library (A1–A9)
 
-Status: planned 2026-12-18, not built. Owner decisions are marked (decided).
+Status: planned 2026-12-18. A1 and A2 (web sign-in, operator sign-in) built 2026-12-18 on Development, untested signed in; A3 onward not built. Owner decisions are marked (decided).
 
 ## A1 Who signs in
 - Host: required, on the Mac (to save sessions to the account) and on the web.
@@ -9,12 +9,24 @@ Status: planned 2026-12-18, not built. Owner decisions are marked (decided).
 - Methods: Zoho and Google only (decided). Catalyst Authentication, Hosted or Embedded type, with Google as a
   social login (Google Cloud OAuth client, Web application). No email-code login.
 
+### A1 as built (2026-12-18, build step 1)
+- Catalyst Authentication on Development: Embedded type, Public Signup on, Zoho social login on. The code does not know the providers: the console decides what the form lists, so Google is a console change only.
+- `/app/signin/` shows Catalyst's embedded provider-only form (`catalyst.auth.signIn(..., {signin_providers_only: true, css_url: '/css/embeddediframe.css', service_url})`) in a Greenroom page. `/app/` is the landing: signed in shows "Signed in as <name> (<email>)" with Sign out; signed out goes to the sign-in page; with `?next=` a signed-in person is sent on. `next` is a same-origin path only (`safeNext`), carried in `service_url` and also kept in sessionStorage in case Catalyst drops the query on its way back.
+- Operator on the crew page: the host's Allow as operator (or promote) still succeeds at once, and the person sees "Sign in to run the show" with the embedded form. Deviation from "the host's Allow waits for it": the server gives the person no operator power until their crew session is bound to a signed-in user (`POST /api/cohost/<code>/signin`, the user is read from the request's session, not from the page). Until then they count as a moderator everywhere (no picture, no levels, not counted as watching, operator actions refused with code `signin_required`), so the Mac needs no change to stay safe. The two operator seats are held meanwhile.
+- Moderators are never asked; a "Sign in" link in the crew sidebar lets one bind their user id too. The Mac gets `signedIn`, `userId` and `email` per crew member (crew list, `joined`, `role` and a new `user` event); other crew browsers get only `signedIn`. No Mac UI shows it yet; the Mac ignores the new event type.
+- The binding lasts for the crew session; signing out on the web does not unbind a session already bound (the next join needs a sign-in again).
+- The crew page can only sign in when it is served by the AppSail app itself (the Catalyst session cookie is on that origin). A crew page still on Slate shows "Continue there" to the AppSail address.
+- Found on Development: the form is Catalyst's own page at `/accounts/p/<ZAID>/signin`, same origin as ours, so the CSP needs no extra frame origin there. Giving `css_url` makes Catalyst drop Zoho's main stylesheet for the form, so `/css/embeddediframe.css` styles the whole provider-only form (it hides everything but the "Sign in using" row and the provider buttons). Selectors target Catalyst's markup (`.fed_div`, `#login`, `.fed_2show`) and may need a touch when Google is added or Catalyst changes its page.
+- Demo (#demo) fakes a signed-in user.
+- Not done: Production (own ZAID and console setup), the Google client, any real sign-in test (only the signed-out answers were checked on Development).
+
 ## A2 Where it runs
 - One origin: the AppSail app (`greenroom.catalystappsail.in`, Development `greenroom-50047860247.development.catalystappsail.in`).
   Login, the crew page, the web app (`/app/`) and the API share it, so the Catalyst session cookie reaches the API.
   Not onslate.
 - The API reads the signed-in user with `getCurrentUser` on the request; nothing trusts a user id sent by the page.
-- ZAID and the Google client differ per environment: Development is set up first; Production is set up again before release.
+- ZAID and the Google client differ per environment: Development is set up first; Production is set up again before release. Nothing in the code names a ZAID: `/__catalyst/sdk/init.js`, served by each app's own gateway, carries it.
+- Built: `GET /api/account/me` (`appsail/auth.js`) answers `{signedIn, userId, email, name}` from `zcatalyst-sdk-node` `initialize(req)` + `getCurrentUser()`; a project collaborator or any failure reads as signed out. The `/app/` pages carry a strict Content-Security-Policy (scripts from here and static.zohocdn.com; frames from here and the Zoho/Catalyst account origins).
 
 ## A3 Mac sign-in
 - "Sign in" in the Mac app opens the browser at `/app/link?d=<device code>`; after login the page confirms the device;

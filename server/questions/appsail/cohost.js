@@ -66,7 +66,10 @@ function limitsFor(method, path) {
   return { json: 10000 };
 }
 
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now(), clock = Date.now } = {}) {
+// requireSignIn (accounts.md A1): an OPERATOR counts as an operator only once the crew session is bound to a signed-in Catalyst user
+// (POST .../signin reads the user from the request's own session, never from anything the page sends). Until then the server treats
+// the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now(), clock = Date.now, requireSignIn = false } = {}) {
   const rooms = new Map();      // questions code -> room
   let streamTotal = 0;
   const perIp = new Map();
@@ -88,11 +91,25 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const allowed = (room) => [...room.cohosts.values()].filter((c) => c.state === 'allowed');
   const connectedIds = (room) => new Set([...room.streams].map((e) => e.cohost.id));
   // The Mac sends previews and levels only while an OPERATOR watches: moderators never get the live feed.
-  const watching = (room) => new Set([...room.streams].filter((e) => e.cohost.role !== 'moderator').map((e) => e.cohost.id)).size;
-  const publicList = (room) => {
+  const watching = (room) => new Set([...room.streams].filter((e) => roleNow(e.cohost) !== 'moderator').map((e) => e.cohost.id)).size;
+  // The role a person may act as right now: an operator without a signed-in user acts as a moderator (accounts.md A1).
+  const needsSignIn = (c) => requireSignIn && (c.role || C.DEFAULT_ROLE) === 'operator' && !c.user;
+  const roleNow = (c) => (needsSignIn(c) ? 'moderator' : (c.role || C.DEFAULT_ROLE));
+  // The refusal for an operator-only call: the sign-in words (with a code the page acts on) for an operator who has not signed in.
+  const noOperator = (c) => (needsSignIn(c) ? out(403, { error: C.NEEDS_SIGNIN, code: C.SIGNIN_CODE }) : err(403, C.NEEDS_OPERATOR));
+  // The crew browsers learn only whether someone is signed in; the Mac (host key) also gets the user id and email.
+  const userPart = (c, forHost) => ({ signedIn: !!c.user, needsSignIn: needsSignIn(c), ...(forHost && c.user ? { userId: c.user.id, email: c.user.email } : {}) });
+  const publicList = (room, forHost = false) => {
     const on = connectedIds(room);
-    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id), role: c.role || C.DEFAULT_ROLE }));
+    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id), role: c.role || C.DEFAULT_ROLE, ...userPart(c, forHost) }));
   };
+  // Binds a crew session to the signed-in user, then tells everybody (the watching count can change) and the Mac.
+  function bindUser(room, k, user, now) {
+    k.user = { id: user.userId, email: user.email, name: user.name };
+    announce(room, now);
+    hostPush(room, 'user', { id: k.id, userId: k.user.id, email: k.user.email, name: k.user.name }, now);
+    if (room.preview && roleNow(k) !== 'moderator') send(room, 'preview', { n: room.preview.n }, { only: k.id });
+  }
 
   function send(room, event, data, { id = null, only = null, filter = null } = {}) {
     const text = C.frame(event, data, id);
@@ -327,7 +344,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const v = C.validateQuestionCall(body);
     if (!v.ok) return err(400, v.error);
     const call = v.call;
-    if (!C.can(me.role || C.DEFAULT_ROLE, C.questionCap(call.action))) return err(403, C.NEEDS_OPERATOR);
+    if (!C.can(roleNow(me), C.questionCap(call.action))) return noOperator(me);
     if (!C.rateOk(me.rate.actions, now, C.RATE.actionsPerMinute)) return err(429, 'Slow down a little, then try again.');
     const aud = room.audienceCode;
     const run = (method, path, b) => coreHandle({ method, path: '/api/questions' + path, body: b, store, now, cache, notify, trusted: true, headers: {}, limits: null, ip: 'crew' });
@@ -397,7 +414,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return out(200, { ok: true, id: q.id, status: to, ...(cleared.length ? { cleared } : {}) });
   }
 
-  async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null, cache = null, notify = () => {}, reactions = null }) {
+  async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null, cache = null, notify = () => {}, reactions = null, user = async () => null }) {
     const parts = String(path || '/').replace(/^\/api\/cohost(?=\/|$)/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch (_) { return ''; } });
     if (rooms.size > C.MAX_ROOMS / 2) sweep(now);
     const [a, b, c, d] = parts;
@@ -412,8 +429,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       // A replaced code (New code) still lets back in whoever was already let in, but takes no new knock.
       if (!(had && had.state === 'allowed') && room.code !== R.normalizeCode(body.code)) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       if (had && had.state === 'allowed') {
-        hostPush(room, 'joined', { id: had.id, name: had.name, kind: had.kind, label: had.label, role: had.role || C.DEFAULT_ROLE }, now);
-        return out(200, { code: room.code, id: had.id, cohostToken: body.cohostToken, role: had.role || C.DEFAULT_ROLE });
+        hostPush(room, 'joined', { id: had.id, name: had.name, kind: had.kind, label: had.label, role: had.role || C.DEFAULT_ROLE, ...userPart(had, true) }, now);
+        return out(200, { code: room.code, id: had.id, cohostToken: body.cohostToken, role: had.role || C.DEFAULT_ROLE, ...userPart(had, false) });
       }
       const name = C.cleanName(body.name);
       if (!name) return err(400, 'Type your name first.');
@@ -487,7 +504,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (method !== 'POST') return err(404, 'not found');
         const by = isHost ? { id: 'host', name: hostActor(room).name } : { id: crew.id, name: crew.name };
         if (b === 'title') {
-          if (crew && (crew.role || C.DEFAULT_ROLE) === 'moderator') return err(403, C.NEEDS_OPERATOR);
+          if (crew && roleNow(crew) === 'moderator') return noOperator(crew);
           const rate = isHost ? (room.titleRate || (room.titleRate = [])) : crew.rate.titles;
           if (!C.rateOk(rate, now, C.RATE.titlesPerMinute)) return err(429, 'Slow down a little, then try again.');
           const r = await coreHandle({ method: 'POST', path: `/api/questions/session/${room.audienceCode}/title`, body: { title: body && body.title }, store, now, cache, notify, reactions, trusted: true, headers: {}, limits: null, ip: 'crew' });
@@ -518,7 +535,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
         if (b === 'cohosts' && method === 'GET') {
           const knocks = [...room.cohosts.values()].filter((k) => k.state === 'pending').map((k) => ({ id: k.id, label: k.label, name: k.name, kind: k.kind, at: k.at }));
-          return out(200, { cohosts: publicList(room), knocks, watching: watching(room) });
+          return out(200, { cohosts: publicList(room, true), knocks, watching: watching(room) });
         }
         if (b === 'admit' && method === 'POST') {
           const k = body && typeof body.id === 'string' ? room.cohosts.get(body.id) : null;
@@ -529,9 +546,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
             const full = C.seatFree(allowed(room), role);
             if (full) return err(409, full);
             k.state = 'allowed'; k.at = now; k.joinedAt = now; k.role = role;
-            hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role }, now);
+            hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role, ...userPart(k, true) }, now);
             send(room, 'cohosts', { cohosts: publicList(room) });
-            return out(200, { ok: true, role });
+            return out(200, { ok: true, role, needsSignIn: needsSignIn(k) });
           } else { k.state = 'declined'; k.at = now; }
           return out(200, { ok: true });
         }
@@ -543,10 +560,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
             const full = C.seatFree(allowed(room), body.role, k.id);
             if (full) return err(409, full);
             k.role = body.role;
-            hostPush(room, 'role', { id: k.id, role: k.role }, now);
-            send(room, 'cohosts', { cohosts: publicList(room) });
+            hostPush(room, 'role', { id: k.id, role: k.role, ...userPart(k, true) }, now);
+            announce(room, now);
           }
-          return out(200, { ok: true, role: k.role });
+          return out(200, { ok: true, role: k.role, needsSignIn: needsSignIn(k) });
         }
         if (b === 'reactions' && method === 'GET') {
           if (!reactions) return err(404, 'not found');
@@ -585,7 +602,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (!levels) return err(400, 'bad levels');
           if (room.levelsAt && now - room.levelsAt < C.RATE.levelsMinGapMs) return out(200, { ok: true, dropped: true, watching: n });
           room.levelsAt = now;
-          send(room, 'levels', { levels, t: now }, { filter: (e) => e.cohost.role !== 'moderator' });
+          send(room, 'levels', { levels, t: now }, { filter: (e) => roleNow(e.cohost) !== 'moderator' });
           return out(200, { ok: true, watching: n });
         }
         if (b === 'preview' && method === 'POST') {
@@ -594,7 +611,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (room.previewAt && now - room.previewAt < C.RATE.previewMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.previewMinGapMs });
           const n = (room.preview ? room.preview.n : 0) + 1;
           room.preview = { n, buf: raw, at: now }; room.previewAt = now;
-          send(room, 'preview', { n }, { filter: (e) => e.cohost.role !== 'moderator' });
+          send(room, 'preview', { n }, { filter: (e) => roleNow(e.cohost) !== 'moderator' });
           return out(200, { n, watching: watching(room) });
         }
         if (b === 'thumb' && method === 'POST') {
@@ -646,7 +663,17 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
         const k = cohostByToken(room, headers['x-cohost-token'] || query.t);
         if (!k) return err(403, 'forbidden');
-        return out(200, { state: k.state, id: k.id, role: k.state === 'allowed' ? (k.role || C.DEFAULT_ROLE) : null });
+        return out(200, { state: k.state, id: k.id, role: k.state === 'allowed' ? (k.role || C.DEFAULT_ROLE) : null, ...userPart(k, false) });
+      }
+      // Sign-in (A1): bind this crew session to the Catalyst user the REQUEST is signed in as. Any state, any role; the page sends nothing to trust.
+      if (b === 'signin' && parts.length === 2 && method === 'POST') {
+        if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
+        const k = cohostByToken(room, headers['x-cohost-token'] || query.t);
+        if (!k) return err(403, 'forbidden');
+        const u = await user();
+        if (!u) return out(401, { error: C.NEEDS_SIGNIN, code: C.SIGNIN_CODE });
+        if (!k.user || k.user.id !== u.userId) bindUser(room, k, u, now);
+        return out(200, { ok: true, role: k.role || C.DEFAULT_ROLE, ...userPart(k, false), name: u.name });
       }
       const me = authCohost(room, headers, query);
       if (!me) return err(403, 'forbidden');
@@ -662,14 +689,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const rev = parseInt(query.rev, 10) || 0;
         const ack = parseInt(query.ack, 10) || 0;
         const res = {
-          rev: room.state ? room.state.rev : 0, previewN: room.preview && me.role !== 'moderator' ? room.preview.n : 0,
+          rev: room.state ? room.state.rev : 0, previewN: room.preview && roleNow(me) !== 'moderator' ? room.preview.n : 0,
           acks: room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
-          lastAck: room.ackSeq, cohosts: publicList(room), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
+          lastAck: room.ackSeq, cohosts: publicList(room), you: userPart(me, false), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
         };
         if (room.state && room.state.rev > rev) res.state = room.state.state;
         return out(200, res);
       }
-      if ((b === 'preview' || b === 'thumb') && method === 'GET' && me.role === 'moderator') return err(403, C.OPERATORS_SEE_PICTURE);
+      if ((b === 'preview' || b === 'thumb') && method === 'GET' && roleNow(me) === 'moderator') return needsSignIn(me) ? noOperator(me) : err(403, C.OPERATORS_SEE_PICTURE);
       if (b === 'preview' && method === 'GET') {
         if (!room.preview) return err(404, 'no preview yet');
         return { status: 200, raw: room.preview.buf, contentType: 'image/jpeg', headers: { 'X-Preview-N': String(room.preview.n) } };
@@ -684,7 +711,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (!C.rateOk(me.rate.actions, now, C.RATE.actionsPerMinute)) return err(429, 'Slow down a little, then try again.');
         const v = C.validateAction(body);
         if (!v.ok) return err(400, v.error);
-        if (!C.actionAllowed(me.role || C.DEFAULT_ROLE, v.action.type)) return err(403, C.NEEDS_OPERATOR);
+        if (!C.actionAllowed(roleNow(me), v.action.type)) return noOperator(me);
         if (room.owners.has(v.action.id)) return out(200, { ok: true, duplicate: true });
         room.owners.set(v.action.id, me.id);
         while (room.owners.size > 400) room.owners.delete(room.owners.keys().next().value);
@@ -696,7 +723,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
       if (b === 'upload' && c === undefined && method === 'POST') {
         if (!C.rateOk(me.rate.uploads, now, C.RATE.uploadsPerHour, 3600 * 1000)) return err(429, 'Too many uploads. Try again later.');
-        if (!C.can(me.role || C.DEFAULT_ROLE, 'slides')) return err(403, C.NEEDS_OPERATOR);
+        if (!C.can(roleNow(me), 'slides')) return noOperator(me);
         const v = C.validateUploadStart(body);
         if (!v.ok) return err(v.status, v.error);
         dropUploads(room, me.id);
@@ -775,7 +802,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     res.on('close', entry.drop);
     // What this side has not seen yet: the latest state and preview, the list, and the acks after Last-Event-ID.
     if (room.state) res.write(C.frame('state', room.state));
-    if (room.preview && stream.cohost.role !== 'moderator') res.write(C.frame('preview', { n: room.preview.n }));
+    if (room.preview && roleNow(stream.cohost) !== 'moderator') res.write(C.frame('preview', { n: room.preview.n }));
     for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
     macCheck(room, now);
     res.write(macFrame(room, now));

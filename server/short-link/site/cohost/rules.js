@@ -342,6 +342,12 @@
   // ---------- Roles (C10): an Operator runs the show (2 at once); a Moderator runs the questions, notes and messages (15 at once); the host is the Mac.
   // The umbrella word for everyone helping is "Crew". The server refuses an operator-only action from a moderator with 403 NEEDS_OPERATOR.
   Rules.NEEDS_OPERATOR = "That needs an operator.";
+  // Operators must be signed in (docs/specs/accounts.md A1). The server answers an operator-only call from an unsigned operator with 403
+  // {error: NEEDS_SIGNIN, code: SIGNIN_CODE}; the crew list says `signedIn` for each person. Moderators are never asked.
+  Rules.NEEDS_SIGNIN = "Sign in to run the show.";
+  Rules.SIGNIN_CODE = "signin_required";
+  Rules.needsSignIn = (role, signedIn) => role === "operator" && signedIn === false;
+  Rules.isSigninRefusal = (status, body) => status === 403 && !!body && body.code === Rules.SIGNIN_CODE;
   Rules.SEATS = { operator: 2 };   // moderators have no cap
   const MOD_CAPS = ["questions", "questionShow", "notes", "messages", "audience"];   // no live feed for a moderator: no "preview", no "levels"
   const OP_CAPS = MOD_CAPS.concat(["rename", "preview", "record", "layout", "screen", "slides", "presenter", "addPresenter", "projector", "joinCard", "clip", "cameras", "sound", "startFresh", "levels", "fullPreview"]);

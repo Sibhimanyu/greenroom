@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FAFAF7">
+<title>Greenroom account</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" aria-label="Greenroom home"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></a>
+</header>
+<main class="shell">
+  <img class="mark" src="/mark.svg" alt="" width="56" height="58">
+  <h1 id="title" tabindex="-1">Your account</h1>
+  <p id="lede" class="lede">Checking who is signed in&hellip;</p>
+  <div id="signedIn" class="panel" hidden>
+    <p id="who" class="who"></p>
+    <div class="row"><button id="out" class="btn" type="button">Sign out</button></div>
+  </div>
+  <p id="msg" class="msg" role="status"></p>
+  <p class="fine"><a href="/">Back to Greenroom</a></p>
+</main>
+<script src="/shared/signin.js"></script>
+<script src="/app/app.js"></script>
+</body>
+</html>

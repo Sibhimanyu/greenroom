@@ -21,10 +21,32 @@ const TYPES = {
 };
 
 // The folders of the site (server/short-link/site/). A bare name that is one of these gets a trailing slash.
-const DIRS = ['ask', 'cohost', 'home', 'hop', 'present', 'shared'];
+const DIRS = ['app', 'app/signin', 'ask', 'cohost', 'home', 'hop', 'present', 'shared'];
 
 // Pages are revalidated every time: the bootstraps add ?t= to their scripts anyway, and a 304 is cheap.
 const CACHE_CONTROL = 'no-cache';
+
+// The sign-in pages (/app/) run Catalyst's SDK and embed its form, so they are the one place with a Content-Security-Policy: scripts only
+// from here and Catalyst's CDN, frames only from here and the Zoho / Catalyst account origins, no framing of these pages by anyone.
+// (Styles allow inline because the SDK writes a style on its frame.) Other pages are unchanged.
+const ACCOUNT_ORIGINS = ['https://*.zoho.com', 'https://*.zoho.in', 'https://*.zoho.eu', 'https://*.zoho.com.au', 'https://*.zoho.jp', 'https://*.zohoportal.com', 'https://*.zohoportal.in',
+  'https://*.catalystserverless.com', 'https://*.catalystserverless.in', 'https://*.catalystappsail.com', 'https://*.catalystappsail.in'];
+const APP_CSP = [
+  "default-src 'none'",
+  "script-src 'self' https://static.zohocdn.com",
+  "style-src 'self' 'unsafe-inline' https://static.zohocdn.com",
+  "img-src 'self' data: https://static.zohocdn.com",
+  "font-src 'self' https://static.zohocdn.com",
+  "connect-src 'self' " + ACCOUNT_ORIGINS.join(' '),
+  "frame-src 'self' " + ACCOUNT_ORIGINS.join(' '),
+  "form-action 'self' " + ACCOUNT_ORIGINS.join(' '),
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+// Extra response headers for a file (a path from resolve(), no leading slash).
+function extraHeaders(file) {
+  return typeof file === 'string' && file.startsWith('app/') ? { 'Content-Security-Policy': APP_CSP } : {};
+}
 
 function typeOf(file) {
   const m = /\.([a-z0-9]+)$/.exec(file);
@@ -53,4 +75,4 @@ function resolve(pathname) {
   return type ? { file, type } : null;
 }
 
-module.exports = { resolve, typeOf, TYPES, DIRS, CACHE_CONTROL };
+module.exports = { resolve, typeOf, extraHeaders, APP_CSP, TYPES, DIRS, CACHE_CONTROL };

@@ -127,6 +127,8 @@ const questionCap = (action) => (action === 'startFresh' ? 'startFresh' : 'quest
 const ROLES = ['operator', 'moderator'];
 const DEFAULT_ROLE = 'moderator';
 const NEEDS_OPERATOR = 'That needs an operator.';
+const NEEDS_SIGNIN = 'Sign in to run the show.';   // an operator whose crew session is not bound to a signed-in user (accounts.md A1)
+const SIGNIN_CODE = 'signin_required';
 const OPERATORS_SEE_PICTURE = 'Only operators see the live picture.';   // moderators never get the preview, thumbnails or levels
 const MOD_CAPS = ['questions', 'notes', 'messages', 'preview'];
 const OP_CAPS = MOD_CAPS.concat(['record', 'layout', 'screen', 'slides', 'presenter', 'projector', 'joinCard', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']);
@@ -307,7 +309,7 @@ function uploadRoomFor(size, roomBytes, allBytes) {
 }
 
 module.exports = {
-  MAX_COHOSTS, MAX_OPERATORS, MAX_MODERATORS, ROLES, DEFAULT_ROLE, NEEDS_OPERATOR, OPERATORS_SEE_PICTURE, CAPS, ACTION_CAP, can, actionAllowed, isRole, seatFree,
+  MAX_COHOSTS, MAX_OPERATORS, MAX_MODERATORS, ROLES, DEFAULT_ROLE, NEEDS_OPERATOR, NEEDS_SIGNIN, SIGNIN_CODE, OPERATORS_SEE_PICTURE, CAPS, ACTION_CAP, can, actionAllowed, isRole, seatFree,
   MAX_MESSAGE, MAX_NOTES_PER_SESSION, MAX_MESSAGES_PER_SESSION, RECORD_WRITES_PER_MINUTE, RECORDS_PER_CALL, MAC_ONLINE_MS,
   Q_ACTIONS, Q_STATUS, Q_FROM, validateQuestionCall, questionCap, cleanQuestionText, REACTIONS, isReaction, validateReaction, validateNoteCreate, validateNoteChange, validateMessage, canChangeNote, visibleTo, takeSeconds, parseDoneSeq,
   MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_NAME, MAX_STATE_JSON, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_THUMBS,

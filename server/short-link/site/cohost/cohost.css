@@ -1119,3 +1119,8 @@ body.con main#main { height: 100vh; height: 100dvh; }
 .eb { height: 48px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--soft); font-size: 24px; line-height: 1; cursor: pointer; }
 .eb:hover { border-color: var(--green-text); }
 .eb.on { background: var(--lime-tint); border-color: var(--green-text); }
+
+/* The Catalyst sign-in form (embedded frame; its own stylesheet is /css/embeddediframe.css). A white card so the frame reads on any ground. */
+.signinbox { max-width: 360px; margin: 0 auto 8px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-height: 120px; }
+.signinbox:empty { display: none; }
+.signinbox iframe { display: block; width: 100%; height: 320px; border: 0; }

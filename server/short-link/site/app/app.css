@@ -1,0 +1,13 @@
+/* /app/ pages (sign-in, landing): the site's tokens (../site.css) plus a card for the Catalyst frame. DESIGN.md: lime is a fill, green text is --green-text. */
+.shell { max-width: 440px; margin: 0 auto; padding: 48px calc(16px + env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); text-align: center; }
+.shell .mark { height: 56px; width: auto; margin: 0 auto 20px; }
+.shell h1 { margin: 0 0 8px; }
+.shell .lede { margin: 0 0 24px; }
+.panel { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 20px; text-align: left; }
+.signin-box { min-height: 220px; }
+.signin-box iframe { display: block; width: 100%; height: 320px; border: 0; }
+.who { margin: 0 0 16px; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.fine { color: var(--faint); font-size: 14px; margin: 16px 0 0; }
+.fine a { color: var(--green-text); font-weight: 600; }
+.shell h1:focus { outline: none; }

@@ -252,7 +252,7 @@
     hooks = h; st = seed();
     if (STALL) setTimeout(stallNow, 5000);
     setInterval(() => { if (hooks && hooks.onPing) hooks.onPing(); }, 20000);
-    hooks.onCohosts([{ id: "me", name: "Ravi K", label: "Ravi K", role: ROLE }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);
+    hooks.onCohosts([{ id: "me", name: "Ravi K", label: "Ravi K", role: ROLE, signedIn: true }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);
     push(); nudge(); hooks.onMac({ online: macOnline, seenAt: now() });
     // The records the server already holds: the earlier notes.
     seedNotes().forEach((n) => { n.kind = "note"; n.deleted = false; n.seq = ++recSeq; records.push(n); hooks.onRecord(n, true); });

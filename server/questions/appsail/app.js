@@ -6,6 +6,7 @@
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE; POST /api/questions/<code>/react is an audience reaction (reactions.js)
 //   /api/stage/...      the presenter path and the hop device's: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
+//   /api/account/me    who is signed in on this request (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
 
@@ -20,6 +21,7 @@ const { serveStatic } = require('./static');
 const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
 const { makeReactions } = require('./reactions');
+const { makeAuth } = require('./auth');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
@@ -28,7 +30,9 @@ const reactions = makeReactions();
 const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code) }) });
 const limits = makeLimits();
 const stage = makeStage();
-const cohost = makeCohost();
+const auth = makeAuth();
+// Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
+const cohost = makeCohost({ requireSignIn: true });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and the pages still on Slate (greenroom.onslate.in)
 // call this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -47,6 +51,11 @@ function json(res, status, body) {
 }
 
 async function api(req, res, url) {
+  // The signed-in user (A1, A2): same-origin only, so no CORS headers (the session cookie must never be offered to other origins).
+  if (url.pathname.startsWith('/api/account/')) {
+    const r = await auth.handle({ method: req.method, path: url.pathname, req });
+    return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
+  }
   cors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const isStage = url.pathname === '/api/stage' || url.pathname.startsWith('/api/stage/');
@@ -59,7 +68,7 @@ async function api(req, res, url) {
     if (isCohost) {
       const result = await cohost.handle({
         method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
-        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits, cache, notify: bus.notify, reactions,
+        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits, cache, notify: bus.notify, reactions, user: () => auth.userFor(req),
       });
       if (result.stream) {
         res.writeHead(200, {

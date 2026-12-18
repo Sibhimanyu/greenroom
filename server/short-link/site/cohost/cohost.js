@@ -47,10 +47,10 @@
 
   // ---------- screens
   function screen(name) {
-    for (const id of ["joinScreen", "knockScreen", "endScreen", "connectScreen", "console"]) $(id).hidden = id !== name;
+    for (const id of ["joinScreen", "knockScreen", "endScreen", "signinScreen", "connectScreen", "console"]) $(id).hidden = id !== name;
     $("chip").hidden = name !== "console" && name !== "connectScreen";
     if (name !== "console") bodyMode(null); else document.body.classList.add("con");
-    const h = { joinScreen: "joinTitle", knockScreen: "knockHead", endScreen: "endHead" }[name];
+    const h = { joinScreen: "joinTitle", knockScreen: "knockHead", endScreen: "endHead", signinScreen: "signinHead" }[name];
     if (h) { const e = $(h); if (e) e.focus({ preventScroll: true }); }
   }
   function setConn(s, text) {
@@ -155,7 +155,7 @@
     const r = await call("POST", "/join", { code: typed, name, device: kind }, { noToken: true });
     if (r.status === 404) return showJoin("That code is not valid. Check it on the host’s screen in Greenroom.");
     if (!r.ok || !r.body || !r.body.cohostToken) return showJoin(r.status === 429 ? "Too many tries. Wait a minute, then try again." : (r.body && r.body.error) || "Couldn’t reach Greenroom. Check your connection and try again.");
-    code = r.body.code; token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; persist();
+    code = r.body.code; token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; knownSigned = typeof r.body.signedIn === "boolean" ? r.body.signedIn : null; persist();
     $("knockName").textContent = name; screen("knockScreen");
     if (r.body.knockId) watchKnock(false); else enter();
   }
@@ -172,6 +172,7 @@
       const st = r.ok && r.body && r.body.state;
       if (st === "allowed") {
         if (r.body.role) { joinRole = r.body.role; persist(); }
+        if (typeof r.body.signedIn === "boolean") knownSigned = r.body.signedIn;
         if (resume) call("POST", "/join", { code, cohostToken: token }, { noToken: true });   // tells the Mac we are back; failure is harmless
         return enter();
       }
@@ -265,6 +266,7 @@
     const j = r.body;
     if (j.mac) onMac(j.mac);
     if (j.state && Number.isInteger(j.rev)) onState(j.rev, j.state);
+    if (j.you && typeof j.you.signedIn === "boolean") knownSigned = j.you.signedIn;
     if (j.cohosts) onCohosts(j.cohosts);
     if (Number.isInteger(j.previewN)) onPreview(j.previewN);
     (j.acks || []).forEach(onAck);
@@ -276,13 +278,60 @@
     if (r === rev && state) return;
     rev = r; state = st; offset = R.clockOffset(st.macNow, Date.now());
     if (titleLocal != null && st.sessionName === titleLocal) titleLocal = null;
+    if (gateSignin()) return;
     if (!shownConsole) { shownConsole = true; screen("console"); buildLayout(true); }
     update();
   }
-  function onCohosts(list) { cohosts = list || []; dm = R.dmRemember(dm, cohosts); if (shownConsole && builtRole && builtRole !== myRole()) return buildLayout(true); update(); }
+  function onCohosts(list) { cohosts = list || []; dm = R.dmRemember(dm, cohosts); if (gateSignin()) return; if (shownConsole && builtRole && builtRole !== myRole()) return buildLayout(true); update(); }
   // My role: from the crew list the server sends (it can change while I am here: the host promotes or demotes), else what the join answer said.
   const myRole = () => { const m = cohosts.find((c) => c.id === myId); return R.roleOf((m && m.role) || joinRole); };
   const isMod = () => myRole() === "moderator";
+  // ---------- signing in (accounts.md A1): an operator must be signed in; a moderator may be. The sign-in form is Catalyst's, embedded
+  // (shared/signin.js); the server binds this crew session to the signed-in user (POST /signin), reading the user from the request itself.
+  let knownSigned = null, signinOpen = false, signinOptional = false;
+  const mySigned = () => { const m = cohosts.find((c) => c.id === myId); return m && typeof m.signedIn === "boolean" ? m.signedIn : knownSigned; };
+  const needsSignin = () => !demo && R.needsSignIn(myRole(), mySigned());
+  // true while the sign-in step has the screen (the caller then draws nothing else)
+  function gateSignin() {
+    if (needsSignin()) { if (!signinOpen || signinOptional) showSignin(false); return true; }
+    if (signinOpen && !signinOptional) { leaveSignin(); return true; }
+    return signinOpen;
+  }
+  function leaveSignin() {
+    signinOpen = false;
+    if (state) { shownConsole = true; screen("console"); buildLayout(true); update(); } else { shownConsole = false; screen("connectScreen"); }
+  }
+  function signinMsg(t, bad) { $("signinMsg").textContent = t || ""; $("signinMsg").className = "msg" + (bad ? " err" : ""); }
+  async function showSignin(optional) {
+    signinOpen = true; signinOptional = !!optional; shownConsole = false;
+    $("signinHead").textContent = optional ? "Sign in" : "Sign in to run the show";
+    $("signinLede").textContent = optional ? "Signing in is optional for a moderator. It ties your name to your Zoho or Google account." : "Operators sign in with a Zoho or Google account, so the host knows who is running the show.";
+    $("signinSkip").hidden = !optional; $("signinBox").innerHTML = ""; signinMsg("");
+    const other = API !== location.origin;   // the sign-in session lives on the address that serves the API
+    $("signinOther").hidden = !other; $("signinBox").hidden = other;
+    if (other) { $("signinOtherLink").href = API + "/cohost/#" + code; screen("signinScreen"); return; }
+    screen("signinScreen");
+    try {
+      const Si = await loadSignin();
+      const me = await Si.me();
+      if (!signinOpen) return;
+      if (me.signedIn) return bindSignin();
+      signinMsg("Loading sign-in\u2026");
+      await Si.mount("signinBox", "/cohost/#" + code);
+      signinMsg("");
+    } catch (_) { signinMsg("Couldn\u2019t load the sign-in form. Check your connection.", true); }
+  }
+  function loadSignin() {
+    if (window.GreenroomSignin) return Promise.resolve(window.GreenroomSignin);
+    return new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/shared/signin.js?t=" + Date.now(); s.onload = () => ok(window.GreenroomSignin); s.onerror = no; document.body.appendChild(s); });
+  }
+  // Signed in on this browser: tell the server, which reads the user from the request and binds it to this crew session.
+  async function bindSignin() {
+    signinMsg("Signing you in\u2026");
+    const r = await call("POST", "/" + code + "/signin");
+    if (r.ok) { knownSigned = true; cohosts = cohosts.map((c) => (c.id === myId ? Object.assign({}, c, { signedIn: true, needsSignIn: false }) : c)); signinMsg(""); if (signinOpen) leaveSignin(); return; }
+    signinMsg(r.status === 401 ? "That sign-in did not reach Greenroom. Try again." : (r.body && r.body.error) || "Couldn\u2019t sign you in. Try again.", true);
+  }
   const nameOf = (id) => id === R.HOST_ID ? ((state && state.hostName) || "Host") : (cohosts.find((c) => c.id === id) || {}).label || (cohosts.find((c) => c.id === id) || {}).name || (dm.names && dm.names[id]) || "Co-host";
   // Whose private thread is open AND on screen right now (the Messages tab showing, the page in front), else null.
   const dmViewing = () => (shownConsole && layout && page === "messages" && !document.hidden ? dmPeer : null);
@@ -426,7 +475,7 @@
       await sleep(700);                    // same id again: the server queues it once
     }
     if (!pending.has(id)) return true;
-    if (!r.ok) { if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false); if (r.status === 403 && r.body && r.body.error === R.NEEDS_OPERATOR) { fail(id, R.NEEDS_OPERATOR); return false; } if (r.status === 403) { forget(); return endScreen("You are no longer on the crew", "Ask the host for the code.", false); } fail(id, R.failText(r.status, r.body && r.body.error)); return false; }
+    if (!r.ok) { if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false); if (R.isSigninRefusal(r.status, r.body)) { knownSigned = false; fail(id, R.NEEDS_SIGNIN); showSignin(false); return false; } if (r.status === 403 && r.body && r.body.error === R.NEEDS_OPERATOR) { fail(id, R.NEEDS_OPERATOR); return false; } if (r.status === 403) { forget(); return endScreen("You are no longer on the crew", "Ask the host for the code.", false); } fail(id, R.failText(r.status, r.body && r.body.error)); return false; }
     checkAfterPost();
     const p = pending.get(id); if (p && p.ack) p.ack = R.ackStart(Date.now());   // the 5 s and 20 s clocks run from here (ticked below), never as a per-button timer
     return true;
@@ -803,7 +852,7 @@
       const dms = peers().map((p) => '<button type="button" class="dm' + (page === "messages" && dmPeer === p.id ? " on" : "") + (p.left ? " left" : "") + '" data-local="dmopen" data-val="' + esc(p.id) + '" title="' + esc(p.name) + '">' + av(p.name, p.role, "sm") + '<span class="lbl">' + esc(p.name) + "</span>" + (p.left ? "<small>Left</small>" : p.unread ? '<i class="udot" title="Unread"></i>' : "") + "</button>").join("");
       return '<div class="side-in"><div class="sess"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="logo-m" src="/mark.svg" alt="Greenroom" width="24" height="25"></picture><div class="tname">' + titleHtml(st, "side") + '<span class="code">' + esc(R.groupCode(code)) + "</span></div></div>" +
         '<nav class="nav" aria-label="Sections">' + nav + '</nav><div class="side-label"><span>Direct messages</span></div><div class="dms">' + dms + "</div>" +
-        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + R.roleLabel(role) + '</span></div></div><button type="button" class="report" data-local="report">' + ic("flag", "sm") + "<span>Report</span></button></div></div>" +
+        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + R.roleLabel(role) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-local="report">' + ic("flag", "sm") + "<span>Report</span></button></div></div>" +
         (sideOpen ? '<div class="side-scrim" data-local="sideclose"></div>' : "");
     },
     top(st) {
@@ -1411,6 +1460,7 @@
       if (el.dataset.local === "slotpick") { slotPick = +v; return openSheet({ kind: "emoji" }); }
       if (el.dataset.local === "emojiuse") { const list = R.setSlot(rx.emoji, slotPick, v); closeSheet(); if (list !== rx.emoji) audienceSet({ emoji: list }); return; }
       if (el.dataset.local === "emojitype") { const b = $("emojiBox"), e = R.oneEmoji(b && b.value); if (!e) { const m = $("emojiMsg"); if (m) m.textContent = "Type one emoji, nothing else."; return; } const list = R.setSlot(rx.emoji, slotPick, e); closeSheet(); if (list !== rx.emoji) audienceSet({ emoji: list }); return; }
+      if (el.dataset.local === "signin") return showSignin(true);
       if (el.dataset.local === "report") { try { if (window.Heresay && window.Heresay.open) window.Heresay.open(); else toast("Reports are not available here."); } catch (_) {} return; }
       if (el.dataset.local === "quickNote") return submitQuick();
       if (el.dataset.local === "reactpick") { rxOpen = rxOpen === v ? null : v; return update(true); }
@@ -1687,6 +1737,7 @@
   ["(horizontal-viewport-segments: 2)", "(vertical-viewport-segments: 2)"].forEach((q) => { try { matchMedia(q).addEventListener("change", refit); } catch (_) {} });
   if (window.viewport && window.viewport.addEventListener) { try { window.viewport.addEventListener("segmentschange", refit); } catch (_) {} }
   $("joinForm").addEventListener("submit", join);
+  $("signinSkip").addEventListener("click", () => { if (signinOpen && signinOptional) leaveSignin(); });
   $("knockCancel").addEventListener("click", () => { knockGen++; forget(); showJoin(); });
   $("endAgain").addEventListener("click", () => { dead = false; forget(); showJoin(); });
 

@@ -1,0 +1,21 @@
+/* Styles the Catalyst sign-in form that /app/signin/ (and the crew page) embeds in a frame (Catalyst config key css_url).
+   FOUND ON DEVELOPMENT (2026-12-18): giving css_url makes Catalyst drop Zoho's own main stylesheet for the form, so this file has to style
+   the whole provider-only form itself. It shows only the "Sign in using" line and the provider buttons (Zoho now, Google when the console
+   gets it) and hides every other part of Catalyst's markup (email box, recovery, MFA, password-expiry steps). The frame keeps Zoho's icon font.
+   Our CSS custom properties do not reach the frame: the values are DESIGN.md's tokens written out (ink #101828, body #475467,
+   line #D0D5DD, green text #2F6118, page #FFFFFF). */
+html, body { margin: 0; padding: 0; background: transparent; color: #101828; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+/* Only the provider row survives. */
+body > :not(.signin_container) { display: none !important; }
+.signin_container > :not(#signin_flow) { display: none !important; }
+#signin_flow > :not(#signin_div) { display: none !important; }
+#signin_div > :not(#login) { display: none !important; }
+#login > :not(.fed_2show) { display: none !important; }
+.signin_container, #signin_flow, #signin_div, #login { margin: 0; padding: 0; min-height: 0 !important; max-width: none !important; visibility: visible !important; }
+.fed_2show { display: block; text-align: center; }
+.signin_fed_text { display: block; margin: 0 0 12px; color: #475467; font-size: 15px; font-weight: 600; }
+.fed_div { float: none !important; display: inline-flex !important; align-items: center; justify-content: center; width: 56px; height: 56px; margin: 0 6px !important; border: 1.5px solid #D0D5DD; border-radius: 10px; background: #FFFFFF; cursor: pointer; vertical-align: top; }
+.fed_div:hover { border-color: #2F6118; }
+.fed_div:focus-visible { outline: 3px solid #2F6118; outline-offset: 2px; }
+.fed_center { display: flex; align-items: center; justify-content: center; font-size: 28px; line-height: 1; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

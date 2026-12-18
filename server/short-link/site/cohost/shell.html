@@ -39,6 +39,16 @@
     <div class="row"><button id="endAgain" class="btn primary wide" type="button" hidden>Try again</button></div>
   </section>
 
+  <section id="signinScreen" class="screen" hidden aria-labelledby="signinHead">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="signinHead" tabindex="-1">Sign in to run the show</h1>
+    <p id="signinLede" class="lede">Operators sign in with a Zoho or Google account, so the host knows who is running the show.</p>
+    <div id="signinBox" class="signinbox" aria-live="polite"></div>
+    <p id="signinMsg" class="msg" role="status"></p>
+    <p id="signinOther" class="lede" hidden>Sign-in works on Greenroom&rsquo;s own address. <a id="signinOtherLink" class="textbtn" href="/">Continue there</a></p>
+    <div class="row"><button id="signinSkip" class="textbtn" type="button" hidden>Not now</button></div>
+  </section>
+
   <section id="connectScreen" class="screen" hidden aria-label="Connecting">
     <div class="orb" data-s="spin"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="40" height="42"></picture></div>
     <h1>Connecting&hellip;</h1>

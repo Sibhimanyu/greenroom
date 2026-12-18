@@ -1,0 +1,24 @@
+// /app/signin/: sends anyone already signed in on to ?next=, else shows the Catalyst sign-in form. Not a place anyone is left stuck:
+// if the form cannot load, the page says so and offers a retry.
+"use strict";
+(function () {
+  const S = window.GreenroomSignin;
+  const msg = document.getElementById("msg");
+  const next = S.safeNext(new URLSearchParams(location.search).get("next"));
+  function say(text, bad) { msg.textContent = text; msg.className = "msg" + (bad ? " err" : ""); }
+  async function start() {
+    say("");
+    const me = await S.me();
+    if (me.signedIn) { location.replace(next); return; }
+    say("Loading sign-in…");
+    try { await S.mount("signinBox", next); say(""); }
+    catch (_) {
+      say("Couldn’t load the sign-in form. Check your connection.", true);
+      const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = "Try again";
+      b.addEventListener("click", () => { b.remove(); start(); });
+      msg.after(b);
+    }
+  }
+  document.getElementById("title").focus({ preventScroll: true });
+  start();
+})();

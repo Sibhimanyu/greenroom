@@ -671,10 +671,10 @@ test('set-up: the words of each step, the platform hint and the indicator', () =
   assert.match(t('laptop').line, /laptop/);
   assert.strictEqual(Rules.platformOf('macOS', ''), 'mac');
   assert.strictEqual(Rules.platformOf('Windows', ''), 'windows');
-  assert.strictEqual(Rules.platformOf('Linux', 'Windows'), 'other');
+  assert.strictEqual(Rules.platformOf('Linux', 'Windows'), 'linux');
   assert.strictEqual(Rules.platformOf('', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'mac');
   assert.strictEqual(Rules.platformOf(undefined, 'Mozilla/5.0 (Windows NT 10.0)'), 'windows');
-  assert.strictEqual(Rules.platformOf(undefined, 'Mozilla/5.0 (X11; Linux)'), 'other');
+  assert.strictEqual(Rules.platformOf(undefined, 'Mozilla/5.0 (X11; Linux)'), 'linux');
   assert.deepStrictEqual(Rules.stepIndicator('allow').map((i) => i.state), ['done', 'now', 'todo', 'todo']);
   assert.deepStrictEqual(Rules.stepIndicator('live').map((i) => i.state), ['done', 'done', 'done', 'done']);
   assert.deepStrictEqual(Rules.stepIndicator('confirm').map((i) => i.state), ['done', 'done', 'done', 'now']);
@@ -1191,4 +1191,77 @@ test('rules: after a server restart the page asks again every 3 s for 90 s, then
   assert.strictEqual(Rules.vanishedStillWaiting(0, 5), false);            // never vanished
   assert.strictEqual(Rules.vanishedStillWaiting(100000, 99999), true);
   assert.strictEqual(Rules.vanishedStillWaiting(100000, 100000), false);
+});
+
+// ---------- Chrome on Linux (owner, 2026-12-18): it knows no built-in panel, so every screen says isInternal false (or nothing)
+test('linux: platformOf, the extend hint and the share words; Mac and Windows stay as they were', () => {
+  assert.strictEqual(Rules.platformOf('Linux', ''), 'linux');
+  assert.strictEqual(Rules.platformOf('', 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64) Chrome/131'), 'linux');
+  assert.strictEqual(Rules.platformOf(undefined, 'Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile'), 'other');
+  assert.strictEqual(Rules.platformOf(undefined, 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/131'), 'other');
+  assert.strictEqual(Rules.platformOf('Chrome OS', ''), 'other');
+  assert.match(Rules.extendHint('linux'), /Settings › Displays and choose Join Displays \(or Extend\)/);
+  assert.match(Rules.stepView('extend', { platform: 'linux' }).line, /Join Displays/);
+  assert.match(Rules.stepView('share', { platform: 'linux' }).line, /Entire Screen/);
+  assert.match(Rules.stepView('share', { platform: 'mac' }).line, /^In the list, pick your laptop screen/);
+});
+
+test('linux: all isInternal false or undefined is unknown, never "the big screen"', () => {
+  const a = { isPrimary: true, left: 0, top: 0, width: 1920, height: 1080 }, b = { isPrimary: false, left: 1920, top: 0, width: 1280, height: 720 };
+  for (const flag of [false, undefined]) {
+    const screens = [{ ...a, isInternal: flag }, { ...b, isInternal: flag }];
+    assert.strictEqual(Rules.internalKnown(screens), false);
+    // the laptop screen is accepted whichever one it is (it used to be refused forever)
+    assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1920, height: 1080 }, screens, dpr: 1 }).ok, true);
+    assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1280, height: 720 }, screens, dpr: 1 }).ok, true);
+    // with the tab's own screen known (the laptop), the list becomes trustworthy
+    const r = Rules.resolveInternal(screens, 1);
+    assert.deepStrictEqual(r.map((s) => s.isInternal), [false, true]);
+    assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1920, height: 1080 }, screens: r, dpr: 1 }).ok, false, 'now the other one is the big screen');
+    assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1280, height: 720 }, screens: r, dpr: 1 }).ok, true);
+    assert.strictEqual(Rules.pickRoomScreen(r, 1, []), 0);
+    assert.strictEqual(Rules.roomVerdict({ fullscreen: true, detailsKnown: true, currentIsInternal: r[0].isInternal, isExtended: true }), 'show');
+    assert.strictEqual(Rules.roomVerdict({ fullscreen: true, detailsKnown: true, currentIsInternal: r[1].isInternal, isExtended: true }), 'hide');
+    // no idea which is the laptop: undefined (not false), the rest decides
+    const u = Rules.resolveInternal(screens, -1);
+    assert.deepStrictEqual(u.map((s) => s.isInternal), [undefined, undefined]);
+  }
+  // a real Mac list is left alone
+  const mac = [{ isInternal: true, width: 1512, height: 982 }, { isInternal: false, width: 1920, height: 1080 }];
+  assert.strictEqual(Rules.resolveInternal(mac, 1), mac);
+  // a single screen is left alone
+  assert.deepStrictEqual(Rules.resolveInternal([{ isInternal: false, width: 1, height: 1 }], 0).map((s) => s.isInternal), [undefined]);
+});
+
+test('linux: two screens of one size, told apart only by where the tab sat', () => {
+  const s = (i) => ({ isInternal: false, isPrimary: i === 0, left: i * 1920, top: 0, width: 1920, height: 1080 });
+  const screens = [s(0), s(1)];
+  assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1920, height: 1080 }, screens, dpr: 1 }).ok, true, 'cannot be told by size: accepted');
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: undefined, sameSize: true }), 'ask');
+  const r = Rules.resolveInternal(screens, 0);
+  assert.strictEqual(Rules.pickRoomScreen(r, 0, []), 1);
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: r[1].isInternal, sameSize: true }), 'yes');
+  assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: r[0].isInternal, sameSize: true }), 'no');
+  // unknown, sent to a screen: the target counts as the big one
+  assert.strictEqual(Rules.roomVerdict({ fullscreen: true, detailsKnown: true, currentIsInternal: undefined, currentIsTarget: true, isExtended: true }), 'show');
+  assert.strictEqual(Rules.roomVerdict({ fullscreen: true, detailsKnown: true, currentIsInternal: undefined, currentIsTarget: false, isExtended: true }), 'hide');
+  assert.strictEqual(Rules.roomVerdict({ fullscreen: true, detailsKnown: true, currentIsInternal: true, currentIsTarget: true, isExtended: true }), 'hide');
+});
+
+test('linux: an "Entire screen" that is both screens stitched together is refused', () => {
+  const screens = [{ isInternal: false, isPrimary: true, left: 0, top: 0, width: 1920, height: 1080 }, { isInternal: false, left: 1920, top: 0, width: 1280, height: 720 }];
+  assert.strictEqual(Rules.capturedWholeDesktop({ width: 3200, height: 1080 }, screens, 1), true);
+  const r = Rules.shareVerdict({ surface: 'monitor', settings: { width: 3200, height: 1080 }, screens, dpr: 1 });
+  assert.strictEqual(r.ok, false); assert.strictEqual(r.note, 'That is both screens. Pick only your laptop screen'); assert.strictEqual(r.again, 'Share again');
+  // in device pixels, and stacked screens
+  assert.strictEqual(Rules.capturedWholeDesktop({ width: 6400, height: 2160 }, screens, 2), true);
+  const stacked = [{ left: 0, top: 0, width: 1920, height: 1080 }, { left: 0, top: 1080, width: 1920, height: 1080 }];
+  assert.strictEqual(Rules.capturedWholeDesktop({ width: 1920, height: 2160 }, stacked, 1), true);
+  // one screen, or one screen's size, is not the desktop
+  assert.strictEqual(Rules.capturedWholeDesktop({ width: 1920, height: 1080 }, screens, 1), false);
+  assert.strictEqual(Rules.capturedWholeDesktop({ width: 1920, height: 1080 }, [screens[0]], 1), false);
+  assert.strictEqual(Rules.capturedWholeDesktop(null, screens, 1), false);
+  // the same on a Mac list stays refused too, and a normal Mac capture is still fine
+  const mac = [{ isInternal: true, left: 0, top: 0, width: 1512, height: 982 }, { isInternal: false, left: 1512, top: 0, width: 1920, height: 1080 }];
+  assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 3024, height: 1964 }, screens: mac, dpr: 2 }).ok, true);
 });

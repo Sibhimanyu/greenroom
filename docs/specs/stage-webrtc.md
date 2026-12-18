@@ -35,6 +35,12 @@ fallback until this is proven live, then goes.
 > ("Put Greenroom on the big screen", with the neutral line "Greenroom left the big screen."; we cannot know why it left, so nothing is said about slides or Esc); the Mac's Stage console says "The room screen lost the slides"
 > (`PresenterCardRules.roomStatus`). The hall-of-mirrors probe is gone. Localhost only: `/present/#demo-setup` walks the real steps with
 > no network and nothing sent (`?step=<name>` shows one screen).
+>
+> **Linux (2026-12-18, not yet confirmed on a real Ubuntu machine).** Chrome only knows built-in panels on Mac, Windows and ChromeOS, so on Linux
+> every screen says `isInternal` false. `isInternal` counts only when some screen says true (`Rules.internalKnown`); otherwise the screen the tab sat on
+> before Go is taken as the laptop (`Rules.resolveInternal`), and with no such screen it stays unknown (never "the big screen"). A capture the size of
+> all screens together is refused ("That is both screens", `Rules.capturedWholeDesktop`). On Linux the page shows no arrows at Chrome's picker (Wayland
+> uses the system picker) and the extend hint says Join Displays (or Extend).
 
 > **Update, owner 2026-12-16: the room screen is the only way to present.** The presenter page no longer offers a choice. After
 > "Connected" it shows one "Ready to present" screen with one button, "Present on the room screen" (the laptop screen is captured with

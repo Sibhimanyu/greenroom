@@ -971,12 +971,18 @@
   const hasScreenDetails = typeof window.getScreenDetails === "function";
   const screensOf = () => details ? details.screens : [];
   const curIdx = () => details ? details.screens.indexOf(details.currentScreen) : -1;
-  function plainScreens() { return screensOf().map((sc) => ({ isPrimary: !!sc.isPrimary, isInternal: sc.isInternal, left: sc.left, top: sc.top, width: sc.width, height: sc.height, availLeft: sc.availLeft, availTop: sc.availTop, availWidth: sc.availWidth, availHeight: sc.availHeight })); }
+  // Where the tab sat before it was sent anywhere: the laptop's screen. Where the browser cannot name the laptop's panel (Chrome on Linux
+  // says isInternal false for every screen) this is the answer instead (rules.js resolveInternal). Kept while the page is not full screen.
+  let laptopIdx = -1;
+  function noteLaptop() { if (!fake && details && !inFullscreen() && !wasLive) { const i = curIdx(); if (i >= 0) laptopIdx = i; } }
+  function plainScreens() { return Rules.resolveInternal(rawScreens(), laptopIdx); }
+  function rawScreens() { return screensOf().map((sc) => ({ isPrimary: !!sc.isPrimary, isInternal: sc.isInternal, left: sc.left, top: sc.top, width: sc.width, height: sc.height, availLeft: sc.availLeft, availTop: sc.availTop, availWidth: sc.availWidth, availHeight: sc.availHeight })); }
   // The facts the verdict needs about the screen the (full-screen) tab is on now.
   function bigFacts() {
     const cur = details && details.currentScreen, i = curIdx();
     const sameSize = !!cur && screensOf().some((sc, k) => k !== i && Rules.sameSize(sc, cur));
-    return { currentIsInternal: cur ? cur.isInternal : undefined, sameSize, currentIsTarget: i >= 0 && i === targetIdx };
+    const ps = plainScreens();
+    return { currentIsInternal: i >= 0 && ps[i] ? ps[i].isInternal : undefined, sameSize, currentIsTarget: i >= 0 && i === targetIdx };
   }
   function setupInputs() {
     if (fake) return { canCapture: true, hasScreenDetails: true, isExtended: fake.ext, permission: "granted", shared: true, surface: "monitor", fullscreen: fake.fs, wasLive, wasLost,
@@ -993,7 +999,8 @@
   function roomFacts() {
     if (fake) return { hidden: false, fullscreen: fake.fs, detailsKnown: true, currentIsInternal: false, isExtended: fake.ext };
     const cur = details && details.currentScreen;
-    return { hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), detailsKnown: !!cur, currentIsInternal: cur ? cur.isInternal : undefined, isExtended: window.screen.isExtended };
+    const f = bigFacts();
+    return { hidden: document.visibilityState === "hidden", fullscreen: inFullscreen(), detailsKnown: !!cur, currentIsInternal: f.currentIsInternal, currentIsTarget: f.currentIsTarget, isExtended: window.screen.isExtended };
   }
   function enforceRoom() {
     const show = Rules.roomVerdict(roomFacts()) === "show";
@@ -1008,6 +1015,7 @@
     picWait.then(() => { if (picHost && shownStep === step) picHost.setState(step); });
   }
   function render() {
+    noteLaptop();
     enforceRoom();
     if (scr !== "ready") return;
     const inp = setupInputs(), step = demoStep || (blocked ? "browser" : Rules.setupStep(inp));
@@ -1071,7 +1079,7 @@
     el.arrows.querySelectorAll("path,polygon").forEach((n) => { n.style.display = "none"; });
     let openCap = false, capBelow = 0;
     const busyNow = el.stepBtn.getAttribute("aria-busy") === "true";   // Chrome's real prompt or picker is open: only pointers round its predicted box
-    if (step === "share" && busyNow) {
+    if (step === "share" && busyNow && PLATFORM !== "linux") {   // Linux: the picker is the system's own (Wayland) or differs by desktop; the words say it, no arrows
       // numbered pointers round the predicted dialog: beside it when a gutter has room, else one row below it, arrows up
       const fp = Rules.pickerFootprint(vw, vh), names = Rules.pickerSteps(PLATFORM), gut = Math.min(fp.room.left, fp.room.right), right = fp.left + fp.width, chips = [el.chipA, el.chipB, el.chipC];
       const labels = names.map((n, i) => (i + 1) + "  " + n);
@@ -1259,6 +1267,7 @@
   function shareScreen() {
     const btn = el.stepBtn;
     if (mode || btn.disabled) return;
+    noteLaptop();
     checkAbort();
     showError("");
     if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }

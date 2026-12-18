@@ -2,110 +2,69 @@
 //  ShareReceiver.swift
 //  Greenroom
 //
-//  Receiver side, without any UI (docs/specs/workdrive-sharing.md W40 to W47): read a shared folder's manifest for the
-//  Shared list, and download the package into `Documents/Greenroom/Shared/<title> (from <name>)/`, small files first,
-//  each into a `.part` file that carries on where it stopped. Edits made here stay here. Foundation only.
+//  Receiver side, without any UI (docs/specs/workdrive-sharing.md W40 to W47, W80 to W89): download a package into
+//  `Documents/Greenroom/Shared/<title> (from <name>)/`, small files first, each into a `.part` file that carries on where it
+//  stopped. The person only needs a Greenroom sign-in: the service hands out short-lived addresses (`PackageSource`) for
+//  the files in the sharer's WorkDrive, so the big files still go straight from WorkDrive to this Mac. Foundation only.
 //
 import Foundation
 
-/// Kept in the downloaded folder (hidden, so a re-share never includes it): which manifest this folder came from and
-/// the hash each file was downloaded with.
+/// Kept in the downloaded folder (hidden, so a re-share never includes it): which share this folder came from and the hash
+/// each file was downloaded with.
 struct ShareReceivedState: Codable, Equatable {
     static let fileName = ".greenroom-shared.json"
-    var remoteFolderID: String
+    var sessionID: String
     var updated: String
     var hashes: [String: String]
 }
 
 final class ShareReceiver {
-    private let client: WorkDriveClient
+    private let source: PackageSource
     private let fm: FileManager
 
-    init(client: WorkDriveClient, fm: FileManager = .default) { self.client = client; self.fm = fm }
-
-    // MARK: the list
-
-    /// The Shared list's row for one folder others shared, or nil when it is not a Greenroom share. One listing and one
-    /// small download.
-    func entry(for folder: WDItem) async throws -> SharedEntry? {
-        let children = try await client.listChildren(folderID: folder.id)
-        guard let file = children.first(where: { !$0.isFolder && $0.name == ShareManifest.fileName }) else { return nil }
-        let temp = fm.temporaryDirectory.appendingPathComponent("greenroom-manifest-\(UUID().uuidString)")
-        defer { try? fm.removeItem(at: temp) }
-        _ = try await client.download(id: file.id, to: temp, resumeFrom: 0, control: TransferControl(), progress: { _ in })
-        let data = (try? Data(contentsOf: temp)) ?? Data()
-        guard let m = ShareManifestCoding.decode(data) else {
-            if ShareManifestCoding.isNewerFormat(data) {
-                return SharedEntry(remoteFolderID: folder.id, title: folder.name, fromName: folder.createdBy, sharedAt: nil,
-                                   updated: "", lengthSeconds: nil, sizeBytes: 0, needsNewerGreenroom: true)
-            }
-            return nil
-        }
-        let shared = folder.sharedMillis > 0 ? Date(timeIntervalSince1970: Double(folder.sharedMillis) / 1000) : nil
-        return SharedEntry(remoteFolderID: folder.id, title: m.title.isEmpty ? folder.name : m.title,
-                           fromName: m.sharerName.isEmpty ? folder.createdBy : m.sharerName,
-                           sharedAt: shared ?? ShareManifestCoding.date(m.updated), updated: m.updated,
-                           lengthSeconds: m.lengthSeconds, sizeBytes: m.totalBytes)
-    }
-
-    // MARK: download
-
-    /// Every file under `folderID`, by its path from that folder.
-    func remoteTree(folderID: String) async throws -> [String: WDItem] {
-        var out: [String: WDItem] = [:]
-        func walk(_ id: String, _ prefix: String) async throws {
-            for c in try await client.listChildren(folderID: id) {
-                let path = prefix + c.name
-                if c.isFolder { try await walk(c.id, path + "/") } else { out[path] = c }
-            }
-        }
-        try await walk(folderID, "")
-        return out
-    }
+    init(source: PackageSource, fm: FileManager = .default) { self.source = source; self.fm = fm }
 
     static func state(in folder: URL) -> ShareReceivedState? {
         guard let d = try? Data(contentsOf: folder.appendingPathComponent(ShareReceivedState.fileName)) else { return nil }
         return try? JSONDecoder().decode(ShareReceivedState.self, from: d)
     }
 
-    /// Downloads what is missing or changed. Returns the manifest's `updated` it matches. Throws `ShareProblem` or
-    /// `CancellationError`; the `.part` files stay so the next call resumes.
-    func download(remoteFolderID: String, into folder: URL, control: TransferControl,
+    /// Downloads what is missing or changed. `updated` is the package's `updated` the service reported when the download
+    /// began; it is kept in the folder's state. Returns the manifest it matches. Throws `ShareProblem` or `CancellationError`;
+    /// the `.part` files stay so the next call resumes.
+    func download(sessionID: String, updated: String, into folder: URL, control: TransferControl,
                   progress: @escaping @Sendable (Double) -> Void) async throws -> ShareManifest {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let tree = try await remoteTree(folderID: remoteFolderID)
-        guard let mItem = tree[ShareManifest.fileName] else { throw ShareProblem.accessRemoved }
+        let first = try await links(sessionID, [ShareManifest.fileName])
+        guard let mLink = first[ShareManifest.fileName] else { throw ShareProblem.accessRemoved }
         let manifestPart = folder.appendingPathComponent(ShareManifest.fileName + ".part")
-        _ = try await client.download(id: mItem.id, to: manifestPart, resumeFrom: 0, control: control, progress: { _ in })
+        try? fm.removeItem(at: manifestPart)
+        _ = try await fetch(mLink, to: manifestPart, resumeFrom: 0, control: control, progress: { _ in })
         let data = (try? Data(contentsOf: manifestPart)) ?? Data()
         try? fm.removeItem(at: manifestPart)
         guard let manifest = ShareManifestCoding.decode(data) else {
             throw ShareProblem.other(ShareManifestCoding.isNewerFormat(data)
                 ? "This share was made by a newer Greenroom. Update Greenroom to open it." : "This is not a Greenroom share.")
         }
-        var state = Self.state(in: folder) ?? ShareReceivedState(remoteFolderID: remoteFolderID, updated: "", hashes: [:])
+        var state = Self.state(in: folder) ?? ShareReceivedState(sessionID: sessionID, updated: "", hashes: [:])
         let plan = ShareDownloadRules.plan(manifest: manifest) { path in
             fm.fileExists(atPath: folder.appendingPathComponent(path).path) ? state.hashes[path] : nil
         }
+        let wanted = plan.download.map(\.path).filter(ShareDownloadRules.isSafe)
+        let tree = wanted.isEmpty ? [:] : try await links(sessionID, wanted)
         let total = max(plan.bytes, 1)
         var done: Int64 = 0
         for file in plan.download {
             try Task.checkCancellation()
             guard ShareDownloadRules.isSafe(file.path) else { continue }
-            guard let remote = tree[file.path] else { throw ShareProblem.other("The share is incomplete: \(file.path) is not in WorkDrive yet.") }
+            guard let remote = tree[file.path] else { throw ShareProblem.other("The share is incomplete: \(file.path) is not there yet.") }
             let dest = folder.appendingPathComponent(file.path)
             try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
             let part = dest.appendingPathExtension("part")
             let have = (try? fm.attributesOfItem(atPath: part.path)[.size] as? NSNumber)?.int64Value ?? 0
             let base = done
-            let got: Int64
-            do {
-                got = try await client.download(id: remote.id, to: part, resumeFrom: have < file.size ? have : 0, control: control) { n in
-                    progress(Double(base + n) / Double(total))
-                }
-            } catch {
-                if control.isCancelled || error is CancellationError { throw CancellationError() }
-                throw ShareProblemRules.map(error: error)
+            let got = try await fetch(remote, to: part, resumeFrom: have < file.size ? have : 0, control: control) { n in
+                progress(Double(base + n) / Double(total))
             }
             guard got == file.size else {
                 try? fm.removeItem(at: part)
@@ -120,10 +79,44 @@ final class ShareReceiver {
             done += file.size
             progress(Double(done) / Double(total))
         }
-        state.updated = manifest.updated
-        state.remoteFolderID = remoteFolderID
+        state.updated = updated
+        state.sessionID = sessionID
         if let d = try? JSONEncoder().encode(state) { try? d.write(to: folder.appendingPathComponent(ShareReceivedState.fileName), options: .atomic) }
         progress(1)
         return manifest
+    }
+
+    private func links(_ sessionID: String, _ paths: [String]) async throws -> [String: PackageLink] {
+        do {
+            var out: [String: PackageLink] = [:]
+            for l in try await source.links(sessionID: sessionID, paths: paths) { out[l.path] = l }
+            return out
+        } catch { throw ShareProblemRules.map(error: error) }
+    }
+
+    private func fetch(_ link: PackageLink, to part: URL, resumeFrom: Int64, control: TransferControl,
+                       progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64 {
+        do { return try await source.download(link, to: part, resumeFrom: resumeFrom, control: control, progress: progress) }
+        catch {
+            if control.isCancelled || error is CancellationError { throw CancellationError() }
+            throw ShareProblemRules.map(error: error)
+        }
+    }
+}
+
+/// Saved versions that came from other people land in the session folder as ordinary version files, where the editor's
+/// history already looks (`<take>.versions/<id>.version.json`, docs/specs/workdrive-sharing.md W90 to W99).
+enum ShareVersionFiles {
+    /// True when the file was new and has been written; false when it was already there or the path is not a version's.
+    @discardableResult
+    static func install(path: String, content: String, in folder: URL, fm: FileManager = .default) -> Bool {
+        guard CarrierRules.isVersionPath(path) else { return false }
+        let dest = folder.appendingPathComponent(path)
+        guard !fm.fileExists(atPath: dest.path) else { return false }
+        do {
+            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(content.utf8).write(to: dest, options: .atomic)
+            return true
+        } catch { return false }
     }
 }

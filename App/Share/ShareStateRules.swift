@@ -26,7 +26,9 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     var role: ShareRole
     var note: String
     var options: ShareOptions
-    /// The WorkDrive folder `Greenroom/<name>`.
+    /// The library session on the Greenroom service (who it is shared with, where the package lives).
+    var sessionID: String?
+    /// The WorkDrive folder `Greenroom/<name>`, in the sharer's own WorkDrive.
     var remoteFolderID: String?
     /// Sub-folders made so far, by their path from the session folder ("Take layers").
     var remoteFolders: [String: String] = [:]
@@ -80,36 +82,39 @@ enum ShareEmailRules {
 
 // MARK: - The receiver's side
 
-/// A download, kept so the Shared list knows what is on this Mac.
+/// A download, kept so the Shared list knows what is on this Mac. `sessionID` is the library session on the service.
 struct SharedRecord: Codable, Equatable, Identifiable {
-    var id: String { remoteFolderID }
-    var remoteFolderID: String
+    var id: String { sessionID }
+    var sessionID: String
     var title: String
     var fromName: String
     var localFolder: String
-    /// The manifest's `updated` when the last download finished (nil while a first download is unfinished).
+    /// The package's `updated` (milliseconds, as text) when the last download finished (nil while a first download is unfinished).
     var downloadedUpdated: String?
+    /// Whether the sharer let this person edit (their saves go back as versions).
+    var canEdit = false
     var hidden = false
     var downloadedAt: Date?
 }
 
-/// One row of the Shared list, from the API.
+/// One shared session as the service lists it for this account.
 struct SharedEntry: Equatable, Identifiable {
-    var id: String { remoteFolderID }
-    var remoteFolderID: String
+    var id: String { sessionID }
+    var sessionID: String
     var title: String
     var fromName: String
     var sharedAt: Date?
-    /// The manifest's `updated`.
+    /// The package's `updated`, in milliseconds as text (equal length, so text order is time order).
     var updated: String
     var lengthSeconds: Double?
     var sizeBytes: Int64
     /// The manifest is of a newer format than this Greenroom reads.
     var needsNewerGreenroom = false
+    var canEdit = false
 }
 
 enum SharedState: Equatable {
-    case inWorkDrive
+    case notDownloaded
     case downloading(fraction: Double)
     case ready
     /// The sender changed it since this Mac downloaded it.
@@ -118,7 +123,7 @@ enum SharedState: Equatable {
 
     var label: String {
         switch self {
-        case .inWorkDrive: return "In WorkDrive"
+        case .notDownloaded: return "Not on this Mac"
         case .downloading(let f): return "Downloading \(Int((min(max(f, 0), 1)) * 100))%"
         case .ready: return "Ready"
         case .updated: return "Updated"
@@ -141,24 +146,24 @@ enum SharedListRules {
     static func state(entry: SharedEntry, record: SharedRecord?, progress: Double?, failure: String?) -> SharedState {
         if let progress { return .downloading(fraction: progress) }
         if let failure { return .failed(failure) }
-        guard let record, let done = record.downloadedUpdated else { return .inWorkDrive }
+        guard let record, let done = record.downloadedUpdated else { return .notDownloaded }
         return entry.updated != done && entry.updated > done ? .updated : .ready
     }
 
     /// The list: every entry from the API (not hidden), then downloads whose share has gone, newest first.
     static func rows(entries: [SharedEntry], records: [SharedRecord], progress: [String: Double],
                      failures: [String: String]) -> [SharedRow] {
-        let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.remoteFolderID, $0) })
+        let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.sessionID, $0) })
         var out: [SharedRow] = []
         for e in entries {
-            let r = byID[e.remoteFolderID]
+            let r = byID[e.sessionID]
             if r?.hidden == true { continue }
             out.append(SharedRow(entry: e, state: state(entry: e, record: r, progress: progress[e.id], failure: failures[e.id]),
                                  localFolder: r?.downloadedUpdated != nil ? r?.localFolder : nil))
         }
-        let live = Set(entries.map(\.remoteFolderID))
-        for r in records where !live.contains(r.remoteFolderID) && !r.hidden && r.downloadedUpdated != nil {
-            let e = SharedEntry(remoteFolderID: r.remoteFolderID, title: r.title, fromName: r.fromName, sharedAt: r.downloadedAt,
+        let live = Set(entries.map(\.sessionID))
+        for r in records where !live.contains(r.sessionID) && !r.hidden && r.downloadedUpdated != nil {
+            let e = SharedEntry(sessionID: r.sessionID, title: r.title, fromName: r.fromName, sharedAt: r.downloadedAt,
                                 updated: r.downloadedUpdated ?? "", lengthSeconds: nil, sizeBytes: 0)
             out.append(SharedRow(entry: e, state: .ready, localFolder: r.localFolder, gone: true))
         }

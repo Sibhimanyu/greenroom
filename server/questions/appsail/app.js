@@ -7,7 +7,8 @@
 //   /api/stage/...      the presenter path and the hop device's: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
 //   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
-//   /api/library/...   saved sessions: mine and shared with me (library.js)
+//   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
+//   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
 
@@ -25,6 +26,8 @@ const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
 const { makeLib, makeMemory } = require('./libstore');
 const { makeLibrary } = require('./library');
+const { makeWorkDrive } = require('./workdrive');
+const { makePackages } = require('./packages');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
@@ -39,7 +42,9 @@ const libFor = (req) => makeLib({ backend: storeFor(req).lib, memory: libMemory 
 const auth = makeAuth({ libFor });
 // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
 const cohost = makeCohost({ requireSignIn: true });
-const library = makeLibrary({ auth, libFor, crewFor: (...codes) => cohost.crewOf(...codes) });
+const workdrive = makeWorkDrive({ auth, libFor });
+const packages = makePackages({ libFor, workdrive });
+const library = makeLibrary({ auth, libFor, packages, crewFor: (...codes) => cohost.crewOf(...codes) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -60,14 +65,24 @@ function json(res, status, body) {
 async function api(req, res, url) {
   // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
-  if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/')) {
-    const body = req.method === 'POST' ? await readBody(req, 20000) : {};
+  if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/')) {
+    // A saved edit version is the one big body (up to 2,000,000 characters of JSON text).
+    const big = /^\/api\/library\/sessions\/[0-9m]+\/package\/versions\/?$/.test(url.pathname);
+    const body = req.method === 'POST' ? await readBody(req, big ? 3000000 : 20000) : {};
     if (body === null) return json(res, 400, { error: 'bad request' });
     try {
-      const account = url.pathname.startsWith('/api/account/');
-      const r = account
-        ? await auth.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, ip: clientIp(req), limits })
-        : await library.handle({ method: req.method, path: url.pathname, req, body, store: storeFor(req) });
+      const kind = url.pathname.startsWith('/api/account/') ? 'account' : url.pathname.startsWith('/api/workdrive/') ? 'workdrive' : 'library';
+      const query = Object.fromEntries(url.searchParams);
+      const r = kind === 'account'
+        ? await auth.handle({ method: req.method, path: url.pathname, req, query, body, ip: clientIp(req), limits })
+        : kind === 'workdrive'
+          ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })
+          : await library.handle({ method: req.method, path: url.pathname, req, body, store: storeFor(req) });
+      if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
+      if (r && r.html) {
+        res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
+        return res.end(r.html);
+      }
       return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
     } catch (e) {
       console.error('api error', e && e.message ? e.message : String(e));

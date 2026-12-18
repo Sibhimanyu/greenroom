@@ -191,7 +191,7 @@ final class LiveWorkDriveClient: WorkDriveClient {
         put("\r\n--\(boundary)--\r\n")
     }
 
-    // MARK: download (verified: download-file; Range support UNVERIFIED, so a 200 restarts the file)
+    // MARK: download (the sharer's own files; verified: download-file; Range support UNVERIFIED, so a 200 restarts the file)
 
     func download(id: String, to destination: URL, resumeFrom: Int64, control: TransferControl,
                   progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64 {
@@ -210,57 +210,31 @@ final class LiveWorkDriveClient: WorkDriveClient {
         } catch { throw ShareProblemRules.map(error: error) }
     }
 
-    // MARK: sharing
-
-    func share(itemID: String, emails: [String], role: ShareRole, note: String) async throws {
-        // UNVERIFIED: POST /permissions with this body is from memory of Zoho's "share" call; the attribute names match
-        // the Permissions schema in files-folders.json (resource_id, email_id, role_id, shared_type, message,
-        // send_notification_mail). The role ids (WorkDriveRoles) are guesses.
-        for email in emails {
-            var attrs: [String: Any] = ["resource_id": itemID, "shared_type": "personal", "email_id": email,
-                                        "role_id": WorkDriveRoles.id(for: role), "send_notification_mail": true]
-            if !note.isEmpty { attrs["message"] = note }
-            let body = try JSONSerialization.data(withJSONObject: ["data": ["attributes": attrs, "type": "permissions"]])
-            _ = try await send(try await request("POST", "permissions", body: body))
-        }
-    }
-
-    func permissions(itemID: String) async throws -> [WDPermission] {
-        // Verified path: GET /files/{id}/permissions (files-folders.json, "Get Shared Users of File").
-        let list = json(try await send(try await request("GET", "files/\(itemID)/permissions")))["data"] as? [[String: Any]] ?? []
-        return list.map { d in
-            let a = d["attributes"] as? [String: Any] ?? [:]
-            return WDPermission(id: a["permissionid"] as? String ?? d["id"] as? String ?? "",
-                                email: a["email_id"] as? String ?? "", roleID: a["role_id"] as? Int ?? 0)
-        }
-    }
-
-    func removePermission(id: String) async throws {
-        // UNVERIFIED: DELETE /permissions/{permissionid}.
-        _ = try await send(try await request("DELETE", "permissions/\(id)"))
-    }
-
-    func sharedWithMe() async throws -> [WDItem] {
-        // Verified: get-files-in-shared-with-me (users/{tm}/incomingfiles) and team-member-files.json (incomingfolders).
-        let tm = try await teamMemberID()
-        var out: [WDItem] = []
-        for kind in ["incomingfolders", "incomingfiles"] {
-            var offset = 0
-            while true {
-                let q = [URLQueryItem(name: "page[limit]", value: "50"), URLQueryItem(name: "page[offset]", value: "\(offset)")]
-                let page = items(try await send(try await request("GET", "users/\(tm)/\(kind)", query: q)))
-                out += page
-                if page.count < 50 { break }
-                offset += 50
-            }
-        }
-        return out
-    }
-
     func trash(id: String) async throws {
         // Verified: PATCH /files/{id} with status "51" moves to Trash (files-folders.json).
         let body = try JSONSerialization.data(withJSONObject: ["data": ["attributes": ["status": "51"], "type": "files"]])
         _ = try await send(try await request("PATCH", "files/\(id)", body: body))
+    }
+}
+
+/// Downloads from a short-lived address the Greenroom service made (an external link to one file). No token is sent: the
+/// address is the permission. A 206 appends, a 200 restarts the file (a server that ignores Range still gives a whole file).
+enum LinkDownload {
+    static func run(url: URL, to destination: URL, resumeFrom: Int64, control: TransferControl,
+                    progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64 {
+        var r = URLRequest(url: url)
+        r.setValue("*/*", forHTTPHeaderField: "Accept")
+        if resumeFrom > 0 { r.setValue("bytes=\(resumeFrom)-", forHTTPHeaderField: "Range") }
+        let streamer = StreamDownload(destination: destination, resumeFrom: resumeFrom, control: control, progress: progress)
+        do {
+            let result = try await streamer.run(r)
+            if let failure = result.failure {
+                let e = ShareProblemRules.zohoError(in: failure.body)
+                // An expired or revoked address reads as 401/403/404: the person asks the service for a new one.
+                throw ShareProblemRules.map(status: failure.status == 401 ? 403 : failure.status, zohoID: e.id, text: e.text)
+            }
+            return result.total
+        } catch { throw ShareProblemRules.map(error: error) }
     }
 }
 

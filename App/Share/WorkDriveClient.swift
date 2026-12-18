@@ -2,9 +2,10 @@
 //  WorkDriveClient.swift
 //  Greenroom
 //
-//  The one door to Zoho WorkDrive (docs/specs/workdrive-sharing.md W50). Everything the sharing code needs is here as a
-//  protocol, so the live client (`LiveWorkDriveClient`), the in-memory fake in the tests, and any fix to an unverified
-//  call each live in one place. Foundation only.
+//  The one door to the sharer's own Zoho WorkDrive (docs/specs/workdrive-sharing.md W50), plus the two doors to the
+//  Greenroom service that make it a hidden carrier (`PackageService`, `PackageSource`). Everything the sharing code needs
+//  is here as a protocol, so the live clients, the in-memory fakes in the tests, and any fix to an unverified call each
+//  live in one place. Foundation only.
 //
 import Foundation
 
@@ -26,12 +27,6 @@ struct WDItem: Equatable {
     /// Who made it (WorkDrive's display name). For a shared folder: who shared it.
     var createdBy: String = ""
     var parentID: String = ""
-}
-
-struct WDPermission: Equatable {
-    var id: String
-    var email: String
-    var roleID: Int
 }
 
 /// Cooperative pause and cancel for one transfer.
@@ -59,22 +54,33 @@ protocol WorkDriveClient: AnyObject {
     /// the file. A server that ignores Range restarts the file from zero.
     func download(id: String, to destination: URL, resumeFrom: Int64, control: TransferControl,
                   progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64
-    func share(itemID: String, emails: [String], role: ShareRole, note: String) async throws
-    func permissions(itemID: String) async throws -> [WDPermission]
-    func removePermission(id: String) async throws
-    /// Folders others shared with this person (and the files, for a share of one file).
-    func sharedWithMe() async throws -> [WDItem]
     func trash(id: String) async throws
 }
 
-/// Role ids for the permissions call.
-/// UNVERIFIED: Zoho's docs for POST /permissions were not reachable; these are best guesses. Fix here once the live
-/// test (`WorkDriveDebugTest`) shows the answer.
-enum WorkDriveRoles {
-    static func id(for role: ShareRole) -> String {
-        switch role {
-        case .viewer: return "7"   // UNVERIFIED
-        case .editor: return "6"   // UNVERIFIED
-        }
-    }
+/// What the live client needs to call WorkDrive: a current access token for this person's WorkDrive and the data
+/// centre it lives in. `CarrierClient` gets it from the Greenroom service; nothing on this Mac holds a Zoho secret.
+protocol ZohoTokenProviding: AnyObject {
+    func accessToken() async throws -> (token: String, region: ZohoRegion)
+}
+
+/// The Greenroom service's side of sharing (docs/specs/workdrive-sharing.md W70 to W79): it knows who a session is shared
+/// with and where its package lives. The files themselves go straight to the sharer's WorkDrive.
+protocol PackageService: AnyObject {
+    /// Finds or makes the library session for a local session (`key`), and answers its id.
+    func createPackage(key: String, title: String, lengthSeconds: Double?) async throws -> String
+    /// The package is complete in WorkDrive: others may open it.
+    func publish(sessionID: String, folderID: String, size: Int64, lengthSeconds: Double?, title: String) async throws
+    func share(sessionID: String, email: String, role: ShareRole) async throws
+    func unshare(sessionID: String, email: String) async throws
+    /// Ends the sharing. `deleteCopy` also removes the copy in the sharer's WorkDrive.
+    func removePackage(sessionID: String, deleteCopy: Bool) async throws
+}
+
+/// Where a person who was invited gets a package's files: short-lived addresses from the service.
+protocol PackageSource: AnyObject {
+    /// `paths` nil: every file.
+    func links(sessionID: String, paths: [String]?) async throws -> [PackageLink]
+    /// Downloads to `destination` (which may already hold the first `resumeFrom` bytes). Returns the bytes now in the file.
+    func download(_ link: PackageLink, to destination: URL, resumeFrom: Int64, control: TransferControl,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64
 }

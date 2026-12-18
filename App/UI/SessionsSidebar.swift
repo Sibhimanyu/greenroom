@@ -43,15 +43,12 @@ struct SessionsSidebar: View {
     @AppStorage("sessionsNeed") private var needRaw = ""
     @ObservedObject private var index = SessionsIndex.shared
 
-    /// The Shared page (sessions others shared through WorkDrive) stands in the grid's place.
-    @AppStorage("sessionsShowShared") private var showShared = false
-
-    private enum Item: Hashable { case show(SessionsShow), need(SessionsNeed), shared, account }
+    private enum Item: Hashable { case show(SessionsShow), need(SessionsNeed), account }
     @ObservedObject private var account = AccountStore.shared
 
     var body: some View {
         let query = SessionsQuery(cards: index.enrich(model.snapshot.cards))
-        let selected: Item = model.showAccountShared ? .account : showShared ? .shared : (SessionsNeed(rawValue: needRaw).map(Item.need) ?? .show(show))
+        let selected: Item = model.showAccountShared ? .account : (SessionsNeed(rawValue: needRaw).map(Item.need) ?? .show(show))
         List(selection: Binding<Item?>(get: { selected }, set: choose)) {
             Section("Library") {
                 ForEach(SessionsShow.allCases) { option in
@@ -61,13 +58,9 @@ struct SessionsSidebar: View {
                 }
             }
             Section("Shared") {
-                Label("Shared with me", systemImage: "person.2")
-                    .tag(Item.shared)
-                // Sessions shared through a Greenroom account (only when this Mac is signed in).
-                if account.isSignedIn {
-                    Label("Shared in Greenroom", systemImage: "person.crop.circle.badge.checkmark")
-                        .tag(Item.account)
-                }
+                // Sessions other people shared with this Greenroom account, editable ones included (the page asks to sign in).
+                Label("Shared in Greenroom", systemImage: "person.crop.circle.badge.checkmark")
+                    .tag(Item.account)
             }
             Section("Needs you") {
                 ForEach(SessionsNeed.allCases) { option in
@@ -96,10 +89,9 @@ struct SessionsSidebar: View {
     private func choose(_ value: Item?) {
         guard let value else { return }
         switch value {
-        case .show(let option): show = option; needRaw = ""; showShared = false; model.showAccountShared = false
-        case .need(let option): show = .everything; needRaw = option.rawValue; showShared = false; model.showAccountShared = false
-        case .shared: showShared = true; model.showAccountShared = false
-        case .account: showShared = false; model.showAccountShared = true
+        case .show(let option): show = option; needRaw = ""; model.showAccountShared = false
+        case .need(let option): show = .everything; needRaw = option.rawValue; model.showAccountShared = false
+        case .account: model.showAccountShared = true
         }
         if case .sessions = coordinator.mainPage { return }
         if !coordinator.mainPage.isHome { coordinator.mainPage = .sessions }

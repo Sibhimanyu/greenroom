@@ -42,7 +42,7 @@ function parseReactions(v) {
 const crewMissing = (e) => isUnknownTable(e) || isUnknownColumn(e);
 
 // The account and library tables (accounts.md A8). A missing table or column becomes an error libstore.js knows how to absorb.
-const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess'];
+const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess', 'WorkDriveLink', 'LibPackage', 'LibVersion'];
 const LIB_SAFE = /^[A-Za-z0-9@._+\-]{0,254}$/;
 function libError(e) { return crewMissing(e) ? Object.assign(new Error(e && e.message ? e.message : 'table missing'), { missingTable: true }) : e; }
 

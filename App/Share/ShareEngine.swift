@@ -2,9 +2,11 @@
 //  ShareEngine.swift
 //  Greenroom
 //
-//  Sharer side, without any UI (docs/specs/workdrive-sharing.md W10 to W27): scan a session folder into a package,
-//  work out what an update has to upload, and upload it file by file, resuming where an earlier run stopped. It talks
-//  to `WorkDriveClient` only, so the tests run it against an in-memory fake. Foundation only.
+//  Sharer side, without any UI (docs/specs/workdrive-sharing.md W10 to W27, W70 to W79): scan a session folder into a
+//  package, work out what an update has to upload, and upload it file by file to the sharer's own WorkDrive, resuming where
+//  an earlier run stopped. The people it is shared with are told to the Greenroom service (`PackageService`), never to
+//  WorkDrive. It talks to `WorkDriveClient` and `PackageService` only, so the tests run it against in-memory fakes.
+//  Foundation only.
 //
 import Foundation
 
@@ -140,18 +142,20 @@ struct ShareIdentity: Equatable {
 
 final class ShareEngine {
     private let client: WorkDriveClient
+    private let service: PackageService
     private let store: ShareRecordStore
     private let now: () -> Date
     private let sleep: (TimeInterval) async -> Void
 
-    init(client: WorkDriveClient, store: ShareRecordStore, now: @escaping () -> Date = Date.init,
+    init(client: WorkDriveClient, service: PackageService, store: ShareRecordStore, now: @escaping () -> Date = Date.init,
          sleep: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
-        self.client = client; self.store = store; self.now = now; self.sleep = sleep
+        self.client = client; self.service = service; self.store = store; self.now = now; self.sleep = sleep
     }
 
     static let rootFolderName = "Greenroom"
 
-    /// Uploads what is new or changed, writes the manifest last, then shares with anyone not yet shared with.
+    /// Uploads what is new or changed, writes the manifest last, publishes the package to the service, then shares with
+    /// anyone not yet shared with (by email, in Greenroom).
     /// Throws `ShareProblem` (the record keeps what was done, so the next call carries on) or `CancellationError`.
     func run(record start: ShareRecord, scan: ShareScan, identity: ShareIdentity, control: TransferControl,
              shouldPause: @escaping () -> Bool, progress: @escaping @Sendable (ShareProgress) -> Void) async throws -> ShareRecord {
@@ -162,6 +166,7 @@ final class ShareEngine {
         store.save(record)
         do {
             if !scan.missing.isEmpty { throw ShareProblem.other(SharePathRules.missingLine(scan.missing)) }
+            let sessionID = try await ensureSession(&record, length: scan.lengthSeconds)
             let folderID = try await ensureFolder(&record)
             let plan = ShareDiffRules.plan(uploaded: record.uploaded.filter { $0.path != ShareManifest.fileName }, current: scan.files)
             let total = plan.uploadBytes
@@ -190,11 +195,15 @@ final class ShareEngine {
             if !plan.isEmpty || first || record.sharedWith.isEmpty {
                 try await writeManifest(&record, scan: scan, identity: identity, parent: folderID)
             }
+            let publishedBytes = record.uploaded.reduce(Int64(0)) { $0 + $1.size }
+            do { try await service.publish(sessionID: sessionID, folderID: folderID, size: publishedBytes, lengthSeconds: scan.lengthSeconds, title: record.title) }
+            catch { throw ShareProblemRules.map(error: error) }
             let newcomers = record.recipients.filter { r in !record.sharedWith.contains { $0.caseInsensitiveCompare(r) == .orderedSame } }
-            if !newcomers.isEmpty {
-                do { try await client.share(itemID: folderID, emails: newcomers, role: record.role, note: record.note) }
+            for email in newcomers {
+                do { try await service.share(sessionID: sessionID, email: email, role: record.role) }
                 catch { throw ShareProblemRules.map(error: error) }
-                record.sharedWith += newcomers
+                record.sharedWith.append(email)
+                store.save(record)
             }
             record.jobOpen = false
             record.lastUpdated = now()
@@ -215,6 +224,18 @@ final class ShareEngine {
     }
 
     // MARK: pieces
+
+    /// The library session on the service for this local session: found or made once, then remembered.
+    private func ensureSession(_ record: inout ShareRecord, length: Double?) async throws -> String {
+        if let id = record.sessionID { return id }
+        let key = CarrierRules.packageKey(folderName: (record.folderPath as NSString).lastPathComponent)
+        let id: String
+        do { id = try await service.createPackage(key: key, title: record.title, lengthSeconds: length) }
+        catch { throw ShareProblemRules.map(error: error) }
+        record.sessionID = id
+        store.save(record)
+        return id
+    }
 
     private func ensureFolder(_ record: inout ShareRecord) async throws -> String {
         if let id = record.remoteFolderID { return id }
@@ -317,14 +338,13 @@ final class ShareEngine {
         }
     }
 
-    /// Stop sharing: remove everyone's access (best effort), trash the package, forget the record.
-    func stopSharing(_ record: ShareRecord) async throws {
-        if let folder = record.remoteFolderID {
-            if let list = try? await client.permissions(itemID: folder) {
-                for p in list where record.recipients.contains(where: { $0.caseInsensitiveCompare(p.email) == .orderedSame }) {
-                    try? await client.removePermission(id: p.id)
-                }
-            }
+    /// Stop sharing: the service ends everyone's access (and, when asked, trashes the copy in the sharer's WorkDrive), and the
+    /// record is forgotten. The session folder on this Mac is never touched.
+    func stopSharing(_ record: ShareRecord, deleteCopy: Bool) async throws {
+        if let id = record.sessionID {
+            do { try await service.removePackage(sessionID: id, deleteCopy: deleteCopy) }
+            catch { throw ShareProblemRules.map(error: error) }
+        } else if deleteCopy, let folder = record.remoteFolderID {
             try await client.trash(id: folder)
         }
         store.remove(folderPath: record.folderPath)

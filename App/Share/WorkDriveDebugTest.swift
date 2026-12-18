@@ -45,8 +45,6 @@ enum WorkDriveDebugTest {
             })
             try? FileManager.default.removeItem(at: temp)
         }
-        _ = await step("shared with me list", { () -> Int in try await client.sharedWithMe().count })
-        _ = await step("permissions of the test folder", { () -> Int in try await client.permissions(itemID: folder.id).count })
         _ = await step("trash the test folder", { try await client.trash(id: folder.id) })
         out.append("Share and remove-permission calls are not run here: they need a second person. Try Share on a real session with your own second email.")
         return out

@@ -59,7 +59,6 @@ targets:
       - path: App/WifiCam/Web
         type: folder
         optional: true
-    # ZOHO_CLIENT_ID / ZOHO_CLIENT_SECRET (Config/Secrets.xcconfig is optional and gitignored).
     configFiles:
       Debug: Config/Greenroom.xcconfig
       Release: Config/Greenroom.xcconfig
@@ -158,19 +157,6 @@ targets:
             echo "error: missing $SECRET_FILE (the Google desktop client secret); Release builds need it."; exit 1
           else
             echo "warning: no $SECRET_FILE; Sign in with Google will say not available in this Debug build."
-          fi
-      # The Zoho client id and secret for WorkDrive sharing (docs/specs/workdrive-sharing.md W7), from
-      # Config/Secrets.xcconfig, into Contents/Resources/ZohoOAuth.plist (a file of its own, like GoogleOAuth.plist).
-      # Never fails the build: with no secret the app sends none. Never prints the value.
-      - name: Embed the Zoho client id and secret
-        script: |
-          set -eu
-          OUT="${CODESIGNING_FOLDER_PATH}/Contents/Resources/ZohoOAuth.plist"
-          rm -f "$OUT"
-          /usr/libexec/PlistBuddy -c "Add :ClientID string ${ZOHO_CLIENT_ID:-}" "$OUT" >/dev/null
-          /usr/libexec/PlistBuddy -c "Add :ClientSecret string ${ZOHO_CLIENT_SECRET:-}" "$OUT" >/dev/null
-          if [ -z "${ZOHO_CLIENT_SECRET:-}" ]; then
-            echo "note: no ZOHO_CLIENT_SECRET (Config/Secrets.xcconfig); WorkDrive sign-in will send no client secret."
           fi
       # Debug only: stamps "branch @ commit" into the built Info.plist so the
       # Home window can say which build it is (ContentView.homeSubtitle, behind
@@ -551,7 +537,8 @@ targets:
       - path: App/Share/ShareManifestRules.swift
       - path: App/Share/ShareStateRules.swift
       - path: App/Share/WorkDriveClient.swift
-      - path: App/Share/ZohoSession.swift
+      - path: App/Share/CarrierRules.swift
+      - path: App/Share/CarrierClient.swift
       - path: App/Share/LiveWorkDriveClient.swift
       - path: App/Share/ShareEngine.swift
       - path: App/Share/ShareReceiver.swift

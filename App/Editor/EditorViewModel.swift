@@ -1711,6 +1711,8 @@ final class EditorViewModel: ObservableObject {
             let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take, parent: versions.latest?.id)
             versions.refresh()
             objectWillChange.send()
+            // People sharing this session are told (small file only; docs/specs/workdrive-sharing.md W90).
+            NotificationCenter.default.post(name: .takeVersionSaved, object: take, userInfo: ["id": version.id])
             errorMessage = nil
             exportMessage = versions.entries.first { $0.id == version.id }.map(VersionRules.savedMessage) ?? "Saved"
             return version

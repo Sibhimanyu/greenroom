@@ -1,6 +1,6 @@
 # Accounts and the session library (A1–A9)
 
-Status: planned 2026-12-18. A1 and A2 (web sign-in, operator sign-in) built 2026-12-18 on Development, untested signed in. A3 (Mac sign-in) and the minimum of A4, A5, A7, A8 built 2026-12-18, see "As built" under A3; the rest not built. Owner decisions are marked (decided).
+Status: planned 2026-12-18. Sharing the full editable session (WorkDrive as the hidden carrier, roles Can view / Can edit, versions) is built on top: see `docs/specs/workdrive-sharing.md` W70 to W99. A1 and A2 (web sign-in, operator sign-in) built 2026-12-18 on Development, untested signed in. A3 (Mac sign-in) and the minimum of A4, A5, A7, A8 built 2026-12-18, see "As built" under A3; the rest not built. Owner decisions are marked (decided).
 
 ## A1 Who signs in
 - Host: required, on the Mac (to save sessions to the account) and on the web.
@@ -76,3 +76,9 @@ Status: planned 2026-12-18. A1 and A2 (web sign-in, operator sign-in) built 2026
 3. Library and session page with the timeline beside the video.
 4. People list and email invites.
 5. Account page: devices, delete my data.
+
+
+## A10 The editable session and WorkDrive (2026-12-18, built, untested live)
+- `LibAccess.role` gains `editor` (invited with Can edit); `invited` stays Can view. `/share` takes `role: view|edit`; the library list and detail carry `hasPackage` and `canEdit`. New tables `WorkDriveLink`, `LibPackage`, `LibVersion` (columns in `server/questions/README.md`).
+- A package-only library session (made by a Mac sharing a Record-mode session) has an empty `code`: it has no notes, questions or reactions and the nightly cleanup does not touch it.
+- "Shared in Greenroom" on the Mac is the one list: the old WorkDrive "Shared with me" page is retired. Settings > Account holds Connect WorkDrive (the sharer's one-time step).

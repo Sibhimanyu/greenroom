@@ -128,6 +128,7 @@ final class AccountStore: ObservableObject {
         SecretStore.remove(AccountRules.tokenKey)
         state = .signedOut
         LibraryClient.shared.clear()
+        ShareController.loaded?.accountSignedOut()
         if let revoke { Task { [session] in _ = try? await session.data(for: revoke) } }
     }
 }

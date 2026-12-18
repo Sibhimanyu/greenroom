@@ -116,6 +116,10 @@ enum AccountRules {
         var ownerName: String
         var mine: Bool
         var youtubeID: String
+        /// The owner shared the editable session itself (a package the person can open in the editor).
+        var hasPackage = false
+        /// The person may edit it (Can edit); false is Can view.
+        var canEdit = false
     }
 
     static func decodeList(_ data: Data) -> [Row]? {
@@ -124,7 +128,8 @@ enum AccountRules {
             guard let id = r["id"] as? String else { return nil }
             return Row(id: id, title: (r["title"] as? String) ?? "Untitled session", started: date(r["started"]),
                        ownerName: ((r["owner"] as? [String: Any])?["name"] as? String) ?? "", mine: r["mine"] as? Bool ?? false,
-                       youtubeID: r["youtubeId"] as? String ?? "")
+                       youtubeID: r["youtubeId"] as? String ?? "", hasPackage: r["hasPackage"] as? Bool ?? false,
+                       canEdit: r["canEdit"] as? Bool ?? false)
         }
     }
 
@@ -188,6 +193,32 @@ enum AccountRules {
                       started: date(s["started"]), youtubeID: s["youtubeId"] as? String ?? "",
                       crew: (s["crew"] as? [[String: Any]] ?? []).map { CrewName(name: $0["name"] as? String ?? "", role: $0["role"] as? String ?? "") },
                       entries: entries, reactionTotal: r?["total"] as? Int ?? 0, reactions: r?["byEmoji"] as? [String: Int] ?? [:])
+    }
+
+    /// Someone a session is shared with (`people` in a session's detail, shown to the host and operators).
+    struct Person: Equatable, Identifiable {
+        var id: String { email }
+        var email: String
+        /// owner, crew, invited (can view) or editor (can edit).
+        var role: String
+        var canEdit: Bool { role == "editor" || role == "owner" }
+        var isOwner: Bool { role == "owner" }
+        var roleLine: String {
+            switch role {
+            case "owner": return "Host"
+            case "crew": return "Crew"
+            case "editor": return "Can edit"
+            default: return "Can view"
+            }
+        }
+    }
+
+    static func decodePeople(_ data: Data) -> [Person]? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let list = o["people"] as? [[String: Any]] else { return nil }
+        return list.compactMap { p in
+            guard let e = p["email"] as? String, !e.isEmpty else { return nil }
+            return Person(email: e, role: p["role"] as? String ?? "invited")
+        }
     }
 
     /// "👏 6  ❤️ 1", the most used first.

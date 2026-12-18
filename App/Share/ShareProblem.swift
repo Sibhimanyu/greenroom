@@ -10,8 +10,16 @@ import Foundation
 enum ShareProblem: Error, Equatable {
     /// The Zoho admin has not allowed Greenroom.
     case adminBlock
-    /// Not signed in, or the sign-in ran out and could not be renewed.
+    /// Not signed in to Greenroom, or the device link was removed.
     case signedOut
+    /// The server has no Zoho client yet (the owner has not set ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET).
+    case notSetUp
+    /// This Greenroom account has not connected WorkDrive.
+    case notConnected
+    /// Zoho refused the stored connection: connect WorkDrive again.
+    case reconnect
+    /// The person who shared it has to connect WorkDrive again before others can open it. The text names them.
+    case ownerNotConnected(String)
     case noNetwork
     /// `organization` true: the team's storage; false: the person's My Folders.
     case storageFull(organization: Bool)
@@ -30,7 +38,11 @@ enum ShareProblem: Error, Equatable {
         switch self {
         case .adminBlock:
             return "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again."
-        case .signedOut: return "You are signed out of Zoho. Sign in again to continue."
+        case .signedOut: return "You are signed out of Greenroom. Sign in again to continue."
+        case .notSetUp: return "WorkDrive isn't set up on the server yet."
+        case .notConnected: return "Connect WorkDrive first. It is in Settings, under Account."
+        case .reconnect: return "WorkDrive needs to be connected again. It is in Settings, under Account."
+        case .ownerNotConnected(let text): return text.isEmpty ? "The person who shared this needs to reconnect WorkDrive in Greenroom." : text
         case .noNetwork: return "No internet connection. Sharing will carry on when you are back online."
         case .storageFull(let organization):
             return organization ? "Your Zoho WorkDrive team is out of storage." : "Your My Folders in WorkDrive is full."
@@ -56,12 +68,14 @@ enum ShareProblem: Error, Equatable {
     /// The whole job stops until the person acts (every other file would fail the same way).
     var stopsEverything: Bool {
         switch self {
-        case .adminBlock, .signedOut, .storageFull, .licenseSuspended, .accessRemoved: return true
+        case .adminBlock, .signedOut, .notSetUp, .notConnected, .reconnect, .ownerNotConnected, .storageFull, .licenseSuspended,
+             .accessRemoved: return true
         default: return false
         }
     }
 
-    var needsSignIn: Bool { self == .signedOut || self == .adminBlock }
+    /// The person has to sign in to Greenroom or connect WorkDrive (shown in Settings, under Account).
+    var needsSignIn: Bool { self == .signedOut || self == .adminBlock || self == .notConnected || self == .reconnect }
 }
 
 enum ShareProblemRules {
@@ -72,8 +86,8 @@ enum ShareProblemRules {
     static func map(status: Int, zohoID: String?, text: String? = nil) -> ShareProblem {
         if ZohoAuthRules.looksLikeAdminBlock(text) { return .adminBlock }
         switch zohoID {
-        case "F7003"?, "A001"?: return .signedOut
-        case "F7004"?: return .signedOut          // wrong scope: signing in again asks for the right ones
+        case "F7003"?, "A001"?: return .reconnect
+        case "F7004"?: return .reconnect          // wrong scope: connecting again asks for the right ones
         case "R004"?, "R009"?: return .accessRemoved
         case "R008"?: return .accessRemoved
         case "V001"?: return .virus
@@ -81,7 +95,7 @@ enum ShareProblemRules {
         }
         switch status {
         case 200...299: return .other("")
-        case 401: return .signedOut
+        case 401: return .reconnect
         case 402: return .licenseSuspended
         case 403, 404: return .accessRemoved
         case 409: return .nameExists

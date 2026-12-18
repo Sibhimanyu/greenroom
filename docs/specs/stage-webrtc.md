@@ -604,3 +604,17 @@ Problem: if the controls window (S13.8) is closed by accident, or the presenter 
 - Tests: `present.test.js` (bar verdict, alert, buttons, S key, stray moves, own channel and view). Not run live (needs two screens): the bar over a
   real full-screen window, the pointer events on an AirPlay screen, a popup opened from the bar's click while full screen, the own window's channel
   reaching the original tab.
+
+#### S13.10b One controller (owner, 2026-12-18)
+Two panels on the laptop read as two instances, so there is exactly one.
+- Own-window flow: on Go the own window does NOT open the controls window while the original tab is listening (`Rules.controllerFor({ownWindow, tabAlive, controlsOpen})`:
+  "tab", else "controls"; an already open controls window stays the one). The tab is alive when any message came from it in the last 5 s
+  (`Rules.tabAlive`): it beats every second and answers the own window's `hello` (sent every 2 s) with a beat.
+- The tab then shows what `controls.html` shows (`ownTabView`): "You're live", the line, the connection line, a big Stop presenting (posts `stop`), and
+  "Put it back on the big screen" (focuses the own window and posts `back`) when it left full screen. After Stop: "Presentation stopped" for 3 s, then
+  the plain "Greenroom is in its own window" with "Show the Greenroom window". If a controls window is open as well, the tab stays calm (S13.10).
+- No original tab (presented from the tab itself, or it was closed or went silent): Go, or the bar's Open controls, opens the controls window as before.
+  The blocked pop-up fallback button shows only in that case.
+- The bar's Open controls with the tab alive: `opener.focus()` inside the click plus a `focus` message; the tab calls `window.focus()` and answers
+  `focused` or `unfocused`; unfocused, or no answer in 0.8 s, opens the controls window. The bar's alert (controller gone) counts the tab as a controller.
+- Previews: `?step=ownwindow&live=1[&room=left|&stopped=1|&ctl=1]#demo-setup`. Not run live: real two-window focus behaviour.

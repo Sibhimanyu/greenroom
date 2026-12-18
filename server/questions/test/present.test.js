@@ -1095,7 +1095,7 @@ test('rules: the original tab can stop a presentation that runs in its own windo
   assert.strictEqual(Rules.ownChannel('483 920'), 'greenroom-present-own-483920');
   assert.notStrictEqual(Rules.ownChannel('483920'), Rules.ownChannel('111111'));
   const live = Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live' });
-  assert.deepStrictEqual(Rules.ownTabView(live, true, false), { live: true, title: 'You’re live', line: 'Your slides are on the big screen.', stop: true, show: true, controls: false, here: false, dot: 'ok' });
+  assert.deepStrictEqual(Rules.ownTabView(live, true, false), { live: true, title: 'You’re live', line: 'Your slides are on the big screen.', conn: 'Connected to Greenroom', stop: true, back: false, show: false, controls: false, here: false, dot: 'ok' });
   const left = Rules.controlsState({ live: true, roomState: 'left', conn: 'ok', step: 'go' });
   assert.strictEqual(Rules.ownTabView(left, true, false).stop, true);
   // The controls window open: the tab is calm (no Stop, one quiet Show controls); closed or blocked: the full You're live with Stop.
@@ -1104,14 +1104,41 @@ test('rules: the original tab can stop a presentation that runs in its own windo
   assert.strictEqual(liveOpen.controlsOpen, true);
   assert.strictEqual(liveShut.controlsOpen, false);
   assert.strictEqual('controlsOpen' in live, false);
-  assert.deepStrictEqual(Rules.ownTabView(liveOpen, true, false), { live: true, title: 'Greenroom is in its own window', line: 'You\u2019re live. Stop from the Greenroom controls window.', stop: false, show: false, controls: true, here: false, dot: 'ok' });
-  assert.deepStrictEqual(Rules.ownTabView(liveShut, true, false), { live: true, title: 'You\u2019re live', line: 'Your slides are on the big screen.', stop: true, show: true, controls: false, here: false, dot: 'ok' });
+  assert.deepStrictEqual(Rules.ownTabView(liveOpen, true, false), { live: true, title: 'Greenroom is in its own window', line: 'You\u2019re live. Stop from the Greenroom controls window.', conn: '', stop: false, back: false, show: false, controls: true, here: false, dot: 'ok' });
+  assert.deepStrictEqual(Rules.ownTabView(liveShut, true, false), { live: true, title: 'You\u2019re live', line: 'Your slides are on the big screen.', conn: 'Connected to Greenroom', stop: true, back: false, show: false, controls: false, here: false, dot: 'ok' });
   assert.strictEqual(Rules.ownTabView(live, true, false).stop, true);   // an older own window that does not say: show Stop
   assert.strictEqual(Rules.ownTabView(Rules.controlsState({ live: true, roomState: 'left', conn: 'ok', step: 'go', controlsOpen: true }), true, false).stop, false);
   assert.deepStrictEqual(Rules.controlsMessage({ t: 'controls' }), { t: 'controls' });
   const idle = Rules.controlsState({ live: false, roomState: 'left', conn: 'ok', step: 'share' });
   for (const v of [Rules.ownTabView(idle, true, false), Rules.ownTabView(null, false, false), Rules.ownTabView(live, true, true)]) {
-    assert.deepStrictEqual(v, { live: false, title: 'Greenroom is in its own window', line: 'So only that window moves to the big screen. Your other tabs stay here.', stop: false, show: true, controls: false, here: true, dot: 'wait' });
+    assert.deepStrictEqual(v, { live: false, title: 'Greenroom is in its own window', line: 'So only that window moves to the big screen. Your other tabs stay here.', conn: '', stop: false, back: false, show: true, controls: false, here: true, dot: 'wait' });
   }
   assert.deepStrictEqual(Rules.controlsMessage({ t: 'stop' }), { t: 'stop' });   // the same wire as the controls window
+});
+
+test('rules: one controller on the laptop: the original tab while it listens, else the controls window', () => {
+  assert.strictEqual(Rules.controllerFor({ ownWindow: true, tabAlive: true, controlsOpen: false }), 'tab');
+  assert.strictEqual(Rules.controllerFor({ ownWindow: true, tabAlive: false, controlsOpen: false }), 'controls');   // the tab was closed
+  assert.strictEqual(Rules.controllerFor({ ownWindow: false, tabAlive: true, controlsOpen: false }), 'controls');   // presented from the tab itself
+  assert.strictEqual(Rules.controllerFor({ ownWindow: true, tabAlive: true, controlsOpen: true }), 'controls');     // an open controls window stays the one
+  assert.strictEqual(Rules.controllerFor(), 'controls');
+  assert.strictEqual(Rules.tabAlive(1000, 1000 + 4999), true);
+  assert.strictEqual(Rules.tabAlive(1000, 1000 + 5000), false);
+  assert.strictEqual(Rules.tabAlive(0, 10), false);
+  assert.strictEqual(Rules.tabAlive(undefined, 10), false);
+});
+
+test('rules: the original tab is the controls: live, put it back, stopped for 3 s, then the plain screen', () => {
+  const off = Rules.controlsState({ live: true, roomState: 'left', conn: 'connecting', step: 'go' });
+  const v = Rules.ownTabView(off, true, false);
+  assert.deepStrictEqual([v.title, v.line, v.conn, v.stop, v.back, v.show, v.dot], ['Not on the big screen', 'Your slides left the big screen. Press Go in the Greenroom tab to put them back.', 'Connecting to Greenroom\u2026', true, true, false, 'wait']);
+  const stopped = Rules.controlsState({ live: false });
+  const a = Rules.ownTabView(stopped, true, false, 0);
+  assert.deepStrictEqual([a.title, a.line, a.stop, a.show, a.here], ['Presentation stopped', 'Nothing is going to the big screen.', false, false, false]);
+  assert.strictEqual(Rules.ownTabView(stopped, true, false, 2999).title, 'Presentation stopped');
+  const b = Rules.ownTabView(stopped, true, false, 3000);
+  assert.deepStrictEqual([b.title, b.show, b.here, b.stop], ['Greenroom is in its own window', true, true, false]);
+  assert.strictEqual(Rules.ownTabView(stopped, true, false, null).title, 'Greenroom is in its own window');
+  assert.strictEqual(Rules.ownTabView(Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live' }), true, true).title, 'Greenroom is in its own window');   // the window is gone
+  for (const t of ['focus', 'focused', 'unfocused']) assert.deepStrictEqual(Rules.controlsMessage({ t }), { t });
 });

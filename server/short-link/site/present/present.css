@@ -374,6 +374,12 @@ html { background: var(--bg); }
 #ownwin .lede { font-size: clamp(16px, min(1.4vw, 2.4vh), 21px); line-height: 1.5; max-width: 38ch; margin: 0 0 clamp(18px, 3vh, 30px); text-wrap: pretty; }
 #ownwin .row { margin-top: 0; gap: 6px; flex-direction: column; align-items: center; }
 #ownwin .btn.wide { width: auto; min-width: 240px; min-height: 58px; font-size: 18px; border-radius: 14px; margin-bottom: 10px; }
+#ownwin .ownconn { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 clamp(14px, 2.4vh, 24px); font-size: 14.5px; font-weight: 600; color: var(--body); }
+#ownwin .ownconn[hidden] { display: none; }
+#ownwin .ownconn .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
+#ownwin .ownconn[data-dot="ok"] .dot { background: var(--green); }
+#ownwin .ownconn[data-dot="wait"] .dot { background: var(--warn-text); }
+#ownwin .ownconn[data-dot="bad"] .dot { background: var(--danger); }
 #ownwin .ownnote { margin: 0; max-width: 34ch; }
 #ownwin .ownstop { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 #ownwin .btn[hidden], #ownwin .ownstop[hidden], #ownwin .textbtn[hidden], #ownwin .ownnote[hidden] { display: none; }

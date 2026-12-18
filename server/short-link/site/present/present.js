@@ -31,7 +31,7 @@
     chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"),
     screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
     heads: { knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
-    ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinCtl: $("ownwinCtl"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
+    ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinCtl: $("ownwinCtl"), ownwinBack: $("ownwinBack"), ownwinConn: $("ownwinConn"), ownwinConnText: $("ownwinConnText"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
     exitBar: $("exitBar"), exitStop: $("exitStop"), exitFs: $("exitFs"), exitCtl: $("exitCtl"),
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
@@ -84,14 +84,16 @@
   }
   // The tab is also a way to stop (S13.10): the own window posts its state on a channel named for the code, the tab shows "You're live"
   // with Stop presenting while it is live, and posts `stop` (the window runs its own Stop path). The tab sends nothing to the Mac.
-  const own = { ch: null, st: null, seenLive: false, last: 0, stopping: false, demo: false };
+  const own = { ch: null, st: null, seenLive: false, last: 0, stopping: false, demo: false, stoppedAt: 0 };
   function ownTabDraw() {
     const closed = !own.demo && own.last !== 0 && Rules.controlsClosed(own.last, Date.now());
-    const v = Rules.ownTabView(own.st, own.seenLive, closed);
+    const v = Rules.ownTabView(own.st, own.seenLive, closed, own.demo ? (own.stoppedAt ? 0 : null) : own.stoppedAt ? Date.now() - own.stoppedAt : null);
     if (!v.live) own.stopping = false;
     el.ownwinTitle.textContent = v.title; el.ownwinLine.textContent = v.line;
     el.ownwinStop.hidden = !v.stop; el.ownwinStop.disabled = own.stopping; el.ownwinStop.textContent = own.stopping ? "Stopping\u2026" : Rules.EXIT_BAR.stop;
-    el.ownwinShow.hidden = !v.show; el.ownwinCtl.hidden = !v.controls;
+    el.ownwinShow.hidden = !v.show; el.ownwinCtl.hidden = !v.controls; el.ownwinBack.hidden = !v.back;
+    el.ownwinConn.hidden = !v.conn; el.ownwinConn.dataset.dot = v.dot; el.ownwinConnText.textContent = v.conn;
+    document.title = (v.live ? "Live \u00b7 " : "") + "Greenroom";
     el.ownwinHere.hidden = !v.here; el.ownwinNote.hidden = !v.here;
     el.ownwinShow.classList.toggle("primary", !v.live);
   }
@@ -101,21 +103,25 @@
     own.ch.onmessage = (e) => {
       const m = Rules.controlsMessage(e.data); if (!m) return;
       if (m.t === "bye") own.last = -Infinity;
-      else if (m.t === "state" || m.t === "beat") { own.last = Date.now(); if (m.t === "state") { own.st = m; if (m.live) own.seenLive = true; } }
+      else if (m.t === "state" || m.t === "beat") { own.last = Date.now(); if (m.t === "state") { if (own.st && own.st.live && !m.live) own.stoppedAt = Date.now(); if (m.live) own.stoppedAt = 0; own.st = m; if (m.live) own.seenLive = true; } }
+      else if (m.t === "hello") { try { own.ch.postMessage({ t: "beat" }); } catch (_) {} }   // the own window asks "is the tab there?" before Go
+      else if (m.t === "focus") { try { window.focus(); } catch (_) {} setTimeout(() => { try { own.ch.postMessage({ t: document.hasFocus() ? "focused" : "unfocused" }); } catch (_) {} }, 150); }
       ownTabDraw();
     };
     const hello = () => { try { own.ch.postMessage({ t: "hello" }); } catch (_) {} };
-    hello(); setInterval(() => { if (!own.st) hello(); ownTabDraw(); }, Rules.CONTROLS.beatMs / 2);
+    hello(); setInterval(() => { if (!own.st) hello(); else { try { own.ch.postMessage({ t: "beat" }); } catch (_) {} } ownTabDraw(); }, Rules.CONTROLS.beatMs / 2);
   }
   el.ownwinCtl.addEventListener("click", () => { try { if (own.ch) own.ch.postMessage({ t: "controls" }); } catch (_) {} });   // the own window focuses or reopens its controls
   el.ownwinStop.addEventListener("click", () => { own.stopping = true; ownTabDraw(); try { if (own.ch) own.ch.postMessage({ t: "stop" }); } catch (_) {} });
-  el.ownwinShow.addEventListener("click", () => {
+  el.ownwinBack.addEventListener("click", () => { showOwnWindow(); try { if (own.ch) own.ch.postMessage({ t: "back" }); } catch (_) {} });   // focus it: its Go step waits there
+  el.ownwinShow.addEventListener("click", showOwnWindow);
+  function showOwnWindow() {
     let ok = false;
     try { if (ownWin && !ownWin.closed) { ownWin.focus(); ok = true; } } catch (_) {}
     // Closed: open it again as its OWN window (same popup features as the first click; without them Chrome opens a tab in this window,
     // and Go would then carry this window's other tabs to the big screen).
     if (!ok) { const w = openOwnWindow(Rules.cleanCode(getCode())); if (w) { ownWin = w; ownListen(Rules.cleanCode(getCode())); } }
-  });
+  }
   el.ownwinHere.addEventListener("click", () => {
     inTab = true; store.set("gr.intab", "1");
     const go = ownGo; ownGo = null; if (go) go(); else { screen("code"); }
@@ -996,7 +1002,8 @@
     el.allowHelp.hidden = !(step === "allow" && Rules.allowHelp({ waiting: allowSince > 0, since: allowSince, now: Date.now() }));
     el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm");
     const ctlWanted = !!(presenting && mode === "room" && (step === "go" || step === "lost" || step === "confirm"));
-    el.ctlBtn.hidden = !(ctlWanted && !ctlIsOpen()); el.ctlNote.hidden = !(ctlWanted && !ctlIsOpen() && ctl.blocked);
+    const ctlMine = ctlWanted && !ctlIsOpen() && controller() === "controls";
+    el.ctlBtn.hidden = !ctlMine; el.ctlNote.hidden = !(ctlMine && ctl.blocked);
     ctlSync(step);
     syncRoom(step);
     if (step === "confirm" || step === "live" || step === "go") hostSlideRender();
@@ -1094,15 +1101,29 @@
     if (t < 0) { showError("The big screen is not there. Plug it in and set it to Extend."); return; }
     targetIdx = t;
     fsStage({ screen: details.screens[t] }).catch(() => { showError("The big screen did not open. Press Go again."); });
-    ctlOpen();   // the same click: full screen first, then the controls window on the laptop
+    if (controller() === "controls") ctlOpen();   // the same click: full screen first, then the controls (the original tab is them while it listens)
   }
   // ---------- The laptop controls window
   // In the own window the same messages also go to the original tab's channel (named for the code), so that tab can show Stop too.
   let ownCh = null;
+  // The original tab is the controller while it listens (any message on the own channel: its beat, or its answer to our hello).
+  const tab = { seen: 0, focusTimer: 0 };
+  const tabAlive = () => Rules.tabAlive(tab.seen, Date.now());
+  const controller = () => Rules.controllerFor({ ownWindow: IN_OWN, tabAlive: tabAlive(), controlsOpen: ctlIsOpen() });
+  function focusDone(ok) { if (!tab.focusTimer) return; clearTimeout(tab.focusTimer); tab.focusTimer = 0; if (!ok) { ctlOpen(); render(); } }
+  // The bar's Open controls: bring the original tab forward when it is the controller (opener.focus() inside this click, plus a message
+  // so the tab calls window.focus() itself); if it says it could not, or stays silent, open the controls window.
+  function openControls() {
+    if (fake) return;
+    if (controller() !== "tab") { ctlOpen(); return; }
+    try { if (window.opener && !window.opener.closed) window.opener.focus(); } catch (_) {}
+    clearTimeout(tab.focusTimer); tab.focusTimer = setTimeout(() => focusDone(false), 800);
+    try { if (ownCh) ownCh.postMessage({ t: "focus" }); } catch (_) {}
+  }
   function ownChan() {
     if (!IN_OWN || ownCh || !window.BroadcastChannel) return ownCh;
     const c = Rules.cleanCode(code || getCode()); if (c.length !== 6) return null;
-    try { ownCh = new BroadcastChannel(Rules.ownChannel(c)); ownCh.onmessage = ctlOnMessage; ctl.last = ""; } catch (_) { ownCh = null; }
+    try { ownCh = new BroadcastChannel(Rules.ownChannel(c)); ownCh.onmessage = (e) => { tab.seen = Date.now(); const m = Rules.controlsMessage(e.data); if (m && m.t === "focused") focusDone(true); else if (m && m.t === "unfocused") focusDone(false); else ctlOnMessage(e); }; ctl.last = ""; } catch (_) { ownCh = null; }
     return ownCh;
   }
   function ctlPost(msg) { try { if (ctl.ch) ctl.ch.postMessage(msg); const o = ownChan(); if (o) o.postMessage(msg); } catch (_) {} }
@@ -1135,7 +1156,7 @@
     else if (m.t === "bye") render();
   }
   if (ctl.ch) ctl.ch.onmessage = ctlOnMessage;
-  setInterval(() => ctlPost(Rules.controlsBeat()), Rules.CONTROLS.beatMs);
+  setInterval(() => { ctlPost(Rules.controlsBeat()); try { const o = ownChan(); if (o) o.postMessage({ t: "hello" }); } catch (_) {} }, Rules.CONTROLS.beatMs);   // hello: the tab answers with a beat, so we know it is there
   window.addEventListener("pagehide", () => ctlPost({ t: "bye" }));
   el.ctlBtn.addEventListener("click", () => { if (fake) return; const ok = ctlOpen(); render(); if (!ok) showError("Your browser blocked the controls window. Allow pop-ups for this page, then press the button again."); });
   // ---------- The way out on the big screen (S13.10; rules.js exitBarView). Part of #stage, so never in the capture (that is the laptop screen)
@@ -1144,14 +1165,15 @@
   const barLive = () => (fake ? true : !!(presenting && mode === "room"));
   function barUpdate() {
     const now = Date.now(), live = barLive(), fs = inFullscreen();
-    const open = bar.fakeOpen != null ? bar.fakeOpen : ctlIsOpen();
+    const shut = bar.fakeOpen != null ? bar.fakeOpen : ctlIsOpen();   // the controls window (what the button row looks at)
+    const open = bar.fakeOpen != null ? bar.fakeOpen : shut || (IN_OWN && tabAlive());   // a controller of any kind (what the alert looks at)
     if (live && fs) { if (bar.wasOpen && !open) bar.closedAt = now; bar.wasOpen = open; } else { bar.wasOpen = false; bar.closedAt = -1; }
     const v = Rules.exitBarView({
       live, fullscreen: fs, controlsOpen: open, hover: el.exitBar.matches(":hover"),
       msSinceMove: bar.force ? 0 : bar.lastMove < 0 ? null : now - bar.lastMove,
       msSinceControlsClosed: bar.force === "alert" ? 0 : bar.closedAt < 0 ? null : now - bar.closedAt,
     });
-    const b = Rules.exitBarButtons({ controlsOpen: open });
+    const b = Rules.exitBarButtons({ controlsOpen: shut });
     bar.visible = v.visible;
     el.exitBar.dataset.show = v.visible ? "1" : "0";
     el.exitCtl.hidden = !b.controls; el.exitCtl.dataset.alert = v.alert ? "1" : "0";
@@ -1176,7 +1198,7 @@
   function barStop() { if (fake) { fake.fs = false; render(); } else stopPresenting(""); barUpdate(); }
   el.exitStop.addEventListener("click", barStop);
   el.exitFs.addEventListener("click", () => { leaveFullscreen(); render(); barUpdate(); });   // the page then shows the Go step: "Greenroom left the big screen."
-  el.exitCtl.addEventListener("click", () => { if (!fake) ctlOpen(); render(); barUpdate(); });
+  el.exitCtl.addEventListener("click", () => { openControls(); render(); barUpdate(); });
   setInterval(barUpdate, 200);
 
   // The same-size question: No tries the other screen, and does not ask again.
@@ -1534,7 +1556,7 @@
       const st = q.get("step") || "auto";
       if (st === "ownwindow") {   // the original tab's screen, for screenshots (localhost only); &live=1 shows it while the own window is live
         el.chip.hidden = true; screen("ownwin");
-        if (q.get("live") === "1") { own.demo = true; own.seenLive = true; own.st = Rules.controlsState({ live: true, roomState: "ok", conn: "ok", step: "live", controlsOpen: q.get("ctl") !== "0" }); }
+        if (q.get("live") === "1") { own.demo = true; own.seenLive = true; own.st = Rules.controlsState({ live: true, roomState: q.get("room") === "left" ? "left" : "ok", conn: "ok", step: "live", controlsOpen: q.get("ctl") === "1" }); if (q.get("stopped") === "1") { own.st = Rules.controlsState({ live: false }); own.stoppedAt = Date.now(); } }
         ownTabDraw(); return;
       }
       if (q.get("bar")) { bar.force = q.get("bar") === "alert" ? "alert" : "1"; bar.fakeOpen = bar.force === "alert" || q.get("ctl") === "0" ? false : true; }

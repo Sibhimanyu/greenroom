@@ -748,7 +748,7 @@
   // The window carries no video: it talks to the tab over a BroadcastChannel and the tab keeps the capture.
   const CTL = Rules.CONTROLS = {
     path: "/present/controls.html", name: "greenroom-controls", width: 380, height: 520, margin: 16,
-    beatMs: 2000, closedMs: 6000, closeAfterStopMs: 3000,
+    beatMs: 2000, closedMs: 6000, closeAfterStopMs: 3000, tabMs: 5000,
   };
   // One channel per page load, so two presenters in one browser never hear each other and a reload reads as "closed".
   Rules.controlsChannel = function (id) { return "greenroom-present-" + String(id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32); };
@@ -792,7 +792,7 @@
   Rules.controlsMessage = function (m) {
     if (!m || typeof m !== "object") return null;
     if (m.t === "state") return Rules.controlsState(m);
-    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye" || m.t === "controls") return { t: m.t };
+    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye" || m.t === "controls" || m.t === "focus" || m.t === "focused" || m.t === "unfocused") return { t: m.t };
     return null;
   };
   // The window has not heard the tab since `lastSeen` (ms): closed after CTL.closedMs.
@@ -841,14 +841,27 @@
   Rules.ownChannel = function (code) { return Rules.controlsChannel("own-" + String(code || "").replace(/\D/g, "").slice(0, 6)); };
   // What the tab shows: st/seenLive/closed as for controlsView. live: key live or off (stop + status), else the plain words.
   Rules.OWN_TAB_LIVE_LINE = "You\u2019re live. Stop from the Greenroom controls window.";
-  Rules.ownTabView = function (st, seenLive, closed) {
+  // ONE controller on the laptop (owner, 2026-12-18): in the own window flow the original tab is the controls while it is listening;
+  // otherwise (presented from the tab itself, or the original tab is gone) the small controls window. An open controls window stays the one.
+  Rules.controllerFor = function (o) {
+    o = o || {};
+    if (o.controlsOpen) return "controls";
+    return o.ownWindow && o.tabAlive ? "tab" : "controls";
+  };
+  // The original tab was heard (any message on the own channel) at lastSeen: alive for tabMs.
+  Rules.tabAlive = function (lastSeen, now) { return typeof lastSeen === "number" && lastSeen > 0 && now - lastSeen < CTL.tabMs; };
+  // What the tab shows. sinceStopMs: time since the presentation stopped (null: not just stopped). Live: the same as controls.html (title,
+  // line, connection, big Stop, Put it back). If the controls window is open as well it stays calm. After Stop: "Presentation stopped" for
+  // closeAfterStopMs, then the plain S13.9 screen.
+  Rules.ownTabView = function (st, seenLive, closed, sinceStopMs) {
     const base = Rules.OWN_WINDOW_VIEW, v = Rules.controlsView(st, seenLive, closed);
+    const none = { live: false, title: base.title, line: base.line, conn: "", stop: false, back: false, show: true, controls: false, here: true, dot: "wait" };
     if (v.key === "live" || v.key === "off") {
-      // While the controls window is open it is the one place to stop: the tab stays calm (owner, 2026-12-18, two panels read as two instances).
-      if (st && st.controlsOpen === true) return { live: true, title: base.title, line: Rules.OWN_TAB_LIVE_LINE, stop: false, show: false, controls: true, here: false, dot: v.dot };
-      return { live: true, title: v.title, line: v.line, stop: true, show: true, controls: false, here: false, dot: v.dot };
+      if (st && st.controlsOpen === true) return Object.assign({}, none, { live: true, line: Rules.OWN_TAB_LIVE_LINE, show: false, controls: true, here: false, dot: v.dot });
+      return { live: true, title: v.title, line: v.line, conn: v.conn, stop: true, back: v.back, show: false, controls: false, here: false, dot: v.dot };
     }
-    return { live: false, title: base.title, line: base.line, stop: false, show: true, controls: false, here: true, dot: "wait" };
+    if (v.key === "stopped" && typeof sinceStopMs === "number" && sinceStopMs < CTL.closeAfterStopMs) return Object.assign({}, none, { title: v.title, line: v.line, show: false, here: false });
+    return none;
   };
 
   // ---------- The host's slide on this page (docs/specs/stage-webrtc.md "The host's slide", stage-mode.md S15)

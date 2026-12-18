@@ -20,6 +20,8 @@ import re, sys, pathlib
 # callback name -> why it only ever fires on the main thread (the callee is @MainActor, a window/control, a main-queue
 # timer or notification, or a Zoom SDK delegate, which the SDK calls on main).
 MAIN_ONLY = {
+    "retry": "JobCenter is @MainActor and calls a job's Controls closures only from its own methods (Try again, a network return)",
+    "start": "JobCenter is @MainActor and calls a job's start closure only from schedule(), on main",
     "onSelfViewPlaced": "LayoutEngine is @MainActor and fires it from placeRecordWindows, a main-thread placing pass",
     "logEvents": "QuestionsService is @MainActor and calls it from its own methods (the one place its list is replaced)",
     "takeClock": "QuestionsService is @MainActor and reads it in setQuestions; the recorder call takes its own lock",

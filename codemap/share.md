@@ -46,3 +46,7 @@ Shared sessions are rows of the Sessions list (sidebar Library > Shared with me;
 - The library rows (`LibraryClient.rows`, with `cloud` and `sharedCount`) are matched to folders by this Mac's record, else by the folder name's key (`CarrierRules.packageKey`), so a second Mac finds the same session.
 - `greenroom://session?id=` is read in `AppDelegate.application(_:open:)`; `ShareController.pendingLibraryOpen` holds it until the Sessions page is up.
 - Gotcha: a record whose folder was removed from this Mac must never run an update (it would read as every file deleted); `start` and `refreshChangeState` guard it.
+
+## Jobs (docs/specs/background-jobs.md)
+
+`ShareController` registers every upload, download and version upload with `JobCenter` (`App/Jobs/`): `start` queues a `cloud:<folder>` job and marks the record open (so a queued upload survives a restart); the centre's queue starts it (`begin`) when no other upload runs, which replaced the old `queued` array. `setProgress`, `finished` and the error paths report back; its banner moved to the centre. The user's Pause is `userPause` (checked between files).

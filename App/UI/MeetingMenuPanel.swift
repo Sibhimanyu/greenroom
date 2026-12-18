@@ -303,6 +303,8 @@ private struct MenuPanelView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 2)
                         .accessibilityAddTraits(.isHeader)
+                case .activity:
+                    ActivityMenuSection(close: { MeetingMenuPanel.closeAll() })
                 case .item, .submenu:
                     MenuRow(entry: entry, handlers: handlers)
                 }

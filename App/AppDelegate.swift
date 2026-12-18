@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // waiting on a walk of the recordings folder.
             RecordingsView.prewarm()
             // A share upload that was running when the app quit carries on (docs/specs/workdrive-sharing.md W22).
+            JobCenter.shared.install()
             ShareController.resumeIfNeeded()
             // What each key does, and its default, is in ShortcutModel; the
             // bindings are Settings -> Shortcuts. ShortcutRuntime registers them
@@ -104,21 +105,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
-            // A save that is still running dies with the app: ask first (editor-redesign R95). A system
+            // Jobs that are still running die with the app (cloud uploads resume): ask first (editor-redesign R95, background-jobs). A system
             // logout or restart gets no question.
             let quitReason = NSAppleEventManager.shared().currentAppleEvent?
                 .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
             var savingEditor: EditorViewModel?
-            if let editor = EditorViewModel.current, editor.isExporting, !LiveExit.isSystemEnd(quitReason: quitReason) {
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.messageText = EditorSaveRules.quitTitle
-                alert.informativeText = EditorSaveRules.quitMessage
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: "Quit and Stop")
-                alert.addButton(withTitle: "Keep Saving")
-                guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-                savingEditor = editor
+            if !LiveExit.isSystemEnd(quitReason: quitReason) {
+                // Every job still running (an export, an upload) is one question: "2 jobs still running. Quit anyway?"
+                guard JobCenter.shared.confirmQuit(systemEnding: false) else { return .terminateCancel }
+                if let editor = EditorViewModel.current, editor.isExporting { savingEditor = editor }
             }
             guard let coordinator = CoordinatorController.shared else { savingEditor?.abandonSaveForQuit(); return .terminateNow }
             // Before prepareForTermination, not after: that begins tearing the

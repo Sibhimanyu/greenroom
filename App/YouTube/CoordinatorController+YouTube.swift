@@ -189,19 +189,31 @@ extension CoordinatorController {
         return true
     }
 
+    /// Asks for an upload: it joins the Activity centre and starts when no other YouTube upload runs (one at a time).
     func uploadToYouTube(_ file: URL, details: YouTubeUploadDetails) async {
         // The secret is only read from storage when Settings opens; a recording
         // can finish before that on a fresh launch.
         loadSecretsIfNeeded()
-        guard !isUploadingToYouTube else {
-            log("Another upload is still running \u{2014} this recording stays in Documents/Greenroom; upload it from Sessions afterwards.")
-            ToastController.show("An upload is already running", detail: "Try this one from Sessions when it finishes.", kind: .failure)
-            return
-        }
         guard youtubeReadyToUpload else {
             reportYouTubeFailure(file, details, YouTubeErrorRules.problem(.notSignedIn, sharedApp: !youtubeUsesOwnApp))
             return
         }
+        let id = Self.youtubeJobID(file)
+        guard !JobCenter.shared.isActive(id) else { return }
+        var item = JobItem(id: id, kind: .youtube, title: details.title, state: .queued)
+        item.sessionPath = file.deletingLastPathComponent().path
+        item.ownsFailureToast = true
+        var controls = JobCenter.Controls()
+        controls.retry = { [weak self] in Task { await self?.uploadToYouTube(file, details: details) } }
+        controls.start = { [weak self] in Task { await self?.runYouTubeUpload(file, details: details) } }
+        JobCenter.shared.add(item, controls: controls)
+        if isUploadingToYouTube { log("Another upload is still running \u{2014} this one waits its turn (see Activity).") }
+    }
+
+    static func youtubeJobID(_ file: URL) -> String { "youtube:\(file.path)" }
+
+    private func runYouTubeUpload(_ file: URL, details: YouTubeUploadDetails) async {
+        let jobID = Self.youtubeJobID(file)
         isUploadingToYouTube = true
         youtubeUploadProgress = 0
         if youtubeFailure?.file == file { youtubeFailure = nil }
@@ -234,6 +246,7 @@ extension CoordinatorController {
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         self.youtubeUploadProgress = fraction
+                        JobCenter.shared.update(jobID, progress: fraction)
                         // The status log gets the quarters, not every chunk.
                         let quarter = Int(fraction * 4)
                         if quarter > lastLoggedQuarter, quarter < 4 {
@@ -249,12 +262,15 @@ extension CoordinatorController {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(result.url.absoluteString, forType: .string)
             log("Uploaded to YouTube (\(privacy)): \(result.url.absoluteString) \u{2014} link copied, and kept with the session.")
-            ToastController.show("Uploaded to YouTube", detail: "Link copied: \(result.url.absoluteString)")
-            Notifier.post(title: "Uploaded to YouTube", body: "\(details.title) \u{2014} the \(privacy) link is on your clipboard.")
+            JobCenter.shared.finish(jobID, note: "The \(privacy) link is on your clipboard.")
         } catch {
             log("YouTube upload failed: \(error.localizedDescription) \u{2014} the recording is still in Documents/Greenroom.")
             noteSignInLostIfNeeded()
-            reportYouTubeFailure(file, details, youtubeProblem(for: error))
+            let problem = youtubeProblem(for: error)
+            reportYouTubeFailure(file, details, problem, notify: false)
+            var network = error is URLError
+            if case YouTubeUploader.UploadError.gaveUp = error { network = true }
+            JobCenter.shared.fail(jobID, reason: problem.detail, network: network)
         }
     }
 
@@ -279,7 +295,7 @@ extension CoordinatorController {
         }
     }
 
-    private func reportYouTubeFailure(_ file: URL, _ details: YouTubeUploadDetails, _ problem: YouTubeProblem) {
+    private func reportYouTubeFailure(_ file: URL, _ details: YouTubeUploadDetails, _ problem: YouTubeProblem, notify: Bool = true) {
         let failure = YouTubeUploadFailure(file: file, details: details, problem: problem)
         youtubeFailure = failure
         // The toast's click is the first way on; the session page shows all of them.
@@ -289,7 +305,8 @@ extension CoordinatorController {
                                 + (first.map { " Click to \($0.title.lowercased())." } ?? ""),
                              kind: .failure,
                              action: first.map { action in { [weak self] in self?.performYouTubeAction(action, failure: failure) } })
-        Notifier.post(title: problem.title, body: "\(details.title): \(problem.detail)")
+        // A failed job is announced by the Activity centre (once, grouped by session); a failure before any job is told here.
+        if notify { Notifier.post(title: problem.title, body: "\(details.title): \(problem.detail)") }
     }
 
     /// A problem's button.

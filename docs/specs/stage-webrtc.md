@@ -562,3 +562,22 @@ Greenroom controls window opens on the laptop screen.
 - Not run live (needs a real two-screen Chrome): that Chrome grants a popup on another screen plus full screen from the same click in this order
   (fullscreen first, then open); the popup landing top right of the laptop; Stop from the window leaving full screen on the big screen; the
   window staying in front while the tab is full screen elsewhere; the heartbeat while the tab is full screen on an AirPlay screen.
+
+### S13.9 Greenroom runs in its own window first (owner, 2026-12-18)
+Problem: `requestFullscreen({screen})` moves the WHOLE browser window, with every tab in it, to the big screen. A page cannot detach its own tab.
+So the presenter page runs in a popup of its own before it ever goes to the big screen.
+- First click (code page "Ask to present", or for a `/present/#CODE` link the same button; the link no longer knocks by itself in a tab): after the
+  browser check, before any knock, `window.open(url, 'greenroom-present', 'popup,width=1100,height=760,left=..,top=..')` in that click. `url` is this
+  page with `#CODE` (`rules.js` `ownWindowUrl`; a `#demo-setup` preview keeps its hash and query). Placement `ownWindowPlacement`: centred on the
+  internal screen (getScreenDetails when already granted), else the current screen's available area. The popup knocks, connects, shares and goes;
+  the tab never knocks or connects (a saved token is dropped first, and `resume()` runs only in an own window or a tab that chose to stay).
+- Own window: `ownWindowVerdict({name, toolbarVisible, opener})` is "own" when `window.name === 'greenroom-present'` (the popup also sets the name
+  and a `gr.own` sessionStorage flag) or `toolbar.visible === false`. An unsupported browser gets "Open this in Chrome" in the tab and nothing opens.
+- The original tab shows "Greenroom is in its own window" / "So only that window moves to the big screen. Your other tabs stay here." with
+  "Show the Greenroom window" (focuses the stored reference, or `window.open` with the same name, which focuses it or reopens it) and a quiet
+  "Present from this tab instead" (continues in the tab, `gr.intab` flag, with a one-line note that Go moves the whole window).
+- Pop-up blocked: the tab carries on, and the Go step shows `Rules.GO_TAB_WARNING` above the button (`goWarning`, only while not in an own window).
+- Demo: localhost `#demo-setup` (auto) does the same on the first step button. `?step=ownwindow#demo-setup` previews the tab screen
+  (screenshots in `.context/ownwindow/`). The controls window (S13.8) is unchanged.
+- Tests: `present.test.js` (verdict, url, placement, warning, words). Not run live (needs a real Chrome): the popup placement on the laptop screen,
+  the pop-up blocker prompt, and Go moving only the popup (the tabs staying), including the controls window opening from the popup.

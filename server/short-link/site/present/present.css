@@ -345,3 +345,11 @@ html { background: var(--bg); }
 
 /* the copied link under the Copy link button: small, selectable */
 .copylink { user-select: all; -webkit-user-select: all; word-break: break-all; font-family: var(--mono); font-size: 13px; margin: 10px 0 0; max-width: 100%; }
+
+/* Greenroom is in its own window (S13.9): the original tab's calm screen. */
+#ownwin h1 { font-size: clamp(30px, 6vw, 44px); font-weight: 700; }
+#ownwin .row { margin-top: 8px; gap: 6px; }
+#ownwin .btn.wide { width: auto; min-width: 240px; min-height: 58px; font-size: 18px; border-radius: 14px; margin-bottom: 10px; }
+#ownwin .ownnote { margin: 0; max-width: 34ch; }
+/* the line above Go when the page is still in a tab with other tabs */
+.gowarn { margin: 0 0 14px; max-width: 38ch; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn-text); font-size: 14.5px; font-weight: 600; line-height: 1.45; text-align: left; }

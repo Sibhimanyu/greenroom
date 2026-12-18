@@ -29,8 +29,9 @@
   const CONNECT_TIMEOUT = 20000;
   const el = {
     chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"),
-    screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), ready: $("ready") },
-    heads: { knock: $("knockHead"), connect: $("connectTitle"), ready: $("readyTitle") },
+    screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
+    heads: { knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
+    ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"),
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
@@ -51,6 +52,40 @@
   const CAN_PRESENT = Rules.canPresentHere({ hasScreenDetails: typeof window.getScreenDetails === "function", canCapture, mobile: uad.mobile, ua: navigator.userAgent });
   let blocked = false, blockedCode = "";   // the code of a visit that cannot present here: the page shows "Open this in Chrome" and never knocks
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
+
+  // ---------- Greenroom in its own window (S13.9). Full screen moves the WHOLE browser window with all its tabs, so the page first runs in a
+  // popup of its own; only that window goes to the big screen. The tab that opened it never knocks or connects.
+  const IN_OWN = Rules.ownWindowVerdict({ name: window.name, toolbarVisible: window.toolbar && window.toolbar.visible, opener: !!window.opener }) === "own" || store.get("gr.own") === "1";
+  if (IN_OWN) { try { window.name = Rules.OWN_WINDOW.name; } catch (_) {} store.set("gr.own", "1"); }
+  let inTab = !IN_OWN && store.get("gr.intab") === "1";      // this tab carries on itself (the pop-up was blocked, or "Present from this tab instead")
+  let ownWin = null, ownGo = null;                           // the window this tab opened; what to do when the presenter picks "from this tab"
+  const hereNow = () => IN_OWN || inTab;
+  function openOwnWindow(c) {
+    const own = window.screen || {};
+    const fallback = { availLeft: own.availLeft, availTop: own.availTop, availWidth: own.availWidth || own.width, availHeight: own.availHeight || own.height };
+    const place = Rules.ownWindowPlacement(plainScreens(), curIdx(), fallback);
+    store.del("gr.ptoken"); store.del("gr.intab");   // sessionStorage is copied into the new window: it does the knock itself
+    let w = null;
+    try { w = window.open(Rules.ownWindowUrl(location.href, c), Rules.OWN_WINDOW.name, Rules.ownWindowFeatures(place)); } catch (_) {}
+    return w || null;
+  }
+  // Called from the first click, after the browser check and before anything is sent. True: the flow carries on in the new window.
+  function moveToOwnWindow(c, carryOn) {
+    if (hereNow()) return false;
+    const w = openOwnWindow(c);
+    if (!w) { inTab = true; store.set("gr.intab", "1"); return false; }   // blocked: keep going here, the Go step warns
+    ownWin = w; ownGo = carryOn; busy(el.codeBtn, false); screen("ownwin");
+    return true;
+  }
+  el.ownwinShow.addEventListener("click", () => {
+    let ok = false;
+    try { if (ownWin && !ownWin.closed) { ownWin.focus(); ok = true; } } catch (_) {}
+    if (!ok) { try { const w = window.open(Rules.ownWindowUrl(location.href, Rules.cleanCode(getCode())), Rules.OWN_WINDOW.name); if (w) { ownWin = w; w.focus(); } } catch (_) {} }   // the same name focuses the open window, or opens it again
+  });
+  el.ownwinHere.addEventListener("click", () => {
+    inTab = true; store.set("gr.intab", "1");
+    const go = ownGo; ownGo = null; if (go) go(); else { screen("code"); }
+  });
 
   // ---------- state
   const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -194,6 +229,8 @@
     const c = Rules.cleanCode(getCode());
     if (!Rules.isCode(c)) { codeMsg("The code has six digits.", true); boxes[Math.min(c.length, 5)].focus(); return; }
     store.set("gr.pname", Rules.cleanName(el.pname.value));
+    if (browserBlocks(c)) return;                          // the browser check comes first: nothing opens, nothing is sent
+    if (moveToOwnWindow(c, () => begin(c))) return;        // the window carries on: knock, steps, share, Go
     begin(c);
   });
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
@@ -262,6 +299,7 @@
   // A reload keeps the allowed token for the visit (sessionStorage): rejoin without knocking while it is still valid.
   (function resume() {
     let kept = null;
+    if (!hereNow()) { store.del("gr.ptoken"); return; }   // the tab that opened the window never reconnects
     try { kept = JSON.parse(store.get("gr.ptoken") || "null"); } catch (_) {}
     if (!kept || !Rules.isCode(kept.code) || typeof kept.token !== "string" || !kept.token) { store.del("gr.ptoken"); return; }
     setCodeValue(kept.code); busy(el.codeBtn, true, "Reconnecting…");
@@ -910,6 +948,7 @@
       el.stepBtn.querySelector(".t").textContent = copied ? "Copied" : v.button;
       el.copyLink.textContent = link; el.copyLink.hidden = !copied;
     } else el.copyLink.hidden = true;
+    const gw = Rules.goWarning({ step, own: IN_OWN }); el.goWarn.textContent = gw; el.goWarn.hidden = !gw;
     el.foot.hidden = step === "live" || step === "lost";   // "Use a different code" is for the set-up steps
     el.allowHelp.textContent = Rules.ALLOW.helpLine;
     el.allowHelp.hidden = !(step === "allow" && Rules.allowHelp({ waiting: allowSince > 0, since: allowSince, now: Date.now() }));
@@ -1101,6 +1140,7 @@
   // The one button, by step.
   el.stepBtn.addEventListener("click", () => {
     const step = blocked ? "browser" : Rules.setupStep(setupInputs());
+    if (ctl.demo && step !== "browser" && !demoStep && moveToOwnWindow("", () => { screen("ready"); })) return;   // the localhost demo behaves the same: its own window first
     if (step === "browser") { try { navigator.clipboard.writeText(presenterLink()).then(() => { copied = true; render(); }, () => {}); } catch (_) {} }
     else if (step === "allow") allowScreens();
     else if (step === "share") shareScreen();
@@ -1331,7 +1371,9 @@
   { const given = Rules.cleanCode((location.hash || "").replace(/^#/, ""));
     if (window.RTCPeerConnection && Rules.isCode(given)) {
       store.del("gr.ptoken"); setCodeValue(given);
-      if (browserBlocks(given)) { /* code, then the browser check: no knock from a browser that cannot present */ } else {
+      if (browserBlocks(given)) { /* code, then the browser check: no knock from a browser that cannot present */ }
+      else if (!hereNow()) { try { el.codeBtn.focus({ preventScroll: true }); } catch (_) {} }   // a tab: the first button opens the window, which knocks
+      else {
       screen("knock");
       el.knockHead.textContent = "Checking the code\u2026"; el.knockAgain.hidden = true; el.knockCancel.hidden = true;
       el.knockCode.textContent = Rules.groupCode(given); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
@@ -1399,7 +1441,9 @@
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.hash === "#demo-setup") {
       // ?step=<name> shows one screen with fixed words; no step (or ?step=auto) walks the REAL steps with this browser's real state
       // (screens, permission, window share, full screen), with no code, no network and nothing sent to a Mac.
-      const st = q.get("step") || "auto"; stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
+      const st = q.get("step") || "auto";
+      if (st === "ownwindow") { el.chip.hidden = true; screen("ownwin"); return; }   // the original tab's screen, for screenshots (localhost only)
+      stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
       if (q.get("fake") === "letterbox") { fake = { fs: true, ext: true }; fakeLetterbox(); wasLive = true; mode = "room"; document.body.classList.add("fakeroom"); fakeButton(); }
       if (st === "auto") { ctl.demo = true; controlOpen = true; ended = true; setPill("live", "Test mode: nothing is sent"); } else if (!fake) demoStep = st;
       if (st !== "auto") {   // a pinned step never moves on by itself: say so, and offer the real check

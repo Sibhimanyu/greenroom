@@ -49,6 +49,17 @@
     </div>
   </section>
 
+  <section id="ownwin" class="screen" hidden aria-labelledby="ownwinTitle">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="ownwinTitle" tabindex="-1">Greenroom is in its own window</h1>
+    <p id="ownwinLine" class="lede">So only that window moves to the big screen. Your other tabs stay here.</p>
+    <div class="row">
+      <button id="ownwinShow" class="btn primary wide" type="button">Show the Greenroom window</button>
+      <button id="ownwinHere" class="textbtn" type="button">Present from this tab instead</button>
+      <p id="ownwinNote" class="quiet ownnote">Go will then move this whole window, with its tabs, to the big screen.</p>
+    </div>
+  </section>
+
   <section id="ready" class="screen" hidden aria-labelledby="readyTitle">
     <!-- The picture of the step (pictures.js puts the rendered WebP here); the callouts round Chrome's own prompt are drawn over it. -->
     <div id="pic" class="pic" aria-hidden="true">
@@ -69,6 +80,7 @@
         <button id="checkAgain" class="textbtn" type="button" hidden>Check again</button>
       </div>
 
+      <p id="goWarn" class="gowarn" role="note" hidden></p>
       <div class="btnrow">
         <button id="stepBtn" class="btn primary wide" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Go</span></button>
         <button id="stepNo" class="btn wide" type="button" hidden>No</button>

@@ -703,6 +703,49 @@
   Rules.allowArrow = function (o) { return !!(o && o.waiting); };
   Rules.allowHelp = function (o) { return !!(o && o.waiting && o.since > 0 && o.now - o.since >= Rules.ALLOW.helpMs); };
 
+  // ---------- Greenroom in its own window (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.9)
+  // requestFullscreen({screen}) moves the WHOLE browser window, with every tab in it. So before the page ever goes to the big screen it
+  // runs in a popup of its own (window.open at the first click); only that window moves.
+  const OWN = Rules.OWN_WINDOW = { name: "greenroom-present", width: 1100, height: 760 };
+  // "own" (a window of its own: the popup this page opens, named `greenroom-present`, or any window without a toolbar) or "tab".
+  // `opener` is kept for the caller's sake; it does not decide (a popup keeps its name after the tab that opened it is closed).
+  Rules.ownWindowVerdict = function (o) {
+    o = o || {};
+    if (o.name === OWN.name) return "own";
+    if (o.toolbarVisible === false) return "own";
+    return "tab";
+  };
+  // The URL the popup opens: this page, with the code in the hash so the code carries (a #demo-setup preview keeps its hash and query).
+  Rules.ownWindowUrl = function (href, code) {
+    const u = String(href || "").split("#");
+    const hash = u.slice(1).join("#");
+    if (hash === "demo-setup" || !Rules.isCode(code)) return String(href || "");
+    return u[0] + "#" + code;
+  };
+  // Centred on one screen: the laptop's own (isInternal) when screens are known, else `current`, else the first; with no list at all,
+  // `fallback` (the page's own `window.screen` available area). Never bigger than the screen's available area.
+  Rules.ownWindowPlacement = function (screens, current, fallback) {
+    const list = screens || [];
+    let at = list.findIndex((s) => s && s.isInternal === true);
+    if (at < 0 && current >= 0 && current < list.length) at = current;
+    if (at < 0 && list.length) at = 0;
+    const s = at >= 0 ? list[at] : (fallback || null);
+    const num = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
+    const left = s ? num(s.availLeft, num(s.left, 0)) : 0, top = s ? num(s.availTop, num(s.top, 0)) : 0;
+    const aw = s ? num(s.availWidth, num(s.width, 0)) : 0, ah = s ? num(s.availHeight, num(s.height, 0)) : 0;
+    const width = aw > 0 ? Math.min(OWN.width, aw) : OWN.width, height = ah > 0 ? Math.min(OWN.height, ah) : OWN.height;
+    return { left: Math.round(left + Math.max(0, (aw - width) / 2)), top: Math.round(top + Math.max(0, (ah - height) / 2)), width: Math.round(width), height: Math.round(height) };
+  };
+  Rules.ownWindowFeatures = function (p) { return "popup,width=" + p.width + ",height=" + p.height + ",left=" + p.left + ",top=" + p.top; };
+  // The calm screen the original tab shows once the window is open.
+  Rules.OWN_WINDOW_VIEW = {
+    title: "Greenroom is in its own window", line: "So only that window moves to the big screen. Your other tabs stay here.",
+    button: "Show the Greenroom window", here: "Present from this tab instead", hereNote: "Go will then move this whole window, with its tabs, to the big screen.",
+  };
+  // Shown above Go when the page is still in a tab (the pop-up was blocked, or "Present from this tab instead").
+  Rules.GO_TAB_WARNING = "Go moves this whole window, with its other tabs, to the big screen. Drag this tab out into its own window first, or press Go anyway.";
+  Rules.goWarning = function (o) { return o && o.step === "go" && !o.own ? Rules.GO_TAB_WARNING : ""; };
+
   // ---------- The laptop controls window (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.8)
   // One tap on Go puts this tab full screen on the big screen AND opens a small controls window on the laptop (`controls.html`).
   // The window carries no video: it talks to the tab over a BroadcastChannel and the tab keeps the capture.

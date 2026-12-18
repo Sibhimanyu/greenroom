@@ -44,6 +44,12 @@ background, and an inline script that fetches `shell.html?t=<now>` with `cache: 
 your connection and reload." Put every change in `shell.html`, `present.css` and the scripts. The chooser `site/index.html` used to hold its own markup and a code box; it is now the same kind of bootstrap (fetches `home/shell.html`), so it can change. Browsers that cached the OLD chooser keep it for up to a year: its code box strips 0 and 1 and letters, so a digit code with 0 or 1 is mangled there; it still works through the links, and `/ask/` takes the code itself. `site.css` is no longer loaded by any page. The code input keeps the id `pcode`
 (the harness waits for it).
 
+## Own window (S13.9)
+Full screen moves the whole browser window with all its tabs, so the first click (Ask to present, or the button on a `/present/#CODE` link) opens
+the page as a popup named `greenroom-present` (after the browser check, before any knock); the popup knocks and presents, the original tab shows
+"Greenroom is in its own window" with "Show the Greenroom window" and "Present from this tab instead". A blocked pop-up keeps the tab and the Go
+step warns. Pure parts in `rules.js` (`ownWindowVerdict`, `ownWindowUrl`, `ownWindowPlacement`, `goWarning`); spec `docs/specs/stage-webrtc.md` S13.9.
+
 ## Presenter page states (S13)
 
 Enter code, Asking the host (waiting bar, Cancel, Try again after a decline or 2 minutes), Connecting to the Mac (checklist; one failed

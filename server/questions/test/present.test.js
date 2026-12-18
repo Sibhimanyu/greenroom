@@ -1015,3 +1015,36 @@ test('allow step: the real prompt box and where the arrow goes', () => {
   const b = Rules.allowArrowPlan(600);
   assert.ok(b.mode === 'below' && b.label.y > 170 && b.to.y > 170 && b.to.y < b.from.y);   // under the bubble, pointing up
 });
+
+test('rules: ownWindowVerdict knows the popup Greenroom opens, and a plain tab', () => {
+  assert.strictEqual(Rules.ownWindowVerdict({ name: 'greenroom-present', toolbarVisible: true, opener: true }), 'own');
+  assert.strictEqual(Rules.ownWindowVerdict({ name: 'greenroom-present', toolbarVisible: true, opener: false }), 'own');   // the opener tab was closed
+  assert.strictEqual(Rules.ownWindowVerdict({ name: '', toolbarVisible: false, opener: true }), 'own');
+  assert.strictEqual(Rules.ownWindowVerdict({ name: '', toolbarVisible: true, opener: false }), 'tab');
+  assert.strictEqual(Rules.ownWindowVerdict({ name: 'other', toolbarVisible: undefined, opener: true }), 'tab');
+  assert.strictEqual(Rules.ownWindowVerdict({}), 'tab');
+  assert.strictEqual(Rules.ownWindowVerdict(), 'tab');
+});
+
+test('rules: the own window carries the code, and is centred on the laptop screen', () => {
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/', '483920'), 'https://x.test/present/#483920');
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/#111111', '483920'), 'https://x.test/present/#483920');
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/?a=1#111111', '483920'), 'https://x.test/present/?a=1#483920');
+  assert.strictEqual(Rules.ownWindowUrl('http://localhost:8765/present/?step=auto#demo-setup', ''), 'http://localhost:8765/present/?step=auto#demo-setup');
+  assert.strictEqual(Rules.ownWindowUrl('http://localhost:8765/present/#demo-setup', '483920'), 'http://localhost:8765/present/#demo-setup');
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/#abc', ''), 'https://x.test/present/#abc');
+  const screens = [{ isInternal: false, left: 1440, top: 0, width: 1920, height: 1080 }, { isInternal: true, left: 0, top: 0, width: 1512, height: 982, availLeft: 0, availTop: 38, availWidth: 1512, availHeight: 900 }];
+  assert.deepStrictEqual(Rules.ownWindowPlacement(screens, 0), { left: 206, top: 108, width: 1100, height: 760 });
+  assert.deepStrictEqual(Rules.ownWindowPlacement([{ isInternal: undefined, left: 0, top: 0, width: 1288, height: 563 }], 0), { left: 94, top: 0, width: 1100, height: 563 });
+  assert.deepStrictEqual(Rules.ownWindowPlacement([], -1, { availLeft: 0, availTop: 25, availWidth: 1440, availHeight: 875 }), { left: 170, top: 83, width: 1100, height: 760 });
+  assert.strictEqual(Rules.ownWindowFeatures({ left: 1, top: 2, width: 3, height: 4 }), 'popup,width=3,height=4,left=1,top=2');
+});
+
+test('rules: Go warns only while the page is still in a tab', () => {
+  assert.strictEqual(Rules.goWarning({ step: 'go', own: false }), 'Go moves this whole window, with its other tabs, to the big screen. Drag this tab out into its own window first, or press Go anyway.');
+  assert.strictEqual(Rules.goWarning({ step: 'go', own: true }), '');
+  assert.strictEqual(Rules.goWarning({ step: 'share', own: false }), '');
+  assert.strictEqual(Rules.OWN_WINDOW_VIEW.title, 'Greenroom is in its own window');
+  assert.strictEqual(Rules.OWN_WINDOW_VIEW.line, 'So only that window moves to the big screen. Your other tabs stay here.');
+  assert.strictEqual(Rules.OWN_WINDOW_VIEW.button, 'Show the Greenroom window');
+});

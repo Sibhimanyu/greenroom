@@ -4,16 +4,16 @@ Stage mode lets the audience send questions from their phones. One Catalyst
 AppSail app (Node 20, `node:http`, only `zcatalyst-sdk-node`) named `greenroom`
 serves the JSON API AND the web pages (audience, presenter, co-host, chooser), and keeps everything in the Data Store.
 
-- Web pages: the same files that live on Slate (`server/short-link/site/`) are served from this app, so each environment has its
+- Web pages: the files in `server/short-link/site/` are served from this app (the old Slate address `greenroom.onslate.in` is retired and only redirects to production, keeping path, query and hash: `server/short-link/README.md`), so each environment has its
   own pages talking to its own API: `https://greenroom.catalystappsail.in/` (production) and
   `https://greenroom-50047860247.development.catalystappsail.in/` (development). A page on one of these addresses uses ONLY its own
-  API (`site/shared/api.js`); a page still on Slate keeps the production-first lookup. The audience page is `/ask/`, straight in
+  API (`site/shared/api.js`); a page on localhost keeps the production-first lookup. The audience page is `/ask/`, straight in
   with `/ask/#<CODE>` or `/ask/?c=<CODE>`; the old links `GET /<CODE>` (and `/<CODE>/`) answer `302` to `/ask/#<CODE>`.
   Code: `appsail/static.js` (GET and HEAD, streams files from `appsail/public/`, ETag and `304`, `404.html` for unknown paths,
   `nosniff` and no-referrer headers) and pure `appsail/static-rules.js` (which file an address means, `301` for a folder without
   its slash, traversal refused); tests in `test/static-rules.test.js`. Everything is sent with `Cache-Control: no-cache`.
 - `appsail/public/` is a copy, not in git: `scripts/appsail-site.sh` rsyncs `server/short-link/site/` into it. Run it before every deploy.
-- Cross-origin: the Mac app and the pages still on Slate call this API from another origin. The gateway answers CORS preflights without CORS headers, so
+- Cross-origin: the Mac app, and a page that asks the other app (production page, development code), call this API from another origin. The gateway answers CORS preflights without CORS headers, so
   the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
   JSON whatever its type.
 - API base: `https://greenroom.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*` (set in `app.js`; do not also turn on Catalyst Authorized Domains for this app, the header would be sent twice and browsers refuse it), nothing in the app names an environment.

@@ -69,7 +69,7 @@
       sessionName: "Intro to Rust, Evening Class", hostName: "Meera S", macNow: now(), recording: false, paused: false, countingDown: false, saving: false, takeBusy: false,
       takeStartedAt: null, pausedAt: null, pausedTotalMs: 0, endAsk: null, recordHelp: "", pauseHelp: "", endHelp: "",
       projector: { title: "Projector", compactTitle: "Projector on", lit: false, enabled: true, help: "" },
-      showJoinCard: false, everyoneSees: true, questionsLink: ((window.GreenroomApi && window.GreenroomApi.SITE) || "https://greenroom.onslate.in") + "/ask/#483920",
+      showJoinCard: false, everyoneSees: true, questionsLink: ((window.GreenroomApi && window.GreenroomApi.SITE) || "https://greenroom.catalystappsail.in") + "/ask/#483920",
       clip: { available: true, reason: null }, cameraNote: "", questionsNote: "", questionsProblem: "",
       presenter: { phase: "streaming", text: "Priya’s MacBook · Presenting on the room screen", tone: "live", code: null, slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false, tile: "", connected: true, stats: null },
       layoutCards: [{ id: "slide", title: "Screen only", selected: false, thumb: "slide" }, { id: "pip", title: "Screen and you", selected: true, thumb: "pip" }, { id: "side", title: "Side by side", selected: false, thumb: "side" }, { id: "cutout", title: "Cut-out", selected: false, thumb: "cutout" }, { id: "cam", title: "Just you", selected: false, thumb: "cam" }],

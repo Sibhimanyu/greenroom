@@ -1,4 +1,6 @@
-# Stage presenter over greenroom.onslate.in + WebRTC (S11)
+# Stage presenter over the AppSail address + WebRTC (S11)
+
+Update 2026-12-18: the pages are served by the AppSail app itself (production `https://greenroom.catalystappsail.in`, development `https://greenroom-50047860247.development.catalystappsail.in`). `greenroom.onslate.in` is retired: it only redirects to production, keeping path, query and hash. Older text below that names onslate describes how it was first built.
 
 Owner decision 2026-12-15 (option B: build now, alongside the Stage console).
 Replaces the Mac-served presenter page (S3/S8) as the main path. The local page stays as a
@@ -6,11 +8,11 @@ fallback until this is proven live, then goes.
 
 ## What changes for people
 
-- **S11.1** The presenter opens `greenroom.onslate.in`, picks "I'm presenting", and types the
+- **S11.1** The presenter opens `greenroom.catalystappsail.in`, picks "I'm presenting", and types the
   **presenter code** shown in Greenroom (Stage → Presentation). The audience keeps using the
   audience code there ("Ask a question"). The two codes are different; the audience code can
   never make someone the presenter.
-- **S11.2** No certificate warning: the page is on onslate.in's real certificate. Catalyst
+- **S11.2** No certificate warning: the page is on the AppSail address's real certificate. Catalyst
   (AppSail app `greenroom`) only introduces the page and the Mac. Video, slide changes,
   uploads and cards then go **straight over the local Wi-Fi** by WebRTC (encrypted). Same
   network needed, as before. No relay this round.
@@ -181,7 +183,7 @@ in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
   "Not taking questions right now. This page opens again when the session starts." and keeps checking (every 15 s,
   no stream) so it opens by itself. Each Stage visit starts with an **empty list**: questions from earlier visits are
   never shown, voted on or counted.
-- S12.3 Presenter: greenroom.onslate.in → I'm presenting → the same code, plus an optional "Your name" field. The
+- S12.3 Presenter: greenroom.catalystappsail.in → I'm presenting → the same code, plus an optional "Your name" field. The
   page shows "Waiting for the host to let you in…" until the Mac answers. Allow → the existing flow. Decline →
   "The host didn't let you in." with Try again. No answer within 2 minutes → "No answer from the host. Try again."
 - S12.4 Mac: a knock shows "<name or browser> wants to present" with **Allow** and **Decline** in the Presenter

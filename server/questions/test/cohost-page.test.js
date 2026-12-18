@@ -27,8 +27,8 @@ test('demo mode only on localhost and 127.0.0.1 at #demo', () => {
 });
 
 test('the presenter link carries the team code, grouped or not', () => {
-  assert.strictEqual(R.presenterLink('205236'), 'https://greenroom.onslate.in/present/#205236');
-  assert.strictEqual(R.presenterLink('205 236'), 'https://greenroom.onslate.in/present/#205236');
+  assert.strictEqual(R.presenterLink('205236'), 'https://greenroom.catalystappsail.in/present/#205236');
+  assert.strictEqual(R.presenterLink('205 236'), 'https://greenroom.catalystappsail.in/present/#205236');
   assert.strictEqual(R.presenterLink('205236', 'https://greenroom.catalystappsail.in'), 'https://greenroom.catalystappsail.in/present/#205236');
   assert.strictEqual(R.presenterLink('205236', 'https://greenroom-50047860247.development.catalystappsail.in'), 'https://greenroom-50047860247.development.catalystappsail.in/present/#205236');
   assert.strictEqual(R.presenterLink('2052', 'https://greenroom.catalystappsail.in'), '');
@@ -867,4 +867,16 @@ test('watchdog: a stream with no event (ping included) for 45 s is stale; a long
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 60000 }), 'reopen');
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, woke: true }), 'reopen');
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, force: true }), 'reopen');
+});
+
+test('crew page: no floating Heresay pill; "Report a problem" is our own item (sidebar and More tab) using Heresay\'s own attributes', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = path.join(__dirname, '../../short-link/site/cohost');
+  const idx = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const tag = idx.match(/<script[^>]*heresay[^>]*>/)[0];
+  assert.ok(/data-position="none"/.test(tag), tag);
+  const js = fs.readFileSync(path.join(dir, 'cohost.js'), 'utf8');
+  const items = js.match(/<button[^>]*data-heresay-open[^>]*>.*?<\/button>/g) || [];
+  assert.strictEqual(items.length, 2, 'sidebar and More tab');
+  for (const i of items) { assert.ok(i.includes('data-heresay-mark'), i); assert.ok(i.includes('Report a problem'), i); }
 });

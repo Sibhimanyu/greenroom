@@ -27,13 +27,13 @@
   }
   var DEVICE = deviceId();
 
-  // The page lives on greenroom.onslate.in (static hosting); the questions service is the AppSail app, called cross-origin.
+  // The page is served by the AppSail app itself (same origin); a call to the other app is cross-origin.
   // Its gateway answers CORS preflights without CORS headers, so every call is a "simple" request: a POST body is JSON sent as
   // text/plain, and there are no custom headers (the server reads the body as JSON whatever the type).
   // Production unless the code is only known to development (shared/api.js); set by join() before any call with a code.
   var Api = window.GreenroomApi;
   var API = Api.DEFAULT;
-  var APP_HOSTS = G.SITE_HOSTS;   // Slate and both AppSail apps: a scanned link on any of them is ours
+  var APP_HOSTS = G.SITE_HOSTS.concat(G.RETIRED_HOSTS);   // both AppSail apps, and the retired onslate address (old QR codes): a scanned link on any of them is ours
   Array.prototype.forEach.call(document.querySelectorAll('[data-site-host]'), function (el) { el.textContent = Api.siteHost(Api.SITE); });
   var ASSET = '?t=' + Date.now();
 

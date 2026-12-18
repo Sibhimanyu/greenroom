@@ -1,4 +1,4 @@
-// Greenroom presenter page on greenroom.onslate.in (docs/specs/stage-webrtc.md). Plain JS, no libraries.
+// Greenroom presenter page (docs/specs/stage-webrtc.md). Plain JS, no libraries.
 // The page and the Mac meet through the Greenroom AppSail app (presenter code -> token, WebRTC signals over SSE), then talk
 // straight over the local Wi-Fi: data channels `control`, `video`, `still`, `probe`, and one video track.
 // One way to present (owner, 2026-12-17): a guided set-up. Browser check, plug in and extend, allow the screens,

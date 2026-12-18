@@ -34,8 +34,8 @@ const auth = makeAuth();
 // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
 const cohost = makeCohost({ requireSignIn: true });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
-// Allow-Origin * is deliberate: the Mac app calls from no origin at all, and the pages still on Slate (greenroom.onslate.in)
-// call this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
+// Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
+// calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
 // Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
 // appsail-crossorigin.md). If that is ever wanted, delete this function first.
 function cors(res) {

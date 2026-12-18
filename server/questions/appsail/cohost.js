@@ -4,7 +4,7 @@
 // rejoin with their saved tokens). Mirrors stage.js: same host key, same knock idea, SSE plus polling.
 //
 //  host (X-Host-Key of the questions session)
-//   POST /api/cohost/<code>/open          {}                       -> {ok}   (makes the room; again = no change)
+//   POST /api/cohost/<code>/open          {}                       -> {ok}   (makes the room; again = no change; `created` says which. A room made after a server restart starts its signal numbers at the process start time)
 //   GET  /api/cohost/<code>/cohosts                                -> {cohosts, knocks}
 //   POST /api/cohost/<code>/admit         {id, allow}              -> {ok}
 //   POST /api/cohost/<code>/remove        {id}                     -> {ok}
@@ -47,7 +47,7 @@ function limitsFor(method, path) {
   return { json: 10000 };
 }
 
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000 } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now() } = {}) {
   const rooms = new Map();      // questions code -> room
   let streamTotal = 0;
   const perIp = new Map();
@@ -207,12 +207,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (!rooms.has(code)) {
         if (rooms.size >= C.MAX_ROOMS) return err(503, 'try again');
         rooms.set(code, {
-          code, codes: new Set([code]), hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox() },
+          code, codes: new Set([code]), hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox(), seq: startSeq },
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
         });
-      } else extend(rooms.get(code), now);
-      return out(200, { ok: true });
+      } else { extend(rooms.get(code), now); return out(200, { ok: true, created: false }); }
+      return out(200, { ok: true, created: true });
     }
 
     if (a && b) {

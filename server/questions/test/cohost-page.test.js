@@ -506,3 +506,11 @@ test('presenterThumbSig: changes with each new picture and when the picture appe
   assert.strictEqual(a, R.presenterThumbSig({ has: true, key: 'k', rev: 1, label: '' }));
   assert.notStrictEqual(a, R.presenterThumbSig({ has: false, key: '', rev: 0, label: 'No presenter yet' }));
 });
+
+test('a server restart: the page knocks again every 3 s for 90 s while the Mac makes the room again', () => {
+  assert.strictEqual(R.vanishGraceMs, 90000);
+  assert.strictEqual(R.vanishRetryMs, 3000);
+  assert.strictEqual(R.vanishedStillWaiting(50000, 49999), true);
+  assert.strictEqual(R.vanishedStillWaiting(50000, 50000), false);
+  assert.strictEqual(R.failKind(404), 'ended');   // the page treats this as "the room vanished" before it says the session ended
+});

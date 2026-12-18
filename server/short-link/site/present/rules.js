@@ -63,6 +63,12 @@
   // Reconnect delay for attempt n (0-based): 0.5 s doubling to 5 s.
   Rules.backoff = function (n) { return Math.min(5000, 500 * Math.pow(2, Math.max(0, n))); };
 
+  // A server restart drops the room (docs/specs/stage-webrtc.md S22): the page knocks again with the same code, asking every
+  // 3 s for up to 90 s while the Mac makes the room again, then says the code no longer works.
+  Rules.vanishGraceMs = 90000;
+  Rules.vanishRetryMs = 3000;
+  Rules.vanishedStillWaiting = function (until, now) { return until > 0 && now < until; };
+
   // Where a peer connection state means "lost" (reconnect) rather than "still trying".
   Rules.isLost = function (state) { return state === "failed" || state === "closed" || state === "disconnected"; };
 

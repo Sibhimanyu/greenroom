@@ -47,6 +47,10 @@ final class PresenterRTC: ObservableObject {
     static let unreachableLine = "Can\u{2019}t reach the presenter service. Trying again."
     private var audienceCode: String?
     private var runKey: String?
+    /// The service forgot the room (a restart) but the code is still ours: the code stays on screen while the room is made
+    /// again under it (S22). `recreateFailures` counts the tries that failed since, for the wait before the next.
+    private var roomMissing = false
+    private var recreateFailures = 0
     /// When the presenter's `joined` arrived (uptime seconds): the Mac's join-to-first-picture line counts from it.
     private var joinedAt = ProcessInfo.processInfo.systemUptime
 
@@ -162,6 +166,7 @@ final class PresenterRTC: ObservableObject {
         dropPeer()
         PresentationFeed.shared.presenterCleared()   // this session's presenter is gone for good: no old picture, no "disconnected"
         audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
+        roomMissing = false; recreateFailures = 0
         move(.codeLost)
     }
 
@@ -174,7 +179,10 @@ final class PresenterRTC: ObservableObject {
         loop?.cancel()
         dropPeer()
         if !sameSession { PresentationFeed.shared.presenterCleared() } else if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
-        audienceCode = audience; runKey = key; presenterCode = nil; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
+        // The same session with a code in hand keeps showing it: only the room behind it is made again (S22).
+        let keptCode = sameSession ? presenterCode : nil
+        audienceCode = audience; runKey = key; presenterCode = keptCode; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
+        roomMissing = keptCode != nil; recreateFailures = 0
         move(.codeLost)
         loop = Task { [weak self] in await self?.run(generation: mine, audience: audience, key: key) }
     }
@@ -191,19 +199,34 @@ final class PresenterRTC: ObservableObject {
         while !Task.isCancelled, mine == generation {
             // 1. a presenter code
             var code = presenterCode
-            if code == nil {
-                // A Wi-Fi switch cuts the request instead of letting it wait out its timeout.
-                let made = await kick.interruptible { [self] in await createSession(audience: audience, key: key) }
+            if code == nil || roomMissing {
+                // The room is gone (a restart of the service): make it again under the SAME code, with {resume}, so a room that
+                // turns out to exist is left alone. A Wi-Fi switch cuts the request instead of letting it wait out its timeout.
+                let recovering = roomMissing
+                let made = await kick.interruptible { [self] in await createSession(audience: audience, key: key, resume: recovering) }
                 guard mine == generation else { return }
                 if made.kicked { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
-                code = made.value ?? nil
-                if let code {
-                    presenterCode = code; problem = nil; failingSince = nil; failures = 0; lastSeq = 0; knocks = []
+                let result = made.value ?? (nil, 0)
+                if let got = result.0, let madeCode = got.code {
+                    let resend = StageRecoveryRules.presenterResend(got)
+                    if recovering { log("the room is back under code \(madeCode)\(got.existed == true ? " (the service still had it)" : "")") }
+                    presenterCode = madeCode; problem = nil; failingSince = nil; failures = 0; roomMissing = false; recreateFailures = 0
+                    if resend.resetSequence { lastSeq = 0 }
+                    if resend.clearKnocks { knocks = [] }
                     move(.codeReady)
+                    code = madeCode
                 } else {
                     failures += 1
                     reachFailed()
-                    if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
+                    if recovering {
+                        recreateFailures += 1
+                        let wait = StageRecoveryRules.delay(attempt: recreateFailures)
+                        log(StageRecoveryRules.logLine(what: "Presenter", attempt: recreateFailures - 1, status: result.1, waiting: wait))
+                        if await kick.nap(wait) { recreateFailures = 0 }
+                    } else {
+                        log("could not get a presenter code (\(result.1 == 0 ? "no answer" : "the service said \(result.1)"))")
+                        if await kick.nap(StageSignalRules.retryDelay(failures: failures)) { failures = StageSignalRules.failuresAfterNetworkChange(failures, reconnects: true) }
+                    }
                     continue
                 }
             }
@@ -217,11 +240,14 @@ final class PresenterRTC: ObservableObject {
             if outcome == .ended { failures = 0; try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9)); continue }
             switch outcome {
             case .gone:
-                // The service forgot the code (restart, expiry): ask for a new one.
+                // The service forgot the room (restart, expiry): make it again under the same code, at once (S22). The code
+                // stays shown; the presenter's page knocks again by itself.
                 let hadPresenter = peer != nil
-                presenterCode = nil; knocks = []; dropPeer(); move(.codeLost)
+                knocks = []; dropPeer(); move(.codeLost)
                 if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
-                failures += 1
+                roomMissing = true; recreateFailures = 0
+                log("the service no longer has the room; \(StageRecoveryRules.logLine(what: "Presenter", attempt: 0, status: nil, waiting: 0))")
+                continue
             case .dropped: failures += 1; reachFailed()
             case .ended: failures = 0
             }
@@ -259,16 +285,18 @@ final class PresenterRTC: ObservableObject {
 
     private enum Outcome { case gone, dropped, ended }
 
-    private func createSession(audience: String, key: String) async -> String? {
-        guard let url = StageSignalRules.url(origin: origin, path: ["session"]) else { return nil }
+    /// `POST /api/stage/session`: the answer (nil when it failed) and the status (0 = no answer at all), for the log.
+    private func createSession(audience: String, key: String, resume: Bool) async -> (StageRecoveryRules.Made?, Int) {
+        guard let url = StageSignalRules.url(origin: origin, path: ["session"]) else { return (nil, 0) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = StageSignalRules.sessionBody(audienceCode: audience)
-        guard let (data, response) = try? await session.data(for: request),
-              let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { return nil }
-        return StageSignalRules.decodePresenterCode(data)
+        request.httpBody = StageRecoveryRules.presenterBody(code: audience, resume: resume)
+        guard let (data, response) = try? await session.data(for: request) else { return (nil, 0) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { return (nil, status) }
+        return (StageRecoveryRules.decodePresenterMade(data), status)
     }
 
     /// Streams until it ends, then (if it failed rather than ended) polls for a while.

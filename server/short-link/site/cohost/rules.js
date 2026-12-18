@@ -56,7 +56,12 @@
     return { title: "Disconnected", text: "The host ended your connection.", retry: false };
   };
   // After a failed call: "ended" (404, stop and say so), "gone" (403, the token no longer works) or "retry".
-  Rules.failKind = (status) => (status === 404 ? "ended" : status === 403 ? "gone" : "retry");
+  // A server restart drops the room (docs/specs/stage-cohost.md): the page knocks again with the same code every 3 s for up to 90 s
+  // while the Mac makes the room again, then says the session ended.
+  Rules.vanishGraceMs = 90000;
+  Rules.vanishRetryMs = 3000;
+  Rules.vanishedStillWaiting = (until, now) => until > 0 && now < until;
+  Rules.failKind =(status) => (status === 404 ? "ended" : status === 403 ? "gone" : "retry");
 
   // ---------- the clock: the Mac's, via an offset taken when each snapshot arrives
   Rules.clockOffset = (macNow, localNow) => (Number.isFinite(macNow) ? macNow - localNow : 0);

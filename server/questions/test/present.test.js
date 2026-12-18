@@ -1184,3 +1184,11 @@ test('rules: the own window verdict holds when the address changes (go= stripped
   // A window with an error still restarts when it is pointed at the same code again (it must not sit on the trouble screen).
   assert.strictEqual(Rules.ownHashAction({ given: '397773', code: '397773', ended: false, scr: 'trouble' }), 'restart');
 });
+
+test('rules: after a server restart the page asks again every 3 s for 90 s, then gives up', () => {
+  assert.strictEqual(Rules.vanishGraceMs, 90000);
+  assert.strictEqual(Rules.vanishRetryMs, 3000);
+  assert.strictEqual(Rules.vanishedStillWaiting(0, 5), false);            // never vanished
+  assert.strictEqual(Rules.vanishedStillWaiting(100000, 99999), true);
+  assert.strictEqual(Rules.vanishedStillWaiting(100000, 100000), false);
+});

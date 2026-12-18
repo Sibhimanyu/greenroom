@@ -2,7 +2,7 @@
 // Stage presenter path (docs/specs/stage-webrtc.md): the introduction desk between the presenter's browser
 // and the Mac. Everything here is in memory (signals are short-lived; a restart means both sides rejoin).
 //
-//   POST /api/stage/session            X-Host-Key, {code}            -> {presenterCode}   (the presenter code IS the questions code, S12.10; again = reset)
+//   POST /api/stage/session            X-Host-Key, {code, resume?}   -> {presenterCode, existed}   (the presenter code IS the questions code, S12.10; again = reset, with resume:true again = keep the room as it is)
 //   POST /api/stage/join               {presenterCode, name?, browser?, canPresent?}        -> {knockId, presenterToken}  (token pending until the host allows)
 //                                      {presenterCode, presenterToken} -> {presenterToken}  (rejoin with an allowed token)
 //   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired}
@@ -24,12 +24,15 @@ const { findTeamSession } = require('./team');
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
 
-function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000 } = {}) {
+function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now() } = {}) {
   const sessions = new Map();     // the one code (questions code = presenter code) -> state
   const byToken = new Map();      // sha256(presenterToken) -> state
   // S12: one code per Mac, so a stage room can be made again under the same code. Its signal numbers carry on from
   // the last room's, so a host that remembers "after = 57" never misses the new room's first signals.
+  // After a restart the map is empty: every room then starts at the process start time (like the view cache's version), so a
+  // browser or a Mac that remembers "after = 57" from before never sees a number repeat or a new signal hidden below it.
   const lastSeqByCode = new Map();
+  const seqFor = (code) => Math.max(lastSeqByCode.get(code) || 0, startSeq);
   function rememberSeq(code, seq) {
     lastSeqByCode.delete(code); lastSeqByCode.set(code, seq);
     while (lastSeqByCode.size > S.MAX_SESSIONS * 2) lastSeqByCode.delete(lastSeqByCode.keys().next().value);
@@ -152,14 +155,17 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       const key = headers['x-host-key'];
       if (typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
       const old = sessions.get(code);
+      // {resume: true} is "make my room again if it is gone" (the Mac after a server restart): a room that exists is left as it
+      // is (nobody is dropped, no knock lost) and the answer says so. Without it a repeat call is a reset, as before.
+      if (old && body && body.resume === true) { extend(old, now); return out(200, { presenterCode: old.presenterCode, existed: true }); }
       if (old) destroy(old, now);
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
       const state = {
         sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        codes: new Set([code]), tokenHash: null, box: { ...S.newMailbox(), seq: lastSeqByCode.get(code) || 0 }, streams: new Set(), knocks: new Map(),
+        codes: new Set([code]), tokenHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(),
       };
       sessions.set(code, state);
-      return out(200, { presenterCode: code });
+      return out(200, { presenterCode: code, existed: false });
     }
 
     if (a === 'join' && parts.length === 1 && method === 'POST') {

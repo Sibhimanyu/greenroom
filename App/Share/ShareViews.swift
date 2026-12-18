@@ -10,136 +10,100 @@
 //
 import SwiftUI
 
-// MARK: - The sheet
+// MARK: - The modal
 
-struct ShareSheet: View {
+/// The one Share modal, fed from the controllers (ShareModalViews.swift draws it). Opened from every Share entry point.
+/// For a Save to cloud that found sign-in or WorkDrive missing it is the small setup modal instead, and uploads on its own once
+/// both are there.
+struct ShareModal: View {
     let request: ShareRequest
     var done: () -> Void
     @ObservedObject private var controller = ShareController.shared
-    @State private var peopleText = ""
     @ObservedObject private var account = AccountStore.shared
-    @State private var role: ShareRole = .editor
     @State private var includeChat = true
     @State private var includeQuestions = false
     @State private var estimate: (bytes: Int64, files: Int)?
+    @State private var started = false
 
-    private var parsed: (valid: [String], invalid: [String]) { ShareEmailRules.parse(peopleText) }
-    private var canShare: Bool {
-        account.isSignedIn && controller.isConnected && ShareStatusRules.canShare(emails: parsed.valid) && parsed.invalid.isEmpty
-    }
     private var options: ShareOptions { ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions) }
+    private var record: ShareRecord? { controller.record(for: request.folder.path) }
+    private var signingIn: Bool { if case .signingIn = account.state { return true }; return false }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Share \u{201C}\(request.title)\u{201D}")
-                .font(.title3.weight(.semibold))
-                .lineLimit(2)
-            Text("Shares the editable session: recordings, voices, slides, notes and edits. The people you add sign in to Greenroom with that email and open it from Shared in Greenroom.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Label("Leaves this Mac", systemImage: "arrow.up.forward")
-                .font(.system(size: 11))
-                .foregroundStyle(Brand.netText)
-
-            signInBlock
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("People").font(.callout.weight(.medium))
-                TextField("Email addresses, separated by commas", text: $peopleText, axis: .vertical)
-                    .lineLimit(1...3)
-                    .textFieldStyle(.roundedBorder)
-                if !parsed.invalid.isEmpty {
-                    Text("Not an email address: \(parsed.invalid.joined(separator: ", "))")
-                        .font(.caption).foregroundStyle(Brand.netText)
-                } else if !parsed.valid.isEmpty {
-                    Text(ShareAgoRules.people(parsed.valid.count)).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-
-            Picker("They can", selection: $role) {
-                ForEach(ShareRole.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .help("Can edit: when they save, their new version appears for you and everyone else with the session. Your own copy is never changed.")
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("What is included").font(.callout.weight(.medium))
-                Text(estimate.map { "The recording, its layers, voices, edits and saved versions. About \(ShareSizeRules.bytesLine($0.bytes))." }
-                     ?? "Working out the size\u{2026}")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Toggle("Chat messages", isOn: $includeChat)
-                    .help("The meeting chat saved beside the take.")
-                Toggle("Audience questions, with names", isOn: $includeQuestions)
-                    .help("Questions people sent in Stage mode, with the names they gave. Off unless you want them to have it.")
-            }
-
-            if let p = controller.problem {
-                Label(p.message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(Brand.netText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Share") {
-                    controller.share(request, emails: parsed.valid, role: role, note: "", options: options)
-                    done()
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .tint(Brand.net)
-                .disabled(!canShare || controller.job != nil)
-                .help(controller.job != nil ? "Another share is uploading. Wait for it to finish." : "Upload and share with these people")
+        Group {
+            if request.intent == .saveToCloud {
+                CloudSetupModalView(title: request.title, image: request.image, kindSymbol: request.kindSymbol,
+                                    readiness: controller.readiness, signingIn: signingIn,
+                                    action: { controller.readiness == .signedOut ? account.signIn() : controller.connectWorkDrive() },
+                                    close: done)
+                    .onChange(of: controller.readiness) { _, r in startCloudIfReady(r) }
+                    .onAppear { startCloudIfReady(controller.readiness) }
+            } else {
+                ShareModalView(input: input, actions: actions, includeChat: $includeChat, includeQuestions: $includeQuestions)
             }
         }
-        .padding(20)
-        .frame(width: 440)
+        .task { await controller.refreshConnection() }
         .task(id: options) {
+            guard request.intent == .share else { return }
             estimate = nil
             let folder = request.folder, o = options
             estimate = await Task.detached(priority: .utility) { ShareScanner.estimate(folder: folder, options: o) }.value
         }
-        .task { await controller.refreshConnection() }
+        .task(id: record?.sessionID) { if let r = record { await controller.refreshOwn(r) } }
         .onAppear {
-            if let r = controller.record(for: request.folder.path) {
-                role = r.role; includeChat = r.options.includeChat; includeQuestions = r.options.includeQuestions
-            }
+            if let r = record { includeChat = r.options.includeChat; includeQuestions = r.options.includeQuestions }
         }
     }
 
-    @ViewBuilder private var signInBlock: some View {
-        if !account.isSignedIn {
-            HStack {
-                if case .signingIn = account.state {
-                    ProgressView().controlSize(.small)
-                    Text("Finish signing in in your browser\u{2026}").font(.callout)
-                } else {
-                    Button { account.signIn() } label: { Label("Sign in to Greenroom", systemImage: "person.crop.circle.badge.checkmark") }
-                }
-            }
-            Text("Sharing goes by email, so you sign in to Greenroom first.").font(.caption).foregroundStyle(.secondary)
-        } else if controller.connection == .notSetUp {
-            Text(ShareProblem.notSetUp.message).font(.callout).foregroundStyle(Brand.netText)
-        } else if !controller.isConnected {
-            HStack {
-                Button { controller.connectWorkDrive() } label: { Label("Connect WorkDrive", systemImage: "externaldrive.badge.icloud") }
-                    .disabled(controller.connection == .connecting)
-                if controller.connection == .connecting { ProgressView().controlSize(.small) }
-            }
-            Text("The session is stored in your own Zoho WorkDrive. Connect it once; the people you share with never need WorkDrive.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else if let p = account.profile {
-            Text("Sharing as \(p.name.isEmpty ? p.email : p.name)").font(.caption).foregroundStyle(.secondary)
+    private func startCloudIfReady(_ r: ShareReadiness) {
+        guard !started, ShareModalRules.cloudStart(r) == .upload else { return }
+        started = true
+        controller.saveToCloud(request)
+        done()
+    }
+
+    private var input: ShareModalInput {
+        let path = request.folder.path
+        let r = record
+        var existing: [(email: String, role: ShareRole)] = []
+        if let id = r?.sessionID, let people = controller.ownPeople[id], !people.isEmpty {
+            existing = people.filter { !$0.isOwner }.map { ($0.email, $0.canEdit ? .editor : .viewer) }
+        } else if let r {
+            existing = r.recipients.map { ($0, ShareStatusRules.role(for: $0, in: r)) }
         }
+        var uploading: (fraction: Double, done: Int64, total: Int64, paused: Bool)?
+        if let j = controller.job, j.folderPath == path {
+            uploading = (j.progress.fraction, j.progress.doneBytes, j.progress.totalBytes, j.progress.paused)
+        }
+        let published = r?.lastUpdated != nil
+        let problem = controller.shareProblems[path] ?? r?.lastProblem ?? controller.problem?.message
+        return ShareModalInput(
+            title: request.title, length: request.lengthSeconds, image: request.image, kindSymbol: request.kindSymbol,
+            readiness: controller.readiness, signingIn: signingIn, ownEmail: account.profile?.email,
+            existing: existing,
+            phase: ShareModalRules.phase(uploading: uploading, published: published, people: existing.count, problem: problem),
+            pageLink: ShareModalRules.pageLink(origin: QuestionsRules.serviceOrigin, sessionID: r?.sessionID),
+            anotherJob: controller.job != nil && controller.job?.folderPath != path,
+            includedLine: estimate.map { "The recording, its layers, voices, edits and saved versions. About \(ShareSizeRules.bytesLine($0.bytes))." })
+    }
+
+    private var actions: ShareModalActions {
+        ShareModalActions(
+            share: { people, note, opts in controller.share(request, people: people, note: note, options: opts) },
+            changeRole: { email, role in if let r = record { controller.setRole(role, for: email, in: r) } },
+            remove: { email in if let r = record { controller.removePerson(email, from: r) } },
+            cancelUpload: { controller.cancelJob() },
+            signIn: { account.signIn() },
+            connect: { controller.connectWorkDrive() },
+            copyLink: { link in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(link, forType: .string) },
+            close: done)
     }
 }
 
 // MARK: - Under the Share popover
 
-/// "Share with a Greenroom user", or its status once shared.
+/// Who a session is shared with, its status, Update share and Stop sharing: only once something is shared. Starting to share is
+/// the chooser's Share card (the Share modal).
 struct ShareCardSection: View {
     let folderPath: String
     var openSheet: () -> Void
@@ -148,16 +112,9 @@ struct ShareCardSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider().padding(.vertical, 2)
             if let record = controller.record(for: folderPath), !record.recipients.isEmpty {
+                Divider().padding(.vertical, 2)
                 managed(record)
-            } else {
-                Button(action: openSheet) {
-                    Label("Share with a Greenroom user\u{2026}", systemImage: "person.2.fill").frame(maxWidth: .infinity)
-                }
-                .controlSize(.large)
-                .help("Share the editable session with people by email")
-                Text("Leaves this Mac").font(.system(size: 11)).foregroundStyle(Brand.netText)
             }
         }
         .onAppear {
@@ -184,18 +141,14 @@ struct ShareCardSection: View {
                         .buttonStyle(.borderedProminent).tint(Brand.net)
                         .disabled(controller.job != nil)
                 }
-                Button("Add people\u{2026}", action: openSheet)
+                Button("People\u{2026}", action: openSheet)
                 Button("Stop sharing", role: .destructive) { confirmingStop = true }
                     .help("Remove everyone's access. Your session on this Mac stays.")
             }
         }
         .controlSize(.small)
-        .confirmationDialog("Stop sharing \u{201C}\(record.title)\u{201D}?", isPresented: $confirmingStop, titleVisibility: .visible) {
-            Button("Stop sharing, keep it in my cloud") { controller.stopSharingKeepCloud(record) }
-            Button("Stop sharing and delete the cloud copy", role: .destructive) { controller.stopSharing(record, deleteCopy: true) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("People lose access. Copies they already downloaded stay with them. Your session on this Mac is never deleted.")
+        .shareConfirm(isPresented: $confirmingStop, spec: ShareConfirmRules.stopSharing(title: record.title)) { id in
+            if id == "keep" { controller.stopSharingKeepCloud(record) } else { controller.stopSharing(record, deleteCopy: true) }
         }
         if let id = record.sessionID {
             SharedPeopleList(record: record, people: controller.ownPeople[id] ?? [], controller: controller)
@@ -310,6 +263,37 @@ struct ShareHooks: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .sharedSessionsChanged)) {
                 onSharedChanged($0.object as? String, $0.userInfo?["editor"] as? Bool ?? false)
             }
-            .sheet(item: $request) { r in ShareSheet(request: r, done: { request = nil }) }
+            .onReceive(ShareController.shared.$pendingRequest) { r in
+                if let r { request = r; ShareController.shared.pendingRequest = nil }
+            }
+            .sheet(item: $request) { r in ShareModal(request: r, done: { request = nil }) }
+    }
+}
+
+// MARK: - The chooser on a session's Share popover
+
+/// Upload to YouTube, Save to cloud and Share as three cards. Save to cloud uploads at once, with its progress in the card.
+struct ShareChoicesSection: View {
+    let folderPath: String?
+    let youtube: ShareOptionRules.YouTube
+    var onYouTube: () -> Void
+    var onCloud: () -> Void
+    var onShare: () -> Void
+
+    @ObservedObject private var share = ShareController.shared
+    @ObservedObject private var library = LibraryClient.shared
+    @ObservedObject private var index = SessionsIndex.shared
+
+    var body: some View {
+        let status = folderPath.map { share.cloudStatus(forFolder: $0, rows: library.rows, localVersions: index.extras[$0]?.versionCount ?? 0) } ?? CloudStatus()
+        let all = ShareOptionRules.choices(youtube: youtube, cloud: status, busy: share.job != nil && status.uploading == nil, sharedWith: status.sharedWith)
+        let shown = folderPath == nil ? all.filter { $0.kind == .youtube } : all
+        ShareChooserView(choices: shown, run: { kind in
+            switch kind {
+            case .youtube: onYouTube()
+            case .cloud: onCloud()
+            case .share: onShare()
+            }
+        }, cancelCloud: { share.cancelJob() })
     }
 }

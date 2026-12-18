@@ -24,6 +24,8 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     var title: String
     var recipients: [String]
     var role: ShareRole
+    /// Each person's own choice (lower-case email), when the modal set them one by one; `role` is the fallback.
+    var personRoles: [String: ShareRole]?
     var note: String
     var options: ShareOptions
     /// The library session on the Greenroom service (who it is shared with, where the package lives).
@@ -57,6 +59,9 @@ enum ShareStatusRules {
     static func canUpdate(_ plan: SharePlan) -> Bool { !plan.isEmpty }
 
     static func canShare(emails: [String]) -> Bool { !emails.isEmpty }
+
+    /// What this person can do: their own choice, else the session's.
+    static func role(for email: String, in record: ShareRecord) -> ShareRole { record.personRoles?[email.lowercased()] ?? record.role }
 }
 
 enum ShareEmailRules {

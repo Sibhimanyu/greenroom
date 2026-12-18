@@ -88,10 +88,6 @@ struct QuestionsCardView: View {
     private func header(started: Bool) -> some View {
         ConsoleEyebrow(title: "Questions", minHeight: 24) {
             HStack(spacing: 8) {
-                // DESIGN.md: anything sent to a hosted service reads amber.
-                Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
-                    .help("Questions and the session code go through a hosted service, so phones on any network can reach them.")
-                    .accessibilityLabel("Goes through a hosted service")
                 if started {
                     Button { Collapse.animate { adding.toggle() } } label: {
                         Label(QuestionsCardRules.addTitle, systemImage: adding ? "xmark" : "plus")

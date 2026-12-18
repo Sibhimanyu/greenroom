@@ -19,6 +19,7 @@ struct SessionRow<Menu: View>: View {
     var term = ""
     var onSelect: () -> Void = {}
     var onOpen: () -> Void = {}
+    var onShare: () -> Void = {}
     var onOpenAt: (Double) -> Void = { _ in }
     @ViewBuilder let menu: () -> Menu
 
@@ -105,9 +106,7 @@ struct SessionRow<Menu: View>: View {
                 card.isRemote ? Label("Open", systemImage: "arrow.up.forward.app") : Label("Watch", systemImage: "play.fill")
             }
             if card.hasVideo && !card.isUploaded {
-                // The session's page holds Share; this is the shortcut to it.
-                Button { onOpen() } label: { Label("Share\u{2026}", systemImage: "square.and.arrow.up") }
-                    .tint(Brand.net)
+                Button { onShare() } label: { Label("Share\u{2026}", systemImage: "square.and.arrow.up") }
             }
             SwiftUI.Menu { menu() } label: { Image(systemName: "ellipsis") }
                 .menuIndicator(.hidden)

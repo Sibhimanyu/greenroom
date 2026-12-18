@@ -98,7 +98,7 @@ struct SessionDetailToolbar: ToolbarContent {
                     Label("Share\u{2026}", systemImage: "square.and.arrow.up")
                 }
                 .labelStyle(.titleAndIcon)
-                .help("Share this meeting: YouTube, or post the link to the meeting")
+                .help("Share this session: YouTube, your cloud, or people by email")
                 moreMenu
             }
             Button {
@@ -205,9 +205,7 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
         // Space belongs to the editor's own key monitor while editing.
         .background(SpaceBarPlayback(active: isActive && hasVideo && !isEditing, onAction: onPlayerKey))
         .popover(isPresented: $showShare, arrowEdge: .top) {
-            SessionShareCard(model: model, actions: actions)
-                .padding(16)
-                .frame(width: 300)
+            SessionShareCard(model: model, actions: actions, dismiss: { showShare = false })
         }
         .modifier(EditingSupport(isEditing: isEditing, chrome: chrome, onBack: onLeaveEdit))
         .onDeleteCommand { if !isEditing { actions.trash() } }
@@ -383,53 +381,48 @@ enum RailCardStyle {
     static var fill: Color { Color.primary.opacity(0.05) }
 }
 
-/// Share with the class: the one thing that leaves this Mac, said as such.
+/// The popover under Share: three cards (Upload to YouTube, Save to cloud, Share), each with an icon and one line, on a solid
+/// surface so it reads over any picture; then what a saved or shared session lets you do.
 struct SessionShareCard: View {
     let model: SessionInspectorModel
     let actions: SessionInspectorActions
+    /// Closes the popover (the YouTube sheet and the Share modal open over the page, not inside it).
+    var dismiss: () -> Void = {}
+
+    private var youtubeKind: ShareOptionRules.YouTube {
+        switch model.youtube {
+        case .noVideo: return .noVideo
+        case .notConnected, .ready: return .available
+        case .uploading: return .uploading
+        case .uploaded: return .uploaded
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Share this session").font(.system(size: 15, weight: .semibold))
             switch model.youtube {
-            case .noVideo:
-                secondary("Nothing to share: this session has no recording.")
-            case .notConnected:
+            case .notConnected, .ready:
                 if let problem = model.youtubeProblem { problemBlock(problem) }
-                Button(action: actions.upload) {
-                    Text("Upload to YouTube\u{2026}").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Brand.net)
-                .controlSize(.large)
-                secondary("Sign in with Google in the sheet, or use Upload in YouTube Studio: no sign-in needed.")
-            case .ready:
-                if let problem = model.youtubeProblem { problemBlock(problem) }
-                Button(action: actions.upload) {
-                    Text("Upload to YouTube\u{2026}").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Brand.net)
-                .controlSize(.large)
-                Text("Leaves this Mac")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Brand.netText)
-            case .uploading:
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Uploading\u{2026}").font(.callout)
-                }
-                Text("Leaves this Mac")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Brand.netText)
-            case .uploaded(let privacy, _):
-                uploaded(privacy: privacy)
+            default: EmptyView()
+            }
+            ShareChoicesSection(folderPath: model.folderPath, youtube: youtubeKind,
+                                onYouTube: { dismiss(); actions.upload() },
+                                onCloud: { actions.saveToCloud() },
+                                onShare: { dismiss(); actions.shareToGreenroom() })
+            if case .uploaded(let privacy, _) = model.youtube {
+                VStack(alignment: .leading, spacing: 6) { uploaded(privacy: privacy) }
             }
             if let path = model.folderPath {
                 CloudCardSection(folderPath: path, title: model.title, takeURL: model.takeURL, watchingVersion: model.watchingVersion, actions: actions)
-                ShareCardSection(folderPath: path, openSheet: actions.shareToGreenroom)
+                ShareCardSection(folderPath: path, openSheet: { dismiss(); actions.shareToGreenroom() })
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .frame(width: 380)
+        // Solid, so the popover's own material never shows the picture through it.
+        .background(ShareInk.surface, ignoresSafeAreaEdges: .all)
     }
 
     /// The last upload's problem: plain words, then its buttons.
@@ -453,14 +446,13 @@ struct SessionShareCard: View {
     private func secondary(_ text: String) -> some View {
         Text(text)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ShareInk.body)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func uploaded(privacy: String) -> some View {
         Text("On YouTube \u{00B7} \(privacy.capitalized)")
             .font(.callout.weight(.medium))
-            .foregroundStyle(Brand.netText)
         if let upload = model.upload {
             Text(upload.url)
                 .font(.system(size: 11, design: .monospaced))
@@ -597,7 +589,7 @@ struct SessionTabEmpty<Actions: View>: View {
 }
 
 /// How it went, as a toolbar button that follows the analysis: Get feedback
-/// before it is asked for (the glyph amber when the work leaves this Mac),
+/// before it is asked for (the glyph plain),
 /// a spinner with the step while it runs, then Report. Clicking Get feedback
 /// (or Run again, or Transcribe) opens ONE popover anchored here: Ready with
 /// a Start button, which crossfades to the progress view once started.
@@ -609,13 +601,12 @@ struct SessionAnalyseButton: View {
     var body: some View {
         Group {
             switch model.analyse {
-            case .ready(let engine, let leavesMac):
+            case .ready(let engine, _):
                 Button(action: actions.analyse) {
                     Label {
                         Text("Get feedback")
                     } icon: {
                         Image(systemName: "sparkles")
-                            .foregroundStyle(leavesMac ? AnyShapeStyle(Brand.net) : AnyShapeStyle(.primary))
                     }
                 }
                 .labelStyle(.titleAndIcon)

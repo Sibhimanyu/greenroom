@@ -47,8 +47,7 @@
 //
 //  Colour follows DESIGN.md exactly: `Brand.fill` (the logo's lime) for
 //  fills, `Brand.text` for anything green with words in it, and no amber
-//  anywhere - amber means "leaves your Mac" in this app and a rubric line is
-//  not network traffic.
+//  anywhere - a rubric line is not a warning.
 //
 import Charts
 import SwiftUI
@@ -1816,7 +1815,7 @@ struct ScreenroomReportView: View {
                 ForEach(review.cohortFindings) { finding in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         // Shape and label, never colour alone - and never
-                        // amber, which means "leaves your Mac" in this app.
+                        // amber: this is not a warning.
                         Image(systemName: finding.weight == .check
                               ? "exclamationmark.circle.fill" : "equal.circle")
                             .font(.caption)

@@ -15,7 +15,27 @@ struct SessionFinishedCard: View {
     @ObservedObject var coordinator: CoordinatorController
     let session: CoordinatorController.FinishedSession
 
+    @ObservedObject private var share = ShareController.shared
+    @ObservedObject private var library = LibraryClient.shared
+
     private func close() { coordinator.finishedSession = nil }
+
+    private func request(_ intent: ShareRequest.Intent) -> ShareRequest {
+        ShareRequest(folder: session.folder, title: session.title, lengthSeconds: nil, intent: intent)
+    }
+
+    /// The Share modal lives on the session's page: go there and let it open.
+    private func open(_ r: ShareRequest) {
+        close()
+        share.pendingRequest = r
+        coordinator.mainPage = .detail(session.folder.path)
+    }
+
+    private var choices: [ShareOption] {
+        let status = share.cloudStatus(forFolder: session.folder.path, rows: library.rows)
+        let yt: ShareOptionRules.YouTube = coordinator.youtubeUploadProgress != nil ? .uploading : (offersUpload ? .available : .uploading)
+        return ShareOptionRules.choices(youtube: yt, cloud: status, busy: share.job != nil && status.uploading == nil, sharedWith: status.sharedWith)
+    }
 
     /// Automatic mode is already uploading (signed in, Made for Kids
     /// answered), so it says so instead.
@@ -54,42 +74,31 @@ struct SessionFinishedCard: View {
                     .lineLimit(2)
                 Text(line)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ShareInk.body)
                 HStack(spacing: 10) {
-                    Button {
-                        coordinator.mainPage = .detail(session.folder.path)
-                        close()
-                    } label: {
-                        Label("Watch", systemImage: "play.fill")
-                    }
-                    Button {
-                        coordinator.mainPage = .editor(session.folder.path)
-                        close()
-                    } label: {
-                        Label("Edit", systemImage: "slider.horizontal.3")
-                    }
-                    if offersUpload {
-                        // Leaves this Mac: amber, not green (DESIGN.md).
-                        Button {
-                            close()
-                            coordinator.presentYouTubeUpload(session.file, title: session.title)
-                        } label: {
-                            Label("Upload to YouTube\u{2026}", systemImage: "arrow.up.circle")
-                                .foregroundStyle(Brand.netText)
-                        }
-                        .disabled(coordinator.youtubeUploadProgress != nil)
-                        .help("Choose the title, visibility and audience, then upload. The file stays on this Mac either way.")
-                    }
-                    Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([session.file])
-                        close()
-                    } label: {
-                        Label("Finder", systemImage: "folder")
-                    }
+                    Button { coordinator.mainPage = .detail(session.folder.path); close() } label: { Label("Watch", systemImage: "play.fill") }
+                    Button { coordinator.mainPage = .editor(session.folder.path); close() } label: { Label("Edit", systemImage: "slider.horizontal.3") }
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([session.file]); close() } label: { Label("Finder", systemImage: "folder") }
                     Button("Done") { close() }
                         .buttonStyle(.borderedProminent)
                         .tint(Brand.green)
                         .keyboardShortcut(.defaultAction)
+                }
+                Divider()
+                VStack(spacing: 8) {
+                    ShareChooserView(choices: choices, run: { kind in
+                        switch kind {
+                        case .youtube:
+                            close()
+                            coordinator.presentYouTubeUpload(session.file, title: session.title)
+                        case .cloud:
+                            if ShareModalRules.cloudStart(share.readiness) == .upload || ShareModalRules.cloudStart(share.readiness) == .wait {
+                                share.saveToCloud(request(.saveToCloud))
+                            } else { open(request(.saveToCloud)) }
+                        case .share:
+                            open(request(.share))
+                        }
+                    }, cancelCloud: { share.cancelJob() })
                 }
                 // Esc closes it, like Done.
                 Button("") { close() }
@@ -100,7 +109,8 @@ struct SessionFinishedCard: View {
             }
             .padding(30)
             .frame(maxWidth: 560)
-            .greenroomGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(ShareInk.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(ShareInk.line, lineWidth: 1))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Saved \(session.title)")
         }

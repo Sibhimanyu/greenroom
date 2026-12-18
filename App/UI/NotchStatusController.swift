@@ -893,13 +893,13 @@ private struct NotchPillView: View {
     }
 
     private func promptRow(_ prompt: IslandPrompt) -> some View {
-        // The upload leaves this Mac: amber, not green (DESIGN.md). A confirm
+        // A confirm
         // ends something for other people: red, like Zoom's End.
         let confirm = prompt.style == .confirm
         let request = prompt.style == .request
         let warning = prompt.style == .warning
         let waiting = prompt.style == .waiting
-        let tint: Color = confirm ? Color(nsColor: .systemRed) : (waiting ? Brand.fill : Brand.net)
+        let tint: Color = confirm ? Color(nsColor: .systemRed) : (waiting ? Brand.fill : (warning || request ? Brand.net : Brand.green))
         return HStack(spacing: 12) {
             Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : (waiting ? "person.crop.circle.badge.clock" : "play.rectangle.fill"))))
                 .font(.system(size: confirm ? 22 : 26))

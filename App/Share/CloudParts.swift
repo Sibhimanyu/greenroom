@@ -61,14 +61,12 @@ struct CloudCardView: View {
                 }
             }
             if let reason = actions.first(where: { $0.action == .saveToCloud && !$0.enabled })?.reason {
-                Text(reason).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(reason).font(.caption).foregroundStyle(ShareInk.body).fixedSize(horizontal: false, vertical: true)
                 if needsConnect {
                     Button(action: connect) { Label("Connect WorkDrive", systemImage: "externaldrive.badge.icloud") }
                 } else if needsSignIn {
                     Button(action: signIn) { Label("Sign in to Greenroom", systemImage: "person.crop.circle.badge.checkmark") }
                 }
-            } else if s.presence == .onMacOnly {
-                Text(CloudRules.shareLeavesNote).font(.system(size: 11)).foregroundStyle(Brand.netText)
             }
         }
     }

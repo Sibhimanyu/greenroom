@@ -136,8 +136,7 @@ struct SessionsSidebar: View {
         .help("Show the folder in Finder.")
     }
 
-    /// Amber means "leaves your Mac" (DESIGN.md), so a disk that is merely
-    /// getting full stays secondary. Only the critical case is drawn in a
+    /// A disk that is merely getting full stays secondary. Only the critical case is drawn in a
     /// warning colour, with an icon so it does not rest on colour alone.
     private var critical: Bool { model.snapshot.warningIsCritical == true }
 }

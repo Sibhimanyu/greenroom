@@ -26,7 +26,7 @@ ships, not by inventing a new look.
   rather than promotional.
 - **Diagram grammar (load-bearing, keep consistent):**
   - Solid stroke = a process. Dashed stroke = data at rest or configuration.
-  - Green arrow = stays on the machine. Amber arrow = crosses to the internet.
+  - Green arrow = stays on the machine. Amber arrow = crosses to the internet (diagrams on the site only; the app no longer marks what leaves the Mac, decisions log 2026-12-18).
   - Thick stroke = a continuous stream. Thin stroke = a one-shot message.
 
 ## Logo
@@ -111,7 +111,7 @@ the logo.
 
 | Token | Hex | Contrast | Meaning and limits |
 |-------|-----|----------|--------------------|
-| `--net` | `#B9770E` | 3.68 | "Leaves your Mac." Graphics and text at 14px+ semibold only. |
+| `--net` | `#B9770E` | 3.68 | Amber: warnings and network or connection trouble in the app; the site's diagrams still use it for "crosses to the internet". Graphics and text at 14px+ semibold only. |
 | `--net-text` | `#96600A` | 5.28 | Same meaning, for small labels. Use this for any amber text under 14px, including SVG diagram labels. |
 | `--danger` | `#B42318` | 5.94 | Reserved for the "what it never does" claims. Not for ordinary errors on the site. |
 
@@ -378,9 +378,10 @@ The app is the other half of this system. Keep it aligned.
 - **Amber tokens (app):** `Brand.net` (`--net`, glyphs and strokes) and
   `Brand.netText` (`--net-text` on light, `--net` on dark) in `App/GreenroomApp.swift`.
   Use them, never a raw value; three Settings tabs briefly carried their own copies.
-- **Semantic colour applies here too:** anything that reaches the network reads
-  amber, anything local reads green. This is the risk we deliberately took, so
-  honour it in status text and indicators.
+- **No "leaves this Mac" marking (owner decision 2026-12-18):** the app no longer
+  tints, tags or words anything for leaving the Mac or going through a hosted
+  service. Action buttons (Upload to YouTube, Share, Save to cloud) are ordinary
+  buttons in the accent. Amber stays for warnings and network or connection trouble.
 - **System colours for chrome:** keep `Color(nsColor: .controlBackgroundColor)`
   and friends for surfaces so the app tracks macOS appearance.
 - **No painted window background:** Greenroom surfaces (Home, Sessions, a
@@ -424,7 +425,7 @@ The app is the other half of this system. Keep it aligned.
   ticking 3, 2, 1 with a spring scale-in, "Recording starts" and a small Cancel
   (Esc cancels); on go it morphs to "Recording" for 1s and retracts. Never
   inside a Greenroom window. Non-activating, over the menu bar, on all Spaces.
-  Glyphs and buttons for anything that leaves this Mac (the upload) are amber.
+  The upload prompt's glyph and button are the app green (no marker for what leaves the Mac, 2026-12-18).
   Rules and sizes: `IslandQueue`, `IslandRules`, `NotchGeometry` in
   `App/UI/NotchStatusRules.swift`; drawing in `App/UI/NotchStatusController.swift`.
 - **Glass:** floating controls, HUDs, banners, toasts and pills (anything that
@@ -678,3 +679,4 @@ Ranked by user-visible impact. None of these block anything today.
 | 2026-12-14 | Every Meeting side panel (Chat, Participants, Studio, Notes) draws on one surface, `MeetingSidePanelSurface`, in every host (the Meeting window's column, a popped-out window, the Bar's floating Chat and Participants windows). The panel paints nothing: what is behind it is the window's own backdrop, the frost while only you see the window and the solid #1A1A1A sheet while the class does (2026-11-17/25), the same as behind the top bar and the toolbar. Not glass: side panels are content (Glass rules above), so no material is added either. Inner controls (search, message box, rows on hover) are `MeetingTheme.raised` / `hover`, white at 9 to 10%. Amends 2026-11-12 (Zoom-like meeting window): the window is no longer an opaque dark slab | Owner, in a live meeting: the Chat column was an opaque near-black slab while the top bar and toolbar around it were the transparent look, and Participants "sometimes opens" as a whole dark grey window. Causes: Chat laid `MeetingTheme.window` over the frost (the `meetingZoomChat` flag, set only for the docked and popped-out chat); the column itself was a `.hudWindow` material view; and each host set its own appearance and solid colour (the Bar's Chat window was system light/dark with a system-grey sheet; its Participants window and the popped-out ones were dark with #1A1A1A). The dark grey Participants window is the solid sheet: a window marked "show to everyone" (the default for what a layout places) while a whole display is shared goes solid by design, so the class sees a legible window. One rule now (`SidePanelSurfaceRules`, tested), one window setup (`MeetingSidePanelWindow.install`), so hosts differ only in what they hold. |
 | 2026-12-15 | The site home page is a scroll-driven walkthrough of one meeting: a centred hero with faded, floating pieces of real Greenroom UI and the Home window peeking from the bottom; then one pinned MacBook stage where a virtual camera zooms to each step while a cursor operates the app (Start, setup with Raj San Mode tiling, one picture, looks, drawing, Record, slide show, Cues, End), with focus-dim and anchored callout cards. Off-white, system fonts, GSAP ScrollTrigger, transform/opacity only, static stills under reduced motion. No photos of people: one drawn presenter. | Owner asked to rebuild the whole page: a traditional flow, every animation showing what the app really does, no green gradients, no meaningless ornaments, and a story that starts and ends a meeting. The app's motion rules are unchanged. |
 | 2026-12-17 | The four short-link pages (home, audience, co-host, presenter) follow the device's light or dark setting with their own dark design; the room-screen cards stay light | Owner: Safari's adaptive dark mode garbled the pages (the Continue button turned lime with blue-grey text, the logo mark turned mint) because they declared no colour scheme. Each stylesheet now sets `color-scheme: light dark` and a redesigned dark token set (see Colour > Dark mode), so Safari treats the page as dark-aware and leaves it alone. Lime stays a fill with dark text, green text uses the lighter `#8FD14F`, QR codes stay black on white. The question and join cards the room and recording see are unchanged. Supersedes "dark mode not planned" for the short-link site; the marketing site in `docs/` is still light only. |
+| 2026-12-18 | The app stops marking what leaves the Mac; sharing gets one modal and solid cards | Owner: the amber "Leaves this Mac" lines, tags and hosted-service badges were noise and unreadable on glass over a video. Removed everywhere in the app (Share chooser, Share modal, YouTube sheet, Stage console, Questions, Screenroom settings); the island's upload prompt is green. Amber remains for warnings and connection trouble. The Share chooser, Share modal and confirmations sit on solid window-background surfaces with full-contrast text, never glass over a picture. Supersedes the "amber = leaves your Mac" rule and the 2026-11-13 and 2026-09-18 rows that rely on it. | 

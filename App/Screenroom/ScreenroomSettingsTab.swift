@@ -277,13 +277,9 @@ struct ScreenroomPageContent<Setup: View>: View {
 
     @ViewBuilder private var writerStatus: some View {
         if agentOn {
-            Label {
-                Text("Leaves your Mac \u{00B7} read-only, no video")
-            } icon: {
-                Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net)
-            }
+            Label("Your agent \u{00B7} read-only, no video", systemImage: "terminal.fill")
             .font(.callout)
-            .help("This is the one part of Greenroom that can leave your Mac. It reads a copy of the presentation\u{2019}s folder without the recording, read-only, but what a cloud agent does with a transcript and stills of a named student is between you and it.")
+            .help("It reads a copy of the presentation\u{2019}s folder without the recording, read-only, but what a cloud agent does with a transcript and stills of a named student is between you and it.")
         } else if localWriter {
             StatusBadge(text: "Written on this Mac", tone: .good)
                 .help(localWriterHelp)
@@ -472,8 +468,8 @@ private struct ScreenroomFlowPicture: View {
                     .help(agentOn ? "Reads a read-only copy of the folder, without the recording."
                                   : "Off. Pick \u{201C}My agent\u{201D} to hand it each presentation.")
 
-                PictureChip(text: agentOn ? "LEAVES YOUR MAC" : "STAYS ON THIS MAC",
-                            dot: agentOn ? Brand.net : Brand.green)
+                PictureChip(text: agentOn ? "YOUR AGENT" : "ON THIS MAC",
+                            dot: Brand.green)
                     .offset(x: 12, y: 12)
             }
         }

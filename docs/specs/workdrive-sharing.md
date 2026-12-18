@@ -135,3 +135,14 @@ UNVERIFIED (best guess, one place to fix):
 ## Next steps
 
 Chunked resume inside a file once Zoho documents the chunk call;
+
+## The Share modal and the chooser (W120 to W129, 2026-12-18)
+
+- W120 One Share modal (`ShareModal`), a sheet, opened from every Share entry: the session page's Share, the chooser's Share card, the Sessions row's Share and its menu's Share, and the card after a recording. Header: thumbnail, title, length. Sections: People (email field, Return or Add, a Can view / Can edit menu per person, remove, existing people from the library), an optional note, What is included, and "Where it's stored: Stored in your WorkDrive, only people you add can open it" with progress, Cancel, and the Shared state.
+- W121 The primary button reads "Share" or "Share with N people". When off it says why (`ShareModalRules.shareReason`), through `.unavailable(because:)`. Return submits, Esc closes. "Copy link to the session page" (`/app/session/?id=`) appears once the session exists on the service.
+- W122 Signed out or WorkDrive not connected shows Sign in / Connect WorkDrive inside the same modal; it carries on by itself when done.
+- W123 Save to cloud is one click and uploads at once, with progress in its card. Only a missing sign-in or WorkDrive opens a small setup modal, which uploads as soon as both are there.
+- W124 The chooser (the session page's Share popover and the card after a recording) is three cards: Upload to YouTube, Save to cloud, Share, each with an icon and one line. Nothing says or colours "leaves this Mac" (owner decision 2026-12-18; DESIGN.md).
+- W125 Each person has their own role (`ShareRecord.personRoles`, falls back to `role`). Changing someone already shared re-sends the share call (UNVERIFIED: that the service replaces the role).
+- W126 Stop sharing, Delete everywhere and Remove from this Mac use one confirmation (`ShareConfirmView`). Every surface here is solid with full-contrast text, never glass over the picture.
+

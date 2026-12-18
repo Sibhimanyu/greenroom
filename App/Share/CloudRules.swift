@@ -192,7 +192,6 @@ enum CloudRules {
     static let busyReason = "Another upload is running. Wait for it to finish."
     static let incompleteReason = "The cloud copy is not finished yet."
     static let changedReason = "Update the cloud copy first, so nothing you changed is lost."
-    static let shareLeavesNote = "Leaves this Mac"
 
     /// Why the cloud cannot be used at all right now (nil when it can).
     static func accountReason(_ c: CloudContext) -> String? {

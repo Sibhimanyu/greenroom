@@ -666,14 +666,7 @@ struct StageConsoleSidebar: View {
     private var cohostSection: some View {
         let c = model.cohost
         return VStack(alignment: .leading, spacing: 8) {
-            ConsoleEyebrow(title: CoHostRules.sectionTitle) {
-                HStack(spacing: 8) {
-                    // DESIGN.md: anything sent to a hosted service reads amber.
-                    Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
-                        .help(CoHostRules.serviceHelp)
-                        .accessibilityLabel("Goes through a hosted service")
-                }
-            }
+            ConsoleEyebrow(title: CoHostRules.sectionTitle) {}
             ConsoleCard(radius: 10, padding: 10) {
                 CoHostCard(panel: c, actions: model.actions)
             }

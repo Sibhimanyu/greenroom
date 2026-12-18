@@ -15,14 +15,8 @@ struct QuestionsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // DESIGN.md: anything sent to a hosted service reads amber (glyph `Brand.net`, small text `Brand.netText`).
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
-                Text("Questions \u{00B7} hosted service, leaves this Mac")
-                    .font(.system(size: 11)).foregroundStyle(Brand.netText)
-            }
-            .help("Questions and the session code go through a hosted service so phones on any network can reach them.")
-            .accessibilityElement(children: .combine)
+            Text("Questions")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(service.code ?? "\u{2026}")
                     .font(.system(size: 22, weight: .bold, design: .monospaced)).tracking(2)

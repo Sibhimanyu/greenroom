@@ -413,6 +413,7 @@ struct RecordingsView: View {
             },
             cardMenu: { card in cardMenu(card) },
             onOpen: open,
+            onShare: { id in if let s = sessions.first(where: { $0.id == id }) { requestShare(s) } },
             onOpenAt: { id, _ in
                 open(id)
                 // Already loaded (same session reopened): nothing will call
@@ -658,7 +659,7 @@ struct RecordingsView: View {
             }
             if session.folder != nil {
                 cloudMenu(card, session)
-                Button("Share with a Greenroom user\u{2026}") { requestShare(session) }
+                Button("Share\u{2026}") { requestShare(session) }
             }
             if let take = session.primaryTake, let upload = take.upload, let url = URL(string: upload.url) {
                 Divider()
@@ -736,11 +737,22 @@ struct RecordingsView: View {
         }
     }
 
+    /// One click: it uploads at once. Only a missing sign-in or WorkDrive opens the small setup modal.
     private func saveToCloud(_ session: Session) {
         guard let folder = session.folder else { return }
-        share.saveToCloud(ShareRequest(
+        let request = makeShareRequest(session, folder: folder, intent: .saveToCloud)
+        switch ShareModalRules.cloudStart(share.readiness) {
+        case .upload, .wait: share.saveToCloud(request)
+        case .askToSignIn, .askToConnect, .notSetUp: shareRequest = request
+        }
+    }
+
+    private func makeShareRequest(_ session: Session, folder: URL, intent: ShareRequest.Intent) -> ShareRequest {
+        ShareRequest(
             folder: folder, title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle),
-            lengthSeconds: session.primaryTake.flatMap { thumbnails.durations[$0.url] }.flatMap { $0 > 0 ? $0 : nil }))
+            lengthSeconds: session.primaryTake.flatMap { thumbnails.durations[$0.url] }.flatMap { $0 > 0 ? $0 : nil },
+            image: session.primaryTake.flatMap { thumbnails.image(for: $0.url) },
+            kindSymbol: session.sessionKind.symbol, intent: intent)
     }
 
     // MARK: Inspector model
@@ -855,12 +867,12 @@ struct RecordingsView: View {
 
     /// Who would do the work, said before it is done. Screenroom's agent is
     /// off until someone turns it on in Settings, and when it is on the
-    /// transcript and notes leave this Mac - so the tile says so, in amber.
+    /// transcript and notes go to it - so the tile says who.
     private func analyseState(_ session: Session) -> SessionInspectorModel.Analyse {
         guard let folder = session.folder else { return .unavailable("Not in a session folder") }
         let agent = ScreenroomAgentSettings.load()
         let leaves = agent.enabled && !agent.command.trimmingCharacters(in: .whitespaces).isEmpty
-        let engine = leaves ? "\(agent.kind.label) \u{00B7} leaves this Mac" : "On this Mac"
+        let engine = leaves ? "\(agent.kind.label)" : "On this Mac"
         let isThis = review.selected?.folder == folder
         if review.isAnalysing {
             guard isThis else { return .busy }
@@ -882,9 +894,7 @@ struct RecordingsView: View {
 
     private func requestShare(_ session: Session) {
         guard let folder = session.folder else { return }
-        shareRequest = ShareRequest(
-            folder: folder, title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle),
-            lengthSeconds: session.primaryTake.flatMap { thumbnails.durations[$0.url] }.flatMap { $0 > 0 ? $0 : nil })
+        shareRequest = makeShareRequest(session, folder: folder, intent: .share)
     }
 
     private func inspectorActions(_ session: Session) -> SessionInspectorActions {

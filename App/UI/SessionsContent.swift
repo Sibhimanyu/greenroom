@@ -61,6 +61,8 @@ struct SessionsLayout<CardMenu: View>: View {
     /// A card was double-clicked, or Return pressed on the focused one: open
     /// its page. A single click only selects. The grid itself never shows a session's detail.
     var onOpen: (String) -> Void = { _ in }
+    /// The row's Share…: opens the Share modal for that session.
+    var onShare: (String) -> Void = { _ in }
     /// A transcript result was clicked: open the session at that second.
     /// The time is also left in SessionsPendingSeek.shared for the page to
     /// take; a host that does not pass this still opens the session.
@@ -231,6 +233,7 @@ struct SessionsLayout<CardMenu: View>: View {
                        selection = card.id
                        onOpen(card.id)
                    },
+                   onShare: { onShare(card.id) },
                    onOpenAt: { seconds in
                        selection = card.id
                        SessionsPendingSeek.shared.set(card.id, seconds: seconds)

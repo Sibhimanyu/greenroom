@@ -88,9 +88,8 @@ enum Brand {
     /// matters is the only thing carrying colour.
     static let recessive = Color(nsColor: .tertiaryLabelColor)
 
-    /// "Leaves your Mac", DESIGN.md's `--net` #B9770E: glyphs, strokes,
-    /// arrows that cross out of the Mac. Green means local; this is the other
-    /// half of that rule. Not for small text - see `netText`.
+    /// DESIGN.md's `--net` #B9770E: amber, for warnings and network or connection trouble (no longer "leaves your
+    /// Mac": owner decision 2026-12-18). Not for small text - see `netText`.
     static let net = Color(nsColor: NSColor(srgbRed: 0xB9 / 255, green: 0x77 / 255,
                                             blue: 0x0E / 255, alpha: 1))
 

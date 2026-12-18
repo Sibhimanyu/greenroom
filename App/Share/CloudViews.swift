@@ -185,10 +185,9 @@ struct CloudSessionPage: View {
             failed = detail == nil
             info = try? await share.carrier.packageInfo(sessionID: row.id)
         }
-        .confirmationDialog(CloudRules.deleteEverywhereTitle(row.title), isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete everywhere", role: .destructive) { share.deleteEverywhere(sessionID: row.id, folderPath: nil); back() }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text(CloudRules.deleteEverywhereMessage(onThisMac: false, sharedWith: s.sharedWith)) }
+        .shareConfirm(isPresented: $confirmingDelete, spec: ShareConfirmRules.deleteEverywhere(title: row.title, onThisMac: false, sharedWith: s.sharedWith)) { _ in
+            share.deleteEverywhere(sessionID: row.id, folderPath: nil); back()
+        }
     }
 
     private var busyContext: CloudContext {
@@ -337,40 +336,27 @@ struct CloudHooks: ViewModifier {
             .onChange(of: place) { opening = nil }
             .onChange(of: show) { opening = nil }
             .onChange(of: need) { opening = nil }
-            .confirmationDialog(removeFromMac.map { CloudRules.removeFromMacTitle(title($0)) } ?? "",
-                                isPresented: Binding(get: { removeFromMac != nil }, set: { if !$0 { removeFromMac = nil } }),
-                                titleVisibility: .visible) {
-                Button("Remove from this Mac", role: .destructive) {
-                    if let s = removeFromMac, let folder = s.folder {
-                        coordinator.mainPage = .sessions
-                        share.removeFromThisMac(folder: folder)
-                    }
-                    removeFromMac = nil
+            .shareConfirm(isPresented: Binding(get: { removeFromMac != nil }, set: { if !$0 { removeFromMac = nil } }),
+                          spec: ShareConfirmRules.removeFromMac(title: removeFromMac.map(title) ?? "")) { _ in
+                if let s = removeFromMac, let folder = s.folder {
+                    coordinator.mainPage = .sessions
+                    share.removeFromThisMac(folder: folder)
                 }
-                Button("Cancel", role: .cancel) { removeFromMac = nil }
-            } message: { Text(CloudRules.removeFromMacMessage) }
-            .confirmationDialog(deleteEverywhere.map { CloudRules.deleteEverywhereTitle(title($0)) } ?? "",
-                                isPresented: Binding(get: { deleteEverywhere != nil }, set: { if !$0 { deleteEverywhere = nil } }),
-                                titleVisibility: .visible) {
-                Button("Delete everywhere", role: .destructive) {
-                    if let s = deleteEverywhere, let id = share.libraryRowSessionID(forFolder: s.id) {
-                        share.deleteEverywhere(sessionID: id, folderPath: s.id)
-                    }
-                    deleteEverywhere = nil
-                }
-                Button("Cancel", role: .cancel) { deleteEverywhere = nil }
-            } message: {
-                Text(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: deleteEverywhere.map { share.cloudStatus(forFolder: $0.id, rows: rows).sharedWith } ?? 0))
+                removeFromMac = nil
             }
-            .confirmationDialog(deleteRemote.map { CloudRules.deleteEverywhereTitle($0.title) } ?? "",
-                                isPresented: Binding(get: { deleteRemote != nil }, set: { if !$0 { deleteRemote = nil } }),
-                                titleVisibility: .visible) {
-                Button("Delete everywhere", role: .destructive) {
-                    if let r = deleteRemote { share.deleteEverywhere(sessionID: r.id, folderPath: nil) }
-                    deleteRemote = nil
+            .shareConfirm(isPresented: Binding(get: { deleteEverywhere != nil }, set: { if !$0 { deleteEverywhere = nil } }),
+                          spec: ShareConfirmRules.deleteEverywhere(title: deleteEverywhere.map(title) ?? "", onThisMac: true,
+                                                                   sharedWith: deleteEverywhere.map { share.cloudStatus(forFolder: $0.id, rows: rows).sharedWith } ?? 0)) { _ in
+                if let s = deleteEverywhere, let id = share.libraryRowSessionID(forFolder: s.id) {
+                    share.deleteEverywhere(sessionID: id, folderPath: s.id)
                 }
-                Button("Cancel", role: .cancel) { deleteRemote = nil }
-            } message: { Text(CloudRules.deleteEverywhereMessage(onThisMac: false, sharedWith: deleteRemote?.sharedCount ?? 0)) }
+                deleteEverywhere = nil
+            }
+            .shareConfirm(isPresented: Binding(get: { deleteRemote != nil }, set: { if !$0 { deleteRemote = nil } }),
+                          spec: ShareConfirmRules.deleteEverywhere(title: deleteRemote?.title ?? "", onThisMac: false, sharedWith: deleteRemote?.sharedCount ?? 0)) { _ in
+                if let r = deleteRemote { share.deleteEverywhere(sessionID: r.id, folderPath: nil) }
+                deleteRemote = nil
+            }
     }
 
     private func title(_ s: RecordingsView.Session) -> String { SessionsIndex.shared.title(for: s.id, fallback: s.displayTitle) }

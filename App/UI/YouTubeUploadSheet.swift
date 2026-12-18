@@ -105,13 +105,10 @@ struct YouTubeUploadSheetContent: View {
         HStack(spacing: 10) {
             Image(systemName: "play.rectangle.fill")
                 .font(.system(size: 20))
-                .foregroundStyle(Brand.net)
+                .foregroundStyle(Brand.green)
             Text("Upload to YouTube")
                 .font(.title3.weight(.semibold))
             Spacer()
-            Text("Leaves this Mac")
-                .font(.caption)
-                .foregroundStyle(Brand.netText)
         }
     }
 

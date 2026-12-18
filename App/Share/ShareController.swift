@@ -38,6 +38,12 @@ struct ShareRequest: Identifiable, Equatable {
     var folder: URL
     var title: String
     var lengthSeconds: Double?
+    /// A frame of the recording for the modal's header (nil: the glyph).
+    var image: NSImage?
+    var kindSymbol = "play.rectangle"
+    /// What opened it: the Share modal, or Save to cloud asking for a sign-in or WorkDrive it is missing.
+    var intent: Intent = .share
+    enum Intent: Equatable { case share, saveToCloud }
 }
 
 @MainActor
@@ -116,6 +122,8 @@ final class ShareController: ObservableObject {
     private var queued: [ShareRequest] = []
     /// A library session a `greenroom://session?id=` link named before the Sessions page was up.
     var pendingLibraryOpen: String?
+    /// A Share modal asked for from outside the Sessions page (the card after a recording); the page opens it.
+    @Published var pendingRequest: ShareRequest?
 
     private init() {
         let carrier = CarrierClient(requestFor: { path, method, json in
@@ -153,6 +161,21 @@ final class ShareController: ObservableObject {
     // MARK: WorkDrive connection
 
     var isConnected: Bool { if case .connected = connection { return true }; return false }
+
+    var connectionKind: ShareConnectionKind {
+        switch connection {
+        case .unknown: return .unknown
+        case .notSetUp: return .notSetUp
+        case .notConnected: return .notConnected
+        case .connecting: return .connecting
+        case .connected: return .connected
+        }
+    }
+
+    /// Signed in and WorkDrive connected, as the Share modal and Save to cloud read it.
+    var readiness: ShareReadiness {
+        ShareModalRules.readiness(signedIn: AccountStore.shared.isSignedIn, connection: connectionKind)
+    }
 
     /// Asks the service whether this account has connected WorkDrive. Signed out of Greenroom reads as not connected.
     func refreshConnection() async {
@@ -241,6 +264,41 @@ final class ShareController: ObservableObject {
         lengths[r.folderPath] = request.lengthSeconds
         upsert(r)
         start(r, updating: r.lastUpdated != nil)
+    }
+
+    /// The modal's Share: each person with their own Can view / Can edit. Uploads, then shares with the new people.
+    func share(_ request: ShareRequest, people: [(email: String, role: ShareRole)], note: String, options: ShareOptions) {
+        var r = record(for: request.folder.path)
+            ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: .viewer, note: note, options: options)
+        var roles = r.personRoles ?? [:]
+        for p in people {
+            if !r.recipients.contains(where: { $0.caseInsensitiveCompare(p.email) == .orderedSame }) { r.recipients.append(p.email) }
+            roles[p.email.lowercased()] = p.role
+        }
+        r.personRoles = roles
+        r.title = request.title; r.note = note; r.options = options
+        lengths[r.folderPath] = request.lengthSeconds
+        upsert(r)
+        start(r, updating: r.lastUpdated != nil)
+    }
+
+    /// Changes what someone who already has the session can do. UNVERIFIED: assumes the service's share call replaces a role.
+    func setRole(_ role: ShareRole, for email: String, in record: ShareRecord) {
+        guard let id = record.sessionID else { return }
+        Task {
+            do {
+                try await carrier.share(sessionID: id, email: email, role: role)
+                var r = record
+                var roles = r.personRoles ?? [:]
+                roles[email.lowercased()] = role
+                r.personRoles = roles
+                store.save(r)
+                records = store.load()
+                await refreshOwn(r)
+            } catch {
+                shareProblems[record.folderPath] = ShareProblemRules.map(error: error).message
+            }
+        }
     }
 
     private var lengths: [String: Double?] = [:]

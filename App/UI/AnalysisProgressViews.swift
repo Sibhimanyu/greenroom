@@ -256,11 +256,6 @@ struct AnalysisReadyView: View {
                 transcriberRow
                 if !transcribeOnly {
                     HStack {
-                        if agentUsable {
-                            Text("Leaves this Mac")
-                                .font(.caption)
-                                .foregroundStyle(Brand.netText)
-                        }
                         Spacer(minLength: 0)
                         quietLink("More settings\u{2026}") { review.openSetup() }
                     }

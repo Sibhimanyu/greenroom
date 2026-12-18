@@ -1,0 +1,10 @@
+// Build settings that are not secrets, plus the optional include of the ones that are.
+// Greenroom.xcodeproj is generated from project.yml; this file is the target's configFile.
+
+// Zoho sign-in for WorkDrive sharing (docs/specs/workdrive-sharing.md W7).
+// The Client ID is public. The secret is empty here and comes from Config/Secrets.xcconfig (gitignored).
+ZOHO_CLIENT_ID = 1000.L67SV1H5E5IMX9HN4DCOAWJWH9AXDK
+ZOHO_CLIENT_SECRET =
+
+// Optional: a clean clone has no Secrets.xcconfig and still builds (no secret is then sent).
+#include? "Secrets.xcconfig"

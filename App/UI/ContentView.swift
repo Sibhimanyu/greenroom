@@ -334,6 +334,7 @@ struct ContentView: View {
             .clipped()
             // A save outlives the editor page: its progress stays in view everywhere else (editor-redesign R93).
             .overlay(alignment: .bottomTrailing) { saveIndicator }
+            .overlay(alignment: .bottom) { ShareIndicator().padding(16) }
         // The toolbar: Back (and \u{2318}[) on a page, Sessions / Setup guide /
         // Settings on Home. One unified toolbar on every page, so the title bar
         // never changes height during a page change. Subtitle only, never a

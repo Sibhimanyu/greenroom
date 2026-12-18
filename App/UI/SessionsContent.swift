@@ -441,6 +441,8 @@ struct SessionInspectorModel {
     var canTrash: Bool = true
     /// The selected take has a video the editor can open.
     var canEdit: Bool = false
+    /// The session folder, for sharing through WorkDrive (nil for loose recordings).
+    var folderPath: String?
     var youtubeConnected: Bool = false
     /// The last upload of this take did not go through: plain words and buttons.
     var youtubeProblem: YouTubeProblem?
@@ -476,6 +478,8 @@ struct SessionInspectorActions {
     var showInFinder: () -> Void = {}
     var trash: () -> Void = {}
     var edit: () -> Void = {}
+    /// Opens the Share sheet for WorkDrive (docs/specs/workdrive-sharing.md).
+    var shareToGreenroom: () -> Void = {}
     /// Opens Settings on the YouTube tab.
     var connectYouTube: () -> Void = {}
     /// A button under an upload problem.

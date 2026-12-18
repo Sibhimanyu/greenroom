@@ -325,6 +325,7 @@ enum MorePanelRules {
         Tab(id: "shortcuts", title: "Shortcuts", symbol: "command"),
         Tab(id: "zoom", title: "Zoom", symbol: "video.bubble"),
         Tab(id: "youtube", title: "YouTube", symbol: "play.rectangle.fill"),
+        Tab(id: "workdrive", title: "WorkDrive", symbol: "externaldrive.badge.icloud"),
         Tab(id: "cues", title: "Cues", symbol: "waveform.and.magnifyingglass", beta: true),
         Tab(id: "transfer", title: "Transfer", symbol: "square.and.arrow.up.on.square"),
     ]

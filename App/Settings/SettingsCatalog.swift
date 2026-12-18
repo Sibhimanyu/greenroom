@@ -156,6 +156,7 @@ enum SettingsCatalog {
         excluded("sessionsShow", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSort", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsNeed", .unset, "View state of this Mac's Sessions page."),
+        excluded("sessionsShowShared", .unset, "View state of this Mac's Sessions page (the Shared item is picked)."),
         excluded("sessionsSidebarHidden", .unset, "View state of this Mac's window."),
         excluded("sessionPanelHidden", .unset, "View state of this Mac's window."),
         excluded("editorBlockHeight", .unset, "View state of this Mac's window."),

@@ -73,6 +73,7 @@ final class PresenterRTC: ObservableObject {
     func start() {
         guard !running else { return }
         running = true
+        attachHop()
         kick.attach()
         questionsWatch = QuestionsService.shared.$teamCode
             .removeDuplicates()
@@ -96,6 +97,7 @@ final class PresenterRTC: ObservableObject {
         questionsWatch = nil
         kick.detach()
         endRun()
+        HopProjector.shared.reset()
         try? FileManager.default.removeItem(at: PresenterPeer.folder)
     }
 
@@ -144,6 +146,30 @@ final class PresenterRTC: ObservableObject {
         }
     }
 
+    /// The hop device's ends (docs/specs/stage-hop.md): its signals go out marked for it, and the host's Remove or a switch back
+    /// to this Mac ends its visit at the service (`kick` with role hop), so its page shows why it ended.
+    private func attachHop() {
+        let hop = HopProjector.shared
+        hop.sendSignal = { [weak self] payload in
+            guard let self else { return }
+            self.send(payload, generation: self.generation, toHop: true)
+        }
+        hop.endHop = { [weak self] reason in self?.endHop(reason) }
+        hop.closeWindow = { RoomScreen.closeForHop() }
+    }
+
+    private func endHop(_ reason: HopRules.EndReason) {
+        guard running, let code = presenterCode, let c = QuestionsService.shared.credentials,
+              let url = StageSignalRules.url(origin: origin, path: [code, "kick"]) else { return }
+        let key = c.hostKey, session = self.session
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(key, forHTTPHeaderField: "X-Host-Key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = StageSignalRules.kickHopBody(reason: reason)
+        Task { _ = try? await session.data(for: request) }
+    }
+
     private func questionsChanged() {
         guard running else { return }
         if let c = QuestionsService.shared.credentials {
@@ -167,6 +193,7 @@ final class PresenterRTC: ObservableObject {
         PresentationFeed.shared.presenterCleared()   // this session's presenter is gone for good: no old picture, no "disconnected"
         audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
         roomMissing = false; recreateFailures = 0
+        HopProjector.shared.reset()   // the session is over: the Projector is back on this Mac for the next one
         move(.codeLost)
     }
 
@@ -178,7 +205,7 @@ final class PresenterRTC: ObservableObject {
         let mine = generation
         loop?.cancel()
         dropPeer()
-        if !sameSession { PresentationFeed.shared.presenterCleared() } else if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
+        if !sameSession { PresentationFeed.shared.presenterCleared(); HopProjector.shared.reset() } else { HopProjector.shared.roomLost(); if hadPresenter { PresentationFeed.shared.presenterDisconnected() } }
         // The same session with a code in hand keeps showing it: only the room behind it is made again (S22).
         let keptCode = sameSession ? presenterCode : nil
         audienceCode = audience; runKey = key; presenterCode = keptCode; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
@@ -244,6 +271,7 @@ final class PresenterRTC: ObservableObject {
                 // stays shown; the presenter's page knocks again by itself.
                 let hadPresenter = peer != nil
                 knocks = []; dropPeer(); move(.codeLost)
+                HopProjector.shared.roomLost()
                 if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
                 roomMissing = true; recreateFailures = 0
                 log("the service no longer has the room; \(StageRecoveryRules.logLine(what: "Presenter", attempt: 0, status: nil, waiting: 0))")
@@ -387,6 +415,7 @@ final class PresenterRTC: ObservableObject {
             if seq <= lastSeq { return }   // the stream and a poll can both deliver one
             lastSeq = seq
         }
+        if signal.from == .hop { handleHop(signal.payload); return }
         switch signal.payload {
         case .joined:
             problem = nil
@@ -410,6 +439,25 @@ final class PresenterRTC: ObservableObject {
             let next = StageKnockRules.applying(signal.payload, to: knocks)
             if next != knocks { knocks = next }
         case .answer: break
+        }
+    }
+
+    /// A signal the hop device's page sent (or the service made about it). A knock waits in the same list as a presenter's, marked
+    /// as a hop device's; one that arrives while the Projector is on this Mac is declined at once (a stale page).
+    private func handleHop(_ payload: StageSignal.Payload) {
+        switch payload {
+        case .knock(let id, _, _, _):
+            switch HopRules.answersHopKnock(place: HopProjector.shared.place) {
+            case .decline: answer(id, allow: false)
+            case .show:
+                let next = StageKnockRules.applying(payload, to: knocks)
+                if next != knocks { knocks = next }
+            }
+        case .knockGone:
+            let next = StageKnockRules.applying(payload, to: knocks)
+            if next != knocks { knocks = next }
+        default:
+            HopProjector.shared.handle(payload)
         }
     }
 
@@ -479,10 +527,10 @@ final class PresenterRTC: ObservableObject {
 
     // MARK: Signals out
 
-    private func send(_ payload: StageSignal.Payload, generation mine: Int) {
+    private func send(_ payload: StageSignal.Payload, generation mine: Int, toHop: Bool = false) {
         guard mine == generation, let code = presenterCode, let c = QuestionsService.shared.credentials,
               let url = StageSignalRules.url(origin: origin, path: [code, "signal"]) else { return }
-        let body = StageSignalRules.encode(payload), key = c.hostKey, session = self.session
+        let body = StageSignalRules.encode(payload, hop: toHop), key = c.hostKey, session = self.session
         let previous = sendChain
         sendChain = Task { [weak self] in
             await previous?.value

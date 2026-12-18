@@ -307,3 +307,5 @@ Code lives in `App/YouTube/`.
 **Made for kids**: YouTube's audience question, Yes or No, asked before every upload from the sheet and needed for Upload automatically. Sent as `status.selfDeclaredMadeForKids`.
 
 **Upload in YouTube Studio**: the way that needs no sign-in. Opens YouTube's upload page, shows the recording in Finder and copies the title and description. _Avoid_: manual upload, fallback (in UI text).
+
+**Hop device** (`HopRules`, stage-hop H1): a laptop at the room screen that shows the Projector over the Wi-Fi when the cable does not reach the host Mac. One per session; the Projector is on this Mac or on a hop device, never both. It opens `/hop/`, knocks, and the host lets it in like a presenter. _Avoid_: second projector, remote projector, mirror.

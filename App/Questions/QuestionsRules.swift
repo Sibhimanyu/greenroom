@@ -280,6 +280,10 @@ enum QuestionsRules {
     /// Who a team link is for: one button each under the team code, each opening its own QR sheet.
     enum TeamLinkRole: String, CaseIterable, Identifiable {
         case presenter = "Presenter", cohost = "Co-host"
+        /// The hop device (docs/specs/stage-hop.md): opened from the Projector card, not from the code banner.
+        case hop = "Hop device"
+        /// The two the code banner shows a button for (the hop device's QR is opened from the Projector card).
+        static var allCases: [TeamLinkRole] { [.presenter, .cohost] }
         var id: String { rawValue }
         /// The console button that opens this role's QR.
         var qrButton: String { rawValue + " QR" }
@@ -287,6 +291,7 @@ enum QuestionsRules {
             switch self {
             case .presenter: return "Show a QR that opens straight into presenting."
             case .cohost: return "Show a QR that joins as co-host."
+            case .hop: return HopRules.showQRHelp
             }
         }
         /// The sheet's title.
@@ -294,18 +299,21 @@ enum QuestionsRules {
             switch self {
             case .presenter: return "Invite a presenter"
             case .cohost: return "Invite a co-host"
+            case .hop: return HopRules.sheetTitle
             }
         }
         var scanLine: String {
             switch self {
             case .presenter: return "Opens straight into presenting."
             case .cohost: return "Asks for their name, then joins as co-host."
+            case .hop: return HopRules.sheetScanLine
             }
         }
         func link(teamCode: String) -> String {
             switch self {
             case .presenter: return QuestionsRules.presentLink(teamCode: teamCode)
             case .cohost: return QuestionsRules.cohostLink(teamCode: teamCode)
+            case .hop: return HopRules.link(origin: serviceOrigin, teamCode: teamCode)
             }
         }
     }

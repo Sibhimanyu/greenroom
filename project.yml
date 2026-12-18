@@ -538,6 +538,7 @@ targets:
       - path: App/Presentation/StageCropRules.swift
       - path: App/Stage/ProjectorPacing.swift
       - path: App/Presentation/ProjectorStateRules.swift
+      - path: App/Presentation/HopRules.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift

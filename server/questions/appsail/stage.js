@@ -3,13 +3,15 @@
 // and the Mac. Everything here is in memory (signals are short-lived; a restart means both sides rejoin).
 //
 //   POST /api/stage/session            X-Host-Key, {code, resume?}   -> {presenterCode, existed}   (the presenter code IS the questions code, S12.10; again = reset, with resume:true again = keep the room as it is)
-//   POST /api/stage/join               {presenterCode, name?, browser?, canPresent?}        -> {knockId, presenterToken}  (token pending until the host allows)
-//                                      {presenterCode, presenterToken} -> {presenterToken}  (rejoin with an allowed token)
+//   POST /api/stage/join               {presenterCode, name?, browser?, canPresent?, kind?}  -> {knockId, presenterToken}  (token pending until the host allows)
+//                                      {presenterCode, presenterToken, kind?} -> {presenterToken}  (rejoin with an allowed token)
+//                                      kind 'hop' is the hop device (docs/specs/stage-hop.md): its own token slot, ONE per room (a newer one replaces it),
+//                                      its signals reach the host marked from:'hop', and the host's reach it as to:'hop'.
 //   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired}
 //   POST /api/stage/<pc>/admit         X-Host-Key {id, allow}        -> {ok}
-//   POST /api/stage/<pc>/kick          X-Host-Key                    -> {ok, removed}   (the presenter hears `bye` `removed`; its token is dead, a reload must knock again)
+//   POST /api/stage/<pc>/kick          X-Host-Key {role?:'hop', reason?:'removed'|'ended'} -> {ok, removed}   (the presenter, or the hop device, hears `bye` with the reason; its token is dead, a reload must knock again)
 //   POST /api/stage/<pc>/signal        {to,type,data}  X-Host-Key | X-Presenter-Token (browsers: ?t=)   -> {seq}
-//   GET  /api/stage/<pc>/stream?role=host|presenter[&t=<token>][&after=<seq>]   SSE, event "signal"
+//   GET  /api/stage/<pc>/stream?role=host|presenter|hop[&t=<token>][&after=<seq>]   SSE, event "signal"
 //   GET  /api/stage/<pc>/signals?role=...&after=<seq>                            polling fallback
 //   POST /api/stage/link               410 {error:'gone'}: presenting links were removed (2026-12-16)
 //
@@ -45,7 +47,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
 
   function frame(item) { return S.sseFrame(item); }
   // Server-made bye: data.reason says why (the Mac's own bye has no reason): replaced (another presenter joined) rotated (new code) or removed (the host kicked it).
-  function byeItem(state, now, reason) { return { seq: state.box.seq + 1, to: 'presenter', type: 'bye', data: { reason }, at: now }; }
+  function byeItem(state, now, reason, role = 'presenter') { return { seq: state.box.seq + 1, to: role, type: 'bye', data: { reason }, at: now }; }
 
   function endStreams(state, role, { say = null } = {}) {
     for (const e of [...state.streams]) {
@@ -59,9 +61,15 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     if (state.tokenHash) byToken.delete(state.tokenHash);
     state.tokenHash = null;
   }
+  // The hop device (one per room): same shape as the presenter's slot, its own token.
+  function dropHop(state, now, { tell = true, reason = 'replaced' } = {}) {
+    if (tell) endStreams(state, 'hop', { say: frame(byeItem(state, now, reason, 'hop')) });
+    state.hopHash = null;
+  }
   function destroy(state, now, tell = true, reason = 'rotated') {
     rememberSeq(state.sessionCode, state.box.seq);
     dropPresenter(state, now, { tellPresenter: tell, reason });
+    dropHop(state, now, { tell, reason });
     endStreams(state, 'host');
     for (const c of state.codes) sessions.delete(c);
     sessions.delete(state.sessionCode);
@@ -88,8 +96,10 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
   }
   const pendingCount = (state) => [...state.knocks.values()].filter((k) => k.state === 'pending').length;
   // A new presenter starts clean: whatever was queued belonged to the old one. Knocks still waiting stay queued for the host.
-  function clearMailbox(state) {
-    state.box.items = state.box.items.filter((i) => i.type === 'knock' && state.knocks.get(i.data.id) && state.knocks.get(i.data.id).state === 'pending');
+  // Only that role's own: the other role's signals (a hop device's, while the presenter is replaced) stay.
+  function clearMailbox(state, role = 'presenter') {
+    const pendingKnock = (i) => i.type === 'knock' && state.knocks.get(i.data.id) && state.knocks.get(i.data.id).state === 'pending';
+    state.box.items = state.box.items.filter((i) => pendingKnock(i) || !(i.to === role || (i.to === 'host' && S.fromOf(i) === role)));
   }
   // The Mac left Stage: the room closes, so nobody stays allowed and no knock waits (S12.5).
   function closeRoom(code, now = Date.now(), reason = 'closed') {
@@ -129,6 +139,10 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
   function presenterOk(state, token) {
     return typeof token === 'string' && token.length > 0 && !!state.tokenHash && sameHash(hashKey(token), state.tokenHash);
   }
+  function hopOk(state, token) {
+    return typeof token === 'string' && token.length > 0 && !!state.hopHash && sameHash(hashKey(token), state.hopHash);
+  }
+  const tokenOk = (state, kind, token) => (kind === 'hop' ? hopOk(state, token) : presenterOk(state, token));
   function hostOk(state, key) {
     return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), state.hostHash);
   }
@@ -138,6 +152,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     const pt = headers['x-presenter-token'] || query.t;
     if ((!wanted || wanted === 'host') && hk !== undefined && hostOk(state, hk)) return 'host';
     if ((!wanted || wanted === 'presenter') && pt !== undefined && presenterOk(state, pt)) return 'presenter';
+    if ((!wanted || wanted === 'hop') && pt !== undefined && hopOk(state, pt)) return 'hop';
     return null;
   }
 
@@ -162,7 +177,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
       const state = {
         sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        codes: new Set([code]), tokenHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(),
+        codes: new Set([code]), tokenHash: null, hopHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(),
       };
       sessions.set(code, state);
       return out(200, { presenterCode: code, existed: false });
@@ -174,12 +189,13 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       const st = live(body && body.presenterCode, now);
       if (!st) { if (!(await known(store, body && body.presenterCode))) missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
       // A reload with the allowed token resumes without knocking (S12.14), even under a code that has since been replaced.
+      const kind = S.cleanKind(body && body.kind);
       const had = body && body.presenterToken;
-      const resumes = typeof had === 'string' && had && presenterOk(st, had);
+      const resumes = typeof had === 'string' && had && tokenOk(st, kind, had);
       if (!resumes && st.presenterCode !== R.normalizeCode(body && body.presenterCode)) { missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
       if (resumes) {
-        clearMailbox(st);
-        push(st, { to: 'host', type: 'joined', data: {} }, now);
+        clearMailbox(st, kind);
+        push(st, { to: 'host', type: 'joined', data: {}, from: kind }, now);
         return out(200, { presenterToken: had });
       }
       // Anyone else knocks: the token is pending and opens nothing until the host allows it (S12.11).
@@ -190,8 +206,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       // The page's own words for its browser ("Chrome 131 on macOS") and that it can present; old pages send neither.
       const browser = S.cleanBrowser(body && body.browser);
       const canPresent = !!(body && body.canPresent === true);
-      st.knocks.set(id, { id, label, browser, canPresent, tokenHash: hashKey(token), at: now, state: 'pending' });
-      push(st, { to: 'host', type: 'knock', data: { id, label, browser, canPresent } }, now);
+      st.knocks.set(id, { id, label, browser, canPresent, kind, tokenHash: hashKey(token), at: now, state: 'pending' });
+      push(st, { to: 'host', type: 'knock', data: { id, label, browser, canPresent, ...(kind === 'hop' ? { kind } : {}) }, from: kind }, now);
       return out(200, { knockId: id, presenterToken: token });
     }
 
@@ -210,7 +226,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         const k = h && [...st.knocks.values()].find((x) => sameHash(h, x.tokenHash));
         if (!k) return err(403, 'forbidden');
         // An allowed knock is only "allowed" while its token is THE presenter token; a replaced presenter is out.
-        const state = k.state === 'allowed' && st.tokenHash !== k.tokenHash ? 'expired' : k.state;
+        const current = k.kind === 'hop' ? st.hopHash : st.tokenHash;
+        const state = k.state === 'allowed' && current !== k.tokenHash ? 'expired' : k.state;
         return out(200, { state });
       }
 
@@ -218,7 +235,14 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         if (!hostOk(st, headers['x-host-key'])) return err(403, 'forbidden');
         const k = body && typeof body.id === 'string' ? st.knocks.get(body.id) : null;
         if (!k || k.state !== 'pending') return err(404, 'not found');
-        if (body.allow === true) {
+        if (body.allow === true && k.kind === 'hop') {
+          // One hop device per room: the one in is told `replaced` ("Another hop device took over") and its token dies.
+          if (st.hopHash) dropHop(st, now);
+          st.hopHash = k.tokenHash;
+          k.state = 'allowed'; k.at = now;
+          clearMailbox(st, 'hop');
+          push(st, { to: 'host', type: 'joined', data: {}, from: 'hop' }, now);
+        } else if (body.allow === true) {
           if (st.tokenHash) dropPresenter(st, now);        // the old presenter hears `bye` `replaced`
           st.tokenHash = k.tokenHash; byToken.set(k.tokenHash, st);
           k.state = 'allowed'; k.at = now;
@@ -230,6 +254,17 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
 
       if (b === 'kick' && method === 'POST') {
         if (!hostOk(st, headers['x-host-key'])) return err(403, 'forbidden');
+        if (body && body.role === 'hop') {
+          const hadHop = !!st.hopHash;
+          if (hadHop) {
+            const dead = st.hopHash;
+            const reason = S.KICK_REASONS.includes(body.reason) ? body.reason : 'removed';
+            dropHop(st, now, { reason });
+            for (const k of st.knocks.values()) if (k.tokenHash === dead) { k.state = 'expired'; k.at = now; }
+            clearMailbox(st, 'hop');
+          }
+          return out(200, { ok: true, removed: hadHop });
+        }
         const had = !!st.tokenHash;
         if (had) {
           const dead = st.tokenHash;
@@ -246,19 +281,19 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
         const v = S.validateSignal(body, from);
         if (!v.ok) return err(400, v.error);
-        const it = push(st, { to: v.to, type: v.type, data: v.data }, now);
+        const it = push(st, { to: v.to, type: v.type, data: v.data, ...(from === 'hop' ? { from } : {}) }, now);
         return out(200, { seq: it.seq });
       }
 
       if ((b === 'stream' || b === 'signals') && method === 'GET') {
         const role = query.role;
-        if (!S.isRole(role)) return err(400, 'role must be host or presenter');
+        if (!S.isRole(role)) return err(400, 'role must be host, presenter or hop');
         if (!authRole(st, headers, query, role)) return err(403, 'forbidden');
         const after = S.parseAfter(query, headers);
-        if (b === 'stream') return { status: 200, body: null, stream: { state: st, role, after, token: role === 'presenter' ? st.tokenHash : null } };
+        if (b === 'stream') return { status: 200, body: null, stream: { state: st, role, after, token: role === 'presenter' ? st.tokenHash : role === 'hop' ? st.hopHash : null } };
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
         S.pruneMailbox(st.box, now);
-        const items = S.signalsAfter(st.box, role, after, now).map((i) => ({ seq: i.seq, to: i.to, type: i.type, data: i.data }));
+        const items = S.signalsAfter(st.box, role, after, now).map((i) => ({ seq: i.seq, to: i.to, type: i.type, data: i.data, ...(i.from ? { from: i.from } : {}) }));
         return out(200, { signals: items, last: st.box.seq });
       }
     }

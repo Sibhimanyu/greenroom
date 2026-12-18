@@ -23,14 +23,19 @@ struct StageSignal: Equatable {
         case joined
         /// A presenter asks to be let in (S12.11): the service's `id` and a cleaned label ("Maya", "Chrome on Windows").
         /// `browser` is the page's own words for its browser ("Chrome 131 on macOS"), "" from an older page.
-        case knock(id: String, label: String, browser: String = "")
+        /// `hop`: the knock is a hop device's (docs/specs/stage-hop.md), not a presenter's.
+        case knock(id: String, label: String, browser: String = "", hop: Bool = false)
         /// A waiting knock ended without an answer from this Mac (expired, or the page left).
         case knockGone(id: String)
     }
 
+    /// Who the signal came from: the presenter's page, or the hop device's (the service marks the hop device's `from: "hop"`).
+    enum Source: Equatable { case presenter, hop }
+
     var payload: Payload
     /// The service's sequence number, when it sends one (polling resumes after the newest).
     var seq: Int?
+    var from: Source = .presenter
 }
 
 enum StageSignalRules {
@@ -52,33 +57,35 @@ enum StageSignalRules {
         guard let type = obj["type"] as? String else { return nil }
         let seq = intValue(obj["seq"]) ?? fallbackSeq
         let body = obj["data"] as? [String: Any] ?? [:]
+        let from: StageSignal.Source = (obj["from"] as? String) == "hop" ? .hop : .presenter
         switch type {
-        case "joined": return StageSignal(payload: .joined, seq: seq)
-        case "bye": return StageSignal(payload: .bye, seq: seq)
+        case "joined": return StageSignal(payload: .joined, seq: seq, from: from)
+        case "bye": return StageSignal(payload: .bye, seq: seq, from: from)
         case "knock":
             guard let id = knockID(body["id"]) else { return nil }
             return StageSignal(payload: .knock(id: id, label: StageKnockRules.cleanLabel(body["label"] as? String),
-                                               browser: StageKnockRules.cleanBrowser(body["browser"] as? String)), seq: seq)
+                                               browser: StageKnockRules.cleanBrowser(body["browser"] as? String),
+                                               hop: (body["kind"] as? String) == "hop"), seq: seq, from: from)
         case "knock-gone":
             guard let id = knockID(body["id"]) else { return nil }
-            return StageSignal(payload: .knockGone(id: id), seq: seq)
+            return StageSignal(payload: .knockGone(id: id), seq: seq, from: from)
         case "offer", "answer":
             guard let sdp = body["sdp"] as? String, !sdp.isEmpty, sdp.utf8.count <= maxSDPBytes else { return nil }
-            return StageSignal(payload: type == "offer" ? .offer(sdp: sdp) : .answer(sdp: sdp), seq: seq)
+            return StageSignal(payload: type == "offer" ? .offer(sdp: sdp) : .answer(sdp: sdp), seq: seq, from: from)
         case "ice":
             // RTCIceCandidateInit from `candidate.toJSON()`. `sdpMid` and `sdpMLineIndex` may each be null.
             guard let candidate = body["candidate"] as? String, !candidate.isEmpty, candidate.utf8.count <= maxCandidateBytes else { return nil }
             let index = intValue(body["sdpMLineIndex"]) ?? 0
             guard (0..<64).contains(index) else { return nil }
             return StageSignal(payload: .ice(candidate: candidate, sdpMid: body["sdpMid"] as? String, sdpMLineIndex: index,
-                                             usernameFragment: body["usernameFragment"] as? String), seq: seq)
+                                             usernameFragment: body["usernameFragment"] as? String), seq: seq, from: from)
         default: return nil
         }
     }
 
-    /// The body of a signal the Mac sends to the presenter.
-    static func encode(_ payload: StageSignal.Payload) -> Data {
-        var obj: [String: Any] = ["to": "presenter"]
+    /// The body of a signal the Mac sends to the presenter (or, with `hop`, to the hop device).
+    static func encode(_ payload: StageSignal.Payload, hop: Bool = false) -> Data {
+        var obj: [String: Any] = ["to": hop ? "hop" : "presenter"]
         switch payload {
         case .offer(let sdp): obj["type"] = "offer"; obj["data"] = ["type": "offer", "sdp": sdp]
         case .answer(let sdp): obj["type"] = "answer"; obj["data"] = ["type": "answer", "sdp": sdp]
@@ -95,6 +102,11 @@ enum StageSignalRules {
             obj["type"] = "bye"; obj["data"] = [String: Any]()
         }
         return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    /// The body of the host's `kick` for the hop device: its page hears `bye` with this reason (`removed`, `ended`).
+    static func kickHopBody(reason: HopRules.EndReason) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["role": "hop", "reason": reason.rawValue], options: [.sortedKeys])) ?? Data("{}".utf8)
     }
 
     /// The polling answer, exactly as the service sends it: `{"signals":[{"seq","to","type","data"}], "last":<seq>}`.
@@ -229,6 +241,8 @@ struct Knock: Equatable, Identifiable {
     var label: String
     /// "Chrome 131 on macOS" as the page sent it; "" for an old page (nothing is shown then).
     var browser: String = ""
+    /// A hop device's knock (docs/specs/stage-hop.md): it asks to show the Projector, not to present.
+    var isHop: Bool = false
 }
 
 enum StageKnockRules {
@@ -259,15 +273,19 @@ enum StageKnockRules {
     /// is not shown); `knock-gone` takes its id out. Every other signal leaves the list as it is.
     static func applying(_ payload: StageSignal.Payload, to knocks: [Knock]) -> [Knock] {
         switch payload {
-        case .knock(let id, let label, let browser):
+        case .knock(let id, let label, let browser, let hop):
             guard !knocks.contains(where: { $0.id == id }), knocks.count < maxWaiting else { return knocks }
-            return knocks + [Knock(id: id, label: label, browser: browser)]
+            return knocks + [Knock(id: id, label: label, browser: browser, isHop: hop)]
         case .knockGone(let id): return removing(id, from: knocks)
         default: return knocks
         }
     }
 
     static func removing(_ id: String, from knocks: [Knock]) -> [Knock] { knocks.filter { $0.id != id } }
+
+    /// The presenters at the door and the hop devices at the door are two lists: each has its own card and its own words.
+    static func presenters(_ knocks: [Knock]) -> [Knock] { knocks.filter { !$0.isHop } }
+    static func hopDevices(_ knocks: [Knock]) -> [Knock] { knocks.filter(\.isHop) }
 
     // MARK: Words
 

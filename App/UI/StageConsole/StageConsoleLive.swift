@@ -51,6 +51,7 @@ final class StageConsoleFeed: ObservableObject {
             shortcuts.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             slides.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             CoHostService.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            HopProjector.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             CrewLink.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             coordinator.wifiCamera.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             localChanges.eraseToAnyPublisher(),
@@ -104,7 +105,11 @@ final class StageConsoleFeed: ObservableObject {
         m.phase = phase
         m.code = questions.code
         m.teamCode = QuestionsRules.shownTeamCode(code: questions.code, teamCode: questions.teamCode)
-        m.knock = presenterLink.knocks.first
+        m.knock = StageKnockRules.presenters(presenterLink.knocks).first
+        m.hopKnock = StageKnockRules.hopDevices(presenterLink.knocks).first
+        m.hopPlace = HopProjector.shared.place
+        m.hopLink = HopProjector.shared.link
+        m.hopCode = questions.teamCode ?? questions.code
 
         m.layoutCards = coordinator.stageLayoutCards   // S15.8, S17: layouts follow what is on stage
         m.layoutEdited = coordinator.stageLayoutIsEdited
@@ -216,6 +221,8 @@ final class StageConsoleFeed: ObservableObject {
         a.markMessagesRead = { CrewLink.shared.markRead($0) }
         a.reactToNote = { id, reaction, on in await CrewLink.shared.react(note: id, reaction: reaction, on: on) }
         a.toggleProjector = { coordinator.toggleProjector() }
+        a.setProjectorPlace = { HopProjector.shared.choose($0) }
+        a.removeHop = { HopProjector.shared.remove() }
         a.clip = { minutes in await coordinator.clip(minutes: minutes) }
         a.addQuestion = { text in Task { @MainActor in await QuestionsService.shared.addQuestion(text) } }
         a.replyToQuestion = { id, text in Task { @MainActor in await QuestionsService.shared.reply(to: id, text) } }

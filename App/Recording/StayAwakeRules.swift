@@ -5,11 +5,11 @@ import Foundation
 // Spec: crash-safe-recording R14 (the Mac stays awake while a take is open)
 enum StayAwakeRules {
 
-    /// True while a take's recorder is open: rolling or paused (a paused take still has its files open, and the
-    /// person is still in the session). False in every other state: idle, a countdown or start still running
-    /// (no take yet), the file closing (the take has ended), and ended.
+    /// True while a take's recorder is open or its files are still being written: rolling, paused (a paused take
+    /// still has its files open) and saving (sleeping while the file closes could leave it unfinished). False in
+    /// every other state: idle, a countdown or start still running (no take yet), and saved or ended.
     static func shouldStayAwake(_ phase: SessionPhase) -> Bool {
-        phase.isRecording
+        phase.isRecording || phase.isSavingRecording
     }
 
     /// What `StayAwake` must do to get from what it holds to what the rule wants.

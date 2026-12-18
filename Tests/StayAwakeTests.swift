@@ -19,11 +19,12 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertTrue(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan])), "recording")
         XCTAssertTrue(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takePaused])), "paused")
         XCTAssertTrue(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takePaused, .takeResumed])), "resumed")
-        XCTAssertFalse(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takeFinishing])), "stopping (file closing)")
+        XCTAssertTrue(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takeFinishing])), "saving: held until the file is closed")
         XCTAssertFalse(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takeFinishing, .takeSaved])), "ended")
         XCTAssertFalse(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .recorderStoppedItself])), "recorder ended itself")
         XCTAssertFalse(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takeDroppedAtQuit])), "quit")
-        XCTAssertFalse(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takeFinishingAtMeetingEnd])), "End Session")
+        XCTAssertTrue(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takeFinishingAtMeetingEnd])), "End Session: held while the file closes")
+        XCTAssertFalse(StayAwakeRules.shouldStayAwake(phase(started + [.takeBegan, .takeFinishingAtMeetingEnd, .takeSaved])), "End Session saved")
     }
 
     func testStepsFollowTheHold() {

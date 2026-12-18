@@ -150,7 +150,7 @@ body[data-scr="ready"] .bar a, body[data-scr="ready"] .bar button, body[data-scr
 .preview a { margin-left: 10px; color: var(--green-text); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 899px) { .preview { left: 16px; right: 16px; text-align: center; top: 64px; border-radius: 14px; } }
 /* the host's slide, when there is one, shows on every set-up step except live (as before the simple look) */
-body[data-step="live"] #hsInline { display: none; }
+body[data-step="live"] #hsInline, body[data-step="plive"] #hsInline { display: none; }
 
 /* while Chrome's own prompt or picker is open the words shrink to the big line, below the dialog (present.js layoutScene sets the top); they come back when it closes */
 body[data-open] .cap .lede, body[data-open] .cap .btnrow, body[data-open] .cap .check, body[data-open] .cap .fixbtn, body[data-open] .ss { display: none; }

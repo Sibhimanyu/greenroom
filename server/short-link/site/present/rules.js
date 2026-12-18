@@ -449,6 +449,23 @@
   // A presenter opens the link and is set up with no help: one big line and a picture per step, and the page moves on by itself.
   // Every decision is here: which step shows, the words, the hints, what to ask the browser for, and what to tell the Mac.
   Rules.NEEDS_LAPTOP = { title: "Present from a laptop", line: "Presenting needs a laptop with Ulaa, Chrome or Edge. Open this page on your laptop and enter the code again." };
+  // The one calm note under the live share-only screen: back on the room screen (for BACK_MS), the room screen off, or its display gone.
+  Rules.shareOnlyNote = function (ctx) {
+    ctx = ctx || {};
+    if (ctx.quiet === true) return Rules.QUIET_LINE;
+    if (ctx.projector === true) return ctx.back ? Rules.BACK_LINE : "";
+    if (ctx.projector === false) return ctx.reason === "noDisplay" ? Rules.NO_DISPLAY_LINE : Rules.PROJECTOR_OFF_LINE;
+    return "";
+  };
+  Rules.PROJECTOR_OFF_LINE = "The room screen is off on the Mac. Keep sharing: the recording still gets your screen.";
+  Rules.PROJECTOR_ON_LINE = "Greenroom\u2019s projector is on. You can unplug the big screen from this laptop and leave full screen.";
+  Rules.NO_DISPLAY_LINE = "The room screen isn\u2019t showing right now. Keep sharing.";
+  Rules.QUIET_LINE = "Nothing new is coming from the window you share. Bring it back to show it on the room screen.";
+  Rules.BACK_LINE = "Back on the room screen";
+  Rules.SEND_FAIL = "Your browser could not send the picture. Try Chrome.";
+  Rules.BACK_MS = 3000;       // how long "Back on the room screen" stays
+  Rules.CAPS_DEBOUNCE_MS = 2000;   // the flow changes only after the same caps held this long (a flicker restarts nothing)
+  Rules.SHARE_ONLY_LINUX = "Your system opens its own screen picker. Choose Entire Screen (a window or tab works too), then press Share.";
   Rules.LEFT_LINE = "Greenroom left the big screen.";
   Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the big screen.";
   Rules.SETUP_STEPS = ["extend", "allow", "share", "go"];   // the thin step indicator; "live" is all of them done
@@ -460,9 +477,41 @@
   //   shared            the laptop screen is being captured; surface: what `track.getSettings().displaySurface` said
   //   fullscreen        document.fullscreenElement is set; wasLive: the page was live before (so leaving is a loss)
   //   currentIsInternal / sameSize / currentIsTarget / asked: see bigScreenVerdict
+  // Which flow the presenter is in. "share": the Mac's Projector draws the room screen, so the presenter only shares. "room": the
+  // presenter's laptop drives the big screen (extend, allow, share, go). `projector` is caps.projector; `soLive` says the presenter is
+  // already live in the share flow (it stays, whatever the Projector does next); `roomLive` says they are live in the room flow
+  // and still full screen on the big screen (it stays until they leave full screen). An old Mac never says projector: always "room".
+  Rules.flowFor = function (o) {
+    o = o || {};
+    if (o.soLive === true) return "share";
+    if (o.projector === true && o.roomLive !== true) return "share";
+    return "room";
+  };
+  // Live in the room flow and still really there: the tab is on the big screen and the screen is still extended. Unplugging the big
+  // screen or leaving full screen ends it at once (then, with the Projector on, the presenter simply goes on in the share flow).
+  Rules.roomLiveNow = function (o) {
+    o = o || {};
+    return o.wasLive === true && o.mode === "room" && o.fullscreen === true && o.extended !== false;
+  };
+  // The Mac's `caps` as the page acts on it. `st` = { eff, reason, raw, rawReason, since } (all null at first). The first caps is adopted at
+  // once (nothing is on screen yet); after that a change counts only when the same value has held CAPS_DEBOUNCE_MS, so a Projector
+  // flickering on and off moves nothing. Returns the new state; `eff` is what the page acts on, `changed` says it just moved.
+  Rules.debounceCaps = function (st, caps, now) {
+    st = st || { eff: null, reason: "", raw: null, rawReason: "", since: 0 };
+    const v = caps && caps.projector === true ? true : caps && caps.projector === false ? false : null;
+    if (v === null) return Object.assign({}, st, { changed: false });
+    const reason = v === false && caps.reason === "noDisplay" ? "noDisplay" : "";
+    if (st.eff === null) return { eff: v, reason, raw: v, rawReason: reason, since: now, changed: true };
+    if (v !== st.raw || reason !== st.rawReason) return { eff: st.eff, reason: st.reason, raw: v, rawReason: reason, since: now, changed: false };
+    if ((v !== st.eff || reason !== st.reason) && now - st.since >= Rules.CAPS_DEBOUNCE_MS) return { eff: v, reason, raw: v, rawReason: reason, since: st.since, changed: true };
+    return Object.assign({}, st, { changed: false });
+  };
   Rules.setupStep = function (o) {
     o = o || {};
     if (o.canCapture === false) return "laptop";
+    // The Projector is on at the Mac (caps.projector): only Share, then Live. No extend, no Allow screens, no Go, no full screen; `isExtended`
+    // and `hasScreenDetails` are ignored (owner, 2026-12-18), so Safari and Firefox can present too.
+    if (Rules.flowFor(o) === "share") return o.shared ? "plive" : "pshare";
     if (!o.hasScreenDetails) return "browser";
     // the big screen went away while live (HDMI out, AirPlay dropped): a calm "lost" screen; the share and the link keep running
     if (o.isExtended !== true) return o.wasLive && o.shared ? "lost" : "extend";
@@ -571,7 +620,9 @@
         : "In the list, pick your laptop screen, not the big screen, then press Share. Picked the wrong one? Press Share again.", button: "Share screen" };
       case "go": return { title: "Put Greenroom on the big screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go", note: ctx.left ? Rules.LEFT_LINE : "" };
       case "confirm": return { title: "Is the slide on the big screen?", line: "", button: "Yes", no: "No" };
-      case "live": return { title: "You’re live", line: "The slides are on the big screen, with audience questions on top.", button: "Stop presenting" };
+      case "pshare": return { title: "Share your screen", line: "Greenroom shows it on the room screen.", button: ctx.stopped ? "Share again" : "Share screen", note: ctx.platform === "linux" ? Rules.SHARE_ONLY_LINUX : "" };
+      case "plive": return { title: "You\u2019re on the room screen", line: "Greenroom is showing your screen there, with audience questions on top.", button: "Stop sharing", note: Rules.shareOnlyNote(ctx) };
+      case "live": return { title: "You’re live", line: "The slides are on the big screen, with audience questions on top.", button: "Stop presenting", note: ctx.projector === true ? Rules.PROJECTOR_ON_LINE : "" };
       default: return { title: "", line: "", button: "" };
     }
   };
@@ -617,6 +668,24 @@
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false,
     };
   };
+  // The share-only flow (the Mac's Projector draws it): a whole screen is the default pick, but a window or a tab is fine, so `displaySurface`
+  // is only a hint and nothing is judged afterwards (no laptop-versus-big-screen verdict). Never this tab; no switching afterwards.
+  Rules.shareOnlyOptions = function (screen) {
+    return {
+      video: Rules.roomCaptureVideo(screen, { displaySurface: "monitor" }),
+      // surfaceSwitching "include": the browser's own "share this tab/window instead" works here; the room flow keeps "exclude".
+      audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", monitorTypeSurfaces: "include", preferCurrentTab: false,
+    };
+  };
+  // Can this browser knock at all? Any desktop browser that can capture a screen (Safari and Firefox too): whether it can ALSO do the
+  // room flow (canPresentHere) only matters once the Mac says its Projector is off.
+  Rules.canKnockHere = function (o) {
+    o = o || {};
+    const phone = o.mobile === true || /Android|iPhone|iPad|iPod|Mobile/.test(String(o.ua || ""));
+    return !!o.canCapture && !phone;
+  };
+  // The picker pointers' words in the share-only flow: any screen, window or tab, so the middle one is not "your laptop".
+  Rules.pickerStepsShareOnly = function (platform) { return ["Entire screen", platform === "mac" ? "Choose a screen" : "Your screen", "Share"]; };
   // The picker only hints, so after the pick the track says what was really shared: only a whole screen ("monitor"), and it must be
   // the laptop's own (internal) screen, never the big screen. o = { surface, settings: {width,height}, screens (plain copies), dpr }.
   Rules.PICK_SCREEN_NOTE = "Pick your laptop screen";

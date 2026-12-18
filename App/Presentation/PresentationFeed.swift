@@ -119,6 +119,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// The slot's picture while no presenter has shared yet (stage-mode S2.6), made once.
+    private static let quietCard: CIImage? = StageCardDrawing.statusCard(.waiting)
     private static let noPresenterCard: CIImage? = StageCardDrawing.noPresenterCard()
 
     /// Under the lock. The question and join cards are on top of WHATEVER the slot holds (owner, 2026-12-16: "those are
@@ -149,6 +150,11 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// with the cards up when the layout has no screen of its own. Nil when neither.
     func projectorPicture(layoutShowsScreen: Bool) -> CIImage? {
         lock.lock(); defer { lock.unlock() }
+        // S27 (E9): a presenter whose capture has been quiet for 3 s is a calm card on the room screen, never a frozen frame.
+        // Only the Projector asks here: the recording and the console keep what they had.
+        if ownSlide == nil, image != nil, statusCard == nil,
+           ProjectorStateRules.freshness(quietFor: quietSince.map { Self.now() - $0 }) == .waitingCard,
+           let card = Self.quietCard { return card }
         guard ownSlide != nil || (!layoutShowsScreen && macDrawsCards()) else { return nil }
         return pictureWithCardsLocked()
     }
@@ -378,6 +384,40 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// S9.9: the Projector opened or closed. Also read by `PresenterPeer` (S18: it asks the page for 60 fps while open).
     var isProjectorOpen: Bool { lock.lock(); defer { lock.unlock() }; return projectorOpen }
 
+    /// S27 (E2): the Projector's display is gone and it waits for one (or it is back). Read by `PresenterPeer` for `caps`.
+    var isProjectorWaitingForDisplay: Bool { lock.lock(); defer { lock.unlock() }; return projectorWaiting }
+
+    func setProjectorWaitingForDisplay(_ waiting: Bool) {
+        lock.lock()
+        guard projectorWaiting != waiting else { lock.unlock(); return }
+        projectorWaiting = waiting
+        lock.unlock()
+        NotificationCenter.default.post(name: .presentationProjectorChanged, object: nil)
+    }
+    private var projectorWaiting = false
+    /// S27 (E9): since when the presenter's page says its capture is quiet (uptime), nil when it is not.
+    private var quietSince: TimeInterval?
+
+    func presenterQuiet(on: Bool) {
+        lock.lock()
+        let was = quietSince != nil
+        quietSince = on ? (quietSince ?? Self.now()) : nil
+        if was != on { seq &+= 1 }
+        lock.unlock()
+    }
+
+    /// The console's / crew's note under the Presenter card (nil: nothing to say).
+    var projectorLine: String? {
+        let sharing: Bool
+        switch status { case .streaming, .slides: sharing = true; default: sharing = false }
+        lock.lock(); let open = projectorOpen, waiting = projectorWaiting; lock.unlock()
+        return ProjectorStateRules.projectorLine(open: open, waitingForDisplay: waiting, presenterSharing: sharing)
+    }
+    var quietNote: String? {
+        lock.lock(); defer { lock.unlock() }
+        return ProjectorStateRules.quietNote(quietFor: quietSince.map { Self.now() - $0 })
+    }
+
     func setProjectorOpen(_ open: Bool) {
         lock.lock()
         guard projectorOpen != open else { lock.unlock(); return }
@@ -490,7 +530,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     var isShowingDeckSlide: Bool { lock.lock(); defer { lock.unlock() }; return slideDrawn && image != nil && statusCard == nil }
 
     /// The presenter's connection closed (bye, link lost): the screen slot shows the disconnected card.
-    func presenterDisconnected() { setPresenterCrop(StageCropRules.full); holdVideo(); resetShareKind(); showCard(.disconnected) }
+    func presenterDisconnected() { presenterQuiet(on: false); setPresenterCrop(StageCropRules.full); holdVideo(); resetShareKind(); showCard(.disconnected) }
 
     /// The server's `joined` (the page connected, or came back by reload, channel close or an ICE drop): hold the video and
     /// leave the state as it is. A stop stays "stopped"; a lost picture or an old "disconnected" card gives way to "waiting"
@@ -502,13 +542,13 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
-    func presenterStopped() { setPresenterCrop(StageCropRules.full); holdVideo(); showCard(.stopped) }
+    func presenterStopped() { presenterQuiet(on: false); setPresenterCrop(StageCropRules.full); holdVideo(); showCard(.stopped) }
 
     private func holdVideo() { lock.lock(); videoHeld = true; let had = dropStillLocked(); let hook = stillHook; lock.unlock(); if had { hook?(.gone) } }
 
     /// A `hello` from the presenter (they started again) changes nothing here: the card stays until a NEW slide or
     /// video frame arrives (the page sends `goto` after `hello` for a PDF), so a stale frame never comes back (S13.5).
-    func presenterHello() { lock.lock(); videoHeld = false; presenterCrop = StageCropRules.full; let had = dropStillLocked(); let hook = stillHook; seq &+= had ? 1 : 0; lock.unlock(); if had { hook?(.gone) }; resetShareKind() }
+    func presenterHello() { lock.lock(); quietSince = nil; videoHeld = false; presenterCrop = StageCropRules.full; let had = dropStillLocked(); let hook = stillHook; seq &+= had ? 1 : 0; lock.unlock(); if had { hook?(.gone) }; resetShareKind() }
 
     /// A new `hello` or a lost presenter: the old share kind is no longer known (the page says it again after `hello`).
     private func resetShareKind() { presenterShares(.unknown) }
@@ -555,7 +595,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     func presenterCleared() {
         forgetDeck()
         lock.lock()
-        image = nil; presenterCrop = StageCropRules.full; slideDrawn = false; clearCard(); videoHeld = true; shareKind = .unknown; roomLost = false; seq &+= 1
+        quietSince = nil; image = nil; presenterCrop = StageCropRules.full; slideDrawn = false; clearCard(); videoHeld = true; shareKind = .unknown; roomLost = false; seq &+= 1
         let had = dropStillLocked(); let hook = stillHook
         lock.unlock()
         if had { hook?(.gone) }

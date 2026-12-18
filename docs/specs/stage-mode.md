@@ -469,3 +469,5 @@ A Wi-Fi switch, a router restart or a dropped link must not leave Stage hanging 
 - Tests: `NetworkChangeRulesTests`, `StageRTCRulesTests`, `QuestionsRulesTests`, `PresentationRulesTests`.
 - Not run live: a real Wi-Fi switch (nothing touched the network settings), a phone after an address change, the host's lines on screen.
   The local presenter page on the phone-camera server has no line of its own (its QR refreshes as before).
+
+- S10.9 (owner, 2026-12-18) With the Projector open, presenters get a share-only flow (Share, then Live) instead of the big-screen set-up; the Projector waits for its display when it is unplugged and returns when one is back. See stage-webrtc.md S27.

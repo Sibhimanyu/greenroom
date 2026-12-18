@@ -52,3 +52,26 @@ try shows Try again), Connected (steady, then moves on after 1 s), the guided se
 ## Production and development (shared/api.js)
 
 One site serves both servers. `site/shared/api.js` (loaded by each page's own JS with a fresh `?t=`; the bootstraps are untouched) looks a code up on the PRODUCTION AppSail app first (`GET /api/questions/code/:code`); a 404, a server error or no answer goes on to DEVELOPMENT. The server that answers 200 is used for everything else in that page and remembered for the tab (sessionStorage `gr.api.<code>`), so the next page does not look again. An "ended" 404 or a 429 from production stays on production. Tests: `server/questions/test/api-rules.test.js`. The release Mac app uses production, Debug builds development (`QuestionsRules.serviceOrigin`).
+
+## Retiring Slate: redirect to AppSail
+
+`redirect-site/` is a pure-redirect copy of this site: every path the live Slate site serves, and every file a year-cached bootstrap
+(`/`, `/ask/`, `/present/`, `/cohost/`, `present/controls.html`) still fetches (`shell.html`, `.css`, `.js` incl. `shared/api.js`,
+`present/unzip.js`, `ask/vendor/jsqr.js`), answers with a redirect to `https://greenroom.catalystappsail.in` keeping path, query and
+`#hash` (the `#CODE` is how people join). `index.html` pages use `location.replace`, with a `<noscript>` meta refresh and a visible
+"Greenroom has moved" line after 1 s; the cached bootstraps run the one-line redirect from the first `.js` they load; `shell.html`
+files show the "has moved" line; `.css` files are empty. The helper is `redirect-site/redirect.js` (`slateTarget`, tested in
+`server/questions/test/slate-redirect.test.js`); `node server/short-link/build-redirect-site.js` regenerates every file from it.
+`site/` is untouched: it is the AppSail source. `catalyst.json` still says `"source": "site"`; the owner switches it.
+
+Steps, in this order (never deploy before AppSail production serves the pages, or old links land on a 404):
+
+1. Promote AppSail (with the pages, `scripts/appsail-site.sh`) to production.
+2. Check `https://greenroom.catalystappsail.in/present/` (and `/ask/`, `/cohost/`, `/`) load the real pages, not a redirect back to onslate.in.
+   AppSail's own `/` and `/?home=1` must NOT redirect to `greenroom.onslate.in` any more (`scripts/slate-redirect-check.sh` shows
+   `/` bouncing back today), or `/` becomes a loop.
+3. Run `scripts/slate-redirect-check.sh` and read the printed addresses.
+4. In `server/short-link/catalyst.json` change `"source": "site"` to `"source": "redirect-site"`.
+5. From `server/short-link/`: `catalyst deploy --only slate:greenroom -ni`, wait about a minute, then open an old
+   `https://greenroom.onslate.in/ask/#CODE` in a browser that has never seen it, and in one that has.
+6. To go back, set `source` to `site` and deploy again (cached redirect pages live a year in browsers that saw them, so do not go back lightly).

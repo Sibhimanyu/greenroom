@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Co-host with Greenroom</title>
+<noscript><meta http-equiv="refresh" content="0; url=https://greenroom.catalystappsail.in/cohost/"></noscript>
+<style>
+html { background: #FAFAF7; color: #101828; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+@media (prefers-color-scheme: dark) { html { background: #0F1115; color: #F2F4F7; } a { color: #9BD66B; } }
+body { margin: 0; }
+#moved { padding: 32px; opacity: 0; animation: show 0s 1s forwards; }
+@keyframes show { to { opacity: 1; } }
+</style>
+</head>
+<body>
+<p id="moved">Greenroom has moved to <a id="to" href="https://greenroom.catalystappsail.in/cohost/">greenroom.catalystappsail.in</a></p>
+<script>
+function slateTarget(pathname, search, hash) {
+  var ORIGIN = 'https://greenroom.catalystappsail.in';
+  var p = String(pathname || '/').replace(/[\\\s]/g, '').replace(/^\/+/, '/');
+  if (p.charAt(0) !== '/') p = '/' + p;
+  p = p.replace(/index\.html$/, '');
+  var s = String(search || '');
+  var h = String(hash || '');
+  var m = /^\/([0-9]{6})\/?$/.exec(p);
+  if (m) { p = '/ask/'; h = '#' + m[1]; }
+  if (s) {
+    var kept = s.replace(/^\?/, '').split('&').filter(function (kv) { return kv && kv !== 'home=1'; });
+    s = kept.length ? '?' + kept.join('&') : '';
+  }
+  if (h === '#') h = '';
+  return ORIGIN + p + s + h;
+}
+var to = slateTarget(location.pathname, location.search, location.hash);
+document.getElementById("to").href = to;
+location.replace(to);
+</script>
+</body>
+</html>

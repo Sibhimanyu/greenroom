@@ -5,7 +5,7 @@ final class PhoneMicRulesTests: XCTestCase {
 
     // R122.3: the voice is "<phone name> mic".
     func testVoiceName() {
-        XCTAssertEqual(PhoneMicRules.voiceName(cardName: "Sibhi\u{2019}s iPhone (Wi-Fi)"), "Sibhi\u{2019}s iPhone mic")
+        XCTAssertEqual(PhoneMicRules.voiceName(cardName: "iPhone (Wi-Fi)"), "iPhone mic")
         XCTAssertEqual(PhoneMicRules.voiceName(cardName: "  "), "Phone mic")
         XCTAssertEqual(PhoneMicRules.voiceName(cardName: "Pixel"), "Pixel mic")
     }

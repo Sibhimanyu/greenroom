@@ -21,7 +21,7 @@ enum PhoneMicRules {
     /// Our voice files, and the editor's lists, are 48 kHz mono.
     static let rate = 48_000
 
-    /// R122.3: "Sibhi's iPhone (Wi-Fi)" is recorded as "Sibhi's iPhone mic".
+    /// R122.3: "iPhone (Wi-Fi)" is recorded as "iPhone mic".
     static func voiceName(cardName: String) -> String {
         var name = cardName.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.hasSuffix("(Wi-Fi)") { name = String(name.dropLast("(Wi-Fi)".count)).trimmingCharacters(in: .whitespaces) }

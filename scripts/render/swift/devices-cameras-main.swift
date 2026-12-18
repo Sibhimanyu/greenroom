@@ -46,7 +46,7 @@ struct DevicesSample: View {
         Form {
             Section("Camera") {
                 DevicesCameraContent(cards: CameraCardRules.cards(sources: sources, slots: slots), slots: slots, chosenAway: chosenAway, notice: notice,
-                                     facingOn: facingOn, cutOrder: facingOn ? ["mac", "usb"] : []) {
+                                     facingOn: facingOn, cutOrder: facingOn ? ["mac", "usb"] : [], showsDeviceMenus: true) {
                     picture
                 }
             }

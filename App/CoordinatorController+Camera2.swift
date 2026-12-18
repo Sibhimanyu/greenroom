@@ -34,9 +34,6 @@ extension CoordinatorController {
         return cameras.filter { ids.contains($0.id) }
     }
 
-    /// R39.1: the Mac user's first name, for "Sibhi's iPhone (Wi-Fi)"; empty when unknown.
-    static var ownerFirstName: String { NSFullUserName().split(separator: " ").first.map(String.init) ?? "" }
-
     /// R36.1, R47.1: the providers of camera sources beyond the Mac's own devices: every paired phone or browser, connected or not.
     var cameraSourceProviders: [CameraSourceProvider] {
         wifiCamera.pairedCount == 0 ? [] : [wifiCamera.provider()]

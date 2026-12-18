@@ -26,6 +26,28 @@
     <p id="codeMsg" class="msg" role="status"></p>
   </section>
 
+  <section id="start" class="screen" hidden aria-labelledby="startTitle">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="startTitle" tabindex="-1">Present on the big screen</h1>
+    <p id="startLine" class="lede startcode"></p>
+    <div class="form">
+      <label class="namefield" for="startName"><span>Your name <em>optional</em></span>
+        <input id="startName" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
+      <button id="startBtn" class="btn primary wide" type="button">Start</button>
+      <button id="startOther" class="textbtn" type="button">Use a different code</button>
+    </div>
+  </section>
+
+  <section id="trouble" class="screen" hidden aria-labelledby="troubleTitle">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="troubleTitle" tabindex="-1">That didn&rsquo;t work</h1>
+    <p id="troubleLine" class="lede" role="alert"></p>
+    <div class="row">
+      <button id="troubleAgain" class="btn primary" type="button">Try again</button>
+      <button id="troubleOther" class="textbtn" type="button">Use a different code</button>
+    </div>
+  </section>
+
   <section id="knock" class="screen" hidden aria-labelledby="knockHead">
     <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>

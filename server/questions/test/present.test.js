@@ -1139,3 +1139,48 @@ test('rules: the original tab is the controls: live, put it back, stopped for 3 
   assert.strictEqual(Rules.ownTabView(Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live' }), true, true).title, 'Greenroom is in its own window');   // the window is gone
   for (const t of ['focus', 'focused', 'unfocused']) assert.deepStrictEqual(Rules.controlsMessage({ t }), { t });
 });
+
+test('rules: a valid code never lands on the editable code form (own window or tab), "code again" bug 2026-12-18', () => {
+  const S = (o) => Rules.startScreen(o);
+  // The own window: knocks at once, an error shows the trouble screen, never the form.
+  assert.strictEqual(S({ inOwnWindow: true, hasValidCode: true, typedByUser: false, lastError: '' }), 'knock');
+  for (const e of ['The host didn’t let you in.', 'That code no longer works.', 'Too many tries.', 'x']) assert.strictEqual(S({ inOwnWindow: true, hasValidCode: true, typedByUser: false, lastError: e }), 'trouble');
+  // A normal tab with a valid code: the ready screen, with or without an old error.
+  assert.strictEqual(S({ inOwnWindow: false, hasValidCode: true, typedByUser: false, lastError: '' }), 'start');
+  assert.strictEqual(S({ inOwnWindow: false, hasValidCode: true, typedByUser: false, lastError: 'x' }), 'start');
+  // No code, or the presenter asked for the form: the form, in either window.
+  for (const own of [true, false]) {
+    assert.strictEqual(S({ inOwnWindow: own, hasValidCode: false, typedByUser: false, lastError: '' }), 'code');
+    assert.strictEqual(S({ inOwnWindow: own, hasValidCode: false, typedByUser: false, lastError: 'bad' }), 'code');
+    assert.strictEqual(S({ inOwnWindow: own, hasValidCode: true, typedByUser: true, lastError: '' }), 'code');
+    assert.strictEqual(S({ inOwnWindow: own, hasValidCode: true, typedByUser: true, lastError: 'bad' }), 'code');
+  }
+  assert.strictEqual(S(), 'code');
+});
+
+test('rules: the code a page starts from (address, then remembered), its line and the trouble words', () => {
+  assert.strictEqual(Rules.startCode('397773', ''), '397773');
+  assert.strictEqual(Rules.startCode('397 773', '111111'), '397773');
+  assert.strictEqual(Rules.startCode('demo-setup', '483920'), '483920');   // the address is no code: the remembered one
+  assert.strictEqual(Rules.startCode('', ''), '');
+  assert.strictEqual(Rules.startCode('12', '34'), '');
+  assert.strictEqual(Rules.startLine('397773'), 'Code 397 773');
+  assert.strictEqual(Rules.startLine('483920'), 'Code 483 920');
+  assert.strictEqual(Rules.startLine('12'), '');
+  assert.deepStrictEqual([Rules.START_VIEW.title, Rules.START_VIEW.button, Rules.START_VIEW.other, Rules.START_VIEW.again],
+    ['Present on the big screen', 'Start', 'Use a different code', 'Try again']);
+  assert.strictEqual(Rules.troubleLine('That session has ended.'), 'That session has ended.');
+  assert.match(Rules.troubleLine(''), /Try again/);
+  assert.match(Rules.troubleLine(null), /Try again/);
+});
+
+test('rules: the own window verdict holds when the address changes (go= stripped, hash only, no toolbar info)', () => {
+  assert.strictEqual(Rules.ownWindowVerdict({ name: 'greenroom-present', toolbarVisible: true, opener: false }), 'own');
+  assert.strictEqual(Rules.ownWindowVerdict({ name: '', toolbarVisible: false, opener: true }), 'own');
+  assert.strictEqual(Rules.ownWindowVerdict({ name: '', toolbarVisible: undefined, opener: true }), 'tab');   // only the name or the toolbar decide; the page also keeps gr.own
+  // The address the popup gets carries the code even when the opener's own address already had go= or a query.
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/?go=abc#111111', '397773', 'n1'), 'https://x.test/present/?go=n1#397773');
+  assert.strictEqual(Rules.ownWindowUrl('https://x.test/present/?a=1&go=abc', '397773', 'n1'), 'https://x.test/present/?a=1&go=n1#397773');
+  // A window with an error still restarts when it is pointed at the same code again (it must not sit on the trouble screen).
+  assert.strictEqual(Rules.ownHashAction({ given: '397773', code: '397773', ended: false, scr: 'trouble' }), 'restart');
+});

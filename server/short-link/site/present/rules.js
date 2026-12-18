@@ -716,9 +716,30 @@
   Rules.ownHashAction = function (o) {
     o = o || {};
     if (!Rules.isCode(o.given)) return "ignore";
-    if (o.given === o.code && !o.ended && o.scr !== "code") return "ignore";
+    if (o.given === o.code && !o.ended && o.scr !== "code" && o.scr !== "trouble") return "ignore";
     return "restart";
   };
+  // Which screen the page shows first (owner, 2026-12-18: "I was asked the code a second time"). Once a valid code is known the editable code form
+  // is never the answer by itself:
+  //   "code"    no valid code, or the presenter asked for the form (typed a code, or pressed "Use a different code": `typedByUser`)
+  //   "knock"   an own window (or a tab that carries on itself) with a valid code: it asks the host at once, the browser check already passed
+  //   "trouble" the same window, after an error (`lastError`): the message and Try again, never the code form
+  //   "start"   a normal tab with a valid code: "Present on the big screen", the code as a line, one Start button (it opens the own window)
+  Rules.startScreen = function (o) {
+    o = o || {};
+    if (!o.hasValidCode || o.typedByUser) return "code";
+    if (o.inOwnWindow) return o.lastError ? "trouble" : "knock";
+    return "start";
+  };
+  // The code the page starts from: the address (#CODE) first, then the one remembered for this tab. "" when neither is a code.
+  Rules.startCode = function (fromHash, remembered) {
+    const h = Rules.cleanCode(fromHash), r = Rules.cleanCode(remembered);
+    return Rules.isCode(h) ? h : Rules.isCode(r) ? r : "";
+  };
+  Rules.START_VIEW = { title: "Present on the big screen", button: "Start", other: "Use a different code", troubleTitle: "That didn\u2019t work", again: "Try again" };
+  Rules.startLine = function (code) { return Rules.isCode(Rules.cleanCode(code)) ? "Code " + Rules.groupCode(code) : ""; };
+  // What the trouble screen says: the page's own words, or a plain line when a path had none.
+  Rules.troubleLine = function (message) { const m = String(message || "").trim(); return m || "Greenroom couldn\u2019t reach the host. Try again."; };
   // Centred on one screen: the laptop's own (isInternal) when screens are known, else `current`, else the first; with no list at all,
   // `fallback` (the page's own `window.screen` available area). Never bigger than the screen's available area.
   Rules.ownWindowPlacement = function (screens, current, fallback) {

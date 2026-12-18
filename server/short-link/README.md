@@ -44,6 +44,9 @@ background, and an inline script that fetches `shell.html?t=<now>` with `cache: 
 your connection and reload." Put every change in `shell.html`, `present.css` and the scripts. The chooser `site/index.html` used to hold its own markup and a code box; it is now the same kind of bootstrap (fetches `home/shell.html`), so it can change. Browsers that cached the OLD chooser keep it for up to a year: its code box strips 0 and 1 and letters, so a digit code with 0 or 1 is mangled there; it still works through the links, and `/ask/` takes the code itself. `site.css` is no longer loaded by any page. The code input keeps the id `pcode`
 (the harness waits for it).
 
+## Never the code form twice (S13.10c)
+A valid code is never shown in the editable form by itself: a tab shows `#start` ("Present on the big screen", "Code 397 773", Start), an own window knocks and shows `#trouble` with Try again on any error. Pure choice `rules.js` `startScreen`; previews `?step=start|trouble#demo-setup`.
+
 ## Own window (S13.9)
 Full screen moves the whole browser window with all its tabs, so the first click (Ask to present, or the button on a `/present/#CODE` link) opens
 the page as a popup named `greenroom-present` (after the browser check, before any knock); the popup knocks and presents, the original tab shows

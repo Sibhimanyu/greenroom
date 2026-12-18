@@ -116,9 +116,9 @@ input:disabled { opacity: .6; }
    "Use a different code" link last. Flex column, so the picture takes whatever room the words leave and never covers them.
    Only Chrome's own prompt and picker get callouts (arrows and chips, drawn by present.js in window pixels). Tokens only. */
 :root { --soft2: #F2F4F7; --fx: max(clamp(48px, 7vw, 128px), calc((100vw - 1280px) / 2)); --py: clamp(40px, 6vh, 96px); }
-body[data-scr="ready"] main, body[data-scr="ownwin"] main { max-width: none; padding: 0; margin: 0; }
-body[data-scr="ready"] .bar, body[data-scr="ownwin"] .bar { position: fixed; left: 0; right: 0; top: 0; background: transparent; border-bottom: 0; z-index: 7; pointer-events: none; min-height: 0; padding: var(--py) var(--fx) 0; }
-body[data-scr="ready"] .bar a, body[data-scr="ready"] .bar button, body[data-scr="ownwin"] .bar a, body[data-scr="ownwin"] .bar button { pointer-events: auto; }
+body[data-scr="ready"] main, body[data-scr="ownwin"] main, body[data-scr="start"] main, body[data-scr="trouble"] main { max-width: none; padding: 0; margin: 0; }
+body[data-scr="ready"] .bar, body[data-scr="ownwin"] .bar, body[data-scr="start"] .bar, body[data-scr="trouble"] .bar { position: fixed; left: 0; right: 0; top: 0; background: transparent; border-bottom: 0; z-index: 7; pointer-events: none; min-height: 0; padding: var(--py) var(--fx) 0; }
+body[data-scr="ready"] .bar a, body[data-scr="ready"] .bar button, body[data-scr="ownwin"] .bar a, body[data-scr="ownwin"] .bar button, body[data-scr="start"] .bar a, body[data-scr="trouble"] .bar a { pointer-events: auto; }
 #ready { position: fixed; inset: 0; z-index: 1; width: auto; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; text-align: center;
   padding: calc(var(--py) + 46px) var(--fx) calc(var(--py) * .5); overflow-y: auto; overflow-x: hidden; }
 .cap { order: 1; flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: clamp(0px, 2.5vh, 36px); }
@@ -367,13 +367,13 @@ html { background: var(--bg); }
 
 /* Greenroom is in its own window (S13.9): the original tab's calm screen. */
 /* The original tab once Greenroom has its own window: the guide's frame (same margins as the steps), words centred in the window. */
-#ownwin { position: fixed; inset: 0; z-index: 1; width: auto; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
+#ownwin, #start, #trouble { position: fixed; inset: 0; z-index: 1; width: auto; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; padding: calc(var(--py) + 46px) var(--fx) var(--py); overflow-y: auto; }
-#ownwin .mark { display: none; }
-#ownwin h1 { font-size: clamp(30px, min(3.8vw, 6vh), 54px); line-height: 1.08; font-weight: 700; letter-spacing: -.025em; max-width: 16em; margin: 0 0 clamp(10px, 1.8vh, 18px); text-wrap: balance; }
-#ownwin .lede { font-size: clamp(16px, min(1.4vw, 2.4vh), 21px); line-height: 1.5; max-width: 38ch; margin: 0 0 clamp(18px, 3vh, 30px); text-wrap: pretty; }
-#ownwin .row { margin-top: 0; gap: 6px; flex-direction: column; align-items: center; }
-#ownwin .btn.wide { width: auto; min-width: 240px; min-height: 58px; font-size: 18px; border-radius: 14px; margin-bottom: 10px; }
+#ownwin .mark, #start .mark, #trouble .mark { display: none; }
+#ownwin h1, #start h1, #trouble h1 { font-size: clamp(30px, min(3.8vw, 6vh), 54px); line-height: 1.08; font-weight: 700; letter-spacing: -.025em; max-width: 16em; margin: 0 0 clamp(10px, 1.8vh, 18px); text-wrap: balance; }
+#ownwin .lede, #start .lede, #trouble .lede { font-size: clamp(16px, min(1.4vw, 2.4vh), 21px); line-height: 1.5; max-width: 38ch; margin: 0 0 clamp(18px, 3vh, 30px); text-wrap: pretty; }
+#ownwin .row, #trouble .row { margin-top: 0; gap: 6px; flex-direction: column; align-items: center; }
+#ownwin .btn.wide, #start .btn.wide, #trouble .btn { width: auto; min-width: 240px; min-height: 58px; font-size: 18px; border-radius: 14px; margin-bottom: 10px; }
 #ownwin .ownconn { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 clamp(14px, 2.4vh, 24px); font-size: 14.5px; font-weight: 600; color: var(--body); }
 #ownwin .ownconn[hidden] { display: none; }
 #ownwin .ownconn .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
@@ -397,3 +397,9 @@ html { background: var(--bg); }
 .ss[data-zoom="1"] .ss-zcaps { opacity: 1; }
 .ss-zc { margin: 0; font-size: 15.5px; line-height: 1.4; font-weight: 600; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .ss-set[data-step="allow"], .ss-zoom, .ss-zcaps { transition: none; } }
+
+/* The tab with a valid code (start) and an own window's error (trouble): the guide's frame, like the own-window screen above. */
+#start .form { gap: 10px; width: 100%; max-width: 360px; }
+#start .startcode { font-size: clamp(20px, min(2vw, 3.4vh), 30px); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .02em; margin-bottom: clamp(14px, 2.4vh, 22px); }
+#start .namefield { margin-bottom: 8px; }
+#trouble .lede { max-width: 38ch; }

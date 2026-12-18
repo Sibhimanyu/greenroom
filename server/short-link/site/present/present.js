@@ -29,10 +29,11 @@
   const CONNECT_TIMEOUT = 20000;
   const el = {
     chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"),
-    screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
-    heads: { knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
+    screens: { code: $("codeScreen"), start: $("start"), trouble: $("trouble"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
+    heads: { start: $("startTitle"), trouble: $("troubleTitle"), knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
     ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinCtl: $("ownwinCtl"), ownwinBack: $("ownwinBack"), ownwinConn: $("ownwinConn"), ownwinConnText: $("ownwinConnText"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
     exitBar: $("exitBar"), exitStop: $("exitStop"), exitFs: $("exitFs"), exitCtl: $("exitCtl"),
+    startLine: $("startLine"), startName: $("startName"), startBtn: $("startBtn"), startOther: $("startOther"), troubleLine: $("troubleLine"), troubleAgain: $("troubleAgain"), troubleOther: $("troubleOther"),
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
@@ -262,7 +263,7 @@
   el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); setCodeValue(c); codeMsg(""); });
   { const saved = store.get("gr.pcode") || ""; const fromLink = (location.hash || "").replace(/^#/, ""); setCodeValue(Rules.isCode(fromLink) ? fromLink : Rules.isCode(saved) ? saved : ""); }   // /present/#CODE comes from the home page or the team QR
   function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); el.boxes.classList.toggle("bad", !!bad); }
-  el.pname.value = store.get("gr.pname") || "";
+  el.pname.value = store.get("gr.pname") || ""; el.startName.value = el.pname.value;
   // The own window was pointed at a code after it loaded (a window left open from an earlier try, reused by name): restart it cleanly,
   // or leave it alone when it is already on that very session.
   window.addEventListener("hashchange", () => {
@@ -276,11 +277,41 @@
     e.preventDefault();
     const c = Rules.cleanCode(getCode());
     if (!Rules.isCode(c)) { codeMsg("The code has six digits.", true); boxes[Math.min(c.length, 5)].focus(); return; }
+    ask(c);
+  });
+  // The first click of a tab (Ask to present on the code form, or Start on the ready screen): browser check, then the own window, which knocks.
+  function ask(c) {
+    formChosen = false;
     store.set("gr.pname", Rules.cleanName(el.pname.value));
     if (browserBlocks(c)) return;                          // the browser check comes first: nothing opens, nothing is sent
     if (moveToOwnWindow(c, () => begin(c))) return;        // the window carries on: knock, steps, share, Go
     begin(c);
-  });
+  }
+  // ---------- the start screen (a tab with a valid code) and the trouble screen (an own window after an error). Pure choice: rules.js startScreen.
+  let formChosen = false, startCodeNow = "", troubleCodeNow = "";   // formChosen: the presenter asked for the code form (typed, or "Use a different code")
+  function showStart(c) {
+    startCodeNow = c; el.startLine.textContent = Rules.startLine(c); el.startName.value = el.pname.value;
+    screen("start"); try { el.startBtn.focus({ preventScroll: true }); } catch (_) {}
+  }
+  function chooseOtherCode() {
+    formChosen = true; ended = true; connGen++; knockGen++; clearTimeout(knockTimer); firstJoin = null;
+    setCodeValue(""); store.del("gr.pcode"); busy(el.codeBtn, false);
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+    screen("code"); codeMsg(""); boxes[0].focus();
+  }
+  // An error in a window that carries on itself never lands on the code form (it has a valid code): the message and Try again.
+  function backToCode(message) {
+    const c = Rules.cleanCode(code || getCode()), line = Rules.troubleLine(message);
+    busy(el.codeBtn, false);
+    const which = Rules.startScreen({ inOwnWindow: hereNow(), hasValidCode: Rules.isCode(c), typedByUser: formChosen, lastError: line });
+    if (which === "trouble") { troubleCodeNow = c; el.troubleLine.textContent = line; screen("trouble"); return; }
+    screen("code"); codeMsg(message || "", !!message);
+  }
+  el.startBtn.addEventListener("click", () => { el.pname.value = el.startName.value; ask(startCodeNow); });
+  el.startName.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.startBtn.click(); } });
+  el.startOther.addEventListener("click", chooseOtherCode);
+  el.troubleOther.addEventListener("click", chooseOtherCode);
+  el.troubleAgain.addEventListener("click", () => { knockOwn(troubleCodeNow); });
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
   // The order is: code, browser check, knock, (allowed), extend, allow, share, go. A browser that cannot present never knocks.
   function browserBlocks(c) {
@@ -295,7 +326,7 @@
     el.knockCode.textContent = Rules.groupCode(c); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
     firstJoin = (ok, message) => {
       firstJoin = null; busy(el.codeBtn, false);
-      if (!ok) { ended = true; screen("code"); codeMsg(message, true); return; }
+      if (!ok) { ended = true; backToCode(message); return; }
       store.set("gr.pcode", code); codeMsg(""); showError("");
       screen("connect"); setConn("connecting", "Connecting");
     };
@@ -340,9 +371,7 @@
   }
   el.knockAgain.addEventListener("click", () => { begin(code); });
   el.knockCancel.addEventListener("click", () => {
-    if (el.knockCancel.dataset.home) { location.href = "/"; return; }   // a link's code that was wrong or over: the home page, not a code box
-    knockGen++; clearTimeout(knockTimer); connGen++; ended = true; firstJoin = null;
-    busy(el.codeBtn, false); screen("code"); codeMsg(""); boxes[0].focus();
+    chooseOtherCode();   // an explicit choice, in any window
   });
   // A reload keeps the allowed token for the visit (sessionStorage): rejoin without knocking while it is still valid.
   (function resume() {
@@ -359,7 +388,7 @@
         else store.del("gr.ptoken");
       }).catch(() => { busy(el.codeBtn, false); });
   })();
-  el.leave.addEventListener("click", () => endSession(""));
+  el.leave.addEventListener("click", () => { formChosen = true; endSession(""); });
 
   // ---------- signalling (AppSail)
   // Cross-origin from here to the AppSail app, so every call is a "simple" request (text/plain body, no custom headers, the
@@ -549,7 +578,7 @@
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
-    busy(el.codeBtn, false); screen("code"); codeMsg(message || "", !!message); showError("");
+    showError(""); backToCode(message);
   }
 
   // The top layer: cards the Mac pushes over the slides (or the framed page); a null card clears that kind. Text only,
@@ -690,7 +719,7 @@
     checkMaybe();
   }
   el.connectAgain.addEventListener("click", () => { retryN = 0; clearTimeout(retryTimer); setConn("connecting", "Connecting"); connect(); });
-  el.connectLeave.addEventListener("click", () => endSession(""));
+  el.connectLeave.addEventListener("click", () => { formChosen = true; endSession(""); });
   // A file dropped off the page must not navigate away from it (and end the session).
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
@@ -1478,27 +1507,31 @@
 
   window.addEventListener("pagehide", () => { if (!ended && token) { byeNow(); } });
   screen("code");
-  // A link or QR to /present/#CODE: check the code with the server and knock at once, no code boxes (the name is optional).
-  // A wrong-kind or ended code says so, with "Use a different code" (back to the home page).
-  { const given = Rules.cleanCode((location.hash || "").replace(/^#/, ""));
-    if (window.RTCPeerConnection && Rules.isCode(given)) {
+  // A valid code (the address /present/#CODE, else the one this tab remembers): never the editable form (rules.js startScreen). An own window
+  // asks the host at once; a tab shows "Present on the big screen" with Start, which opens the own window.
+  function knockOwn(given) {
+    formChosen = false; troubleCodeNow = given; code = given;
+    screen("knock");
+    el.knockHead.textContent = "Checking the code\u2026"; el.knockAgain.hidden = true; el.knockCancel.hidden = true;
+    el.knockMark.classList.add("pulse"); el.knockMark.classList.remove("still");
+    el.knockCode.textContent = Rules.groupCode(given); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
+    Api.find(given)
+      .then((r) => {
+        if (r.status === 200) useOrigin(r.origin);
+        const bad = Rules.codeProblem("team", r.status, r.body);
+        if (!bad) { el.knockCancel.hidden = false; showKnock("pending"); begin(given); return; }
+        backToCode(bad);
+      }).catch(() => { backToCode("Can\u2019t reach Greenroom. Check your connection."); });
+  }
+  { const given = Rules.startCode((location.hash || "").replace(/^#/, ""), store.get("gr.pcode"));
+    if (window.RTCPeerConnection && given) {
       store.del("gr.ptoken"); setCodeValue(given);
+      const which = Rules.startScreen({ inOwnWindow: hereNow(), hasValidCode: true, typedByUser: false, lastError: "" });
       if (browserBlocks(given)) { /* code, then the browser check: no knock from a browser that cannot present */ }
-      else if (!hereNow()) { try { el.codeBtn.focus({ preventScroll: true }); } catch (_) {} }   // a tab: the first button opens the window, which knocks
-      else {
-      screen("knock");
-      el.knockHead.textContent = "Checking the code\u2026"; el.knockAgain.hidden = true; el.knockCancel.hidden = true;
-      el.knockCode.textContent = Rules.groupCode(given); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
-      Api.find(given)
-        .then((r) => {
-          if (r.status === 200) useOrigin(r.origin);
-          const bad = Rules.codeProblem("team", r.status, r.body);
-          if (!bad) { el.knockCancel.hidden = false; showKnock("pending"); begin(given); return; }
-          el.knockHead.textContent = bad; el.knockCancel.hidden = false; el.knockCancel.textContent = "Use a different code";
-          el.knockCancel.dataset.home = "1";
-        }).catch(() => { el.knockHead.textContent = "Can\u2019t reach Greenroom. Check your connection."; el.knockCancel.hidden = false; el.knockCancel.textContent = "Use a different code"; el.knockCancel.dataset.home = "1"; });
-      }
+      else if (which === "start") showStart(given);
+      else knockOwn(given);
     } }
+  function backToCodeDemo(msg) { troubleCodeNow = "397773"; el.troubleLine.textContent = Rules.troubleLine(msg || "That code is not valid, or the host is not in Stage right now."); screen("trouble"); }
   // Localhost preview of the crop (/present/?step=live&fake=letterbox#demo-setup): the room view is fed a canvas stream that draws a
   // 1512 x 982 "laptop screen" and cycles every 4 s through a 16:9 slide letterboxed in black, a 4:3 slide pillarboxed, and a
   // desktop with a menu bar (which must NOT be cropped), with 0.5 s of black between them. Nothing is sent anywhere.
@@ -1554,6 +1587,8 @@
       // ?step=<name> shows one screen with fixed words; no step (or ?step=auto) walks the REAL steps with this browser's real state
       // (screens, permission, window share, full screen), with no code, no network and nothing sent to a Mac.
       const st = q.get("step") || "auto";
+      if (st === "start") { setCodeValue("397773"); el.chip.hidden = true; showStart("397773"); return; }   // the tab with a valid code (localhost only; screenshots in .context/codeagain/)
+      if (st === "trouble") { code = "397773"; el.chip.hidden = true; backToCodeDemo(q.get("msg")); return; }
       if (st === "ownwindow") {   // the original tab's screen, for screenshots (localhost only); &live=1 shows it while the own window is live
         el.chip.hidden = true; screen("ownwin");
         if (q.get("live") === "1") { own.demo = true; own.seenLive = true; own.st = Rules.controlsState({ live: true, roomState: q.get("room") === "left" ? "left" : "ok", conn: "ok", step: "live", controlsOpen: q.get("ctl") === "1" }); if (q.get("stopped") === "1") { own.st = Rules.controlsState({ live: false }); own.stoppedAt = Date.now(); } }

@@ -743,7 +743,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // Server-Sent Events. Host: 2 per room (newer drops oldest). Co-host: 2 each, 50 per IP, 600 in all. false = refused.
   function subscribe(res, stream, { ip = 'unknown', now = Date.now() } = {}) {
     const room = stream.room;
-    const beat = setIv(() => { try { res.write(': keep-alive\n\n'); } catch (_) { /* gone */ } }, sseHeartbeatMs);
+    // A browser's EventSource never sees an SSE comment, so a crew page could not tell a live stream from a dead one (2026-12-18:
+    // a co-host could not show a question until they reloaded). Crew streams get a named `ping` the page watches; the Mac keeps
+    // the comment (its idle timeout counts bytes, and an unknown event would only be ignored).
+    const beatText = stream.kind === 'host' ? ': keep-alive\n\n' : null;
+    const beat = setIv(() => { try { res.write(beatText || C.frame('ping', { t: clock() })); } catch (_) { /* gone */ } }, sseHeartbeatMs);
     if (beat.unref) beat.unref();
     if (stream.kind === 'host') {
       const same = [...room.hostStreams];

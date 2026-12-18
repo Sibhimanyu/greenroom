@@ -72,6 +72,7 @@
   let sf = null;                                            // the sharp-still watcher of the live picture (S16)
   // The laptop controls window (rules.js controls*, S13.8): carries no video, talks to this tab over a BroadcastChannel.
   let allowSince = 0, allowTimer = 0;   // the click on Allow screens, until the permission resolves
+  const forceArrow = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.hash === "#demo-setup" && new URLSearchParams(location.search).get("arrow") === "1";   // preview only
   const ctl = { id: Math.random().toString(36).slice(2, 10), ch: null, win: null, last: "", msg: null, blocked: false, demo: false };
   try { if (window.BroadcastChannel) ctl.ch = new BroadcastChannel(Rules.controlsChannel(ctl.id)); } catch (_) {}
   // First-start timing (owner, 2026-12-15: slow connection start): ms since the code was entered, sent once as `timing`.
@@ -941,9 +942,10 @@
     el.arrows.querySelectorAll("path,polygon").forEach((n) => { n.style.display = "none"; });
     let openCap = false, capBelow = 0;
     const busyNow = el.stepBtn.getAttribute("aria-busy") === "true";   // Chrome's real prompt or picker is open: only pointers round its predicted box
-    if (step === "allow" && Rules.allowArrow({ waiting: allowSince > 0 && busyNow })) {
-      // one soft arrow up to the top-left corner, where Chrome's own prompt opens
-      setArrow(0, 118, 92, 34, 14, -14); chip(el.chipA, Rules.ALLOW.arrowLabel, 132, 74);
+    if (step === "allow" && Rules.allowArrow({ waiting: (allowSince > 0 && busyNow) || forceArrow })) {
+      // one soft arrow from "Click Allow" to Chrome's real prompt (rules.js allowArrowPlan: right of the bubble, or below it when narrow)
+      const pl = Rules.allowArrowPlan(vw);
+      chip(el.chipA, Rules.ALLOW.arrowLabel, pl.label.x, pl.label.y); setArrow(0, pl.from.x, pl.from.y, pl.to.x, pl.to.y, pl.bend);
       el.pic.dataset.arrows = "1";
     } else if (step === "share" && busyNow) {
       // numbered pointers round the predicted dialog: beside it when a gutter has room, else one row below it, arrows up

@@ -685,7 +685,21 @@
 
   // The Allow step (owner, 2026-12-18): while Chrome's own prompt is expected, one soft arrow points up at the corner it opens in; if the
   // permission has not changed 6 s after the click, a line says where to look. `since`: ms time of the click (0: not waiting).
-  Rules.ALLOW = { arrowLabel: "Chrome asks up here", helpMs: 6000, helpLine: "Don\u2019t see it? Click the icon at the left of the address bar." };
+  Rules.ALLOW = { arrowLabel: "Click Allow", helpMs: 6000, helpLine: "Don\u2019t see it? Click the icon at the left of the address bar." };
+  // Chrome's "wants to Manage windows on all your displays" bubble, measured on a real Mac (owner, 2026-12-18), in viewport CSS px: it hangs
+  // from the site-info icon at the start of the address bar, 116 to 436 across, with Allow at (381, 134). Narrow viewports clamp it.
+  Rules.allowPromptRect = function (viewportW) {
+    const vw = Math.max(0, +viewportW || 0), x = 116, w = Math.max(0, Math.min(320, vw - x)), h = 170;
+    return { x, y: 0, w, h, allow: { x: Math.min(381, x + Math.max(0, w - 20)), y: 134 } };
+  };
+  // Where the pointer goes: a "Click Allow" label to the right of the bubble with the arrow curving left to just outside its right edge at
+  // Allow's height; when the viewport is under 220 px wider than the bubble, the label sits below it and the arrow points up at Allow.
+  // Returns { mode, label: {x, y} (the chip's left and top), from, to, bend }.
+  Rules.allowArrowPlan = function (viewportW) {
+    const r = Rules.allowPromptRect(viewportW), right = r.x + r.w, ay = r.allow.y;
+    if (viewportW >= right + 220) return { mode: "right", label: { x: right + 60, y: ay - 14 }, from: { x: right + 54, y: ay }, to: { x: right + 6, y: ay }, bend: -10 };
+    return { mode: "below", label: { x: Math.max(10, r.allow.x - 44), y: r.h + 40 }, from: { x: r.allow.x, y: r.h + 36 }, to: { x: r.allow.x, y: r.h + 6 }, bend: 0 };
+  };
   Rules.allowArrow = function (o) { return !!(o && o.waiting); };
   Rules.allowHelp = function (o) { return !!(o && o.waiting && o.since > 0 && o.now - o.since >= Rules.ALLOW.helpMs); };
 

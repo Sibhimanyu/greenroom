@@ -961,7 +961,7 @@ test('controls: what the window says in each state', () => {
 });
 
 test('allow step: one arrow while waiting, the help line only after 6 seconds', () => {
-  assert.strictEqual(Rules.ALLOW.arrowLabel, 'Chrome asks up here');
+  assert.strictEqual(Rules.ALLOW.arrowLabel, 'Click Allow');
   assert.strictEqual(Rules.allowArrow({ waiting: true }), true);
   assert.strictEqual(Rules.allowArrow({ waiting: false }), false);
   assert.strictEqual(Rules.allowHelp({ waiting: true, since: 1000, now: 6999 }), false);
@@ -1001,4 +1001,17 @@ test('canPresentHere: screen details, screen capture and not a phone or tablet',
   assert.strictEqual(Rules.canPresentHere({ ...ok, mobile: true }), false);
   assert.strictEqual(Rules.canPresentHere({ ...ok, mobile: undefined, ua: 'Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile' }), false);
   assert.strictEqual(Rules.canPresentHere({}), false);
+});
+
+test('allow step: the real prompt box and where the arrow goes', () => {
+  assert.deepStrictEqual(Rules.allowPromptRect(1440), { x: 116, y: 0, w: 320, h: 170, allow: { x: 381, y: 134 } });
+  const n = Rules.allowPromptRect(300);
+  assert.deepStrictEqual([n.w, n.allow.x <= 300], [184, true]);
+  const a = Rules.allowArrowPlan(1440), r = Rules.allowPromptRect(1440);
+  assert.strictEqual(a.mode, 'right');
+  assert.ok(a.label.x >= r.x + r.w + 40 && a.to.x > r.x + r.w && a.to.x < a.from.x && a.to.y === 134 && a.from.y === 134);   // outside the bubble, pointing left
+  assert.strictEqual(Rules.allowArrowPlan(436 + 219).mode, 'below');
+  assert.strictEqual(Rules.allowArrowPlan(436 + 220).mode, 'right');
+  const b = Rules.allowArrowPlan(600);
+  assert.ok(b.mode === 'below' && b.label.y > 170 && b.to.y > 170 && b.to.y < b.from.y);   // under the bubble, pointing up
 });

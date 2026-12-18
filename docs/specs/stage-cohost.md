@@ -169,7 +169,7 @@ Added, built locally, not deployed: `record` `{record}` with `id: <seq>` (every 
 Events: `state` `{rev, state}`; `preview` `{n}` (then GET `/preview`); `cohosts` `{cohosts:[{id,name,kind,label,joinedAt,connected,role}]}`
 (also when someone connects or leaves); `levels` `{levels, t}`; `ack` `{seq,id,ok,error?,message?}` with `id: <seq>`; `bye` `{reason}` with
 `reason` = `rotated` \| `removed` \| `closed` (the questions room closed or expired), after which the server ends the stream and the page
-shows why and stops retrying. `: keep-alive` every 20 s. 2 streams per co-host (newer drops oldest), 8 per IP, 400 in all.
+shows why and stops retrying. `: keep-alive` every 20 s. 2 streams per co-host (newer drops oldest), 50 per IP (a classroom behind one Wi-Fi), 600 in all.
 
 ### C7.4 Actions
 
@@ -237,6 +237,8 @@ Snapshot (`state.notes`, the full thread every time; the old `notesSaved` and `n
             "at": ms, "take": seconds into the take | null, "editedAt": ms | null, "deleted"?: true }]
 ```
 A deleted note stays in the list with `deleted: true` until the Mac has saved the session, so `noteRestore` works; the page hides it. Actions: `note {text}`, `noteEdit {noteId, text}`, `noteDelete {noteId}`, `noteRestore {noteId}`. The Mac refuses an edit or delete of someone else's note from anyone but the host ("Only the author or the host can edit a note."). The Mac saves each note in the session with the author as a real field (not "Ravi (co-host): text"). "Clip last 1 · 2 · 5 min" links sit in the Notes header (operators only) and the Clip tile stays on the Stage.
+
+**Reactions (owner, 2026-12-18: "if I have the same opinion, a plus or thumbs up").** Anyone (host, operator, moderator) may react to any note that is not deleted, from a fixed set: `+1` (shown as 👍), `done` (✅), `on-it` (👀), `important` (❗). A person has at most one entry per reaction; reacting again takes it back (toggle). The note record carries `reactions: { "<reaction>": [{id, name}, ...] }` (people in the order they reacted; a reaction with nobody is absent; older notes read as `{}`). Server call `POST /api/cohost/<code>/note/<id>/react {cid, reaction, on: true|false}` (crew token or host key) answers `{record}`: every real change stores and publishes a NEW version of the note (new `seq`), so it travels the same way as an edit (`GET /records`, the `record` stream event, the host nudge, the Data Store) and an edit or delete keeps the reactions. The same `cid` again, or asking for the state a person is already in, changes nothing (`duplicate: true` / `unchanged: true`, the current record, no new `seq`). 400 unknown reaction, 404 a deleted or unknown note, 429 with the other writes.
 
 ## C9 Private messages (owner, 2026-12-18)
 

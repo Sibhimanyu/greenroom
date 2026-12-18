@@ -15,7 +15,7 @@ Also: actions run one at a time on the Mac (a slow one blocks notes behind it), 
 
 | Data | Owner during the session | The Mac |
 |---|---|---|
-| Notes (C8), private messages (C9), questions, the crew and their roles (C10) | **Catalyst**: written there first; the writer's request returns once it is stored | Pulls every record as it is written and saves it into the session folder |
+| Notes (C8) and their reactions, private messages (C9), questions and their moderation (K8), the crew and their roles (C10) | **Catalyst**: written there first; the writer's request returns once it is stored | Pulls every record as it is written and saves it into the session folder |
 | Record, pause, stop, layouts, slides, presenter, projector, cameras, sound, clip | **The Mac** (it is the one doing them) | Receives the action, says "received" at once, then "done" or why not |
 | The console state the crew sees (snapshot, preview, levels) | The Mac publishes; Catalyst relays | |
 
@@ -30,6 +30,7 @@ Also: actions run one at a time on the Mac (a slow one blocks notes behind it), 
   - note `{kind:"note", seq, id, by:{id,name,role}, text, at, take, editedAt, deleted}` (`deleted: true` is a tombstone;
     restore is another record with `deleted: false`). `take` is the take time in seconds the server got from the Mac's
     latest snapshot (`state.takeClock`), or null when not recording.
+  - A note also carries `reactions: {"<reaction>": [{id, name}]}` (C8): reactions are `+1`, `done`, `on-it`, `important`; each change is a new version of the note.
   - message `{kind:"message", seq, id, from:{id,name,role}, to, text, at}` (`to` = a crew id or `"host"`).
 - K2.3 Every write from a page carries a client id (`cid`, made on the page). The same `cid` twice returns the first record:
   a retry never makes a second note.
@@ -42,6 +43,7 @@ Crew (`?t=<cohostToken>`):
 |---|---|---|
 | `POST /<code>/note` | `{cid, text}` | `{record}` (201) |
 | `POST /<code>/note/<id>` | `{cid, text}` edit, or `{cid, deleted: true\|false}` | `{record}`; 403 "Only the author or the host can change this note." |
+| `POST /<code>/note/<id>/react` | `{cid, reaction, on: true\|false}` | `{record}` (a new version; `unchanged: true` when nothing changes); 400 bad reaction; 404 "That note is gone." (deleted or unknown) |
 | `POST /<code>/message` | `{cid, to, text}` | `{record}`; 404 "That person is not in the session." |
 | `GET /<code>/records?after=<seq>` | | `{records, last}`: notes (all) and only the messages this person sent or received |
 
@@ -56,6 +58,8 @@ Stream events: crew stream gets `record` `{record}` (notes to all, a message onl
 `{online, seenAt}` (K5); host stream gets every `record`. The SSE `id` of a `record` event is its `seq`, so a reconnect with
 `after` replays what was missed.
 
+Every record answer carries `stored: "memory"` while the Data Store table or a column is missing (K4.5); absent when stored.
+
 Roles: the server refuses operator-only actions (`/action` types in C10's table) from a moderator: 403 "That needs an operator."
 
 ## K4 Keeping it (no data loss)
@@ -69,6 +73,9 @@ Roles: the server refuses operator-only actions (`/action` types in C10's table)
   on reconnect, so a write made with no signal is not lost.
 - K4.4 The Mac keeps its `lastSeq` in the session folder (`crew.json`: `{lastSeq, notes:[...], messages:[...]}`), written
   after each pull, so a Mac restart resumes from where it was.
+
+- K4.5 Tables not made yet (Development): if `CrewNote`, `CrewMessage` or one of their columns does not exist, the server logs once per table and keeps the records in memory only (they still stream and pull as usual); each write answer says `stored: "memory"`. The page may show "Saved for this visit only" then. Create the tables listed in `server/questions/README.md`.
+- K4.6 The nightly cleanup (`functions/cleanup`) deletes the `CrewNote` and `CrewMessage` rows of the sessions it removes.
 
 ## K5 Is the Mac there?
 
@@ -99,3 +106,34 @@ Roles: the server refuses operator-only actions (`/action` types in C10's table)
   (not in this build).
 - K7.3 At End session: pull `records?after=lastSeq` until empty (up to 10 s), then `records/done`. Questions already come
   down through `QuestionsService`; End also pulls them once more.
+
+## K8 Questions go straight to the server (owner, 2026-12-18)
+
+Today a crew question action was `/action` -> Mac -> `QuestionsService` -> server, so a sleeping Mac stopped moderation. Now the crew
+page calls the server and the server applies it with the same code as the host's own calls (`core.js`, `trusted`), after checking
+the role (C10). The Mac follows: every change notifies the questions stream the Mac already listens to, it re-reads the list and
+republishes its console snapshot and the room screen's cards.
+
+**What is on the room screen** is not Mac-only state. It is the one question whose server status is `shown`: the Mac derives its
+card (`QuestionsService.shown`, then `PresentationFeed.setCards`) from the list it reads back, and refreshes it on every stream
+change. So show and hide are direct too, with no Swift change. `show` puts every other shown question back to `new` first, as the
+Mac's own button does, so exactly one is on screen. (The question's order is each viewer's own view choice, not stored on the
+server, so it is not a call.)
+
+`POST /api/cohost/<code>/question?t=<cohostToken>` body `{cid?, action, questionId?, text?, on?}`, answered `{ok:true, ...}` or `{error}`:
+
+| action | needs | extra fields | answer |
+|---|---|---|---|
+| `add` | `cid` (a retry never makes two), `text` (1..280) | | 201 `{ok, id, status:"new"}`; 409 session closed. Stored with an empty name and device id `crew-<crewId>` |
+| `edit` | `questionId`, `text` | | `{ok, id, text}` |
+| `reply` | `questionId`, `text` (empty takes it back, max 500) | | `{ok, id, reply}` |
+| `show` | `questionId` | | `{ok, id, status:"shown", cleared?:[ids put back to new]}` |
+| `hide` `answered` `remove` `reopen` `restore` | `questionId` | | `{ok, id, status}`; `unchanged:true` when it was already so (hide only from shown, reopen only from answered, restore only from hidden) |
+| `clear` | | | `{ok, cleared:[ids]}` (nothing on the room screen) |
+| `everyoneSees` | `on` boolean | | `{ok, everyoneSees}` |
+| `startFresh` | operator only (403 "That needs an operator.") | | `{ok}`: a new empty visit, same codes |
+
+Errors: 400 bad action/ids/text, 403 no token or role, 404 "That question is gone." (also for another session's question), 429, 409.
+Every success also sends the crew stream a `question` event `{action, by:{id,name}, at, id?, text?, reply?, status?, cleared?, on?}` so the
+page can update its list at once, before the Mac's next snapshot. A crew-added question shows on the Mac as an audience question
+(the Mac keeps authors only for questions it added itself).

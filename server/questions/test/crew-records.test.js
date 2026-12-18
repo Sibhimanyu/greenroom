@@ -649,7 +649,7 @@ function loadRealStore() {
 
 test('store.js: crew records round-trip through the Data Store code (every version, all fields, paging, delete)', async () => {
   const { store, tables, queries } = loadRealStore();
-  const note1 = { kind: 'note', seq: 1, id: 'nabc', by: { id: 'u1', name: 'Ana', role: 'operator' }, text: 'hello \'quoted\'', at: 1000, take: null, editedAt: null, deleted: false };
+  const note1 = { kind: 'note', seq: 1, id: 'nabc', by: { id: 'u1', name: 'Ana', role: 'operator' }, text: 'hello \'quoted\'', at: 1000, take: null, editedAt: null, deleted: false, reactions: { '+1': [{ id: 'u2', name: 'Ben' }] } };
   const note2 = { ...note1, seq: 3, text: 'edited', take: 61, editedAt: 2000, deleted: true };
   const msg = { kind: 'message', seq: 2, id: 'mabc', from: { id: 'host', name: 'Meera', role: 'host' }, to: 'u1', text: 'psst', at: 1500 };
   await store.insertCrewRecord('123456', { record: note1, cid: 'c1', cidBy: 'u1', keyHash: 'hh' });

@@ -9,9 +9,9 @@ async function deleteAll(del, table, ids) {
   for (const part of R.chunk(ids)) await del(table, part);
 }
 
-// Returns { sessions, questions, votes, stopped }. `stopped` is true when time ran short (the rest is for the next run).
+// Returns { sessions, questions, votes, crewNotes, crewMessages, stopped }. `stopped` is true when time ran short (the rest is for the next run).
 async function sweep({ run, del, now, remainingMs = () => Infinity }) {
-  const done = { sessions: 0, questions: 0, votes: 0, stopped: false };
+  const done = { sessions: 0, questions: 0, votes: 0, crewNotes: 0, crewMessages: 0, stopped: false };
   for (;;) {
     if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
     const sessions = rowsOf(await run(R.expiredSessionsQuery(now)), 'QSession').filter((s) => R.isCode(String(s.code)));
@@ -28,6 +28,17 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
           await deleteAll(del, 'QVote', votes); done.votes += votes.length;
         }
         await deleteAll(del, 'Question', qs); done.questions += qs.length;
+      }
+      // The crew's notes and messages go with their session (a table not made yet is skipped).
+      for (const table of R.CREW_TABLES) {
+        for (;;) {
+          if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
+          let ids;
+          try { ids = rowsOf(await run(R.crewRowsQuery(table, String(s.code))), table).map((x) => String(x.ROWID)); } catch (e) { if (R.isMissingTable(e)) break; throw e; }
+          if (!ids.length) break;
+          await deleteAll(del, table, ids);
+          done[table === 'CrewNote' ? 'crewNotes' : 'crewMessages'] += ids.length;
+        }
       }
       await del('QSession', [String(s.ROWID)]); done.sessions++; removedAny = true;
     }

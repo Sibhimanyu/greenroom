@@ -30,13 +30,17 @@ test('cleanup: stops with a minute left', () => {
   assert.equal(R.shouldContinue(60000), false);
 });
 
-function fakeDb(now, { sessions, questions, votes }) {
-  const db = { sessions: [...sessions], questions: [...questions], votes: [...votes], deletes: [] };
+function fakeDb(now, { sessions, questions, votes, crew = {}, missing = [] }) {
+  const db = { sessions: [...sessions], questions: [...questions], votes: [...votes], crew: { CrewNote: [...(crew.CrewNote || [])], CrewMessage: [...(crew.CrewMessage || [])] }, deletes: [] };
   const cut = R.cutoffMs(now);
   db.run = async (q) => {
     let m;
     if (/FROM QSession/.test(q)) return db.sessions.filter((s) => s.expires_at > 0 && s.expires_at < cut).slice(0, 300).map((s) => ({ QSession: { ROWID: s.ROWID, code: s.code } }));
     if ((m = q.match(/FROM Question WHERE session_code = '(\d+)'/))) return db.questions.filter((x) => x.session_code === m[1]).slice(0, 300).map((x) => ({ Question: { ROWID: x.ROWID } }));
+    if ((m = q.match(/FROM (CrewNote|CrewMessage) WHERE code = '(\d+)'/))) {
+      if (missing.includes(m[1])) throw new Error('INVALID_TABLE: no such table ' + m[1]);
+      return db.crew[m[1]].filter((x) => x.code === m[2]).slice(0, 300).map((x) => ({ [m[1]]: { ROWID: x.ROWID } }));
+    }
     if (/FROM QVote/.test(q)) { const ids = [...q.matchAll(/'(\d+)'/g)].map((x) => x[1]); return db.votes.filter((v) => ids.includes(v.question_id)).slice(0, 300).map((v) => ({ QVote: { ROWID: v.ROWID } })); }
     throw new Error('unexpected ' + q);
   };
@@ -45,6 +49,7 @@ function fakeDb(now, { sessions, questions, votes }) {
     const gone = new Set(ids);
     if (table === 'QSession') db.sessions = db.sessions.filter((x) => !gone.has(x.ROWID));
     if (table === 'Question') db.questions = db.questions.filter((x) => !gone.has(x.ROWID));
+    if (db.crew[table]) db.crew[table] = db.crew[table].filter((x) => !gone.has(x.ROWID));
     if (table === 'QVote') db.votes = db.votes.filter((x) => !gone.has(x.ROWID));
   };
   return db;
@@ -66,9 +71,15 @@ test('cleanup: removes old sessions with their questions and votes, keeps the re
       { ROWID: '4', code: '444444', expires_at: 40 * DAY },        // live: stays
     ],
     questions, votes,
+    crew: {
+      CrewNote: [{ ROWID: 'n1', code: '111111' }, { ROWID: 'n2', code: '111111' }, { ROWID: 'n3', code: '333333' }],
+      CrewMessage: [{ ROWID: 'm1', code: '222222' }, { ROWID: 'm2', code: '444444' }],
+    },
   });
   const r = await sweep({ run: db.run, del: db.del, now });
-  assert.deepEqual(r, { sessions: 2, questions: 651, votes: 701, stopped: false });
+  assert.deepEqual(r, { sessions: 2, questions: 651, votes: 701, crewNotes: 2, crewMessages: 1, stopped: false });
+  assert.deepEqual(db.crew.CrewNote.map((x) => x.ROWID), ['n3']);
+  assert.deepEqual(db.crew.CrewMessage.map((x) => x.ROWID), ['m2']);
   assert.deepEqual(db.sessions.map((s) => s.code), ['333333', '444444']);
   assert.deepEqual(db.questions.map((q) => q.ROWID), ['9001']);
   assert.equal(db.votes.length, 0);
@@ -81,4 +92,17 @@ test('cleanup: stops early when time runs short and leaves the session for tomor
   const r = await sweep({ run: db.run, del: db.del, now, remainingMs: () => 1000 });
   assert.equal(r.stopped, true);
   assert.equal(db.sessions.length, 1);
+});
+
+test('cleanup: crew tables that do not exist yet are skipped, other failures stop the run', async () => {
+  const now = 30 * DAY;
+  const base = { sessions: [{ ROWID: '1', code: '111111', expires_at: 1 * DAY }], questions: [{ ROWID: '10', session_code: '111111' }], votes: [] };
+  const db = fakeDb(now, { ...base, missing: ['CrewNote', 'CrewMessage'] });
+  const r = await sweep({ run: db.run, del: db.del, now });
+  assert.equal(r.sessions, 1);
+  assert.equal(db.sessions.length, 0);
+  const bad = fakeDb(now, base);
+  const run = async (q) => { if (/FROM CrewNote/.test(q)) throw new Error('network down'); return bad.run(q); };
+  await assert.rejects(() => sweep({ run, del: bad.del, now }), /network down/);
+  assert.equal(bad.sessions.length, 1);   // the session stays until its crew rows could be removed
 });

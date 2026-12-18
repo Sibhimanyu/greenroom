@@ -120,7 +120,10 @@ struct StageConsoleModel {
     var knock: Knock?
     /// The Projector's place and the hop device's state, its knock waiting at the door, and the code its link carries (docs/specs/stage-hop.md).
     var hopKnock: Knock?
-    var hopPlace: HopRules.Place = .thisMac
+    var hopPlace: HopRules.Place = .presenterLaptop
+    /// The second display for the room screen, and whether the Projector window is open (the Room screen card's note).
+    var roomDisplay: RoomScreenChoice.DisplayState = .none
+    var projectorWindowOpen = false
     var hopLink: HopRules.Link = .off
     var hopCode: String?
 
@@ -191,7 +194,7 @@ struct StageConsoleModel {
     var micName = "System default"
 
     /// The Projector button's words and state (`StageConsoleRules.projectorButton`).
-    var projector = StageConsoleRules.projectorButton(open: false, displays: 1, mirrored: false)
+    var projector = RoomScreenChoice.bar(place: .presenterLaptop, windowOpen: false, display: .none, link: .off)
 
     /// The Co-hosts section: the invite, who waits at the door, who is in.
     var cohost = CoHostRules.Panel()
@@ -379,17 +382,23 @@ struct StageConsoleBar: View {
     }
 
     /// Lit (the brand green, from the token) while the Projector is open; disabled with the reason as its help otherwise.
-    private func projectorButton(compact: Bool) -> some View {
+    private func projectorButton(compact: Bool) -> AnyView {
         let p = model.projector
         let title = compact ? p.compactTitle : p.title
-        return Button { model.actions.toggleProjector() } label: {
+        if p.isLabel {
+            // Nothing to press (the laptop or a hop device owns the room screen): a quiet status, with the hop state's dot.
+            return AnyView(Label(title, systemImage: "rectangle.on.rectangle")
+                .font(.system(size: 12)).foregroundStyle(p.lit ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary))
+                .help(p.help).accessibilityElement(children: .ignore).accessibilityLabel(p.title))
+        }
+        return AnyView(Button { model.actions.toggleProjector() } label: {
             Label(title, systemImage: "rectangle.on.rectangle")
         }
         .tint(p.lit ? Brand.green : nil)
         .unavailable(because: p.reason)
         .help(p.help)
         .accessibilityLabel(p.title)
-        .accessibilityValue(p.lit ? "On" : "Off")
+        .accessibilityValue(p.lit ? "On" : "Off"))
     }
 
     private func askRow(_ ask: StageConsoleModel.EndAsk) -> some View {
@@ -447,9 +456,11 @@ struct StageConsoleSidebar: View {
         if let code = model.code {
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(spacing: 8) {
-                    codeRow(model.teamCode == nil ? QuestionsRules.oneCodeLabel : QuestionsRules.audienceLabel, code, kind: .audience,
-                            help: model.teamCode == nil ? "Everyone types this code at \(QuestionsRules.shortAddress): the audience, presenters and co-hosts."
-                                                        : "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
+                    // The audience's code lives in the Questions panel; here only the team's (or the one code for everyone).
+                    if model.teamCode == nil {
+                        codeRow(QuestionsRules.oneCodeLabel, code, kind: .audience,
+                                help: "Everyone types this code at \(QuestionsRules.shortAddress): the audience, presenters and co-hosts.")
+                    }
                     if let team = model.teamCode {
                         codeRow(QuestionsRules.teamLabel, team, kind: .team, help: QuestionsRules.teamHelp) {
                             HStack(spacing: 6) {
@@ -579,12 +590,15 @@ struct StageConsoleSidebar: View {
                  allow: { model.actions.allowKnock(knock.id) }, decline: { model.actions.declineKnock(knock.id) })
     }
 
-    // MARK: Projector (docs/specs/stage-hop.md)
+    // MARK: Room screen (docs/specs/stage-hop.md)
 
-    /// Where the Projector shows: on this Mac (its button in the bar below) or on a hop device (a laptop at the room screen).
-    /// Never both. With the hop device: its state, the link and QR, a knock to Allow, a quiet Remove.
+    /// "Room screen": who drives the screen in the room. Presenter's laptop (the old guided flow; the Mac only records), This Mac
+    /// (the Projector window on a screen plugged into it) or Hop device (a laptop at the room screen). One short line explains the
+    /// choice. This Mac without a usable display says what to plug in, with a small "Use a hop device instead". With the hop device:
+    /// its state, the link and QR, a knock to Allow, a quiet Remove.
     private var projectorSection: some View {
         let link = model.hopLink
+        let note = RoomScreenChoice.cardNote(place: model.hopPlace, display: model.roomDisplay, windowOpen: model.projectorWindowOpen)
         return VStack(alignment: .leading, spacing: 8) {
             ConsoleEyebrow(title: HopRules.sectionTitle) {}
             ConsoleCard(radius: 10, padding: 10) {
@@ -594,9 +608,17 @@ struct StageConsoleSidebar: View {
                     }
                     .pickerStyle(.segmented).labelsHidden().controlSize(.small)
                     .help(model.hopPlace.help)
-                    if model.hopPlace == .thisMac {
-                        Text(HopRules.thisMacLine).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    } else {
+                    Text(model.hopPlace.help).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let note {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(note.text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                            if note.offersHop {
+                                Button(RoomScreenChoice.useHopTitle) { model.actions.setProjectorPlace(.hopDevice) }
+                                    .controlSize(.small).help(RoomScreenChoice.useHopHelp)
+                            }
+                        }
+                    }
+                    if model.hopPlace == .hopDevice {
                         HStack(spacing: 8) {
                             Circle().fill(link == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary)).frame(width: 7, height: 7)
                             Text(HopRules.statusLine(link)).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
@@ -746,13 +768,6 @@ struct StageConsoleSidebar: View {
             ConsoleEyebrow(title: StageConsoleRules.onTheScreenTitle) { EmptyView() }
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Text(StageConsoleRules.joinCardTitle).font(.system(size: 13))
-                        Spacer(minLength: 4)
-                        ConsoleSwitch(title: StageConsoleRules.joinCardTitle, isOn: model.showJoinCard) { model.actions.setJoinCard($0) }
-                    }
-                    .help(StageConsoleRules.joinCardHelp)
-                    Divider()
                     if let q = model.shownQuestion {
                         HStack(alignment: .top, spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -1202,7 +1217,7 @@ private struct PresenterFactsView: View {
 
 /// A plain button that copies its first choice: pointer cursor on hover, a copy icon beside the label that fades in, and the
 /// label reading "Copied" for a moment after. The label swap is an overlay swap, so nothing changes size. Right-click lists all choices.
-private struct CopyHoverButton<Content: View>: View {
+struct CopyHoverButton<Content: View>: View {
     let label: String
     let labelFont: Font
     let labelColor: Color?

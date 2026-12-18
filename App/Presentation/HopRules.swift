@@ -13,16 +13,41 @@ enum HopRules {
 
     // MARK: Where the Projector is
 
-    /// The host's choice. Not remembered between sessions: a new session starts on this Mac, so a stale pairing never surprises.
+    /// The host's choice, "Room screen": who drives the screen in the room. Remembered per Mac (`defaultsKey`), so the next session
+    /// starts where the host left it; a new user starts on the presenter's laptop (the old guided flow, today's behaviour).
     enum Place: String, Equatable, CaseIterable, Identifiable {
-        case thisMac, hopDevice
+        /// The presenter's own laptop is plugged into the room screen (HDMI). The Projector is off; the Mac only records.
+        case presenterLaptop
+        /// The room screen is plugged into this Mac and the Projector window shows on it.
+        case thisMac
+        /// A laptop in the room, plugged into the room screen, shows the Projector over the Wi-Fi.
+        case hopDevice
         var id: String { rawValue }
-        var title: String { self == .thisMac ? "On this Mac" : "On a hop device" }
-        var help: String {
-            self == .thisMac ? "The Projector opens on a screen plugged into this Mac."
-                             : "Use when the cable does not reach this Mac. A laptop at the room screen shows the Projector over the Wi-Fi."
+        var title: String {
+            switch self {
+            case .presenterLaptop: return "Presenter\u{2019}s laptop"
+            case .thisMac: return "This Mac"
+            case .hopDevice: return "Hop device"
+            }
         }
+        /// The one short line under the choice, in plain words.
+        var help: String {
+            switch self {
+            case .presenterLaptop: return "The presenter plugs their laptop into the room screen. This Mac only records."
+            case .thisMac: return "The room screen is plugged into this Mac. Presenters just share their screen."
+            case .hopDevice: return "A laptop at the room screen shows it over Wi-Fi. Presenters just share their screen."
+            }
+        }
+        /// The presenter is taken through Share only (no HDMI steps): the Projector, here or on a hop device, draws the room screen.
+        var presenterSharesOnly: Bool { self != .presenterLaptop }
+        static let `default`: Place = .presenterLaptop
+        static let defaultsKey = "roomScreenPlace"
+        /// What was saved (nil or anything unknown: the default).
+        static func restore(_ raw: String?) -> Place { raw.flatMap(Place.init(rawValue:)) ?? .default }
     }
+
+    /// Where the link starts for a place: waiting when it is the hop device (restored from last time), else off.
+    static func initialLink(place: Place) -> Link { place == .hopDevice ? .waiting : .off }
 
     // MARK: The hop device's link
 
@@ -73,14 +98,15 @@ enum HopRules {
     /// The picture is drawn and sent only while the connection is up.
     static func feedsPicture(link: Link) -> Bool { link == .live }
 
-    /// A new Place is allowed when the Projector window is closed (`open`) or the hop device is chosen: choosing the hop device
-    /// closes the window first (never both).
-    static func windowMayOpen(place: Place) -> Bool { place == .thisMac }
+    /// The Projector window may open unless the hop device is the place (choosing it closes the window first: never both).
+    /// With the presenter's laptop chosen, a window opened by a layout or the Views menu means the room screen is on this Mac:
+    /// the coordinator then moves the choice to This Mac (`RoomScreenRules.placeWhenWindowOpens`).
+    static func windowMayOpen(place: Place) -> Bool { place != .hopDevice }
 
     // MARK: Words
 
-    static let sectionTitle = "Projector"
-    static let pickerLabel = "Show the Projector"
+    static let sectionTitle = "Room screen"
+    static let pickerLabel = "Room screen"
     static let showQRTitle = "Link and QR\u{2026}"
     static let showQRHelp = "Shows the link for the laptop at the room screen."
     static let removeTitle = "Remove"
@@ -89,8 +115,6 @@ enum HopRules {
     static let sheetTitle = "Set up a hop device"
     static let sheetScanLine = "Open this on the laptop at the room screen. Nothing to install."
     static let waitingForScan = "Waiting for the hop device\u{2026}"
-    static let thisMacLine = "The Projector button below opens it on a screen plugged into this Mac."
-    static let buttonHelpWhenHop = "The Projector is on a hop device. Change it in the Projector card in the sidebar."
     static let codeHelp = "The hop device opens the link, then asks to be let in."
 
     static func statusLine(_ link: Link) -> String {
@@ -113,13 +137,13 @@ enum HopRules {
         }
     }
 
-    /// The bottom bar's Projector button while the hop device is the place: "Projector: hop device" and its state.
+    /// The bottom bar's words while the hop device is the place: "Room screen: hop device \u{00B7} live" and its state (a status, not a button).
     static func buttonTitle(_ link: Link, compact: Bool) -> String {
         switch link {
-        case .off, .waiting: return compact ? "Projector: hop" : "Projector: waiting for hop device"
-        case .connecting: return compact ? "Projector: hop" : "Projector: hop device connecting"
-        case .live: return compact ? "Projector: hop on" : "Projector: on \u{00B7} hop device"
-        case .offline: return compact ? "Projector: offline" : "Projector: hop device offline"
+        case .off, .waiting: return compact ? "Room screen: hop" : "Room screen: waiting for hop device"
+        case .connecting: return compact ? "Room screen: hop" : "Room screen: hop device \u{00B7} connecting"
+        case .live: return compact ? "Room screen: hop \u{00B7} live" : "Room screen: hop device \u{00B7} live"
+        case .offline: return compact ? "Room screen: hop offline" : "Room screen: hop device \u{00B7} offline"
         }
     }
 

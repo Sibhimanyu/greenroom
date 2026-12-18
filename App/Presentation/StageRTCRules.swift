@@ -418,9 +418,11 @@ enum StageControlWords {
     /// S18: `fps` is the frame rate the Mac wants (60 while its Projector is open and the connection is great, else 30).
     /// `projector` says whether the Projector window is open and drawing the presenter (the page then walks a share-only flow);
     /// it is separate from `fps`, because a weak link drops fps to 30 with the Projector still open.
-    /// `reason` ("noDisplay") only while `projector` is false and the Projector waits for its display (S27).
+    /// `reason` ("noDisplay": the room screen is not showing yet; "off": the host hid it) explains a Projector that is not showing, and with
+    /// the room screen on This Mac or a hop device `projector` stays true so the presenter is never sent to the HDMI steps (S27, H12).
     static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil) -> String {
-        let why = (!projector && reason == "noDisplay") ? #","reason":"noDisplay""# : ""
+        // "noDisplay" with either flag; "off" (the host hid the window while This Mac is chosen) only with `projector` true.
+        let why = (reason == "noDisplay" || (projector && reason == "off")) ? #","reason":"\#(reason ?? "")""# : ""
         return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true}"#
     }
     static let caps = capsAsking(fps: ProjectorPacing.normalFPS)

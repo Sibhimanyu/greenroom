@@ -49,23 +49,25 @@ final class HopRulesTests: XCTestCase {
 
     func testNeverBothPlaces() {
         XCTAssertTrue(R.windowMayOpen(place: .thisMac))
+        XCTAssertTrue(R.windowMayOpen(place: .presenterLaptop), "a layout or the Views menu may open it; the place then becomes This Mac")
         XCTAssertFalse(R.windowMayOpen(place: .hopDevice))
     }
 
     func testAHopKnockIsShownOnlyWhileTheHopDeviceIsTheChoice() {
         XCTAssertEqual(R.answersHopKnock(place: .hopDevice), .show)
         XCTAssertEqual(R.answersHopKnock(place: .thisMac), .decline)
+        XCTAssertEqual(R.answersHopKnock(place: .presenterLaptop), .decline)
     }
 
     func testWords() {
         XCTAssertEqual(R.statusLine(.offline), "Hop device offline")
         XCTAssertEqual(R.statusLine(.live), "Hop device connected")
         XCTAssertEqual(R.statusLine(.off), "")
-        XCTAssertEqual(R.Place.thisMac.title, "On this Mac")
-        XCTAssertEqual(R.Place.hopDevice.title, "On a hop device")
+        XCTAssertEqual(R.Place.allCases.map(\.title), ["Presenter\u{2019}s laptop", "This Mac", "Hop device"])
+        XCTAssertEqual(R.sectionTitle, "Room screen")
         XCTAssertEqual(R.wantsToProject, "Hop device wants to project")
         XCTAssertNotNil(R.detailLine(.offline)?.range(of: "recording is not affected"))
-        XCTAssertEqual(R.buttonTitle(.live, compact: false), "Projector: on \u{00B7} hop device")
+        XCTAssertEqual(R.buttonTitle(.live, compact: false), "Room screen: hop device \u{00B7} live")
         XCTAssertEqual(R.link(origin: "https://x.example", teamCode: "123456"), "https://x.example/hop/#123456")
     }
 
@@ -132,5 +134,21 @@ final class HopRulesTests: XCTestCase {
     func testTheHopRoleHasItsOwnLink() {
         XCTAssertEqual(QuestionsRules.TeamLinkRole.hop.link(teamCode: "123456"), HopRules.link(origin: QuestionsRules.serviceOrigin, teamCode: "123456"))
         XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter, .cohost], "the code banner keeps its two buttons")
+    }
+
+    func testThePlaceIsRememberedAndTheDefaultIsThePresentersLaptop() {
+        XCTAssertEqual(R.Place.restore(nil), .presenterLaptop)
+        XCTAssertEqual(R.Place.restore("junk"), .presenterLaptop)
+        for p in R.Place.allCases { XCTAssertEqual(R.Place.restore(p.rawValue), p) }
+        XCTAssertEqual(R.initialLink(place: .hopDevice), .waiting, "restored: waits for its page to knock again")
+        XCTAssertEqual(R.initialLink(place: .thisMac), .off)
+        XCTAssertEqual(R.initialLink(place: .presenterLaptop), .off)
+    }
+
+    func testOnlyThePresentersLaptopKeepsTheGuidedFlow() {
+        XCTAssertFalse(R.Place.presenterLaptop.presenterSharesOnly)
+        XCTAssertTrue(R.Place.thisMac.presenterSharesOnly)
+        XCTAssertTrue(R.Place.hopDevice.presenterSharesOnly)
+        for p in R.Place.allCases { XCTAssertFalse(p.help.isEmpty) }
     }
 }

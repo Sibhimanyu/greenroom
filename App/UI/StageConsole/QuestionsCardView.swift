@@ -43,6 +43,7 @@ struct QuestionsCardView: View {
     @State private var editNote: String?
     @State private var expanded: Set<String>
     @State private var undo: QuestionsCardRules.Undo?
+    @State private var audienceQR = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
@@ -56,6 +57,7 @@ struct QuestionsCardView: View {
         let rows = pile == .open ? card.open : card.answered
         return VStack(alignment: .leading, spacing: 8) {
             header(started: started)
+            audienceRow
             if started, adding { addBox }
             if let note = model.questionsNote {
                 Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -95,6 +97,36 @@ struct QuestionsCardView: View {
                     .help(adding ? "Close the box" : "Type a question of your own")
                     menu
                 }
+            }
+        }
+    }
+
+    // MARK: The audience's code (stage-mode S9.14, moved here 2026-12-18)
+
+    /// One compact row under the header: "Audience 588 626", its QR, and the Join card switch. It wraps to two lines in a narrow panel.
+    @ViewBuilder private var audienceRow: some View {
+        if let code = model.code {
+            let code1 = CopyHoverButton(label: QuestionsRules.audienceLabel, labelFont: .system(size: 11, weight: .semibold), labelColor: nil, showsIcon: true,
+                                        choices: QuestionsRules.copyChoices(.audience, code: code),
+                                        accessibility: QuestionsRules.copyAccessibilityLabel(.audience),
+                                        help: QuestionsRules.audienceHelp + " " + QuestionsRules.copyHelp(.audience) + ".") {
+                Text(StageSignalRules.displayCode(code))
+                    .font(.system(size: 18, weight: .bold, design: .monospaced)).monospacedDigit().tracking(1).lineLimit(1)
+            }
+            let qr = Button(QuestionsRules.audienceQRButton) { audienceQR = true }.controlSize(.small).help(QuestionsRules.audienceQRHelp)
+            let join = HStack(spacing: 6) {
+                Text(StageConsoleRules.joinCardTitle).font(.system(size: 12))
+                ConsoleSwitch(title: StageConsoleRules.joinCardTitle, isOn: model.showJoinCard) { model.actions.setJoinCard($0) }
+            }.help(StageConsoleRules.joinCardHelp)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { code1; qr; Spacer(minLength: 4); join }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) { code1; qr }
+                    join
+                }
+            }
+            .sheet(isPresented: $audienceQR) {
+                AudienceJoinSheet(code: code) { audienceQR = false }
             }
         }
     }

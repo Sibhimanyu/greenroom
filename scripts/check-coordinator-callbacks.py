@@ -31,6 +31,7 @@ MAIN_ONLY = {
     "handler": "NSEvent local key monitor: delivered on the main thread",
     # Callee is @MainActor or a window/control: UI events and main-queue work.
     "onChange": "SecondCamera.reevaluate runs from want/letGo/update, all called on main (R66.3)",
+    "onPlaceChange": "HopProjector is @MainActor and fires it from choose(), on main",
     "onOpenChange": "RoomScreen is @MainActor; it fires this from open/close on main",
     "onOpenAsWindow": "RecordSelfViewHost is @MainActor; the bubble's button fires it on main",
     "onWindowClosed": "RecordSelfViewHost is @MainActor; windowWillClose fires it on main",

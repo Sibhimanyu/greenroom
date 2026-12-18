@@ -1354,7 +1354,14 @@ test('S27 debounceCaps: the reason counts, caps without projector change nothing
   assert.strictEqual(st.reason, 'noDisplay'); assert.strictEqual(st.changed, true);
   const old = Rules.debounceCaps(null, { fps: 60 }, 5);    // an old Mac: no projector key at all
   assert.strictEqual(old.eff, null);
-  assert.strictEqual(Rules.debounceCaps(null, { projector: true, reason: 'noDisplay' }, 0).reason, '', 'a reason only goes with false');
+  assert.strictEqual(Rules.debounceCaps(null, { projector: true, reason: 'noDisplay' }, 0).reason, 'noDisplay', 'This Mac / hop device with no display: still share-only, with the note');
+  assert.strictEqual(Rules.debounceCaps(null, { projector: true, reason: 'off' }, 0).reason, 'off');
+  assert.strictEqual(Rules.debounceCaps(null, { projector: false, reason: 'off' }, 0).reason, '', '"off" only goes with true');
+  assert.strictEqual(Rules.debounceCaps(null, { projector: true, reason: 'junk' }, 0).reason, '');
+  assert.strictEqual(Rules.flowFor({ projector: true }), 'share', 'a room screen that is not showing yet never sends the presenter to the HDMI steps');
+  assert.strictEqual(Rules.shareOnlyNote({ projector: true, reason: 'noDisplay' }), Rules.NO_DISPLAY_LINE);
+  assert.strictEqual(Rules.shareOnlyNote({ projector: true, reason: 'off' }), Rules.PROJECTOR_OFF_LINE);
+  assert.strictEqual(Rules.shareOnlyNote({ projector: true, reason: '' }), '');
 });
 
 test('S27 stepView words: share-only', () => {

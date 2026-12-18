@@ -176,6 +176,22 @@ MainActor.assumeIsolated {
         var live = baseModel()
         live.knock = Knock(id: "k1", label: "Priya")
         render(page(live), size: size, dark: dark, "console-\(tag)-1512x945")
+        // The Room screen card and the bar's room screen words, in each state (stage-hop H1 to H12).
+        @MainActor func room(_ name: String, place: HopRules.Place, display: RoomScreenChoice.DisplayState, open: Bool = false, link: HopRules.Link = .off, knock: Bool = false) {
+            var m = baseModel()
+            m.hopPlace = place; m.roomDisplay = display; m.projectorWindowOpen = open; m.hopLink = link
+            m.hopCode = "481903"
+            if knock { m.hopKnock = Knock(id: "h1", label: "Room laptop", browser: "Chrome") }
+            m.projector = RoomScreenChoice.bar(place: place, windowOpen: open, display: display, link: link, displayName: "DELL U2720Q")
+            render(page(m), size: size, dark: dark, "room-screen-\(name)-\(tag)-1512x945")
+        }
+        room("laptop", place: .presenterLaptop, display: .none)
+        room("thismac-on", place: .thisMac, display: .ready, open: true)
+        room("thismac-off", place: .thisMac, display: .ready)
+        room("thismac-nodisplay", place: .thisMac, display: .none)
+        room("thismac-mirrored", place: .thisMac, display: .mirrored)
+        room("hop-waiting", place: .hopDevice, display: .none, link: .waiting, knock: true)
+        room("hop-live", place: .hopDevice, display: .none, link: .live)
         var votes = baseModel()
         votes.everyoneSees = true
         render(page(votes), size: size, dark: dark, "console-everyone-sees-\(tag)-1512x945")

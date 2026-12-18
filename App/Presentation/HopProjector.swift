@@ -17,8 +17,17 @@ import Foundation
 final class HopProjector: ObservableObject {
     static let shared = HopProjector()
 
-    @Published private(set) var place: HopRules.Place = .thisMac
-    @Published private(set) var link: HopRules.Link = .off
+    /// Remembered per Mac: the next session starts where the host left it (default: the presenter's laptop).
+    @Published private(set) var place: HopRules.Place
+    @Published private(set) var link: HopRules.Link
+
+    private let defaults: UserDefaults
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = HopRules.Place.restore(defaults.string(forKey: HopRules.Place.defaultsKey))
+        place = saved
+        link = HopRules.initialLink(place: saved)
+    }
 
     /// The Projector counts as open (for the program viewers and for who draws the cards); see `HopRules.projectorIsOpen`.
     var isOpen: Bool { link.isPaired }
@@ -31,6 +40,8 @@ final class HopProjector: ObservableObject {
     var sendSignal: ((StageSignal.Payload) -> Void)?
     var endHop: ((HopRules.EndReason) -> Void)?
     var closeWindow: (() -> Void)?
+    /// Told after the choice changed, so the coordinator opens the window (This Mac) and tells the presenter page.
+    var onPlaceChange: (() -> Void)?
 
     private weak var program: ProgramCompositor?
     private var peer: HopPeer?
@@ -44,19 +55,25 @@ final class HopProjector: ObservableObject {
     func choose(_ next: HopRules.Place) {
         guard next != place else { return }
         let wasOpen = isOpen
+        let old = place
         place = next
+        defaults.set(next.rawValue, forKey: HopRules.Place.defaultsKey)
         if next == .hopDevice {
             closeWindow?()   // never both: the window closes first
             move(.choseHop)
-            log("the Projector is on a hop device")
+            log("the room screen is a hop device")
         } else {
-            if link.isPaired || link == .waiting { endHop?(.ended) }
-            dropPeer()
-            move(.choseThisMac)
-            log("the Projector is back on this Mac")
+            if old == .hopDevice {
+                if link.isPaired || link == .waiting { endHop?(.ended) }
+                dropPeer()
+                move(.choseThisMac)
+            }
+            if next == .presenterLaptop { closeWindow?() }   // the Projector is off: the laptop drives the room screen
+            log(next == .thisMac ? "the room screen is on this Mac" : "the room screen is the presenter's laptop")
         }
         syncRenderer()
         if wasOpen != isOpen { onOpenChange?() }
+        onPlaceChange?()
     }
 
     /// The host's Remove: the page is told and shows its ended state; the Projector stays on the hop device, waiting for another.
@@ -71,11 +88,11 @@ final class HopProjector: ObservableObject {
         log("hop device removed")
     }
 
-    /// The session ended or the stage was left: back to this Mac for the next one.
+    /// The session ended or the stage was left: the choice stays, a hop device is gone (it knocks again next session).
     func reset() {
         dropPeer()
         let wasOpen = isOpen
-        place = .thisMac; link = .off
+        link = HopRules.initialLink(place: place)
         syncRenderer()
         if wasOpen != isOpen { onOpenChange?() }
     }

@@ -395,6 +395,25 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         NotificationCenter.default.post(name: .presentationProjectorChanged, object: nil)
     }
     private var projectorWaiting = false
+
+    /// The Room screen choice and the second display (set by the coordinator); `caps` and the console's line follow them.
+    func setRoomScreen(place: HopRules.Place, display: RoomScreenChoice.DisplayState) {
+        lock.lock()
+        guard roomPlace != place || roomDisplay != display else { lock.unlock(); return }
+        roomPlace = place; roomDisplay = display
+        seq &+= 1
+        lock.unlock()
+        recompute()
+        NotificationCenter.default.post(name: .presentationProjectorChanged, object: nil)
+    }
+    private var roomPlace = HopRules.Place.presenterLaptop
+    private var roomDisplay = RoomScreenChoice.DisplayState.none
+
+    /// What `caps` tells the presenter page (read by `PresenterPeer`).
+    var capsFacts: (projector: Bool, reason: ProjectorStateRules.Reason?) {
+        lock.lock(); defer { lock.unlock() }
+        return RoomScreenChoice.capsFacts(place: roomPlace, open: projectorOpen, display: roomDisplay, waiting: projectorWaiting)
+    }
     /// S27 (E9): since when the presenter's page says its capture is quiet (uptime), nil when it is not.
     private var quietSince: TimeInterval?
 
@@ -410,8 +429,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     var projectorLine: String? {
         let sharing: Bool
         switch status { case .streaming, .slides: sharing = true; default: sharing = false }
-        lock.lock(); let open = projectorOpen, waiting = projectorWaiting; lock.unlock()
-        return ProjectorStateRules.projectorLine(open: open, waitingForDisplay: waiting, presenterSharing: sharing)
+        lock.lock(); let open = projectorOpen; lock.unlock()
+        let facts = capsFacts
+        return ProjectorStateRules.projectorLine(reason: facts.reason, projector: facts.projector, open: open, presenterSharing: sharing)
     }
     var quietNote: String? {
         lock.lock(); defer { lock.unlock() }

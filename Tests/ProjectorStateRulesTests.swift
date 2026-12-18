@@ -15,10 +15,18 @@ final class ProjectorStateRulesTests: XCTestCase {
         XCTAssertNil(R.capsFacts(open: true, waitingForDisplay: true).reason, "open wins")
     }
 
+    func testTheConsoleLineFollowsTheRoomScreenChoice() {
+        XCTAssertNil(R.projectorLine(reason: nil, projector: false, open: false, presenterSharing: true), "the presenter's laptop is the room screen")
+        XCTAssertEqual(R.projectorLine(reason: .off, projector: true, open: false, presenterSharing: true), R.offLine)
+        XCTAssertEqual(R.projectorLine(reason: .noDisplay, projector: true, open: false, presenterSharing: true), R.noDisplayLine)
+        XCTAssertNil(R.projectorLine(reason: nil, projector: true, open: true, presenterSharing: true))
+        XCTAssertNil(R.projectorLine(reason: .off, projector: true, open: false, presenterSharing: false))
+    }
+
     func testCapsWords() {
         let off = StageControlWords.capsAsking(fps: 30, projector: false, reason: "noDisplay")
         XCTAssertTrue(off.contains(#""projector":false"#) && off.contains(#""reason":"noDisplay""#))
-        XCTAssertFalse(StageControlWords.capsAsking(fps: 30, projector: true, reason: "noDisplay").contains("reason"))
+        XCTAssertTrue(StageControlWords.capsAsking(fps: 30, projector: true, reason: "noDisplay").contains(#""reason":"noDisplay""#), "This Mac or a hop device that is not showing yet stays share-only")
         XCTAssertFalse(StageControlWords.capsAsking(fps: 30, projector: false, reason: "junk").contains("reason"))
         XCTAssertFalse(StageControlWords.caps.contains("reason"))
     }

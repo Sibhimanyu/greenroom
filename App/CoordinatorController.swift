@@ -392,11 +392,15 @@ final class CoordinatorController: ObservableObject {
     /// ever assigned by `syncFlags`, so they cannot disagree with each other.
     private(set) var phase = SessionPhase()
 
+    /// Holds the power assertion while a take is open (StayAwakeRules, crash-safe-recording R14); fed from `apply`.
+    private lazy var stayAwake = StayAwake(log: { CoordinatorController.sessionLog($0) })
+
     /// Reports what happened. Each flag is assigned only when it changes, in
     /// the order the old hand-written assignments used.
     func apply(_ event: SessionPhase.Event) {
         let tookBefore = phase.isRecording
         phase.apply(event)
+        stayAwake.update(phase: phase)
         // End Session's teardown sets "recording" off before "saving" on, and
         // every other take ending the other way round.
         syncFlags(recordingFirst: event == .takeFinishingAtMeetingEnd)

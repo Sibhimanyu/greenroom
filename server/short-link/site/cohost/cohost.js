@@ -557,7 +557,7 @@
   const initial = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
   const argsAttr = (o) => (o.act ? ' data-act="' + o.act + '" data-args="' + esc(JSON.stringify(o.args || {})) + '"' : o.local ? ' data-local="' + o.local + '"' + (o.val != null ? ' data-val="' + esc(o.val) + '"' : "") : "");
   const isBusy = (act, args) => !!act && pendingKeys().has(R.actionKey(act, args));
-  const knockHtml = (c) => c.knock ? '<div class="knockb" role="alert"><div class="kt"><b class="ellip">' + esc(c.knock.label) + '</b><span>wants to present</span></div><div class="kbtn">' +
+  const knockHtml = (c) => c.knock ? '<div class="knockb" role="alert"><div class="kt"><b class="ellip">' + esc(c.knock.label) + '</b><span>wants to present</span>' + (c.knock.browser ? '<span class="kbr">' + esc(c.knock.browser) + "</span>" : "") + '</div><div class="kbtn">' +
     B("Allow", { cls: "pri big", act: "allowKnock", args: { knockId: c.knock.id } }) + B("Decline", { cls: "big", act: "declineKnock", args: { knockId: c.knock.id } }) + "</div></div>" : "";
   const seg = (items, label) => '<div class="seg" role="group" aria-label="' + esc(label) + '">' + items.map((i) => '<button type="button" data-local="' + i.local + '" data-val="' + i.val + '" aria-pressed="' + i.on + '">' + i.text + "</button>").join("") + "</div>";
   // The presenter's card picture: the Mac's live thumbnail (a new URL per revision), else the monitor with the reason there is none.
@@ -937,7 +937,7 @@
   function apStatus() {
     const el = $("apStatus"); if (!el || !state) return;
     const c = R.controls(state);
-    const html = c && c.knock ? '<div class="apk"><p class="apkt"><b>' + esc(c.knock.label) + "</b> wants to present</p><div class=\"apkb\">" + B("Allow", { cls: "pri big", act: "allowKnock", args: { knockId: c.knock.id } }) + B("Decline", { cls: "big", act: "declineKnock", args: { knockId: c.knock.id } }) + "</div></div>"
+    const html = c && c.knock ? '<div class="apk"><p class="apkt"><b>' + esc(c.knock.label) + "</b> wants to present" + (c.knock.browser ? '<br><span class="kbr">' + esc(c.knock.browser) + "</span>" : "") + "</p><div class=\"apkb\">" + B("Allow", { cls: "pri big", act: "allowKnock", args: { knockId: c.knock.id } }) + B("Decline", { cls: "big", act: "declineKnock", args: { knockId: c.knock.id } }) + "</div></div>"
       : '<p class="apwait"><i aria-hidden="true"></i>Waiting for the presenter to scan…</p>';
     if (el._h !== html) { el._h = html; el.innerHTML = html; }
   }

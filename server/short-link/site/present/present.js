@@ -34,7 +34,7 @@
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
-    leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), stepBtn: $("stepBtn"), stepNo: $("stepNo"), pic: $("pic"), steps: $("steps"), cap: $("cap"), fixBtn: $("fixBtn"), leftLine: $("leftLine"), arrows: $("arrows"), chipA: $("chipA"), chipB: $("chipB"), chipC: $("chipC"), liveStatus: $("liveStatus"),
+    leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), stepBtn: $("stepBtn"), copyLink: $("copyLink"), stepNo: $("stepNo"), pic: $("pic"), steps: $("steps"), cap: $("cap"), fixBtn: $("fixBtn"), leftLine: $("leftLine"), arrows: $("arrows"), chipA: $("chipA"), chipB: $("chipB"), chipC: $("chipC"), liveStatus: $("liveStatus"),
     pill: $("pill"), pillText: $("pillText"), ctlBtn: $("ctlBtn"), allowHelp: $("allowHelp"), foot: document.querySelector("#ready .foot"), ctlNote: $("ctlNote"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
     ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
@@ -45,6 +45,11 @@
   };
   let PLATFORM = Rules.platformOf(navigator.userAgentData && navigator.userAgentData.platform, navigator.userAgent);
   const canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  // This browser in a few words for the host's knock, and whether it can present at all (rules.js browserLabel, canPresentHere).
+  const uad = navigator.userAgentData || {};
+  const BROWSER = Rules.browserLabel({ brands: uad.brands, platform: uad.platform, ua: navigator.userAgent, brave: !!(navigator.brave && navigator.brave.isBrave) });
+  const CAN_PRESENT = Rules.canPresentHere({ hasScreenDetails: typeof window.getScreenDetails === "function", canCapture, mobile: uad.mobile, ua: navigator.userAgent });
+  let blocked = false, blockedCode = "";   // the code of a visit that cannot present here: the page shows "Open this in Chrome" and never knocks
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
 
   // ---------- state
@@ -191,7 +196,13 @@
     begin(c);
   });
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
-  function begin(c) { Api.originFor(c).then((o) => { useOrigin(o); beginOn(c); }); }
+  // The order is: code, browser check, knock, (allowed), extend, allow, share, go. A browser that cannot present never knocks.
+  function browserBlocks(c) {
+    if (CAN_PRESENT) return false;
+    blocked = true; blockedCode = Rules.isCode(c) ? c : ""; copied = false; busy(el.codeBtn, false); codeMsg(""); screen("ready");
+    return true;
+  }
+  function begin(c) { if (browserBlocks(c)) return; Api.originFor(c).then((o) => { useOrigin(o); beginOn(c); }); }
   function beginOn(c) {
     code = c; ended = false; retryN = 0; busy(el.codeBtn, true, "Contacting Greenroom…"); codeMsg("");
     T.t0 = performance.now(); T.marks = {}; T.sent = false; T.pair = ""; tMark("entered");
@@ -318,6 +329,7 @@
     const join = { presenterCode: code };
     if (token) join.presenterToken = token;                // a reconnect or reload with the allowed token does not knock again
     const nm = Rules.cleanName(el.pname.value); if (nm) join.name = nm;
+    if (BROWSER) join.browser = BROWSER; join.canPresent = true;   // only a browser that passed the check gets here
     apiPost("/join", join).then((r) => {
       if (gen !== connGen || ended) return;
       if (r.status === 404) { const f = firstJoin; if (f) f(false, "That code is not valid, or the host is not in Stage right now."); else endSession("That code no longer works. Ask the host for the code."); return; }
@@ -446,7 +458,7 @@
 
   // The session is over for good (the Mac or another presenter ended it, or the code died): back to the code screen.
   function endSession(message, quiet) {
-    ended = true; connGen++; clearTimeout(retryTimer);
+    ended = true; connGen++; clearTimeout(retryTimer); blocked = false; blockedCode = "";
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
@@ -870,7 +882,7 @@
   function render() {
     enforceRoom();
     if (scr !== "ready") return;
-    const inp = setupInputs(), step = demoStep || Rules.setupStep(inp);
+    const inp = setupInputs(), step = demoStep || (blocked ? "browser" : Rules.setupStep(inp));
     if (step === "live") { wasLive = true; wasLost = false; }
     if (step === "lost") { wasLost = true; leaveFullscreen(); }   // the tab was moved to the laptop: off full screen, the share and the link stay
     const v = Rules.stepView(step, { platform: PLATFORM, left: wasLive && !wasLost });
@@ -892,7 +904,11 @@
       try { el.readyTitle.focus({ preventScroll: true }); } catch (_) {}
     }
     el.leftLine.textContent = v.note || ""; el.leftLine.hidden = !v.note;
-    if (step === "browser") el.stepBtn.querySelector(".t").textContent = copied ? "Link copied" : v.button;
+    if (step === "browser") {
+      const link = presenterLink();
+      el.stepBtn.querySelector(".t").textContent = copied ? "Copied" : v.button;
+      el.copyLink.textContent = link; el.copyLink.hidden = !copied;
+    } else el.copyLink.hidden = true;
     el.foot.hidden = step === "live" || step === "lost";   // "Use a different code" is for the set-up steps
     el.allowHelp.textContent = Rules.ALLOW.helpLine;
     el.allowHelp.hidden = !(step === "allow" && Rules.allowHelp({ waiting: allowSince > 0, since: allowSince, now: Date.now() }));
@@ -919,7 +935,7 @@
   }
   function layoutScene() {
     if (scr !== "ready" || el.pic.hidden) return;
-    const F = frame(), vw = F.vw, vh = F.vh, wide = vw >= 900, step = document.body.dataset.step || "";
+    const F = frame(), vw = F.vw, vh = F.vh, wide = vw >= 901, step = document.body.dataset.step || "";
     const cap = el.cap.getBoundingClientRect();
     el.pic.dataset.arrows = "0"; el.chipA.hidden = el.chipB.hidden = el.chipC.hidden = true;
     el.arrows.querySelectorAll("path,polygon").forEach((n) => { n.style.display = "none"; });
@@ -1078,10 +1094,12 @@
     }).catch((err) => { busy(btn, false); if (my === shareGen) showError(Rules.shareFailureText(err, "Press Share screen and pick your laptop screen in the list.")); });
   }
 
+  // The link the browser step copies: this page with the code (and nothing else), so Chrome goes straight in.
+  function presenterLink() { return Rules.presenterLinkFor(location.origin, blockedCode || code || Rules.cleanCode(getCode())); }
   // The one button, by step.
   el.stepBtn.addEventListener("click", () => {
-    const step = Rules.setupStep(setupInputs());
-    if (step === "browser") { try { navigator.clipboard.writeText(location.href).then(() => { copied = true; render(); }, () => {}); } catch (_) {} }
+    const step = blocked ? "browser" : Rules.setupStep(setupInputs());
+    if (step === "browser") { try { navigator.clipboard.writeText(presenterLink()).then(() => { copied = true; render(); }, () => {}); } catch (_) {} }
     else if (step === "allow") allowScreens();
     else if (step === "share") shareScreen();
     else if (step === "go") goBig();
@@ -1310,7 +1328,9 @@
   // A wrong-kind or ended code says so, with "Use a different code" (back to the home page).
   { const given = Rules.cleanCode((location.hash || "").replace(/^#/, ""));
     if (window.RTCPeerConnection && Rules.isCode(given)) {
-      store.del("gr.ptoken"); setCodeValue(given); screen("knock");
+      store.del("gr.ptoken"); setCodeValue(given);
+      if (browserBlocks(given)) { /* code, then the browser check: no knock from a browser that cannot present */ } else {
+      screen("knock");
       el.knockHead.textContent = "Checking the code\u2026"; el.knockAgain.hidden = true; el.knockCancel.hidden = true;
       el.knockCode.textContent = Rules.groupCode(given); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
       Api.find(given)
@@ -1321,6 +1341,7 @@
           el.knockHead.textContent = bad; el.knockCancel.hidden = false; el.knockCancel.textContent = "Use a different code";
           el.knockCancel.dataset.home = "1";
         }).catch(() => { el.knockHead.textContent = "Can\u2019t reach Greenroom. Check your connection."; el.knockCancel.hidden = false; el.knockCancel.textContent = "Use a different code"; el.knockCancel.dataset.home = "1"; });
+      }
     } }
   // Localhost preview of the crop (/present/?step=live&fake=letterbox#demo-setup): the room view is fed a canvas stream that draws a
   // 1512 x 982 "laptop screen" and cycles every 4 s through a 16:9 slide letterboxed in black, a 4:3 slide pillarboxed, and a

@@ -458,6 +458,7 @@ struct StageConsoleSidebar: View {
         case .presenter:
             guard let k = model.knock else { return nil }
             return ScanToJoinKnock(text: StageKnockRules.wantsToPresent(k.label),
+                                   detail: StageKnockRules.browserLine(label: k.label, browser: k.browser),
                                    allow: { model.actions.allowKnock(k.id); teamQR = nil }, decline: { model.actions.declineKnock(k.id) })
         case .cohost:
             guard let r = model.cohost.requests.first else { return nil }
@@ -544,6 +545,7 @@ struct StageConsoleSidebar: View {
     /// One knock at a time, oldest first: who, then Allow (the prominent one) and Decline.
     private func knockRow(_ knock: Knock) -> some View {
         KnockRow(text: StageKnockRules.wantsToPresent(knock.label),
+                 detail: StageKnockRules.browserLine(label: knock.label, browser: knock.browser),
                  allow: { model.actions.allowKnock(knock.id) }, decline: { model.actions.declineKnock(knock.id) })
     }
 
@@ -700,6 +702,8 @@ struct StageConsoleSidebar: View {
 /// Reduce Motion: no slide, no breathing, a steady edge. Amber is the token `Brand.net`.
 struct KnockRow: View {
     let text: String
+    /// A quiet line under the sentence (the presenter's browser); nil for none.
+    var detail: String? = nil
     let allow: () -> Void
     let decline: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -708,7 +712,10 @@ struct KnockRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 Button(StageKnockRules.allow, action: allow).buttonStyle(.borderedProminent).tint(Brand.buttonFill)

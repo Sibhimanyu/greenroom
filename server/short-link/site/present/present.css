@@ -124,7 +124,7 @@ body[data-scr="ready"] .bar a, body[data-scr="ready"] .bar button { pointer-even
 .cap { order: 1; flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: clamp(0px, 2.5vh, 36px); }
 .pic { order: 2; flex: 1 1 0; min-height: 0; width: 100%; position: relative; margin-top: clamp(8px, 2vh, 28px); }
 .foot { order: 3; flex: none; margin: 8px 0 0; text-align: center; }
-@media (min-width: 900px) { .foot { z-index: 6; position: fixed; right: var(--fx); bottom: var(--py); margin: 0; } }
+@media (min-width: 901px) { .foot { z-index: 6; position: fixed; right: var(--fx); bottom: var(--py); margin: 0; } }
 .steps { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 0 clamp(14px, 2.6vh, 24px); }
 .steps i { width: 24px; height: 4px; border-radius: 2px; background: var(--line-strong); }
 .steps i[data-s="done"] { background: var(--ink); }
@@ -310,13 +310,38 @@ html { background: var(--bg); }
   .ss-c { position: static; opacity: 1; text-align: center; }
 }
 
-/* Allow step (wide windows): the picture goes to the right of the words so the top left stays clear for the arrow to Chrome's prompt; stacked below 900 px */
-@media (min-width: 900px) {
-  body[data-step="allow"] #ready { flex-direction: row; align-items: center; justify-content: center; gap: clamp(24px, 4vw, 72px); }
-  body[data-step="allow"] .cap { order: 1; flex: 0 1 460px; width: auto; padding-top: 0; align-items: flex-start; text-align: left; }
-  body[data-step="allow"] #ready h1, body[data-step="allow"] #ready h1.long, body[data-step="allow"] #ready .lede { text-align: left; }
-  body[data-step="allow"] .steps { justify-content: flex-start; }
-  body[data-step="allow"] .btnrow { justify-items: start; }
-  body[data-step="allow"] .pic { order: 2; flex: 1 1 0; width: auto; height: min(100%, 560px); margin-top: 0; align-self: center; }
-  body[data-step="allow"] .ss { align-items: center; }
+/* Side by side (owner, 2026-12-18: every step, not only Allow): on windows wider than 900 px the words sit on the left, left-aligned, and the
+   picture on the right, both centred vertically. The picture scales to the height and to its half of the width, so it never pushes the
+   footer or covers the words. Stacked (words first, picture below, centred) at 900 px and narrower. The footer link keeps a strip of its own
+   under the row (the padding), bottom right. */
+@media (min-width: 901px) {
+  #ready { flex-direction: row; align-items: center; justify-content: center; gap: clamp(24px, 4vw, 72px); padding-bottom: calc(var(--py) + 48px); }
+  .cap { order: 1; flex: 0 1 460px; width: auto; padding-top: 0; align-items: flex-start; text-align: left; }
+  #ready h1, #ready h1.long, #ready .lede, #ready .quiet, #ready .error { text-align: left; }
+  .steps { justify-content: flex-start; }
+  .btnrow, .check, .livestatus { justify-items: start; }
+  .check { justify-items: start; text-align: left; }
+  .pic { order: 2; flex: 1 1 0; width: auto; height: 100%; max-height: calc(100vh - var(--py) * 2 - 94px); margin-top: 0; align-self: center; }
+  .ss { align-items: center; }
+  /* while Chrome's prompt or picker is open the one big line sits centred under the dialog, as before */
+  body[data-open] #ready .cap { align-items: center; text-align: center; }
+  body[data-open] #ready h1, body[data-open] #ready h1.long { text-align: center; }
+  body[data-open] .steps { justify-content: center; }
 }
+/* Short windows (a laptop with a browser's toolbars): the words keep their sizes down to 600 px tall, a little less air between them, and the
+   title steps down one size below that. */
+#ready h1, #ready h1.long { font-size: clamp(32px, 3.8vw, 54px); }
+@media (max-height: 759px) {
+  .steps { margin-bottom: 12px; }
+  #ready h1, #ready h1.long { margin-bottom: 8px; }
+  #ready .lede { margin-bottom: 16px; }
+  .fixbtn { margin: -6px 0 10px; }
+  .check { margin-bottom: 10px; }
+  .livestatus { margin-top: 10px; }
+}
+@media (max-height: 599px) {
+  #ready h1, #ready h1.long { font-size: clamp(26px, 3vw, 38px); }
+}
+
+/* the copied link under the Copy link button: small, selectable */
+.copylink { user-select: all; -webkit-user-select: all; word-break: break-all; font-family: var(--mono); font-size: 13px; margin: 10px 0 0; max-width: 100%; }

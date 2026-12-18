@@ -301,6 +301,19 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(list[1].label, "P2")
     }
 
+    func testKnockCarriesTheBrowserLabelAndAnOldKnockStillWorks() throws {
+        let withBrowser = Data(#"{"seq":2,"to":"host","type":"knock","data":{"id":"k1","label":"Sibhi","browser":"  Chrome 131\n on   macOS ","canPresent":true}}"#.utf8)
+        XCTAssertEqual(StageSignalRules.decode(withBrowser)?.payload, .knock(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS"))
+        let old = Data(#"{"seq":3,"to":"host","type":"knock","data":{"id":"k2","label":"Maya"}}"#.utf8)
+        XCTAssertEqual(StageSignalRules.decode(old)?.payload, .knock(id: "k2", label: "Maya", browser: ""))
+        let list = StageKnockRules.applying(.knock(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS"), to: [])
+        XCTAssertEqual(list, [Knock(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS")])
+        XCTAssertEqual(StageKnockRules.cleanBrowser(String(repeating: "x", count: 90)).count, 40)
+        XCTAssertEqual(StageKnockRules.browserLine(label: "Sibhi", browser: "Chrome 131 on macOS"), "Chrome 131 on macOS")
+        XCTAssertNil(StageKnockRules.browserLine(label: "Sibhi", browser: ""))                              // an old page: no line
+        XCTAssertNil(StageKnockRules.browserLine(label: "Chrome on Windows", browser: "Chrome on Windows"))  // the name already says it
+    }
+
     func testKnockGoneAndAnswersRemoveOne() {
         let list = [Knock(id: "a", label: "A"), Knock(id: "b", label: "B")]
         XCTAssertEqual(StageKnockRules.applying(.knockGone(id: "a"), to: list).map(\.id), ["b"])

@@ -37,13 +37,13 @@ const DAY = 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
 // A presenter who knocked and was allowed.
 async function joined(ctx, o = {}) {
-  const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name }, headers: o.headers, now: o.now });
+  const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name, browser: o.browser, canPresent: o.canPresent }, headers: o.headers, now: o.now });
   const admit = await ctx.call('POST', `/${ctx.presenterCode}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true }, now: o.now });
   return { token: j.body.presenterToken, pres: { 'x-presenter-token': j.body.presenterToken }, j, admit, id: j.body.knockId };
 }
 // A presenter who knocked and is still waiting.
 async function knocked(ctx, o = {}) {
-  const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name }, headers: o.headers, now: o.now });
+  const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name, browser: o.browser, canPresent: o.canPresent }, headers: o.headers, now: o.now });
   return { token: j.body.presenterToken, pres: { 'x-presenter-token': j.body.presenterToken }, id: j.body.knockId, j };
 }
 const hostSignals = async (ctx, after = 0) => (await ctx.call('GET', `/${ctx.presenterCode}/signals`, { headers: ctx.host, query: { role: 'host', after: String(after) } })).body.signals;
@@ -263,11 +263,24 @@ test('S12.11 join knocks: the host hears knock with the cleaned name, or "Chrome
   const long = await knocked(c, { name: 'n'.repeat(80) });
   const sigs = await hostSignals(c);
   assert.deepStrictEqual(sigs.map((x) => x.type), ['knock', 'knock', 'knock']);
-  assert.deepStrictEqual(sigs[0].data, { id: a.id, label: 'Priya Raman' });
-  assert.deepStrictEqual(sigs[1].data, { id: b.id, label: 'Chrome on Windows' });
+  assert.deepStrictEqual(sigs[0].data, { id: a.id, label: 'Priya Raman', browser: '', canPresent: false });
+  assert.deepStrictEqual(sigs[1].data, { id: b.id, label: 'Chrome on Windows', browser: '', canPresent: false });
   assert.strictEqual(sigs[2].data.label, 'n'.repeat(40));
   assert.strictEqual(long.j.status, 200);
   assert.strictEqual((await c.call('GET', `/${c.presenterCode}/signals`, { query: { role: 'presenter', t: a.token } })).status, 403);   // not even to read
+});
+
+test('S12.11 a knock carries the page\'s browser label (cleaned, 40 characters) and canPresent', async () => {
+  const c = await setup();
+  const a = await knocked(c, { name: 'Sibhi', browser: 'Chrome 131 on macOS', canPresent: true });
+  const b = await knocked(c, { browser: '  <b>Evil</b>\n\u0000 ' + 'x'.repeat(80), canPresent: 'yes' });
+  const d = await knocked(c, { browser: 42 });
+  const sigs = await hostSignals(c);
+  assert.deepStrictEqual(sigs[0].data, { id: a.id, label: 'Sibhi', browser: 'Chrome 131 on macOS', canPresent: true });
+  assert.ok(sigs[1].data.browser.length <= 40 && !/[<>\n\u0000]/.test(sigs[1].data.browser) && sigs[1].data.browser.startsWith('b Evil /b'));
+  assert.strictEqual(sigs[1].data.canPresent, false);   // only a real true counts
+  assert.strictEqual(sigs[2].data.browser, '');
+  assert.ok(d.id);
 });
 
 test('S12.11 a knock does not drop the allowed presenter', async () => {

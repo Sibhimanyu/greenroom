@@ -22,7 +22,8 @@ struct StageSignal: Equatable {
         case bye
         case joined
         /// A presenter asks to be let in (S12.11): the service's `id` and a cleaned label ("Maya", "Chrome on Windows").
-        case knock(id: String, label: String)
+        /// `browser` is the page's own words for its browser ("Chrome 131 on macOS"), "" from an older page.
+        case knock(id: String, label: String, browser: String = "")
         /// A waiting knock ended without an answer from this Mac (expired, or the page left).
         case knockGone(id: String)
     }
@@ -56,7 +57,8 @@ enum StageSignalRules {
         case "bye": return StageSignal(payload: .bye, seq: seq)
         case "knock":
             guard let id = knockID(body["id"]) else { return nil }
-            return StageSignal(payload: .knock(id: id, label: StageKnockRules.cleanLabel(body["label"] as? String)), seq: seq)
+            return StageSignal(payload: .knock(id: id, label: StageKnockRules.cleanLabel(body["label"] as? String),
+                                               browser: StageKnockRules.cleanBrowser(body["browser"] as? String)), seq: seq)
         case "knock-gone":
             guard let id = knockID(body["id"]) else { return nil }
             return StageSignal(payload: .knockGone(id: id), seq: seq)
@@ -225,6 +227,8 @@ enum StageSignalRules {
 struct Knock: Equatable, Identifiable {
     var id: String
     var label: String
+    /// "Chrome 131 on macOS" as the page sent it; "" for an old page (nothing is shown then).
+    var browser: String = ""
 }
 
 enum StageKnockRules {
@@ -238,13 +242,26 @@ enum StageKnockRules {
         return t.isEmpty ? fallbackLabel : String(t.prefix(40))
     }
 
+    /// The browser label as shown: trimmed, one line, at most 40 characters; "" when there is none (an old page).
+    static func cleanBrowser(_ raw: String?) -> String {
+        let t = (raw ?? "").split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        return String(t.prefix(40))
+    }
+
+    /// The small line under the name: the browser, or nil when there is none or the name already says it
+    /// (a knock without a name is labelled "Chrome on Windows" by the service).
+    static func browserLine(label: String, browser: String) -> String? {
+        let b = cleanBrowser(browser)
+        return b.isEmpty || label.localizedCaseInsensitiveContains(b) ? nil : b
+    }
+
     /// The list after `signal`: a knock joins at the end (oldest first, a repeat of an id changes nothing, a sixth
     /// is not shown); `knock-gone` takes its id out. Every other signal leaves the list as it is.
     static func applying(_ payload: StageSignal.Payload, to knocks: [Knock]) -> [Knock] {
         switch payload {
-        case .knock(let id, let label):
+        case .knock(let id, let label, let browser):
             guard !knocks.contains(where: { $0.id == id }), knocks.count < maxWaiting else { return knocks }
-            return knocks + [Knock(id: id, label: label)]
+            return knocks + [Knock(id: id, label: label, browser: browser)]
         case .knockGone(let id): return removing(id, from: knocks)
         default: return knocks
         }

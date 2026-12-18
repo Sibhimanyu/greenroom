@@ -487,6 +487,51 @@
     return Rules.SETUP_STEPS.map((name, i) => ({ name, state: i < at ? "done" : i === at ? "now" : "todo" }));
   };
   // The presenter's computer: "mac", "windows" or "other". `platform` is navigator.userAgentData.platform (may be empty).
+  // The presenter link a person copies to open this page in Chrome: `<origin>/present/#CODE` (the code and nothing else: no token, no name,
+  // no other state), so it goes straight in. Without a valid code yet, the bare `<origin>/present/`.
+  Rules.presenterLinkFor = function (origin, code) {
+    const o = String(origin || "").replace(/\/+$/, ""), c = Rules.cleanCode(code);
+    return o + "/present/" + (Rules.isCode(c) ? "#" + c : "");
+  };
+  // A short plain label of this browser for the host's knock ("Chrome 131 on macOS", "Edge 131 on Windows", "Ulaa", "Brave on macOS"), at most 40
+  // characters. `o` = { brands: navigator.userAgentData.brands, platform: userAgentData.platform, ua: navigator.userAgent, brave: bool }.
+  // The brand list wins (it names Edge, Opera, Brave-less Chromium forks); the user agent is the fallback. "" when nothing is known.
+  Rules.browserLabel = function (o) {
+    o = o || {};
+    const ua = String(o.ua || "");
+    let name = "", ver = "";
+    const brands = (Array.isArray(o.brands) ? o.brands : []).filter((b) => b && typeof b.brand === "string" && !/not.{0,3}a.{0,3}brand/i.test(b.brand));
+    const pick = brands.find((b) => !/^(chromium|google chrome)$/i.test(b.brand)) || brands.find((b) => /^google chrome$/i.test(b.brand)) || brands[0];
+    if (pick) {
+      name = /^microsoft edge$/i.test(pick.brand) ? "Edge" : /^google chrome$/i.test(pick.brand) ? "Chrome" : pick.brand.trim();
+      ver = String(pick.version || "").split(".")[0];
+    } else {
+      const m = (re) => re.exec(ua);
+      let r;
+      if ((r = m(/Ulaa\/(\d+)/))) { name = "Ulaa"; ver = r[1]; }
+      else if ((r = m(/Edg(?:e|A|iOS)?\/(\d+)/))) { name = "Edge"; ver = r[1]; }
+      else if ((r = m(/OPR\/(\d+)/))) { name = "Opera"; ver = r[1]; }
+      else if ((r = m(/(?:Firefox|FxiOS)\/(\d+)/))) { name = "Firefox"; ver = r[1]; }
+      else if ((r = m(/(?:Chrome|CriOS)\/(\d+)/))) { name = "Chrome"; ver = r[1]; }
+      else if ((r = m(/Version\/(\d+)[^]*Safari\//))) { name = "Safari"; ver = r[1]; }
+    }
+    if (o.brave) { name = "Brave"; }
+    const p = String(o.platform || "");
+    let os = /^mac/i.test(p) ? "macOS" : /^win/i.test(p) ? "Windows" : /^chrome ?os/i.test(p) ? "ChromeOS" : /^android/i.test(p) ? "Android" : /^(ios|iphone|ipad)/i.test(p) ? "iOS" : /^linux/i.test(p) ? "Linux" : "";
+    if (!os) os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /CrOS/.test(ua) ? "ChromeOS" : /Windows/.test(ua) ? "Windows" : /Macintosh|Mac OS X/.test(ua) ? "macOS" : /Linux|X11/.test(ua) ? "Linux" : "";
+    const lead = name ? name + (ver && /^\d+$/.test(ver) && name !== "Brave" ? " " + ver : "") : "";
+    const label = lead && os ? lead + " on " + os : lead || os;
+    return label.replace(/[\u0000-\u001f\u007f<>]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  };
+  // Can this browser present at all? The check that runs BEFORE the page knocks, so the host never sees a knock it would have to refuse:
+  // it needs `getScreenDetails` (Chrome, Edge, Ulaa) and `getDisplayMedia`, and it is not a phone or tablet.
+  // `o` = { hasScreenDetails, canCapture, mobile, ua }.
+  Rules.canPresentHere = function (o) {
+    o = o || {};
+    const ua = String(o.ua || "");
+    const phone = o.mobile === true || /Android|iPhone|iPad|iPod|Mobile/.test(ua);
+    return !!o.hasScreenDetails && !!o.canCapture && !phone;
+  };
   Rules.platformOf = function (platform, ua) {
     const p = String(platform || "").toLowerCase(), u = String(ua || "");
     if (/mac/.test(p)) return "mac";

@@ -511,7 +511,11 @@ enum CoHostRules {
     }
 
     struct SlidePosition: Codable, Equatable { var current: Int; var count: Int }
-    struct KnockRef: Codable, Equatable { var id: String; var label: String }
+    struct KnockRef: Codable, Equatable {
+        var id: String; var label: String
+        /// The presenter page's browser ("Chrome 131 on macOS"); "" from an older page (the co-host page hides the line then).
+        var browser: String = ""
+    }
 
     struct Presenter: Codable, Equatable {
         /// `waiting`, `slides`, `streaming`, `stopped` or `disconnected`.
@@ -731,7 +735,7 @@ enum CoHostRules {
         let presenter = Presenter(
             phase: phaseName, text: who.text, tone: who.tone == .live ? "live" : "quiet", code: i.code, slide: slide,
             prevTarget: StageConsoleRules.slideTarget(i.phase, delta: -1), nextTarget: StageConsoleRules.slideTarget(i.phase, delta: 1),
-            knock: i.knock.map { KnockRef(id: $0.id, label: $0.label) }, inRecording: i.presentation.isSource, tile: i.presentation.detail,
+            knock: i.knock.map { KnockRef(id: $0.id, label: $0.label, browser: StageKnockRules.browserLine(label: $0.label, browser: $0.browser) ?? "") }, inRecording: i.presentation.isSource, tile: i.presentation.detail,
             connected: i.presenterConnected, stats: i.presenterStats)
 
         let layouts = i.layoutCards.map { card -> LayoutCard in

@@ -21,6 +21,8 @@ struct ScanToJoinAction: Identifiable {
 /// Someone who scanned and now waits at the door: drawn in place of the status row, with Allow and Decline.
 struct ScanToJoinKnock {
     let text: String
+    /// A quiet line under the sentence (the presenter's browser); nil for none.
+    var detail: String? = nil
     let allow: () -> Void
     let decline: () -> Void
 }
@@ -58,7 +60,7 @@ struct ScanToJoinSheet: View {
                     if let topControl { topControl }
                     Text(title).font(.system(size: 28, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     if let bigCode { codeBlock(bigCode) }
-                    if let knock { KnockRow(text: knock.text, allow: knock.allow, decline: knock.decline) } else { StatusRow(status: status) }
+                    if let knock { KnockRow(text: knock.text, detail: knock.detail, allow: knock.allow, decline: knock.decline) } else { StatusRow(status: status) }
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(help, id: \.self) { line in
                             Text(line).font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

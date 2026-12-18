@@ -970,3 +970,35 @@ test('allow step: one arrow while waiting, the help line only after 6 seconds', 
   assert.strictEqual(Rules.allowHelp({ waiting: true, since: 0, now: 9000 }), false);
   assert.match(Rules.ALLOW.helpLine, /left of the address bar\.$/);
 });
+
+test('the presenter link carries the code and nothing else; the bare link without one', () => {
+  assert.strictEqual(Rules.presenterLinkFor('https://greenroom.example', '483920'), 'https://greenroom.example/present/#483920');
+  assert.strictEqual(Rules.presenterLinkFor('https://greenroom.example/', '483 920'), 'https://greenroom.example/present/#483920');
+  assert.strictEqual(Rules.presenterLinkFor('https://greenroom.example', ''), 'https://greenroom.example/present/');
+  assert.strictEqual(Rules.presenterLinkFor('https://greenroom.example', '12'), 'https://greenroom.example/present/');
+  assert.strictEqual(Rules.presenterLinkFor('http://localhost:8765', '000111'), 'http://localhost:8765/present/#000111');
+});
+
+test('browserLabel: brands first, user agent as the fallback, short and plain', () => {
+  const g = { brand: 'Not.A/Brand', version: '99' };
+  assert.strictEqual(Rules.browserLabel({ brands: [g, { brand: 'Chromium', version: '131' }, { brand: 'Google Chrome', version: '131.0.1' }], platform: 'macOS' }), 'Chrome 131 on macOS');
+  assert.strictEqual(Rules.browserLabel({ brands: [g, { brand: 'Chromium', version: '131' }, { brand: 'Microsoft Edge', version: '131' }], platform: 'Windows' }), 'Edge 131 on Windows');
+  assert.strictEqual(Rules.browserLabel({ brands: [g, { brand: 'Chromium', version: '120' }, { brand: 'Ulaa', version: '120' }], platform: '' }), 'Ulaa 120');
+  assert.strictEqual(Rules.browserLabel({ brands: [{ brand: 'Chromium', version: '130' }], platform: 'macOS', brave: true }), 'Brave on macOS');
+  assert.strictEqual(Rules.browserLabel({ ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0' }), 'Edge 126 on Windows');
+  assert.strictEqual(Rules.browserLabel({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.4 Safari/605.1.15' }), 'Safari 17 on macOS');
+  assert.strictEqual(Rules.browserLabel({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605 Version/17.0 Mobile/15E148 Safari/604.1' }), 'Safari 17 on iOS');
+  assert.strictEqual(Rules.browserLabel({}), '');
+  assert.ok(Rules.browserLabel({ brands: [{ brand: 'X'.repeat(80), version: '1' }], platform: 'Linux' }).length <= 40);
+  assert.ok(!/[<>]/.test(Rules.browserLabel({ brands: [{ brand: '<b>x</b>', version: '1' }] })));
+});
+
+test('canPresentHere: screen details, screen capture and not a phone or tablet', () => {
+  const ok = { hasScreenDetails: true, canCapture: true, mobile: false, ua: 'Mozilla/5.0 (Macintosh) Chrome/131' };
+  assert.strictEqual(Rules.canPresentHere(ok), true);
+  assert.strictEqual(Rules.canPresentHere({ ...ok, hasScreenDetails: false }), false);
+  assert.strictEqual(Rules.canPresentHere({ ...ok, canCapture: false }), false);
+  assert.strictEqual(Rules.canPresentHere({ ...ok, mobile: true }), false);
+  assert.strictEqual(Rules.canPresentHere({ ...ok, mobile: undefined, ua: 'Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile' }), false);
+  assert.strictEqual(Rules.canPresentHere({}), false);
+});

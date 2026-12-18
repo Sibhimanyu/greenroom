@@ -3,7 +3,7 @@
 // and the Mac. Everything here is in memory (signals are short-lived; a restart means both sides rejoin).
 //
 //   POST /api/stage/session            X-Host-Key, {code}            -> {presenterCode}   (the presenter code IS the questions code, S12.10; again = reset)
-//   POST /api/stage/join               {presenterCode, name?}        -> {knockId, presenterToken}  (token pending until the host allows)
+//   POST /api/stage/join               {presenterCode, name?, browser?, canPresent?}        -> {knockId, presenterToken}  (token pending until the host allows)
 //                                      {presenterCode, presenterToken} -> {presenterToken}  (rejoin with an allowed token)
 //   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired}
 //   POST /api/stage/<pc>/admit         X-Host-Key {id, allow}        -> {ok}
@@ -38,7 +38,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
   const perIp = new Map();
 
   // state: { sessionCode, presenterCode, expiresAt, hostHash, tokenHash, box, streams:Set<entry>,
-  //          knocks: Map<id, {id, label, tokenHash, at, state}> }   (state: pending | allowed | declined | expired)
+  //          knocks: Map<id, {id, label, browser, canPresent, tokenHash, at, state}> }   (state: pending | allowed | declined | expired)
 
   function frame(item) { return S.sseFrame(item); }
   // Server-made bye: data.reason says why (the Mac's own bye has no reason): replaced (another presenter joined) rotated (new code) or removed (the host kicked it).
@@ -181,8 +181,11 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       const token = randomBytes(32).toString('hex');
       const id = randomBytes(8).toString('hex');
       const label = S.knockLabel(body && body.name, headers['user-agent']);
-      st.knocks.set(id, { id, label, tokenHash: hashKey(token), at: now, state: 'pending' });
-      push(st, { to: 'host', type: 'knock', data: { id, label } }, now);
+      // The page's own words for its browser ("Chrome 131 on macOS") and that it can present; old pages send neither.
+      const browser = S.cleanBrowser(body && body.browser);
+      const canPresent = !!(body && body.canPresent === true);
+      st.knocks.set(id, { id, label, browser, canPresent, tokenHash: hashKey(token), at: now, state: 'pending' });
+      push(st, { to: 'host', type: 'knock', data: { id, label, browser, canPresent } }, now);
       return out(200, { knockId: id, presenterToken: token });
     }
 

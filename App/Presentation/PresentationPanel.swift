@@ -47,9 +47,13 @@ struct PresentationPanel: View {
             }
             ForEach(rtc.knocks) { knock in
                 HStack(spacing: 8) {
-                    Text(StageKnockRules.wantsToPresent(knock.label))
-                        .font(.system(size: 12, weight: .medium)).lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(StageKnockRules.wantsToPresent(knock.label)).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                        if let line = StageKnockRules.browserLine(label: knock.label, browser: knock.browser) {
+                            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Button(StageKnockRules.decline) { rtc.decline(knock.id) }
                     Button(StageKnockRules.allow) { rtc.allow(knock.id) }.buttonStyle(.borderedProminent)
                 }

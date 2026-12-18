@@ -21,6 +21,13 @@ final class CoHostRulesTests: XCTestCase {
 
     // MARK: Snapshot
 
+    func testSnapshotKnockCarriesTheBrowserLineOrNothing() {
+        var i = input()
+        i.knock = Knock(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS")
+        XCTAssertEqual(R.snapshot(i, clock: nil, nowMs: 5, thumbs: [:]).presenter.knock, R.KnockRef(id: "k1", label: "Sibhi", browser: "Chrome 131 on macOS"))
+        XCTAssertEqual(R.snapshot(input(), clock: nil, nowMs: 5, thumbs: [:]).presenter.knock?.browser, "")   // an old page: the web page hides the line
+    }
+
     func testSnapshotMapsThePresenterAndSlideTargets() {
         let s = R.snapshot(input(), clock: nil, nowMs: 5, thumbs: [:])
         XCTAssertEqual(s.presenter.phase, "slides")

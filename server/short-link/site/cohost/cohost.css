@@ -696,3 +696,8 @@ body.hc-open .toast { z-index: 70; }
 .hbig .thumbimg.pres .pl { font-size: 14px; }
 .livetag { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; border-radius: 999px; background: rgba(16, 24, 40, .78); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
 .livetag i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-lime, #78C000); }
+
+/* the presenter's browser under the name in a knock ("Chrome 131 on macOS") */
+.kbr { font-size: 13px; color: var(--faint); }
+.apkt .kbr { font-weight: 400; }
+.desk .knockb .kt { flex-wrap: wrap; }

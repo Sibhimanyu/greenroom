@@ -10,6 +10,9 @@ import Foundation
 
 @MainActor
 final class CrewStore {
+    /// Posted after `crew.json` is written (the Stage console's messages panel reloads on it).
+    static let didChange = Notification.Name("greenroom.crew.didChange")
+
     private(set) var file = CrewRules.File()
     private(set) var folder: URL?
 
@@ -37,5 +40,6 @@ final class CrewStore {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? data.write(to: folder.appendingPathComponent(CrewRules.fileName), options: .atomic)
         SessionNotes.shared.applyCrewNotes(file.notes, in: folder)
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 }

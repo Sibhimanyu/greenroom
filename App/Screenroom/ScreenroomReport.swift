@@ -139,7 +139,8 @@ enum ScreenroomReport {
             out.append("Each one is timed from the start of the recording.")
             out.append("")
             for note in notes {
-                out.append("- `\(note.offsetLabel)` \(escape(note.text))")
+                out.append("- `\(note.offsetLabel)` \(NoteByline.exportText(for: note, escape: escape))"
+                       + (NoteReactions.summary(note.reactions).isEmpty ? "" : " (\(NoteReactions.summary(note.reactions)))"))
             }
             out.append("")
         }

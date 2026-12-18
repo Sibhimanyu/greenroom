@@ -43,7 +43,7 @@ test('the /app/ pages are served with a strict CSP; other pages are not', () => 
   const h = SR.extraHeaders('app/signin/index.html')['Content-Security-Policy'];
   assert.ok(h);
   assert.match(h, /default-src 'none'/);
-  assert.match(h, /script-src 'self' https:\/\/static\.zohocdn\.com https:\/\/www\.youtube\.com(;|$)/);
+  assert.match(h, /script-src 'self' https:\/\/static\.zohocdn\.com https:\/\/www\.youtube\.com https:\/\/heresay-sibhi\.web\.app(;|$)/);   // + Heresay, the Report button
   assert.doesNotMatch(h, /script-src[^;]*unsafe-(inline|eval)/);
   assert.match(h, /frame-ancestors 'none'/);
   assert.match(h, /frame-src 'self' [^;]*zoho/);
@@ -60,7 +60,8 @@ test('the /app/ pages load only scripts the CSP allows (no inline script, no inl
     const html = fs.readFileSync(path.join(SITE, f), 'utf8');
     assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/i, f + ' has an inline script');
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i, f + ' has an inline handler');
-    for (const m of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/gi)) assert.ok(m[1].startsWith('/'), m[1]);
+    // Same-origin files only, plus the one Heresay tag (the Report button), whose host the CSP names.
+    for (const m of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/gi)) assert.ok(m[1].startsWith('/') || m[1] === 'https://heresay-sibhi.web.app/sdk/v1.js', m[1]);
     for (const m of html.matchAll(/<script[^>]*\ssrc="(\/[^"?]+)/gi)) assert.ok(fs.existsSync(path.join(SITE, m[1])), m[1] + ' exists');
   }
 });

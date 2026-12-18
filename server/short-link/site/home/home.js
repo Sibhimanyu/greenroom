@@ -190,6 +190,9 @@
   var box = document.getElementById("acct");
   if (!box || !window.fetch) return;
   fetch("/api/account/me", { cache: "no-store", credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (me) {
+    // Heresay knows the reporter from the Greenroom sign-in (signed out: anonymous).
+    var hs = function () { var H = window.Heresay; if (!H || typeof H.identify !== "function") return false; if (me && me.signedIn) H.identify({ id: me.userId || undefined, label: me.name || undefined, email: me.email || undefined }); else H.identify(); return true; };
+    if (!hs()) window.addEventListener("load", hs, { once: true });
     if (!me || !me.signedIn) return;
     var R = window.HomeRules, who = me.name || me.email || "You";
     var yours = document.createElement("a"); yours.className = "yours"; yours.href = "/app/sessions/"; yours.textContent = "Your sessions";

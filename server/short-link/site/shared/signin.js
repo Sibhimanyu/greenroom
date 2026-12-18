@@ -47,11 +47,23 @@
     return sdk;
   };
   // Who is signed in on this request: {signedIn, userId?, email?, name?}. A network failure reads as signed out with `error: true`.
+  // Heresay (the Report button) knows who is reporting from the Greenroom sign-in, never from Zoom. Signed out = anonymous.
+  // The tag loads with defer, so a call can come before it is there: try again once it has loaded.
+  S.identify = (me) => {
+    const go = () => {
+      const H = window.Heresay; if (!H || typeof H.identify !== "function") return false;
+      if (me && me.signedIn) H.identify({ id: me.userId || undefined, label: me.name || undefined, email: me.email || undefined }); else H.identify();
+      return true;
+    };
+    if (!go()) window.addEventListener("load", go, { once: true });
+  };
   S.me = async (base) => {
     try {
       const r = await fetch((base || "") + "/api/account/me", { cache: "no-store", credentials: "include" });
       if (!r.ok) return { signedIn: false, error: true };
-      return await r.json();
+      const me = await r.json();
+      S.identify(me);
+      return me;
     } catch (_) { return { signedIn: false, error: true }; }
   };
   // A call to our own API as the signed-in person (cookie), with the header the server wants on every change. Resolves {status, body}.

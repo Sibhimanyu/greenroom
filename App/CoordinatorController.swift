@@ -1887,22 +1887,16 @@ final class CoordinatorController: ObservableObject {
         // Heresay reports say who sent them: the Sign in with Zoom profile when signed in
         // (fires once at launch for a restored sign-in), else the own-apps account from
         // GET /users/me (stored, so it holds from launch), else nobody.
-        zoomUser.$profile
-            .combineLatest(meetingsDirectory.$account)
-            .sink { profile, account in
-                func clean(_ s: String?) -> String? {
-                    let t = s?.trimmingCharacters(in: .whitespaces) ?? ""
-                    return t.isEmpty ? nil : t
-                }
-                var name = clean(profile?.name), email = clean(profile?.email)
-                if name == nil && email == nil {
-                    name = clean(account?.name)
-                    email = clean(account?.email)
-                }
-                if name == nil && email == nil {
-                    Heresay.identify()
+        // Heresay knows the reporter from the Greenroom sign-in (accounts.md A3), not from Zoom (owner, 2026-12-18).
+        // Signed out (or signing in): anonymous.
+        AccountStore.shared.$state
+            .removeDuplicates()
+            .sink { state in
+                if case .signedIn(let profile) = state {
+                    let name = profile.name.trimmingCharacters(in: .whitespaces), email = profile.email.trimmingCharacters(in: .whitespaces)
+                    Heresay.identify(label: name.isEmpty ? nil : name, email: email.isEmpty ? nil : email)
                 } else {
-                    Heresay.identify(label: name, email: email)
+                    Heresay.identify()
                 }
             }
             .store(in: &cancellables)

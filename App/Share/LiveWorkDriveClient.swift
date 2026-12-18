@@ -97,8 +97,15 @@ final class LiveWorkDriveClient: WorkDriveClient {
             let said = String(data: raw.prefix(400), encoding: .utf8) ?? ""
             throw ShareProblem.other("Your Zoho account has no WorkDrive team. WorkDrive said: \(said)")
         }
-        let me = json(try await send(try await request("GET", "teams/\(team)/currentuser")))["data"] as? [String: Any]
-        guard let id = me?["id"] as? String else { throw ShareProblem.other("WorkDrive did not say who you are in your team.") }
+        let meRaw = try await send(try await request("GET", "teams/\(team)/currentuser"))
+        let meData = json(meRaw)["data"]
+        // The member can come back as an object or a one-item list, its id at the top or under attributes.
+        let me = (meData as? [String: Any]) ?? (meData as? [[String: Any]])?.first
+        let attrs = me?["attributes"] as? [String: Any]
+        guard let id = (me?["id"] as? String) ?? (attrs?["team_member_id"] as? String) ?? (attrs?["member_id"] as? String) else {
+            let said = String(data: meRaw.prefix(500), encoding: .utf8) ?? ""
+            throw ShareProblem.other("WorkDrive did not say who you are in your team. WorkDrive said: \(said)")
+        }
         cachedTeamMember = id
         return id
     }
@@ -106,8 +113,13 @@ final class LiveWorkDriveClient: WorkDriveClient {
     func myFoldersID() async throws -> String {
         if let m = cachedMyFolders { return m }
         let tm = try await teamMemberID()
-        let list = json(try await send(try await request("GET", "users/\(tm)/privatespace")))["data"] as? [[String: Any]]
-        guard let id = list?.first?["id"] as? String else { throw ShareProblem.other("WorkDrive did not give your My Folders.") }
+        let psRaw = try await send(try await request("GET", "users/\(tm)/privatespace"))
+        let ps = json(psRaw)["data"]
+        let list = (ps as? [[String: Any]]) ?? ((ps as? [String: Any]).map { [$0] })
+        guard let id = list?.first?["id"] as? String else {
+            let said = String(data: psRaw.prefix(500), encoding: .utf8) ?? ""
+            throw ShareProblem.other("WorkDrive did not give your My Folders. WorkDrive said: \(said)")
+        }
         cachedMyFolders = id
         return id
     }

@@ -61,6 +61,7 @@ final class StageConsoleFeed: ObservableObject {
         changes.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         // The presenter card's live picture redraws the console when a new one is made (about every 3 s).
         PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
+        PresenterTiles.shared.$images.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         // The cameras list is the Record list: a paired phone that appears, connects, drops or is removed, and a camera that is
         // plugged in or unplugged, redraw it (the list was only read when the page opened, so a new phone never showed).
         coordinator.wifiCamera.$state.map(\.devices).removeDuplicates()
@@ -117,7 +118,13 @@ final class StageConsoleFeed: ObservableObject {
         m.layoutEdited = coordinator.stageLayoutIsEdited
         m.screenOn = coordinator.stageLayoutState.screenOn
         m.arrangeItems = coordinator.stageArrangeItems()
-        m.slideCards = OwnSlideRules.cards(slides.items, onAir: slides.onAir)
+        let several = HotSwitchRules.allowsSeveral(place: HopProjector.shared.place)
+        m.slideCards = OwnSlideRules.cards(slides.items, onAir: slides.onAir,
+                                           presenters: several ? HotSwitchRules.tiles(presenterLink.presenters, onAir: presenterLink.onAirSlot) : [],
+                                           presenterOnAir: presenterLink.onAirSlot)
+        m.presenterImages = PresenterTiles.shared.images
+        m.knockAllowTitle = HotSwitchRules.allowTitle(place: HopProjector.shared.place, occupied: Set(presenterLink.presenters.map(\.slot)))
+        m.knockAllowBlock = presenterLink.slotForNextAllow == nil ? HotSwitchRules.fullReason : nil
         m.slideThumbnails = slides.thumbnails
         m.presenterThumbnail = PresenterThumbnail.shared.image
         m.cameraShape = coordinator.recordingCameraShape
@@ -204,6 +211,7 @@ final class StageConsoleFeed: ObservableObject {
         a.usePresentation = { [weak self] in coordinator.clearOwnSlide(); self?.pickSource(.presentation) }
         a.stopPresenting = { PresentationFeed.shared.clearDeck() }
         a.removePresenter = { PresenterRTC.shared.removePresenter() }
+        a.removePresenterSlot = { PresenterRTC.shared.removePresenter(slot: $0) }
         a.goToSlide = { slide in DispatchQueue.global(qos: .userInitiated).async { PresentationFeed.shared.goTo(slide: slide) } }
         a.setJoinCard = { QuestionsService.shared.showJoinCard = $0 }
         a.clearQuestion = { QuestionsService.shared.clear() }
@@ -331,11 +339,13 @@ struct StageConsolePage: View {
                 feed.coordinator.setProgramViewer(.console, present: true)
                 notes.setInConsole(true)
                 PresenterThumbnail.shared.want("console", true)
+                PresenterTiles.shared.want("console", true)
             }
             .onDisappear {
                 feed.coordinator.setProgramViewer(.console, present: false)
                 notes.setInConsole(false)
                 PresenterThumbnail.shared.want("console", false)
+                PresenterTiles.shared.want("console", false)
             }
             .onReceive(tick) { _ in feed.poll() }
             .phonePairingSheet(isPresented: $feed.phonePairing, coordinator: feed.coordinator)

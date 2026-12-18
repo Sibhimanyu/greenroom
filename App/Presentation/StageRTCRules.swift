@@ -36,6 +36,9 @@ struct StageSignal: Equatable {
     /// The service's sequence number, when it sends one (polling resumes after the newest).
     var seq: Int?
     var from: Source = .presenter
+    /// Which presenter slot a presenter's signal came from, 1 to 4 (the service marks slots 2 to 4 `from: "presenter2"` and so on;
+    /// slot 1 and an old service carry no mark). Always 1 for the hop device's. See `HotSwitchRules`.
+    var slot: Int = 1
 }
 
 enum StageSignalRules {
@@ -57,35 +60,38 @@ enum StageSignalRules {
         guard let type = obj["type"] as? String else { return nil }
         let seq = intValue(obj["seq"]) ?? fallbackSeq
         let body = obj["data"] as? [String: Any] ?? [:]
-        let from: StageSignal.Source = (obj["from"] as? String) == "hop" ? .hop : .presenter
+        let fromText = obj["from"] as? String
+        let from: StageSignal.Source = fromText == "hop" ? .hop : .presenter
+        let slot = from == .hop ? 1 : (fromText.flatMap { HotSwitchRules.slot(role: $0) } ?? 1)
         switch type {
-        case "joined": return StageSignal(payload: .joined, seq: seq, from: from)
-        case "bye": return StageSignal(payload: .bye, seq: seq, from: from)
+        case "joined": return StageSignal(payload: .joined, seq: seq, from: from, slot: slot)
+        case "bye": return StageSignal(payload: .bye, seq: seq, from: from, slot: slot)
         case "knock":
             guard let id = knockID(body["id"]) else { return nil }
             return StageSignal(payload: .knock(id: id, label: StageKnockRules.cleanLabel(body["label"] as? String),
                                                browser: StageKnockRules.cleanBrowser(body["browser"] as? String),
-                                               hop: (body["kind"] as? String) == "hop"), seq: seq, from: from)
+                                               hop: (body["kind"] as? String) == "hop"), seq: seq, from: from, slot: slot)
         case "knock-gone":
             guard let id = knockID(body["id"]) else { return nil }
-            return StageSignal(payload: .knockGone(id: id), seq: seq, from: from)
+            return StageSignal(payload: .knockGone(id: id), seq: seq, from: from, slot: slot)
         case "offer", "answer":
             guard let sdp = body["sdp"] as? String, !sdp.isEmpty, sdp.utf8.count <= maxSDPBytes else { return nil }
-            return StageSignal(payload: type == "offer" ? .offer(sdp: sdp) : .answer(sdp: sdp), seq: seq, from: from)
+            return StageSignal(payload: type == "offer" ? .offer(sdp: sdp) : .answer(sdp: sdp), seq: seq, from: from, slot: slot)
         case "ice":
             // RTCIceCandidateInit from `candidate.toJSON()`. `sdpMid` and `sdpMLineIndex` may each be null.
             guard let candidate = body["candidate"] as? String, !candidate.isEmpty, candidate.utf8.count <= maxCandidateBytes else { return nil }
             let index = intValue(body["sdpMLineIndex"]) ?? 0
             guard (0..<64).contains(index) else { return nil }
             return StageSignal(payload: .ice(candidate: candidate, sdpMid: body["sdpMid"] as? String, sdpMLineIndex: index,
-                                             usernameFragment: body["usernameFragment"] as? String), seq: seq, from: from)
+                                             usernameFragment: body["usernameFragment"] as? String), seq: seq, from: from, slot: slot)
         default: return nil
         }
     }
 
-    /// The body of a signal the Mac sends to the presenter (or, with `hop`, to the hop device).
-    static func encode(_ payload: StageSignal.Payload, hop: Bool = false) -> Data {
-        var obj: [String: Any] = ["to": hop ? "hop" : "presenter"]
+    /// The body of a signal the Mac sends to the presenter (or, with `hop`, to the hop device). `slot` picks which of the
+    /// presenters let in (1 to 4; the service addresses slot 1 as `presenter`, the others `presenter2` ...).
+    static func encode(_ payload: StageSignal.Payload, hop: Bool = false, slot: Int = 1) -> Data {
+        var obj: [String: Any] = ["to": hop ? "hop" : HotSwitchRules.role(slot: slot)]
         switch payload {
         case .offer(let sdp): obj["type"] = "offer"; obj["data"] = ["type": "offer", "sdp": sdp]
         case .answer(let sdp): obj["type"] = "answer"; obj["data"] = ["type": "answer", "sdp": sdp]
@@ -107,6 +113,14 @@ enum StageSignalRules {
     /// The body of the host's `kick` for the hop device: its page hears `bye` with this reason (`removed`, `ended`).
     static func kickHopBody(reason: HopRules.EndReason) -> Data {
         (try? JSONSerialization.data(withJSONObject: ["role": "hop", "reason": reason.rawValue], options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    /// The body of the host's `kick` for one presenter slot: that page hears `bye` with the reason (`removed`, `room-screen`).
+    /// Slot 1 sends no role (an older service means slot 1 too).
+    static func kickPresenterBody(slot: Int, reason: String) -> Data {
+        var obj: [String: Any] = ["reason": reason]
+        if slot != 1 { obj["role"] = HotSwitchRules.role(slot: slot) }
+        return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
 
     /// The polling answer, exactly as the service sends it: `{"signals":[{"seq","to","type","data"}], "last":<seq>}`.
@@ -161,8 +175,11 @@ enum StageSignalRules {
     }
 
     /// `{"id":..,"allow":true|false}` for `POST /api/stage/<code>/admit` (S12.13).
-    static func admitBody(id: String, allow: Bool) -> Data {
-        (try? JSONSerialization.data(withJSONObject: ["id": id, "allow": allow] as [String: Any], options: [.sortedKeys])) ?? Data("{}".utf8)
+    /// `slot` (1 to 4) says which presenter slot an allowed presenter takes; left out for slot 1, and for a decline.
+    static func admitBody(id: String, allow: Bool, slot: Int? = nil) -> Data {
+        var obj: [String: Any] = ["id": id, "allow": allow]
+        if allow, let slot, slot != 1 { obj["slot"] = slot }
+        return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
 
     /// The admit answer after which a knock leaves the list: it worked (2xx), or the service no longer knows it (404:
@@ -420,10 +437,14 @@ enum StageControlWords {
     /// it is separate from `fps`, because a weak link drops fps to 30 with the Projector still open.
     /// `reason` ("noDisplay": the room screen is not showing yet; "off": the host hid it) explains a Projector that is not showing, and with
     /// the room screen on This Mac or a hop device `projector` stays true so the presenter is never sent to the HDMI steps (S27, H12).
-    static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil) -> String {
+    /// Hot switch (docs/specs/stage-webrtc.md S28): `standby` is present only while the Mac draws the room screen and several presenters
+    /// may be in: true for a presenter that stands by (its page sends a small slow picture), false for the one on air. nil leaves it out
+    /// (the presenter's laptop drives the room screen, or an older page ignores it).
+    static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil, standby: Bool? = nil) -> String {
         // "noDisplay" with either flag; "off" (the host hid the window while This Mac is chosen) only with `projector` true.
         let why = (reason == "noDisplay" || (projector && reason == "off")) ? #","reason":"\#(reason ?? "")""# : ""
-        return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true}"#
+        let role = standby.map { ",\"standby\":\($0)" } ?? ""
+        return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true\#(role)}"#
     }
     static let caps = capsAsking(fps: ProjectorPacing.normalFPS)
 }

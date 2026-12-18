@@ -51,7 +51,8 @@ const ACTIONS = {
   setPaused: (a) => { const on = bool(a.on); return on === null ? null : { on }; },          // on = paused: two people pressing Pause both mean "paused"
   setProjector: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   setSlideCamera: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
-  usePresentation: none, stopPresenting: none, removePresenter: none,
+  usePresentation: none, stopPresenting: none,
+  removePresenter: (a) => (a.slot === undefined ? {} : Number.isInteger(a.slot) && a.slot >= 1 && a.slot <= 4 ? { slot: a.slot } : null),   // which presenter slot (1..4); none = slot 1
   goToSlide: (a) => (Number.isInteger(a.to) && a.to >= 0 && a.to <= 100000 ? { to: a.to } : null),
   setJoinCard: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   clearQuestion: none,

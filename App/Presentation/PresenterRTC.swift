@@ -7,11 +7,15 @@
 //  new questions code starts the run again), publishes the presenters who knock (`knock` / `knock-gone`) and answers
 //  them (`allow` / `decline`), listens for
 //  the presenter page's signals (SSE `stream?role=host`, polling when the stream is down) and hands them to one
-//  `PresenterPeer`. One presenter at a time: a new `joined` or `bye` drops the old connection. The decisions (what a
-//  signal is, the host's state machine, retry waits) are in `StageRTCRules`; this file is the plumbing.
+//  `PresenterPeer`s. With the presenter's laptop as the room screen it is one presenter at a time (a new `joined` replaces the
+//  old connection); with This Mac or a hop device as the room screen up to four are let in together (stage-webrtc S28): one is on
+//  air and feeds the recording and the Projector, the others stand by and the host switches between them at once. The decisions
+//  (what a signal is, the host's state machine, retry waits, who is on air) are in `StageRTCRules` and `HotSwitchRules`; this
+//  file is the plumbing.
 //  Main actor for state; the network is async; libwebrtc lives in `PresenterPeer` on its own queue.
 //
 import Combine
+import CoreImage
 import Foundation
 
 @MainActor
@@ -25,6 +29,10 @@ final class PresenterRTC: ObservableObject {
     @Published private(set) var problem: String?
     /// Presenters waiting to be let in, oldest first (S12.4). Emptied when the run ends or restarts.
     @Published private(set) var knocks: [Knock] = []
+    /// The presenters let in, in slot order (several only while this Mac draws the room screen). The Screen row's tiles come from them.
+    @Published private(set) var presenters: [HotSwitchRules.Presenter] = []
+    /// The slot whose picture feeds the recording and the room screen; nil when nobody is on air (the host picks).
+    @Published private(set) var onAirSlot: Int?
 
     private let origin: String
     private let session: URLSession
@@ -34,7 +42,13 @@ final class PresenterRTC: ObservableObject {
     private var loop: Task<Void, Never>?
     private var questionsWatch: AnyCancellable?
     private var deckWatch: AnyCancellable?
-    private var peer: PresenterPeer?
+    private var peers: [Int: PresenterPeer] = [:]
+    /// Slots whose connection is up (ICE), for the link line when the host switches to one.
+    private var connectedSlots: Set<Int> = []
+    /// The name a knock gave, kept from the Allow until the presenter has joined: knock id -> slot and name.
+    private var allowing: [String: (slot: Int, name: String)] = [:]
+    private var placeWatch: AnyCancellable?
+    private var place = HopProjector.shared.place
     private var connectTimer: Task<Void, Never>?
     /// Runs while ICE has been `disconnected` and the card is not up yet (S18.5: only a drop that lasts shows it).
     private var cardTimer: Task<Void, Never>?
@@ -74,6 +88,8 @@ final class PresenterRTC: ObservableObject {
         guard !running else { return }
         running = true
         attachHop()
+        place = HopProjector.shared.place
+        placeWatch = HopProjector.shared.$place.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] p in self?.placeChanged(p) }
         kick.attach()
         questionsWatch = QuestionsService.shared.$teamCode
             .removeDuplicates()
@@ -95,6 +111,7 @@ final class PresenterRTC: ObservableObject {
         guard running else { return }
         running = false
         questionsWatch = nil
+        placeWatch = nil
         kick.detach()
         endRun()
         HopProjector.shared.reset()
@@ -106,18 +123,30 @@ final class PresenterRTC: ObservableObject {
     func allow(_ id: String) { answer(id, allow: true) }
     func decline(_ id: String) { answer(id, allow: false) }
 
+    /// The slot an Allow would give right now (nil: all four are taken), for the knock card's button words.
+    var slotForNextAllow: Int? { HotSwitchRules.slotForAllow(place: place, occupied: Set(presenters.map(\.slot))) }
+
     private func answer(_ id: String, allow: Bool) {
         guard running, let code = presenterCode, let c = QuestionsService.shared.credentials,
               let url = StageSignalRules.url(origin: origin, path: [code, "admit"]) else { return }
+        let knock = knocks.first { $0.id == id }
+        // A presenter takes a slot (the lowest free one while several may be in); a hop device does not.
+        var slot: Int?
+        if allow, knock?.isHop != true {
+            guard let free = slotForNextAllow else { problem = HotSwitchRules.fullTitle + "."; return }
+            slot = free
+            allowing[id] = (free, knock?.label ?? "")
+        }
         let mine = generation, key = c.hostKey, session = self.session
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = StageSignalRules.admitBody(id: id, allow: allow)
+        request.httpBody = StageSignalRules.admitBody(id: id, allow: allow, slot: slot)
         Task { [weak self] in
             let status = (try? await session.data(for: request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode } ?? 0
             guard let self, mine == self.generation else { return }
+            if !StageSignalRules.admitRemovesKnock(status: status) || !allow { self.allowing[id] = nil }
             if StageSignalRules.admitRemovesKnock(status: status) {
                 self.knocks = StageKnockRules.removing(id, from: self.knocks)
                 self.log("knock \(allow ? "allowed" : "declined") (\(status))")
@@ -129,21 +158,99 @@ final class PresenterRTC: ObservableObject {
 
     /// The host removes the presenter (S10.17): the peer closes, the service kills that presenter's token (`kick`: the page hears
     /// `bye` `removed`, and a reload has to knock again and be allowed), and the screen slot shows the calm card.
-    func removePresenter() {
+    /// `slot`: which presenter (the one on air when left out, or slot 1).
+    func removePresenter(slot wanted: Int? = nil) {
+        let slot = wanted ?? onAirSlot ?? 1
         guard running, let code = presenterCode, let c = QuestionsService.shared.credentials,
               let url = StageSignalRules.url(origin: origin, path: [code, "kick"]) else { return }
-        dropPeer(); move(.bye)
-        PresentationFeed.shared.presenterDisconnected()
-        log("presenter removed")
-        let mine = generation, key = c.hostKey, session = self.session
+        letGo(slot: slot)
+        log("presenter \(slot) removed")
+        postKick(url: url, key: c.hostKey, body: StageSignalRules.kickPresenterBody(slot: slot, reason: "removed"), failure: "The presenter could not be removed for good. Check the connection.")
+    }
+
+    /// The host switched the room screen to the presenter's laptop: the standby presenters are told plainly and disconnected.
+    private func endForLaptop(slot: Int) {
+        guard running, let code = presenterCode, let c = QuestionsService.shared.credentials,
+              let url = StageSignalRules.url(origin: origin, path: [code, "kick"]) else { return }
+        letGo(slot: slot)
+        log("presenter \(slot) ended: the room screen is the presenter's laptop again")
+        postKick(url: url, key: c.hostKey, body: StageSignalRules.kickPresenterBody(slot: slot, reason: HotSwitchRules.roomScreenReason), failure: nil)
+    }
+
+    /// One presenter is no longer in: its connection closes, it leaves the row, and if it was on air the screen slot shows the
+    /// calm card (nobody takes its place by themselves: the host picks).
+    private func letGo(slot: Int) {
+        let wasOnAir = slot == onAirSlot
+        dropPeer(slot: slot)
+        connectedSlots.remove(slot)
+        presenters.removeAll { $0.slot == slot }
+        if wasOnAir {
+            onAirSlot = HotSwitchRules.onAirAfterLeave(current: onAirSlot, left: slot)
+            move(.bye)
+            PresentationFeed.shared.presenterDisconnected()
+        }
+    }
+
+    private func postKick(url: URL, key: String, body: Data, failure: String?) {
+        let mine = generation, session = self.session
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
         Task { [weak self] in
             let status = (try? await session.data(for: request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode } ?? 0
-            guard let self, mine == self.generation, status != 200 else { return }
-            self.problem = "The presenter could not be removed for good. Check the connection."
+            guard let self, mine == self.generation, status != 200, let failure else { return }
+            self.problem = failure
         }
+    }
+
+    // MARK: Several presenters (stage-webrtc S28)
+
+    /// The host picked a presenter in the Screen row (or pressed its number key): it goes on air at once, no reconnect. The one that was
+    /// on air stands by. The recording and the Projector follow, because they only ever read the feed.
+    func putOnAir(_ slot: Int) {
+        guard running else { return }
+        let next = HotSwitchRules.onAirAfterPick(current: onAirSlot, picked: slot, inRoom: Set(presenters.map(\.slot)))
+        guard let next, next != onAirSlot else { return }
+        let old = onAirSlot
+        onAirSlot = next
+        log("presenter \(next) is on air now\(old.map { " (presenter \($0) stands by)" } ?? "")")
+        PresentationFeed.shared.presenterRejoined()   // the old picture goes; the new one replays its words and its last frame
+        move(.presenterJoined)
+        if connectedSlots.contains(next) { move(.iceConnected) }
+        refreshRoles()
+        let incoming = peers[next]
+        watchDeck(incoming)
+        if let old, let outgoing = peers[old] { outgoing.setOnAir(false) { incoming?.setOnAir(true) } } else { incoming?.setOnAir(true) }
+    }
+
+    /// A presenter's newest picture, for its tile in the Screen row.
+    func latestFrame(slot: Int) -> CIImage? { peers[slot]?.latestFrame }
+
+    /// Tells every page whether it stands by (nil: one presenter is the rule).
+    private func refreshRoles() {
+        for (slot, p) in peers { p.setStandby(HotSwitchRules.standbyFlag(slot: slot, onAir: onAirSlot, place: place)) }
+    }
+
+    private func placeChanged(_ next: HopRules.Place) {
+        place = next
+        guard running else { return }
+        if next == .presenterLaptop {
+            let cut = HotSwitchRules.cutForLaptop(inRoom: Set(presenters.map(\.slot)), onAir: onAirSlot)
+            if let keep = cut.keep, onAirSlot == nil, !cut.end.isEmpty { putOnAir(keep) }
+            for slot in cut.end { endForLaptop(slot: slot) }
+        }
+        refreshRoles()
+    }
+
+    private func watchDeck(_ p: PresenterPeer?) {
+        deckWatch = nil
+        guard let p else { return }
+        deckWatch = PresentationFeed.shared.$status
+            .compactMap { status -> Int? in if case .slides(_, let count) = status { return count }; return nil }
+            .removeDuplicates()
+            .sink { [weak p] count in p?.sendDeck(count: count) }
     }
 
     /// The hop device's ends (docs/specs/stage-hop.md): its signals go out marked for it, and the host's Remove or a switch back
@@ -189,7 +296,7 @@ final class PresenterRTC: ObservableObject {
     private func endRun() {
         generation += 1
         loop?.cancel(); loop = nil
-        dropPeer()
+        dropAllPeers()
         PresentationFeed.shared.presenterCleared()   // this session's presenter is gone for good: no old picture, no "disconnected"
         audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
         roomMissing = false; recreateFailures = 0
@@ -200,11 +307,11 @@ final class PresenterRTC: ObservableObject {
     /// `sameSession`: the service lost our code (a restart) and the same presenter will be back; otherwise it is a new session, which
     /// starts with nobody connected and nothing on screen.
     private func beginRun(audience: String, key: String, sameSession: Bool = false) {
-        let hadPresenter = peer != nil
+        let hadPresenter = !peers.isEmpty
         generation += 1
         let mine = generation
         loop?.cancel()
-        dropPeer()
+        dropAllPeers()
         if !sameSession { PresentationFeed.shared.presenterCleared(); HopProjector.shared.reset() } else { HopProjector.shared.roomLost(); if hadPresenter { PresentationFeed.shared.presenterDisconnected() } }
         // The same session with a code in hand keeps showing it: only the room behind it is made again (S22).
         let keptCode = sameSession ? presenterCode : nil
@@ -269,8 +376,8 @@ final class PresenterRTC: ObservableObject {
             case .gone:
                 // The service forgot the room (restart, expiry): make it again under the same code, at once (S22). The code
                 // stays shown; the presenter's page knocks again by itself.
-                let hadPresenter = peer != nil
-                knocks = []; dropPeer(); move(.codeLost)
+                let hadPresenter = !peers.isEmpty
+                knocks = []; dropAllPeers(); move(.codeLost)
                 HopProjector.shared.roomLost()
                 if hadPresenter { PresentationFeed.shared.presenterDisconnected() }
                 roomMissing = true; recreateFailures = 0
@@ -416,25 +523,38 @@ final class PresenterRTC: ObservableObject {
             lastSeq = seq
         }
         if signal.from == .hop { handleHop(signal.payload); return }
+        let slot = signal.slot
         switch signal.payload {
         case .joined:
             problem = nil
-            joinedAt = ProcessInfo.processInfo.systemUptime
-            dropPeer()
-            PresentationFeed.shared.presenterRejoined()
-            move(.presenterJoined)
-            armConnectTimer()
-            log("presenter joined")
+            let others = Set(presenters.map(\.slot))
+            dropPeer(slot: slot)
+            connectedSlots.remove(slot)
+            let name = allowing.values.first { $0.slot == slot }?.name ?? presenters.first { $0.slot == slot }?.name ?? ""
+            allowing = allowing.filter { $0.value.slot != slot }
+            presenters = (presenters.filter { $0.slot != slot } + [HotSwitchRules.Presenter(slot: slot, name: name)]).sorted { $0.slot < $1.slot }
+            onAirSlot = HotSwitchRules.onAirAfterJoin(current: onAirSlot, joined: slot, others: others)
+            if slot == onAirSlot {
+                joinedAt = ProcessInfo.processInfo.systemUptime
+                PresentationFeed.shared.presenterRejoined()
+                move(.presenterJoined)
+                armConnectTimer()
+            }
+            refreshRoles()
+            log("presenter \(slot) joined\(slot == onAirSlot ? "" : ", standing by")")
         case .offer(let sdp):
-            if peer == nil { makePeer() ; move(.presenterJoined); armConnectTimer() } else { move(.offerReceived) }
-            peer?.handleOffer(sdp: sdp)
+            if peers[slot] == nil {
+                makePeer(slot: slot)
+                if slot == onAirSlot { move(.presenterJoined); armConnectTimer() }
+            } else if slot == onAirSlot { move(.offerReceived) }
+            peers[slot]?.handleOffer(sdp: sdp)
         case .ice(let candidate, let mid, let index, _):
-            peer?.addRemoteCandidate(candidate: candidate, sdpMid: mid, sdpMLineIndex: index)
+            peers[slot]?.addRemoteCandidate(candidate: candidate, sdpMid: mid, sdpMLineIndex: index)
         case .bye:
-            guard peer != nil || link != .waiting else { return }
-            dropPeer(); move(.bye)
-            PresentationFeed.shared.presenterDisconnected()
-            log("presenter left")
+            let isOnAir = slot == onAirSlot
+            guard peers[slot] != nil || presenters.contains(where: { $0.slot == slot }) || (isOnAir && link != .waiting) else { return }
+            letGo(slot: slot)
+            log("presenter \(slot) left")
         case .knock, .knockGone:
             let next = StageKnockRules.applying(signal.payload, to: knocks)
             if next != knocks { knocks = next }
@@ -463,28 +583,42 @@ final class PresenterRTC: ObservableObject {
 
     // MARK: The peer
 
-    private func makePeer() {
+    private func makePeer(slot: Int) {
         let mine = generation
+        let several = HotSwitchRules.allowsSeveral(place: place)
+        let tag = several ? "[\(slot)] " : ""
         let p = PresenterPeer(
+            slot: slot,
+            onAir: slot == onAirSlot,
             joinedAt: joinedAt,
-            onSignal: { [weak self] payload in Task { @MainActor in self?.send(payload, generation: mine) } },
-            onEvent: { [weak self] event in Task { @MainActor in self?.peerEvent(event, generation: mine) } },
-            log: { [weak self] text in Task { @MainActor in self?.log(text) } })
-        peer = p
-        deckWatch = PresentationFeed.shared.$status
-            .compactMap { status -> Int? in if case .slides(_, let count) = status { return count }; return nil }
-            .removeDuplicates()
-            .sink { [weak p] count in p?.sendDeck(count: count) }
+            onSignal: { [weak self] payload in Task { @MainActor in self?.send(payload, generation: mine, slot: slot) } },
+            onEvent: { [weak self] event in Task { @MainActor in self?.peerEvent(event, slot: slot, generation: mine) } },
+            log: { [weak self] text in Task { @MainActor in self?.log(tag + text) } })
+        peers[slot] = p
+        p.setStandby(HotSwitchRules.standbyFlag(slot: slot, onAir: onAirSlot, place: place))
+        if slot == onAirSlot { watchDeck(p) }
     }
 
-    private func peerEvent(_ event: PresenterPeer.Event, generation mine: Int) {
-        guard mine == generation, peer != nil else { return }
+    private func peerEvent(_ event: PresenterPeer.Event, slot: Int, generation mine: Int) {
+        guard mine == generation, peers[slot] != nil else { return }
+        // A presenter that stands by only keeps its own state: nothing of it reaches the link line, the card or the feed.
+        guard slot == onAirSlot else {
+            switch event {
+            case .connected: connectedSlots.insert(slot)
+            case .disconnected: connectedSlots.remove(slot)
+            case .failed: connectedSlots.remove(slot); dropPeer(slot: slot); log("presenter \(slot) (standing by) lost its connection; its page will try again")
+            case .deckCountWanted: break
+            }
+            return
+        }
         switch event {
         case .connected:
+            connectedSlots.insert(slot)
             connectTimer?.cancel(); cardTimer?.cancel(); cardTimer = nil; problem = nil
             move(.iceConnected)
             PresentationFeed.shared.presenterReconnected()
         case .disconnected:
+            connectedSlots.remove(slot)
             // S18.5: the picture was coming and the link dropped for a moment: a card, not the last frame held still.
             // A normal 1-3 s blip holds the frame as before; the card waits for the drop to last.
             let wasUp = link == .connected
@@ -498,21 +632,34 @@ final class PresenterRTC: ObservableObject {
                 }
             }
         case .failed:
-            dropPeer(); move(.iceFailed)
+            connectedSlots.remove(slot)
+            dropPeer(slot: slot); move(.iceFailed)
             problem = "Couldn\u{2019}t connect to the presenter\u{2019}s browser. Is it on the same Wi-Fi?"
             PresentationFeed.shared.presenterDisconnected()
         case .deckCountWanted:
-            if PresentationFeed.shared.slideCount > 0 { peer?.sendDeck(count: PresentationFeed.shared.slideCount) }
+            if PresentationFeed.shared.slideCount > 0 { peers[slot]?.sendDeck(count: PresentationFeed.shared.slideCount) }
         }
     }
 
-    private func dropPeer() {
+    /// One presenter's connection closes. The link timers belong to the one on air.
+    private func dropPeer(slot: Int) {
+        if slot == onAirSlot {
+            connectTimer?.cancel(); connectTimer = nil
+            cardTimer?.cancel(); cardTimer = nil
+            deckWatch = nil
+        }
+        guard let old = peers.removeValue(forKey: slot) else { return }
+        DispatchQueue.global(qos: .utility).async { old.close() }
+    }
+
+    /// Everybody's connection closes and the row empties (the run ended or began again).
+    private func dropAllPeers() {
+        for slot in Array(peers.keys) { dropPeer(slot: slot) }
         connectTimer?.cancel(); connectTimer = nil
         cardTimer?.cancel(); cardTimer = nil
         deckWatch = nil
-        let old = peer
-        peer = nil
-        if let old { DispatchQueue.global(qos: .utility).async { old.close() } }
+        connectedSlots = []; allowing = [:]
+        presenters = []; onAirSlot = nil
     }
 
     private func armConnectTimer() {
@@ -527,10 +674,10 @@ final class PresenterRTC: ObservableObject {
 
     // MARK: Signals out
 
-    private func send(_ payload: StageSignal.Payload, generation mine: Int, toHop: Bool = false) {
+    private func send(_ payload: StageSignal.Payload, generation mine: Int, toHop: Bool = false, slot: Int = 1) {
         guard mine == generation, let code = presenterCode, let c = QuestionsService.shared.credentials,
               let url = StageSignalRules.url(origin: origin, path: [code, "signal"]) else { return }
-        let body = StageSignalRules.encode(payload, hop: toHop), key = c.hostKey, session = self.session
+        let body = StageSignalRules.encode(payload, hop: toHop, slot: slot), key = c.hostKey, session = self.session
         let previous = sendChain
         sendChain = Task { [weak self] in
             await previous?.value

@@ -89,7 +89,19 @@
   }
 
   // The presenter card carries a picture only while a presenter is there (the Mac sends none otherwise).
-  function presCard(on) { const c = st.slideCards.find((x) => x.isPresenter); if (!c) return; if (on) { c.thumb = "presenter"; c.thumbRev = (c.thumbRev || 0) + 1; } else { c.thumb = null; c.thumbRev = 0; } }
+  // ?presenters=3: Priya on air, Marcus and Lena standing by (hot switch between presenters), plus the own slides.
+  function threePresenters(s) {
+    s.slideCards = [{ id: "presenter", title: "Priya", isPresenter: true, onAir: true, standby: false, thumb: "presenter", thumbRev: 1 },
+      { id: "presenter2", title: "Marcus", isPresenter: true, onAir: false, standby: true },
+      { id: "presenter3", title: "Lena", isPresenter: true, onAir: false, standby: true }].concat(s.slideCards.filter((c) => !c.isPresenter));
+    return s;
+  }
+  // A pick among several presenters: the picked presenter feeds the room (on air), the others stand by; a slide on air puts all of them on standby.
+  function pickAmong(id) {
+    const many = st.slideCards.filter((c) => c.isPresenter).length > 1;
+    st.slideCards.forEach((c) => { c.onAir = c.id === id; if (many && c.isPresenter) { c.standby = c.id !== id; if (!c.standby) { c.thumb = "presenter"; c.thumbRev = (c.thumbRev || 0) + 1; } else { c.thumb = null; c.thumbRev = 0; } } });
+  }
+  function presCard(on) { const c = st.slideCards.find((x) => x.isPresenter && x.standby !== true) || st.slideCards.find((x) => x.isPresenter); if (!c) return; if (on) { c.thumb = "presenter"; c.thumbRev = (c.thumbRev || 0) + 1; } else { c.thumb = null; c.thumbRev = 0; } }
   function push() { st.macNow = now(); hooks.onState(++rev, JSON.parse(JSON.stringify(st))); }
   function nudge() { if (ROLE !== "moderator") hooks.onPreview(++previewN); }   // a moderator gets no live feed
   const q = (id) => st.questions.find((x) => x.id === id);
@@ -126,7 +138,7 @@
       case "clearQuestion": { const s = st.questions.find((x) => x.status === "shown"); if (s) s.status = "new"; st.shownQuestion = null; nudge(); break; }
       case "clip": message = "Clipped the last " + a.minutes + " min. " + (st.recording ? "It\u2019s in Recordings after the session." : "It\u2019s saved with this session."); break;
       case "pickLayout": st.layoutCards.forEach((c) => { c.selected = c.id === a.preset; }); nudge(); break;
-      case "pickSlide": st.slideCards.forEach((c) => { c.onAir = c.id === a.slideId; }); nudge(); break;
+      case "pickSlide": pickAmong(a.slideId); nudge(); break;
       case "removeSlide": st.slideCards = st.slideCards.filter((c) => c.id !== a.slideId); break;
       case "allowKnock": p.knock = null; presCard(true); p.connected = true; p.phase = "streaming"; p.text = "Safari on MacBook · Presenting on the room screen"; p.tone = "live"; break;
       case "declineKnock": p.knock = null; break;
@@ -254,7 +266,7 @@
   function stallNow() { if (saved) return; saved = hooks; const q = {}; for (const k of Object.keys(hooks)) q[k] = k === "toast" ? hooks[k] : () => {}; hooks = q; }
   function reconnect() { if (!saved) return; hooks = saved; saved = null; push(); }
   function start(h) {
-    hooks = h; st = seed();
+    hooks = h; st = seed(); if (/[?&]presenters=3/.test(location.search)) threePresenters(st);
     if (STALL) setTimeout(stallNow, 5000);
     setInterval(() => { if (hooks && hooks.onPing) hooks.onPing(); }, 20000);
     hooks.onCohosts([{ id: "me", name: "Ravi K", label: "Ravi K", role: ROLE, signedIn: true }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);

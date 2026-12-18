@@ -37,7 +37,7 @@
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
-    leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), stepBtn: $("stepBtn"), copyLink: $("copyLink"), stepNo: $("stepNo"), pic: $("pic"), steps: $("steps"), cap: $("cap"), fixBtn: $("fixBtn"), leftLine: $("leftLine"), arrows: $("arrows"), chipA: $("chipA"), chipB: $("chipB"), chipC: $("chipC"), liveStatus: $("liveStatus"),
+    leave: $("leaveBtn"), readyTitle: $("readyTitle"), readyLine: $("readyLine"), stoppedLine: $("stoppedLine"), stepBtn: $("stepBtn"), copyLink: $("copyLink"), stepNo: $("stepNo"), pic: $("pic"), steps: $("steps"), cap: $("cap"), fixBtn: $("fixBtn"), leftLine: $("leftLine"), arrows: $("arrows"), chipA: $("chipA"), chipB: $("chipB"), chipC: $("chipC"), liveStatus: $("liveStatus"), roleBadge: $("roleBadge"), roleLine: $("roleLine"),
     pill: $("pill"), pillText: $("pillText"), ctlBtn: $("ctlBtn"), allowHelp: $("allowHelp"), foot: document.querySelector("#ready .foot"), ctlNote: $("ctlNote"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
     ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
@@ -140,6 +140,8 @@
   let pc = null, videoTx = null, chan = { control: null, video: null, still: null, probe: null }, controlOpen = false;
   // The Projector, as the Mac's `caps` says it (S27): what the page acts on is `pdb.eff`, which moves only after the same caps held 2 s.
   let pdb = Rules.debounceCaps(null, null, 0), pdbTimer = 0, capsKnown = false, soLive = false, backUntil = 0, trackQuiet = false;
+  let demoRole = "";
+  let standby = false, roleKnown = false;          // hot switch (several presenters): the Mac's `caps.standby` (boolean only when the Mac draws the room screen)
   let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its Projector is open) / the connection check's verdict (S18)
   let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
   let macDataVideo = false, dataVideoOK = true;   // the Mac said it can decode the data path / it said it cannot (until the page reloads)
@@ -582,6 +584,8 @@
       capsKnown = true; capsDebounce({ projector: m.projector, reason: m.reason });
       if (scr === "connect") showConnect("live");
       macDataVideo = !!m.videoData; macStill = !!m.still; macCheck = !!m.check;
+      const wasStandby = standby, wasKnown = roleKnown; roleKnown = typeof m.standby === "boolean"; standby = m.standby === true;
+      if (standby !== wasStandby) standbyChanged(); if (roleKnown !== wasKnown || standby !== wasStandby) render();
       const before = targetFps(); macFps = (m.fps | 0) >= 60 ? 60 : 30; if (targetFps() !== before) fpsChanged(before);   // live: the Projector opened or closed
       if (macDataVideo && mode && presenting && stream && !dv) startVideo();
       checkMaybe();
@@ -601,7 +605,7 @@
 
   // The session is over for good (the Mac or another presenter ended it, or the code died): back to the code screen.
   function endSession(message, quiet) {
-    ended = true; connGen++; clearTimeout(retryTimer); capsKnown = false; pdb = Rules.debounceCaps(null, null, 0); clearTimeout(pdbTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
+    ended = true; connGen++; clearTimeout(retryTimer); capsKnown = false; standby = false; roleKnown = false; pdb = Rules.debounceCaps(null, null, 0); clearTimeout(pdbTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
@@ -799,7 +803,21 @@
       render();
     }
   }
-  function targetFps() { return Rules.targetFps(macFps, chkVerdict); }
+  function targetFps() { return Rules.targetFps(macFps, chkVerdict, standby); }
+  // On air <-> standing by, live and without reconnecting: the data video is set up again at the new size (a key frame at once, so
+  // the switch to on air shows a picture), the track fallback is tuned again, and no still goes while standing by.
+  function standbyChanged() {
+    console.info("greenroom: role", standby ? "standing by" : "on air");
+    if (dv) { dv.srcSize = ""; dv.forceKey = true; }
+    if (standby) { stillMotion(); sf = null; }
+    tune(true);
+  }
+  // What the data video sends right now: the ladder step, or the small slow standby picture.
+  function dvLevel(d, srcW, srcH) {
+    if (standby) { const s = Rules.standbyLevel(srcW, srcH); return { fps: s.fps, size: s.size, bitrate: s.bitrate }; }
+    const l = Rules.videoStep(d.step), size = Rules.fitSize(srcW, srcH, l.scale);
+    return { fps: l.fps, size, bitrate: size ? Rules.videoBitrate(size.w, size.h, d.step) : 0 };
+  }
   // The target changed (the Mac's `caps`, or the connection verdict): the steady encoder moves along the ladder at once, the
   // capture follows (a lower rate is not captured for nothing), and the track fallback is tuned again.
   function fpsChanged(before) {
@@ -873,7 +891,7 @@
   }
   // Does not close `frame` (the caller does). `force`: a key frame for the kept picture, whatever the frame rate.
   function dvEncode(d, frame, force) {
-    const now = performance.now(), l = Rules.videoStep(d.step);
+    const now = performance.now(), l = { fps: standby ? Rules.STANDBY.fps : Rules.videoStep(d.step).fps };
     const key = force || Rules.keyDue(d.forceKey, d.lastKeyAt, now);
     if (!d.configuring && (!d.enc || d.srcSize !== frame.displayWidth + "x" + frame.displayHeight)) { dvConfigure(d, frame.displayWidth, frame.displayHeight); return; }
     if (!d.enc || d.configuring || d.enc.state !== "configured") return;
@@ -914,9 +932,9 @@
   async function dvConfigure(d, srcW, srcH) {
     d.configuring = true; d.srcSize = srcW + "x" + srcH;
     try {
-      const l = Rules.videoStep(d.step), size = Rules.fitSize(srcW, srcH, l.scale);
+      const l = dvLevel(d, srcW, srcH), size = l.size;
       if (!size) throw new Error("no size");
-      const bitrate = Rules.videoBitrate(size.w, size.h, d.step);
+      const bitrate = l.bitrate;
       let cfg = null;
       const list = Rules.encoderConfigs(size.w, size.h, bitrate, l.fps);   // sharp text first (variable bitrate, quality latency), then plainer
       for (let i = encFrom; i < list.length; i++) {
@@ -955,10 +973,10 @@
     }, Rules.SILENT_MS);
   }
   function dvApplyStep(d) {      // frame rate is the feed's; bitrate changes in place; a new size is a new configuration
-    const l = Rules.videoStep(d.step), size = d.size && Rules.fitSize(parseInt(d.srcSize, 10), parseInt(d.srcSize.split("x")[1], 10), l.scale);
+    const l = d.size && d.srcSize ? dvLevel(d, parseInt(d.srcSize, 10), parseInt(d.srcSize.split("x")[1], 10)) : null, size = l && l.size;
     if (!size || !d.cfg) return;
     if (size.w !== d.size.w || size.h !== d.size.h) { d.srcSize = ""; return; }   // the next frame reconfigures
-    try { if (d.enc.state === "configured") { d.cfg = Object.assign({}, d.cfg, { bitrate: Rules.videoBitrate(size.w, size.h, d.step), framerate: l.fps }); d.enc.configure(d.cfg); } } catch (_) {}
+    try { if (d.enc.state === "configured") { d.cfg = Object.assign({}, d.cfg, { bitrate: l.bitrate, framerate: l.fps }); d.enc.configure(d.cfg); } } catch (_) {}
   }
   function dvOutput(d, chunk, meta) {
     if (d.stopped || dv !== d || d.channel.readyState !== "open") return;
@@ -1085,6 +1103,9 @@
     el.allowHelp.textContent = Rules.ALLOW.helpLine;
     el.allowHelp.hidden = !(step === "allow" && Rules.allowHelp({ waiting: allowSince > 0, since: allowSince, now: Date.now() }));
     el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm" || step === "plive");
+    { const rs = demoRole || (roleKnown ? (standby ? "standby" : "onair") : ""), rw = Rules.roleWords(rs);   // hot switch: only when the Mac says so
+      el.roleBadge.hidden = !rw.badge || el.liveStatus.hidden; el.roleBadge.textContent = rw.badge; el.roleBadge.dataset.role = rs;
+      el.roleLine.hidden = !rw.line || el.liveStatus.hidden; el.roleLine.textContent = rw.line; }
     const ctlWanted = !!(presenting && mode === "room" && (step === "go" || step === "lost" || step === "confirm"));
     const ctlMine = ctlWanted && !ctlIsOpen() && controller() === "controls";
     el.ctlBtn.hidden = !ctlMine; el.ctlNote.hidden = !(ctlMine && ctl.blocked);
@@ -1381,11 +1402,13 @@
     const sender = videoTx && videoTx.sender, track = stream && stream.getVideoTracks()[0];
     if (!sender || !track) return;
     const st = track.getSettings ? track.getSettings() : {};
-    const scale = Rules.scaleDown(st.width, st.height), fps = targetFps(), sig = scale + "|" + (st.frameRate || 0) + "|" + fps;
+    let scale = Rules.scaleDown(st.width, st.height); const fps = targetFps();
+    if (standby && st.width > 0) scale = Math.max(scale, st.width / Rules.STANDBY.width);   // about 320 wide while standing by
+    const sig = scale + "|" + (st.frameRate || 0) + "|" + fps + "|" + standby;
     if (!force && sig === lastTune) return;
     const p = sender.getParameters();
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-    const t = Rules.trackTune(fps); p.encodings[0].maxBitrate = t.maxBitrate; p.encodings[0].maxFramerate = t.maxFramerate; p.encodings[0].scaleResolutionDownBy = scale;
+    const t = Rules.trackTune(fps, standby); p.encodings[0].maxBitrate = t.maxBitrate; p.encodings[0].maxFramerate = t.maxFramerate; p.encodings[0].scaleResolutionDownBy = scale;
     p.degradationPreference = Rules.DEGRADATION;   // under a thin link, drop frames, not pixels
     sender.setParameters(p).then(() => { lastTune = sig; }).catch(() => {});
   }
@@ -1402,6 +1425,7 @@
   // When the picture changes the page says `motion` on the same channel; the Mac keeps the still until then.
   function stillAllowed() {
     const track = stream && stream.getVideoTracks()[0];
+    if (standby) return false;
     return Rules.stillAllowed({ macStill, presenting, channelOpen: !!(chan.still && chan.still.readyState === "open"), pathLive: !!(track && track.readyState === "live") });
   }
   function drawCanvas(w, h) {
@@ -1658,6 +1682,7 @@
       stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
       // The Projector, for screenshots: ?projector=1|0 (&reason=noDisplay, &back=1, &quiet=1). Pins what the Mac's `caps` would say.
       if (q.get("projector") !== null) { pdb = Rules.debounceCaps(null, { projector: q.get("projector") === "1", reason: q.get("reason") || "" }, Date.now()); capsKnown = true; }
+      if (q.get("role") === "onair" || q.get("role") === "standby") demoRole = q.get("role");   // ?role=onair|standby (with projector=1): pins the role badge
       if (q.get("back") === "1") backUntil = Date.now() + 36e5;
       if (q.get("quiet") === "1") trackQuiet = true;
       if (q.get("fake") === "letterbox" || bar.force) { fake = { fs: true, ext: true }; fakeLetterbox(); wasLive = true; mode = "room"; document.body.classList.add("fakeroom"); fakeButton(); }

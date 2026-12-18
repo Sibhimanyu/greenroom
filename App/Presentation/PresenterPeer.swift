@@ -49,6 +49,13 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         return RTCPeerConnectionFactory()
     }()
 
+    /// Which presenter slot this connection is (1 to 4, `HotSwitchRules`). With one presenter it is always 1.
+    let slot: Int
+    /// Hot switch (stage-webrtc S28): only the peer ON AIR feeds the screen slot, the cards, the host's slide and the console's numbers.
+    /// A peer that stands by keeps its newest picture (`lastFrame`, for a thumbnail and an instant switch) and the words the page said
+    /// that touch the feed (`pendingFeed`), and replays them the moment it goes on air. Set from outside at once, never queued.
+    private let onAir = LockedBox<Bool>(true)
+    private let lastFrame = LockedBox<CIImage?>(nil)
     private let queue = DispatchQueue(label: "greenroom.stage.rtc", qos: .userInitiated)
     private let work = DispatchQueue(label: "greenroom.stage.rtc.work", qos: .userInitiated)
     private let onSignal: (StageSignal.Payload) -> Void
@@ -94,10 +101,11 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenterRTC", isDirectory: true) }
 
-    init(joinedAt: Double = ProcessInfo.processInfo.systemUptime, onSignal: @escaping (StageSignal.Payload) -> Void, onEvent: @escaping (Event) -> Void, log: @escaping (String) -> Void) {
-        self.onSignal = onSignal; self.onEvent = onEvent; self.log = log
+    init(slot: Int = 1, onAir startsOnAir: Bool = true, joinedAt: Double = ProcessInfo.processInfo.systemUptime, onSignal: @escaping (StageSignal.Payload) -> Void, onEvent: @escaping (Event) -> Void, log: @escaping (String) -> Void) {
+        self.slot = slot; self.onSignal = onSignal; self.onEvent = onEvent; self.log = log
         self.firstPicture = LockedBox(FirstPictureClock(joinedAt: joinedAt))
         super.init()
+        onAir.store(startsOnAir)
     }
 
     // MARK: Signalling in
@@ -149,19 +157,23 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var lastCapsReason = ""                               // queue
     private var lastCapsProjector = false                         // queue
     private var capsSent = false                                  // queue
+    private var capsStandby: Bool?                                // queue: nil while one presenter is the rule
+    private var lastCapsStandby: Bool?                            // queue
     private var projectorObserver: NSObjectProtocol?              // queue
 
     func close() {
         queue.sync { [self] in
             guard !closed else { return }
             closed = true
-            PresenterChannel.shared.attachRTC(nil)
+            PresenterChannel.shared.attachRTC(owner: self, nil)
             hostSlideDetach()
             if let t = track, let r = renderer { t.remove(r) }
             track = nil; renderer = nil
             statsTimer?.cancel(); statsTimer = nil
-            Task { @MainActor in
-                PresenterVideoMonitor.shared.set(nil); PresenterVideoMonitor.shared.setSharp(false); PresenterVideoMonitor.shared.setConnection(nil, verdict: nil)
+            if onAir.load() {   // a peer that stood by never touched the console's numbers
+                Task { @MainActor in
+                    PresenterVideoMonitor.shared.set(nil); PresenterVideoMonitor.shared.setSharp(false); PresenterVideoMonitor.shared.setConnection(nil, verdict: nil)
+                }
             }
             PresentationFeed.shared.setStillHook(owner: self, nil)
             if let projectorObserver { NotificationCenter.default.removeObserver(projectorObserver) }
@@ -174,6 +186,85 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             pc = nil
             abandonUpload()
         }
+    }
+
+    // MARK: Hot switch (stage-webrtc S28)
+
+    private enum FeedKey { case hello, stop, room, quiet, share, crop }
+    /// What the page said that changes the feed, the newest of each kind, in the order to replay it (queue). `hello` starts a fresh
+    /// share and `stop` ends it, so each drops what came before.
+    private var pendingFeed: [(key: FeedKey, run: () -> Void)] = []
+    private var sharing = false          // queue: the page said hello and has not said stop since
+    private var pageShowsSlide = false   // queue: the page can show the host's slide
+    private var stillOpen = false        // queue
+    private var lastConnection: (line: String?, verdict: ConnectionCheckRules.Verdict?) = (nil, nil)   // queue: the console's Connection fact once this one is on air
+
+    /// Runs a feed change now when this peer is on air; always remembers it for the moment it goes on air (again).
+    private func feedEffect(_ key: FeedKey, _ run: @escaping () -> Void) {
+        switch key {
+        case .hello: pendingFeed = []; sharing = true
+        case .stop: pendingFeed = []; sharing = false
+        default: pendingFeed.removeAll { $0.key == key }
+        }
+        pendingFeed.append((key, run))
+        if onAir.load() { work.async(execute: run) }
+    }
+
+    /// A decoded picture (either road): kept for the thumbnail and a switch, and handed to the feed only while on air.
+    /// The page sends a small slow picture while it stands by, so what is kept is small too.
+    fileprivate func deliver(_ frame: CIImage) {
+        lastFrame.store(frame)
+        if onAir.load() { PresentationFeed.shared.offerFrame(frame) }
+    }
+
+    /// The newest picture (for the console's tile), nil before the first.
+    var latestFrame: CIImage? { lastFrame.load() }
+
+    /// Goes on air or stands by. The flag flips at once (so no old frame reaches the feed after the host's press); the rest follows on
+    /// the queue and `then` runs when it is done, so the host's pick can hand over in order (the one leaving first).
+    func setOnAir(_ on: Bool, then: (() -> Void)? = nil) {
+        onAir.store(on)
+        queue.async { [self] in
+            guard !closed else { then?(); return }
+            if on {
+                attachControlLinks()
+                if stillOpen { attachStillHook() }
+                for item in pendingFeed { work.async(execute: item.run) }
+                if sharing, let frame = lastFrame.load() { work.async { PresentationFeed.shared.offerFrame(frame) } }
+                onEvent(.deckCountWanted)
+                let connection = lastConnection
+                Task { @MainActor in   // the console's numbers are this presenter's now; its own stats fill in within a second
+                    PresenterVideoMonitor.shared.set(nil); PresenterVideoMonitor.shared.setSharp(false)
+                    PresenterVideoMonitor.shared.setConnection(connection.line, verdict: connection.verdict)
+                }
+                log("on air")
+            } else {
+                PresenterChannel.shared.attachRTC(owner: self, nil)
+                hostSlideDetach()
+                PresentationFeed.shared.setStillHook(owner: self, nil)
+                log("standing by")
+            }
+            sendCaps()
+            then?()
+        }
+    }
+
+    /// The caps word for this page: nil (one presenter, the laptop is the room screen), or whether it stands by.
+    func setStandby(_ standby: Bool?) { queue.async { [self] in capsStandby = standby; if !closed { sendCaps() } } }
+
+    /// The cards, the host's slide and the page's other lines to the Mac's feed: only the one on air has them.
+    private func attachControlLinks() {
+        guard onAir.load(), let box = control else { return }
+        PresenterChannel.shared.attachRTC(owner: self) { text in box.send(text: text) }
+        HostSlideMirror.shared.setObserver(owner: self) { [weak self] id in self?.queue.async { self?.hostSlideChanged(id) } }
+        if pageShowsSlide {
+            PresentationFeed.shared.setPageShowsSlide(true)
+            if let action = hostLink.pageCanShow(current: HostSlideMirror.shared.current) { sendHostSlide(action) }
+        }
+    }
+
+    private func attachStillHook() {
+        PresentationFeed.shared.setStillHook(owner: self) { [weak self] event in self?.queue.async { self?.stillEvent(event) } }
     }
 
     /// The deck's slide count changed (or the page asked): tells the page.
@@ -206,16 +297,15 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case "control":
             control = Outbox(channel: channel, queue: queue)
             // Cards that were up before the presenter joined go to the page now, and stay in sync after.
-            let box = control
-            PresenterChannel.shared.attachRTC { text in box?.send(text: text) }
-            HostSlideMirror.shared.setObserver(owner: self) { [weak self] id in self?.queue.async { self?.hostSlideChanged(id) } }
+            attachControlLinks()
             sendCaps()   // the page may use the steady data path (S15), and 60 fps while the Projector is open (S18)
             watchProjector()
-            onEvent(.deckCountWanted)
+            if onAir.load() { onEvent(.deckCountWanted) }
         case "slides": slides = Outbox(channel: channel, queue: queue)
         case "video": videoOut = Outbox(channel: channel, queue: queue)
         case "still":
-            PresentationFeed.shared.setStillHook(owner: self) { [weak self] event in self?.queue.async { self?.stillEvent(event) } }
+            stillOpen = true
+            if onAir.load() { attachStillHook() }
         case "probe": break
         case "upload": break
         default: log("ignored an unknown channel: \(label)")
@@ -244,7 +334,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         queue.async { [self] in
             guard !closed else { return }
             if label == "upload" { abandonUpload() }
-            if label == "control" { PresenterChannel.shared.attachRTC(nil); hostSlideDetach() }
+            if label == "control" { PresenterChannel.shared.attachRTC(owner: self, nil); hostSlideDetach() }
             if label == "video", videoPath == .data { dataVideoEnded() }
         }
     }
@@ -253,21 +343,21 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     private func controlText(_ text: String) {
         switch StageControlMessage.parse(text) {
-        case .goTo(let n): work.async { PresentationFeed.shared.goTo(slide: n) }
+        case .goTo(let n): if onAir.load() { work.async { PresentationFeed.shared.goTo(slide: n) } }
         case .hello(let said):
             mode = said; log("presenter says hello (\(said))")
             firstPicture.withLock { $0.hello(now: ProcessInfo.processInfo.systemUptime) }
-            work.async { PresentationFeed.shared.presenterHello() }
-        case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
-        case .room(let lost): log("room screen \(lost ? "lost the slides" : "has the slides")"); work.async { PresentationFeed.shared.presenterRoom(lost: lost) }
-        case .quiet(let on): log("presenter's capture is \(on ? "quiet" : "moving again")"); work.async { PresentationFeed.shared.presenterQuiet(on: on) }
-        case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
+            feedEffect(.hello) { PresentationFeed.shared.presenterHello() }
+        case .stop: log("presenter pressed Stop"); feedEffect(.stop) { PresentationFeed.shared.presenterStopped() }
+        case .room(let lost): log("room screen \(lost ? "lost the slides" : "has the slides")"); feedEffect(.room) { PresentationFeed.shared.presenterRoom(lost: lost) }
+        case .quiet(let on): log("presenter's capture is \(on ? "quiet" : "moving again")"); feedEffect(.quiet) { PresentationFeed.shared.presenterQuiet(on: on) }
+        case .share(let kind): feedEffect(.share) { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
         case .video(let path): setVideoPath(path)
         case .ping(let id): control?.send(text: ConnectionCheckRules.pong(id: id))
         case .check(let result): connectionChecked(result)
         case .timing(let timing): log(timing.logLine)
-        case .crop(let rect): work.async { PresentationFeed.shared.setPresenterCrop(rect) }
+        case .crop(let rect): feedEffect(.crop) { PresentationFeed.shared.setPresenterCrop(rect) }
         case .unknown: hostSlideText(text)
         }
     }
@@ -278,10 +368,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private func hostSlideText(_ text: String) {
         switch HostSlideRules.parse(text) {
         case .features:
+            pageShowsSlide = true
+            guard onAir.load() else { return }
             PresentationFeed.shared.setPageShowsSlide(true)
             if let action = hostLink.pageCanShow(current: HostSlideMirror.shared.current) { sendHostSlide(action) }
         case .need(let id):
-            guard hostLink.shouldSendPicture(for: id, current: HostSlideMirror.shared.current) else { return }
+            guard onAir.load(), hostLink.shouldSendPicture(for: id, current: HostSlideMirror.shared.current) else { return }
             work.async { [weak self] in
                 guard let picture = HostSlideMirror.shared.picture(for: id) else { return }
                 self?.queue.async {
@@ -349,7 +441,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         let kbps = PresenterVideoStatsRules.kbps(bytesBefore: before.sample.bytes, bytesNow: sample.bytes, seconds: seconds)
         let flowing = sample.bytes > before.sample.bytes && sample.width > 0
         let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit, path: .track, small: pageStats?.small ?? false, surface: pageStats?.surface) : nil
-        Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
+        if onAir.load() { Task { @MainActor in PresenterVideoMonitor.shared.set(quality) } }
         if wantLog, flowing {
             lastLogged = now
             log(PresenterVideoStatsRules.logLine(sample, kbps: kbps, lostDelta: sample.packetsLost - before.sample.packetsLost, page: pageStats))
@@ -360,7 +452,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         let now = ProcessInfo.processInfo.systemUptime
         let sample = dataStats.withLock { $0.take(now: now) }
         let quality = sample.map { StageConsoleRules.videoQuality(width: $0.width, height: $0.height, fps: $0.fps, kbps: $0.kbps, limit: pageStats?.limit, path: .data, small: pageStats?.small ?? false, surface: pageStats?.surface) }
-        Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
+        if onAir.load() { Task { @MainActor in PresenterVideoMonitor.shared.set(quality) } }
         if wantLog, let sample {
             lastLogged = Date()
             log(PresenterVideoWords.dataLogLine(sample, kbpsText: PresenterVideoStatsRules.rate(kbps: sample.kbps), page: pageStats))
@@ -385,11 +477,11 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         let d = WifiCamDecoder(label: "Presenter video", steady: true)
         let size = FeedSize()
         let stats = dataStats, clock = firstPicture
-        d.onPicture = { [log] buffer in
+        d.onPicture = { [log, weak self] buffer in
             if let line = clock.withLock({ $0.picture(now: ProcessInfo.processInfo.systemUptime) }) { log(line) }
             if let line = size.changed(CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))) { log(line) }
             stats.withLock { $0.pictureShown(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer)) }
-            PresentationFeed.shared.offerFrame(CIImage(cvPixelBuffer: buffer))
+            self?.deliver(CIImage(cvPixelBuffer: buffer))
         }
         d.onNeedKeyframe = { [weak self] in self?.queue.async { self?.askForKeyFrame(force: true) } }
         d.onDropped = { stats.withLock { $0.frameDropped() } }
@@ -421,7 +513,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         let d = makeDecoder()
         if lastConfigSize != "\(cfg.width)x\(cfg.height)" {
             lastConfigSize = "\(cfg.width)x\(cfg.height)"; assembler.reset()
-            work.async { PresentationFeed.shared.stillMotion() }   // another picture size: the still belongs to the old one
+            if onAir.load() { work.async { PresentationFeed.shared.stillMotion() } }   // another picture size: the still belongs to the old one
         }
         d.configure(cfg)
     }
@@ -454,7 +546,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private func stillText(_ text: String) {
         if StillRules.isMotion(text) {   // the page is the one judge of change: the still goes, the video shows
             stillParts.reset()
-            work.async { PresentationFeed.shared.stillMotion() }
+            if onAir.load() { work.async { PresentationFeed.shared.stillMotion() } }
             return
         }
         guard let header = StillHeader.parse(text) else { stillParts.reset(); return }
@@ -472,7 +564,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
                     return
                 }
                 self?.queue.async { self?.log("Presenter video: sharp still \(header.width)x\(header.height) \(header.mime == "image/png" ? "PNG" : "JPEG") \(bytes.count / 1024) KB") }
-                PresentationFeed.shared.offerStill(image)
+                if self?.onAir.load() == true { PresentationFeed.shared.offerStill(image) }
             }
         }
     }
@@ -506,10 +598,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         let facts = PresentationFeed.shared.capsFacts
         let fps = ProjectorPacing.targetFPS(projectorOpen: open, verdict: lastVerdict)
         let reason = facts.reason?.rawValue ?? ""
-        guard fps != lastCapsFPS || open != lastCapsProjector || facts.projector != lastCapsFlag || reason != lastCapsReason || !capsSent else { return }
-        capsSent = true; lastCapsFPS = fps; lastCapsProjector = open; lastCapsFlag = facts.projector; lastCapsReason = reason
-        log("asked the page for \(fps) fps, projector \(facts.projector ? "on" : "off")\(reason.isEmpty ? "" : " (\(reason))").")
-        control?.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue))
+        guard fps != lastCapsFPS || open != lastCapsProjector || facts.projector != lastCapsFlag || reason != lastCapsReason || capsStandby != lastCapsStandby || !capsSent else { return }
+        capsSent = true; lastCapsFPS = fps; lastCapsProjector = open; lastCapsFlag = facts.projector; lastCapsReason = reason; lastCapsStandby = capsStandby
+        log("asked the page for \(fps) fps, projector \(facts.projector ? "on" : "off")\(reason.isEmpty ? "" : " (\(reason))")\(capsStandby.map { $0 ? ", standing by" : ", on air" } ?? "").")
+        control?.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue, standby: capsStandby))
     }
 
     private func watchProjector() {
@@ -525,7 +617,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         sendCaps()
         let line = ConnectionCheckRules.line(result)
         let verdict = result.verdict
-        Task { @MainActor in PresenterVideoMonitor.shared.setConnection(line, verdict: verdict) }
+        lastConnection = (line, verdict)
+        if onAir.load() { Task { @MainActor in PresenterVideoMonitor.shared.setConnection(line, verdict: verdict) } }
     }
 
     // MARK: slides
@@ -556,6 +649,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         switch step {
         case .nothing, .write: break
         case .begin(_, let size):
+            guard onAir.load() else { failUpload("The host has not put you on air yet. Share your screen instead."); return }
             if let no = PresenterRules.uploadRefusal(busy: uploadBusy, freeBytes: Self.freeBytes()) {
                 failUpload(no.text, keepBusy: no.status == 409); return
             }
@@ -634,10 +728,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             guard !closed, track !== newTrack else { return }
             if let old = track, let renderer { old.remove(renderer) }
             let size = FeedSize(), clock = firstPicture
-            let r = PresenterVideoRenderer { [log] frame in
+            let r = PresenterVideoRenderer { [log, weak self] frame in
                 if let line = clock.withLock({ $0.picture(now: ProcessInfo.processInfo.systemUptime) }) { log(line) }
                 if let line = size.changed(frame.extent.size) { log(line) }
-                PresentationFeed.shared.offerFrame(frame)
+                self?.deliver(frame)
             }
             renderer = r; track = newTrack
             startStatsTimer()

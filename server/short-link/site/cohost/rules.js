@@ -349,8 +349,8 @@
   Rules.needsSignIn = (role, signedIn) => role === "operator" && signedIn === false;
   Rules.isSigninRefusal = (status, body) => status === 403 && !!body && body.code === Rules.SIGNIN_CODE;
   Rules.SEATS = { operator: 2 };   // moderators have no cap
-  const MOD_CAPS = ["questions", "questionShow", "notes", "messages", "audience"];   // no live feed for a moderator: no "preview", no "levels"
-  const OP_CAPS = MOD_CAPS.concat(["rename", "preview", "record", "layout", "screen", "slides", "presenter", "addPresenter", "projector", "joinCard", "clip", "cameras", "sound", "startFresh", "levels", "fullPreview"]);
+  const MOD_CAPS = ["questions", "questionShow", "notes", "messages", "audience", "joinCard"];   // no live feed for a moderator: no "preview", no "levels"
+  const OP_CAPS = MOD_CAPS.concat(["rename", "preview", "record", "layout", "screen", "slides", "presenter", "addPresenter", "projector", "clip", "cameras", "sound", "startFresh", "levels", "fullPreview"]);
   Rules.CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
   Rules.can = (role, cap) => (Rules.CAPS[role] || []).indexOf(cap) >= 0;
   Rules.roleOf = (r) => (r === "moderator" || r === "host" ? r : "operator");   // an older Mac names no role: that is an operator
@@ -517,11 +517,20 @@
     if (res && res.ok) return { act: "drop" };
     const status = (res && res.status) || 0;
     if (status === 0) return { act: "keep", item: Object.assign({}, item, { state: "sending" }) };
+    // Someone changed the note while it was being edited: stop and let the person choose (Keep theirs / Use mine).
+    if (status === 409 && res.conflict && res.current) return { act: "keep", item: Object.assign({}, item, { state: "conflict", error: "", theirs: res.current }) };
     if (status === 429 || status >= 500) {
       const tries = (item.tries || 0) + 1;
       return { act: "keep", item: Object.assign({}, item, { tries, state: tries >= Rules.OUTBOX_TRIES ? "failed" : "sending", error: tries >= Rules.OUTBOX_TRIES ? Rules.failText(status, res.error) : "" }) };
     }
     return { act: "keep", item: Object.assign({}, item, { state: "failed", error: Rules.failText(status, res && res.error) }) };
+  };
+  // "Use mine": the same words again, now from the version that is there, forced. "Keep theirs" is a plain drop.
+  Rules.outboxUseMine = (item) => Object.assign({}, item, { state: "sending", tries: 0, error: "", force: true, base: item.theirs && item.theirs.editedAt != null ? item.theirs.editedAt : null, theirs: undefined });
+  // The body of a note edit or delete: the version it was edited from rides along so the server can tell a clash.
+  Rules.noteChangeBody = (item) => {
+    if (item.kind === "noteEdit") { const b = { cid: item.cid, text: item.text }; if (item.base !== undefined) b.base = item.base; if (item.force) b.force = true; return b; }
+    return { cid: item.cid, deleted: item.kind === "noteDelete" };
   };
   Rules.outboxRetry = (item) => Object.assign({}, item, { state: "sending", tries: 0, error: "" });
   // Oldest first, only those still to send and not already on their way.
@@ -535,10 +544,11 @@
     items.forEach((i) => {
       if (i.kind === "note") return;
       if (i.kind === "noteReact") { list = list.map((n) => (n.id !== i.noteId ? n : Object.assign({}, n, { reactions: Rules.applyReaction(n.reactions, me || {}, i.reaction, i.on) }))); return; }
+      if (i.state === "conflict") { mark[i.noteId] = i; return; }   // the note shows what is there now; the choice is under it
       list = list.map((n) => (n.id !== i.noteId ? n : Object.assign({}, n, i.kind === "noteEdit" ? { text: i.text, editedAt: i.at } : { deleted: i.kind === "noteDelete" && i.state === "sending" })));
       mark[i.noteId] = i;
     });
-    const rows = Rules.noteRows(list, me, opts).map((r) => (mark[r.id] ? Object.assign(r, { pending: mark[r.id].state, cid: mark[r.id].cid, error: mark[r.id].error }) : r));
+    const rows = Rules.noteRows(list, me, opts).map((r) => (mark[r.id] ? Object.assign(r, { pending: mark[r.id].state, cid: mark[r.id].cid, error: mark[r.id].error, mine: mark[r.id].state === "conflict" ? mark[r.id].text : undefined }) : r));
     const name = String((me && me.name) || "You");
     items.filter((i) => i.kind === "note").forEach((i) => rows.push({
       id: "o:" + i.cid, cid: i.cid, pending: i.state, error: i.error, text: String(i.text || ""), name, label: "You", initial: (name[0] || "?").toUpperCase(), isMe: true,
@@ -559,13 +569,17 @@
   Rules.NO_MAC_TYPES = ["note", "message", "question", "addQuestion", "editQuestion", "replyQuestion", "setEveryoneSees", "startFresh"];
   Rules.needsMac = (type) => Rules.NO_MAC_TYPES.indexOf(type) < 0;
   // The body of POST /question: {cid?, action, questionId?, text?, on?}. Actions: add edit reply show hide answered remove reopen restore clear everyoneSees startFresh.
-  Rules.QUESTION_ACTIONS = ["add", "edit", "reply", "show", "hide", "answered", "remove", "reopen", "restore", "clear", "everyoneSees", "startFresh"];
+  Rules.QUESTION_ACTIONS = ["add", "edit", "reply", "show", "hide", "answered", "remove", "reopen", "restore", "clear", "everyoneSees", "startFresh", "editing"];
   Rules.questionBody = (action, args, cid) => {
     const a = args || {}, b = { action };
     if (cid && action === "add") b.cid = cid;
     if (a.questionId != null && action !== "add" && action !== "clear" && action !== "everyoneSees" && action !== "startFresh") b.questionId = a.questionId;
     if ((action === "add" || action === "edit" || action === "reply") && a.text != null) b.text = a.text;
-    if (action === "everyoneSees") b.on = !!a.on;
+    if (action === "everyoneSees" || action === "editing") b.on = !!a.on;
+    // Two people at once: what was on screen when the person pressed Show, the words an edit started from, and "do it anyway".
+    if (action === "show" && a.expect !== undefined) b.expect = a.expect;
+    if (a.force === true && (action === "show" || action === "edit")) b.force = true;
+    if (action === "edit" && typeof a.base === "string") b.base = a.base;
     return b;
   };
   // The crew stream's `question` event {action, by, at, id?, text?, reply?, status?, cleared?, on?} applied to a snapshot as a fast local change;
@@ -585,7 +599,10 @@
       if (act === "edit") q.text = String(ev.text || "");
       else if (act === "reply") { if (ev.reply) q.reply = String(ev.reply); else delete q.reply; }
       else if (act === "show") { unshow(); q.status = "shown"; q.shownAt = ev.at; }
-      else if (act === "hide" || act === "reopen" || act === "restore") q.status = "new";
+      else if (act === "sync") { if (ev.status) q.status = ev.status; }   // the server's word for a call that changed nothing (hiding what was not on screen)
+      else if (act === "hide") { if (q.status === "shown") q.status = "new"; }
+      else if (act === "reopen") { if (q.status === "answered") q.status = "new"; }
+      else if (act === "restore") { if (q.status === "hidden") q.status = "new"; }
       else if (act === "answered") { q.status = "answered"; q.answeredAt = ev.at; }
       else if (act === "remove") q.status = "hidden";
       else return st;
@@ -593,6 +610,73 @@
     const on = list.filter((q) => q.status === "shown").sort((a, b) => (b.shownAt || 0) - (a.shownAt || 0))[0];
     return Object.assign({}, st, { questions: list, everyoneSees, shownQuestion: on ? { id: on.id, text: on.text, name: on.name } : null });
   };
+
+  // ---------- Two people at once (stage-cohost.md "Two people at once"). Everything here is pure: the caller passes the clock.
+  Rules.SLOT_NONE = "none";
+  Rules.firstName = (n) => String(n || "").trim().split(/\s+/)[0] || "Someone";
+  // Who, in a sentence: "The host" for the Mac, the first name for anyone else.
+  Rules.whoWords = (by) => (!by ? "Someone" : by.role === "host" ? "The host" : Rules.firstName(by.name));
+  // What the page saw on screen when it pressed Show: the id of the question on screen, or "none". Sent as `expect`.
+  Rules.slotExpect = (st) => { const on = ((st && st.questions) || []).filter((q) => q.status === "shown").sort(newer)[0]; return on ? String(on.id) : Rules.SLOT_NONE; };
+  // Debounce: the same press from the same person within `gap` ms is one press. last is {key, at}; returns {ok, last}.
+  Rules.DEBOUNCE_MS = 500;
+  Rules.pressGate = (last, key, now, gap) => (last && last.key === key && now - last.at < (gap == null ? Rules.DEBOUNCE_MS : gap) ? { ok: false, last } : { ok: true, last: { key, at: now } });
+  // A 409 from the server, as the page's calm note. kind: slot | edit | note. Returns {kind, text, mineLabel, theirsLabel, current}.
+  Rules.conflictNote = (kind, body) => {
+    const cur = (body && body.current) || {};
+    if (kind === "slot") {
+      const who = Rules.whoWords(cur.by);
+      return { kind, text: cur.id ? who + " just showed another question" : who + " just cleared the screen", mineLabel: "Show yours anyway", current: cur };
+    }
+    if (kind === "edit") return { kind, text: "This question changed while you were editing it", mineLabel: "Use mine", theirsLabel: "Keep theirs", current: cur };
+    return { kind: "note", text: "This note changed while you were editing it", mineLabel: "Use mine", theirsLabel: "Keep theirs", current: cur };
+  };
+  // "Shown by Meera S · 4:12": who put the question on screen (info is the server's {value, by, at}); empty unless it is about this one.
+  Rules.shownBy = (info, matches, opts) => {
+    if (!info || !info.by || !matches || !info.at) return "";
+    return "Shown by " + info.by.name + " \u00B7 " + Rules.wallClock(info.at, opts).replace(/^0/, "");
+  };
+  Rules.joinCardBy = (info, on, opts) => (on && info && info.value === true ? Rules.shownBy(info, true, opts) : "");
+  // The last five things anyone did, newest first: "Meera showed a question", "Arjun hid the join card".
+  Rules.ACTIVITY_WORDS = { "question.show": "showed a question", "question.hide": "hid the question", "question.clear": "cleared the question", "joinCard.on": "showed the join card", "joinCard.off": "hid the join card" };
+  Rules.activityLines = (list, opts) => (list || []).filter((e) => e && Rules.ACTIVITY_WORDS[e.kind]).slice(-5).reverse()
+    .map((e) => ({ text: Rules.whoWords(e.by) + " " + Rules.ACTIVITY_WORDS[e.kind], time: Rules.wallClock(e.at, opts).replace(/^0/, "") }));
+  // Who is editing a question. store: {questionId: {editors:[{id,name}], at}}, filled from the server's `presence` events and expiring
+  // 20 s after the last one (the server only repeats while the box stays open).
+  Rules.PRESENCE_MS = 20000;
+  Rules.PRESENCE_BEAT_MS = 8000;
+  Rules.presenceApply = (store, ev, now) => {
+    if (!ev || typeof ev.questionId !== "string") return store || {};
+    const next = Object.assign({}, store || {});
+    if (Array.isArray(ev.editors) && ev.editors.length) next[ev.questionId] = { editors: ev.editors.map((e) => ({ id: e.id, name: e.name })), at: now }; else delete next[ev.questionId];
+    return next;
+  };
+  Rules.presenceLoad = (list, now) => (list || []).reduce((s, p) => Rules.presenceApply(s, p, now), {});
+  Rules.editorsOn = (store, questionId, myId, now) => { const e = store && store[questionId]; return e && now - e.at < Rules.PRESENCE_MS ? e.editors.filter((x) => x.id !== myId) : []; };
+  Rules.editingText = (editors) => {
+    const n = (editors || []).map((e) => Rules.firstName(e.name));
+    return !n.length ? "" : n.length === 1 ? n[0] + " is editing" : n.length === 2 ? n[0] + " and " + n[1] + " are editing" : n[0] + " and " + (n.length - 1) + " others are editing";
+  };
+  // The page's own guess at what an action will do, applied at once and put back if the Mac or the server says no. Only the set actions;
+  // anything else is the Mac's to show. macNow is the Mac's clock (the take clock needs it for Pause).
+  Rules.optimistic = (st, type, args, macNow) => {
+    if (!st) return st;
+    const a = args || {}, on = !!a.on;
+    if (type === "setJoinCard") return st.showJoinCard === on ? st : Object.assign({}, st, { showJoinCard: on });
+    if (type === "setMacSound") return st.macSound === on ? st : Object.assign({}, st, { macSound: on });
+    if (type === "setProjector") return !st.projector || st.projector.lit === on ? st : Object.assign({}, st, { projector: Object.assign({}, st.projector, { lit: on }) });
+    if (type === "setCamera") return (st.cameras || []).some((c) => c.id === a.cameraId && c.on !== on) ? Object.assign({}, st, { cameras: st.cameras.map((c) => (c.id === a.cameraId ? Object.assign({}, c, { on }) : c)) }) : st;
+    if (type === "setPaused") {
+      if (!st.recording || !!st.paused === on || !Number.isFinite(macNow)) return st;
+      return on ? Object.assign({}, st, { paused: true, pausedAt: macNow })
+        : Object.assign({}, st, { paused: false, pausedTotalMs: (st.pausedTotalMs || 0) + Math.max(0, macNow - (st.pausedAt || macNow)), pausedAt: null });
+    }
+    return st;
+  };
+  // What a stop that found nothing to stop says, from the Mac's ack message.
+  Rules.ackNote = (ack) => (ack && ack.ok && typeof ack.message === "string" && ack.message ? ack.message : "");
+  // The pause control is a state target: pressing it means "paused" (or "not paused"), never "flip".
+  Rules.pauseAction = (st) => ({ act: "setPaused", args: { on: !(st && st.paused) } });
 
   // ---------- An action's life on the page (K6.1): sending -> received (the Mac got it) -> done. No `received` in 5 s: lost. No final answer in
   // 20 s after received: timeout. Both clocks stand still while the Mac is known to be offline.
@@ -621,7 +705,7 @@
     if (!c) return { step: null, tiles: [] };
     const on = c.macOnline, W = Rules.MAC_WAIT;
     const p = pres(st), pj = c.projector, tiles = [];
-    if (pj) tiles.push({ id: "projector", title: pj.title || "Projector", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "toggleProjector", args: {}, help: on ? pj.help || "" : W });
+    if (pj) tiles.push({ id: "projector", title: pj.title || "Projector", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "setProjector", args: { on: !pj.lit }, help: on ? pj.help || "" : W });
     tiles.push({ id: "joincard", title: "Join card", sub: st.showJoinCard ? "On" : "Off", on: !!st.showJoinCard, enabled: on, act: "setJoinCard", args: { on: !st.showJoinCard }, help: on ? "" : W });
     if (st.shownQuestion) tiles.push({ id: "clear", title: "Clear question", sub: String(st.shownQuestion.text || "").slice(0, 40), on: false, enabled: on, act: "clearQuestion", args: {}, kind: "action", help: on ? "" : W });
     tiles.push({ id: "note", title: "Note", sub: "Shared with the crew", on: false, enabled: true, local: "noteSheet", kind: "action" });   // notes work with the Mac offline

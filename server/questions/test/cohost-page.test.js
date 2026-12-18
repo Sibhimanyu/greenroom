@@ -616,8 +616,8 @@ test('the message toast shows the name and the first words', () => {
 
 // ---------- Roles (C10)
 test('role capabilities: operators run everything, moderators only the questions, notes and messages', () => {
-  const stage = ['record', 'layout', 'screen', 'slides', 'presenter', 'addPresenter', 'projector', 'joinCard', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview'];
-  const talk = ['questions', 'questionShow', 'notes', 'messages'];
+  const stage = ['record', 'layout', 'screen', 'slides', 'presenter', 'addPresenter', 'projector', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview'];
+  const talk = ['questions', 'questionShow', 'notes', 'messages', 'joinCard'];
   talk.forEach((c) => { ['host', 'operator', 'moderator'].forEach((r) => assert.strictEqual(R.can(r, c), true, r + ' ' + c)); });
   stage.forEach((c) => { assert.strictEqual(R.can('operator', c), true, 'operator ' + c); assert.strictEqual(R.can('host', c), true); assert.strictEqual(R.can('moderator', c), false, 'moderator ' + c); });
   assert.strictEqual(R.can('stranger', 'questions'), false); assert.strictEqual(R.can(undefined, 'record'), false);

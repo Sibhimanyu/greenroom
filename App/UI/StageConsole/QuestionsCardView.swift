@@ -58,6 +58,9 @@ struct QuestionsCardView: View {
         return VStack(alignment: .leading, spacing: 8) {
             header(started: started)
             audienceRow
+            ForEach([model.joinCardByLine, model.shownByLine, model.slotNote].compactMap { $0 }, id: \.self) { line in
+                Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if started, adding { addBox }
             if let note = model.questionsNote {
                 Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

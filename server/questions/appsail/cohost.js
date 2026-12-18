@@ -189,6 +189,42 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const hostActor = (room) => ({ id: 'host', role: 'host', name: (room.state && room.state.state && typeof room.state.state.hostName === 'string' && room.state.state.hostName) || 'Host' });
   const crewActor = (c) => ({ id: c.id, role: c.role || C.DEFAULT_ROLE, name: c.name });
   const whoOf = (a) => ({ id: a.id, name: a.name, role: a.role });
+
+  // ---- Two people at once: who put the question on screen and the join card there, the last few things anyone did, and who is editing.
+  // Kept in the room's memory, sent to the crew as a `slot` event and to the Mac as a nudge (seq 0, no SSE id).
+  const slotPayload = (room) => ({ question: C.slotView(room.slot), joinCard: C.slotView(room.joinCard), activity: C.activityRecent(room.activity) });
+  function publishSlot(room, now) {
+    const data = slotPayload(room);
+    send(room, 'slot', data);
+    hostNudge(room, 'slot', data, now);
+  }
+  const noteActivity = (room, kind, who, now) => C.activityPush(room.activity, { kind, by: who, at: now });
+  // A crew change of the on-screen question or the join card, with who did it.
+  function setSlot(room, which, value, who, now, kind) {
+    room[which] = { value, by: whoOf(who), at: now };
+    if (kind) noteActivity(room, kind, whoOf(who), now);
+    publishSlot(room, now);
+  }
+  // The Mac's own snapshot: a change nobody on the crew made was made at the Mac.
+  function reconcileFromState(room, st, now) {
+    const host = whoOf(hostActor(room));
+    let changed = false;
+    const seenQ = st && st.shownQuestion && st.shownQuestion.id != null ? String(st.shownQuestion.id) : null;
+    const q = C.reconcileSlot(room.slot, seenQ, now, host);
+    if (q !== room.slot) { room.slot = q; noteActivity(room, seenQ ? 'question.show' : 'question.hide', host, now); changed = true; }
+    if (st && typeof st.showJoinCard === 'boolean') {
+      const j = C.reconcileSlot(room.joinCard, st.showJoinCard, now, host);
+      if (j !== room.joinCard) { room.joinCard = j; noteActivity(room, st.showJoinCard ? 'joinCard.on' : 'joinCard.off', host, now); changed = true; }
+    }
+    if (changed) publishSlot(room, now);
+  }
+  const presenceFrame = (room, questionId, now) => ({ questionId, editors: C.presenceActive(room.presence, questionId, now) });
+  // One call at a time per room for question moderation, so a show/hide pair is decided against the screen as the one before it left it.
+  function qserial(room, fn) {
+    const run = room.qchain.then(fn, fn);
+    room.qchain = run.catch(() => {});
+    return run;
+  }
   // Stores the next version, then publishes it. Throws when the store fails (nothing is kept or sent then).
   async function commitRecord(room, store, actor, cid, rec) {
     const r = room.recs;
@@ -221,6 +257,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         prev = r.byId.get(noteId);
         if (!prev || prev.kind !== 'note') return err(404, 'That note is gone.');
         if (!C.canChangeNote(prev, actor)) return err(403, 'Only the author or the host can change this note.');
+        if (typeof v.deleted !== 'boolean') {
+          const clash = C.noteConflict({ base: v.base, force: v.force, prev });
+          if (clash) return out(409, { error: 'That note was changed while you were editing it.', conflict: true, kind: 'note', current: { ...prev, cid: undefined } });
+        }
       }
       if (kind === 'message') {
         if (v.to === actor.id) return err(400, 'You cannot message yourself.');
@@ -272,6 +312,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     rooms.delete(room.code);
   }
   function sweepRoom(room, now) {
+    for (const q of C.presenceSweep(room.presence, now)) send(room, 'presence', presenceFrame(room, q, now));
     for (const k of [...room.cohosts.values()]) {
       if (k.state === 'pending' && now - k.at >= C.KNOCK_TTL_MS) {
         k.state = 'expired'; k.at = now;
@@ -348,7 +389,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
   // ---- Question moderation by the crew, straight to the server (the Mac follows through the question stream). The same code as the
   // host's own calls (core.js) runs with `trusted`, after the role is checked here. A question must belong to this room's session.
-  async function questionCall(room, me, body, store, now, cache, notify) {
+  const questionCall = (room, me, body, store, now, cache, notify) => qserial(room, () => questionCallNow(room, me, body, store, now, cache, notify));
+  async function questionCallNow(room, me, body, store, now, cache, notify) {
     const v = C.validateQuestionCall(body);
     if (!v.ok) return err(400, v.error);
     const call = v.call;
@@ -390,6 +432,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const ids = await shownIds();
       if (!ids) return err(503, 'Try again in a moment.');
       for (const id of ids) { const r = await setStatus(id, 'new'); if (r.status !== 200) return fail(r); }
+      if (ids.length) setSlot(room, 'slot', null, me, now, 'question.clear');
       tell({ cleared: ids });
       return out(200, { ok: true, cleared: ids });
     }
@@ -397,7 +440,18 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const hit = cache && cache.findQuestion(call.questionId);
     const q = hit ? hit.q : await store.getQuestion(call.questionId);
     if (!q || q.session_code !== aud) return err(404, 'That question is gone.');
+    if (call.action === 'editing') {
+      const before = C.presenceActive(room.presence, q.id, now).map((x) => x.id).join(',');
+      C.presenceSet(room.presence, q.id, me, call.on, now);
+      if (C.presenceActive(room.presence, q.id, now).map((x) => x.id).join(',') !== before) send(room, 'presence', presenceFrame(room, q.id, now));
+      return out(200, { ok: true, id: q.id, editors: C.presenceActive(room.presence, q.id, now).filter((x) => x.id !== me.id) });
+    }
+    if (call.action === 'edit') {
+      const c = C.editConflict({ base: call.base, force: call.force, current: q.text });
+      if (c) return out(409, { error: 'That question was changed while you were editing it.', conflict: true, kind: 'edit', id: q.id, current: { text: c.current } });
+    }
     if (call.action === 'edit' || call.action === 'reply') {
+      if (call.action === 'edit' && C.presenceSet(room.presence, q.id, me, false, now) && !C.presenceActive(room.presence, q.id, now).some((x) => x.id === me.id)) send(room, 'presence', presenceFrame(room, q.id, now));
       const r = await run('POST', `/question/${q.id}/${call.action}`, { text: call.text });
       if (r.status !== 200) return fail(r);
       tell({ id: q.id, ...(call.action === 'edit' ? { text: r.body.text } : { reply: r.body.reply }) });
@@ -405,19 +459,31 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     }
     const to = C.Q_STATUS[call.action];
     const need = C.Q_FROM[call.action];
-    if (need && !need.includes(q.status)) return out(200, { ok: true, id: q.id, status: q.status, unchanged: true });
+    if (need && !need.includes(q.status)) return out(200, { ok: true, id: q.id, status: q.status, unchanged: true });   // hiding what is no longer on screen is no error
     if (q.status === to && call.action !== 'show') return out(200, { ok: true, id: q.id, status: to, unchanged: true });
     let cleared = [];
     if (call.action === 'show') {
       // Exactly one question is on the room screen: whatever else was shown goes back to new first, as on the Mac.
       const ids = await shownIds();
       if (!ids) return err(503, 'Try again in a moment.');
+      const clash = C.slotConflict({ expect: call.expect, force: call.force, shownIds: ids, targetId: q.id });
+      if (clash) {
+        const cur = C.slotView(room.slot);
+        const by = clash.currentId !== null && room.slot.value === clash.currentId ? cur.by : C.HOST_WHO;
+        return out(409, { error: 'Someone just put another question on screen.', conflict: true, kind: 'slot', current: { id: clash.currentId, by, at: by === cur.by ? cur.at : 0 } });
+      }
       cleared = ids.filter((id) => id !== q.id);
       for (const id of cleared) { const r = await setStatus(id, 'new'); if (r.status !== 200) return fail(r); }
-      if (q.status === 'shown') { tell({ id: q.id, status: 'shown', cleared }); return out(200, { ok: true, id: q.id, status: 'shown', cleared }); }
+      if (q.status === 'shown') {
+        if (cleared.length || room.slot.value !== q.id) setSlot(room, 'slot', q.id, me, now, 'question.show');
+        tell({ id: q.id, status: 'shown', cleared }); return out(200, { ok: true, id: q.id, status: 'shown', cleared });
+      }
     }
+    const wasShown = q.status === 'shown';
     const r = await setStatus(q.id, to);
     if (r.status !== 200) return fail(r);
+    if (call.action === 'show') setSlot(room, 'slot', q.id, me, now, 'question.show');
+    else if (wasShown) setSlot(room, 'slot', null, me, now, call.action === 'hide' ? 'question.hide' : null);
     tell({ id: q.id, status: to, cleared });
     return out(200, { ok: true, id: q.id, status: to, ...(cleared.length ? { cleared } : {}) });
   }
@@ -467,6 +533,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
           recs: newRecs(), storeCode: code, audienceCode: session.code, qcids: new Map(), store, hostSeenAt: now, macOn: false, hostRate: [],
+          slot: { value: null, by: null, at: 0 }, joinCard: { value: false, by: null, at: 0 }, activity: [], presence: {}, qchain: Promise.resolve(), hostAct: { actions: [] },
         });
       } else { const had = rooms.get(code); extend(had, now); had.store = store; had.hostSeenAt = now; macCheck(had, now); return out(200, { ok: true, created: false }); }
       return out(200, { ok: true, created: true });
@@ -536,6 +603,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         return out(200, { ok: true, ...pub, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
       }
 
+      // ================= the host's own question calls: the same door as the crew's (the Mac asks, the server decides against the screen)
+      if (b === 'question' && parts.length === 2 && method === 'POST' && hostOk(room, headers)) {
+        room.hostSeenAt = now;
+        return questionCall(room, { ...hostActor(room), rate: room.hostAct }, body, store, now, cache, notify);
+      }
+
       // ================= host calls
       if (['reactions', 'role', 'records', 'cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
           (b === 'thumb' && method === 'POST') || (b === 'upload' && method === 'GET') || (b === 'upload' && c && rest[1] === 'delete')) {
@@ -601,6 +674,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (room.stateAt && now - room.stateAt < C.RATE.stateMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.stateMinGapMs });
           room.state = { rev: v.rev, state: v.state }; room.stateAt = now;
           send(room, 'state', room.state);
+          reconcileFromState(room, v.state, now);
           return out(200, { ok: true, watching: watching(room) });
         }
         if (b === 'levels' && method === 'POST') {
@@ -699,6 +773,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const res = {
           rev: room.state ? room.state.rev : 0, previewN: room.preview && roleNow(me) !== 'moderator' ? room.preview.n : 0,
           acks: room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
+          slot: slotPayload(room), presence: C.presenceAll(room.presence, now),
           lastAck: room.ackSeq, cohosts: publicList(room), you: userPart(me, false), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
         };
         if (room.state && room.state.rev > rev) res.state = room.state.state;
@@ -724,6 +799,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         room.owners.set(v.action.id, me.id);
         while (room.owners.size > 400) room.owners.delete(room.owners.keys().next().value);
         const it = hostPush(room, 'action', { ...v.action, from: { id: me.id, name: me.name }, at: now }, now);
+        // The join card is on or off by whoever pressed last; say who (the Mac's next snapshot confirms it).
+        if (v.action.type === 'setJoinCard' && room.joinCard.value !== v.action.on) setSlot(room, 'joinCard', v.action.on, me, now, v.action.on ? 'joinCard.on' : 'joinCard.off');
         return out(200, { ok: true, seq: it.seq });
       }
 
@@ -815,6 +892,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     macCheck(room, now);
     res.write(macFrame(room, now));
     if (stream.reactionSet) res.write(C.frame('reactionSet', stream.reactionSet));
+    res.write(C.frame('slot', slotPayload(room)));
+    for (const p of C.presenceAll(room.presence, now)) res.write(C.frame('presence', p));
     if (stream.recordsAfter !== null && stream.recordsAfter !== undefined) for (const rec of recordsFor(room, stream.cohost.id, false, stream.recordsAfter)) res.write(C.frame('record', { record: rec }, rec.seq));
     announce(room, now);
     return true;

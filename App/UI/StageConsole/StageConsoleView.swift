@@ -143,6 +143,10 @@ struct StageConsoleModel {
     // On the screen
     var showJoinCard = false
     var shownQuestion: AudienceQuestion?
+    /// Two people at once: who showed the question and the join card, and the note when someone got there first.
+    var shownByLine: String?
+    var joinCardByLine: String?
+    var slotNote: String?
 
     // Questions
     var questions: [AudienceQuestion] = []

@@ -109,6 +109,9 @@
     const p = st.presenter;
     switch (type) {
       case "record": st.recording = true; st.paused = false; st.takeStartedAt = now(); st.pausedAt = null; st.pausedTotalMs = 0; break;
+      case "setPaused":
+        if (!!a.on === !!st.paused) break;   // already so: nothing to do
+        a = {}; // falls through to the flip below
       case "togglePause":
         if (st.paused) { st.pausedTotalMs += now() - st.pausedAt; st.pausedAt = null; st.paused = false; } else { st.paused = true; st.pausedAt = now(); }
         break;
@@ -118,6 +121,7 @@
         break;
       case "keepRecording": st.endAsk = null; clearTimeout(askTimer); break;
       case "toggleProjector": st.projector.lit = !st.projector.lit; break;
+      case "setProjector": st.projector.lit = !!a.on; break;
       case "setJoinCard": st.showJoinCard = !!a.on; break;
       case "clearQuestion": { const s = st.questions.find((x) => x.status === "shown"); if (s) s.status = "new"; st.shownQuestion = null; nudge(); break; }
       case "clip": message = "Clipped the last " + a.minutes + " min. " + (st.recording ? "It\u2019s in Recordings after the session." : "It\u2019s saved with this session."); break;
@@ -129,6 +133,7 @@
       case "stopPresenting": presCard(false); p.phase = "stopped"; p.text = "Presenter stopped"; p.tone = "quiet"; p.inRecording = false; break;
       case "removePresenter": presCard(false); p.connected = false; p.phase = "waiting"; p.text = "No presenter"; p.tone = "quiet"; p.slide = null; p.prevTarget = p.nextTarget = null; p.inRecording = false; break;
       case "usePresentation": p.inRecording = true; break;
+      case "setCamera": { const c = st.cameras.find((x) => x.id === a.cameraId); if (c) c.on = !!a.on; break; }
       case "toggleCamera": { const c = st.cameras.find((x) => x.id === a.cameraId); if (c) c.on = !c.on; break; }
       case "setMacSound": st.macSound = !!a.on; break;
       case "pickMic": st.micSelection = a.micId; break;

@@ -48,6 +48,9 @@ struct QuestionsPanel: View {
             }
             HomeTileToggleRow(title: "Show join card", isOn: $service.showJoinCard,
                               help: "Puts the QR code and the code on the presenter\u{2019}s screen and in the recording.")
+            ForEach([service.joinCardByLine, service.shownByLine, service.slotNote].compactMap { $0 }, id: \.self) { line in
+                Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let problem = service.problem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText)
                     .fixedSize(horizontal: false, vertical: true)

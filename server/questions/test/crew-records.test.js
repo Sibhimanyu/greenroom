@@ -382,8 +382,8 @@ test('roles: a moderator is refused every operator-only action with 403 "That ne
   let k = 0;
   const send = (who, type, extra = {}) => c.call('POST', `/${c.code}/action`, { query: who.q, body: { id: 'a' + (++k), rev: 1, type, ...extra } });
   const opOnly = [['record'], ['togglePause'], ['stopRecording'], ['keepRecording'], ['end'], ['pickLayout', { preset: 'p1' }], ['toggleCamera', { cameraId: 'cam' }],
-    ['usePresentation'], ['stopPresenting'], ['removePresenter'], ['goToSlide', { to: 1 }], ['setJoinCard', { on: true }], ['startFresh'], ['pickMic', { micId: 'm' }],
-    ['setMacSound', { on: true }], ['toggleProjector'], ['clip', { minutes: 1 }], ['pickSlide', { slideId: 's' }], ['toggleSlideCamera'], ['removeSlide', { slideId: 's' }],
+    ['usePresentation'], ['stopPresenting'], ['removePresenter'], ['goToSlide', { to: 1 }], ['startFresh'], ['pickMic', { micId: 'm' }],
+    ['setMacSound', { on: true }], ['toggleProjector'], ['setProjector', { on: true }], ['setPaused', { on: true }], ['setCamera', { cameraId: 'cam', on: true }], ['setSlideCamera', { on: true }], ['clip', { minutes: 1 }], ['pickSlide', { slideId: 's' }], ['toggleSlideCamera'], ['removeSlide', { slideId: 's' }],
     ['allowKnock', { knockId: 'k' }], ['declineKnock', { knockId: 'k' }]];
   for (const [type, extra] of opOnly) {
     const r = await send(mod, type, extra);
@@ -392,7 +392,7 @@ test('roles: a moderator is refused every operator-only action with 403 "That ne
     assert.strictEqual((await send(op, type, extra)).status, 200, 'operator ' + type);
   }
   const fine = [['question', { questionId: 'q1', action: 'show' }], ['clearQuestion'], ['replyQuestion', { questionId: 'q1', text: 'ok' }], ['editQuestion', { questionId: 'q1', text: 'ok' }],
-    ['addQuestion', { text: 'hi' }], ['setEveryoneSees', { on: true }], ['note', { text: 'a note' }]];
+    ['addQuestion', { text: 'hi' }], ['setEveryoneSees', { on: true }], ['setJoinCard', { on: true }], ['note', { text: 'a note' }]];
   for (const [type, extra] of fine) assert.strictEqual((await send(mod, type, extra)).status, 200, 'moderator ' + type);
   assert.strictEqual((await send(mod, 'nope')).status, 400);
   // nothing the refused moderator sent reached the Mac
@@ -454,8 +454,8 @@ test('the capability table: every action type has a capability, and it matches C
   assert.ok(C.ACTION_CAP.addSlide);
   assert.strictEqual(C.MAX_OPERATORS, 2);
   assert.strictEqual(C.MAX_MODERATORS, 200);
-  for (const cap of ['questions', 'notes', 'messages', 'preview']) for (const r of ['host', 'operator', 'moderator']) assert.ok(C.can(r, cap), r + ' ' + cap);
-  for (const cap of ['record', 'layout', 'screen', 'slides', 'presenter', 'projector', 'joinCard', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']) {
+  for (const cap of ['questions', 'notes', 'messages', 'preview', 'joinCard']) for (const r of ['host', 'operator', 'moderator']) assert.ok(C.can(r, cap), r + ' ' + cap);
+  for (const cap of ['record', 'layout', 'screen', 'slides', 'presenter', 'projector', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']) {
     assert.ok(C.can('host', cap) && C.can('operator', cap), cap);
     assert.ok(!C.can('moderator', cap), 'moderator ' + cap);
   }

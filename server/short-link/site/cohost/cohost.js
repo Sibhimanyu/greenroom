@@ -37,6 +37,8 @@
   let joinRole = null, builtRole = null;
   let dm = R.dmStore(), dmPeer = null, dmDrafts = {}, nEdit = null, nEditDraft = "", nUndo = null, stickNext = false;
   let layout = null, page = null, stageTab = "show", recMenu = false, sideOpen = false, rxOpen = null, pipHidden = false, pipMini = window.innerWidth < 1360, pipPos = null, qnDraft = "", titleEdit = null, titleDraft = "", titleLocal = null, rx = { enabled: true, emoji: R.AUDIENCE_DEFAULT.slice(), recent: {}, total: {} }, slotPick = null, qMode = "top", qPile = "open", qReply = null, qDraft = "", qAddDraft = "", qUndo = null, qOpen = new Set(), armed = null, shownConsole = false;
+  // Two people at once: who put the question and the join card on screen, the last things anyone did, who is editing, a note about a clash.
+  let slotInfo = { question: null, joinCard: null, activity: [] }, presence = {}, qConflict = null, lastPress = null, editBeat = 0, editBeatId = null;
   const pending = new Map();                // action id -> {key, type, timer, args, ack}  (ack: Rules.ackStart..., see K6.1)
   // Crew data (docs/specs/crew-catalyst-sync.md): records from the server, the outbox of unsent notes/messages, and whether the Mac is there.
   let recs = R.recStore(), outbox = [], macState = null, lastCatch = 0;
@@ -223,7 +225,7 @@
       };
       const on = (name, fn) => es.addEventListener(name, (ev) => { if (gen !== streamGen) return; lastEvt = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } fn(m); });
       on("ping", () => {}); on("state", (m) => onState(m.rev, m.state)); on("preview", (m) => onPreview(m.n)); on("cohosts", (m) => onCohosts(m.cohosts));
-      on("dm", onDm); on("question", onQuestion); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason); endScreen(b.title, b.text, false); });
+      on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason); endScreen(b.title, b.text, false); });
     }
     clearInterval(pollTimer);
     pollTimer = setInterval(() => { if (gen === streamGen && !esOpen) poll(gen); }, 1000);
@@ -268,6 +270,8 @@
     if (j.state && Number.isInteger(j.rev)) onState(j.rev, j.state);
     if (j.you && typeof j.you.signedIn === "boolean") knownSigned = j.you.signedIn;
     if (j.cohosts) onCohosts(j.cohosts);
+    if (j.slot) onSlot(j.slot);
+    if (j.presence) { presence = R.presenceLoad(j.presence, Date.now()); update(); }
     if (Number.isInteger(j.previewN)) onPreview(j.previewN);
     (j.acks || []).forEach(onAck);
   }
@@ -282,6 +286,23 @@
     if (!shownConsole) { shownConsole = true; screen("console"); buildLayout(true); }
     update();
   }
+  function onSlot(m) { if (!m) return; slotInfo = { question: m.question || null, joinCard: m.joinCard || null, activity: Array.isArray(m.activity) ? m.activity : [] }; update(); }
+  function onPresence(m) { presence = R.presenceApply(presence, m, Date.now()); update(); }
+  // "Shown by Meera S · 4:12" under the question that is on the room screen; the join card's line is the same words.
+  const shownByHtml = (qid) => { const t = R.shownBy(slotInfo.question, !!slotInfo.question && String(slotInfo.question.value) === String(qid)); return t ? '<div class="by shown-by">' + esc(t) + "</div>" : ""; };
+  const joinCardSub = (st) => (st.showJoinCard && R.joinCardBy(slotInfo.joinCard, true)) || "Shows how to ask a question";
+  // The last five things anyone did, on the operator's Stage page and the moderator's Overview.
+  const activityHtml = () => { const l = R.activityLines(slotInfo.activity); return l.length ? '<ul class="activity" aria-label="Recent activity">' + l.map((e) => "<li><span>" + esc(e.text) + "</span><time>" + esc(e.time) + "</time></li>").join("") + "</ul>" : ""; };
+  // The Stage page's note on what the room screen shows and who put it there, with the activity under it.
+  const roomScreenHtml = (st) => {
+    const q = (st.questions || []).filter((x) => x.status === "shown")[0], act = activityHtml();
+    if (!q && !st.showJoinCard && !act) return "";
+    return '<div class="aud-h"><b>Room screen</b></div>' + (q ? '<div class="rs-line"><span class="eyebrow">Question</span><p>' + esc(q.text) + "</p>" + shownByHtml(q.id) + "</div>" : "") +
+      (st.showJoinCard ? '<div class="rs-line"><span class="eyebrow">Join card</span>' + (R.joinCardBy(slotInfo.joinCard, true) ? '<div class="by shown-by">' + esc(R.joinCardBy(slotInfo.joinCard, true)) + "</div>" : "<p>On</p>") + "</div>" : "") + act;
+  };
+  const editorsOn = (id) => R.editorsOn(presence, id, myId, Date.now());
+  // "Arjun is editing", on the question's row and in its detail.
+  const editingChip = (id) => { const t = R.editingText(editorsOn(id)); return t ? '<span class="badge editing">' + esc(t) + "</span>" : ""; };
   function onCohosts(list) { cohosts = list || []; dm = R.dmRemember(dm, cohosts); if (gateSignin()) return; if (shownConsole && builtRole && builtRole !== myRole()) return buildLayout(true); update(); }
   // My role: from the crew list the server sends (it can change while I am here: the host promotes or demotes), else what the join answer said.
   const myRole = () => { const m = cohosts.find((c) => c.id === myId); return R.roleOf((m && m.role) || joinRole); };
@@ -394,7 +415,7 @@
     if (it.kind === "note") return { path: base + "/note", body: { cid: it.cid, text: it.text } };
     if (it.kind === "message") return { path: base + "/message", body: { cid: it.cid, to: it.to, text: it.text } };
     if (it.kind === "noteReact") return { path: base + "/note/" + enc(it.noteId) + "/react", body: R.reactionPayload(it.cid, it.reaction, it.on) };
-    return { path: base + "/note/" + enc(it.noteId), body: it.kind === "noteEdit" ? { cid: it.cid, text: it.text } : { cid: it.cid, deleted: it.kind === "noteDelete" } };
+    return { path: base + "/note/" + enc(it.noteId), body: R.noteChangeBody(it) };
   }
   async function outboxSend(it) {
     if (inflight.has(it.cid)) return 1;
@@ -402,7 +423,7 @@
     const c = outboxCall(it), r = await api("POST", c.path, c.body);
     inflight.delete(it.cid);
     const cur = outbox.find((x) => x.cid === it.cid); if (!cur) return r.status;   // taken out meanwhile
-    const res = R.outboxAfter(cur, { ok: r.ok, status: r.status, error: r.body && r.body.error });
+    const res = R.outboxAfter(cur, { ok: r.ok, status: r.status, error: r.body && r.body.error, conflict: !!(r.body && r.body.conflict), current: r.body && r.body.current });
     if (res.act === "drop") { outboxDrop(it.cid); if (r.body && r.body.record) onRecord(r.body.record); else update(); }
     else if (res.item.kind === "noteReact" && res.item.state === "failed") { outboxDrop(it.cid); toast(res.item.error || "That reaction did not go through.", true); update(true); }   // the optimistic reaction goes back
     else { outboxPut(res.item); if (res.item.state === "failed") toast(res.item.error, true); update(); }
@@ -423,7 +444,9 @@
     update(true);
   }
   // "Sending…" (quiet) or "Not sent. Retry" under a note or message that is not stored yet.
-  const pendHtml = (r) => (!r.pending ? "" : r.pending === "failed"
+  const pendHtml = (r) => (!r.pending ? "" : r.pending === "conflict"
+    ? '<div class="nacts pendl cnote"><span class="nst">This note changed while you were editing it. Yours: \u201C' + esc(String(r.mine || "").slice(0, 80)) + '\u201D</span><button class="linkbtn" data-local="outTheirs" data-val="' + esc(r.cid) + '">Keep theirs</button><button class="linkbtn" data-local="outMine" data-val="' + esc(r.cid) + '">Use mine</button></div>'
+    : r.pending === "failed"
     ? '<div class="nacts pendl"><span class="nst err">' + esc(r.error || "Not sent.") + '</span><button class="linkbtn" data-local="outRetry" data-val="' + esc(r.cid) + '">Retry</button><button class="linkbtn" data-local="outDiscard" data-val="' + esc(r.cid) + '">Discard</button></div>'
     : '<div class="nacts pendl"><span class="nst">Sending\u2026</span></div>');
   function onLevels(l) { if (!l || isMod()) return;   // a moderator has no live feed
@@ -441,6 +464,7 @@
     else if (p.type === "replyQuestion" && a.ok && sheet && sheet.kind === "reply") closeSheet();
     if (!a.ok) { toast(a.error || "The Mac could not do that.", true); giveBack(p); }
     else if (p.type === "clip") toast(R.clipDone(a));
+    else if (R.ackNote(a)) toast(R.ackNote(a));   // e.g. "Already stopped by Ravi"
     else if (p.type === "addQuestion") { qAddDraft = ""; const b = $("qAddBox"); if (b) b.value = ""; }
     else if (p.type === "replyQuestion") { qReply = null; qDraft = ""; }
     update();
@@ -456,6 +480,7 @@
   function fail(id, text) { const p = pending.get(id); if (p) { clearTimeout(p.timer); pending.delete(id); giveBack(p); } toast(text, true); update(); }
   // A note or message is cleared from its box the moment it is sent, like a chat; if it did not go through the words come back (unless something new was typed).
   function giveBack(p) {
+    if (p && p.prev && state === p.opt) state = p.prev;
     if (!p || !p.args || !p.args.text) return;
     if (p.type === "note") { const b = $("noteBox"); if (!noteDraft) { noteDraft = p.args.text; if (b && !b.value) { b.value = p.args.text; grow(b); } } }
     else if (p.type === "dm") { const to = p.args.to; if (!dmDrafts[to]) { dmDrafts[to] = p.args.text; const b = $("dmBox"); if (b && dmPeer === to && !b.value) { b.value = p.args.text; grow(b); } } }
@@ -465,8 +490,12 @@
     const key = R.actionKey(type, args);
     if (pendingKeys().has(key)) return false;
     if (macDown() && R.needsMac(type)) { toast("The Mac is not connected. Try again when it is back.", true); return false; }
+    const gate = R.pressGate(lastPress, key, Date.now()); if (!gate.ok) return false; lastPress = gate.last;   // a fast double-click is one press
     const id = uid(), body = R.makeAction(type, args, rev, id);
-    pending.set(id, { key, type, timer: 0, args, ack: R.ackStart(Date.now()) }); update();
+    // Applied at once; put back (with the reason) if the Mac or the server says no. A newer snapshot from the Mac is the truth and wins.
+    const before = state, opt = R.optimistic(state, type, args, Date.now() + offset);
+    if (opt !== before && !demo) state = opt;
+    pending.set(id, { key, type, timer: 0, args, ack: R.ackStart(Date.now()), prev: opt !== before && !demo ? before : null, opt: opt !== before && !demo ? opt : null }); update();
     if (demo) { demo.handle(id, type, args || {}); return true; }
     let r = null;
     for (let i = 0; i < 3; i++) {
@@ -852,7 +881,7 @@
       const dms = peers().map((p) => '<button type="button" class="dm' + (page === "messages" && dmPeer === p.id ? " on" : "") + (p.left ? " left" : "") + '" data-local="dmopen" data-val="' + esc(p.id) + '" title="' + esc(p.name) + '">' + av(p.name, p.role, "sm") + '<span class="lbl">' + esc(p.name) + "</span>" + (p.left ? "<small>Left</small>" : p.unread ? '<i class="udot" title="Unread"></i>' : "") + "</button>").join("");
       return '<div class="side-in"><div class="sess"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="logo-m" src="/mark.svg" alt="Greenroom" width="24" height="25"></picture><div class="tname">' + titleHtml(st, "side") + '<span class="code">' + esc(R.groupCode(code)) + "</span></div></div>" +
         '<nav class="nav" aria-label="Sections">' + nav + '</nav><div class="side-label"><span>Direct messages</span></div><div class="dms">' + dms + "</div>" +
-        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + R.roleLabel(role) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-heresay-open aria-label="Report a problem"><span data-heresay-mark="currentColor"></span><span class="lbl">Report a problem</span></button></div></div>" +
+        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + R.roleLabel(role) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-heresay-open aria-label="Report a problem"><span data-heresay-mark="currentColor"></span><span class="lbl">Report a problem</span></button></div></div>' +
         (sideOpen ? '<div class="side-scrim" data-local="sideclose"></div>' : "");
     },
     top(st) {
@@ -872,12 +901,12 @@
       const hasT = !off && rw.on;
       const status = '<span class="seg"><i class="dot"></i><span class="lbl-air">' + esc(off ? "Status unknown" : rw.text) + "</span>" + (hasT ? '<span class="t" data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span>" : "") + "</span>";
       if (!R.can(myRole(), "record")) return '<span class="air ro ' + cls + (hasT ? " has-t" : "") + '" role="status">' + status + "</span>";
-      let act = null, label, icn, dis;
+      let act = null, actArgs = {}, label, icn, dis;
       if (c.mode === "idle") { act = "record"; label = "Record"; icn = "rec"; dis = !c.recordEnabled; }
-      else if (c.mode === "recording") { act = "togglePause"; label = c.pauseLabel; icn = st.paused ? "play" : "pause"; dis = !c.pauseEnabled; }
+      else if (c.mode === "recording") { act = "setPaused"; actArgs = R.pauseAction(st).args; label = c.pauseLabel; icn = st.paused ? "play" : "pause"; dis = !c.pauseEnabled; }
       else { label = c.mode === "counting" ? "Starting…" : "Saving…"; icn = "rec"; dis = true; }
-      const why = off ? R.MAC_WAIT : act === "record" ? c.recordHelp : act ? c.pauseHelp : "", busy = act && ctlState(R.actionKey(act, {})) === "busy";
-      const main = '<button type="button" class="seg" ' + (act ? 'data-act="' + act + '" ' : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
+      const why = off ? R.MAC_WAIT : act === "record" ? c.recordHelp : act ? c.pauseHelp : "", busy = act && ctlState(R.actionKey(act, actArgs)) === "busy";
+      const main = '<button type="button" class="seg" ' + (act ? 'data-act="' + act + '" ' + (act === "setPaused" ? 'data-args="' + esc(JSON.stringify(actArgs)) + '" ' : "") : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
       const chev = '<button type="button" class="seg chev" data-local="recmenu" aria-label="More recording actions" aria-haspopup="menu" aria-expanded="' + recMenu + '"' + (off ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("chevD", "sm") + "</button>";
       const cl = R.clipState(state);
       const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" class="danger" data-local="confirm" data-val="stop"' + (c.stopEnabled ? "" : " disabled") + ">" + ic("stop", "sm") + "<span>Stop recording…</span></button>" +
@@ -927,7 +956,7 @@
       const add = upload ? '<div class="drop"><b>' + esc(upload.name) + "</b><span>" + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>"
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
       const rw = R.recordWords(st);
-      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span></span>" : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + '</div>' +
+      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span></span>" : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
         '<div class="card lay"><div class="sec-h" style="margin:0 0 8px"><h3>Layout</h3></div><div class="lopts">' + cards + "</div></div></div>" +
         '<div class="sec" style="margin-top:24px"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
     },
@@ -944,9 +973,9 @@
       const camIcon = (n) => /phone|iphone/i.test(n) ? "phone" : /mac|built|laptop/i.test(n) ? "laptop" : "cam";
       return (macUp() ? "" : '<p class="why">Waiting for the Mac</p>') +
         '<div class="rsec"><h3>Presenter</h3>' + knockHtml(c) + pres + '<button type="button" class="btn block" style="margin-top:12px" data-local="addPresenter">' + ic("qr", "sm") + "Add a presenter</button></div>" +
-        '<div class="rsec"><h3>Room screens</h3>' + (pj ? Srow("proj", pj.title, pj.on ? "On" : "Opens on the Mac’s second screen", pj.on, pj.act, pj.args) : "") + (jc ? Srow("qr", "Join card", "Shows how to ask a question", jc.on, jc.act, jc.args) : "") + "</div>" +
+        '<div class="rsec"><h3>Room screens</h3>' + (pj ? Srow("proj", pj.title, pj.on ? "On" : "Opens on the Mac’s second screen", pj.on, pj.act, pj.args) : "") + (jc ? Srow("qr", "Join card", joinCardSub(st), jc.on, jc.act, jc.args) : "") + "</div>" +
         '<div class="rsec"><h3>Audience reactions</h3>' + audienceSettings() + "</div>" +
-        '<div class="rsec"><h3>Cameras</h3>' + ((st.cameras || []).map((cm) => Srow(camIcon(cm.name), cm.name, cm.on ? "On" : "Off", cm.on, "toggleCamera", { cameraId: cm.id })).join("") || '<p class="muted" style="font-size:13px">No cameras yet.</p>') + (st.cameraNote ? '<p class="small warn">' + esc(st.cameraNote) + "</p>" : "") + "</div>" +
+        '<div class="rsec"><h3>Cameras</h3>' + ((st.cameras || []).map((cm) => Srow(camIcon(cm.name), cm.name, cm.on ? "On" : "Off", cm.on, "setCamera", { cameraId: cm.id, on: !cm.on })).join("") || '<p class="muted" style="font-size:13px">No cameras yet.</p>') + (st.cameraNote ? '<p class="small warn">' + esc(st.cameraNote) + "</p>" : "") + "</div>" +
         '<div class="rsec"><h3>Sound</h3><div class="srow" style="display:block"><label for="micSel" style="font-weight:600;display:block;margin-bottom:8px">Microphone</label><select id="micSel" class="field" data-pick="pickMic"' + (macDown() ? " disabled" : "") + ">" + opts + "</select>" + meter("microphone", "Microphone") + "</div>" +
         Srow("vol", "Mac sound", st.recordsMacSound ? "Recorded with the video" : "Play the Mac’s audio in the room", st.macSound, "setMacSound", { on: !st.macSound }) + meter("macSound", "Mac sound") +
         (st.phoneMic ? '<div class="srow" style="display:block"><b>' + esc(st.phoneMic) + '</b><span class="muted" style="font-size:13px;display:block">Recorded on its own track</span>' + meter("phoneMic", st.phoneMic) + "</div>" : "") + "</div>" +
@@ -962,9 +991,11 @@
       const live = '<section class="card ocard"><div class="ocard-h"><h3>Live</h3><span class="sp"></span>' + (macUp() ? '<span class="badge live">Mac connected</span>' : '<span class="badge">Mac offline</span>') + "</div>" +
         '<div class="stat"><b>' + esc(macDown() ? "Status unknown" : rw.text) + "</b>" + (macUp() && rw.on ? '<span class="mono" data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span>" : "") + "</div>" +
         '<div class="lrow"><div class="tx"><b>Layout</b><span>' + esc(layoutTitle(st) || "None yet") + '</span></div></div><div class="lrow"><div class="tx"><b>Presenting</b><span>' + esc(ps.state === "live" ? ps.text + ", on the room screen" : "Nobody is presenting") + "</span></div></div>" +
-        '<div class="onscreen-mini"><span class="eyebrow">Question on screen</span><p>' + (oq.onScreen ? esc(oq.onScreen.text) : "No question on screen.") + '</p></div><div class="foot"><span class="muted" style="font-size:13px">' + ic("lock", "sm") + " The picture is for operators only.</span></div></section>";
+        '<div class="onscreen-mini"><span class="eyebrow">Question on screen</span><p>' + (oq.onScreen ? esc(oq.onScreen.text) : "No question on screen.") + "</p>" + (oq.onScreen ? shownByHtml(oq.onScreen.id) : "") + "</div>" + activityHtml() + '<div class="foot"><span class="muted" style="font-size:13px">' + ic("lock", "sm") + " The picture is for operators only.</span></div></section>";
       const nq = (st.questions || []).filter((q) => q.status === "new").length;
+      const jcTile = R.can(myRole(), "joinCard") ? R.tiles(st, macUp()).tiles.find((x) => x.id === "joincard") : null;
       const qc = '<section class="card ocard"><div class="ocard-h"><h3>Questions</h3>' + (nq ? '<span class="count new" style="margin:0">' + nq + " new</span>" : "") + '<span class="sp"></span>' + go("questions") + '</div><div class="stat"><b>' + oq.openCount + "</b><span>open</span></div>" +
+        (jcTile ? Srow("qr", "Join card", joinCardSub(st), jcTile.on, jcTile.act, jcTile.args) : "") +
         top.map((r) => '<button type="button" class="lrow" data-local="page" data-val="questions">' + (r.showsVotes ? '<span class="votes" style="width:40px">' + ic("up", "sm") + "<b>" + r.votes + "</b></span>" : "") + '<div class="tx"><b>' + esc(r.text) + "</b><span>" + esc(r.meta) + "</span></div></button>").join("") + "</section>";
       const nc = '<section class="card ocard"><div class="ocard-h"><h3>Notes</h3><span class="sp"></span>' + go("notes") + "</div>" + (notes.map((n) => {
         const tr = R.topReaction(n.reactions);
@@ -986,9 +1017,10 @@
       let h = "";
       if (c.onScreen) {
         const r = c.onScreen;
-        h += '<div class="screen-banner" data-local="qselect" data-val="' + esc(r.id) + '"><div class="tx"><span class="eyebrow"><i></i>On the room screen now</span><p>' + esc(r.text) + '</p><div class="by">' + esc(r.meta) + "</div></div>" +
+        h += '<div class="screen-banner" data-local="qselect" data-val="' + esc(r.id) + '"><div class="tx"><span class="eyebrow"><i></i>On the room screen now</span><p>' + esc(r.text) + '</p><div class="by">' + esc(r.meta) + "</div>" + shownByHtml(r.id) + (editingChip(r.id) ? '<div class="by">' + editingChip(r.id) + "</div>" : "") + "</div>" +
           B("Hide", { act: "question", args: { action: "hide", questionId: r.id }, cls: "sm" }) + B("Answered", { act: "question", args: { action: "answered", questionId: r.id }, cls: "sm pri" }) + "</div>";
       }
+      h += cnoteHtml();
       h += '<div class="q-bar"><div class="seg-c" role="group" aria-label="Piles"><button type="button" data-local="qpile" data-val="open" aria-pressed="' + (qPile === "open") + '">Open <span class="n">' + c.openCount + '</span></button><button type="button" data-local="qpile" data-val="answered" aria-pressed="' + (qPile === "answered") + '">Answered <span class="n">' + c.answeredCount + "</span></button></div>" +
         '<div class="q-tools">' + (c.showsSwitch && qPile === "open" ? seg([{ local: "qmode", val: "top", on: c.mode === "top", text: "Top" }, { local: "qmode", val: "new", on: c.mode === "new", text: "New" }], "Order") : "") +
         '<button type="button" class="ibtn kbbtn" data-local="kbhelp" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><span class="kbd">?</span></button><button type="button" class="ibtn" data-local="qmenusheet" title="More about questions" aria-label="More about questions">' + ic("more") + "</button></div></div>";
@@ -1003,7 +1035,7 @@
         const act = ans ? B("Reopen", { act: "question", args: { action: "reopen", questionId: r.id }, cls: "sm" })
           : B("Show", { act: "question", args: { action: "show", questionId: r.id }, cls: "sm" }) + '<button type="button" class="ibtn" data-act="question" data-args="' + esc(JSON.stringify({ action: "answered", questionId: r.id })) + '" title="Mark answered" aria-label="Mark answered">' + ic("check") + "</button>";
         return '<div class="qrow' + (sel ? " sel" : "") + '" data-local="qselect" data-val="' + esc(r.id) + '" data-qid="' + esc(r.id) + '" tabindex="0" role="button" aria-label="' + esc(r.text) + '">' +
-          (r.showsVotes ? '<span class="votes">' + ic("up", "sm") + "<b>" + r.votes + "</b></span>" : "") + '<div class="tx"><p>' + esc(r.text) + '</p><div class="meta"><span>' + esc(r.meta) + "</span>" + (r.reply ? '<span class="badge">Replied</span>' : "") + '</div></div><div class="acts">' + act +
+          (r.showsVotes ? '<span class="votes">' + ic("up", "sm") + "<b>" + r.votes + "</b></span>" : "") + '<div class="tx"><p>' + esc(r.text) + '</p><div class="meta"><span>' + esc(r.meta) + "</span>" + (r.reply ? '<span class="badge">Replied</span>' : "") + editingChip(r.id) + '</div></div><div class="acts">' + act +
           '<button type="button" class="ibtn" data-local="qsheet" data-val="' + esc(r.id) + '" title="More" aria-label="More actions">' + ic("more") + "</button></div></div>";
       }).join("");
       if (!rows.length) h = '<div class="empty"><span class="eic">' + ic(qPile === "open" ? "questions" : "check") + "</span><b>" + esc(R.questionEmpty(qPile, total)) + "</b><p>" + (qPile === "open" ? "New questions from the room land here. You can also add one yourself above." : "Questions you mark answered move here.") + "</p></div>";
@@ -1020,7 +1052,7 @@
       const main = onS ? A("hide", "Hide from screen") + A("answered", "Mark answered", { cls: "pri" }) : ans ? A("show", "Show again", { cls: "pri" }) + A("reopen", "Reopen") : A("show", "Show on screen", { cls: "pri" }) + A("answered", "Mark answered");
       const body = editing ? '<textarea class="field" id="qEditBox" rows="4" style="margin:16px 0 8px" maxlength="' + (R.QUESTION_MAX + 40) + '" aria-label="The question’s words">' + esc(qEditDraft) + '</textarea><p class="small count"><span id="qEditCount" class="' + (R.cleanQuestion(qEditDraft).length > R.QUESTION_MAX ? "err-t" : "") + '">' + R.cleanQuestion(qEditDraft).length + "</span> / " + R.QUESTION_MAX + ' · The new words show everywhere, for everyone.</p><div class="btnrow">' + B("Save", { local: "editSave", cls: "pri sm" }) + (q.status === "new" ? B("Save and show", { local: "editSaveShow", cls: "pri sm" }) : "") + B("Cancel", { local: "editCancel", cls: "sm" }) + "</div>"
         : "<h3>" + esc(r.text) + "</h3>";
-      return '<span class="badge ' + (onS ? "live" : "") + '">' + (onS ? "On the room screen" : ans ? "Answered" : "Open") + "</span>" + body +
+      return '<span class="badge ' + (onS ? "live" : "") + '">' + (onS ? "On the room screen" : ans ? "Answered" : "Open") + "</span>" + editingChip(r.id) + (onS ? shownByHtml(r.id) : "") + body +
         '<dl class="dl">' + (r.name ? "<dt>Asked by</dt><dd>" + esc(r.name) + "</dd>" : "") + (r.showsVotes ? '<dt>Votes</dt><dd class="mono">' + r.votes + "</dd>" : "") + "<dt>When</dt><dd>" + esc(r.meta.split(" · ").slice(-1)[0] || "") + "</dd></dl>" +
         '<div class="btnrow">' + main + "</div>" +
         (ans ? "" : '<div class="dsec"><h4>Reply privately' + (r.name ? " to " + esc(r.name) : "") + '</h4><textarea class="field" id="qReplyBox" rows="3" maxlength="' + R.REPLY_MAX + '" placeholder="' + (r.name ? "Only " + esc(r.name) + " sees this" : "Only the person who asked sees this") + '. Empty takes it back.">' + esc(qDraft) + '</textarea><div class="btnrow" style="margin-top:8px">' + B("Send privately", { local: "replySend", cls: "sm" }) + "</div></div>") +
@@ -1172,14 +1204,23 @@
     args = args || {};
     const id = args.questionId, key = R.actionKey("question", Object.assign({ action }, id != null ? { questionId: id } : {}, action === "everyoneSees" ? { on: !!args.on } : {}));
     if (pendingKeys().has(key)) return false;
+    const gate = R.pressGate(lastPress, key, Date.now()); if (!gate.ok) return false; lastPress = gate.last;   // a fast double-click is one press
     if (action === "remove") qUndo = { id, until: Date.now() + R.UNDO_MS }; else if (action === "restore") qUndo = null;
     if (qReply === id) qReply = null;
+    // Show carries what this person saw on screen (compare-and-set); "Show yours anyway" (force) skips the check.
+    if (action === "show") { qConflict = null; if (!args.force && args.expect === undefined) args = Object.assign({}, args, { expect: R.slotExpect(state) }); }
     const pid = uid(), cid = action === "add" ? uid() : "";
+    // The change shows at once; the answer confirms it or puts it back.
+    const before = state;
+    if (action !== "add") state = R.applyQuestionEvent(state, { action, by: { id: myId, name: myName() }, at: Date.now() + offset, id, text: args.text, reply: action === "reply" ? args.text : undefined, on: action === "everyoneSees" ? !!args.on : undefined });
+    const guess = state;
     pending.set(pid, { key, type: "question", timer: 0, args, ack: null, direct: true }); update(true);
     const r = await api("POST", "/" + code + "/question", R.questionBody(action, args, cid));
     pending.delete(pid);
     if (!r.ok) {
+      if (state === guess) state = before;
       if (action === "remove") qUndo = null;
+      if (r.status === 409 && r.body && r.body.conflict) { questionClash(action, args, r.body); update(true); return false; }
       if (r.status === 404 && r.body && /ended|session/i.test(String(r.body.error || ""))) return endScreen("The session ended", "The host closed this session.", false);
       toast((r.body && r.body.error) || (r.status === 0 ? "Couldn’t reach the server. Try again." : "That did not go through."), true); update(true); return false;
     }
@@ -1187,9 +1228,28 @@
     const b = r.body || {};
     if (action === "add") { qAddDraft = ""; const bx = $("qAddBox"); if (bx) bx.value = ""; }
     if (action === "reply") { qReply = null; qDraft = String(b.reply != null ? b.reply : args.text || ""); if (sheet && sheet.kind === "reply") closeSheet(); }
-    state = R.applyQuestionEvent(state, { action, by: { id: myId, name: myName() }, at: Date.now() + offset, id: b.id != null ? b.id : id, text: b.text != null ? b.text : args.text, reply: b.reply != null ? b.reply : action === "reply" ? args.text : undefined, on: action === "everyoneSees" ? !!args.on : undefined });
+    if (b.unchanged && b.status) state = R.applyQuestionEvent(state, { action: "sync", id: b.id != null ? b.id : id, status: b.status });   // e.g. hiding what is no longer on screen: nothing to do, no error
+    else state = R.applyQuestionEvent(state, { action, by: { id: myId, name: myName() }, at: Date.now() + offset, id: b.id != null ? b.id : id, text: b.text != null ? b.text : args.text, reply: b.reply != null ? b.reply : action === "reply" ? args.text : undefined, on: action === "everyoneSees" ? !!args.on : undefined });
     update(true); return true;
   }
+  // A 409: someone else got there first. A calm note under the list's header, never a modal; "Show yours anyway" / "Use mine" decide it.
+  function questionClash(action, args, body) {
+    const kind = body.kind === "edit" || action === "edit" ? "edit" : "slot", note = R.conflictNote(kind, body);
+    qConflict = { kind, questionId: args.questionId, mine: args.text, theirs: body.current && body.current.text, note, until: Date.now() + 20000 };
+    if (kind === "edit" && qConflict.theirs != null) state = R.applyQuestionEvent(state, { action: "edit", id: args.questionId, text: qConflict.theirs });
+  }
+  const cnoteHtml = () => {
+    const c = qConflict; if (!c || c.until <= Date.now()) return "";
+    const n = c.note;
+    return '<div class="cnote" role="status"><span class="grow">' + esc(n.text) + "</span>" +
+      (c.kind === "slot" ? B(n.mineLabel, { local: "qforce", val: c.questionId, cls: "sm" })
+        : B(n.theirsLabel, { local: "qkeeptheirs", cls: "sm" }) + B(n.mineLabel, { local: "qusemine", val: c.questionId, cls: "sm pri" })) +
+      '<button type="button" class="ibtn" data-local="qcdismiss" aria-label="Dismiss">' + ic("x", "sm") + "</button></div>";
+  };
+  // Presence: while an edit box is open, a heartbeat tells the others ("Arjun is editing"); the server forgets us 20 s after the last one.
+  function sendEditing(id, on) { if (demo || !id) return; api("POST", "/" + code + "/question", R.questionBody("editing", { questionId: id, on })); }
+  function editBeatStart(id) { editBeatStop(false); editBeatId = id; sendEditing(id, true); editBeat = setInterval(() => { if (!qEdit && !(sheet && sheet.kind === "edit")) return editBeatStop(true); sendEditing(id, true); }, R.PRESENCE_BEAT_MS); }
+  function editBeatStop(tell) { clearInterval(editBeat); editBeat = 0; const id = editBeatId; editBeatId = null; if (id && tell) sendEditing(id, false); }
   // The crew stream's `question` event, from someone else (or from me: already applied, so a repeat does nothing).
   function onQuestion(ev) { if (!ev || !state) return; const n = R.applyQuestionEvent(state, ev); if (n !== state) { state = n; update(); } }
   function openDm(peer) { dmPeer = peer; stickNext = true; goPage("messages", peer); const b = $("dmBox"); if (b && !b.disabled && layout !== "phone") b.focus({ preventScroll: true }); }
@@ -1229,7 +1289,7 @@
     if (!id || !n) { nEdit = null; return update(true); }
     if (!R.noteOk(t)) return toast(t ? "Keep it under " + R.NOTE_MAX + " characters." : "A note needs some words. Delete it instead.", true);
     nEdit = null; nEditDraft = ""; update(true);
-    if (t !== String(n.text || "").trim()) queueOut("noteEdit", { noteId: id, text: t });
+    if (t !== String(n.text || "").trim()) queueOut("noteEdit", { noteId: id, text: t, base: n.editedAt == null ? null : n.editedAt });
   }
   // A reaction on a note: toggled at once (shown through the outbox), taken back with a toast if the server refuses.
   function reactTo(val) {
@@ -1294,7 +1354,7 @@
       const clock = rw.on ? '<p class="recbig' + (rw.paused ? " paused" : "") + '"><i></i><span data-clock>' + R.formatClock(R.recordMs(state, offset, Date.now())) + "</span>" + (rw.paused ? "<small>Paused</small>" : "") + "</p>" : "";
       let h = clock;
       if (c.mode === "idle") h += B("Start recording", { act: "record", cls: "pri big wide recbtn", disabled: !c.recordEnabled }) + (c.recordHelp ? '<p class="small">' + esc(c.recordHelp) + "</p>" : "");
-      else if (c.mode === "recording") h += B(c.pauseLabel, { act: "togglePause", cls: "big wide", disabled: !c.pauseEnabled }) + H("Stop recording\u2026", "stop", { disabled: !c.stopEnabled }) + '<p class="small">You will be asked to hold a button for one second.</p>';
+      else if (c.mode === "recording") h += B(c.pauseLabel, { act: "setPaused", args: R.pauseAction(st).args, cls: "big wide", disabled: !c.pauseEnabled }) + H("Stop recording\u2026", "stop", { disabled: !c.stopEnabled }) + '<p class="small">You will be asked to hold a button for one second.</p>';
       else h += '<p class="small">' + (c.mode === "counting" ? "Starting\u2026" : "Saving\u2026") + "</p>";
       return { title: "Recording", html: h };
     }
@@ -1305,7 +1365,7 @@
     }
     if (sheet.kind === "qmenu") {
       return { title: "Questions", html: Sw("Everyone sees all questions", !!state.everyoneSees, "question", { action: "everyoneSees", on: !state.everyoneSees }) + '<p class="small">Off: only you see them, newest first.</p>' +
-        (state.questionsLink ? B("Copy link", { local: "copy", val: state.questionsLink, cls: "wide big" }) : "") + (R.can(myRole(), "startFresh") ? H("Start fresh\u2026", "startFresh") : "") };
+        (R.can(myRole(), "joinCard") ? Sw("Join card", !!state.showJoinCard, "setJoinCard", { on: !state.showJoinCard }) + '<p class="small">' + esc(joinCardSub(state)) + "</p>" : "") + (state.questionsLink ? B("Copy link", { local: "copy", val: state.questionsLink, cls: "wide big" }) : "") + (R.can(myRole(), "startFresh") ? H("Start fresh\u2026", "startFresh") : "") };
     }
     if (sheet.kind === "emoji") return { title: "Pick a reaction", html: '<p class="small">Slot ' + ((slotPick || 0) + 1) + " of 5. If you pick one that is already there, the two swap.</p>" + '<div class="egrid">' + R.AUDIENCE_PICKS.map((e) => '<button type="button" class="eb' + (e === rx.emoji[slotPick] ? " on" : "") + '" data-local="emojiuse" data-val="' + esc(e) + '" aria-label="' + esc(e) + '">' + e + "</button>").join("") + '</div><input id="emojiBox" class="note" type="text" autocomplete="off" placeholder="Or type any emoji" aria-label="Type any emoji" style="margin-top:12px"><p id="emojiMsg" class="small err-t" role="status"></p><button type="button" class="b pri big wide" data-local="emojitype">Use it</button>' };
     if (sheet.kind === "kbhelp") return { title: "Keyboard shortcuts", html: R.KEY_HELP.map((k) => '<div class="kbrow"><kbd>' + esc(k[0]) + "</kbd><span>" + esc(k[1]) + "</span></div>").join("") };
@@ -1430,6 +1490,8 @@
     if (armed && armed.until <= Date.now()) { armed = null; update(); }
     if (qUndo && qUndo.until <= Date.now()) { qUndo = null; update(true); }
     if (nUndo && nUndo.until <= Date.now()) { nUndo = null; update(true); }
+    if (qConflict && qConflict.until <= Date.now()) { qConflict = null; update(true); }
+    { const ks = Object.keys(presence).filter((k) => Date.now() - presence[k].at >= R.PRESENCE_MS); if (ks.length) { presence = Object.assign({}, presence); ks.forEach((k) => delete presence[k]); update(true); } }
     if (levelsAt && Date.now() - levelsAt > 1500) applyLevels();
   }, 250);
 
@@ -1508,6 +1570,11 @@
         if (qReply === v) { qReply = null; return update(true); }
         qReply = v; qDraft = q.reply || ""; update(true); focusBox("qReplyBox"); return;
       }
+      if (el.dataset.local === "qforce") { qConflict = null; questionAct("show", { questionId: v, force: true }); return; }
+      if (el.dataset.local === "qusemine") { const c = qConflict; qConflict = null; if (c) questionAct("edit", { questionId: c.questionId, text: c.mine, base: c.theirs, force: true }); return; }
+      if (el.dataset.local === "qkeeptheirs" || el.dataset.local === "qcdismiss") { qConflict = null; return update(true); }
+      if (el.dataset.local === "outTheirs") { outboxDrop(v); return update(true); }
+      if (el.dataset.local === "outMine") { const it = outbox.find((i) => i.cid === v); if (!it) return; outboxPut(R.outboxUseMine(it)); update(true); flushOutbox(); return; }
       if (el.dataset.local === "addSlide") return openAddSlide();
       if (el.dataset.local === "pickphoto") return $("photoIn").click();
       if (el.dataset.local === "pickfiles") return $("fileIn").click();
@@ -1554,19 +1621,21 @@
     const q = ((state && state.questions) || []).find((x) => x.id === id); if (!q) return;
     qEditDraft = q.text || "";
     qEditOrig = q.text || "";
+    editBeatStart(id);
     if (layout !== "phone") { qEdit = id; qSel = id; update(true); focusBox("qEditBox"); return; }
     if (sheet) { sheet = { kind: "edit", id, orig: q.text || "" }; renderSheet(true); const t0 = $("qEditBox"); if (t0) t0.focus(); return; }
     openSheet({ kind: "edit", id, orig: q.text || "" });
     const t = $("qEditBox"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
   }
-  function cancelEdit() { qEdit = null; qEditDraft = ""; if (sheet && sheet.kind === "edit") closeSheet(); else update(true); }
+  function cancelEdit() { editBeatStop(true); qEdit = null; qEditDraft = ""; if (sheet && sheet.kind === "edit") closeSheet(); else update(true); }
   async function saveEdit(show) {
     const id = qEdit || (sheet && sheet.kind === "edit" && sheet.id); if (!id) return;
     const t = R.editedText(qEditDraft);
     if (!t) return toast(R.cleanQuestion(qEditDraft) ? "Keep it under " + R.QUESTION_MAX + " characters." : "A question needs some words.", true);
     const q = ((state && state.questions) || []).find((x) => x.id === id);
-    qEdit = null; qEditDraft = ""; if (sheet && sheet.kind === "edit") closeSheet();
-    if (!q || t !== R.cleanQuestion(q.text)) { const ok = await questionAct("edit", { questionId: id, text: t }); if (!ok) return; }
+    const base = qEditOrig;
+    editBeatStop(true); qEdit = null; qEditDraft = ""; if (sheet && sheet.kind === "edit") closeSheet();
+    if (!q || t !== R.cleanQuestion(q.text)) { const ok = await questionAct("edit", { questionId: id, text: t, base }); if (!ok) return; }
     if (show) questionAct("show", { questionId: id });
   }
   // ---------- the shared hold-to-confirm dialog (Rules.hold*): Stop recording, Remove presenter, Start fresh, a new Layout, a new Screen.

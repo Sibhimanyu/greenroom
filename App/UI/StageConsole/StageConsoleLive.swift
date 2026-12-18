@@ -124,6 +124,9 @@ final class StageConsoleFeed: ObservableObject {
 
         m.showJoinCard = questions.showJoinCard
         m.shownQuestion = questions.shown
+        m.shownByLine = questions.shownByLine
+        m.joinCardByLine = questions.joinCardByLine
+        m.slotNote = questions.slotNote
 
         m.questions = questions.questions
         m.moments = questions.moments

@@ -198,6 +198,8 @@ enum CoHostRules {
             case reactions
             /// The crew changed the five reactions or the switch (K9.4).
             case reactionSet(ReactionsRules.ChosenSet)
+            /// Who put the question and the join card on the room screen, and the last things anyone did (a nudge: seq 0).
+            case slot(CoHostConcurrency.SlotInfo)
             case other
         }
         var seq: Int
@@ -234,6 +236,8 @@ enum CoHostRules {
     /// One action from a co-host, decoded.
     struct Incoming: Equatable {
         var id: String
+        /// The service's number for this action: the order the Mac applies them in.
+        var seq: Int = 0
         /// The snapshot rev the co-host was looking at (for the log).
         var rev: Int
         var at: Int64
@@ -260,6 +264,7 @@ enum CoHostRules {
         case "watching": payload = .watching(max(0, int(d["count"]) ?? 0))
         case "record": payload = .record
         case "reactions": payload = .reactions
+        case "slot": payload = .slot(CoHostConcurrency.decodeSlot(d))
         case "reactionSet": payload = ReactionsRules.decodeSet(d).map { .reactionSet($0) } ?? .other
         case "action":
             guard let id = text(d["id"], max: 64), let kind = d["type"] as? String else { payload = .other; break }
@@ -267,7 +272,7 @@ enum CoHostRules {
             let name = (from["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "A co-host"
             var args = d
             for k in ["id", "rev", "type", "from", "at"] { args.removeValue(forKey: k) }
-            payload = .action(Incoming(id: id, rev: int(d["rev"]) ?? 0, at: int64(d["at"]) ?? at, fromName: name, type: kind,
+            payload = .action(Incoming(id: id, seq: seq, rev: int(d["rev"]) ?? 0, at: int64(d["at"]) ?? at, fromName: name, type: kind,
                                        decoded: decode(type: kind, args: args)))
         case "title":
             payload = .other
@@ -317,6 +322,10 @@ enum CoHostRules {
         case record, togglePause, stopRecording, keepRecording
         case pickLayout(String)
         case toggleCamera(String)
+        /// Set, never toggled: two people pressing the same thing both mean the same target.
+        case setCamera(String, Bool)
+        case setPaused(Bool)
+        case setProjector(Bool)
         case usePresentation, stopPresenting, removePresenter
         case goToSlide(Int)
         case setJoinCard(Bool)
@@ -345,6 +354,9 @@ enum CoHostRules {
             case .keepRecording: return "keep recording"
             case .pickLayout(let id): return "pick layout \(id)"
             case .toggleCamera(let id): return "camera on or off (\(id))"
+            case .setCamera(let id, let on): return "camera \(on ? "on" : "off") (\(id))"
+            case .setPaused(let on): return on ? "pause" : "resume"
+            case .setProjector(let on): return "projector \(on ? "on" : "off")"
             case .usePresentation: return "put the slides in the recording"
             case .stopPresenting: return "stop the presenter\u{2019}s slides"
             case .removePresenter: return "remove the presenter"
@@ -403,6 +415,11 @@ enum CoHostRules {
         case "end": return .refused(hostOnlyError)   // owner, 2026-12-16: only the host ends the session
         case "pickLayout": return some(word(args, "preset").map { .pickLayout($0) })
         case "toggleCamera": return some(word(args, "cameraId").map { .toggleCamera($0) })
+        case "setCamera":
+            guard let id = word(args, "cameraId"), let on = args["on"] as? Bool else { return .refused(badArgumentsError) }
+            return .command(.setCamera(id, on))
+        case "setPaused": return some((args["on"] as? Bool).map { .setPaused($0) })
+        case "setProjector": return some((args["on"] as? Bool).map { .setProjector($0) })
         case "usePresentation": return .command(.usePresentation)
         case "stopPresenting": return .command(.stopPresenting)
         case "removePresenter": return .command(.removePresenter)
@@ -465,7 +482,7 @@ enum CoHostRules {
         case .pickLayout(let id):
             if id == "custom" { return "Custom is the layout you have now." }
             return s.layoutCards.contains { $0.id == id } ? nil : "That layout is not here any more."
-        case .toggleCamera(let id): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
+        case .toggleCamera(let id), .setCamera(let id, _): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
         case .removePresenter: return s.presenter.connected ? nil : "There is no presenter to remove."
         case .clip: return s.clip.available ? nil : (s.clip.reason ?? ClipRules.bufferOffReason)
         case .goToSlide(let to):

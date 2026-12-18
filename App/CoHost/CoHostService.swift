@@ -89,6 +89,9 @@ final class CoHostService: ObservableObject {
     // Actions
     private var actionChain: Task<Void, Never>?
     private var handled: [String] = []
+    /// Two people at once: the highest service number run per control, and who last changed the recording ("Already stopped by Ravi").
+    private var appliedSeq: [String: Int] = [:]
+    private var lastRecordChange: CoHostConcurrency.LastChange?
 
     // While watched
     private var levelsTask: Task<Void, Never>?
@@ -205,7 +208,7 @@ final class CoHostService: ObservableObject {
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
-        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0
+        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil
         setWatching(0)
         runCode = nil; runKey = nil
     }
@@ -314,7 +317,7 @@ final class CoHostService: ObservableObject {
             failures = 0
             if let made = lastOpenMade {
                 // A room made new counts its signals again; one the service still had keeps its place (S22).
-                if StageRecoveryRules.cohostResend(made).resetSequence { lastSeq = 0 }
+                if StageRecoveryRules.cohostResend(made).resetSequence { lastSeq = 0; appliedSeq = [:] }
                 if recreateFailures != nil { log("the room is back under code \(code)\(made.existed == true ? " (the service still had it)" : "")") }
             }
             recreateFailures = nil
@@ -539,6 +542,9 @@ final class CoHostService: ObservableObject {
             reactionStore.use(folder: feed?.coordinator.sessionFolder)
             reactionStore.set(chosen)
             return
+        case .slot(let info):
+            QuestionsService.shared.setSlotInfo(info)
+            return
         default: break
         }
         if event.title != nil {
@@ -546,7 +552,12 @@ final class CoHostService: ObservableObject {
             CrewLink.shared.handleTitle(event, coordinator: feed?.coordinator)
             return
         }
-        guard event.seq > lastSeq else { return }
+        guard event.seq > lastSeq else {
+            // An older number that reaches us late and was never run: it still gets an answer. If a newer action on the same control
+            // already ran it is dropped as overtaken; otherwise it runs (nothing newer is in its way).
+            if case .action(let incoming) = event.payload, !handled.contains(incoming.id) { enqueue(incoming, generation: mine) }
+            return
+        }
         lastSeq = event.seq
         skew.observe(macNow: Self.nowMs, serverAt: event.at)
         switch event.payload {
@@ -562,7 +573,7 @@ final class CoHostService: ObservableObject {
             Task { [weak self] in await self?.refreshListing(generation: mine) }
         case .action(let incoming):
             enqueue(incoming, generation: mine)
-        case .record, .reactions, .reactionSet, .other: break   // a crew rename (C10) arrives as .other with a title
+        case .record, .reactions, .reactionSet, .slot, .other: break   // a crew rename (C10) arrives as .other with a title
         }
     }
 
@@ -843,6 +854,11 @@ final class CoHostService: ObservableObject {
             await ack(action.id, error: CoHostRules.tooOld, generation: mine)
             return
         }
+        if case .command(let c) = action.decoded, CoHostConcurrency.overtaken(target: CoHostConcurrency.target(of: c), seq: action.seq, applied: appliedSeq) {
+            log(CoHostRules.refusedLogLine(name: name, type: action.type, why: "overtaken"))
+            await ack(action.id, error: CoHostConcurrency.overtakenText, generation: mine)
+            return
+        }
         switch action.decoded {
         case .refused(let why):
             log(CoHostRules.refusedLogLine(name: name, type: action.type, why: why))
@@ -853,6 +869,32 @@ final class CoHostService: ObservableObject {
                 await ack(action.id, error: why, generation: mine)
                 return
             }
+            // Set, never toggled: a control that is already where this action wants it is a success that changes nothing, and the
+            // recording controls say who got there first.
+            if let (input, _) = currentInput() {
+                let snapshot = CoHostRules.snapshot(input, clock: nil, nowMs: Self.nowMs, thumbs: [:])
+                let facts = CoHostConcurrency.Facts(snapshot)
+                switch CoHostConcurrency.verdict(command, facts: facts, last: lastRecordChange) {
+                case .refuse(let why):
+                    log(CoHostRules.refusedLogLine(name: name, type: action.type, why: why))
+                    await ack(action.id, error: why, generation: mine)
+                    return
+                case .alreadyDone(let words):
+                    log("Co-host \(name): \(command.logName) (already so)")
+                    appliedSeq = CoHostConcurrency.marking(CoHostConcurrency.target(of: command), seq: action.seq, in: appliedSeq)
+                    await ack(action.id, error: nil, message: words, generation: mine)
+                    return
+                case .perform:
+                    if CoHostConcurrency.alreadyThere(command, snapshot: snapshot) {
+                        log("Co-host \(name): \(command.logName) (already so)")
+                        appliedSeq = CoHostConcurrency.marking(CoHostConcurrency.target(of: command), seq: action.seq, in: appliedSeq)
+                        await ack(action.id, error: nil, generation: mine)
+                        return
+                    }
+                }
+                if let change = CoHostConcurrency.change(of: command, facts: facts) { lastRecordChange = .init(change: change, by: name) }
+            }
+            appliedSeq = CoHostConcurrency.marking(CoHostConcurrency.target(of: command), seq: action.seq, in: appliedSeq)
             log(CoHostRules.logLine(name: name, command: command))
             if case .addSlide(let uploadId, let fileName, _, let mime) = command {
                 // The fetch is slow: it does not hold up the actions behind it.
@@ -912,7 +954,9 @@ final class CoHostService: ObservableObject {
         case .pickLayout(let id):
             guard feed.model().layoutCards.contains(where: { $0.id == id }) else { return "That layout is not here any more." }
             a.pickLayout(id)
-        case .toggleCamera(let id): a.toggleCamera(id)
+        case .toggleCamera(let id), .setCamera(let id, _): a.toggleCamera(id)   // `run` has already checked a set one is not where it wants to be
+        case .setPaused: a.togglePause()
+        case .setProjector: a.toggleProjector()
         case .usePresentation: a.usePresentation()
         case .stopPresenting: a.stopPresenting()
         case .removePresenter: a.removePresenter()
@@ -963,6 +1007,18 @@ final class CoHostService: ObservableObject {
 
     private func drop(_ uploadId: String, code: String, key: String) async {
         _ = await call(code: code, key: key, path: ["upload", uploadId, "delete"], json: Data("{}".utf8))
+    }
+
+    // MARK: The host's Show goes through the crew's door
+
+    /// Whether the room is up, so the host's Show can go through the service and be checked against what the crew did.
+    var canCallQuestions: Bool { running && roomReady }
+
+    /// `POST .../question` with the host key: the same compare-and-set and the same attribution as a crew member's call.
+    func questionCall(_ body: [String: Any]) async -> (Data, Int)? {
+        guard running, roomReady, let code = runCode, let key = runKey,
+              let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return nil }
+        return await call(code: code, key: key, path: ["question"], json: data)
     }
 
     // MARK: Network

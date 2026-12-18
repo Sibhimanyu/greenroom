@@ -65,6 +65,12 @@ final class QuestionsService: ObservableObject {
     private var changeChain: Task<Void, Never>?
     /// The question this Mac pressed Show on last; wins if the service reports several shown.
     private var pressedShownID: String?
+    /// Two people at once: who put the question and the join card on screen (the service's `slot` nudge), and the calm note shown
+    /// when someone else got there first. A second Show on the same question while the note is up puts it on anyway.
+    @Published private(set) var slotInfo: CoHostConcurrency.SlotInfo?
+    @Published private(set) var slotNote: String?
+    private var clashQuestionID: String?
+    private var slotNoteTask: Task<Void, Never>?
     private var qrCache: (code: String, png: Data?)?
     /// Who typed each question the host or a co-host added (question id to author), for this session's list only.
     private var authors: [String: String] = [:]
@@ -428,7 +434,29 @@ final class QuestionsService: ObservableObject {
 
     // MARK: Buttons
 
+    func setSlotInfo(_ info: CoHostConcurrency.SlotInfo) { if slotInfo != info { slotInfo = info } }
+
+    /// "Shown by Meera S · 4:12" for the question on screen / the join card, when a crew member did it.
+    var shownByLine: String? { CoHostConcurrency.shownByLine(slotInfo, shownID: shown?.id) }
+    var joinCardByLine: String? { CoHostConcurrency.joinCardLine(slotInfo, isOn: showJoinCard) }
+
+    private func setSlotNote(_ text: String?, for id: String?) {
+        slotNoteTask?.cancel()
+        slotNote = text
+        clashQuestionID = text == nil ? nil : id
+        guard text != nil else { return }
+        slotNoteTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(CoHostConcurrency.clashNoteSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.slotNote = nil; self?.clashQuestionID = nil
+        }
+    }
+
     func perform(_ action: QuestionAction, on id: String) {
+        if action == .show || action == .hide, CoHostService.shared.canCallQuestions, hostKey != nil {
+            applyThroughService(action, id: id)
+            return
+        }
         apply(QuestionsRules.changes(action, id: id, in: questions))
     }
 
@@ -574,6 +602,42 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             self.pendingChanges -= 1
             if failed { self.problem = "That didn\u{2019}t go through. Check the connection." }
+            if self.pendingChanges == 0, let code = self.code, let key = self.hostKey { _ = await self.refresh(code: code, key: key, generation: mine) }
+        }
+    }
+
+    /// The host's Show and Hide go through the same door as the crew's (`POST .../question`): the service checks the screen is as the
+    /// host last saw it. If someone else got there first the list is put back and a note says who; pressing Show again forces it.
+    private func applyThroughService(_ action: QuestionAction, id: String) {
+        let changes = QuestionsRules.changes(action, id: id, in: questions)
+        guard !changes.isEmpty else { return }
+        let mine = generation
+        let expect = shown?.id
+        let force = action == .show && clashQuestionID == id
+        setSlotNote(nil, for: nil)
+        setQuestions(QuestionsRules.applying(changes, to: questions), by: actor)
+        for change in changes {
+            if change.status == .shown { pressedShownID = change.id } else if change.id == pressedShownID { pressedShownID = nil }
+        }
+        publishCards()
+        pendingChanges += 1
+        let body = action == .show ? CoHostConcurrency.showBody(id: id, onScreen: expect, force: force) : CoHostConcurrency.hideBody(id: id)
+        let previous = changeChain
+        changeChain = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let result = await CoHostService.shared.questionCall(body)
+            guard mine == self.generation else { return }
+            self.pendingChanges -= 1
+            if let (data, status) = result, let clash = CoHostConcurrency.clash(status: status, body: data) {
+                self.pressedShownID = nil
+                self.setSlotNote(clash.text, for: id)
+            } else if let (_, status) = result, (200..<300).contains(status) {
+                // done; the list below confirms it
+            } else {
+                self.pressedShownID = nil
+                self.problem = "That didn\u{2019}t go through. Check the connection."
+            }
             if self.pendingChanges == 0, let code = self.code, let key = self.hostKey { _ = await self.refresh(code: code, key: key, generation: mine) }
         }
     }

@@ -196,7 +196,15 @@ final class LiveWorkDriveClient: WorkDriveClient {
         do {
             let (data, response) = try await session.upload(for: r, fromFile: temp, delegate: delegate)
             let out = try check(data, response)
-            return (json(out)["data"] as? [[String: Any]])?.first.map(item) ?? WDItem(id: "", name: name, isFolder: false, size: size)
+            // The upload answer's own "id" is not the file: the file's id is attributes.resource_id (live, 2026-12-18:
+            // downloading by the outer id gives 401 URL_RULE_NOT_CONFIGURED).
+            guard let d = (json(out)["data"] as? [[String: Any]])?.first else { return WDItem(id: "", name: name, isFolder: false, size: size) }
+            var it = item(d)
+            let a = d["attributes"] as? [String: Any] ?? [:]
+            if let rid = a["resource_id"] as? String, !rid.isEmpty { it.id = rid }
+            if it.name.isEmpty { it.name = (a["FileName"] as? String) ?? name }
+            if it.size == 0 { it.size = size }
+            return it
         } catch { throw ShareProblemRules.map(error: error) }
     }
 

@@ -50,7 +50,8 @@ Visit filter (S12.8): every question list, count and vote uses only questions wi
 
 Tables (Development): `QSession` (code, team_code text: added for S9.14, create the column in the console; presenters and co-hosts use it, `getSessionByTeamCode`, host_key_hash, title, is_open, expires_at, opened_ms, everyone_sees boolean: added for S9.11, create the column in the console),
 `Question` (session_code, qbody, qname, votes, status, device_id, created_ms, reply text: added for S9.11),
-`QVote` (question_id, device_id, created_ms). Created in the console/API, not by deploy.
+`QVote` (question_id, device_id, created_ms),
+`QReaction` (code, bucket_ms bigint, take_s bigint (-1 = none), counts text JSON: one row per closed 10-second bucket of audience reactions). `QSession` also takes `reaction_set` (Long Text, JSON array of 5 emoji) and `reactions_on` (boolean); all optional, a missing one keeps the value in memory (stage-mode.md S9 "Audience reactions"). Created in the console/API, not by deploy.
 
 Crew tables (Development; `docs/specs/crew-catalyst-sync.md` K4): one row per VERSION of a note or message (an edit, delete, restore or reaction is another row with the same `rid` and a higher `seq`). All columns are text unless noted; create them in the console, then restart nothing (the server reads them on the next call):
 `CrewNote` (code, seq bigint, rid, cid, cid_by, session_key_hash, by_id, by_name, by_role, body text (up to 2000 chars: use a Long Text column), at_ms bigint, take_s bigint (-1 = none), edited_ms bigint (0 = never), deleted boolean, reactions text (JSON, e.g. `{"+1":[{"id":"..","name":".."}]}`: use Long Text)),

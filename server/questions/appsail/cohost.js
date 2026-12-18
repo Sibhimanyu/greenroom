@@ -18,6 +18,8 @@
 //   POST /api/cohost/<code>/records/done  {seq}                    -> {ok, done}   (the Mac has everything up to seq: K4.2)
 //   host GET .../records?after=  every note and message {records, last}; host POST .../note, .../note/<id>, .../message: as the crew's, `by`/`from` is the host
 //   (the host stream also carries event `record` {record}, SSE id = seq, replayed after ?records=<seq>; built locally, not deployed: docs/specs/crew-catalyst-sync.md)
+//   GET  /api/cohost/<code>/reactions?after=<bucket_ms>   closed audience-reaction buckets {buckets:[{t,take,counts}], last, more, open}   (host key; the Mac saves them)
+//   host stream also nudges (seq 0, no SSE id): {type:"reactions"} at most every 5 s, {type:"reactionSet", data:{enabled, emoji}}, {type:"title", data:{title, by}}
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
 //   POST /api/cohost/join                 {code, name, device?, cohostToken?} -> {code, id, knockId?, cohostToken}   (the code is the session code, digits; no invite link)
@@ -25,6 +27,9 @@
 //   GET  /api/cohost/<code>/stream        SSE: state, preview, cohosts, levels, ack, bye   |   GET .../poll?rev=&ack=
 //   GET  /api/cohost/<code>/preview       latest JPEG        |   GET .../thumb/<key>   (403 "Only operators see the live picture." for a moderator: no preview, thumbnail or levels for moderators; `watching` counts operators only)
 //   POST /api/cohost/<code>/action        {id, rev, type, ...args} -> {ok, seq}   (403 "That needs an operator." for an operator-only type from a moderator)
+//   GET|POST /api/cohost/<code>/reaction-set  {enabled?: bool, emoji?: [5 distinct single emoji]} -> {ok, enabled, emoji}   (host key or ANY crew member; GET reads; audience reactions, stage-mode.md S9)
+//   POST /api/cohost/<code>/title    {title}   -> {ok, title}   (host key or an operator; 403 "That needs an operator." for a moderator; 1 to 80 characters; the session's name)
+//   the crew stream also carries `reactions` {t, recent, total} (<= 1/s while taps come in), `reactionSet` {enabled, emoji, by?} and `title` {title, by}
 //   POST /api/cohost/<code>/question {cid?, action, questionId?, text?, on?} -> {ok, ...}   (crew question moderation, straight to the server; crew.md K8)
 //   POST /api/cohost/<code>/note          {cid, text}              -> 201 {record}   (K2/K3; the same cid again returns the first record)
 //   POST /api/cohost/<code>/note/<id>     {cid, text} | {cid, deleted}  -> {record}   (author or host only)
@@ -303,7 +308,18 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const c = cohostByToken(room, headers['x-cohost-token'] || query.t);
     return c && c.state === 'allowed' ? c : null;
   };
-  const newCohostRate = () => ({ actions: [], chunks: [], polls: [], uploads: [], records: [] });
+  const newCohostRate = () => ({ actions: [], chunks: [], polls: [], uploads: [], records: [], titles: [], sets: [] });
+
+  // ---- Audience reactions and the session's name: fan-out to the crew stream and a nudge to the Mac (reactions.js calls these hooks).
+  const roomOfAudience = (code) => { for (const r of rooms.values()) if (r.audienceCode === code) return r; return null; };
+  // A nudge on the host stream: seq 0 and NO SSE id, so it never moves the Mac's action position (like `record`).
+  function hostNudge(room, type, data, now) {
+    const text = C.frame('host', { seq: 0, type, data, at: now });
+    for (const e of room.hostStreams) { try { e.res.write(text); } catch (_) { /* gone */ } }
+  }
+  const takeFor = (code, now) => { const r = roomOfAudience(code); return r ? C.takeSeconds(r.state && r.state.state, r.stateAt, now) : null; };
+  const reactionsEvent = (code, payload) => { const r = roomOfAudience(code); if (r) send(r, 'reactions', payload); };
+  const reactionsNudge = (code) => { const r = roomOfAudience(code); if (r) hostNudge(r, 'reactions', {}, clock()); };
 
   // ---- Question moderation by the crew, straight to the server (the Mac follows through the question stream). The same code as the
   // host's own calls (core.js) runs with `trusted`, after the role is checked here. A question must belong to this room's session.
@@ -381,7 +397,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return out(200, { ok: true, id: q.id, status: to, ...(cleared.length ? { cleared } : {}) });
   }
 
-  async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null, cache = null, notify = () => {} }) {
+  async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null, cache = null, notify = () => {}, reactions = null }) {
     const parts = String(path || '/').replace(/^\/api\/cohost(?=\/|$)/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch (_) { return ''; } });
     if (rooms.size > C.MAX_ROOMS / 2) sweep(now);
     const [a, b, c, d] = parts;
@@ -460,8 +476,43 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         return writeRecord(room, store, actor, isHost ? room.hostRate : crew.rate.records, b === 'note' && rest[1] === 'react' ? 'react' : b, b === 'note' ? c : null, body, now);
       }
 
+      // ================= audience reactions and the session's name: the host (X-Host-Key) or a crew member (token)
+      if ((b === 'reaction-set' || b === 'title') && parts.length === 2) {
+        const isHost = hostOk(room, headers);
+        const crew = isHost ? null : authCohost(room, headers, query);
+        if (!isHost && !crew) return err(403, 'forbidden');
+        if (!reactions) return err(404, 'not found');
+        const row = reactions.known(room.audienceCode) || !store ? undefined : await store.getSession(room.audienceCode);
+        if (b === 'reaction-set' && method === 'GET') return out(200, { ok: true, ...reactions.config(room.audienceCode, row) });
+        if (method !== 'POST') return err(404, 'not found');
+        const by = isHost ? { id: 'host', name: hostActor(room).name } : { id: crew.id, name: crew.name };
+        if (b === 'title') {
+          if (crew && (crew.role || C.DEFAULT_ROLE) === 'moderator') return err(403, C.NEEDS_OPERATOR);
+          const rate = isHost ? (room.titleRate || (room.titleRate = [])) : crew.rate.titles;
+          if (!C.rateOk(rate, now, C.RATE.titlesPerMinute)) return err(429, 'Slow down a little, then try again.');
+          const r = await coreHandle({ method: 'POST', path: `/api/questions/session/${room.audienceCode}/title`, body: { title: body && body.title }, store, now, cache, notify, reactions, trusted: true, headers: {}, limits: null, ip: 'crew' });
+          if (r.status !== 200) return err(r.status, (r.body && r.body.error) || 'That did not go through.');
+          send(room, 'title', { title: r.body.title, by });
+          hostNudge(room, 'title', { title: r.body.title, by }, now);
+          return out(200, { ok: true, title: r.body.title });
+        }
+        const patch = {};
+        if (!body || typeof body !== 'object' || (body.enabled === undefined && body.emoji === undefined)) return err(400, 'Send enabled, emoji, or both.');
+        if (body.enabled !== undefined) { if (typeof body.enabled !== 'boolean') return err(400, 'enabled must be true or false.'); patch.enabled = body.enabled; }
+        if (body.emoji !== undefined) { const v = R.validateReactionSet(body.emoji); if (!v.ok) return err(400, v.error); patch.emoji = v.emoji; }
+        const rate = isHost ? (room.setRate || (room.setRate = [])) : crew.rate.sets;
+        if (!C.rateOk(rate, now, C.RATE.reactionSetsPerMinute)) return err(429, 'Slow down a little, then try again.');
+        let cfg;
+        try { cfg = await reactions.setConfig(store, room.audienceCode, row, patch); } catch (_) { return err(503, 'That could not be saved. Try again.'); }
+        const { stored, ...pub } = cfg;
+        send(room, 'reactionSet', { ...pub, by });
+        hostNudge(room, 'reactionSet', pub, now);
+        notify(room.audienceCode);
+        return out(200, { ok: true, ...pub, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
+      }
+
       // ================= host calls
-      if (['role', 'records', 'cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
+      if (['reactions', 'role', 'records', 'cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
           (b === 'thumb' && method === 'POST') || (b === 'upload' && method === 'GET') || (b === 'upload' && c && rest[1] === 'delete')) {
         if (!hostOk(room, headers)) return err(403, 'forbidden');
 
@@ -496,6 +547,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
             send(room, 'cohosts', { cohosts: publicList(room) });
           }
           return out(200, { ok: true, role: k.role });
+        }
+        if (b === 'reactions' && method === 'GET') {
+          if (!reactions) return err(404, 'not found');
+          const after = /^\d+$/.test(String(query.after)) ? parseInt(query.after, 10) : 0;
+          return out(200, await reactions.closedAfter(store, room.audienceCode, after));
         }
         if (b === 'records' && c === 'done' && method === 'POST') {
           const seq = C.parseDoneSeq(body);
@@ -597,7 +653,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
       if (b === 'stream' && method === 'GET') {
         try { await loadRecords(room, store); } catch (_) { return err(503, 'Try again in a moment.'); }
-        return { status: 200, body: null, stream: { kind: 'cohost', room, cohost: me, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
+        return { status: 200, body: null, stream: { kind: 'cohost', room, cohost: me, reactionSet: reactions ? reactions.config(room.audienceCode, reactions.known(room.audienceCode) || !store ? undefined : await store.getSession(room.audienceCode)) : null, after: C.parseAfter(query, headers), recordsAfter: recordsAfterOf(query) } };
       }
 
       if (b === 'poll' && method === 'GET') {
@@ -719,6 +775,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     for (const x of room.acks) if (x.to === stream.cohost.id && x.seq > stream.after) res.write(C.frame('ack', { seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message }, x.seq));
     macCheck(room, now);
     res.write(macFrame(room, now));
+    if (stream.reactionSet) res.write(C.frame('reactionSet', stream.reactionSet));
     if (stream.recordsAfter !== null && stream.recordsAfter !== undefined) for (const rec of recordsFor(room, stream.cohost.id, false, stream.recordsAfter)) res.write(C.frame('record', { record: rec }, rec.seq));
     announce(room, now);
     return true;
@@ -728,7 +785,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   if (timer.unref) timer.unref();
   const macTimer = setIv(() => { const t = clock(); for (const r of rooms.values()) macCheck(r, t); }, 2000);
   if (macTimer.unref) macTimer.unref();
-  return { handle, subscribe, sweep, closeRoom, rotate, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

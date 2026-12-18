@@ -24,6 +24,9 @@
 //   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
 //   POST /session/:code/close              {end?: true, reason?} (end: both codes die)
 //   GET  /session/:code/stream  (SSE; host=true when X-Host-Key is right)
+//   POST /:code/react  {emoji, device}                            (audience reaction; also /session/:code/react; reactions.js)
+//   POST /session/:code/title  {title}                            (host key: the session's name, 1 to 80 characters)
+//   GET /session/:code and /public also answer {title, reactions: {enabled, emoji: [5]}}
 
 const crypto = require('node:crypto');
 const R = require('./rules');
@@ -91,8 +94,10 @@ function hostOk(session, headers, trusted = false) {
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  // POST /api/questions/<code>/react is the audience's short form of /session/<code>/react.
+  if (parts.length === 2 && parts[1] === 'react' && /^[0-9]{6}$/.test(parts[0])) parts.unshift('session');
   const [a, b, c] = parts;
   // Every change bumps the session's version (SSE events carry it) and nudges the listeners. A change to the session row
   // itself drops the cached copy; the next read rebuilds it from the Data Store.
@@ -146,7 +151,11 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
 
     if (parts.length === 2 && method === 'GET') {
-      return out(200, { title: session.title || '', open: !!session.is_open });
+      return out(200, { title: session.title || '', open: !!session.is_open, ...(reactions ? { reactions: reactions.config(session.code, session) } : {}) });
+    }
+    if (c === 'react' && method === 'POST') {
+      if (!reactions) return err(404, 'not found');
+      return reactions.react({ session, body, store, ip, limits, now });
     }
     if (c === 'public' && method === 'GET') {
       // A closed room shows nothing: the page says it is not taking questions (S12.2).
@@ -159,7 +168,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       // Private by default (S9.11): without the setting a device sees only its own questions. A reply is only ever sent to its asker.
       const rows = R.publicView(qs, device, everyone).sort((x, y) => R.publicOrder(x.q, y.q))
         .map(({ q, mine }) => ({ ...shape(q), mine, ...(mine && q.reply ? { reply: q.reply } : {}) }));
-      return out(200, { open: !!session.is_open, everyoneSees: everyone, ...(cache ? { v: cache.version(session.code) } : {}), questions: rows });
+      return out(200, { open: !!session.is_open, everyoneSees: everyone, title: session.title || '', ...(reactions ? { reactions: reactions.config(session.code, session) } : {}), ...(cache ? { v: cache.version(session.code) } : {}), questions: rows });
     }
     if (c === 'question' && method === 'POST') {
       if (!session.is_open) return err(409, 'This session is closed.');
@@ -208,6 +217,16 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       try { await store.setEveryoneSees(session.code, body.everyoneSees); } catch (_) { return err(503, 'not available yet'); }
       changed(session.code, true);
       return out(200, { everyoneSees: body.everyoneSees });
+    }
+    if (c === 'title' && method === 'POST') {
+      // The session's name (the host's own key, or a crew call the server already checked: cohost.js). 1 to 80 characters.
+      if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
+      const v = R.validateCrewTitle(body && body.title);
+      if (!v.ok) return err(400, v.error);
+      try { await store.setTitle(session.code, v.title); } catch (_) { return err(503, 'not available yet'); }
+      if (reactions) reactions.setTitle(session.code, v.title);
+      changed(session.code, true);
+      return out(200, { title: v.title });
     }
     if (c === 'open' && method === 'POST') {
       if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');

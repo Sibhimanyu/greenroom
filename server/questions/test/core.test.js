@@ -250,7 +250,7 @@ test('S12.8 each visit starts empty: the public list, the host list and the cap 
   await call('POST', `/api/questions/session/${code}/close`, { headers: H(hostKey), now: 3000 });
   // closed: the audience sees nothing, the host can still read this visit
   const closedPub = await call('GET', `/api/questions/session/${code}/public`, { now: 3100 });
-  assert.deepEqual(closedPub.body, { open: false, everyoneSees: true, questions: [] });
+  assert.deepEqual(closedPub.body, { open: false, everyoneSees: true, title: 'Q&A', questions: [] });
   assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: H(hostKey), now: 3100 })).body.questions.length, 1);
   await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 10000 });
   const pub = await call('GET', `/api/questions/session/${code}/public`, { now: 10500 });

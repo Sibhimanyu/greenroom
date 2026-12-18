@@ -522,7 +522,7 @@ final class CoHostService: ObservableObject {
             Task { [weak self] in await self?.refreshListing(generation: mine) }
         case .action(let incoming):
             enqueue(incoming, generation: mine)
-        case .record, .other: break
+        case .record, .other: CrewLink.shared.handleTitle(event, coordinator: feed?.coordinator)   // a crew rename (C10) arrives as .other with a title
         }
     }
 

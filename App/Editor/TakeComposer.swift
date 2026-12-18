@@ -50,6 +50,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
 
     // MARK: Decoding the layer frames
 
+    func requiredTracks(_ ids: TakeTrackIDs) -> [CMPersistentTrackID] { ids.required(wantedMasks: wantsMask) }
+
     /// A layer frame's values as they are (the writers tagged the files BT.709 over the picture's own values).
     private static func picture(_ buffer: CVPixelBuffer) -> CIImage {
         CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
@@ -76,7 +78,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
 
     /// `TakeFrameDrawing`: the decoded layer frames of one output frame, drawn at the take's time `t`.
     func drawFrame(from request: AVAsynchronousVideoCompositionRequest, ids: TakeTrackIDs, at t: Double) -> CIImage {
-        picture(at: t, frame(from: request, ids: ids))
+        let decoded = ExportProbe.time("frames (fetch + alpha split)") { frame(from: request, ids: ids) }
+        return picture(at: t, decoded)
     }
 
     func frame(from request: AVAsynchronousVideoCompositionRequest, ids: TakeTrackIDs) -> Frame {
@@ -96,7 +99,7 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
     func picture(at t: Double, _ f: Frame) -> CIImage {
         let size = TakeComposeRules.programSize
         // The recorded layout with the arrangement and the timed edits over it (the one engine: `TakeEditRules`).
-        guard let edited = TakeEditRules.frame(at: t, timeline: source.timeline, arrangement: arrangement) else {
+        guard let edited = ExportProbe.time("layout + edits", { TakeEditRules.frame(at: t, timeline: source.timeline, arrangement: arrangement) }) else {
             return CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
         }
         let layout = edited.layout
@@ -145,8 +148,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
                                         // Every shape is a box's own (`LayerEditRules`): where a camera sits changes nothing.
                                         cameraShape: .rounded,
                                         camera2Mask: f.mask2, now: t, ownerName: "You")
-        let drawn = drawing.picture(for: .design(Self.design(from: layout)), inputs)
-        return overlays?.draw(over: drawn, at: t) ?? drawn
+        let drawn = ExportProbe.time("shot drawing") { drawing.picture(for: .design(Self.design(from: layout)), inputs) }
+        return ExportProbe.time("overlays") { overlays?.draw(over: drawn, at: t) ?? drawn }
     }
 
     /// The layout snapshot as a shot design: its picture boxes (the overlay boxes are drawn by the overlay painter from the

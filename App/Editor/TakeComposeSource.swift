@@ -56,9 +56,20 @@ struct TakeTrackIDs {
     var source: TakeComposeSource
 
     var all: [CMPersistentTrackID] { Array(ids.values) }
+
+    /// The tracks a frame has to decode: all of them but the mask movies the picture does not use (`TakeComposeRules.requiredKeys`).
+    func required(wantedMasks: Set<ComposePiece>) -> [CMPersistentTrackID] {
+        TakeComposeRules.requiredKeys(Array(ids.keys), wantedMasks: wantedMasks).compactMap { ids[$0] }
+    }
 }
 
 /// What the compositor needs from the drawer: one finished picture, in the program's 1920 x 1080 space, for a take's time.
 protocol TakeFrameDrawing: AnyObject {
+    /// The tracks of `ids` this drawer reads (the others are not decoded).
+    func requiredTracks(_ ids: TakeTrackIDs) -> [CMPersistentTrackID]
     func drawFrame(from request: AVAsynchronousVideoCompositionRequest, ids: TakeTrackIDs, at t: Double) -> CIImage
+}
+
+extension TakeFrameDrawing {
+    func requiredTracks(_ ids: TakeTrackIDs) -> [CMPersistentTrackID] { ids.all }
 }

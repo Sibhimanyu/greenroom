@@ -244,7 +244,8 @@ const padMat = DARK ? new THREE.MeshPhysicalMaterial({ color: 0x50535a, metalnes
 const glass = new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.1, clearcoat: 0.3, clearcoatRoughness: 0.2, envMapIntensity: DARK ? 0.02 : 0.08 });
 const black = new THREE.MeshStandardMaterial({ color: 0x040405, roughness: 0.85, metalness: 0 });
 const keyMat = new THREE.MeshPhysicalMaterial({ color: 0x08080a, roughness: 0.62, metalness: 0, clearcoat: 0.08, clearcoatRoughness: 0.5, envMapIntensity: DARK ? 0.1 : 0.14 });
-const rubber = new THREE.MeshLambertMaterial({ color: DARK ? 0x33353b : 0x0b0b0d });   // black plastic: diffuse only, so it stays black
+// the cable and the overmould: black plastic on the light page (diffuse only, so it stays black); matte white, like Apple's cables, on the dark page
+const rubber = DARK ? new THREE.MeshStandardMaterial({ color: 0xe8e8e6, roughness: 0.55, metalness: 0, envMapIntensity: 0.9, emissive: 0x6a6a68 }) : new THREE.MeshLambertMaterial({ color: 0x0b0b0d });
 const steel = new THREE.MeshPhysicalMaterial({ color: DARK ? 0x8e929a : 0xd2d5da, metalness: 1, roughness: 0.28, envMapIntensity: DARK ? 0.6 : 1 });
 const gold = new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 1, roughness: 0.35 });
 function screenMat(canvas) { const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; return new THREE.MeshBasicMaterial({ map: t, toneMapped: false }); }

@@ -10,6 +10,7 @@ const { handle } = require('../appsail/core');
 const { makeCohost } = require('../appsail/cohost');
 const { makeViewCache } = require('../appsail/viewcache');
 const C = require('../appsail/cohost-rules');
+const LR = require('../appsail/ledger-rules');
 
 function fakeStore() {
   const s = { sessions: {}, qs: {}, votes: [], n: 100000, rows: [], memoryOnly: false };
@@ -29,9 +30,11 @@ function fakeStore() {
     async setEveryoneSees(c, on) { s.sessions[c].everyone_sees = on; },
     async countSessionQuestions(c) { return Object.values(s.qs).filter((q) => q.session_code === c).length; },
     async listFeatured(c) { return Object.values(s.qs).filter((q) => q.session_code === c && q.status === 'shown'); },
-    async insertCrewRecord(code, item) { if (s.memoryOnly) return false; s.rows.push({ code, item: JSON.parse(JSON.stringify(item)) }); return true; },
-    async listCrewRecords(code) { return s.rows.filter((r) => r.code === code).map((r) => JSON.parse(JSON.stringify(r.item))); },
-    async deleteCrewRecords() {},
+    async insertSessionEvent(key, ev) { if (s.memoryOnly) return false; const seq = String(53069000530566406n + BigInt(s.rows.length + 1)); s.rows.push({ code: key, item: JSON.parse(JSON.stringify({ ...ev, seq })) }); return { seq }; },
+    async listSessionEvents(key, { after = '0' } = {}) { return s.rows.filter((r) => r.code === key && LR.seqGt(r.item.seq, after)).map((r) => JSON.parse(JSON.stringify(r.item))); },
+    async upsertSessionState() { return true; },
+    async listSessionState() { return []; },
+    async deleteSessionLedger() {},
   });
 }
 let n = 0;
@@ -175,7 +178,7 @@ test('reactions: toggle on and off, one entry per person per reaction, two peopl
   const r1 = await react(c, a, n1.id, { cid: 'r1', reaction: '+1', on: true });
   assert.strictEqual(r1.status, 200);
   assert.deepStrictEqual(r1.body.record.reactions, { '+1': [{ id: a.id, name: 'Ana' }] });
-  assert.ok(r1.body.record.seq > n1.seq);
+  assert.ok(LR.seqGt(r1.body.record.seq, n1.seq));
   const r2 = await react(c, b, n1.id, { cid: 'r2', reaction: '+1', on: true });
   assert.deepStrictEqual(r2.body.record.reactions['+1'].map((p) => p.name), ['Ana', 'Ben']);
   const h = await react(c, null, n1.id, { cid: 'r3', reaction: 'important', on: true });
@@ -184,7 +187,7 @@ test('reactions: toggle on and off, one entry per person per reaction, two peopl
   assert.deepStrictEqual(off.body.record.reactions['+1'], [{ id: b.id, name: 'Ben' }]);
   const gone = await react(c, b, n1.id, { cid: 'r5', reaction: '+1', on: false });
   assert.ok(!('+1' in gone.body.record.reactions));
-  assert.ok(off.body.record.seq > r2.body.record.seq);
+  assert.ok(LR.seqGt(off.body.record.seq, r2.body.record.seq));
 });
 
 test('reactions: the same cid or the same state again changes nothing (no new version)', async () => {

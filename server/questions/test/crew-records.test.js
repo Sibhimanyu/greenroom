@@ -9,22 +9,38 @@ const { handle } = require('../appsail/core');
 const { makeCohost } = require('../appsail/cohost');
 const C = require('../appsail/cohost-rules');
 
-// A fake Data Store: sessions as in cohost.test.js, plus the crew record methods (rows kept in arrays, every version).
+// A fake Data Store: sessions as in cohost.test.js, plus the session ledger methods (rows kept in an array, every version, ROWID = the cursor).
+// `rows` is the old view of the same data ({code, item: {record, cid, cidBy}}) so the K2 to K4 assertions below read as they did.
+const LR = require('../appsail/ledger-rules');
+// Real-size ROWIDs (Development gives about 5.3e16, past 2^53): the cursor is a decimal string, and S(n) is the n-th row's.
+const BASE = 53069000530566406n;
+const S = (n) => String(BASE + BigInt(n));
 function fakeStore() {
-  const s = { sessions: {}, rows: [], deleted: [], failInsert: false, inserts: 0 };
+  let rowid = 0;
+  const s = { sessions: {}, events: [], states: [], deleted: [], failInsert: false, inserts: 0, missing: false };
+  Object.defineProperty(s, 'rows', { get: () => s.events.map((e) => ({ code: e.key, item: { record: LR.recordFromEvent(e), cid: e.cid, cidBy: e.by.id } })) });
   return Object.assign(s, {
     async getSession(c) { return s.sessions[c] || null; },
     async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; },
     async endSession(c, now) { s.sessions[c].expires_at = now; },
     async closeSession(c) { s.sessions[c].is_open = false; },
-    async createSession(x) { s.sessions[x.code] = x; },
-    async insertCrewRecord(code, item) {
+    async createSession(x) { s.sessions[x.code] = { ...x, id: String(7000000 + Object.keys(s.sessions).length) }; },
+    async insertSessionEvent(key, ev) {
       if (s.failInsert) throw new Error('store down');
+      if (s.missing) return false;
       s.inserts++;
-      s.rows.push({ code, item: JSON.parse(JSON.stringify(item)) });
+      const seq = S(++rowid);
+      s.events.push({ ...JSON.parse(JSON.stringify(ev)), seq, key });
+      return { seq };
     },
-    async listCrewRecords(code) { return s.rows.filter((r) => r.code === code).map((r) => JSON.parse(JSON.stringify(r.item))); },
-    async deleteCrewRecords(code) { s.deleted.push(code); s.rows = s.rows.filter((r) => r.code !== code); },
+    async listSessionEvents(key, { after = '0', overlap = 0 } = {}) {
+      const mine = s.events.filter((e) => e.key === key);
+      const list = after && after !== '0' ? mine.filter((e) => LR.seqGt(e.seq, after)).concat(overlap ? mine.slice(-overlap) : []) : mine;
+      return [...new Map(list.map((e) => [e.seq, JSON.parse(JSON.stringify(e))])).values()].sort((a, b) => LR.seqCmp(a.seq, b.seq));
+    },
+    async upsertSessionState(key, k, value, seq, updated) { s.states = s.states.filter((x) => !(x.key === k && x.code === key)); s.states.push({ code: key, key: k, value, seq, updated }); return true; },
+    async listSessionState(key) { return s.states.filter((x) => x.code === key); },
+    async deleteSessionLedger(key) { s.deleted.push(key); s.events = s.events.filter((e) => e.key !== key); },
   });
 }
 function fakeRes() {
@@ -66,7 +82,7 @@ async function joined(ctx, name, role = 'operator') {
 const note = (ctx, who, cid, text, o = {}) => ctx.call('POST', `/${ctx.code}/note`, { query: who ? who.q : {}, headers: who ? {} : ctx.host, body: { cid, text }, now: o.now });
 const change = (ctx, who, id, body) => ctx.call('POST', `/${ctx.code}/note/${id}`, { query: who ? who.q : {}, headers: who ? {} : ctx.host, body });
 const message = (ctx, who, cid, to, text) => ctx.call('POST', `/${ctx.code}/message`, { query: who ? who.q : {}, headers: who ? {} : ctx.host, body: { cid, to, text } });
-const records = (ctx, who, after = 0) => ctx.call('GET', `/${ctx.code}/records`, { query: who ? { ...who.q, after: String(after) } : { after: String(after) }, headers: who ? {} : ctx.host });
+const records = (ctx, who, after = '0') => ctx.call('GET', `/${ctx.code}/records`, { query: who ? { ...who.q, after: String(after) } : { after: String(after) }, headers: who ? {} : ctx.host });
 async function crewStream(ctx, who, extra = {}, o = {}) {
   const res = fakeRes();
   const r = await ctx.call('GET', `/${ctx.code}/stream`, { query: { ...who.q, ...extra }, now: o.now });
@@ -81,7 +97,7 @@ async function hostStream(ctx, extra = {}, o = {}) {
 }
 // The host stream gets a nudge per record (a `host` frame of type "record", no SSE id, so the Mac's action seq never moves); the Mac then GETs records.
 const hostNudges = (res) => [...res.text().matchAll(/event: host\ndata: (.*)\n\n/g)].map((m) => JSON.parse(m[1])).filter((d) => d.type === 'record').map((d) => d.data);
-const recordFrames = (res) => [...res.text().matchAll(/id: (\d+)\nevent: record\ndata: (.*)\n\n/g)].map((m) => ({ id: +m[1], record: JSON.parse(m[2]).record }));
+const recordFrames = (res) => [...res.text().matchAll(/id: (\d+)\nevent: record\ndata: (.*)\n\n/g)].map((m) => ({ id: m[1], record: JSON.parse(m[2]).record }));
 const macFrames = (res) => [...res.text().matchAll(/event: mac\ndata: (.*)\n\n/g)].map((m) => JSON.parse(m[1]));
 
 test('seq only grows, one counter per session; edit, delete and restore are new versions of the same id', async () => {
@@ -89,33 +105,44 @@ test('seq only grows, one counter per session; edit, delete and restore are new 
   const a = await joined(c, 'Ana'); const b = await joined(c, 'Ben', 'moderator');
   const n1 = await note(c, a, 'c1', 'first');
   assert.strictEqual(n1.status, 201);
-  assert.strictEqual(n1.body.record.seq, 1);
+  assert.strictEqual(n1.body.record.seq, S(1));
   assert.deepStrictEqual(n1.body.record.by, { id: a.id, name: 'Ana', role: 'operator' });
   assert.strictEqual(n1.body.record.deleted, false);
   assert.strictEqual(n1.body.record.editedAt, null);
   const m1 = await message(c, b, 'c2', a.id, 'hi');
-  assert.strictEqual(m1.body.record.seq, 2);
-  assert.strictEqual((await note(c, b, 'c3', 'second')).body.record.seq, 3);
+  assert.strictEqual(m1.body.record.seq, S(2));
+  assert.strictEqual((await note(c, b, 'c3', 'second')).body.record.seq, S(3));
   const id = n1.body.record.id;
   const ed = await change(c, a, id, { cid: 'e1', text: 'first, fixed' });
   assert.strictEqual(ed.status, 200);
-  assert.strictEqual(ed.body.record.seq, 4);
+  assert.strictEqual(ed.body.record.seq, S(4));
   assert.strictEqual(ed.body.record.id, id);
   assert.strictEqual(ed.body.record.text, 'first, fixed');
   assert.ok(ed.body.record.editedAt > 0);
   assert.strictEqual(ed.body.record.at, n1.body.record.at);
   const del = await change(c, a, id, { cid: 'e2', deleted: true });
   assert.strictEqual(del.body.record.deleted, true);
-  assert.strictEqual(del.body.record.seq, 5);
+  assert.strictEqual(del.body.record.seq, S(5));
   assert.strictEqual((await change(c, a, id, { cid: 'e3', deleted: false })).body.record.deleted, false);
   // a reader upserts by id: only the latest form of each record, in seq order
   const all = (await records(c, null)).body;
-  assert.deepStrictEqual(all.records.map((r) => [r.id, r.seq]), [[m1.body.record.id, 2], [all.records[1].id, 3], [id, 6]]);
-  assert.strictEqual(all.last, 6);
-  assert.deepStrictEqual((await records(c, null, 3)).body.records.map((r) => r.seq), [6]);
-  assert.deepStrictEqual((await records(c, null, 6)).body, { records: [], last: 6 });
+  assert.deepStrictEqual(all.records.map((r) => [r.id, r.seq]), [[m1.body.record.id, S(2)], [all.records[1].id, S(3)], [id, S(6)]]);
+  assert.strictEqual(all.last, S(6));
+  // newer than the cursor, PLUS the overlap (the newest rows again, because an insert that committed late sits below the cursor): readers dedupe by id and seq
+  const after3 = (await records(c, null, S(3))).body;
+  assert.deepStrictEqual(after3.records.filter((r) => LR.seqGt(r.seq, S(3))).map((r) => r.seq), [S(6)]);
+  assert.deepStrictEqual(after3.records.map((r) => r.seq), [S(2), S(3), S(6)]);
+  const after6 = (await records(c, null, S(6))).body;
+  assert.strictEqual(after6.last, S(6));
+  assert.deepStrictEqual(after6.records.filter((r) => LR.seqGt(r.seq, S(6))), []);
+  // a +1 that a Number would collapse still moves the cursor on: the row after S(6) is found, the one before is not past it
+  assert.strictEqual(String(Number(S(6))), String(Number(S(7))), 'these two collapse as Numbers');
+  await note(c, a, 'c9', 'seventh');
+  const after6b = (await records(c, null, S(6))).body;
+  assert.deepStrictEqual(after6b.records.filter((r) => LR.seqGt(r.seq, S(6))).map((r) => r.seq), [S(7)]);
+  assert.strictEqual(after6b.last, S(7));
   // every version is in the store
-  assert.deepStrictEqual(c.store.rows.map((r) => r.item.record.seq), [1, 2, 3, 4, 5, 6]);
+  assert.deepStrictEqual(c.store.rows.map((r) => r.item.record.seq).slice(0, 6), [1, 2, 3, 4, 5, 6].map(S));
 });
 
 test('every record carries the writer cid: in the POST answer, the stream echo and GET /records; an edit carries the edit cid', async () => {
@@ -241,12 +268,12 @@ test('stream: ?records=<seq> replays what was missed (visible ones only); none a
   await note(c, b, 'n2', 'two');
   const none = await crewStream(c, b);
   assert.strictEqual(recordFrames(none).length, 0);
-  const late = await crewStream(c, b, { records: '1' });
-  assert.deepStrictEqual(recordFrames(late).map((f) => f.id), [3]);
+  const late = await crewStream(c, b, { records: S(1) });
+  assert.deepStrictEqual(recordFrames(late).map((f) => f.id), [S(3)]);
   const all = await crewStream(c, b, { records: '0' });
-  assert.deepStrictEqual(recordFrames(all).map((f) => f.id), [1, 3]);
-  const host = await hostStream(c, { records: '1' });
-  assert.deepStrictEqual(recordFrames(host).map((f) => f.id), [2, 3]);
+  assert.deepStrictEqual(recordFrames(all).map((f) => f.id), [S(1), S(3)]);
+  const host = await hostStream(c, { records: S(1) });
+  assert.deepStrictEqual(recordFrames(host).map((f) => f.id), [S(2), S(3)]);
   assert.strictEqual(recordFrames(await hostStream(c)).length, 0);
 });
 
@@ -298,7 +325,7 @@ test('a store that fails: the writer gets 503, nothing is published, and seq doe
   c.store.failInsert = false;
   const ok = await note(c, a, 'f1', 'now it saves');
   assert.strictEqual(ok.status, 201);
-  assert.strictEqual(ok.body.record.seq, 1);
+  assert.strictEqual(ok.body.record.seq, S(1));
 });
 
 test('take: the note carries the take time from the latest snapshot; null when not recording', async () => {
@@ -483,9 +510,12 @@ test('records rules: validation, who may change a note, visibility', () => {
   const m = { kind: 'message', from: { id: 'u1' }, to: 'u2' };
   assert.ok(C.visibleTo(m, 'u1', false) && C.visibleTo(m, 'u2', false) && !C.visibleTo(m, 'u3', false) && C.visibleTo(m, 'host', true));
   assert.ok(C.visibleTo(n, 'u3', false));
-  assert.strictEqual(C.parseDoneSeq({ seq: 4 }), 4);
+  assert.strictEqual(C.parseDoneSeq({ seq: 4 }), '4');
   assert.strictEqual(C.parseDoneSeq({ seq: -1 }), null);
-  assert.strictEqual(C.parseDoneSeq({ seq: '4' }), null);
+  assert.strictEqual(C.parseDoneSeq({ seq: '4' }), '4');
+  assert.strictEqual(C.parseDoneSeq({ seq: S(1) }), S(1), 'a real-size cursor travels as a string');
+  assert.strictEqual(C.parseDoneSeq({ seq: 53069000530566407 }), null, 'a Number past 2^53 has lost digits: refused');
+  assert.strictEqual(C.parseDoneSeq({ seq: 'x' }), null);
 });
 
 test('mac: online while the host stream is open or a host call came within 8 s; sent on change and first on every crew stream', async () => {
@@ -538,16 +568,16 @@ test('restart: the room reloads its records from the store on first use; seq car
   // a new server: nothing in memory, the same store; the Mac opens the room again
   const c2 = await setup(store, { reuse: c1 });
   const all = (await records(c2, null)).body;
-  assert.deepStrictEqual(all.records.map((r) => [r.seq, r.kind]), [[2, 'message'], [4, 'note']]);
+  assert.deepStrictEqual(all.records.map((r) => [r.seq, r.kind]), [[S(2), 'message'], [S(4), 'note']]);
   assert.strictEqual(all.records[1].text, 'edited before the restart');
   assert.strictEqual(all.records[1].deleted, true);
-  assert.strictEqual(all.last, 4);
+  assert.strictEqual(all.last, S(4));
   assert.strictEqual(all.records[1].by.name, 'Ana');
   // seq carries on from the store, and the same cid is not written twice
   const a2 = await joined(c2, 'Ana again');
   assert.strictEqual((await note(c2, null, 'k1', 'x')).status, 201, 'the host has its own cid space');
   const fresh = await note(c2, a2, 'k9', 'after');
-  assert.strictEqual(fresh.body.record.seq, 6);
+  assert.strictEqual(fresh.body.record.seq, S(6));
   const dup = await c2.call('POST', `/${c2.code}/note/${nA.id}`, { headers: c2.host, body: { cid: 'k4', deleted: true } });
   assert.strictEqual(dup.body.duplicate, true);
   assert.strictEqual(store.rows.length, 6);
@@ -561,61 +591,36 @@ test('restart: the room reloads its records from the store on first use; seq car
   const hs = await hostStream(d2, { records: '0' });
   assert.deepStrictEqual(recordFrames(hs).map((f) => f.record.text), ['persisted']);
   // a store that cannot be read yet: 503, and the next call tries again
-  store2.listCrewRecords = async () => { throw new Error('down'); };
+  const readEvents = store2.listSessionEvents;
+  store2.listSessionEvents = async () => { throw new Error('down'); };
   const d3 = await setup(store2, { reuse: d1 });
   assert.strictEqual((await records(d3, null)).status, 503);
-  delete store2.listCrewRecords;
-  store2.listCrewRecords = fakeStore().listCrewRecords.bind(store2);
+  store2.listSessionEvents = readEvents;
   assert.strictEqual((await records(d3, null)).status, 200);
 });
 
-test('records/done and forgetting: kept until the Mac covers them AND the session expired, then deleted from the store', async () => {
-  let store = fakeStore();
+test('records/done is remembered (never goes back); an expired room forgets its memory but never deletes the ledger rows', async () => {
+  const store = fakeStore();
   const c = await setup(store);
   const a = await joined(c, 'Ana');
   await note(c, a, 'a1', 'one'); await note(c, a, 'a2', 'two');
   const done = (body, headers = c.host) => c.call('POST', `/${c.code}/records/done`, { headers, body });
-  assert.strictEqual((await done({ seq: 1 }, {})).status, 403);
-  assert.strictEqual((await c.call('POST', `/${c.code}/records/done`, { query: a.q, body: { seq: 2 } })).status, 403, 'a crew member cannot say done');
+  assert.strictEqual((await done({ seq: S(1) }, {})).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.code}/records/done`, { query: a.q, body: { seq: S(2) } })).status, 403, 'a crew member cannot say done');
   assert.strictEqual((await done({ seq: 'x' })).status, 400);
-  assert.strictEqual((await done({ seq: 1 })).body.done, 1);
-  assert.strictEqual((await done({ seq: 0 })).body.done, 1, 'never goes back');
-  // expired but not covered: kept
-  const later = 13 * 3600 * 1000;
-  c.cohost.sweep(later);
+  assert.strictEqual((await done({ seq: S(1) })).body.done, S(1));
+  assert.strictEqual((await done({ seq: '0' })).body.done, S(1), 'never goes back');
+  // The rows stay (the web reads them after the session; phase 4 archives them first): expiry only drops the room and its memory.
+  c.cohost.sweep(13 * 3600 * 1000);
   await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual(store.deleted, []);
   assert.strictEqual(store.rows.length, 2);
-
-  // covered but the session not expired: kept
-  const c2 = await setup(store = fakeStore());
-  const b = await joined(c2, 'Ben');
-  await note(c2, b, 'b1', 'one'); await note(c2, b, 'b2', 'two');
-  await c2.call('POST', `/${c2.code}/records/done`, { headers: c2.host, body: { seq: 2 } });
-  c2.cohost.sweep(60 * 1000);
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(store.deleted, []);
-  // covered and expired: forgotten, in the store and in memory
-  c2.cohost.sweep(later);
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(store.deleted, [c2.code]);
-  assert.strictEqual(store.rows.length, 0);
-  assert.strictEqual((await records(c2, null, 0)).status, 404, 'the room is gone');
-
-  // a note written after the Mac's last done is not covered: kept
-  const c3 = await setup(store = fakeStore());
-  const d = await joined(c3, 'Dee');
-  await note(c3, d, 'd1', 'one');
-  await c3.call('POST', `/${c3.code}/records/done`, { headers: c3.host, body: { seq: 1 } });
-  await note(c3, d, 'd2', 'two');
-  c3.cohost.sweep(later);
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(store.deleted, []);
+  assert.strictEqual((await records(c, null, 0)).status, 404, 'the room is gone');
 });
 
 test('a store without the record methods still works (memory only)', async () => {
   const store = fakeStore();
-  delete store.insertCrewRecord; delete store.listCrewRecords; delete store.deleteCrewRecords;
+  delete store.insertSessionEvent; delete store.listSessionEvents; delete store.upsertSessionState; delete store.listSessionState; delete store.deleteSessionLedger;
   const c = await setup(store);
   const a = await joined(c, 'Ana');
   assert.strictEqual((await note(c, a, 'm1', 'in memory')).status, 201);

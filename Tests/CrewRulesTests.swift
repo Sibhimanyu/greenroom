@@ -71,10 +71,28 @@ final class CrewRulesTests: XCTestCase {
         XCTAssertEqual(C.safetyPullInterval, 5)
     }
 
+    /// A ROWID is about 5.3e16, past 2^53: it arrives as a decimal string and must reach Int exactly (no Double on the way).
+    func testRealSizeSeqsKeepEveryDigit() {
+        let a = 53_069_000_530_566_407, b = 53_069_000_530_566_408
+        XCTAssertEqual(Double(a), Double(b), "a Double cannot tell these two apart")
+        let json = #"{"records":[{"kind":"note","seq":"53069000530566407","id":"n1","by":{"id":"c1","name":"R","role":"operator"},"text":"a","at":1,"take":null,"editedAt":null},{"kind":"note","seq":"53069000530566408","id":"n2","by":{"id":"c1","name":"R","role":"operator"},"text":"b","at":2,"take":null,"editedAt":null}],"last":"53069000530566408"}"#
+        let got = C.decodeRecords(Data(json.utf8))!
+        XCTAssertEqual(got.records.map(\.seq), [a, b])
+        XCTAssertEqual(got.last, b)
+        let file = C.merge(C.File(), records: got.records, last: got.last)
+        XCTAssertEqual(file.lastSeq, b)
+        let again = try! JSONDecoder().decode(C.File.self, from: try! JSONEncoder().encode(file))
+        XCTAssertEqual(again.lastSeq, b, "the saved file keeps every digit")
+        // a number in the JSON (an old answer) is taken too, exactly
+        XCTAssertEqual(C.decodeRecords(answer([noteJSON(seq: b)], last: b))!.records.first?.seq, b)
+    }
+
     func testCallBodies() {
         let note = try! JSONSerialization.jsonObject(with: C.noteBody(cid: "a", text: "x", take: nil)!) as! [String: Any]
         XCTAssertEqual(note["cid"] as? String, "a"); XCTAssertNil(note["take"])
-        XCTAssertEqual((try! JSONSerialization.jsonObject(with: C.doneBody(seq: 9)!) as! [String: Int])["seq"], 9)
+        XCTAssertEqual((try! JSONSerialization.jsonObject(with: C.doneBody(seq: 9)!) as! [String: String])["seq"], "9", "the cursor travels as a decimal string")
+        XCTAssertEqual((try! JSONSerialization.jsonObject(with: C.doneBody(seq: 53_069_000_530_566_407)!) as! [String: String])["seq"], "53069000530566407")
+        XCTAssertEqual(C.recordsQuery(after: 53_069_000_530_566_407).first?.1, "53069000530566407")
         XCTAssertEqual(C.recordsQuery(after: -4).first?.1, "0")
     }
 

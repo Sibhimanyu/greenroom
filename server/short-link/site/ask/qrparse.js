@@ -46,6 +46,26 @@
       : { heading: 'Your questions', showOrder: false, showVotes: false, empty: 'Your questions will show here,\nwith the speaker\u2019s reply.' };
   }
 
-  var api = { clean: clean, group: group, parseQr: parseQr, joinLink: joinLink, SITE_HOSTS: SITE_HOSTS, RETIRED_HOSTS: RETIRED_HOSTS, layoutFor: layoutFor };
+  // ---- the live stream (session-ledger.md L7, L8). The server pushes values with their words in them and a named `ping` every 20 s; a browser
+  // never sees an SSE comment, so a page that has heard NOTHING for 45 s treats the stream as dead, shows "Reconnecting…" and opens it again.
+  var STALE_MS = 45000;
+  function streamStale(lastEventAt, now, limit) { return !(lastEventAt > 0) || now - lastEventAt > (limit || STALE_MS); }
+  var BACKOFF = [1000, 2000, 5000, 10000, 15000];
+  function backoff(attempt, rnd) { var b = BACKOFF[Math.min(Math.max(0, attempt | 0), BACKOFF.length - 1)]; return Math.round(b * (0.8 + 0.4 * (rnd == null ? 0.5 : rnd))); }
+  // The question on screen, applied to the list the page holds: it is marked shown, any other shown one goes back, and `known` says whether
+  // the list had it (a question the page has not read yet means the list must be read again). Returns {list, known}.
+  function liveShown(list, v) {
+    var id = v && v.id != null ? String(v.id) : null, known = id === null, out = [];
+    (list || []).forEach(function (q) {
+      var it = id !== null && String(q.id) === id;
+      if (it) known = true;
+      if (it && q.status !== 'shown') out.push(Object.assign({}, q, { status: 'shown' }));
+      else if (!it && q.status === 'shown') out.push(Object.assign({}, q, { status: 'new' }));
+      else out.push(q);
+    });
+    return { list: out, known: known };
+  }
+
+  var api = { streamStale: streamStale, backoff: backoff, liveShown: liveShown, STALE_MS: STALE_MS, clean: clean, group: group, parseQr: parseQr, joinLink: joinLink, SITE_HOSTS: SITE_HOSTS, RETIRED_HOSTS: RETIRED_HOSTS, layoutFor: layoutFor };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.GRCode = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -91,9 +91,12 @@ enum CrewRules {
 
     // MARK: Decoding
 
+    /// A whole number from JSON. The service sends a `seq` (a ROWID, about 5.3e16: past 2^53) as a DECIMAL STRING, which parses straight to Int64
+    /// with no Double in between; a JSON number is taken too (an old answer), only when it is an integer.
     private static func whole(_ any: Any?) -> Int? {
+        if let s = any as? String { return s.isEmpty || s.count > 19 || !s.allSatisfy({ $0 >= "0" && $0 <= "9" }) ? nil : Int(s) }
         guard let n = any as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
-        return n.intValue
+        return n.doubleValue == Double(n.int64Value) ? Int(exactly: n.int64Value) : nil
     }
     private static func big(_ any: Any?) -> Int64? {
         guard let n = any as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
@@ -192,7 +195,8 @@ enum CrewRules {
 
     static func recordsQuery(after: Int) -> [(String, String)] { [("after", String(max(0, after)))] }
 
-    static func doneBody(seq: Int) -> Data? { try? JSONSerialization.data(withJSONObject: ["seq": max(0, seq)]) }
+    /// The cursor travels as a decimal string (a ROWID is past 2^53).
+    static func doneBody(seq: Int) -> Data? { try? JSONSerialization.data(withJSONObject: ["seq": String(max(0, seq))]) }
 
     /// A note written by the host at this Mac. `cid` makes a retry the same note (K2.3). `take` (seconds) is the moment the host
     /// started typing; the service may stamp its own.

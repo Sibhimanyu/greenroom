@@ -662,7 +662,7 @@ const msg = (id, seq, from, to, text) => ({ kind: 'message', seq, id, from: { id
 test('K3 records: upsert by id, an older seq never overwrites, a tombstone hides and a restore brings it back', () => {
   let s = R.recStore();
   s = R.recIngest(s, note('a', 1)); s = R.recIngest(s, note('b', 2));
-  assert.strictEqual(R.recNotes(s).length, 2); assert.strictEqual(s.last, 2); assert.strictEqual(s.any, true);
+  assert.strictEqual(R.recNotes(s).length, 2); assert.strictEqual(s.last, '2'); assert.strictEqual(s.any, true);
   const same = R.recIngest(s, note('a', 1, { text: 'old' }));
   assert.strictEqual(same, s, 'a repeat changes nothing');
   s = R.recIngest(s, note('a', 3, { text: 'edited', editedAt: 3000 }));
@@ -672,7 +672,7 @@ test('K3 records: upsert by id, an older seq never overwrites, a tombstone hides
   assert.deepStrictEqual(R.noteRows(R.recNotes(s), { id: 'me', role: 'operator' }, { timeZone: 'UTC' }).map((r) => r.id), ['b']);
   s = R.recIngest(s, note('a', 5, { deleted: false, at: 1000 }));
   assert.deepStrictEqual(R.noteRows(R.recNotes(s), { id: 'me', role: 'operator' }, { timeZone: 'UTC' }).map((r) => r.id), ['a', 'b']);
-  assert.strictEqual(s.last, 5);
+  assert.strictEqual(s.last, '5');
   assert.strictEqual(R.recIngest(s, { kind: 'bogus', id: 'x', seq: 9 }), s);
 });
 

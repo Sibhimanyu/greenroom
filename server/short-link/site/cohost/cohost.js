@@ -41,7 +41,7 @@
   let slotInfo = { question: null, joinCard: null, activity: [] }, presence = {}, qConflict = null, lastPress = null, editBeat = 0, editBeatId = null;
   const pending = new Map();                // action id -> {key, type, timer, args, ack}  (ack: Rules.ackStart..., see K6.1)
   // Crew data (docs/specs/crew-catalyst-sync.md): records from the server, the outbox of unsent notes/messages, and whether the Mac is there.
-  let recs = R.recStore(), outbox = [], macState = null, lastCatch = 0;
+  let recs = R.recStore(), outbox = [], macState = null, lastCatch = 0, liveVals = {};
   const inflight = new Set();
   const macUp = () => R.macOnline(macState);
   const macDown = () => !macUp();
@@ -210,7 +210,7 @@
   window.addEventListener("pageshow", (ev) => { if (ev.persisted) liveness("pageshow", { force: true }); });
   // An action went through but nothing came back: check the stream (a shorter limit than the watchdog's)
   const checkAfterPost = () => setTimeout(() => liveness("post", { limit: R.PING_MS + 5000 }), R.ACK_WAIT_MS);
-  function enter() { dead = false; shownConsole = false; state = null; rev = 0; lastAck = 0; attempt = 0; recs = R.recStore(); macState = null; outboxLoad(); screen("connectScreen"); setConn("connecting", "Connecting…"); openStream(); }
+  function enter() { dead = false; shownConsole = false; state = null; rev = 0; lastAck = 0; attempt = 0; recs = R.recStore(); liveVals = {}; macState = null; outboxLoad(); screen("connectScreen"); setConn("connecting", "Connecting…"); openStream(); }
   function stopAll() { streamGen++; knockGen++; closeStream(); clearInterval(pollTimer); pollTimer = 0; clearTimeout(reopenTimer); for (const p of pending.values()) clearTimeout(p.timer); pending.clear(); }
   function closeStream() { if (es) { es.onopen = es.onerror = null; es.close(); es = null; } esOpen = false; }
 
@@ -227,7 +227,7 @@
       };
       const on = (name, fn) => es.addEventListener(name, (ev) => { if (gen !== streamGen) return; lastEvt = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } fn(m); });
       on("ping", () => {}); on("state", (m) => onState(m.rev, m.state)); on("preview", (m) => onPreview(m.n)); on("cohosts", (m) => onCohosts(m.cohosts));
-      on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason); endScreen(b.title, b.text, false); });
+      on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("live", (m) => m && onLive(m.key, m.value, m.at)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason); endScreen(b.title, b.text, false); });
     }
     clearInterval(pollTimer);
     pollTimer = setInterval(() => { if (gen === streamGen && !esOpen) poll(gen); }, 1000);
@@ -273,6 +273,7 @@
     if (j.you && typeof j.you.signedIn === "boolean") knownSigned = j.you.signedIn;
     if (j.cohosts) onCohosts(j.cohosts);
     if (j.slot) onSlot(j.slot);
+    if (j.live) onLiveAll(j.live);
     if (j.presence) { presence = R.presenceLoad(j.presence, Date.now()); update(); }
     if (Number.isInteger(j.previewN)) onPreview(j.previewN);
     (j.acks || []).forEach(onAck);
@@ -288,6 +289,17 @@
     if (!shownConsole) { shownConsole = true; screen("console"); buildLayout(true); }
     update();
   }
+  // A live value (session-ledger.md L7): it carries its value, so it is applied at once with nothing fetched. The newest `at` wins.
+  function onLive(key, value, at) {
+    const next = R.liveMerge(liveVals, key, value, at);
+    if (next === liveVals) return;
+    liveVals = next;
+    slotInfo = R.liveToSlot(slotInfo, key, value, at);
+    if (state) { const st = R.liveToState(state, key, value); if (st !== state) state = st; }
+    if (key === "title" && value && value.title) titleLocal = value.title;
+    if (shownConsole) update(key === "title");
+  }
+  function onLiveAll(all) { Object.keys(all || {}).forEach((k) => onLive(k, all[k].value, all[k].at)); }
   function onSlot(m) { if (!m) return; slotInfo = { question: m.question || null, joinCard: m.joinCard || null, activity: Array.isArray(m.activity) ? m.activity : [] }; update(); }
   function onPresence(m) { presence = R.presenceApply(presence, m, Date.now()); update(); }
   // "Shown by Meera S · 4:12" under the question that is on the room screen; the join card's line is the same words.
@@ -387,12 +399,14 @@
     if (!code || dead) return;
     lastCatch = Date.now();
     for (let i = 0; i < 6; i++) {
-      const r = await api("GET", "/" + code + "/records?after=" + recs.last);
+      const cursor = recs.last;
+      const r = await api("GET", "/" + code + "/records?after=" + encodeURIComponent(cursor));
       if (!r.ok || !r.body) return;
       const list = r.body.records || [];
-      list.forEach((x) => onRecord(x, true));
-      if (Number.isFinite(r.body.last) && r.body.last > recs.last) recs = Object.assign({}, recs, { last: r.body.last });
-      if (!list.length) return;
+      list.forEach((x) => onRecord(x, true));   // the answer repeats the newest rows (the overlap): upserting by id and seq makes that harmless
+      if (r.body.state) onLiveAll(r.body.state);
+      if (R.isSeq(r.body.last) && R.seqGt(r.body.last, recs.last)) recs = Object.assign({}, recs, { last: r.body.last });
+      if (!R.newRecords(list, cursor).length) return;
     }
   }
   // K5: the Mac's presence. Offline fades the recording and stage controls and shows one calm line; notes and messages keep working.

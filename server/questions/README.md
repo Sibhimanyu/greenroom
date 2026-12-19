@@ -58,6 +58,13 @@ Crew tables (Development; `docs/specs/crew-catalyst-sync.md` K4): one row per VE
 `CrewMessage` (code, seq bigint, rid, cid, cid_by, session_key_hash, from_id, from_name, from_role, to_id, body text (up to 1000 chars), at_ms bigint).
 Until a table (or one of its columns) exists the server keeps those records in memory only, logs `crew records: Data Store table ... is missing` once per table, and answers each write with `stored: "memory"`; a restart then loses them. The nightly cleanup deletes both tables' rows of a session together with the session.
 
+Ledger tables (docs/specs/session-ledger.md, created on Development; the crew tables above are only READ now, for sessions that began before the ledger). `code` in all three holds the
+SESSION KEY (the `QSession` ROWID in base 36, at most 13 characters), never the room code:
+`SessionEvent` (code varchar16, seq bigint (unused: the row's ROWID is the cursor), eid varchar64, kind varchar24, ver int, cid varchar64, by_id varchar64, by_name varchar120, by_role varchar16, to_id varchar64, at bigint, take_ms bigint, end_ms bigint, take_no int, data text(10000), deleted boolean),
+`SessionState` (code varchar16, skey varchar40, value text(10000), seq bigint, updated bigint),
+`ReactionCount` (code varchar16, sec bigint, take_ms bigint, reaction varchar32, source varchar16, n int; phase 3, not written yet).
+A missing table or column keeps the value in memory and logs once. Optional environment variables `DATASTREAMS_CHANNEL_ID` and `DATASTREAMS_USER_ID` switch on the Data Streams relay between AppSail instances (see the spec's "Scale"). `@zcatalyst/auth` and `@zcatalyst/datastreams` are in `package.json` for it: run `npm install` before a deploy.
+
 ## Accounts and the session library (`/api/account`, `/api/library`)
 
 Spec: `docs/specs/accounts.md` A1 to A8. Same origin as the pages (no CORS): the web uses the Catalyst session cookie plus the header `X-Greenroom: 1` on every change; the Mac uses `Authorization: Bearer <device token>`. Code: `appsail/auth.js` (who is signed in, the device link, devices), `appsail/library.js` (saved sessions, sharing), `appsail/libstore.js` (tables with the memory fallback), `store.js` `lib` (the Data Store side).

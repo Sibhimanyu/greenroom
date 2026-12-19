@@ -312,8 +312,11 @@ function takeSeconds(state, stateAt, now) {
   return Math.max(0, Math.floor((ref - started - paused) / 1000));
 }
 function parseDoneSeq(body) {
+  // A cursor is a decimal string (a ROWID is past 2^53); a small whole number is taken too. Returns the digit string, or null.
   const n = body && body.seq;
-  return Number.isInteger(n) && n >= 0 ? n : null;
+  if (Number.isSafeInteger(n) && n >= 0) return String(n);
+  if (typeof n === 'string' && /^[0-9]{1,20}$/.test(n)) return n.replace(/^0+(?=[0-9])/, '');
+  return null;
 }
 
 function cleanName(name) {
@@ -384,7 +387,9 @@ function frame(event, data, id) {
 function parseAfter(query, headers) {
   const raw = (query && query.after) != null ? query.after : headers && headers['last-event-id'];
   const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  // Action and ack numbers are small counters; a ledger cursor (a ROWID, 1e15 and up) is never one of them: a Last-Event-ID that came from a
+  // record frame must not skip actions.
+  return Number.isSafeInteger(n) && n > 0 && n < 1e12 ? n : 0;
 }
 
 // Room for a new upload of `size` bytes? `roomBytes` is what this room already holds, `allBytes` what every room holds.

@@ -487,17 +487,61 @@
 
   // ---------- Crew records from the server (docs/specs/crew-catalyst-sync.md K2, K3): notes and messages arrive as `record` events and from
   // GET /records?after=<seq>. Each carries the record's full latest form, so the page only upserts by id; a tombstone (`deleted: true`) hides a note
-  // and a later record with `deleted: false` brings it back. The store is {notes: {id: rec}, messages: {id: rec}, last: seq, any: bool}.
-  Rules.recStore = () => ({ notes: {}, messages: {}, last: 0, any: false });
+  // and a later record with `deleted: false` brings it back. The store is {notes: {id: rec}, messages: {id: rec}, last: seq (a digit string), any: bool}.
+  // A seq is the row's ROWID: a DECIMAL STRING (about 5.3e16, past 2^53, so a Number would lose digits). Never Number() it; compare with these.
+  const seqOf = (v) => (typeof v === "string" && /^[1-9][0-9]{0,19}$/.test(v) ? v : (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? String(v) : "0"));
+  Rules.isSeq = (v) => seqOf(v) !== "0";   // a lossy Number (past 2^53) is not a seq
+  Rules.seqCmp = (a, b) => { const x = seqOf(a), y = seqOf(b); return x.length !== y.length ? (x.length < y.length ? -1 : 1) : (x === y ? 0 : (x < y ? -1 : 1)); };
+  Rules.seqGt = (a, b) => Rules.seqCmp(a, b) > 0;
+  Rules.seqMax = (a, b) => (Rules.seqCmp(a, b) >= 0 ? seqOf(a) : seqOf(b));
+  Rules.recStore = () => ({ notes: {}, messages: {}, last: "0", any: false });
   Rules.recIngest = (store, rec) => {
     const s = store || Rules.recStore();
     if (!rec || rec.id == null || (rec.kind !== "note" && rec.kind !== "message")) return s;
     const bucket = rec.kind === "note" ? "notes" : "messages", cur = s[bucket][rec.id];
-    const last = Number.isFinite(rec.seq) && rec.seq > s.last ? rec.seq : s.last;
-    if (cur && Number.isFinite(cur.seq) && Number.isFinite(rec.seq) && rec.seq <= cur.seq) return last === s.last ? s : Object.assign({}, s, { last });
+    const last = Rules.isSeq(rec.seq) && Rules.seqGt(rec.seq, s.last) ? seqOf(rec.seq) : s.last;
+    if (cur && Rules.isSeq(cur.seq) && Rules.isSeq(rec.seq) && Rules.seqCmp(rec.seq, cur.seq) <= 0) return last === s.last ? s : Object.assign({}, s, { last });
     return Object.assign({}, s, { [bucket]: Object.assign({}, s[bucket], { [rec.id]: rec }), last, any: true });
   };
   Rules.recIngestAll = (store, list) => (list || []).reduce((s, r) => Rules.recIngest(s, r), store || Rules.recStore());
+  // ---------- Live values (docs/specs/session-ledger.md L7): `live` events and the `state` of a catch-up answer carry the VALUE. The newest `at` wins,
+  // so a late frame never undoes a newer one, and applying one needs no fetch. `map` is {key: {value, at}}.
+  Rules.liveMerge = (map, key, value, at) => {
+    const cur = (map || {})[key], t = Number.isFinite(at) ? at : 0;
+    if (cur && cur.at > t) return map;
+    return Object.assign({}, map || {}, { [key]: { value, at: t } });
+  };
+  // The server's {key: {value, at}} answer, merged in one go.
+  Rules.liveMergeAll = (map, all) => Object.keys(all || {}).reduce((m, k) => Rules.liveMerge(m, k, all[k].value, all[k].at), map || {});
+  // The question on screen and the join card as the "who did it" slot info the page already draws.
+  Rules.liveToSlot = (slot, key, value, at) => {
+    const base = slot || { question: null, joinCard: null, activity: [] };
+    if (!value) return base;
+    if (key === "question") return Object.assign({}, base, { question: { value: value.id == null ? null : value.id, by: value.by || null, at: value.at || at || 0 } });
+    if (key === "joinCard") return Object.assign({}, base, { joinCard: { value: value.on === true, by: value.by || null, at: value.at || at || 0 } });
+    return base;
+  };
+  // The Mac's snapshot with a live value laid over it: the take clock, the join card, the question on screen, the session's name.
+  Rules.liveToState = (st, key, value) => {
+    if (!st || !value) return st;
+    if (key === "recording") {
+      const on = value.state === "on" || value.state === "paused";
+      return Object.assign({}, st, { recording: on, paused: value.state === "paused", takeStartedAt: on ? value.takeStartedAt : null, pausedAt: value.state === "paused" ? value.pausedAt : null, pausedTotalMs: on ? (value.pausedTotalMs || 0) : 0 });
+    }
+    if (key === "joinCard") return st.showJoinCard === (value.on === true) ? st : Object.assign({}, st, { showJoinCard: value.on === true });
+    if (key === "title") return value.title && st.sessionName !== value.title ? Object.assign({}, st, { sessionName: value.title }) : st;
+    if (key === "question") {
+      const id = value.id == null ? null : String(value.id);
+      const qs = Array.isArray(st.questions) ? st.questions.map((q) => {
+        const isIt = id !== null && String(q.id) === id;
+        return isIt && q.status !== "shown" ? Object.assign({}, q, { status: "shown" }) : (!isIt && q.status === "shown" ? Object.assign({}, q, { status: "new" }) : q);
+      }) : st.questions;
+      return Object.assign({}, st, { shownQuestion: id === null ? null : { id, text: value.text || "" }, questions: qs });
+    }
+    return st;
+  };
+  // A catch-up answer repeats the newest rows (the overlap): only rows past the cursor count as news (the loop stops when there are none).
+  Rules.newRecords = (list, cursor) => (list || []).filter((x) => x && Rules.isSeq(x.seq) && Rules.seqGt(x.seq, cursor));
   // Tombstones stay in the list (noteRows hides them), so a restore has its words.
   Rules.recNotes = (store) => Object.keys((store && store.notes) || {}).map((k) => store.notes[k]);
   // The notes the page shows: the records once any arrived, else the snapshot's `notes` (a Mac from before the records).

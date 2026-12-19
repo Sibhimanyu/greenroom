@@ -83,6 +83,10 @@ final class CoHostService: ObservableObject {
 
     // The crew's records (crew-catalyst-sync K2 to K4, K7)
     private let crew = CrewStore()
+    /// The session ledger's files: the mirror of what the service holds and the outbox of what this Mac makes (session-ledger.md L2, L3).
+    private let ledger = LedgerStore()
+    private var recSeen: LedgerRules.RecState?
+    private var outboxFlushing = false
     private var pullChain: Task<Void, Never>?
     private var pullWaiting = false
 
@@ -208,7 +212,7 @@ final class CoHostService: ObservableObject {
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
-        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil
+        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil
         setWatching(0)
         runCode = nil; runKey = nil
     }
@@ -692,6 +696,7 @@ final class CoHostService: ObservableObject {
     /// One snapshot, sent. Nil: done (or nothing to send); a number: try again after that many seconds.
     private func publishOnce(force: Bool, generation mine: Int) async -> TimeInterval? {
         guard let code = runCode, let key = runKey, let (input, elapsed) = currentInput() else { return nil }
+        noteRecState(input, elapsedMs: elapsed)
         // K6.3: the snapshot goes first with the thumbnails already up there; new ones are uploaded beside it afterwards, and a second
         // snapshot names them. Recording, pause and layout state never wait behind an upload.
         startThumbs(input, code: code, key: key, generation: mine)
@@ -1039,6 +1044,7 @@ final class CoHostService: ObservableObject {
     /// A pull, soon: after a `record` event, on entering the room and every few seconds. Pulls run one after another; one that is
     /// already waiting its turn covers a second request.
     private func requestPull() {
+        flushLedgerOutbox()
         guard running, !pullWaiting else { return }
         pullWaiting = true
         let previous = pullChain
@@ -1057,16 +1063,53 @@ final class CoHostService: ObservableObject {
     private func pullOnce(generation mine: Int) async -> Int {
         guard let code = runCode, let key = runKey, let feed else { return 0 }
         crew.use(folder: feed.coordinator.sessionFolder)
+        ledger.use(folder: feed.coordinator.sessionFolder)
         var total = 0, rounds = 0, count = 0
         repeat {
-            guard let (data, status) = await call(code: code, key: key, path: ["records"], query: CrewRules.recordsQuery(after: crew.lastSeq), method: "GET"),
+            let cursor = crew.lastSeq
+            guard let (data, status) = await call(code: code, key: key, path: ["records"], query: CrewRules.recordsQuery(after: cursor), method: "GET"),
                   mine == generation, (200..<300).contains(status), let answer = CrewRules.decodeRecords(data) else { return total }
-            count = answer.records.count
+            // Every kind goes into the mirror (ledger.jsonl). The answer repeats the newest rows on purpose (a row that committed late can sit
+            // below the cursor), so only rows past the cursor count as news, or this loop would never see an empty answer (S2).
+            ledger.mirror(data)
+            count = LedgerRules.newCount(seqs: LedgerRules.seqs(in: data), cursor: cursor)
             total += count
             rounds += 1
             crew.apply(answer.records, last: answer.last)
         } while CrewRules.pullContinues(lastCount: count, rounds: rounds)
         return total
+    }
+
+    // MARK: The Mac as a producer (session-ledger.md L2, L4)
+
+    /// Recording state changes become rec.start / rec.pause / rec.resume / rec.stop in the outbox, then go to the service in order.
+    /// The same client id on a retry makes the same event, so a flaky link never duplicates one.
+    private func noteRecState(_ input: CoHostRules.Input, elapsedMs: Int64?) {
+        let now = LedgerRules.recState(recording: input.recording, paused: input.paused)
+        let kinds = LedgerRules.transitions(from: recSeen, to: now)
+        recSeen = now
+        guard !kinds.isEmpty else { return }
+        ledger.use(folder: feed?.coordinator.sessionFolder)
+        let takeNo = kinds.contains("rec.start") ? ledger.takes + 1 : max(1, ledger.takes)
+        ledger.enqueue(LedgerRules.items(for: kinds, takeMs: elapsedMs.map { Int($0) }, takeNo: takeNo, macAt: Self.nowMs) { UUID().uuidString })
+        flushLedgerOutbox()
+    }
+
+    /// Sends what is waiting, oldest first; the first one that does not get through stops the line (the next call tries it again).
+    private func flushLedgerOutbox() {
+        guard running, roomReady, !outboxFlushing, !ledger.outbox.isEmpty, let code = runCode, let key = runKey else { return }
+        outboxFlushing = true
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.outboxFlushing = false }
+            while mine == self.generation, let item = self.ledger.outbox.first {
+                guard let body = LedgerRules.eventBody(item),
+                      let (_, status) = await self.call(code: code, key: key, path: ["event"], json: body),
+                      LedgerRules.settles(status: status) else { return }
+                self.ledger.settle(cid: item.cid)
+            }
+        }
     }
 
     // MARK: Audience reactions (K9.3, K9.4)

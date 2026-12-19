@@ -70,7 +70,7 @@ enum CarrierRules {
         default: break
         }
         switch status {
-        case 401: return .signedOut
+        // 401 never gets here: ServiceClient answers it as `.signedOut`.
         case 403, 404: return .accessRemoved
         case 409: return .other(text.isEmpty ? "That could not be done right now. Try again." : text)
         case 413: return .tooBig

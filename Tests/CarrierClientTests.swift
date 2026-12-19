@@ -1,6 +1,6 @@
 import XCTest
 
-private final class ScriptedTransport: CarrierTransport, @unchecked Sendable {
+private final class ScriptedTransport: ServiceTransport, @unchecked Sendable {
     var answers: [(Int, String)] = []
     private(set) var requests: [URLRequest] = []
     var delay: UInt64 = 0
@@ -14,19 +14,18 @@ private final class ScriptedTransport: CarrierTransport, @unchecked Sendable {
 
 final class CarrierClientTests: XCTestCase {
     private func make(_ t: ScriptedTransport, signedIn: Bool = true, now: @escaping () -> Date = Date.init) -> CarrierClient {
-        CarrierClient(transport: t, now: now) { path, method, json in
-            guard signedIn else { return nil }
-            var r = URLRequest(url: URL(string: "https://svc.example" + path)!)
-            r.httpMethod = method; r.httpBody = json
-            r.setValue("Bearer T", forHTTPHeaderField: "Authorization")
-            return r
-        }
+        CarrierClient(service: ServiceClient(origin: "https://svc.example", transport: t, token: { signedIn ? "T" : nil }, onSignedOut: {}), now: now)
     }
 
     func testSignedOutMakesNoRequest() async {
         let t = ScriptedTransport()
         do { _ = try await make(t, signedIn: false).status(); XCTFail() } catch { XCTAssertEqual(error as? ShareProblem, .signedOut) }
         XCTAssertTrue(t.requests.isEmpty)
+    }
+
+    func testA401IsSignedOut() async {
+        let t = ScriptedTransport(); t.answers = [(401, #"{"error":"Sign in first."}"#)]
+        do { _ = try await make(t).status(); XCTFail() } catch { XCTAssertEqual(error as? ShareProblem, .signedOut) }
     }
 
     func testTokenIsKeptUntilTwoMinutesBeforeItEndsAndFetchedOnceForManyCalls() async throws {

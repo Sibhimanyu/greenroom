@@ -9,8 +9,6 @@ import Foundation
 
 @MainActor
 final class LibraryClient: ObservableObject {
-    static let shared = LibraryClient()
-
     @Published private(set) var sharedRows: [AccountRules.Row] = []
     /// Every library row of this account: its own sessions (cloud copies included) and the ones shared with it.
     @Published private(set) var rows: [AccountRules.Row] = []
@@ -19,51 +17,54 @@ final class LibraryClient: ObservableObject {
     /// Set when the last ended session could not be saved to the account.
     @Published private(set) var saveProblem: String?
 
-    private let session: URLSession
-    init() {
-        let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 20
-        session = URLSession(configuration: c)
+    private let service: ServiceClient
+    private let isSignedIn: () -> Bool
+    /// `LibraryClient.shared` (in LibraryClient+Shared.swift) is the app's; the tests pass a fake-backed service.
+    init(service: ServiceClient, isSignedIn: @escaping () -> Bool) {
+        self.service = service
+        self.isSignedIn = isSignedIn
     }
 
     func clear() { sharedRows = []; rows = []; loaded = false; listProblem = nil; saveProblem = nil }
 
     func refresh() async {
-        guard let r = AccountStore.shared.request("/api/library/sessions") else { clear(); return }
         listProblem = nil
-        guard let (data, response) = try? await session.data(for: r) else { listProblem = "Couldn\u{2019}t reach Greenroom."; loaded = true; return }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 { await AccountStore.shared.refresh(); loaded = true; return }
-        guard status == 200, let rows = AccountRules.decodeList(data) else { listProblem = "Couldn\u{2019}t read the list. Try again."; loaded = true; return }
-        self.rows = rows
-        sharedRows = AccountRules.sharedWithMe(rows)
-        loaded = true
+        switch await service.call("/api/library/sessions") {
+        case .signedOut: clear()
+        case .unreachable: listProblem = "Couldn\u{2019}t reach Greenroom."; loaded = true
+        case .refused: listProblem = "Couldn\u{2019}t read the list. Try again."; loaded = true
+        case .ok(let data):
+            guard let rows = AccountRules.decodeList(data) else { listProblem = "Couldn\u{2019}t read the list. Try again."; loaded = true; return }
+            self.rows = rows
+            sharedRows = AccountRules.sharedWithMe(rows)
+            loaded = true
+        }
     }
 
     func detail(_ id: String) async -> AccountRules.Detail? {
-        guard let path = Optional("/api/library/sessions/" + id), let r = AccountStore.shared.request(path),
-              let (data, response) = try? await session.data(for: r), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard case .ok(let data) = await service.call("/api/library/sessions/" + id) else { return nil }
         return AccountRules.decodeDetail(data)
     }
 
     /// Who a session is shared with (only the host and operators are told); nil when not allowed or unreachable.
     func people(_ id: String) async -> [AccountRules.Person]? {
-        guard let r = AccountStore.shared.request("/api/library/sessions/" + id),
-              let (data, response) = try? await session.data(for: r), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard case .ok(let data) = await service.call("/api/library/sessions/" + id) else { return nil }
         return AccountRules.decodePeople(data)
     }
 
     /// End session on a signed-in Mac: the record goes to the account. One retry; a failure leaves a sentence for Settings.
-    func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName], recording: [String: Any]? = nil) async {
-        guard AccountStore.shared.isSignedIn,
+    func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName], recording: [String: Any]? = nil, retryDelay: UInt64 = 2_000_000_000) async {
+        guard isSignedIn(),
               let body = AccountRules.saveBody(code: code, title: title, started: started, ended: ended, youtubeID: nil, crew: crew, recording: recording) else { return }
         for attempt in 0..<2 {
-            if attempt > 0 { try? await Task.sleep(nanoseconds: 2_000_000_000) }
-            guard let r = AccountStore.shared.request("/api/library/sessions", method: "POST", host: hostKey, json: body),
-                  let (_, response) = try? await session.data(for: r) else { continue }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 200 { saveProblem = nil; return }
-            if (400..<500).contains(status) { break }
+            if attempt > 0 { try? await Task.sleep(nanoseconds: retryDelay) }
+            switch await service.call("/api/library/sessions", method: "POST", json: body, hostKey: hostKey) {
+            case .ok: saveProblem = nil; return
+            case .refused(let status, _) where (400..<500).contains(status): break
+            case .signedOut: break
+            case .refused, .unreachable: continue
+            }
+            break
         }
         saveProblem = "The last session was not saved to your account."
     }

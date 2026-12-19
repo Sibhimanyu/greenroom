@@ -23,7 +23,7 @@ final class ConnectionsStore: ObservableObject {
     @Published private(set) var problem: String?
 
     private weak var coordinator: CoordinatorController?
-    private let session: URLSession
+    private let service: ServiceClient
     private var bag = Set<AnyCancellable>()
     /// What the account holds, as last pulled or saved: a change is only saved when it differs.
     private var synced: [ConnectionsRules.Service: ConnectionsRules.Fields] = [:]
@@ -31,10 +31,8 @@ final class ConnectionsStore: ObservableObject {
     private var pushTask: Task<Void, Never>?
     private var syncing = false
 
-    init() {
-        let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 15
-        session = URLSession(configuration: c)
+    init(service: ServiceClient? = nil) {
+        self.service = service ?? AccountStore.shared.service
     }
 
     /// Called once by the coordinator: follow its own-app fields and the account's sign-in.
@@ -99,9 +97,12 @@ final class ConnectionsStore: ObservableObject {
     // MARK: Network
 
     private func call(_ path: String, method: String = "GET", json: Data? = nil) async -> (Data, Int)? {
-        guard let r = AccountStore.shared.request(path, method: method, json: json),
-              let (d, resp) = try? await session.data(for: r) else { return nil }
-        return (d, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+        // A 401 is the service client's to handle (the account is told); here it is just no answer.
+        switch await service.call(path, method: method, json: json) {
+        case .ok(let d): return (d, 200)
+        case .refused(let status, let d): return (d, status)
+        case .signedOut, .unreachable: return nil
+        }
     }
 
     /// The list (Settings opens, or after a change).

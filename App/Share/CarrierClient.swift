@@ -4,42 +4,19 @@
 //
 //  This Mac's calls to the Greenroom service for sharing (docs/specs/workdrive-sharing.md W70 to W99): is WorkDrive
 //  connected, a short-lived access token for the sharer's own WorkDrive, the package records, the people, the download
-//  addresses and the saved versions. Every call is signed with the Mac's device token by `requestFor` (AccountStore); with no
-//  sign-in there is no request and the call says `.signedOut`. Foundation only, so the tests drive it with a fake transport.
+//  addresses and the saved versions. Every call goes through `ServiceClient` (App/Account), which signs it with the Mac's device
+//  token; with no sign-in, or a 401, the call says `.signedOut`. Foundation only, so the tests drive it with a fake transport.
 //  The one door to Zoho itself is `LiveWorkDriveClient`, which uses `accessToken()` from here.
 //
 import Foundation
 
-protocol CarrierTransport {
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
-}
-
-struct URLSessionCarrierTransport: CarrierTransport {
-    var session: URLSession = {
-        let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 30
-        return URLSession(configuration: c)
-    }()
-
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw ShareProblem.other("Greenroom did not answer.") }
-        return (data, http)
-    }
-}
-
 final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource {
-    /// A request to the service as this account (path, method, JSON body), nil when signed out.
-    typealias RequestFor = @Sendable (_ path: String, _ method: String, _ json: Data?) async -> URLRequest?
-
-    private let transport: CarrierTransport
-    private let requestFor: RequestFor
+    private let service: ServiceClient
     private let now: () -> Date
     private let tokens: TokenCache
 
-    init(transport: CarrierTransport = URLSessionCarrierTransport(), now: @escaping () -> Date = Date.init, requestFor: @escaping RequestFor) {
-        self.transport = transport
-        self.requestFor = requestFor
+    init(service: ServiceClient, now: @escaping () -> Date = Date.init) {
+        self.service = service
         self.now = now
         self.tokens = TokenCache()
     }
@@ -47,12 +24,12 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource {
     // MARK: plumbing
 
     private func call(_ path: String, method: String = "GET", json: Data? = nil) async throws -> Data {
-        guard let r = await requestFor(path, method, json) else { throw ShareProblem.signedOut }
-        do {
-            let (data, http) = try await transport.send(r)
-            if (200...299).contains(http.statusCode) { return data }
-            throw CarrierRules.problem(status: http.statusCode, body: data)
-        } catch { throw ShareProblemRules.map(error: error) }
+        switch await service.call(path, method: method, json: json) {
+        case .ok(let data): return data
+        case .signedOut: throw ShareProblem.signedOut
+        case .refused(let status, let body): throw CarrierRules.problem(status: status, body: body)
+        case .unreachable(let error): throw ShareProblemRules.map(error: error)
+        }
     }
 
     private static func segment(_ id: String) -> String { id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id }

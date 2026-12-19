@@ -508,6 +508,8 @@ targets:
       - path: App/Account/AccountRules.swift
       - path: App/Account/RecordingFactsRules.swift
       - path: App/Account/ConnectionsRules.swift
+      - path: App/Account/ServiceClient.swift
+      - path: App/Account/LibraryClient.swift
       - path: App/Questions/QuestionsRules.swift
       - path: App/Questions/QuestionsCardRules.swift
       - path: App/Questions/CardMotionRules.swift

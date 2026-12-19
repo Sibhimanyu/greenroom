@@ -32,6 +32,8 @@ const { makeLibrary } = require('./library');
 const { makeWorkDrive } = require('./workdrive');
 const { makeConnections } = require('./connections');
 const { makePackages } = require('./packages');
+const { makeYouTube } = require('./youtube');
+const { makePublisher } = require('./youtube-publish');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
@@ -67,7 +69,9 @@ if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) =
 const workdrive = makeWorkDrive({ auth, libFor });
 const connections = makeConnections({ auth, libFor });
 const packages = makePackages({ libFor, workdrive });
-const library = makeLibrary({ auth, libFor, packages, crewFor: (...codes) => cohost.crewOf(...codes) });
+const youtube = makeYouTube({ auth, libFor });
+const publisher = makePublisher({ libFor, packages, youtube });
+const library = makeLibrary({ auth, libFor, packages, publisher, crewFor: (...codes) => cohost.crewOf(...codes) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -118,13 +122,14 @@ async function thumbStream(req, res, url, id) {
 
 async function api(req, res, url) {
   lastReq = req;
+  publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
   const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
   if (pv) return previewStream(req, res, url, pv[1]);
   const th = /^\/api\/library\/sessions\/([0-9m]{1,24})\/thumb\/?$/.exec(url.pathname);
   if (th) return thumbStream(req, res, url, th[1]);
   // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
-  if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/')) {
+  if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/') || url.pathname.startsWith('/api/connections/youtube/')) {
     // A saved edit version is the one big body (up to 2,000,000 characters of JSON text).
     const big = /^\/api\/library\/sessions\/[0-9m]+\/package\/versions\/?$/.test(url.pathname);
     const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req, big ? 3000000 : 20000) : {};
@@ -132,7 +137,9 @@ async function api(req, res, url) {
     try {
       const kind = url.pathname.startsWith('/api/account/') ? 'account' : url.pathname.startsWith('/api/workdrive/') ? 'workdrive' : 'library';
       const query = Object.fromEntries(url.searchParams);
-      const r = kind === 'account' && url.pathname.startsWith('/api/account/connections')
+      const r = url.pathname.startsWith('/api/connections/youtube/')
+        ? await youtube.handle({ method: req.method, path: url.pathname, req, query, body })
+        : kind === 'account' && url.pathname.startsWith('/api/account/connections')
         ? await connections.handle({ method: req.method, path: url.pathname, req, body })
         : kind === 'account'
         ? await auth.handle({ method: req.method, path: url.pathname, req, query, body, ip: clientIp(req), limits })

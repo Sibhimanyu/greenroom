@@ -1,6 +1,6 @@
 # Connections under the Greenroom account
 
-Status: phase 1 built 2026-12-19 (untested live: needs the `ConnectionVault` table and `CONNECTIONS_KEY` on Development). Phases 2 and 3 are planned. Owner decision 2026-12-19.
+Status: phase 1 built 2026-12-19 (untested live: needs the `ConnectionVault` table and `CONNECTIONS_KEY` on Development). Phase 2 is partly built (youtube-publish.md); phase 3 is planned. Owner decision 2026-12-19.
 
 ## Decision
 Zoom, YouTube and WorkDrive are **connections of the Greenroom account**. Connected once (web app or Mac app), held by the account on our server, and every Mac signed in to that account uses the same ones. Both apps show the same Connections page. Disconnect anywhere = gone everywhere. The "use your own Zoom app" and "use your own Google app" credentials are account-wide too: stored per account on the server, encrypted, synced to every signed-in Mac.
@@ -40,7 +40,9 @@ Lists the three with the account's state and this Mac's. Own-app sync, hooked on
 - A field edited while signed in is saved 1.5 s after the last keystroke (only when it differs from the account's copy; a field cleared here is cleared there).
 - Signing out forgets the sync state; the Mac keeps its local fields.
 
-## Phase 2 (planned, not built): YouTube held by the server
+## Phase 2 (partly built 2026-12-19): YouTube held by the server
+Built for the web upload (youtube-publish.md): web OAuth through `/api/connections/youtube/*`, a refresh token per channel encrypted in `ConnectionToken` (bound to user, service and channel), channels list, disconnect, and the server uploading a cloud session to the uploader's channel. **Not built:** handing the Mac short-lived access tokens, and the Mac's Settings and the web Account card using these connections (the card still says "Coming soon"). The rest of this section is the original plan.
+
 Another branch is changing `App/YouTube` for several channels; do not start before it lands. The account holds the YouTube sign-in: the person connects once (web or Mac) through a server callback, the server keeps the refresh token encrypted (same vault pattern, a `ConnectionToken` table) and hands the signed-in Mac **short-lived access tokens** (like `GET /api/workdrive/token`), so uploads still go straight from the Mac to YouTube. Disconnect revokes at Google and deletes the row. An own Google app then has to be a **Web application** OAuth client with our server's callback URL (`<origin>/api/connections/youtube/callback`) registered as a redirect URI, instead of the desktop client the Mac uses today; the YouTube setup guide changes with it. Multiple channels (the other branch) become several connections under the one account.
 
 ## Phase 3 (planned, blocked on Zoom's verification): Zoom user sign-in held by the server

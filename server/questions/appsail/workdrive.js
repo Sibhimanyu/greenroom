@@ -206,4 +206,4 @@ function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.e
   return { handle, tokenFor, WdError };
 }
 
-module.exports = { makeWorkDrive, WdError, NOT_SET_UP, esc };
+module.exports = { makeWorkDrive, WdError, NOT_SET_UP, esc, PAGE_CSS, TICK, BANG };

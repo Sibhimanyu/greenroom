@@ -7,6 +7,7 @@
 //   POST   /api/library/sessions/<id>/share          {email}   the host (owner) and the session's operators
 //   POST   /api/library/sessions/<id>/unshare        {email}   the host only (also DELETE /api/library/sessions/<id>/share/<email>)
 //   POST   /api/library/sessions/<id>/video          {youtube}  owner: a YouTube id or link
+//   GET|POST|DELETE /api/library/sessions/<id>/youtube   upload the cloud video to YouTube from the server: owner or can edit (youtube-publish.js)
 //   share takes an optional role: 'view' (default) or 'edit' (LibAccess.role 'invited' or 'editor'); rows say hasPackage and canEdit.
 //   GET    /api/library/sessions/<id>/preview        -> a signed, short-lived address to play the cloud video in the browser (packages.js; the bytes come from .../preview/stream)
 //   GET    /api/library/packages                     -> {packages: [...]}   the caller's own cloud packages
@@ -58,7 +59,7 @@ function summary(row, mine, role) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock = Date.now }) {
+function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publisher = null, clock = Date.now }) {
   async function save({ lib, access, me, body, headers, store, now }) {
     const code = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
     if (!/^[0-9]{6}$/.test(code)) return err(400, 'bad code');
@@ -204,6 +205,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       if (parts.length === 1) return method === 'GET' ? await detail({ access, copies, me, row, grant, store, now }) : err(405, 'method not allowed');
       if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, req, now }) : err(405, 'method not allowed');
       if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
+      if (parts[1] === 'youtube') return publisher ? await publisher.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'share' || parts[1] === 'unshare') {
         const del = method === 'DELETE' && parts[1] === 'share';
         if (!del && method !== 'POST') return err(405, 'method not allowed');

@@ -515,3 +515,29 @@ details.own summary:focus-visible { outline: 3px solid var(--green-text); outlin
   .signin-page .box { padding: 28px 20px 22px; }
 }
 
+
+/* ==== youtube-publish (session/youtube-publish.js; docs/specs/youtube-publish.md): the Upload to YouTube dialog body. Tokens only. ==== */
+.ytp { display: grid; gap: 16px; }
+.ytp-form { display: grid; gap: 16px; }
+.ytp-f { display: grid; gap: 6px; }
+.ytp-f > label, .ytp-label { font-weight: 700; font-size: 14px; }
+.ytp-hint { font-size: 13.5px; color: var(--faint); }
+.ytp-hint a, .ytp-link { color: var(--green-text); font-weight: 700; }
+.ytp-link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.ytp-fine { font-size: 12.5px; line-height: 1.45; color: var(--faint); }
+.ytp-msg { padding: 10px 12px; border-radius: 10px; background: var(--soft2); border: 1px solid var(--line); font-size: 14px; }
+.ytp-msg.bad { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger); }
+.ytp-msg.warn { background: var(--warn-bg); color: var(--warn-text); border-color: transparent; }
+.ytp-msg.bad:empty { display: none; }
+.ytp-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ytp-opt { display: grid; gap: 2px; text-align: left; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--soft); cursor: pointer; flex: 1 1 140px; touch-action: manipulation; }
+.ytp-opt span { font-size: 12.5px; color: var(--faint); font-weight: 400; }
+.ytp-opt.on { border-color: var(--green-text); background: var(--lime-tint); box-shadow: 0 0 0 1px var(--green-text) inset; }
+.ytp-row { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.ytp-connect { display: grid; gap: 10px; justify-items: start; padding: 14px; border: 1.5px dashed var(--line-strong); border-radius: 12px; }
+.ytp-note { font-size: 13.5px; color: var(--faint); } .ytp-note.bad { color: var(--danger); }
+.ytp-lead { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.ytp-bar { height: 10px; border-radius: 999px; background: var(--soft2); border: 1px solid var(--line); overflow: hidden; }
+.ytp-bar i { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+@media (prefers-reduced-motion: no-preference) { .ytp-bar i { transition: width .4s ease-out; } }
+.ytp-watch { color: var(--green-text); font-weight: 700; word-break: break-all; }

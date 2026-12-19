@@ -76,11 +76,15 @@ function macFields(service, fields) {
 
 // ---- the vault blob: 'v1.<iv>.<tag>.<ct>' (base64url), bound to user and service so a row cannot be moved to another account.
 // CONNECTIONS_KEY = 32 random bytes, base64. Shorter or not base64 reads as no key.
-function keyOf(env) {
+function rawKeyOf(env) {
   const raw = String((env && env.CONNECTIONS_KEY) || '').trim();
   if (!raw || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(raw)) return null;
   const bytes = Buffer.from(raw, 'base64');
-  return bytes.length < 32 ? null : S.keyFrom(bytes, 'greenroom-connections', 'vault-aes');
+  return bytes.length < 32 ? null : bytes;
+}
+function keyOf(env) {
+  const bytes = rawKeyOf(env);
+  return bytes ? S.keyFrom(bytes, 'greenroom-connections', 'vault-aes') : null;
 }
 const aad = (userId, service) => `${userId}|${service}`;
 const encryptFields = (fields, userId, service, env, rand) => S.box(keyOf(env)).seal(JSON.stringify(fields), aad(userId, service), rand);
@@ -91,4 +95,4 @@ function decryptFields(blob, userId, service, env) {
   try { const j = JSON.parse(text); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch (_) { return null; }
 }
 
-module.exports = { SERVICES, OWN_APP_SERVICES, NAMES, OWN_APP, MAX_FIELD, isService, hasOwnApp, fieldDefs, sanitizePatch, mergeFields, publicFields, macFields, keyOf, encryptFields, decryptFields };
+module.exports = { SERVICES, OWN_APP_SERVICES, NAMES, OWN_APP, MAX_FIELD, isService, hasOwnApp, fieldDefs, sanitizePatch, mergeFields, publicFields, macFields, rawKeyOf, keyOf, encryptFields, decryptFields };

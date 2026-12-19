@@ -452,7 +452,19 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
       throw e;
     }
   }
-  return { preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  // The best video of a session's live cloud copy, with the OWNER's WorkDrive token, for server-side use only (youtube-publish.js streams it
+  // to YouTube): {file:{id,path,size}, kind, type, url, headers(range)} or {error: {status, body}}. The token never leaves the server.
+  async function videoFor({ lib, row, req }) {
+    try {
+      const pkg = await copiesOf(lib).live(row.id);
+      if (!pkg) return { error: err(404, 'There is no cloud copy to upload.', 'no_package') };
+      const t = await owner(row, req);
+      const pick = R.pickPreview(await tree(t, pkg.folder_id));
+      if (!pick) return { error: err(404, 'This cloud copy has no video to upload.', 'no_video') };
+      return { file: pick.file, kind: pick.kind, type: R.videoType(pick.file.path), url: `${t.download}/v1/workdrive/download/${pick.file.id}`, authorization: 'Zoho-oauthtoken ' + t.accessToken };
+    } catch (e) { if (e instanceof PkgError) return { error: e.res }; throw e; }
+  }
+  return { videoFor, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

@@ -114,6 +114,8 @@
     $("deviceWord").textContent = kind === "phone" ? "phone" : "computer";
     const s = saved();
     try { $("cname").value = localStorage.getItem("gr.cohost.name") || ""; } catch (_) {}
+    // Signed in to Greenroom on this browser: start with the account's name (still editable). Signed out: the typed name, as before.
+    if (!$("cname").value) fetch("/api/account/me", { cache: "no-store", credentials: "include" }).then((r) => r.ok ? r.json() : null).then((me) => { if (me && me.signedIn && me.name && !$("cname").value) $("cname").value = R.cleanName(me.name); }).catch(() => {});
     const cc = $("ccode");
     { const fromLink = (location.hash || "").replace(/^#/, ""); if (R.isCode(fromLink)) cc.value = R.groupCode(fromLink); }   // /cohost/#CODE: from the home page or the team QR
     cc.addEventListener("input", () => { const g = R.groupCode(cc.value); if (cc.value !== g) cc.value = g; });

@@ -70,6 +70,10 @@
     $('nameEdit').textContent = n ? 'Change' : 'Add your name';
   }
   $('name').value = savedName();
+  // Signed in to Greenroom on this browser and no name yet: use the account's name (they can still change it or clear it).
+  if (!savedName() && window.fetch) fetch('/api/account/me', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (me) {
+    if (me && me.signedIn && me.name && !savedName()) { store.set('gr.name', String(me.name).trim().slice(0, 60)); $('name').value = savedName(); renderAsker(); }
+  }).catch(function () {});
   $('name').addEventListener('input', function () { store.set('gr.name', $('name').value.trim()); });
   $('nameEdit').addEventListener('click', function () {
     $('name2').value = savedName(); $('namerow').hidden = false; $('name2').focus();

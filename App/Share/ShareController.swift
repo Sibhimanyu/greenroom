@@ -118,6 +118,7 @@ final class ShareController: ObservableObject {
     private var recordingWatch: AnyCancellable?
     private var versionObserver: NSObjectProtocol?
     private var finishedObserver: NSObjectProtocol?
+    private var libraryWatch: AnyCancellable?
     /// The person's own Pause on the Activity row (the recording's pause is `pause`).
     private let userPause = PauseFlag()
     /// A library session a `greenroom://session?id=` link named before the Sessions page was up.
@@ -148,14 +149,36 @@ final class ShareController: ObservableObject {
         let c = ShareController.shared
         c.installVersionRelay()
         c.installAutoSave()
+        c.installReconcile()
         Task { @MainActor in
             await c.flushPendingVersions()
-            let open = c.records.filter { $0.jobOpen && !$0.stopped }
-            guard !open.isEmpty, AccountStore.shared.isSignedIn else { return }
+            guard AccountStore.shared.isSignedIn else { return }
+            // The service's copy is the truth: read it first, correct this Mac's records, and only then carry on what is still wanted.
+            await LibraryClient.shared.refresh()
+            c.reconcile()
+            let rows = LibraryClient.shared.loaded ? LibraryClient.shared.rows.map(AccountRules.info) : nil
+            let open = c.records.filter { ShareReconcileRules.needsResume($0, rows: rows) }
+            guard !open.isEmpty else { return }
             await c.refreshConnection()
             guard c.isConnected else { return }
             for r in open { c.start(r, updating: r.lastUpdated != nil) }
         }
+    }
+
+    /// This Mac's records are a cache of the service's rows: whenever the library list arrives, they are corrected (a copy deleted
+    /// on the web is forgotten here; "finished" is only believed while the service has a committed copy).
+    private func installReconcile() {
+        guard libraryWatch == nil else { return }
+        libraryWatch = LibraryClient.shared.$rows.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.reconcile() }
+        }
+    }
+
+    func reconcile() {
+        guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded else { return }
+        let busy = Set(records.filter { JobCenter.shared.isActive(Self.jobID($0.folderPath)) || $0.folderPath == job?.folderPath }.map(\.folderPath))
+        let fixed = ShareReconcileRules.reconcile(records, rows: LibraryClient.shared.rows.map(AccountRules.info), skipping: busy)
+        for (old, new) in zip(records, fixed) where old != new { upsert(new) }
     }
 
     // MARK: WorkDrive connection
@@ -350,7 +373,17 @@ final class ShareController: ObservableObject {
     /// Cancel from the Activity row: a running upload stops; one still waiting is taken off the queue.
     private func cancelUpload(folder path: String) {
         if job?.folderPath == path { cancelJob(); return }
-        if var r = record(for: path) { r.jobOpen = false; r.stopped = true; upsert(r) }
+        guard var r = record(for: path) else { return }
+        r.jobOpen = false; r.stopped = true
+        guard r.lastUpdated == nil, let id = r.sessionID else { upsert(r); return }
+        // A first upload that never ran: the service forgets the session too.
+        upsert(r)
+        let service = carrier
+        Task { @MainActor in
+            let removed = (try? await service.cancelUpload(sessionID: id)) ?? false
+            if removed { store.remove(folderPath: path); records = store.load() }
+            await LibraryClient.shared.refresh()
+        }
     }
 
     /// The queue let this upload go: it is the only one running.
@@ -373,6 +406,11 @@ final class ShareController: ObservableObject {
         jobTask = Task { [weak self] in
             var scan = await Task.detached(priority: .utility) { ShareScanner.scan(folder: folder, options: record.options) }.value
             scan.lengthSeconds = length
+            // A picture of the session goes in the package (a frame 10% in, about 640 px wide): the web lists show it.
+            if let video = CloudCommitRules.mainVideo(in: scan.files), case .file(let url)? = scan.sources[video.path],
+               !scan.files.contains(where: { $0.path == CloudCommitRules.posterName }), let jpeg = await SessionThumbnails.posterJPEG(for: url) {
+                scan.addPoster(jpeg)
+            }
             do {
                 let done = try await engine.run(record: record, scan: scan, identity: identity, control: ctl,
                                                 shouldPause: { flag.isSet || mine.isSet },
@@ -381,6 +419,7 @@ final class ShareController: ObservableObject {
             } catch is CancellationError {
                 self?.ended(folder: record.folderPath, message: nil)
                 JobCenter.shared.remove(jobID)
+                await LibraryClient.shared.refresh()   // the service forgot a canceled first upload: the list agrees
             } catch {
                 let p = ShareProblemRules.map(error: error)
                 self?.note(p)

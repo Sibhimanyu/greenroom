@@ -45,7 +45,7 @@ final class CloudRulesTests: XCTestCase {
         let going = status(uploading: 0.1)
         XCTAssertTrue([local, both, cloudOnly, shared].allSatisfy { CloudPlace.all.matches($0) })
         XCTAssertEqual([local, both, cloudOnly, shared, going].map { CloudPlace.onThisMac.matches($0) }, [true, true, false, false, true])
-        XCTAssertEqual([local, both, cloudOnly, shared, going].map { CloudPlace.inTheCloud.matches($0) }, [false, true, true, false, true])
+        XCTAssertEqual([local, both, cloudOnly, shared, going].map { CloudPlace.inTheCloud.matches($0) }, [false, true, true, false, false], "an upload that is not finished is not In the cloud")
         XCTAssertEqual([local, both, cloudOnly, shared, going].map { CloudPlace.sharedWithMe.matches($0) }, [false, false, false, true, false])
     }
 

@@ -68,8 +68,18 @@ protocol ZohoTokenProviding: AnyObject {
 protocol PackageService: AnyObject {
     /// Finds or makes the library session for a local session (`key`), and answers its id.
     func createPackage(key: String, title: String, lengthSeconds: Double?) async throws -> String
-    /// The package is complete in WorkDrive: others may open it.
-    func publish(sessionID: String, folderID: String, size: Int64, lengthSeconds: Double?, title: String) async throws
+    /// The upload starts (or starts again): the service moves the copy to "uploading". Legal from every state.
+    func beginUpload(sessionID: String, folderID: String, totalBytes: Int64) async throws
+    /// How far the upload got (best effort; the service shows it and reads a silent upload as stale).
+    func reportProgress(sessionID: String, doneBytes: Int64, totalBytes: Int64) async throws
+    /// Everything is uploaded: the service checks WorkDrive (the manifest, the main video, the poster, their sizes) and only
+    /// then calls the copy ready, so others may open it. Never inferred from anything else.
+    func commitUpload(sessionID: String, commit: CloudCommit) async throws
+    /// The person canceled. A first upload is forgotten (the partial folder is trashed): answers true. An update keeps the
+    /// previous version live: answers false.
+    func cancelUpload(sessionID: String) async throws -> Bool
+    /// The upload failed for good.
+    func failUpload(sessionID: String) async throws
     func share(sessionID: String, email: String, role: ShareRole) async throws
     func unshare(sessionID: String, email: String) async throws
     /// Ends the sharing. `deleteCopy` also removes the copy in the sharer's WorkDrive.

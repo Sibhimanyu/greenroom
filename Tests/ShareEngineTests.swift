@@ -187,7 +187,7 @@ final class ShareEngineTests: XCTestCase {
         XCTAssertFalse(done.jobOpen)
     }
 
-    func testCancelLeavesWhatIsDoneAndMarksItStopped() async throws {
+    func testCancelOfAFirstUploadForgetsIt() async throws {
         let fake = FakeWorkDriveClient(), store = MemoryShareStore()
         let control = TransferControl()
         control.cancel()
@@ -195,8 +195,8 @@ final class ShareEngineTests: XCTestCase {
         let scan = ShareScanner.scan(folder: session, options: r.options)
         do { _ = try await engine(fake, store).run(record: r, scan: scan, identity: identity, control: control, shouldPause: { false }, progress: { _ in }); XCTFail() }
         catch { XCTAssertTrue(error is CancellationError) }
-        XCTAssertEqual(store.records[session.path]?.stopped, true)
-        XCTAssertEqual(store.records[session.path]?.jobOpen, false)
+        // A canceled FIRST upload is forgotten on both sides (the service removes the session; see CloudLifecycleTests for an update).
+        XCTAssertNil(store.records[session.path])
     }
 
     func testFilesOutsideTheSessionAreCopiedAndRewritten() async throws {

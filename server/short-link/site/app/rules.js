@@ -87,20 +87,41 @@
   };
   // view: "mine" (owned), "shared" (not mine), "all". dir: "new" (default) or "old".
   R.view = (list, { view = "all", q = "", dir = "new", cloud = false } = {}) => {
-    const keep = (list || []).filter((s) => (view === "mine" ? s.mine : view === "shared" ? !s.mine : true) && (!cloud || s.hasPackage) && R.matches(s, q));
+    const keep = (list || []).filter((s) => (view === "mine" ? s.mine : view === "shared" ? !s.mine : true) && (!cloud || R.isReady(s)) && R.matches(s, q));
     return keep.sort((a, b) => (dir === "old" ? a.started - b.started : b.started - a.started));
   };
-  R.counts = (list) => ({ mine: (list || []).filter((s) => s.mine).length, shared: (list || []).filter((s) => !s.mine).length, cloud: (list || []).filter((s) => s.hasPackage).length });
+  R.counts = (list) => ({ mine: (list || []).filter((s) => s.mine).length, shared: (list || []).filter((s) => !s.mine).length, cloud: (list || []).filter((s) => R.isReady(s)).length });
+  // ONE reading of the server's cloud state (package-state.js is the source of truth; the web only draws it).
+  // `state`: ready | uploading | canceled | failed | stale | pending. `ready` = a committed copy exists; an update that is
+  // uploading, canceled or failed leaves it true (the previous version stays live) and says so in `note`.
+  R.cloudState = (s) => {
+    const c = s && s.cloud;
+    if (!c) return null;
+    const state = c.state || (c.ready === false ? "pending" : "ready");
+    const ready = c.ready !== false && (c.state ? c.ready === true : true);
+    const pct = Number.isFinite(Number(c.percent)) && c.percent !== null ? Math.max(0, Math.min(100, Math.floor(Number(c.percent)))) : null;
+    const words = state === "uploading" ? (pct === null ? "Uploading" : "Uploading " + pct + "%") : state === "canceled" ? "Upload canceled" : state === "failed" || state === "stale" ? "Upload didn’t finish" : state === "pending" ? "Waiting for the Mac app to start uploading" : "In the cloud";
+    const retry = "Open the Mac app to try again.";
+    return {
+      state, ready, percent: pct,
+      label: ready ? "In the cloud" : words,
+      note: ready && state !== "ready" ? (state === "uploading" ? (pct === null ? "Updating" : "Updating " + pct + "%") : state === "canceled" ? "Update canceled" : "Update didn’t finish") : "",
+      hint: state === "ready" ? "" : state === "uploading" ? "The Mac app is uploading this session. Keep it open until it finishes." : state === "pending" ? "The Mac app has not started the upload yet." : retry,
+      tone: !ready ? (state === "uploading" ? "busy" : state === "pending" ? "busy" : "warn") : state === "ready" ? "ok" : state === "uploading" ? "ok" : "warn",
+    };
+  };
+  // In the cloud for real (a committed copy exists). Counts and the "In the cloud" filter use this, never the mere presence of a row.
+  R.isReady = (s) => { const c = R.cloudState(s); return c ? c.ready : !!(s && s.hasPackage); };
   // The cloud facts of a session (a saved editable copy in the owner's WorkDrive); null when it has none.
   R.cloudInfo = (s) => {
     const c = s && s.cloud;
     if (!c) return null;
-    const v = Number(c.versions) || 0;
+    const v = Number(c.versions) || 0, st = R.cloudState(s);
     return {
-      label: "In the cloud",
+      label: st.label, state: st.state, ready: st.ready, note: st.note, hint: st.hint, tone: st.tone,
       versionsLabel: v > 0 ? R.plural(v, "version") : "",
       sharedLabel: s.mine ? (Number(s.sharedCount) > 0 ? "Shared with " + R.plural(Number(s.sharedCount), "person", "people") : "Not shared") : "",
-      storedIn: s.mine ? "Stored in your WorkDrive" : "Stored in " + ((s.owner && s.owner.name) || "the owner") + "’s WorkDrive",
+      storedIn: !st.ready ? "Not in the cloud yet" : s.mine ? "Stored in your WorkDrive" : "Stored in " + ((s.owner && s.owner.name) || "the owner") + "’s WorkDrive",
     };
   };
   R.openInMacLink = (id) => "greenroom://session?id=" + encodeURIComponent(id);
@@ -115,7 +136,7 @@
   // A saved cloud session has no live room: nothing to show in the notes and questions tabs.
   R.cloudOnly = (s) => !!(s && s.cloud) && !(s.crewCount > 0) && !s.youtubeId && !(s.noteCount > 0) && !(s.questionCount > 0);
   // Which video the session page shows (W127): a YouTube id wins; else the cloud copy plays in the page; else nothing yet.
-  R.videoSource = (s) => (s && s.youtubeId ? "youtube" : s && s.cloud && s.cloud.ready ? "cloud" : "none");
+  R.videoSource = (s) => (s && s.youtubeId ? "youtube" : s && s.cloud && R.cloudState(s).ready && s.cloud.ready !== false ? "cloud" : "none");
   // Whether this browser can play a preview ({type: "video/mp4"}): canPlay is the <video>'s own canPlayType; "" means no.
   R.canPlayHere = (type, canPlay) => !!type && typeof canPlay === "function" && canPlay(type) !== "";
   // The preview address lasts an hour; the page asks again once a playback error comes after the last five minutes of it, or after it ran out.
@@ -126,6 +147,15 @@
   R.facts = (s, now) => [R.dayLabel(s.started, now), R.lengthLabel(s.started, s.ended), s.mine ? "" : "by " + ((s.owner && s.owner.name) || "someone")].filter(Boolean).join(" · ");
   R.YT = /^[A-Za-z0-9_-]{6,20}$/;
   R.thumb = (id) => (R.YT.test(String(id || "")) ? "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg" : "");
+  // The pictures a session can show, best first: its YouTube thumbnail, then the cloud copy's poster (a signed, short-lived address from
+  // the list). Each is tried in turn; with none left the card keeps its icon.
+  R.thumbSources = (s) => {
+    const out = [], yt = R.thumb(s && s.youtubeId);
+    if (yt) out.push(yt);
+    const c = s && s.cloud, u = c && c.thumb;
+    if (typeof u === "string" && /^(\/api\/library\/sessions\/[0-9m]{1,24}\/thumb\?t=[\w.-]+|\/app\/demo-thumbs\/[a-z0-9-]+\.svg)$/.test(u) && R.isReady(s)) out.push(u);
+    return out;
+  };
 
   // ---- a code typed on Home: what the server says it is -> what to offer (the same rules as the site home, home/rules.js)
   R.codeHint = (kind) => (kind === "audience" ? "ask" : kind === "team" ? "team" : "none");

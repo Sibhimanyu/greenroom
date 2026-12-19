@@ -123,9 +123,13 @@ enum SessionChips {
         case .uploading: out.append(.init(id: "cloud", text: "Uploading \(Int(min(max(c.uploading ?? 0, 0), 1) * 100))%", symbol: c.symbol, tone: .amber))
         case .cloudAndMac: out.append(.init(id: "cloud", text: "In the cloud", symbol: c.symbol, tone: .amber))
         case .cloudOnly: out.append(.init(id: "cloud", text: c.sharedWithMe ? "Not on this Mac" : "Cloud only", symbol: c.symbol, tone: .amber))
+        case .stopped: out.append(.init(id: "cloud", text: c.label, symbol: c.symbol, tone: .amber))
         case .onMacOnly: break
         }
-        if c.uploading == nil, c.problem != nil, !c.inCloud {
+        if c.presence == .cloudAndMac || c.presence == .cloudOnly, c.remote.isStopped, let line = c.attemptLine {
+            out.append(.init(id: "cloudUpdate", text: line, symbol: "exclamationmark.triangle", tone: .amber))
+        }
+        if c.uploading == nil, c.problem != nil, !c.inCloud, c.presence != .stopped {
             out.append(.init(id: "cloudProblem", text: "Upload stopped", symbol: "exclamationmark.triangle", tone: .amber))
         }
         if c.isShared { out.append(.init(id: "shared", text: c.sharedLabel, symbol: c.sharedSymbol, tone: .plain)) }

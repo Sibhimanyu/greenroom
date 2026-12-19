@@ -51,7 +51,7 @@ function setup({ files, now = { v: T0 + 60_000 }, rangeIgnored = false } = {}) {
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   const bytes = Buffer.alloc(100000, 7);
   const st = { calls: [], connected: true, stallBody: false };
-  const kids = (id) => (id === 'PKGFOLDER1' ? files : []).map((x, i) => ({ id: x.id || 'f' + i, attributes: { name: x.name, is_folder: false, storage_info: { size_in_bytes: x.size || bytes.length } } }));
+  const kids = (id) => (id === 'PKGFOLDER1' ? [{ name: 'greenroom-share.json', id: 'mf', size: 7 }, ...files] : []).map((x, i) => ({ id: x.id || 'f' + i, attributes: { name: x.name, is_folder: false, storage_info: { size_in_bytes: x.size || bytes.length } } }));
   const fetch = async (url, o = {}) => {
     st.calls.push({ url, auth: o.headers && o.headers.Authorization, range: o.headers && o.headers.Range });
     let m;
@@ -74,7 +74,9 @@ function setup({ files, now = { v: T0 + 60_000 }, rangeIgnored = false } = {}) {
 }
 async function published(s) {
   const c = await s.call(ADA, 'POST', '/api/library/packages', { key: 'k1', title: 'T', lengthSeconds: 60 });
-  await s.call(ADA, 'POST', `/api/library/sessions/${c.body.id}/package`, { folderId: 'PKGFOLDER1', size: 1, lengthSeconds: 60 });
+  await s.call(ADA, 'POST', `/api/library/sessions/${c.body.id}/package/begin`, { folderId: 'PKGFOLDER1', totalBytes: 1 });
+  const done = await s.call(ADA, 'POST', `/api/library/sessions/${c.body.id}/package/commit`, { folderId: 'PKGFOLDER1', size: 1, lengthSeconds: 60, files: [{ path: 'greenroom-share.json', id: 'mf', size: 7 }] });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
   await s.call(ADA, 'POST', `/api/library/sessions/${c.body.id}/share`, { email: 'vic@x.org' });
   return c.body.id;
 }

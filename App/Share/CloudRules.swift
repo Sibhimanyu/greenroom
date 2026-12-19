@@ -33,16 +33,22 @@ struct CloudStatus: Equatable, Hashable {
     var versions = 0
     /// Files on this Mac differ from the cloud copy.
     var changedSinceUpload = false
+    /// What the service says about the last upload attempt (the source of truth), and how far a running one got.
+    var remote: RemoteCloudState = .ready
+    var remotePercent: Int?
 }
 
 enum CloudPresence: Equatable {
     case onMacOnly, uploading, cloudAndMac, cloudOnly
+    /// The upload was canceled or did not finish, and no finished copy exists.
+    case stopped
 }
 
 extension CloudStatus {
     var presence: CloudPresence {
         if uploading != nil { return .uploading }
         if inCloud { return onThisMac ? .cloudAndMac : .cloudOnly }
+        if remote.isStopped { return .stopped }
         return onThisMac ? .onMacOnly : .cloudOnly
     }
 
@@ -55,7 +61,14 @@ extension CloudStatus {
         case .uploading: return "icloud.and.arrow.up"
         case .cloudAndMac: return "icloud"
         case .cloudOnly: return "icloud.and.arrow.down"
+        case .stopped: return "exclamationmark.icloud"
         }
+    }
+
+    /// The attempt's own words when it is not simply "in the cloud": "Upload canceled", "Update didn't finish", "Updating the cloud copy · 40%".
+    var attemptLine: String? {
+        if remote == .ready || (remote == .pending && !inCloud) { return nil }
+        return RemoteCloudWords.line(remote, percent: remotePercent, hasLiveCopy: inCloud)
     }
 
     /// One short sentence, also the symbol's help and accessibility label.
@@ -65,6 +78,7 @@ extension CloudStatus {
         case .uploading: return "Uploading to the cloud \(Int(min(max(uploading ?? 0, 0), 1) * 100))%"
         case .cloudAndMac: return "In the cloud and on this Mac"
         case .cloudOnly: return "In the cloud, not on this Mac"
+        case .stopped: return RemoteCloudWords.line(remote, percent: nil, hasLiveCopy: false) ?? "Upload stopped"
         }
     }
 
@@ -109,7 +123,7 @@ enum CloudPlace: String, CaseIterable, Identifiable {
         switch self {
         case .all: return true
         case .onThisMac: return s.onThisMac
-        case .inTheCloud: return s.isOwner && (s.inCloud || s.uploading != nil)
+        case .inTheCloud: return s.isOwner && s.inCloud   // only a finished copy counts; the service's state decides
         case .sharedWithMe: return s.sharedWithMe
         }
     }
@@ -222,7 +236,7 @@ enum CloudRules {
             // Freeing the space is only safe when the cloud has everything this Mac has.
             add(.removeFromMac, s.changedSinceUpload && s.isOwner ? changedReason : nil)
         }
-        if s.isOwner, s.inCloud || uploading {
+        if s.isOwner, s.inCloud || uploading || s.remote.isStopped {
             add(.deleteEverywhere, c.signedIn ? nil : signInReason)
         }
         return out
@@ -261,7 +275,7 @@ enum CloudRules {
 
     static func uploadLine(_ s: CloudStatus) -> String? {
         if let f = s.uploading { return "Uploading to the cloud \u{B7} \(Int(min(max(f, 0), 1) * 100))%" }
-        return s.problem
+        return s.problem ?? s.attemptLine
     }
 }
 
@@ -376,6 +390,12 @@ struct CloudInfo: Equatable {
     var lengthSeconds: Double?
     var updated: Date?
     var versions: Int
+    /// What the service says about the upload (package-state.js). `ready` above is "a committed copy exists"; an update that is
+    /// uploading, canceled or failed leaves it true.
+    var state: RemoteCloudState = .ready
+    var percent: Int?
+    /// A signed, short-lived address of the poster (the web draws it; the Mac has its own frame).
+    var thumb: String?
 }
 
 /// A library session with no folder on this Mac: in the cloud only, or shared with this account.
@@ -432,6 +452,11 @@ enum CloudMerge {
             s.inCloud = row.mine ? (row.cloud?.ready ?? row.hasPackage) : row.hasPackage
             s.sharedWith = row.mine ? row.sharedCount : 0
             s.versions = max(localVersions, row.cloud?.versions ?? 0)
+            // The service's state is the truth about the attempt; this Mac only adds its own live progress.
+            if row.mine, let c = row.cloud {
+                s.remote = c.state; s.remotePercent = c.percent
+                if uploading == nil, !c.ready, c.state == .uploading { s.uploading = Double(c.percent ?? 0) / 100 }
+            }
         } else {
             // The library has not answered (signed out, offline): this Mac's own record of a finished upload still says it is there.
             s.inCloud = published && !shared
@@ -449,10 +474,11 @@ enum CloudMerge {
         for r in rows where !matched.contains(r.id) && !hidden.contains(r.id) {
             if r.mine {
                 // Only a session that has (or is getting) a package belongs in the cloud list; a live-room record alone has nothing to open here.
-                guard let c = r.cloud, c.ready || uploading[r.id] != nil else { continue }
+                guard let c = r.cloud, c.ready || uploading[r.id] != nil || c.state == .uploading || c.state.isStopped else { continue }
                 var s = CloudStatus()
                 s.onThisMac = false; s.inCloud = c.ready; s.isOwner = true; s.sharedWith = r.sharedCount; s.versions = c.versions
-                s.uploading = uploading[r.id]
+                s.remote = c.state; s.remotePercent = c.percent
+                s.uploading = uploading[r.id] ?? (!c.ready && c.state == .uploading ? Double(c.percent ?? 0) / 100 : nil)
                 out.append(.init(id: RemoteSession.cloudPrefix + r.id, rowID: r.id, title: r.title, date: r.started,
                                  lengthSeconds: c.lengthSeconds, ownerName: r.ownerName, status: s, canEdit: true))
             } else {

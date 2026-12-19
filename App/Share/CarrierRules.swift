@@ -156,11 +156,24 @@ enum CarrierRules {
         return json(o)
     }
 
-    static func publishBody(folderID: String, size: Int64, lengthSeconds: Double?, title: String) -> Data {
-        var o: [String: Any] = ["folderId": folderID, "size": size, "title": String(title.prefix(80))]
-        if let lengthSeconds, lengthSeconds > 0 { o["lengthSeconds"] = Int(lengthSeconds) }
+    static func beginBody(folderID: String, totalBytes: Int64) -> Data { json(["folderId": folderID, "totalBytes": totalBytes]) }
+
+    static func progressBody(doneBytes: Int64, totalBytes: Int64) -> Data { json(["doneBytes": doneBytes, "totalBytes": totalBytes]) }
+
+    /// The commit: where, how big, and the files the service must find in WorkDrive (manifest, main video, poster).
+    static func commitBody(_ c: CloudCommit) -> Data {
+        var o: [String: Any] = ["folderId": c.folderID, "size": c.size, "title": String(c.title.prefix(80)), "fileCount": c.fileCount,
+                                "files": c.files.map { f -> [String: Any] in
+                                    var d: [String: Any] = ["path": f.path, "id": f.id, "size": f.size]
+                                    if f.poster { d["poster"] = true }
+                                    return d
+                                }]
+        if let l = c.lengthSeconds, l > 0 { o["lengthSeconds"] = Int(l) }
         return json(o)
     }
+
+    /// `POST .../package/cancel` -> was the session forgotten (a canceled first upload)?
+    static func decodeRemoved(_ data: Data) -> Bool { object(data)?["removed"] as? Bool ?? false }
 
     static func shareBody(email: String, role: ShareRole) -> Data {
         json(["email": email, "role": role == .editor ? "edit" : "view"])

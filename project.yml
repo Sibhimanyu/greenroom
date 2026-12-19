@@ -536,6 +536,7 @@ targets:
       - path: App/SessionPhase.swift
       - path: App/Share/ZohoRules.swift
       - path: App/Share/CloudRules.swift
+      - path: App/Share/CloudLifecycleRules.swift
       - path: App/Share/ShareModalRules.swift
       - path: App/Jobs/JobRules.swift
       - path: App/Share/ShareProblem.swift

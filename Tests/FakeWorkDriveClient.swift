@@ -109,6 +109,12 @@ final class FakePackageService: PackageService, PackageSource {
     var folderID: String?
     private(set) var created: [(key: String, title: String)] = []
     private(set) var published: [(session: String, folder: String, size: Int64)] = []
+    /// What the engine told the service about the upload's life, in order ("begin", "progress", "commit", "cancel", "fail").
+    private(set) var events: [String] = []
+    private(set) var commits: [CloudCommit] = []
+    /// What `cancelUpload` answers (true: a first upload, forgotten).
+    var cancelRemoves = true
+    var commitFailure: ShareProblem?
     private(set) var shared: [(session: String, email: String, role: ShareRole)] = []
     private(set) var removed: [(session: String, deleteCopy: Bool)] = []
     var failure: ShareProblem?
@@ -121,11 +127,21 @@ final class FakePackageService: PackageService, PackageSource {
         created.append((key, title))
         return "S1"
     }
-    func publish(sessionID: String, folderID: String, size: Int64, lengthSeconds: Double?, title: String) async throws {
+    func beginUpload(sessionID: String, folderID: String, totalBytes: Int64) async throws {
         if let failure { throw failure }
-        self.folderID = folderID
-        published.append((sessionID, folderID, size))
+        events.append("begin")
     }
+    func reportProgress(sessionID: String, doneBytes: Int64, totalBytes: Int64) async throws { events.append("progress") }
+    func commitUpload(sessionID: String, commit: CloudCommit) async throws {
+        if let failure { throw failure }
+        if let commitFailure { throw commitFailure }
+        events.append("commit")
+        commits.append(commit)
+        self.folderID = commit.folderID
+        published.append((sessionID, commit.folderID, commit.size))
+    }
+    func cancelUpload(sessionID: String) async throws -> Bool { events.append("cancel"); return cancelRemoves }
+    func failUpload(sessionID: String) async throws { events.append("fail") }
     func share(sessionID: String, email: String, role: ShareRole) async throws {
         if let failure { throw failure }
         shared.append((sessionID, email, role))

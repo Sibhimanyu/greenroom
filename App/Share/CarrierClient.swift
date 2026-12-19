@@ -124,9 +124,27 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource {
         return id
     }
 
-    func publish(sessionID: String, folderID: String, size: Int64, lengthSeconds: Double?, title: String) async throws {
-        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/package", method: "POST",
-                           json: CarrierRules.publishBody(folderID: folderID, size: size, lengthSeconds: lengthSeconds, title: title))
+    func beginUpload(sessionID: String, folderID: String, totalBytes: Int64) async throws {
+        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/begin", method: "POST",
+                           json: CarrierRules.beginBody(folderID: folderID, totalBytes: totalBytes))
+    }
+
+    func reportProgress(sessionID: String, doneBytes: Int64, totalBytes: Int64) async throws {
+        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/progress", method: "POST",
+                           json: CarrierRules.progressBody(doneBytes: doneBytes, totalBytes: totalBytes))
+    }
+
+    func commitUpload(sessionID: String, commit: CloudCommit) async throws {
+        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/commit", method: "POST", json: CarrierRules.commitBody(commit))
+    }
+
+    func cancelUpload(sessionID: String) async throws -> Bool {
+        let d = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/cancel", method: "POST", json: Data("{}".utf8))
+        return CarrierRules.decodeRemoved(d)
+    }
+
+    func failUpload(sessionID: String) async throws {
+        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/fail", method: "POST", json: Data("{}".utf8))
     }
 
     func share(sessionID: String, email: String, role: ShareRole) async throws {

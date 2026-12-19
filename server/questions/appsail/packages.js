@@ -4,7 +4,12 @@
 // only (a) mints short-lived download links with the OWNER's WorkDrive token (kept here, never sent out), (b) keeps small
 // "versions" (a saved edit) beside the package, (c) remembers where the package is. Called from library.js (same sign-in and access rules).
 //   POST /api/library/packages {key, title, lengthSeconds?}                 -> {id, existing}     (create the record before uploading)
-//   POST /api/library/sessions/<id>/package {folderId, size, lengthSeconds, title?}  (owner)  -> {ok}   (the upload is done: remember where)
+//   POST .../package/begin    {folderId?, totalBytes?}   (owner, Mac)  -> {ok, state}   pending|uploading|ready|canceled|failed -> uploading
+//   POST .../package/progress {doneBytes, totalBytes}    (owner, Mac)  -> {ok, state}   uploading only
+//   POST .../package/commit   {folderId, size, lengthSeconds, title?, fileCount, files:[{path,id,size,poster?}]}  (owner, Mac) -> {ok, state}
+//        uploading -> ready, only after WorkDrive holds the manifest, the main video and the poster with those sizes (package-state.js)
+//   POST .../package/cancel   {}                         (owner, Mac)  -> {ok, removed}   a canceled FIRST upload is forgotten (partial folder trashed); an update keeps the live copy
+//   POST .../package/fail     {}                         (owner, Mac)  -> {ok, state}
 //   GET  .../package                                    -> {package: null | {title, ownerName, updated, size, lengthSeconds, canEdit, ready}, versions}
 //   POST .../package/access {paths?}                    -> {files:[{path,size,url}], expiresAt, all?, truncated?}   (anyone with access)
 //   POST .../package/versions {name, text}              (owner or can edit) -> {id}
@@ -15,6 +20,7 @@
 //   GET  /api/library/sessions/<id>/preview/stream?t=<ticket>   the bytes, through this server with the OWNER's token, Range only (app.js calls stream())
 // UNVERIFIED WorkDrive calls (each in ONE function): createDownloadLink (POST links), the children list shape, the upload answer shape.
 const R = require('./packages-rules');
+const S = require('./package-state');
 const { fromOurPage } = require('./auth');
 const { WdError } = require('./workdrive');
 const { Readable, Transform } = require('node:stream');
@@ -144,57 +150,96 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     const len = Math.max(0, Math.floor(num(body.lengthSeconds)));
     const s = await lib.insert('LibSession', { code: '', owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email), title, started, ended: started + len * 1000, youtube_id: '', crew: '[]' });
     if (me.email) await lib.insert('LibAccess', { session: s.id, email: normEmail(me.email), role: 'owner', invited_by: me.userId });
-    await lib.insert('LibPackage', { session: s.id, owner_id: me.userId, pkg_key: key, title, folder_id: '', dc: '', size: 0, length_s: len, updated: now, created: now });
+    await lib.insert('LibPackage', { session: s.id, owner_id: me.userId, pkg_key: key, title, folder_id: '', dc: '', size: 0, length_s: len, updated: now, created: now, state: 'pending', committed: 0, up_done: 0, up_total: 0, up_at: now, poster_id: '' });
     return out(200, { id: s.id, existing: false, ...(s.stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
-  async function publish({ lib, me, row, body, headers, req, now }) {
+  // ---- the upload's life (package-state.js is the only thing that decides what may follow what)
+  const illegal = () => err(409, 'That upload cannot do that right now.', 'illegal_transition');
+  async function dropRow(lib, row, pkg) {
+    for (const v of await lib.select('LibVersion', { session: String(row.id) })) await lib.remove('LibVersion', v.id);
+    await lib.remove('LibPackage', pkg.id);
+    if (!row.code) {   // a package-only session has nothing else in it
+      for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
+      await lib.remove('LibSession', row.id);
+    }
+  }
+  async function lifecycle(event, { lib, me, row, body, headers, req, now }) {
     const g = writeGate(me, headers); if (g) return g;
     const pkg = await packageOf(lib, row.id);
     if (!pkg) return err(404, 'not found');
-    const folderId = body && body.folderId;
-    if (!R.isFolderId(folderId)) return err(400, 'That is not a WorkDrive folder.');
-    const t = await owner(row, req);
-    await wdJson(t, 'GET', `files/${folderId}`);   // the folder must exist in the owner's WorkDrive
-    const patch = { folder_id: folderId, dc: t.dc, size: Math.max(0, Math.floor(num(body.size))), length_s: Math.max(0, Math.floor(num(body.lengthSeconds))), updated: now };
-    const title = clean(body.title, 80);
-    const sessionPatch = {};
-    if (title) { patch.title = title; sessionPatch.title = title; }
-    if (!row.code && patch.length_s > 0) sessionPatch.ended = num(row.started) + patch.length_s * 1000;
-    if (Object.keys(sessionPatch).length) await lib.update('LibSession', row.id, sessionPatch);
-    await lib.update('LibPackage', pkg.id, patch);
-    trees.delete(folderId);
-    return out(200, { ok: true });
+    const b = body || {};
+    const data = { totalBytes: b.totalBytes, doneBytes: b.doneBytes };
+    if (event === 'begin' && b.folderId !== undefined && b.folderId !== '') {
+      if (!R.isFolderId(b.folderId)) return err(400, 'That is not a WorkDrive folder.');
+      data.folderId = b.folderId;
+    }
+    let r = S.apply(pkg, event, now, data);
+    if (!r.ok) return illegal();
+    if (event === 'begin' && data.folderId && data.folderId !== pkg.folder_id) {
+      const t = await owner(row, req);
+      await wdJson(t, 'GET', `files/${data.folderId}`);   // the folder must exist in the owner's WorkDrive
+    }
+    if (event === 'commit') {
+      if (!R.isFolderId(b.folderId)) return err(400, 'That is not a WorkDrive folder.');
+      const t = await owner(row, req);
+      trees.delete(b.folderId);
+      const files = await tree(t, b.folderId);
+      const claimed = Array.isArray(b.files) ? b.files.slice(0, 40).map((f) => ({ path: String((f && f.path) || ''), id: String((f && f.id) || ''), size: num(f && f.size), poster: !!(f && f.poster) })) : [];
+      const v = S.verifyCommit(claimed, files);
+      if (!v.ok) {
+        const f = S.apply(pkg, 'fail', now);
+        if (f.ok) await lib.update('LibPackage', pkg.id, f.patch);
+        return err(409, 'The upload is not complete in WorkDrive yet. ' + v.reason, 'verify_failed');
+      }
+      r = S.apply(pkg, 'commit', now, { folder_id: b.folderId, dc: t.dc, size: Math.max(0, Math.floor(num(b.size))), length_s: Math.max(0, Math.floor(num(b.lengthSeconds))), poster_id: v.posterId });
+      const title = clean(b.title, 80);
+      const sessionPatch = {};
+      if (title) { r.patch.title = title; sessionPatch.title = title; }
+      if (!row.code && r.patch.length_s > 0) sessionPatch.ended = num(row.started) + r.patch.length_s * 1000;
+      if (Object.keys(sessionPatch).length) await lib.update('LibSession', row.id, sessionPatch);
+      trees.delete(b.folderId);
+    }
+    if (r.remove) {   // a canceled first upload: nothing complete was ever there
+      if (pkg.folder_id) {
+        try { const t = await owner(row, req); await wdJson(t, 'PATCH', `files/${pkg.folder_id}`, { data: { attributes: { status: '51' }, type: 'files' } }); } catch (_) { /* best effort: the partial folder may stay in WorkDrive */ }
+        trees.delete(pkg.folder_id); versionDirs.delete(pkg.folder_id);
+      }
+      await dropRow(lib, row, pkg);
+      return out(200, { ok: true, removed: true });
+    }
+    await lib.update('LibPackage', pkg.id, r.patch);
+    return out(200, { ok: true, removed: false, state: S.derive({ ...pkg, ...r.patch }, now).state });
   }
 
   // The caller's own packages (GET /api/library/packages): what the Mac asks to see what it has in the cloud.
-  async function mine({ lib, me }) {
+  async function mine({ lib, me, now = clock() }) {
     const rows = await lib.select('LibPackage', { owner_id: me.userId });
     const packages = [];
     for (const p of rows) {
       const versions = (await lib.select('LibVersion', { session: String(p.session) })).length;
       const own = normEmail(me.email);
       const shared = (await lib.select('LibAccess', { session: String(p.session) })).filter((a) => a.role !== 'owner' && a.email !== own).length;
-      packages.push({ id: String(p.session), key: String(p.pkg_key || ''), folderId: String(p.folder_id || ''), title: p.title || '', ready: !!p.folder_id, size: num(p.size), lengthSeconds: num(p.length_s), updated: num(p.updated), versions, sharedCount: shared });
+      packages.push({ id: String(p.session), ...S.cloudView(p, now, true), title: p.title || '', versions, sharedCount: shared });
     }
     packages.sort((a, b) => b.updated - a.updated);
     return out(200, { packages });
   }
 
-  async function info({ lib, row, role }) {
+  async function info({ lib, row, role, now = clock() }) {
     const pkg = await packageOf(lib, row.id);
     if (!pkg) return out(200, { package: null, versions: [] });
     const versions = await lib.select('LibVersion', { session: String(row.id) });
     versions.sort((a, b) => num(b.saved) - num(a.saved));
     return out(200, {
-      package: { title: pkg.title || row.title, ownerName: row.owner_name || '', updated: num(pkg.updated), size: num(pkg.size), lengthSeconds: num(pkg.length_s), canEdit: R.canEdit(role), ready: !!pkg.folder_id },
+      package: { title: pkg.title || row.title, ownerName: row.owner_name || '', updated: num(pkg.updated), size: num(pkg.size), lengthSeconds: num(pkg.length_s), canEdit: R.canEdit(role), ready: S.isLive(pkg), state: S.derive(pkg, now).state },
       versions: versions.map((v) => ({ id: v.id, name: v.name, by: v.by_name || v.by_email || '', at: num(v.saved), size: num(v.size) })),
     });
   }
 
   async function access({ lib, row, body, req, now }) {
     const pkg = await packageOf(lib, row.id);
-    if (!pkg || !pkg.folder_id) return err(404, 'not found');
+    if (!pkg || !S.isLive(pkg)) return err(404, 'not found');
     const paths = R.cleanPaths(body && body.paths);
     if (paths === false) return err(400, 'Those file names are not allowed.');
     const t = await owner(row, req);
@@ -218,7 +263,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
   async function preview({ lib, me, row, req, now }) {
     const pkg = await packageOf(lib, row.id);
-    if (!pkg || !pkg.folder_id) return err(404, 'There is no cloud copy to play.', 'no_package');
+    if (!pkg || !S.isLive(pkg)) return err(404, 'There is no cloud copy to play.', 'no_package');
     const t = await owner(row, req);
     const files = await tree(t, pkg.folder_id);
     const pick = R.pickPreview(files);
@@ -247,7 +292,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
     if (!row || !(await hasAccess(lib, row, c))) return bad(404, 'not found');   // access is checked again on every request
     const pkg = await packageOf(lib, row.id);
-    if (!pkg || !pkg.folder_id) return bad(404, 'not found');
+    if (!pkg || !S.isLive(pkg)) return bad(404, 'not found');
     let t;
     try { t = await owner(row, req); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
     let files;
@@ -292,6 +337,49 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     return { status: 206, headers: { 'Content-Type': type, 'Content-Length': want, 'Content-Range': `bytes ${start}-${start + want - 1}/${total || '*'}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }, body, done };
   }
 
+
+  // ---- list thumbnails: a small, cacheable picture per session (the poster.jpg the Mac put in the package; its id is kept in the row,
+  // so a list never walks WorkDrive). Own small path with its own caps: a thumbnail is under 2 MB and never a Range stream.
+  const THUMBS_PER_USER = 6, THUMBS_TOTAL = 12;
+  let thumbsTotal = 0; const thumbsLive = new Map();
+  const thumbUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/thumb?t=${ticket}`;
+  // Called by the library list for every session it returns; '' when there is nothing to show.
+  function thumbFor({ me, row, pkg, now }) {
+    if (!pkg || !S.isLive(pkg) || !pkg.poster_id) return '';
+    const t = R.signPreview({ s: String(row.id), u: String(me.userId), e: normEmail(me.email), f: String(pkg.poster_id), k: 't', v: num(pkg.committed) }, env, now, true);
+    return t ? thumbUrl(row.id, t) : '';
+  }
+  async function thumb({ sessionId, ticket, req }) {
+    const bad = (status, error) => ({ status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: Readable.from([JSON.stringify({ error })]), done() {} });
+    const now = clock();
+    const c = R.verifyPreview(ticket, env, now);
+    if (!c || c.k !== 't' || String(c.s) !== String(sessionId)) return bad(403, 'This picture address has run out.');
+    const lib = libFor(req);
+    const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
+    if (!row || !(await hasAccess(lib, row, c))) return bad(404, 'not found');
+    const pkg = await packageOf(lib, row.id);
+    if (!pkg || !S.isLive(pkg) || String(pkg.poster_id) !== String(c.f)) return bad(404, 'not found');
+    const mine = thumbsLive.get(String(c.u)) || 0;
+    if (mine >= THUMBS_PER_USER || thumbsTotal >= THUMBS_TOTAL) return { ...bad(429, 'Too many pictures at once.'), headers: { 'Content-Type': 'application/json', 'Retry-After': '1', 'Cache-Control': 'no-store' } };
+    thumbsLive.set(String(c.u), mine + 1); thumbsTotal++;
+    let released = false;
+    const done = () => { if (released) return; released = true; thumbsLive.set(String(c.u), Math.max(0, (thumbsLive.get(String(c.u)) || 1) - 1)); thumbsTotal = Math.max(0, thumbsTotal - 1); };
+    try {
+      const t = await owner(row, req);
+      const res = await fetch(`${t.download}/v1/workdrive/download/${pkg.poster_id}`, { method: 'GET', headers: { Authorization: 'Zoho-oauthtoken ' + t.accessToken, Accept: '*/*' }, signal: AbortSignal.timeout(FIRST_BYTE_MS) });
+      if (!res.ok) { done(); return bad(502, WD_TROUBLE); }
+      const buf = Buffer.from(await res.arrayBuffer());
+      done();
+      if (!buf.length || buf.length > R.THUMB_MAX_BYTES) return bad(404, 'not found');
+      const type = buf[0] === 0x89 ? 'image/png' : 'image/jpeg';
+      return { status: 200, headers: { 'Content-Type': type, 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=3000', 'X-Content-Type-Options': 'nosniff' }, body: Readable.from([buf]), done() {} };
+    } catch (e) {
+      done();
+      if (e instanceof PkgError) return bad(e.res.status, e.res.body.error);
+      return bad(502, WD_TROUBLE);
+    }
+  }
+
   function allowVersion(userId, now) {
     const arr = (rates.get(userId) || []).filter((x) => now - x < HOUR);
     if (arr.length >= VERSIONS_PER_HOUR) { rates.set(userId, arr); return false; }
@@ -302,7 +390,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     const g = writeGate(me, headers); if (g) return g;
     if (!R.canEdit(role)) return err(403, 'You can view this session but not save changes to it.');
     const pkg = await packageOf(lib, row.id);
-    if (!pkg || !pkg.folder_id) return err(404, 'not found');
+    if (!pkg || !S.isLive(pkg)) return err(404, 'not found');
     const text = body && body.text;
     if (typeof text !== 'string' || !text || text.length > R.MAX_VERSION_CHARS) return err(400, 'That version is empty or too large.');
     if (!allowVersion(me.userId, now)) return err(429, 'Slow down a little, then try again.');
@@ -331,12 +419,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
       }
       trees.delete(pkg.folder_id); versionDirs.delete(pkg.folder_id);
     }
-    for (const v of await lib.select('LibVersion', { session: String(row.id) })) await lib.remove('LibVersion', v.id);
-    await lib.remove('LibPackage', pkg.id);
-    if (!row.code) {   // a package-only session has nothing else in it
-      for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
-      await lib.remove('LibSession', row.id);
-    }
+    await dropRow(lib, row, pkg);
     return out(200, { ok: true });
   }
 
@@ -345,9 +428,11 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     try {
       const own = ctx.role === 'owner';
       if (parts.length === 0) {
-        if (method === 'GET') return await info(ctx);
+        return method === 'GET' ? await info(ctx) : err(405, 'method not allowed');
+      }
+      if (S.TRANSITIONS[parts[0]] && parts.length === 1) {
         if (method !== 'POST') return err(405, 'method not allowed');
-        return own ? await publish(ctx) : err(403, 'Only the owner can do that.');
+        return own ? await lifecycle(parts[0], ctx) : err(403, 'Only the owner can do that.');
       }
       if (parts[0] === 'access' && parts.length === 1) return method === 'POST' ? await access(ctx) : err(405, 'method not allowed');
       if (parts[0] === 'remove' && parts.length === 1) {
@@ -368,7 +453,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
       throw e;
     }
   }
-  return { preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  return { preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

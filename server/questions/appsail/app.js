@@ -81,9 +81,26 @@ async function previewStream(req, res, url, id) {
   }
 }
 
+// A list thumbnail (packages.js thumb): small, cacheable, signed address instead of the cookie so an <img> can load it.
+async function thumbStream(req, res, url, id) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
+  try {
+    const r = await packages.thumb({ sessionId: id, ticket: url.searchParams.get('t'), req });
+    res.writeHead(r.status, r.headers);
+    if (!r.body || req.method === 'HEAD') return res.end();
+    r.body.on('error', () => res.destroy());
+    r.body.pipe(res);
+  } catch (e) {
+    console.error('thumb error', e && e.message ? e.message : String(e));
+    if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
+  }
+}
+
 async function api(req, res, url) {
   const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
   if (pv) return previewStream(req, res, url, pv[1]);
+  const th = /^\/api\/library\/sessions\/([0-9m]{1,24})\/thumb\/?$/.exec(url.pathname);
+  if (th) return thumbStream(req, res, url, th[1]);
   // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
   if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/')) {

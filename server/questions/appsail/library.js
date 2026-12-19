@@ -20,6 +20,7 @@ const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
 const PR = require('./packages-rules');
 const TL = require('./timeline-rules');
+const PS = require('./package-state');
 
 const MAX_PEOPLE = 50;
 const MAX_CREW = 30;
@@ -110,9 +111,10 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
   }
 
   // The cloud facts a row carries: the key only for the owner (it names the WorkDrive folder's package), never for anyone else.
-  async function cloudOf(lib, p, mine) {
+  async function cloudOf(lib, p, mine, now, row, me) {
     const versions = (await lib.select('LibVersion', { session: String(p.session) })).length;
-    return { key: mine ? String(p.pkg_key || '') : '', folderId: mine ? String(p.folder_id || '') : '', ready: !!p.folder_id, size: num(p.size), lengthSeconds: num(p.length_s), updated: num(p.updated), versions };
+    const thumb = packages && packages.thumbFor && row ? packages.thumbFor({ me, row, pkg: p, now }) : '';
+    return { ...PS.cloudView(p, now, mine), versions, ...(thumb ? { thumb } : {}) };
   }
   // How many people besides the owner can open a session.
   async function sharedCountOf(lib, id, me) {
@@ -120,7 +122,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     return (await lib.select('LibAccess', { session: String(id) })).filter((a) => a.role !== 'owner' && a.email !== own).length;
   }
 
-  async function list({ lib, me, store }) {
+  async function list({ lib, me, store, now }) {
     const mine = await lib.select('LibSession', { owner_id: me.userId });
     const rows = mine.map((r) => summary(r, true, 'owner'));
     const raw = new Map(mine.map((r) => [String(r.id), r]));
@@ -135,9 +137,9 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     }
     for (const r of rows) {
       const p = (await lib.select('LibPackage', { session: r.id }))[0];
-      r.hasPackage = !!(p && p.folder_id);
+      r.hasPackage = !!(p && PS.isLive(p));
       r.canEdit = PR.canEdit(r.role);
-      if (p) r.cloud = await cloudOf(lib, p, r.mine);
+      if (p) r.cloud = await cloudOf(lib, p, r.mine, now, raw.get(String(r.id)), me);
       if (r.mine) r.sharedCount = await sharedCountOf(lib, r.id, me);
     }
     rows.sort((a, b) => b.started - a.started);
@@ -161,7 +163,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     return [...byId.values()].sort((a, b) => a.at - b.at);
   }
 
-  async function detail({ lib, me, row, role, store }) {
+  async function detail({ lib, me, row, role, store, now }) {
     const from = num(row.started), to = num(row.ended) + GRACE_MS, code = row.code;
     const crew = parseCrew(row.crew);
     const email = normEmail(me.email);
@@ -197,8 +199,8 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       recording: TL.parseRecording(row.timeline),
     };
     const pk = (await lib.select('LibPackage', { session: String(row.id) }))[0];
-    body.session.hasPackage = !!(pk && pk.folder_id); body.session.canEdit = PR.canEdit(role);
-    if (pk) body.session.cloud = await cloudOf(lib, pk, role === 'owner');
+    body.session.hasPackage = !!(pk && PS.isLive(pk)); body.session.canEdit = PR.canEdit(role);
+    if (pk) body.session.cloud = await cloudOf(lib, pk, role === 'owner', now, row, me);
     if (role === 'owner') body.session.sharedCount = await sharedCountOf(lib, row.id, me);
     if (canShare) body.people = (await lib.select('LibAccess', { session: row.id })).map((a) => ({ email: a.email, role: a.role, canEdit: PR.canEdit(a.role), mine: String(a.invited_by) === me.userId }));
     return out(200, body);
@@ -216,13 +218,13 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     if (isPk) {
       if (!packages) return err(404, 'not found');
       if (method === 'POST') return await packages.create({ lib, me, body: body || {}, headers, now });
-      if (method === 'GET') { try { return await packages.mine({ lib, me }); } catch (e) { console.error('library error', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); } }
+      if (method === 'GET') { try { return await packages.mine({ lib, me, now }); } catch (e) { console.error('library error', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); } }
       return err(405, 'method not allowed');
     }
     const parts = (m[1] || '').split('/').filter(Boolean);
     try {
       if (parts.length === 0) {
-        if (method === 'GET') return await list({ lib, me, store });
+        if (method === 'GET') return await list({ lib, me, store, now });
         if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, me, body: body || {}, headers, store, now }); }
         return err(405, 'method not allowed');
       }
@@ -232,7 +234,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       const role = row ? await access(lib, row, me) : null;
       // A session the reader may not see is the same answer as one that is not there.
       if (!row || !role) return err(404, 'not found');
-      if (parts.length === 1) return method === 'GET' ? await detail({ lib, me, row, role, store }) : err(405, 'method not allowed');
+      if (parts.length === 1) return method === 'GET' ? await detail({ lib, me, row, role, store, now }) : err(405, 'method not allowed');
       const isOwner = role === 'owner';
       const canShare = isOwner || crewRole(row, me) === 'operator';
       if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, req, now }) : err(405, 'method not allowed');

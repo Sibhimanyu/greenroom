@@ -31,6 +31,13 @@ final class CoHostService: ObservableObject {
 
     /// What the console's Co-hosts section shows.
     @Published private(set) var panel = CoHostRules.Panel()
+    /// The section running now ("Now: Asha's talk") and one waiting for the next take (sections.md SC8); the console and the crew page say them.
+    @Published private(set) var sectionNow: String?
+    @Published private(set) var sectionHeld: String?
+    private var heldSection: (eid: String, name: String, slot: Int?, source: SectionRules.Source)?
+    private var lastAutoSectionAt: TimeInterval?
+    private var lastAutoSection: (eid: String, slot: Int?, startMs: Int?, takeNo: Int)?
+    private var sectionCount = 0
 
     private weak var feed: StageConsoleFeed?
     private var bag: Set<AnyCancellable> = []
@@ -210,6 +217,7 @@ final class CoHostService: ObservableObject {
         actionChain?.cancel(); actionChain = nil
         roomReady = false
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
+        sectionNow = nil; sectionHeld = nil; heldSection = nil; lastAutoSectionAt = nil; lastAutoSection = nil; sectionCount = 0
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
         requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil
@@ -1092,7 +1100,78 @@ final class CoHostService: ObservableObject {
         ledger.use(folder: feed?.coordinator.sessionFolder)
         let takeNo = kinds.contains("rec.start") ? ledger.takes + 1 : max(1, ledger.takes)
         ledger.enqueue(LedgerRules.items(for: kinds, takeMs: elapsedMs.map { Int($0) }, takeNo: takeNo, macAt: Self.nowMs) { UUID().uuidString })
+        if kinds.contains("rec.start") { startTakeSection(takeNo: takeNo) }
         flushLedgerOutbox()
+    }
+
+    // MARK: Sections (sections.md SC5 to SC8)
+
+    /// A take began: the held section starts at 0, else (with the setting on) the opening section named after whoever is on air.
+    private func startTakeSection(takeNo: Int) {
+        sectionHeld = nil
+        if let h = heldSection {
+            heldSection = nil
+            enqueueSection(eid: h.eid, name: h.name, slot: h.slot, source: h.source, takeMs: 0, takeNo: takeNo)
+            return
+        }
+        let on = PresenterRTC.shared.onAirSlot.flatMap { slot in PresenterRTC.shared.presenters.first { $0.slot == slot } }
+        let who = on.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }
+        if case .start(let name, let slot) = SectionRules.openingAction(onAir: who, enabled: SectionSettings.autoStart) {
+            enqueueSection(eid: SectionRules.newEid(), name: name, slot: slot == 0 ? nil : slot, source: .auto, takeMs: 0, takeNo: takeNo)
+            lastAutoSectionAt = ProcessInfo.processInfo.systemUptime
+        }
+    }
+
+    private func enqueueSection(eid: String, name: String, slot: Int?, source: SectionRules.Source, takeMs: Int?, takeNo: Int) {
+        ledger.use(folder: feed?.coordinator.sessionFolder)
+        sectionCount += 1
+        sectionNow = name
+        if source == .auto { lastAutoSection = (eid, slot, takeMs, takeNo) }
+        ledger.enqueue([LedgerRules.sectionItem(eid: eid, name: name, source: source, slot: slot, takeMs: takeMs, takeNo: takeNo,
+                                                macAt: Self.nowMs, cid: UUID().uuidString)])
+        flushLedgerOutbox()
+    }
+
+    /// Starts a section now (the host's button, key N, ⌃⌥⌘N, an operator's call), or holds it until recording starts (SC8).
+    /// `name` empty: the default "Section N". Answers the name used.
+    @discardableResult
+    func startSection(name: String, slot: Int? = nil, source: SectionRules.Source = .manual) -> String {
+        let used = SectionRules.name(typed: name, existing: sectionCount)
+        let recording = recSeen == .running || recSeen == .paused
+        if SectionRules.heldUntilRecording(recording: recording) {
+            heldSection = (SectionRules.newEid(), used, slot, source)
+            sectionHeld = used
+            return used
+        }
+        let takeNo = max(1, ledger.takes)
+        let elapsed = feed.map { $0.model().elapsed(Date()) }.flatMap { $0 }.map { Int(($0 * 1000).rounded()) }
+        enqueueSection(eid: SectionRules.newEid(), name: used, slot: slot, source: source, takeMs: elapsed, takeNo: takeNo)
+        return used
+    }
+
+    /// The on-air presenter changed (from `CoordinatorController+Sections`): start, or rename the one a slip just made (SC5).
+    func presenterChanged(prev: SectionRules.Presenter?, next: SectionRules.Presenter?) {
+        let recording = recSeen == .running || recSeen == .paused
+        let now = ProcessInfo.processInfo.systemUptime
+        switch SectionRules.autoAction(prev: prev, next: next, lastAutoAt: lastAutoSectionAt, now: now, recording: recording,
+                                       enabled: SectionSettings.autoStart) {
+        case .none: return
+        case .start(let name, let slot):
+            lastAutoSectionAt = now
+            let takeNo = max(1, ledger.takes)
+            let elapsed = feed.map { $0.model().elapsed(Date()) }.flatMap { $0 }.map { Int(($0 * 1000).rounded()) }
+            enqueueSection(eid: SectionRules.newEid(), name: name, slot: slot, source: .auto, takeMs: elapsed, takeNo: takeNo)
+        case .renameLast(let name, let slot):
+            guard let last = lastAutoSection else { return }
+            lastAutoSectionAt = now
+            ledger.use(folder: feed?.coordinator.sessionFolder)
+            sectionNow = name
+            lastAutoSection = (last.eid, slot, last.startMs, last.takeNo)
+            // A rename is a new version of the same section: the same start, the whole state again.
+            ledger.enqueue([LedgerRules.sectionItem(kind: "section.edit", eid: last.eid, name: name, source: .auto, slot: slot,
+                                                    takeMs: last.startMs, takeNo: last.takeNo, macAt: Self.nowMs, cid: UUID().uuidString)])
+            flushLedgerOutbox()
+        }
     }
 
     /// Sends what is waiting, oldest first; the first one that does not get through stops the line (the next call tries it again).

@@ -221,7 +221,7 @@ final class ShareEngine {
             catch { throw ShareProblemRules.map(error: error) }
             let newcomers = record.recipients.filter { r in !record.sharedWith.contains { $0.caseInsensitiveCompare(r) == .orderedSame } }
             for email in newcomers {
-                do { try await service.share(sessionID: sessionID, email: email, role: ShareStatusRules.role(for: email, in: record)) }
+                do { try await service.share(sessionID: sessionID, email: email, role: ShareStatusRules.role(for: email, in: record), scope: ShareStatusRules.scope(for: email, in: record)) }
                 catch { throw ShareProblemRules.map(error: error) }
                 record.sharedWith.append(email)
                 store.save(record)

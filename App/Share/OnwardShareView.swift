@@ -23,6 +23,10 @@ struct OnwardShareView: View {
     @State private var message: String?
     @State private var failed = false
     @State private var busy = false
+    /// The session's sections, and the limit for the people added now (Can view only; sections.md SC14: a new person's, never an existing one's).
+    @State private var sections: [SectionRules.Section] = []
+    @State private var scope: SharePersonScope?
+    @State private var wantsSections = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -43,6 +47,17 @@ struct OnwardShareView: View {
                     .labelsHidden().frame(width: 110)
                     Button("Share", action: send).buttonStyle(.borderedProminent).tint(Brand.green)
                         .unavailable(because: busy ? "Sharing\u{2026}" : field.trimmingCharacters(in: .whitespaces).isEmpty ? "Type an email address." : nil)
+                }
+                if role == .viewer, !sections.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("What they see").font(.system(size: 12)).foregroundStyle(ShareInk.body)
+                        ShareScopeMenu(scope: scope, wantsSections: wantsSections,
+                                       chooseWhole: { wantsSections = false; scope = nil }, chooseSections: { wantsSections = true })
+                        Spacer(minLength: 0)
+                    }
+                    if wantsSections {
+                        ShareSectionPicker(sections: ShareScopeWords.choices(sections), scope: scope ?? SharePersonScope(sections: [], video: .part)) { scope = $0 }
+                    }
                 }
                 if let message {
                     Text(message).font(.system(size: 13, weight: .medium)).foregroundStyle(failed ? Color.red : Brand.link)
@@ -73,7 +88,10 @@ struct OnwardShareView: View {
         .task { await load() }
     }
 
-    private func load() async { people = await LibraryClient.shared.people(target.id) ?? [] }
+    private func load() async {
+        people = await LibraryClient.shared.people(target.id) ?? []
+        sections = (try? await share.carrier.sections(sessionID: target.id)) ?? []
+    }
 
     private func send() {
         let parsed = SessionLinkRules.parseEmails(field, existing: people.map(\.email))
@@ -82,9 +100,10 @@ struct OnwardShareView: View {
             message = parsed.invalid.isEmpty ? "Those people already have it." : "\(parsed.invalid[0]) is not an email address."
             return
         }
+        if let why = ShareScopeRules.problem(role: role, scope: scope, wantsSections: wantsSections) { failed = true; message = why; return }
         busy = true; message = nil
         Task {
-            let problem = await share.shareOnward(sessionID: target.id, emails: parsed.valid, role: role)
+            let problem = await share.shareOnward(sessionID: target.id, emails: parsed.valid, role: role, scope: wantsSections ? scope : nil)
             busy = false
             await load()
             if let problem { failed = true; message = problem } else {

@@ -23,6 +23,8 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
     case render
     /// A finished export going to the session's `renders/` folder in the owner's WorkDrive (W169). Carries on after a restart.
     case renderUpload
+    /// A section's own short copy (sections.md SC18), cut on this Mac and sent to the session's `sections/` folder for a person who may see only that part.
+    case sectionClip
 
     var symbol: String {
         switch self {
@@ -32,6 +34,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .youtube: return "play.rectangle"
         case .render: return "film"
         case .renderUpload: return "film.stack"
+        case .sectionClip: return "scissors"
         }
     }
 
@@ -44,6 +47,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .youtube: return .youtube
         case .render: return .render
         case .renderUpload: return .cloudUp
+        case .sectionClip: return .cloudUp
         }
     }
 
@@ -56,6 +60,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .youtube: return "Uploading to YouTube"
         case .render: return "Exporting video"
         case .renderUpload: return "Sending the render to the session"
+        case .sectionClip: return "Preparing"
         }
     }
 }
@@ -249,6 +254,7 @@ enum JobTextRules {
         case .youtube: return "Uploaded to YouTube"
         case .render: return "Export ready"
         case .renderUpload: return "Render sent to the session"
+        case .sectionClip: return "Section ready"
         }
     }
 
@@ -260,6 +266,7 @@ enum JobTextRules {
         case .youtube: return "Could not upload to YouTube"
         case .render: return "Export failed"
         case .renderUpload: return "Could not send the render"
+        case .sectionClip: return "Could not prepare the section"
         }
     }
 

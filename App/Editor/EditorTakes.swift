@@ -106,6 +106,7 @@ extension EditorViewModel {
         marksByURL = [:]
         questionEventsByURL = [:]
         loadMissingMarks()
+        loadSections()
     }
 
     /// Marks for any piece not read yet (a take just joined).

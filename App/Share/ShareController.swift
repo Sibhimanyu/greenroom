@@ -135,6 +135,10 @@ final class ShareController: ObservableObject {
     private let userPause = PauseFlag()
     /// A library session a `greenroom://session?id=` link named before the Sessions page was up.
     var pendingLibraryOpen: String?
+    /// "Share this section…" from the editor: the section to tick in the next Share modal (sections.md SC11); the modal clears it.
+    @Published var sectionToTick: String?
+    /// Section clips being made, by job id (sections.md SC18).
+    var clipTasks: [String: (Task<Void, Never>, TransferControl)] = [:]
     /// A Share modal asked for from outside the Sessions page (the card after a recording); the page opens it.
     @Published var pendingRequest: ShareRequest?
     /// Why a `greenroom://session?id=` link did not open (signed out, another account, offline); the Sessions page shows it.
@@ -189,7 +193,7 @@ final class ShareController: ObservableObject {
             DispatchQueue.main.async {
                 self?.reconcile()
                 // A grant that became active lets what waited go.
-                Task { await self?.flushPendingVersions() }
+                Task { await self?.flushPendingVersions(); await self?.pollSectionClips() }
             }
         }
     }
@@ -316,8 +320,10 @@ final class ShareController: ObservableObject {
         start(r, updating: r.lastUpdated != nil)
     }
 
-    /// The modal's Share: each person with their own Can view / Can edit. Uploads, then shares with the new people.
-    func share(_ request: ShareRequest, people: [(email: String, role: ShareRole)], note: String, options: ShareOptions) {
+    /// The modal's Share: each person with their own Can view / Can edit (and, for Can view, a section limit; sections.md SC12).
+    /// Uploads, then shares with the new people.
+    func share(_ request: ShareRequest, people: [(email: String, role: ShareRole)], note: String, options: ShareOptions,
+               scopes: [String: SharePersonScope] = [:]) {
         var r = record(for: request.folder.path)
             ?? ShareRecord(folderPath: request.folder.path, title: request.title, recipients: [], role: .viewer, note: note, options: options)
         var roles = r.personRoles ?? [:]
@@ -326,10 +332,38 @@ final class ShareController: ObservableObject {
             roles[p.email.lowercased()] = p.role
         }
         r.personRoles = roles
+        var limits = r.personScopes ?? [:]
+        for p in people {
+            let key = p.email.lowercased()
+            if let scope = ShareScopeRules.effective(scopes[key], role: p.role) { limits[key] = scope } else { limits[key] = nil }
+        }
+        r.personScopes = limits.isEmpty ? nil : limits
         r.title = request.title; r.note = note; r.options = options
         lengths[r.folderPath] = request.lengthSeconds
         upsert(r)
         start(r, updating: r.lastUpdated != nil)
+    }
+
+    /// Changes what a Can view person who already has the session sees (whole, or sections; SC14: the owner's). The share call replaces it.
+    func setScope(_ scope: SharePersonScope?, for email: String, in record: ShareRecord) {
+        guard let id = record.sessionID else { return }
+        let role = ShareStatusRules.role(for: email, in: record)
+        let limit = ShareScopeRules.effective(scope, role: role)
+        Task {
+            do {
+                try await carrier.share(sessionID: id, email: email, role: role, scope: limit)
+                var r = record
+                var limits = r.personScopes ?? [:]
+                limits[email.lowercased()] = limit
+                r.personScopes = limits.isEmpty ? nil : limits
+                store.save(r)
+                records = store.load()
+                await refreshOwn(r)
+                await pollSectionClips()
+            } catch {
+                shareProblems[record.folderPath] = ShareProblemRules.map(error: error).message
+            }
+        }
     }
 
     /// Changes what someone who already has the session can do. UNVERIFIED: assumes the service's share call replaces a role.
@@ -342,6 +376,8 @@ final class ShareController: ObservableObject {
                 var roles = r.personRoles ?? [:]
                 roles[email.lowercased()] = role
                 r.personRoles = roles
+                // A limit is for Can view only: Can edit drops it (sections.md SC12).
+                if role == .editor, var limits = r.personScopes { limits[email.lowercased()] = nil; r.personScopes = limits.isEmpty ? nil : limits }
                 store.save(r)
                 records = store.load()
                 await refreshOwn(r)
@@ -353,10 +389,10 @@ final class ShareController: ObservableObject {
 
     /// Share onward (Can edit on someone else's session): each address through the service, which checks the rule again.
     /// Returns nil, or a plain sentence for the first thing that failed.
-    func shareOnward(sessionID: String, emails: [String], role: ShareRole) async -> String? {
+    func shareOnward(sessionID: String, emails: [String], role: ShareRole, scope: SharePersonScope? = nil) async -> String? {
         var problem: String?
         for e in emails {
-            do { try await carrier.share(sessionID: sessionID, email: e, role: role) }
+            do { try await carrier.share(sessionID: sessionID, email: e, role: role, scope: scope) }
             catch { problem = problem ?? ShareProblemRules.map(error: error).message }
         }
         return problem
@@ -484,7 +520,7 @@ final class ShareController: ObservableObject {
     private func finished(_ record: ShareRecord, updating: Bool) {
         upsert(record)
         changedFolders.remove(record.folderPath)
-        Task { await refreshOwn(record); await LibraryClient.shared.refresh() }
+        Task { await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips() }
         ended(folder: record.folderPath, message: nil)
         var note: String?
         if !record.recipients.isEmpty {

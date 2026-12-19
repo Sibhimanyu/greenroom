@@ -32,6 +32,8 @@ struct LaneTimelineData {
         var tiles = LaneTiles()
     }
     var questions = QuestionLane.Placed()
+    /// The open take's sections (sections.md): the Sections lane, above Clips.
+    var sections: [SectionLane.Block] = []
     struct Mark: Identifiable { var id: UUID; var start: Double; var end: Double; var label: String; var selected = false }
     /// P6: a join's chip on the Clips row ("Take 2 \u{00B7} 10:34 AM") at its join point, and the rule through every lane.
     struct Chip: Identifiable {
@@ -87,7 +89,7 @@ struct LaneTimelineData {
     }
 
     func plan() -> LanePlan {
-        LanePlan.make(hasClips: !marks.isEmpty || !chips.isEmpty, hasQuestions: !questions.isEmpty, noteRows: noteRows.count,
+        LanePlan.make(hasSections: !sections.isEmpty, hasClips: !marks.isEmpty || !chips.isEmpty, hasQuestions: !questions.isEmpty, noteRows: noteRows.count,
                       voiceCount: voices?.people.count ?? 0, voicesOpen: voices?.open ?? false,
                       layerRows: layersShown ? (layerRows(in: .screen).count, layerRows(in: .camera).count) : nil)
     }
@@ -126,6 +128,9 @@ struct LaneActions {
     /// P6: a marked clip, and a join's chip (select, move a place, take out of the edit).
     var selectMark: (UUID) -> Void = { _ in }
     var selectQuestion: (_ start: Double, _ end: Double) -> Void = { _, _ in }
+    /// Sections: click a block (the inspector shows its page), drag an edge (one change on release), double-click to rename.
+    var selectSection: (String) -> Void = { _ in }
+    var moveSectionEdge: (_ id: String, _ isLead: Bool, _ seconds: Double) -> Void = { _, _, _ in }
     var selectJoin: (Int) -> Void = { _ in }
     var moveJoin: (_ index: Int, _ earlier: Bool) -> Void = { _, _ in }
     var takeOutJoin: (Int) -> Void = { _ in }
@@ -166,6 +171,8 @@ struct LaneTimeline: View {
     @State private var scrollX: CGFloat = 0
     @State private var lastScrollCenter: Double = -1
     @State private var barBase: (start: Double, end: Double)?
+    /// A section edge being dragged: shown at once, committed on release.
+    @State private var sectionPreview: (id: String, isLead: Bool, time: Double)?
 
     /// Nothing floats above the ruler any more (the pill is the inspector's job, R35).
     private let pillRow: CGFloat = 0
@@ -226,6 +233,7 @@ struct LaneTimeline: View {
         return ZStack(alignment: .topLeading) {
             laneBackgrounds(axis: axis, plan: plan)
             ruler(axis: axis)
+            sectionsLane(axis: axis, plan: plan)
             clipsLane(axis: axis, plan: plan)
             questionsLane(axis: axis, plan: plan)
             videoLane(axis: axis, plan: plan)
@@ -330,6 +338,60 @@ struct LaneTimeline: View {
             }
             ForEach(data.chips) { chip in joinChip(chip, axis: axis, top: top) }
         }
+    }
+
+    // MARK: Sections (docs/specs/sections.md)
+
+    /// A block per section of the take: its name, a green edge where it starts, a handle at each edge. The selected one has a solid outline.
+    @ViewBuilder
+    private func sectionsLane(axis: TimelineAxis, plan: LanePlan) -> some View {
+        if plan.row(.sections) != nil {
+            let top = laneTop(plan, .sections)
+            ForEach(data.sections) { block in
+                let shown = previewed(block)
+                let x0 = axis.x(for: shown.start)
+                let x1 = max(x0 + 8, axis.x(for: shown.end))
+                HStack(spacing: 4) {
+                    Image(systemName: "rectangle.split.1x2.fill").font(.system(size: 8))
+                    if LaneLayout.showsLabel(barWidth: x1 - x0) {
+                        Text(block.name).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                        if let who = block.assignee, x1 - x0 > 160 {
+                            Text(who).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+                .foregroundStyle(Brand.text)
+                .padding(.horizontal, 5)
+                .frame(width: x1 - x0, height: LanePlan.sectionsHeight, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Brand.green.opacity(block.selected ? 0.28 : 0.16)))
+                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Brand.green.opacity(block.selected ? 1 : 0.35), lineWidth: block.selected ? 1.5 : 1))
+                .overlay(alignment: .leading) { Rectangle().fill(Brand.green).frame(width: 2) }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    actions.selectSection(block.id)
+                    actions.announce(LaneWords.picked(block.start...block.end))
+                }
+                .offset(x: x0, y: top)
+                .help("\(block.name) \u{00B7} \(SectionLane.hint)")
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(SectionLane.label(block))
+                .accessibilityValue(SectionLane.value(block))
+                .accessibilityHint("Selects this section. Drag an edge to move it.")
+            }
+        }
+    }
+
+    /// The block as dragged right now: its own edge, or (a shared edge) the neighbour's.
+    private func previewed(_ block: SectionLane.Block) -> SectionLane.Block {
+        guard let p = sectionPreview else { return block }
+        var b = block
+        if p.id == block.id, p.isLead { b.start = min(p.time, b.end) }
+        // The block before the dragged one ends where the dragged one now starts, when they shared the edge.
+        if let dragged = data.sections.first(where: { $0.id == p.id }), p.isLead, abs(dragged.start - block.end) < 0.001 { b.end = max(b.start, p.time) }
+        if p.id == block.id, !p.isLead { b.end = max(b.start, p.time) }
+        if !p.isLead, let dragged = data.sections.first(where: { $0.id == p.id }), abs(dragged.end - block.start) < 0.001, dragged.id != block.id { b.start = min(p.time, b.end) }
+        return b
     }
 
     // MARK: Questions (stage-questions Q3.1)
@@ -1107,6 +1169,11 @@ struct LaneTimeline: View {
 
     private func headerColumn(plan: LanePlan, header: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
+            if plan.row(.sections) != nil {
+                plainHeader(SectionLane.laneTitle, icon: "rectangle.split.1x2", height: LanePlan.sectionsHeight, width: header,
+                            words: SectionLane.lane(count: data.sections.count))
+                    .offset(y: laneTop(plan, .sections))
+            }
             if plan.row(.clips) != nil {
                 plainHeader("Clips", icon: "bookmark", height: LanePlan.clipsHeight, width: header)
                     .offset(y: laneTop(plan, .clips))
@@ -1270,6 +1337,8 @@ struct LaneTimeline: View {
                     drag = decide(value.startLocation, axis: axis, plan: plan, header: header)
                     dragMoved = false
                     switch drag {
+                    case .sectionEdge:
+                        break
                     case .trimLead, .trimTrail, .mergeTrimLead, .mergeTrimTrail, .cutEdge:
                         actions.pushUndo()
                         // The picture follows the handle, so hold still.
@@ -1297,11 +1366,19 @@ struct LaneTimeline: View {
                     actions.setJoinTrim(index, false, t)
                 case .cutEdge(let id, let isLead):
                     actions.setCut(id, isLead, LaneSnap.snapped(t, candidates: snapPoints(), axis: axis, enabled: snapping))
+                case .sectionEdge(let id, let isLead):
+                    let candidates = SectionLane.snapCandidates(data.sections, dragging: id, playhead: data.playhead)
+                    sectionPreview = (id, isLead, LaneSnap.snapped(t, candidates: candidates, axis: axis, enabled: snapping))
                 case .ignore, nil:
                     break
                 }
             }
             .onEnded { value in
+                if case .sectionEdge = drag, let p = sectionPreview {
+                    actions.moveSectionEdge(p.id, p.isLead, p.time)
+                    actions.announce("Moved to \(LaneWords.clock(p.time))")
+                }
+                sectionPreview = nil
                 if case .select(let anchor) = drag {
                     if !dragMoved {
                         actions.click(anchor)
@@ -1334,6 +1411,16 @@ struct LaneTimeline: View {
         for cut in data.cuts {
             handles.append((axis.x(for: cut.start) + 2, .cutEdge(id: cut.id, isLead: true)))
             handles.append((axis.x(for: cut.end) + 2, .cutEdge(id: cut.id, isLead: false)))
+        }
+        // The Sections lane: an edge (of the later block when two share it) is dragged; the middle of a block is the block's own click.
+        let laneY = start.y - pillRow - LanePlan.ruler
+        if let row = plan.row(.sections), laneY >= row.top - 2, laneY <= row.top + row.height + 2 {
+            var edges: [(x: CGFloat, id: String, isLead: Bool)] = []
+            for b in data.sections { edges.append((axis.x(for: b.start), b.id, true)); edges.append((axis.x(for: b.end), b.id, false)) }
+            if let hit = edges.filter({ abs($0.x - start.x) <= 8 }).min(by: { abs($0.x - start.x) < abs($1.x - start.x) }) {
+                return .sectionEdge(id: hit.id, isLead: hit.isLead)
+            }
+            if data.sections.contains(where: { axis.x(for: $0.start) < start.x && start.x < axis.x(for: $0.end) }) { return .ignore }
         }
         return LaneHitRules.decide(point: CGPoint(x: start.x, y: start.y - pillRow), plan: plan, axis: axis, handles: handles)
     }

@@ -24,6 +24,8 @@ struct ShareModal: View {
     @State private var includeQuestions = false
     @State private var estimate: (bytes: Int64, files: Int)?
     @State private var started = false
+    @State private var sections: [SectionRules.Section] = []
+    @State private var tickSection: String?
 
     private var options: ShareOptions { ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions) }
     private var record: ShareRecord? { controller.record(for: request.folder.path) }
@@ -43,6 +45,12 @@ struct ShareModal: View {
             }
         }
         .task { await controller.refreshConnection() }
+        .task {
+            let folder = request.folder
+            sections = await Task.detached(priority: .utility) { SectionStore.sections(folder: folder) }.value
+            tickSection = controller.sectionToTick
+            controller.sectionToTick = nil
+        }
         .task(id: options) {
             guard request.intent == .share else { return }
             estimate = nil
@@ -89,12 +97,14 @@ struct ShareModal: View {
             pageLink: ShareModalRules.pageLink(origin: QuestionsRules.serviceOrigin, sessionID: r?.sessionID),
             anotherJob: controller.job != nil && controller.job?.folderPath != path,
             includedLine: estimate.map { "The recording, its layers, voices, edits and saved versions. About \(ShareSizeRules.bytesLine($0.bytes))." },
-            grants: grants)
+            grants: grants, sections: sections,
+            existingScopes: (r?.personScopes ?? [:]), tickSection: tickSection)
     }
 
     private var actions: ShareModalActions {
         ShareModalActions(
-            share: { people, note, opts in controller.share(request, people: people, note: note, options: opts) },
+            share: { people, note, opts, scopes in controller.share(request, people: people, note: note, options: opts, scopes: scopes) },
+            changeScope: { email, scope in if let r = record { controller.setScope(scope, for: email, in: r) } },
             changeRole: { email, role in if let r = record { controller.setRole(role, for: email, in: r) } },
             remove: { email in if let r = record { controller.removePerson(email, from: r) } },
             cancelUpload: { controller.cancelJob() },

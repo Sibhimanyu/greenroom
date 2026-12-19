@@ -39,6 +39,8 @@ struct SharePersonRow: Identifiable, Equatable {
     var grantLine: String?
     /// The line is a problem (Zoho refused), not a wait.
     var grantIsProblem = false
+    /// A Can view person's section limit; nil is the whole session (sections.md SC12).
+    var scope: SharePersonScope?
     var id: String { email.lowercased() }
 }
 
@@ -190,7 +192,7 @@ enum ShareModalRules {
 
     /// The host first, then people who have it, then the draft; nobody twice.
     static func rows(host: String?, existing: [(email: String, role: ShareRole)], draft: [(email: String, role: ShareRole)],
-                     grants: [String: EditGrant] = [:]) -> [SharePersonRow] {
+                     grants: [String: EditGrant] = [:], scopes: [String: SharePersonScope] = [:]) -> [SharePersonRow] {
         var out: [SharePersonRow] = []
         func has(_ e: String) -> Bool { out.contains { $0.email.caseInsensitiveCompare(e) == .orderedSame } }
         if let host, !host.isEmpty { out.append(SharePersonRow(email: host, role: .editor, isHost: true)) }
@@ -200,11 +202,19 @@ enum ShareModalRules {
                 row.grantLine = DirectEditRules.grantLine(g, owner: "", person: DirectEditRules.firstName(email: p.email), forOwner: true)
                 row.grantIsProblem = row.grantLine != nil && !DirectEditRules.isWaiting(g)
             }
+            row.scope = ShareScopeRules.effective(scopes[p.email.lowercased()], role: p.role)
             out.append(row)
         }
-        for p in draft where !has(p.email) { out.append(SharePersonRow(email: p.email, role: p.role, isPending: true)) }
+        for p in draft where !has(p.email) {
+            var row = SharePersonRow(email: p.email, role: p.role, isPending: true)
+            row.scope = ShareScopeRules.effective(scopes[p.email.lowercased()], role: p.role)
+            out.append(row)
+        }
         return out
     }
+
+    /// The plain line under a limited person: "Shared: Asha's talk · only their part" (nil: the whole session).
+    static func scopeLine(_ row: SharePersonRow, names: [String: String]) -> String? { ShareScopeRules.line(row.scope, names: names) }
 
     /// "Host", "Has access", "Will get access when you share".
     static func subline(_ row: SharePersonRow) -> String {
@@ -225,8 +235,10 @@ enum ShareModalRules {
     // MARK: the buttons
 
     /// Why Share is off (nil: it can run). `typed` is what is in the Add field.
-    static func shareReason(readiness: ShareReadiness, pending: Int, typed: String, anotherJob: Bool, ownJobRunning: Bool) -> String? {
+    static func shareReason(readiness: ShareReadiness, pending: Int, typed: String, anotherJob: Bool, ownJobRunning: Bool,
+                            scopeProblem: String? = nil) -> String? {
         if ownJobRunning { return "Uploading now. It finishes first." }
+        if let scopeProblem { return scopeProblem }
         switch readiness {
         case .signedOut: return CloudRules.signInReason
         case .notSetUp: return CloudRules.notSetUpReason

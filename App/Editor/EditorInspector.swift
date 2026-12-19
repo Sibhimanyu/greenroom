@@ -88,6 +88,8 @@ struct InspectorPage: View {
                 ?? InspectorRules.title(subject)
         case .markedClip:
             return vm.selectedMarked?.placed.label ?? InspectorRules.title(subject)
+        case .section:
+            return vm.selectedSection?.name ?? InspectorRules.title(subject)
         default:
             return InspectorRules.title(subject)
         }
@@ -119,6 +121,9 @@ struct InspectorPage: View {
         case .markedClip:
             guard let marked = vm.selectedMarked else { return "" }
             return "\(vm.joinSource(for: marked.take).name) \u{00B7} \(InspectorRules.rangeLine(marked.placed.start, marked.placed.end))"
+        case .section:
+            guard let s = vm.selectedSection else { return "" }
+            return InspectorRules.rangeLine(Double(s.startMs) / 1000, Double(s.endMs) / 1000)
         case .layer:
             if let change = vm.selectedCameraChange {
                 return "At \(LaneWords.clock(LayerEditTimes.timeline(change.time, videoStart: vm.takeCompose.videoStart))) \u{00B7} \(CameraChanges.style(change))"
@@ -174,6 +179,7 @@ struct InspectorPage: View {
         case .voice: VoiceSections()
         case .clip: JoinedTakeSections()
         case .markedClip: MarkedClipSections()
+        case .section: SectionInspectorPage()
         case .layer: LayerEditSections(compose: vm.takeCompose)
         }
     }
@@ -358,6 +364,7 @@ private struct ThisVideoSections: View {
     var body: some View {
         if let piece = vm.selectedLayer, piece.isCamera, vm.takeCompose.showsLayerControls { FollowSection(follow: vm.follow, piece: piece) }
         let rows = InspectorRules.editRows(facts)
+        AddSectionRow()
         InspectorSection(title: "Edits") {
             if rows.isEmpty {
                 Text("Nothing edited yet.").font(.callout).foregroundStyle(.secondary)

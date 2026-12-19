@@ -211,10 +211,16 @@ struct ShareModalInput {
     var includedLine: String?
     /// Each Can edit person's WorkDrive access (by lowercased email), for the line under them.
     var grants: [String: EditGrant] = [:]
+    /// The session's sections, and each existing person's limit by lowercased email (sections.md SC12).
+    var sections: [SectionRules.Section] = []
+    var existingScopes: [String: SharePersonScope] = [:]
+    /// "Share this section…" from the editor: ticked for the first Can view person added.
+    var tickSection: String?
 }
 
 struct ShareModalActions {
-    var share: ([(email: String, role: ShareRole)], String, ShareOptions) -> Void = { _, _, _ in }
+    var share: ([(email: String, role: ShareRole)], String, ShareOptions, [String: SharePersonScope]) -> Void = { _, _, _, _ in }
+    var changeScope: (String, SharePersonScope?) -> Void = { _, _ in }
     var changeRole: (String, ShareRole) -> Void = { _, _ in }
     var remove: (String) -> Void = { _ in }
     var cancelUpload: () -> Void = {}
@@ -234,6 +240,11 @@ struct ShareModalView: View {
     @State private var newRole: ShareRole = .viewer
     @State private var note: String
     @State private var message: String?
+    @State private var scopes: [String: SharePersonScope] = [:]
+    /// People whose "Sections…" panel is open (an open panel with nothing ticked blocks Share, SC12).
+    @State private var wantsSections: Set<String> = []
+    /// A Can view person with a limit that was just changed to Can edit: asked before the limit is dropped.
+    @State private var askDrop: String?
     @State private var copied = false
     @FocusState private var fieldFocused: Bool
 
@@ -244,15 +255,34 @@ struct ShareModalView: View {
         self.input = input; self.actions = actions
         _includeChat = includeChat; _includeQuestions = includeQuestions
         _field = State(initialValue: field); _draft = State(initialValue: draft); _note = State(initialValue: note)
+        _scopes = State(initialValue: input.existingScopes); _wantsSections = State(initialValue: Set(input.existingScopes.keys))
+    }
+
+    /// A section sent from the editor is ticked for each new Can view person; limits that arrive later show open.
+    private func applyIncoming() {
+        for (k, v) in input.existingScopes where scopes[k] == nil { scopes[k] = v; wantsSections.insert(k) }
+        guard let tick = input.tickSection else { return }
+        for d in draft where d.role == .viewer && scopes[d.email.lowercased()] == nil {
+            scopes[d.email.lowercased()] = SharePersonScope(sections: [tick]); wantsSections.insert(d.email.lowercased())
+        }
     }
 
     private var rows: [SharePersonRow] {
-        ShareModalRules.rows(host: input.ownEmail, existing: input.existing, draft: draft, grants: input.grants)
+        ShareModalRules.rows(host: input.ownEmail, existing: input.existing, draft: draft, grants: input.grants, scopes: scopes)
+    }
+    private var sectionNames: [String: String] { Dictionary(uniqueKeysWithValues: input.sections.map { ($0.id, $0.name) }) }
+    /// The first reason a limit cannot go yet: a panel open with nothing ticked, for someone not yet shared with.
+    private var scopeProblem: String? {
+        for row in rows where row.isPending && wantsSections.contains(row.id) {
+            if let p = ShareScopeRules.problem(role: row.role, scope: scopes[row.id], wantsSections: true) { return p }
+        }
+        return nil
     }
     private var pending: Int { draft.filter { d in !input.existing.contains { $0.email.caseInsensitiveCompare(d.email) == .orderedSame } }.count }
     private var uploading: Bool { if case .uploading = input.phase { return true }; return false }
     private var reason: String? {
-        ShareModalRules.shareReason(readiness: input.readiness, pending: pending, typed: field, anotherJob: input.anotherJob, ownJobRunning: uploading)
+        ShareModalRules.shareReason(readiness: input.readiness, pending: pending, typed: field, anotherJob: input.anotherJob, ownJobRunning: uploading,
+                                    scopeProblem: scopeProblem)
     }
     private var isShared: Bool { if case .shared = input.phase { return true }; return false }
 
@@ -279,7 +309,9 @@ struct ShareModalView: View {
         .frame(width: Self.width)
         .frame(minHeight: 360, maxHeight: 640)
         .background(ShareInk.surface)
-        .onAppear { fieldFocused = true }
+        .onAppear { fieldFocused = true; applyIncoming() }
+        .onChange(of: input.tickSection) { applyIncoming() }
+        .onChange(of: input.existingScopes) { applyIncoming() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Share \(input.title)")
     }
@@ -372,6 +404,50 @@ struct ShareModalView: View {
     }
 
     private func personRow(_ row: SharePersonRow) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            personRowTop(row)
+            if row.role == .viewer, !row.isHost, row.isPending || !input.sections.isEmpty || row.scope != nil { scopeBlock(row) }
+            if askDrop == row.id {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(ShareScopeRules.changeToEditWarning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Make Can edit") { askDrop = nil; scopes[row.id] = nil; wantsSections.remove(row.id); setRole(.editor, for: row, confirmed: true) }
+                        Button("Keep Can view") { askDrop = nil }
+                    }.controlSize(.small)
+                }
+                .padding(.leading, 40)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+    }
+
+    /// Under a Can view person: what they see, and the picker when it is sections.
+    @ViewBuilder private func scopeBlock(_ row: SharePersonRow) -> some View {
+        let open = wantsSections.contains(row.id)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("What they see").font(.system(size: 11)).foregroundStyle(ShareInk.body)
+                ShareScopeMenu(scope: scopes[row.id], wantsSections: open,
+                               chooseWhole: { wantsSections.remove(row.id); scopes[row.id] = nil; if !row.isPending { actions.changeScope(row.email, nil) } },
+                               chooseSections: { wantsSections.insert(row.id) })
+                Spacer(minLength: 0)
+            }
+            if let line = ShareModalRules.scopeLine(row, names: sectionNames) {
+                Text(line).font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.text).fixedSize(horizontal: false, vertical: true)
+            }
+            if open {
+                ShareSectionPicker(sections: ShareScopeWords.choices(input.sections), scope: scopes[row.id] ?? SharePersonScope(sections: [], video: .part)) { next in
+                    scopes[row.id] = next
+                    if !row.isPending, !next.sections.isEmpty { actions.changeScope(row.email, next) }
+                }
+            }
+        }
+        .padding(.leading, 40)
+    }
+
+    private func personRowTop(_ row: SharePersonRow) -> some View {
         HStack(spacing: 10) {
             ShareAvatar(email: row.email)
             VStack(alignment: .leading, spacing: 1) {
@@ -397,8 +473,6 @@ struct ShareModalView: View {
                     .accessibilityLabel("Remove \(row.email)")
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .accessibilityElement(children: .contain)
     }
 
     // MARK: the rest
@@ -511,14 +585,19 @@ struct ShareModalView: View {
         // Something typed that is a valid address counts as added.
         if ShareModalRules.canAdd(field) { add() }
         guard !draft.isEmpty, message == nil else { return }
-        actions.share(draft, note, ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions))
+        actions.share(draft, note, ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions), scopes)
     }
 
     private func add() {
         guard !field.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         let have = rows.map(\.email)
         let r = ShareModalRules.enter(field, existing: have, ownEmail: input.ownEmail)
-        for e in r.added { draft.append((e, newRole)) }
+        for e in r.added {
+            draft.append((e, newRole))
+            if newRole == .viewer, let tick = input.tickSection, scopes[e.lowercased()] == nil {
+                scopes[e.lowercased()] = SharePersonScope(sections: [tick]); wantsSections.insert(e.lowercased())
+            }
+        }
         field = r.leftover
         message = r.message
         if !r.added.isEmpty { fieldFocused = true }
@@ -528,7 +607,10 @@ struct ShareModalView: View {
         if row.isPending { draft.removeAll { $0.email.caseInsensitiveCompare(row.email) == .orderedSame } } else { actions.remove(row.email) }
     }
 
-    private func setRole(_ role: ShareRole, for row: SharePersonRow) {
+    private func setRole(_ role: ShareRole, for row: SharePersonRow, confirmed: Bool = false) {
+        // A limit is for Can view only: changing a limited person to Can edit asks first, then drops it (SC12, SC21).
+        if role == .editor, !confirmed, scopes[row.id] != nil { askDrop = row.id; return }
+        if role == .editor { scopes[row.id] = nil; wantsSections.remove(row.id) }
         if row.isPending {
             if let i = draft.firstIndex(where: { $0.email.caseInsensitiveCompare(row.email) == .orderedSame }) { draft[i].role = role }
         } else { actions.changeRole(row.email, role) }

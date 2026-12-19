@@ -81,9 +81,17 @@ protocol PackageService: AnyObject {
     /// The upload failed for good.
     func failUpload(sessionID: String) async throws
     func share(sessionID: String, email: String, role: ShareRole) async throws
+    /// With a section limit (sections.md SC12); an implementation that cannot limit shares the whole session only when `scope` is nil.
+    func share(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws
     func unshare(sessionID: String, email: String) async throws
     /// Ends the sharing. `deleteCopy` also removes the copy in the sharer's WorkDrive.
     func removePackage(sessionID: String, deleteCopy: Bool) async throws
+}
+
+extension PackageService {
+    func share(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws {
+        try await share(sessionID: sessionID, email: email, role: role)
+    }
 }
 
 /// Where a person who was invited gets a package's files: short-lived addresses from the service.

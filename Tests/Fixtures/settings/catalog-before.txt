@@ -83,6 +83,7 @@ screenroomStageTimings	unset	excluded(reason: "Measured on this Mac\'s hardware.
 screenroomTranscriberSettings	unset	travels(transferKey: "screenroomLanguage")	Only the language travels; the model path is a file on the exporting Mac.
 secret_*	unset	excluded(reason: "Where secrets were kept before the Keychain; SecretStore\'s one-time migration moves and deletes them.")	
 secretsInKeychainMigrated	unset	excluded(reason: "One-time migration marker on this Mac.")	
+sectionsAutoStart	bool(true)	excluded(reason: "Start a section when the presenter changes: a switch on the Stage console that follows the Stage sessions run from this Mac.")	
 selfView.bubbleFrame	unset	excluded(reason: "Window position; screens differ per Mac.")	
 selfView.form	string("bubble")	excluded(reason: "Record\'s self view: this Mac\'s last choice of bubble or window.")	
 selfView.hidden	bool(false)	excluded(reason: "Record\'s self view: whether this Mac last hid it.")	

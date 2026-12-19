@@ -253,6 +253,7 @@ enum ShortcutAction: String, CaseIterable {
     case clip1 = "clip1"
     case clip2 = "clip2"
     case clip5 = "clip5"
+    case newSection = "newSection"
     case toggleMic = "mic"
     case toggleCamera = "camera"
     /// Stop video (R49): Zoom's own full video off, not a camera state.
@@ -288,7 +289,7 @@ enum ShortcutAction: String, CaseIterable {
     var group: ShortcutGroup {
         if meetingView != nil { return .meeting }
         switch self {
-        case .startClass, .endSession, .toggleRecording, .togglePause, .toggleDrawing, .toggleRecordingPanel, .clip1, .clip2, .clip5: return .classGroup
+        case .startClass, .endSession, .toggleRecording, .togglePause, .toggleDrawing, .toggleRecordingPanel, .clip1, .clip2, .clip5, .newSection: return .classGroup
         case .toggleMic, .toggleCamera, .toggleVideoStopped, .toggleChat, .toggleNotes, .showMeetingWindow,
              .toggleMeetingBar, .shrinkMeeting, .shrinkToBar, .cycleMeetingView, .toggleMeeting: return .meeting
         case .snapBack: return .layout
@@ -309,6 +310,7 @@ enum ShortcutAction: String, CaseIterable {
         case .clip1: return "Clip the last minute"
         case .clip2: return "Clip the last 2 minutes"
         case .clip5: return "Clip the last 5 minutes"
+        case .newSection: return "New section"
         case .toggleMic: return "Mute or unmute microphone"
         case .toggleCamera: return "Camera on or off"
         case .toggleVideoStopped: return "Stop or start video"
@@ -339,6 +341,7 @@ enum ShortcutAction: String, CaseIterable {
         case .clip1: return "Saves a clip of what just happened, the last minute."
         case .clip2: return "Saves a clip of what just happened, the last 2 minutes."
         case .clip5: return "Saves a clip of what just happened, the last 5 minutes."
+        case .newSection: return "Starts a new section of the recording now, named Section 2, 3 and so on. In Stage mode only."
         case .toggleMic: return "Your microphone in the meeting."
         case .toggleCamera: return "Your video in the meeting: Zoom\u{2019}s own video, off or on."
         case .toggleVideoStopped: return "Zoom\u{2019}s own video off: everyone sees your name. Again to start it."
@@ -367,6 +370,7 @@ enum ShortcutAction: String, CaseIterable {
         case .toggleDrawing: return "pencil.tip.crop.circle"
         case .toggleRecordingPanel: return "film.stack"
         case .clip1, .clip2, .clip5: return "scissors"
+        case .newSection: return "rectangle.split.1x2"
         case .toggleMic: return "mic.fill"
         case .toggleCamera: return VisibilitySymbol.cameraOn.name
         case .toggleVideoStopped: return VisibilitySymbol.videoStopped.name
@@ -423,6 +427,8 @@ enum ShortcutAction: String, CaseIterable {
         case .clip1: return .controlOptionCommand(kVK_ANSI_1)
         case .clip2: return .controlOptionCommand(kVK_ANSI_2)
         case .clip5: return .controlOptionCommand(kVK_ANSI_5)
+        // New section (sections.md SC7). N alone with ⌥⌘ is New Smart Folder (reserved above); with Control as well it is free.
+        case .newSection: return .controlOptionCommand(kVK_ANSI_N)
         // Stop video (R49, owner 2026-11-26). Checked free: no other default, no macOS hotkey; Zoom's own
         // video key is Shift-Command-V, its minimal window Control-Command-V, Finder's Move Here Option-Command-V.
         case .toggleVideoStopped: return .controlOptionCommand(kVK_ANSI_V)

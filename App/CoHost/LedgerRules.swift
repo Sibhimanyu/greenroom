@@ -109,12 +109,25 @@ enum LedgerRules {
         var takeNo: Int
         /// The Mac's own clock, ms since 1970.
         var macAt: Int64
+        /// A section event (sections.md SC2): the item it is a version of, a hand-set end, its whole state as JSON text, a removal.
+        /// All nil for the `rec.*` events, so an old outbox file still decodes.
+        var eid: String? = nil
+        var endMs: Int? = nil
+        var dataJSON: String? = nil
+        var deleted: Bool? = nil
     }
 
     /// `POST /<code>/event`.
     static func eventBody(_ item: OutboxItem) -> Data? {
-        var o: [String: Any] = ["cid": item.cid, "kind": item.kind, "take_no": max(1, item.takeNo), "data": ["macAt": item.macAt]]
+        var data: [String: Any] = ["macAt": item.macAt]
+        if let text = item.dataJSON, let d = text.data(using: .utf8), let extra = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+            for (k, v) in extra { data[k] = v }
+        }
+        var o: [String: Any] = ["cid": item.cid, "kind": item.kind, "take_no": max(1, item.takeNo), "data": data]
         if let t = item.takeMs { o["take_ms"] = max(0, t) }
+        if let eid = item.eid { o["eid"] = eid }
+        if let e = item.endMs { o["end_ms"] = max(0, e) }
+        if item.deleted == true { o["deleted"] = true }
         return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
     }
 
@@ -139,4 +152,18 @@ enum LedgerRules {
     /// Items are sent oldest first and a failure stops the line (order matters for the take's clock).
     static let maxOutbox = 200
     static func appended(_ outbox: [OutboxItem], _ new: [OutboxItem]) -> [OutboxItem] { Array((outbox + new).suffix(maxOutbox)) }
+}
+
+extension LedgerRules {
+    /// A section event for the outbox (sections.md SC2, SC5 to SC8). `takeMs` nil: held (the service stamps it at the next `rec.start`).
+    static func sectionItem(kind: String = "section.start", eid: String, name: String, source: SectionRules.Source, slot: Int?,
+                            assignee: SectionRules.Assignee? = nil, takeMs: Int?, endMs: Int? = nil, takeNo: Int, macAt: Int64,
+                            deleted: Bool = false, cid: String) -> OutboxItem {
+        var data: [String: Any] = ["name": SectionRules.clean(name), "source": source.rawValue]
+        if let slot, (1...4).contains(slot) { data["slot"] = slot }
+        if let assignee { data["assignee"] = ["email": assignee.email, "name": assignee.name] }
+        let text = (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
+        return OutboxItem(cid: cid, kind: kind, takeMs: takeMs, takeNo: takeNo, macAt: macAt, eid: eid, endMs: endMs, dataJSON: text,
+                          deleted: deleted ? true : nil)
+    }
 }

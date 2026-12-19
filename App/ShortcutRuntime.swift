@@ -132,6 +132,7 @@ final class ShortcutRuntime {
             case .clip1: c.markClip(minutes: 1)
             case .clip2: c.markClip(minutes: 2)
             case .clip5: c.markClip(minutes: 5)
+            case .newSection: c.newSection()
             case .snapBack:
                 c.snapWindowsBack()
             case .toggleMeeting:

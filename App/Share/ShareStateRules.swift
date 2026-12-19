@@ -26,6 +26,8 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     var role: ShareRole
     /// Each person's own choice (lower-case email), when the modal set them one by one; `role` is the fallback.
     var personRoles: [String: ShareRole]?
+    /// Each Can view person's section limit (lower-case email); a missing entry is the whole session (sections.md SC12).
+    var personScopes: [String: SharePersonScope]?
     var note: String
     var options: ShareOptions
     /// The library session on the Greenroom service (who it is shared with, where the package lives).
@@ -62,6 +64,11 @@ enum ShareStatusRules {
 
     /// What this person can do: their own choice, else the session's.
     static func role(for email: String, in record: ShareRecord) -> ShareRole { record.personRoles?[email.lowercased()] ?? record.role }
+
+    /// The section limit of a person, only for Can view.
+    static func scope(for email: String, in record: ShareRecord) -> SharePersonScope? {
+        ShareScopeRules.effective(record.personScopes?[email.lowercased()], role: role(for: email, in: record))
+    }
 }
 
 enum ShareEmailRules {

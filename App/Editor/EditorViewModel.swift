@@ -70,6 +70,9 @@ final class EditorViewModel: ObservableObject {
     /// P6: a marked clip on the Clips row was clicked (the stretch is picked too); its page offers Save as its own
     /// video and Remove this stretch.
     @Published var selectedMarkID: UUID?
+    /// Sections (docs/specs/sections.md): the open take's session, and the block clicked on the Sections lane.
+    @Published var sections: [SectionRules.Section] = []
+    @Published var selectedSectionID: String?
     /// P6: this session's takes and clips, in the Watch list's order and with its names (EditorTakes.swift).
     @Published var sessionSources: [JoinSource] = []
     /// P6: other recordings that can be joined, newest first.
@@ -529,6 +532,7 @@ final class EditorViewModel: ObservableObject {
         facts.voiceSelected = selectedVoiceFile != nil
         facts.clipSelected = selectedMergeID != nil && mergeClips.contains { $0.id == selectedMergeID }
         facts.markedClip = selectedMarkID != nil && selection != nil
+        facts.sectionSelected = selectedSectionID != nil && sections.contains { $0.id == selectedSectionID }
         facts.layerEdit = selectedLayerEditID.flatMap { takeCompose.edits.edit(id: $0)?.kind }
         return facts
     }
@@ -543,6 +547,7 @@ final class EditorViewModel: ObservableObject {
         selectedVoiceFile = nil
         selectedMergeID = nil
         selectedMarkID = nil
+        selectedSectionID = nil
         selectedLayerEditID = nil
         cameraBoxSelected = false
         viewerHasFocus = false

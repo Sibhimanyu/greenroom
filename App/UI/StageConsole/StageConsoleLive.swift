@@ -61,6 +61,8 @@ final class StageConsoleFeed: ObservableObject {
         changes.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         // The presenter card's live picture redraws the console when a new one is made (about every 3 s).
         PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
+        CoHostService.shared.$sectionNow.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
+        CoHostService.shared.$sectionHeld.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         PresenterTiles.shared.$images.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         // The cameras list is the Record list: a paired phone that appears, connects, drops or is removed, and a camera that is
         // plugged in or unplugged, redraw it (the list was only read when the page opened, so a new phone never showed).
@@ -128,6 +130,9 @@ final class StageConsoleFeed: ObservableObject {
         m.slideThumbnails = slides.thumbnails
         m.presenterThumbnail = PresenterThumbnail.shared.image
         m.cameraShape = coordinator.recordingCameraShape
+        m.sections = SectionConsoleState(now: CoHostService.shared.sectionNow, held: CoHostService.shared.sectionHeld,
+                                         presenters: presenterLink.presenters.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }, recording: coordinator.isRecording,
+                                         autoStart: SectionSettings.autoStart)
 
         m.showJoinCard = questions.showJoinCard
         m.shownQuestion = questions.shown
@@ -247,6 +252,8 @@ final class StageConsoleFeed: ObservableObject {
         a.cohostAllowAsOperator = { CoHostService.shared.admit($0, allow: true, makeOperator: true) }
         a.cohostSetRole = { CoHostService.shared.setRole($0, role: $1) }
         a.newTeamCode = { QuestionsService.shared.newCode() }
+        a.newSection = { [weak self] name, slot in coordinator.newSection(named: name, slot: slot); self?.localChanges.send() }
+        a.setAutoSection = { [weak self] in SectionSettings.autoStart = $0; self?.localChanges.send() }
         return a
     }
 

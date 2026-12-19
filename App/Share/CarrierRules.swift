@@ -69,6 +69,7 @@ enum CarrierRules {
         case "owner_not_connected"?: return .ownerNotConnected(text)
         case "verify_failed"?, "size_mismatch"?: return .notVerified
         case "stale"?: return .sendStale
+        case "section_only"?: return .sectionOnly
         case "not_active"?: return .editAccessChanged
         case "wrong_folder"?: return .other("That file is not in this session\u{2019}s WorkDrive folder, so Greenroom did not use it.")
         case "R214"?: return .unknownZohoEmail("")
@@ -181,8 +182,10 @@ enum CarrierRules {
     /// `POST .../package/cancel` -> was the session forgotten (a canceled first upload)?
     static func decodeRemoved(_ data: Data) -> Bool { object(data)?["removed"] as? Bool ?? false }
 
-    static func shareBody(email: String, role: ShareRole) -> Data {
-        json(["email": email, "role": role == .editor ? "edit" : "view"])
+    static func shareBody(email: String, role: ShareRole, scope: SharePersonScope? = nil) -> Data {
+        var o: [String: Any] = ["email": email, "role": role == .editor ? "edit" : "view"]
+        if let scope = ShareScopeRules.effective(scope, role: role) { o["scope"] = ShareScopeRules.json(scope) }
+        return json(o)
     }
 
     static func accessBody(paths: [String]?) -> Data {

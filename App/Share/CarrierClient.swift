@@ -128,6 +128,11 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
         _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST", json: CarrierRules.shareBody(email: email, role: role))
     }
 
+    func share(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws {
+        _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST",
+                           json: CarrierRules.shareBody(email: email, role: role, scope: scope))
+    }
+
     func unshare(sessionID: String, email: String) async throws {
         _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/unshare", method: "POST",
                            json: (try? JSONSerialization.data(withJSONObject: ["email": email])) ?? Data())
@@ -200,6 +205,38 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
 
     func setPlay(sessionID: String, source: String) async throws {
         _ = try await call(sessionPath(sessionID) + "/play", method: "POST", json: CarrierRules.playBody(source: source))
+    }
+
+    // MARK: Sections (docs/specs/sections.md)
+
+    /// The session's sections as the service holds them (nil: it did not say).
+    func sections(sessionID: String) async throws -> [SectionRules.Section]? {
+        SectionClipRules.decodeSections(try await call(sessionPath(sessionID) + "/sections"))
+    }
+
+    /// One change from the editor (`POST .../sections`).
+    func sectionsCall(sessionID: String, edit: SectionRules.Edit) async throws {
+        _ = try await call(sessionPath(sessionID) + "/sections", method: "POST", json: SectionClipRules.editBody(edit))
+    }
+
+    /// The clips a `part` share wants made (SC19).
+    func wantedClips(sessionID: String) async throws -> [SectionClipRules.Want] {
+        SectionClipRules.decodeWanted(try await call(sessionPath(sessionID) + "/sections/clips?wanted=1"))
+    }
+
+    func createClip(sessionID: String, body: Data) async throws -> SectionClipRules.Start {
+        let d = try await call(sessionPath(sessionID) + "/sections/clips", method: "POST", json: body)
+        guard let s = SectionClipRules.decodeStart(d) else { throw ShareProblem.other("Greenroom sent an answer this version cannot read.") }
+        return s
+    }
+    func clipProgress(sessionID: String, clipID: String, body: Data) async throws {
+        _ = try await call(sessionPath(sessionID) + "/sections/clips/\(Self.segment(clipID))/progress", method: "POST", json: body)
+    }
+    func commitClip(sessionID: String, clipID: String, body: Data) async throws {
+        _ = try await call(sessionPath(sessionID) + "/sections/clips/\(Self.segment(clipID))/commit", method: "POST", json: body)
+    }
+    func cancelClip(sessionID: String, clipID: String, body: Data) async throws {
+        _ = try await call(sessionPath(sessionID) + "/sections/clips/\(Self.segment(clipID))/cancel", method: "POST", json: body)
     }
 
     // MARK: PackageSource

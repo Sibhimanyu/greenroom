@@ -81,6 +81,7 @@ struct EditorTimelineView: View {
         }
         d.stretches = vm.joinStretches
         d.questions = vm.placedQuestions
+        d.sections = vm.placedSections
         if vm.overlayAudioURL != nil, vm.overlayClipLength > 0 {
             let start = vm.timelineTime(forEdited: vm.overlayAudioStart)
             let end = vm.timelineTime(forEdited: min(vm.overlayAudioStart + vm.overlayEffectiveLength, vm.totalEditedDuration))
@@ -163,6 +164,8 @@ struct EditorTimelineView: View {
         a.selectVoice = { vm.selectVoice(file: $0) }
         a.selectMark = { vm.selectMarkedClip(id: $0) }
         a.selectQuestion = { vm.selectQuestion(start: $0, end: $1) }
+        a.selectSection = { vm.selectSection(id: $0) }
+        a.moveSectionEdge = { vm.moveSectionEdge(id: $0, isLead: $1, to: $2) }
         a.selectJoin = { index in
             vm.selectJoin(index: index)
             vm.seek(to: vm.mergeOffset(upTo: index) + (vm.mergeClips.indices.contains(index) ? vm.mergeClips[index].trimStart : 0) + 0.01)

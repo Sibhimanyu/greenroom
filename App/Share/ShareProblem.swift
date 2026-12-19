@@ -44,6 +44,8 @@ enum ShareProblem: Error, Equatable {
     case notVerified
     /// A send sat too long and the service stopped it (stale).
     case sendStale
+    /// 403 `section_only` (sections.md SC16): the session was shared in part, so it cannot be downloaded; it is watched on the web. No retry.
+    case sectionOnly
     case other(String)
 
     var message: String {
@@ -75,6 +77,7 @@ enum ShareProblem: Error, Equatable {
         case .editAccessChanged: return "Your edit access in WorkDrive changed. Greenroom is checking it again."
         case .notVerified: return "Greenroom could not confirm the whole file reached WorkDrive. It will try again."
         case .sendStale: return "This send took too long and was stopped. Send it again."
+        case .sectionOnly: return ShareScopeRules.sectionOnlyLine
         case .other(let text): return text.isEmpty ? "Something went wrong with Zoho." : text
         }
     }
@@ -91,7 +94,7 @@ enum ShareProblem: Error, Equatable {
     var stopsEverything: Bool {
         switch self {
         case .adminBlock, .signedOut, .notSetUp, .notConnected, .reconnect, .ownerNotConnected, .storageFull, .licenseSuspended,
-             .accessRemoved, .sharingRefused, .unknownZohoEmail, .editAccessChanged: return true
+             .accessRemoved, .sharingRefused, .unknownZohoEmail, .editAccessChanged, .sectionOnly: return true
         default: return false
         }
     }

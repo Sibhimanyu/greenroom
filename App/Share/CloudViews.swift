@@ -156,6 +156,8 @@ struct CloudSessionPage: View {
     @State private var failed = false
     @State private var info: CarrierPackageInfo?
     @State private var confirmingDelete = false
+    /// The session was shared in part: it is watched on the web, never downloaded (sections.md SC16).
+    @State private var sectionOnly = false
 
     private var status: CloudStatus {
         CloudMerge.remote(rows: [AccountRules.info(row)], matched: [], hidden: [], uploading: [:]).first?.status
@@ -173,7 +175,9 @@ struct CloudSessionPage: View {
                 Button(action: back) { Label("Sessions", systemImage: "chevron.left") }.buttonStyle(.link)
                 header(s)
                 HStack(spacing: 8) {
-                    if let f = progress {
+                    if sectionOnly || share.downloadFailures[row.id] == ShareScopeRules.sectionOnlyLine {
+                        EmptyView()
+                    } else if let f = progress {
                         ProgressView(value: f).progressViewStyle(.linear).tint(Brand.net).frame(maxWidth: 220)
                         Text("Downloading \(Int(f * 100))%").font(.callout).foregroundStyle(.secondary)
                         Button("Cancel") { share.cancelDownload(row.id) }
@@ -193,7 +197,15 @@ struct CloudSessionPage: View {
                         }
                     }
                 }
-                if let failure = share.downloadFailures[row.id] {
+                if sectionOnly || share.downloadFailures[row.id] == ShareScopeRules.sectionOnlyLine {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(ShareScopeRules.sectionOnlyLine, systemImage: "rectangle.split.1x2").foregroundStyle(.secondary)
+                        if let link = ShareModalRules.pageLink(origin: QuestionsRules.serviceOrigin, sessionID: row.id), let url = URL(string: link) {
+                            Button { NSWorkspace.shared.open(url) } label: { Label(ShareScopeRules.openOnWebTitle, systemImage: "safari") }
+                                .buttonStyle(.borderedProminent).tint(Brand.labelFill)
+                        }
+                    }
+                } else if let failure = share.downloadFailures[row.id] {
                     Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
                 }
                 if !account.isSignedIn {
@@ -213,7 +225,8 @@ struct CloudSessionPage: View {
         .task(id: row.id) {
             detail = await LibraryClient.shared.detail(row.id)
             failed = detail == nil
-            info = try? await share.carrier.packageInfo(sessionID: row.id)
+            do { info = try await share.carrier.packageInfo(sessionID: row.id) }
+            catch { if (error as? ShareProblem) == .sectionOnly { sectionOnly = true } }
         }
         .shareConfirm(isPresented: $confirmingDelete, spec: ShareConfirmRules.deleteEverywhere(title: row.title, onThisMac: false, sharedWith: s.sharedWith)) { _ in
             share.deleteEverywhere(sessionID: row.id, folderPath: nil); back()

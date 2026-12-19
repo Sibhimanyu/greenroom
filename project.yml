@@ -431,6 +431,11 @@ targets:
       - path: App/Editor/EditUndoRules.swift
       - path: App/Editor/TimelineLaneRules.swift
       - path: App/Editor/QuestionLaneRules.swift
+      - path: App/Editor/SectionLaneRules.swift
+      - path: App/Presentation/SectionRules.swift
+      - path: App/Presentation/SectionStore.swift
+      - path: App/Share/ShareScopeRules.swift
+      - path: App/Share/SectionClipRules.swift
       - path: App/Editor/EditorPageRules.swift
       - path: App/Editor/InspectorRules.swift
       - path: App/Editor/EditorKeyRules.swift

@@ -85,6 +85,9 @@ struct StageConsoleActions {
     var cohostSetRole: (String, String) -> Void = { _, _ in }
     /// "New code" on the team QR window (S9.14): a new TEAM code in the same session.
     var newTeamCode: () -> Void = {}
+    /// Sections (SC7): New section with a name (empty: "Section N") and the presenter's slot when picked; the auto-start switch.
+    var newSection: (String, Int?) -> Void = { _, _ in }
+    var setAutoSection: (Bool) -> Void = { _ in }
 }
 
 struct StageConsoleModel {
@@ -209,6 +212,9 @@ struct StageConsoleModel {
 
     /// The Co-hosts section: the invite, who waits at the door, who is in.
     var cohost = CoHostRules.Panel()
+
+    /// The New section card (sections.md SC5 to SC8).
+    var sections = SectionConsoleState()
 
     var actions = StageConsoleActions()
 }
@@ -444,6 +450,7 @@ struct StageConsoleSidebar: View {
                 codeBanner
                 presenterSection
                 projectorSection
+                SectionStartCard(state: model.sections, start: model.actions.newSection, setAuto: model.actions.setAutoSection)
                 cohostSection
                 camerasSection
                 soundSection

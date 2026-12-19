@@ -9,7 +9,6 @@ final class CarrierRulesTests: XCTestCase {
         XCTAssertEqual(CarrierRules.problem(status: 409, body: d(#"{"code":"reconnect","error":"x"}"#)), .reconnect)
         XCTAssertEqual(CarrierRules.problem(status: 409, body: d(#"{"code":"owner_not_connected","error":"Sam needs to reconnect WorkDrive in Greenroom."}"#)),
                        .ownerNotConnected("Sam needs to reconnect WorkDrive in Greenroom."))
-        XCTAssertEqual(CarrierRules.problem(status: 401, body: d(#"{"error":"Sign in first."}"#)), .signedOut)
         XCTAssertEqual(CarrierRules.problem(status: 404, body: d(#"{"error":"not found"}"#)), .accessRemoved)
         XCTAssertEqual(CarrierRules.problem(status: 429, body: d("{}")), .rateLimited)
         XCTAssertEqual(CarrierRules.problem(status: 502, body: d("nope")), .serverTrouble(502))

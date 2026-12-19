@@ -127,9 +127,7 @@ final class ShareController: ObservableObject {
     @Published var pendingRequest: ShareRequest?
 
     private init() {
-        let carrier = CarrierClient(requestFor: { path, method, json in
-            await MainActor.run { AccountStore.shared.request(path, method: method, json: json) }
-        })
+        let carrier = CarrierClient(service: AccountStore.shared.service)
         self.carrier = carrier
         client = LiveWorkDriveClient(tokens: carrier)
         store = FileShareStore(url: FileShareStore.standardURL)

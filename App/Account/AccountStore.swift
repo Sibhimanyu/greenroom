@@ -29,14 +29,17 @@ final class AccountStore: ObservableObject {
     @Published private(set) var linkPage: URL?
 
     private let origin: String
-    private let session: URLSession
     private var task: Task<Void, Never>?
+    private var checking = false
+
+    /// Every call to the service goes through this one client (device token, headers, timeout, the 401 rule).
+    private(set) lazy var service = ServiceClient(
+        origin: origin,
+        token: { SecretStore.get(AccountRules.tokenKey).flatMap { AccountRules.isToken($0) ? $0 : nil } },
+        onSignedOut: { [weak self] in Task { @MainActor in self?.serviceRefusedToken() } })
 
     init(origin: String = QuestionsRules.serviceOrigin) {
         self.origin = origin
-        let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 15
-        session = URLSession(configuration: c)
         // A token from an earlier launch: signed in at once (so the Sessions page can show), then checked against the service.
         if token != nil { state = .signedIn(AccountRules.Profile(name: "Signed in", email: "")) }
     }
@@ -45,22 +48,24 @@ final class AccountStore: ObservableObject {
     var profile: AccountRules.Profile? { if case .signedIn(let p) = state { return p }; return nil }
     var isSignedIn: Bool { profile != nil }
 
-    /// A request to the service as this account, nil when signed out.
-    func request(_ path: String, method: String = "GET", host: String? = nil, json: Data? = nil) -> URLRequest? {
-        guard let token, let url = AccountRules.url(origin, path) else { return nil }
-        var r = URLRequest(url: url)
-        r.httpMethod = method
-        r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        if let host { r.setValue(host, forHTTPHeaderField: "X-Host-Key") }
-        if let json { r.httpBody = json; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        return r
+    /// The service answered 401 to this Mac's token: ask who it thinks we are (a revoked token signs out; one check at a time).
+    func serviceRefusedToken() {
+        guard !checking, isSignedIn else { return }
+        Task { await refresh() }
     }
 
     /// Launch and Settings: asks the service who the token is. A revoked token signs out; a network failure changes nothing.
     func refresh() async {
-        guard let r = request("/api/account/me") else { return }
-        guard let (data, response) = try? await session.data(for: r) else { return }
-        switch AccountRules.decodeMe(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0) {
+        guard !checking else { return }
+        checking = true; defer { checking = false }
+        let answer = await service.call("/api/account/me")
+        let me: AccountRules.Me
+        switch answer {
+        case .ok(let data): me = AccountRules.decodeMe(data, status: 200)
+        case .refused(let status, let data): me = AccountRules.decodeMe(data, status: status)
+        case .signedOut, .unreachable: return
+        }
+        switch me {
         case .signedIn(let p): state = .signedIn(p)
         case .signedOut: SecretStore.remove(AccountRules.tokenKey); state = .signedOut
         case .unknown: break
@@ -85,12 +90,7 @@ final class AccountStore: ObservableObject {
 
     private func link() async {
         let name = AccountRules.deviceName(Host.current().localizedName)
-        guard let url = AccountRules.url(origin, "/api/account/link") else { return }
-        var r = URLRequest(url: url)
-        r.httpMethod = "POST"
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try? JSONSerialization.data(withJSONObject: ["name": name])
-        guard let (data, response) = try? await session.data(for: r), (response as? HTTPURLResponse)?.statusCode == 200,
+        guard case .ok(let data) = await service.call("/api/account/link", method: "POST", json: try? JSONSerialization.data(withJSONObject: ["name": name]), as: .anonymous),
               let start = AccountRules.decodeLinkStart(data), let page = AccountRules.linkPage(origin: origin, path: start.path) else {
             problem = "Couldn\u{2019}t reach Greenroom. Check your connection and try again."
             return
@@ -103,9 +103,13 @@ final class AccountStore: ObservableObject {
         while !Task.isCancelled, Date() < deadline {
             try? await Task.sleep(nanoseconds: UInt64(AccountRules.pollDelay(interval: start.interval, slowDowns: slow) * 1e9))
             if Task.isCancelled { return }
-            guard let poll = AccountRules.url(origin, "/api/account/link/" + start.deviceCode),
-                  let (d, resp) = try? await session.data(from: poll) else { continue }
-            switch AccountRules.decodePoll(d, status: (resp as? HTTPURLResponse)?.statusCode ?? 0) {
+            let d: Data, status: Int
+            switch await service.call("/api/account/link/" + start.deviceCode, as: .anonymous) {
+            case .ok(let data): d = data; status = 200
+            case .refused(let code, let data): d = data; status = code
+            case .signedOut, .unreachable: continue
+            }
+            switch AccountRules.decodePoll(d, status: status) {
             case .pending, .failed: continue
             case .slowDown: slow += 1
             case .expired:
@@ -127,11 +131,11 @@ final class AccountStore: ObservableObject {
     /// here (it stays listed under Devices on the web, where it can be removed).
     func signOut() {
         task?.cancel(); task = nil
-        let revoke = request("/api/account/devices/current/revoke", method: "POST", json: Data("{}".utf8))
+        let held = token
         SecretStore.remove(AccountRules.tokenKey)
         state = .signedOut
         LibraryClient.shared.clear()
         ShareController.loaded?.accountSignedOut()
-        if let revoke { Task { [session] in _ = try? await session.data(for: revoke) } }
+        if let held { Task { [service] in _ = await service.call("/api/account/devices/current/revoke", method: "POST", json: Data("{}".utf8), as: .token(held)) } }
     }
 }

@@ -51,6 +51,7 @@ const { findTeamSession } = require('./team');
 const S = require('./stage-rules');
 const { hashKey, sameHash, handle: coreHandle } = require('./core');
 const L = require('./ledger-rules');
+const SR = require('./section-rules');   // sections.md: section events on the ledger
 const { makeLedger } = require('./ledger');
 const { makeLocalFanout } = require('./fanout');
 
@@ -311,6 +312,44 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const made = { ...L.recordFromEvent(done.event), cid: v.cid };   // the writer's client id rides on every version, so a page can match a stream echo to its outbox item
       return out(noteId ? 200 : 201, done.memory ? { record: made, stored: 'memory' } : { record: made });
     });
+  }
+  // ---- Sections on the ledger (docs/specs/sections.md SC2, SC7, SC8). The crew's POST /section and the Mac's POST /event with a section.* kind end here:
+  // a new section is stamped from the recording clock, or HELD (take_ms null, data.held) while nothing records; an edit merges onto the latest version.
+  // v: {cid, kind, eid?, take_ms, take_no, end_ms (undefined = keep), deleted, data}. Returns {record, held?, duplicate?} or an error answer.
+  const MAX_SECTIONS = SR.MAX_SECTIONS;
+  function writeSection(room, store, actor, v, now) {
+    return serial(room, async () => {
+      try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { return err(503, SAVE_FAILED); }
+      const key = room.key;
+      const dupEv = ledger.duplicate(key, actor.id, v.cid);
+      if (dupEv) return { record: L.recordFromEvent(dupEv), duplicate: true };
+      const all = ledger.all(key), recs = ledger.recEvents(key);
+      const prevEv = v.eid ? ledger.latest(key, v.eid) : null;
+      let ev;
+      if (!v.eid || (v.kind === 'section.start' && !prevEv)) {
+        if (SR.foldSections(all).filter((e) => !e.deleted).length >= MAX_SECTIONS) return err(413, 'This session has reached ' + MAX_SECTIONS + ' sections.');
+        const stamp = v.take_ms != null && v.take_no != null ? { take_ms: v.take_ms, take_no: v.take_no } : SR.takeStamp(recs, now);
+        const take_ms = v.take_ms != null && stamp ? v.take_ms : (stamp ? stamp.take_ms : null);
+        const data = { ...v.data, name: v.data.name || SR.defaultName(SR.resolveSections(all, recs, null)), source: v.data.source || 'manual' };
+        if (take_ms === null) data.held = true;
+        ev = SR.newEvent({ eid: v.eid || 's' + hex(4), kind: 'section.start', cid: v.cid, by: whoOf(actor), at: now, take_ms, end_ms: v.end_ms === undefined ? null : v.end_ms, take_no: take_ms === null ? null : stamp.take_no, data });
+      } else {
+        if (!prevEv || prevEv.deleted || !SR.isSectionEvent(prevEv)) return err(404, 'section not found');
+        const resolved = SR.resolveSections(all, recs, null).find((x) => x.id === v.eid) || null;
+        const m = SR.mergeEdit(prevEv, resolved, v);
+        ev = SR.newEvent({ eid: v.eid, kind: v.kind === 'section.assign' ? 'section.assign' : 'section.edit', cid: v.cid, by: whoOf(actor), at: now, ...m });
+      }
+      let done;
+      try { done = await ledger.commit(key, store, ev); } catch (_) { return err(503, SAVE_FAILED); }
+      return { record: L.recordFromEvent(done.event), ...(done.event.data && done.event.data.held ? { held: true } : {}), ...(done.memory ? { memory: true } : {}) };
+    });
+  }
+  // The library's edit after the session (library-sections.js): the ledger of any saved session, by its key. {event, duplicate?, memory?}
+  async function appendSectionEvent({ key, store, ev, legacyCode = null }) {
+    if (!key || !L.isKey(key) || !SR.isSectionEvent(ev)) throw new Error('bad section event');
+    await ledger.load(key, store, legacyCode);
+    await ledger.refresh(key, store);
+    return ledger.append(key, store, ev, legacyCode);
   }
   // The session is over (it expired): forget the memory copy. The rows stay in the Data Store (the web reads them after the session: L5;
   // the nightly cleanup removes them with the session, and phase 4 archives them first).
@@ -626,6 +665,24 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         return writeRecord(room, store, actor, isHost ? room.hostRate : crew.rate.records, b === 'note' && rest[1] === 'react' ? 'react' : b, b === 'note' ? c : null, body, now);
       }
 
+      // ================= a new section (sections.md SC7): the host or an operator. {cid, name?, slot?}
+      if (b === 'section' && parts.length === 2) {
+        if (method !== 'POST') return err(404, 'not found');
+        const isHost = hostOk(room, headers);
+        const crew = isHost ? null : authCohost(room, headers, query);
+        if (!isHost && !crew) return err(403, 'forbidden');
+        if (crew && roleNow(crew) === 'moderator') return noOperator(crew);
+        const bd = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+        if (typeof bd.cid !== 'string' || !SR.CID_RE.test(bd.cid)) return err(400, 'bad cid');
+        const cd = L.cleanSectionData({ ...(bd.name !== undefined && L.cleanSectionName(bd.name) ? { name: bd.name } : {}), ...(bd.slot !== undefined && bd.slot !== null ? { slot: bd.slot } : {}), source: 'manual' });
+        if (!cd.ok) return err(400, cd.error);
+        const rate = isHost ? room.hostRate : crew.rate.records;
+        if (!C.rateOk(rate, now, 20)) return err(429, 'Slow down a little, then try again.');
+        const w = await writeSection(room, store, isHost ? hostActor(room) : crewActor(crew), { cid: bd.cid, kind: 'section.start', take_ms: null, take_no: null, end_ms: undefined, deleted: false, data: cd.data }, now);
+        if (w.status) return w;
+        return out(w.duplicate ? 200 : 201, { section: w.record, ...(w.held ? { held: true } : {}), ...(w.duplicate ? { duplicate: true } : {}) });
+      }
+
       // ================= audience reactions and the session's name: the host (X-Host-Key) or a crew member (token)
       if ((b === 'reaction-set' || b === 'title') && parts.length === 2) {
         const isHost = hostOk(room, headers);
@@ -674,6 +731,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         room.hostSeenAt = now;
         const v = L.validateProducerEvent(body);
         if (!v.ok) return err(400, v.error);
+        if (L.SECTION_KINDS.includes(v.kind)) {
+          const w = await writeSection(room, store, { id: 'mac', name: whoOf(hostActor(room)).name, role: 'host' }, v, now);
+          if (w.status) return w;
+          return out(w.duplicate ? 200 : 201, { event: w.record, ...(w.duplicate ? { duplicate: true } : {}), ...(w.memory ? { stored: 'memory' } : {}) });
+        }
         try { await loadRecords(room, store); } catch (_) { return err(503, SAVE_FAILED); }
         const host = whoOf(hostActor(room));
         // The wall clock is the server's; the take time is what the Mac says, else what the server works out from the rec.* events so far (L4).
@@ -1040,7 +1102,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // After a reconnect of the relay: read every room's ledger again from the Data Store (nothing is assumed about what was missed).
   async function refreshAll() { for (const r of [...rooms.values()]) { try { await ledger.refresh(r.key, r.store, { force: true }); } catch (_) { /* the next call tries again */ } } }
-  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, ownerJoin, liveFor, refreshAll, recordQuestionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, ownerJoin, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

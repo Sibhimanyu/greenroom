@@ -12,11 +12,14 @@
 //   GET    /api/library/sessions/<id>/preview        -> a signed, short-lived address to play the cloud video in the browser (packages.js; the bytes come from .../preview/stream)
 //   GET|POST /api/library/sessions/<id>/renders[/<rid>/progress|commit|cancel], POST .../play {source}   renders and which video plays (packages.js, renders.js; W169, W170); the session answer carries `renders` and `play`
 //   POST   /api/library/sessions/<id>/console       {}  -> {code, id, cohostToken, role: 'operator', owner: true}   L11: the OWNER of a session that is open (no end, not "ended unexpectedly") opens the operator console from the web: no code, no knock (cohost.ownerJoin)
+//   GET|POST .../sections[/clips[/<id>/progress|commit|cancel]]   sections of a session and their clips (library-sections.js, section-clips.js; sections.md); the answers of a section-scoped reader are cut down there
 //   GET    /api/library/packages                     -> {packages: [...]}   the caller's own cloud packages
 //   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
 //   LibSession (code, owner_id, owner_name, owner_email, title, started, ended, youtube_id, crew, timeline Long Text, optional until made)
 //   LibAccess  (session, email, role owner|crew|invited|editor, invited_by)
+//   LibAccess also: scope ('' | 'sections'), section_ids (comma list), video_mode ('part' | 'whole') (sections.md SC12; missing columns fail closed, SC23)
+//   LibSectionClip (session, section, take_no, start_ms, end_ms, clip_start_ms, folder_id, file_id, name, size, length_ms, state, by_user, by_name, made, updated, done_bytes) and LibPackage.sections_folder: section clips (section-clips.js)
 //   LibGrant   (session, email, user_id, zoho_email, perm_id, state, code, tries, next_at, checked, updated)  WorkDrive edit grants (grants.js); rows say edit:{state,message}
 // Notes, questions and reactions are read from the questions tables by the session's code and its time window when the page asks;
 // private messages are cut down to the chats the reader was in (A6).
@@ -26,6 +29,7 @@ const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole }
 const TL = require('./timeline-rules');
 const { makeCloudCopies } = require('./cloud-copies');
 const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = require('./ledger-rules');
+const { makeLibrarySections } = require('./library-sections');   // sections.md: scope cuts, the sections routes
 const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_CREW = 30;
@@ -68,7 +72,8 @@ function summary(row, mine, role, now = 0) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, clock = Date.now }) {
+function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, clock = Date.now }) {
+  const sec = makeLibrarySections({ appendSection, packages });
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
   // added later) comes as `{key, title, started, ended?}` with no code: it needs the signed-in person only (it makes their own row), keyed by the Mac's own
@@ -131,10 +136,11 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
     const mine = await lib.select('LibSession', { owner_id: me.userId });
     const rows = mine.map((r) => summary(r, true, 'owner', now));
     const raw = new Map(mine.map((r) => [String(r.id), r]));
+    const scoped = new Map();   // session id -> a sections scope (sections.md SC12)
     for (const g of await access.grantedTo(me)) {
       if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
       const r = (await lib.select('LibSession', { id: g.session }))[0];
-      if (r) { rows.push(summary(r, false, g.role, now)); raw.set(String(r.id), r); }
+      if (r) { rows.push(summary(r, false, g.role, now)); raw.set(String(r.id), r); if (g.scope) scoped.set(String(r.id), g.scope); }
     }
     for (const r of rows) {
       const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now, canEdit: canEditRole(r.role) });
@@ -155,6 +161,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
         if (typeof store.listCrewRecords === 'function') r.noteCount = latest(await store.listCrewRecords(row.code)).filter((x) => x.kind === 'note' && !x.deleted && x.at >= from && x.at <= to).length;
       } catch (_) { /* a count that cannot be had is left out */ }
     }
+    if (scoped.size) await sec.decorateList({ rows, raw, scoped, store, now });
     return out(200, { sessions: rows });
   }
 
@@ -222,7 +229,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
     if (grant.isOwner) body.session.sharedCount = await access.sharedCount(row.id, me);
     if (canShare) body.people = await access.people(row, me);
     if (grant.isOwner) { const gone = await access.pendingRemovals(row); if (gone.length) body.pendingRemovals = gone; }
-    return out(200, body);
+    return out(200, await sec.decorateDetail({ lib, body, row, grant, store, now }));   // sections, and the cut for a section-scoped reader (SC15)
   }
 
   // L11: only the account that owns the row, only while the session is open, and only the live room that row is tied to (its `session_key`).
@@ -269,6 +276,10 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
       if (!row || !grant) return err(404, 'not found');
       if (parts.length === 1) return method === 'GET' ? await detail({ lib, access, copies, me, row, grant, store, now }) : err(405, 'method not allowed');
       if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, grant, req, now, query }) : err(405, 'method not allowed');
+      if (parts[1] === 'sections') {
+        if (method === 'POST') { const g = await writeGate(me, headers); if (g) return g; }
+        return await sec.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, query, store, now });
+      }
       if (parts[1] === 'renders') return packages ? await packages.renders(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'play' && parts.length === 2) return method === 'POST' && packages ? await packages.play({ lib, me, row, grant, body: body || {}, headers, req, now }) : err(405, 'method not allowed');
       if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
@@ -278,7 +289,9 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
         if (!del && method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
         if (parts[1] === 'unshare' || del) return await access.unshare(row, grant, () => (del ? decodeURIComponent(parts[2] || '') : (body || {}).email));
-        return await access.share(row, grant, (body || {}).email, (body || {}).role);
+        const sc = await sec.prepareScope({ row, body: body || {}, store });
+        if (sc.error) return sc.error;
+        return await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
       }
       if (parts[1] === 'console' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');

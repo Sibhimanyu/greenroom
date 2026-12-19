@@ -29,6 +29,7 @@ const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
 const { makeLib, makeMemory } = require('./libstore');
 const { makeLibrary } = require('./library');
+const { loadSectionData } = require('./library-sections');
 const { makeWorkDrive } = require('./workdrive');
 const { makeConnections } = require('./connections');
 const { makePackages } = require('./packages');
@@ -71,10 +72,10 @@ if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) =
 const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
 const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
 const connections = makeConnections({ auth, libFor });
-const packages = makePackages({ libFor, workdrive, grants, auth });
+const packages = makePackages({ libFor, workdrive, grants, auth, sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections });
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
-const library = makeLibrary({ auth, libFor, packages, publisher, grants, crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
+const library = makeLibrary({ auth, libFor, packages, publisher, grants, appendSection: (a) => cohost.appendSectionEvent(a), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own

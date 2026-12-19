@@ -1,6 +1,6 @@
 # The session ledger: one source of truth for everything on the timeline (owner, 2026-12-19)
 
-Status: spec written 2026-12-19; **phase 1 built locally** (branch `sibhimanyu/crew-v2-ledger`), **phase 2 built locally** (branch `sibhimanyu/crew-v2-ledger2`, see "Phases"), neither deployed. Phases 3 and 4 are planned, not built.
+Status: spec written 2026-12-19; **phase 1 built locally** (branch `sibhimanyu/crew-v2-ledger`), **phase 2 built locally** (branch `sibhimanyu/crew-v2-ledger2`, see "Phases"), neither deployed. Phases 3 and 4 are planned, not built. **Sections** (`docs/specs/sections.md`, server built locally on `sibhimanyu/crew-v2-sec-server`) add three more event kinds, `section.start`, `section.edit` and `section.assign`, which the crew page and the Mac read as records of kind `section`.
 Replaces the "who owns what" split of `crew-catalyst-sync.md` K1 for everything that happens at a time in a session. K2 to K5 (calls, limits,
 roles, "is the Mac there") stay as written; where this spec and K4 disagree about storage, this one wins.
 

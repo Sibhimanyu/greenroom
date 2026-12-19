@@ -2,7 +2,7 @@
 
 Branches: sibhimanyu/workdrive-share, then sibhimanyu/crew-v2-wdcarrier (2026-12-18). A session goes to other Greenroom accounts in its EDITABLE form (layers, voices, slides, notes, edits, saved versions), not as a flat video. WorkDrive is only the carrier: people press Share, type an email, and open it from "Shared in Greenroom". YouTube stays the way to WATCH.
 
-Status: built and tested against in-memory fakes (Mac) and fake fetch (server). NOT tested live. The Greenroom Web client has been whitelisted in the Zoho org; the owner still has to set the server env vars, register the redirect URI and make three tables (see "What the owner sets"). The calls that could not be read from Zoho's documents are listed under "Unverified calls" and sit in one file, `App/Share/LiveWorkDriveClient.swift`.
+Status: built and tested against in-memory fakes (Mac) and fake fetch (server). NOT tested live. The Greenroom Web client has been whitelisted in the Zoho org; the owner still has to set the server env vars, register the redirect URI and make three tables (see "What the owner sets"). The calls that could not be read from Zoho's documents are listed under "Unverified calls" and sit in one file, `App/Share/LiveWorkDriveClient.swift`. Sharing only some sections of a session (a scope per Can view person, and section clips in the package's `sections/` folder) is specified in `docs/specs/sections.md` SC12 to SC19; the server side is built locally.
 
 ## Terms
 

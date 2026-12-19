@@ -674,3 +674,36 @@ test('store.js: crew records round-trip through the Data Store code (every versi
   assert.strictEqual((await store.listCrewRecords('777777')).length, 0);
   assert.strictEqual((await store.listCrewRecords('123456')).length, 3, 'another session untouched');
 });
+
+test('sections: "end" makes a note end now on the take clock; only while recording; the words and editedAt stay; end false takes it back', async () => {
+  const c = await setup();
+  const a = await joined(c, 'Ana'); const b = await joined(c, 'Ben', 'moderator');
+  const publish = (rev, state, now) => c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev, state }, now });
+  // written when nothing records: no place in the video, so it cannot end
+  const idle = (await note(c, a, 's0', 'before the take')).body.record;
+  assert.strictEqual(idle.take, null); assert.strictEqual(idle.takeEnd, null);
+  assert.strictEqual((await change(c, a, idle.id, { cid: 'se0', end: true })).status, 409);
+  await publish(1, { recording: true, takeStartedAt: 1000000 - 100000, pausedAt: null, pausedTotalMs: 0, macNow: 1000000 }, 20000);
+  const n = (await note(c, a, 's1', 'Demo starts', { now: 25000 })).body.record;
+  assert.strictEqual(n.take, 105);
+  // someone else's note cannot be changed by Ben
+  assert.strictEqual((await change(c, b, n.id, { cid: 'se1', end: true })).status, 403);
+  // 30 s later (server clock) the author ends it: 135 s into the take
+  await publish(2, { recording: true, takeStartedAt: 1000000 - 100000, pausedAt: null, pausedTotalMs: 0, macNow: 1000000 }, 20000);
+  const ended = await c.call('POST', `/${c.code}/note/${n.id}`, { query: a.q, body: { cid: 'se2', end: true }, now: 55000 });
+  assert.strictEqual(ended.status, 200);
+  assert.strictEqual(ended.body.record.takeEnd, 135);
+  assert.strictEqual(ended.body.record.take, 105);
+  assert.strictEqual(ended.body.record.text, 'Demo starts');
+  assert.strictEqual(ended.body.record.editedAt, null, 'ending a section is not an edit');
+  // it persists in the store as a version with the end
+  assert.strictEqual(c.store.rows[c.store.rows.length - 1].item.record.takeEnd, 135);
+  // an edit keeps the end
+  assert.strictEqual((await change(c, a, n.id, { cid: 'se3', text: 'Demo runs' })).body.record.takeEnd, 135);
+  // not recording any more: cannot end again, but can take the end back
+  await publish(3, { recording: false, takeStartedAt: null, macNow: 1000000 }, 60000);
+  assert.strictEqual((await change(c, a, n.id, { cid: 'se4', end: true })).status, 409);
+  const back = await change(c, a, n.id, { cid: 'se5', end: false });
+  assert.strictEqual(back.body.record.takeEnd, null);
+  assert.strictEqual((await change(c, a, n.id, { cid: 'se6', end: 'yes' })).status, 400);
+});

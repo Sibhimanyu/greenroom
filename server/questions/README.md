@@ -77,7 +77,8 @@ Spec: `docs/specs/accounts.md` A1 to A8. Same origin as the pages (no CORS): the
 
 Tables (create them in the console; until a table exists its rows are kept in memory, answered with `stored: "memory"`, and lost on a restart). All columns text unless noted:
 - `DeviceLink`: `user_id`, `email`, `user_name`, `token_hash`, `name`, `created` (bigint), `last_seen` (bigint).
-- `LibSession`: `code`, `owner_id`, `owner_name`, `owner_email`, `title`, `started` (bigint), `ended` (bigint), `youtube_id`, `crew` (Long Text, JSON `[{id, name, role, email?, userId?}]`).
+- `LibSession`: `code`, `owner_id`, `owner_name`, `owner_email`, `title`, `started` (bigint), `ended` (bigint), `youtube_id`, `crew` (Long Text, JSON `[{id, name, role, email?, userId?}]`), `timeline` (Long Text, OPTIONAL until made: the Mac's clips and question spans, `timeline-rules.js`; session-timeline.md T3).
+- `CrewNote` gains an OPTIONAL `end_s` (Big Int, nullable): where a note-section ends, seconds into the take; only written for a note that has an end.
 - `LibAccess`: `session` (the LibSession row id, as text), `email` (lower case), `role` (`owner`, `crew`, `invited` = can view, or `editor` = can edit), `invited_by` (user id).
 
 The nightly cleanup skips any `QSession` whose code has a `LibSession` row, so a saved session keeps its questions, notes and reactions (a missing `LibSession` table counts as none saved).

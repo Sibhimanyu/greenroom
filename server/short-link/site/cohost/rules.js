@@ -431,7 +431,10 @@
       const by = n.by || {}, isMe = !!me && by.id === me.id, name = String(by.name || "Someone").trim() || "Someone";
       return {
         id: n.id, text: String(n.text || ""), name, label: isMe ? "You" : name, initial: (name[0] || "?").toUpperCase(), isMe, isHost: by.role === "host",
-        time: Rules.wallClock(n.at, opts), take: n.take != null ? Rules.takeStamp(n.take) : null, takeText: n.take != null ? "at " + Rules.takeStamp(n.take) + " in the take" : "",
+        time: Rules.wallClock(n.at, opts), take: n.take != null ? Rules.takeStamp(n.take) : null,
+        takeText: n.take != null ? (n.takeEnd != null && n.takeEnd > n.take ? "from " + Rules.takeStamp(n.take) + " to " + Rules.takeStamp(n.takeEnd) + " in the take" : "at " + Rules.takeStamp(n.take) + " in the take") : "",
+        // A note becomes a section ("Ends now") only on the take's clock: it needs a take time, and it ends once.
+        ends: n.takeEnd != null && n.take != null && n.takeEnd > n.take, canEnd: n.take != null && n.takeEnd == null,
         edited: n.editedAt != null, canEdit: Rules.canEdit(n, me), reactions: n.reactions || {},
       };
     });
@@ -530,6 +533,7 @@
   // The body of a note edit or delete: the version it was edited from rides along so the server can tell a clash.
   Rules.noteChangeBody = (item) => {
     if (item.kind === "noteEdit") { const b = { cid: item.cid, text: item.text }; if (item.base !== undefined) b.base = item.base; if (item.force) b.force = true; return b; }
+    if (item.kind === "noteEnd" || item.kind === "noteEndClear") return { cid: item.cid, end: item.kind === "noteEnd" };
     return { cid: item.cid, deleted: item.kind === "noteDelete" };
   };
   Rules.outboxRetry = (item) => Object.assign({}, item, { state: "sending", tries: 0, error: "" });
@@ -545,6 +549,7 @@
       if (i.kind === "note") return;
       if (i.kind === "noteReact") { list = list.map((n) => (n.id !== i.noteId ? n : Object.assign({}, n, { reactions: Rules.applyReaction(n.reactions, me || {}, i.reaction, i.on) }))); return; }
       if (i.state === "conflict") { mark[i.noteId] = i; return; }   // the note shows what is there now; the choice is under it
+      if (i.kind === "noteEnd" || i.kind === "noteEndClear") { mark[i.noteId] = i; return; }   // the server decides the end (its clock); the note shows it when the record comes back
       list = list.map((n) => (n.id !== i.noteId ? n : Object.assign({}, n, i.kind === "noteEdit" ? { text: i.text, editedAt: i.at } : { deleted: i.kind === "noteDelete" && i.state === "sending" })));
       mark[i.noteId] = i;
     });

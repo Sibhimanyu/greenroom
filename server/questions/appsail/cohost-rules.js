@@ -255,12 +255,14 @@ function validateNoteCreate(body) {
   if (!text) return { ok: false, error: tooLong(body.text, MAX_NOTE) ? 'A note is at most 2000 characters.' : 'Type the note first.' };
   return { ok: true, cid, text };
 }
-// POST /note/<id> {cid, text} (edit) or {cid, deleted: true|false}
+// POST /note/<id> {cid, text} (edit), {cid, deleted: true|false} or {cid, end: true|false} (a section: the note ends now)
 function validateNoteChange(body) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad request' };
   const cid = cidOf(body.cid);
   if (!cid) return { ok: false, error: 'bad cid' };
   if (typeof body.deleted === 'boolean') return { ok: true, cid, deleted: body.deleted };
+  // {end: true} makes the note a section that ends now (the take's clock); {end: false} takes the end back. Not an edit of the words.
+  if (typeof body.end === 'boolean') return { ok: true, cid, end: body.end };
   const text = cleanBody(body.text, MAX_NOTE);
   if (!text) return { ok: false, error: tooLong(body.text, MAX_NOTE) ? 'A note is at most 2000 characters.' : 'Type the note first.' };
   const v = { ok: true, cid, text };

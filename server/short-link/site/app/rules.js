@@ -143,16 +143,187 @@
   R.accessWord = (canEdit) => (canEdit ? "edit" : "view");
 
   // ---- the session page
-  // Notes and questions as one list in time order. `seek` is the take second a click jumps the video to (notes carry it; a question does not).
+  // Notes and questions as one list in time order. `seek` is the second of the video a click jumps to (a note's take second; a question's
+  // place from the recording facts, T3); null when there is no reliable video time. `end` is where a section ends (null for a point).
   R.timeline = (d) => {
-    const notes = (d.notes || []).map((n) => ({ kind: "note", id: n.id, at: n.at, text: n.text, who: n.by || "", role: n.role || "", seek: n.take === null || n.take === undefined ? null : Math.max(0, Number(n.take)), reactions: n.reactions || {} }));
-    const qs = (d.questions || []).map((q) => ({ kind: "question", id: q.id, at: q.at, text: q.text, who: q.name || "Audience", role: "", seek: null, votes: q.votes || 0, answered: q.status === "answered" }));
-    return notes.concat(qs).sort((a, b) => a.at - b.at);
+    const m = R.buildModel(d || {}, {});
+    const by = new Map(m.items.map((x) => [x.ref, x]));
+    const notes = ((d && d.notes) || []).map((n) => { const x = by.get("note:" + n.id); return { kind: "note", id: n.id, ref: "note:" + n.id, at: n.at, text: n.text, who: n.by || "", role: n.role || "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", reactions: n.reactions || {} }; });
+    const qs = ((d && d.questions) || []).map((q) => { const x = by.get("question:" + q.id); return { kind: "question", id: q.id, ref: "question:" + q.id, at: q.at, text: q.text, who: q.name || "Audience", role: "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", votes: q.votes || 0, answered: q.status === "answered" }; });
+    const rec = d && d.recording;
+    const cl = m.items.filter((x) => x.kind === "clip").map((x) => ({ kind: "clip", id: x.id, ref: x.ref, at: x.at || (rec && rec.startedAt ? rec.startedAt + x.start * 1000 : 0) || (x.start || 0), text: x.label, who: "", role: "", seek: x.start, end: x.end, why: x.why }));
+    return notes.concat(qs, cl).sort((a, b) => a.at - b.at);
   };
+
+  // ---- the timeline under the video (docs/specs/session-timeline.md)
+  // Where a wall-clock moment falls in the video, in seconds: needs where the recording began and the pauses (an array, empty when it never paused).
+  // Null when either is unknown, when the moment was inside a pause, before the start, or after the end: never a guess.
+  R.wallToVideo = (at, rec) => {
+    const a = Number(at);
+    if (!rec || !(Number(rec.startedAt) > 0) || !Array.isArray(rec.pauses) || !(a >= rec.startedAt)) return null;
+    let paused = 0;
+    for (const p of rec.pauses) { if (a >= p[1]) paused += p[1] - p[0]; else if (a > p[0]) return null; }
+    const t = (a - rec.startedAt - paused) / 1000;
+    return rec.length > 0 && t > rec.length + 1 ? null : Math.round(t * 1000) / 1000;
+  };
+  R.snip = (text, n = 48) => { const t = String(text || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; };
+  R.LANES = [{ id: "clips", label: "Clips" }, { id: "questions", label: "Questions" }, { id: "notes", label: "Notes" }, { id: "reactions", label: "Reactions" }];
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+
+  // Every clip, question and note of a session as items placed (or not) on the video's clock.
+  //   items: [{ref, kind: clip|question|note, id, label, text, who, at, start, end, marks: [{start, end|null, part}], placed, why}]
+  //   `start`/`end` are the item's whole extent (a question: its first mark to its last); `marks` are what the timeline draws:
+  //   a clip is one range; a question is a pin where it was asked and a range for each time it was on screen; a note is a pin, or a range when it has an end.
+  //   `duration` is the real video's length when `opts.duration` is given (marks past it are unplaced), else the recording's, else the last thing placed.
+  R.buildModel = (d, opts = {}) => {
+    const rec = d && d.recording && typeof d.recording === "object" ? d.recording : null;
+    const real = Number(opts.duration) > 0 ? Number(opts.duration) : 0;
+    const len = real || (rec && Number(rec.length) > 0 ? Number(rec.length) : 0);
+    const fits = (t) => !real || t <= real + 1;
+    const items = [];
+    const clips = (rec && Array.isArray(rec.clips) ? rec.clips : []).filter((c) => num(c.start) !== null && num(c.end) !== null && c.end > c.start).slice().sort((a, b) => a.start - b.start);
+    clips.forEach((c, i) => {
+      const ok = fits(c.start);
+      items.push({ ref: "clip:" + c.id, kind: "clip", id: c.id, label: "Clip " + (i + 1), text: "Clip " + (i + 1), who: "", at: Number(c.at) || 0, start: ok ? c.start : null, end: ok ? Math.min(c.end, real || c.end) : null,
+        marks: ok ? [{ start: c.start, end: Math.min(c.end, real || c.end), part: "range" }] : [], placed: ok, why: ok ? "" : "This clip is past the end of the video." });
+    });
+    const recQ = new Map((rec && Array.isArray(rec.questions) ? rec.questions : []).map((q) => [String(q.id), q]));
+    const qEnd = (ms) => { if (!ms.length) return null; const e = Math.max(...ms.map((m) => (m.end === null ? m.start : m.end))); return e > ms[0].start ? e : null; };
+    for (const q of (d && d.questions) || []) {
+      const r = recQ.get(String(q.id));
+      const marks = [];
+      let asked = r && num(r.asked) !== null ? r.asked : null;
+      if (!r) asked = R.wallToVideo(q.at, rec);   // the Mac's own facts win; the wall clock is only for a question it did not log
+      if (asked !== null && fits(asked)) marks.push({ start: asked, end: null, part: "ask" });
+      for (const sh of (r && r.shows) || []) {
+        if (num(sh[0]) === null || !fits(sh[0])) continue;
+        const e = num(sh[1]) !== null ? sh[1] : (len || (num(r.answered) !== null ? r.answered : sh[0]));
+        marks.push({ start: sh[0], end: Math.min(Math.max(e, sh[0]), real || e), part: "show" });
+      }
+      marks.sort((a, b) => a.start - b.start);
+      const why = marks.length ? "" : !rec ? "This session was saved without the recording’s timing." : asked === null && r && r.asked === null ? "Asked before the recording began." : "Asked outside the recording.";
+      items.push({ ref: "question:" + q.id, kind: "question", id: q.id, label: "Question", text: q.text, who: q.name || "Audience", at: q.at, votes: q.votes || 0, answered: q.status === "answered",
+        start: marks.length ? marks[0].start : null, end: qEnd(marks), marks, placed: marks.length > 0, why });
+    }
+    for (const n of (d && d.notes) || []) {
+      const t0 = num(n.take) !== null ? n.take : null;   // a note with no take was written when nothing was recording: never mapped from the wall clock
+      const ok = t0 !== null && fits(t0);
+      const e = ok && num(n.takeEnd) !== null && n.takeEnd > t0 ? Math.min(n.takeEnd, real || n.takeEnd) : null;
+      items.push({ ref: "note:" + n.id, kind: "note", id: n.id, label: "Note", text: n.text, who: n.by || "", role: n.role || "", at: n.at, reactions: n.reactions || {}, start: ok ? t0 : null, end: e,
+        marks: ok ? [{ start: t0, end: e, part: e === null ? "point" : "range" }] : [], placed: ok, why: ok ? "" : t0 === null ? "Written when nothing was recording." : "This note is past the end of the video." });
+    }
+    items.sort((a, b) => (a.start === null) - (b.start === null) || (a.start || 0) - (b.start || 0) || a.at - b.at);
+    const maxEnd = Math.max(0, ...items.flatMap((x) => x.marks.map((m) => (m.end === null ? m.start : m.end))));
+    const fallback = d && d.session && d.session.ended > d.session.started ? (d.session.ended - d.session.started) / 1000 : 0;
+    const duration = Math.max(1, real || len || (maxEnd > 0 ? Math.ceil(maxEnd + Math.max(10, maxEnd * 0.05)) : fallback) || 60);
+    return { duration, real: real > 0, items, placed: items.filter((x) => x.placed), unplaced: items.filter((x) => !x.placed).sort((a, b) => a.at - b.at), relations: R.relations(items) };
+  };
+
+  // How the placed items sit against each other, by ref: {in: [refs of ranges holding it], has: [refs it holds], overlaps: [refs partly over it]}.
+  // A range holds a pin when the pin is inside it, and another range when that one lies wholly inside it. A clip, a time a question was on screen
+  // and a note with an end are the ranges; any of an item's marks counts. Two ranges that only partly cover each other "overlap".
+  R.relations = (items) => {
+    const rel = new Map();
+    const get = (ref) => { if (!rel.has(ref)) rel.set(ref, { in: [], has: [], overlaps: [] }); return rel.get(ref); };
+    const add = (list, ref) => { if (!list.includes(ref)) list.push(ref); };
+    const placed = (items || []).filter((x) => x.placed);
+    for (const x of placed) get(x.ref);
+    for (const c of placed) {
+      for (const cm of c.marks) {
+        if (cm.end === null || cm.part === "ask") continue;
+        for (const x of placed) {
+          if (x.ref === c.ref) continue;
+          for (const m of x.marks) {
+            const e = m.end === null ? m.start : m.end;
+            if (m.start >= cm.start && e <= cm.end) { add(get(x.ref).in, c.ref); add(get(c.ref).has, x.ref); }
+            else if (m.end !== null && m.start < cm.end && e > cm.start && !(cm.start >= m.start && cm.end <= e)) { add(get(x.ref).overlaps, c.ref); add(get(c.ref).overlaps, x.ref); }
+          }
+        }
+      }
+    }
+    return rel;
+  };
+  // Words for the chips of one item: "In clip 2", "While “Will it…” was on screen", "During note “Demo”"; and what a range holds ("2 questions, 1 note").
+  R.relationChips = (ref, rel, byRef) => {
+    const r = rel && rel.get(ref); if (!r) return { in: [], has: [], overlaps: [] };
+    const name = (x) => (x.kind === "clip" ? x.label.toLowerCase() : x.kind === "question" ? "question “" + R.snip(x.text, 28) + "”" : "note “" + R.snip(x.text, 28) + "”");
+    const inWord = (x) => (x.kind === "clip" ? "In " + x.label.toLowerCase() : x.kind === "question" ? "While “" + R.snip(x.text, 28) + "” was on screen" : "During note “" + R.snip(x.text, 28) + "”");
+    const pick = (refs) => refs.map((k) => byRef.get(k)).filter(Boolean);
+    const has = pick(r.has), counts = { clip: 0, question: 0, note: 0 };
+    for (const x of has) counts[x.kind]++;
+    const hasText = [counts.clip ? R.plural(counts.clip, "clip") : "", counts.question ? R.plural(counts.question, "question") : "", counts.note ? R.plural(counts.note, "note") : ""].filter(Boolean).join(", ");
+    return { in: pick(r.in).map((x) => ({ ref: x.ref, text: inWord(x) })), has: has.length ? [{ ref: has[0].ref, text: "Holds " + hasText, refs: has.map((x) => x.ref) }] : [], overlaps: pick(r.overlaps).map((x) => ({ ref: x.ref, text: "Overlaps " + name(x) })) };
+  };
+  // Stack the marks of one lane into rows so none hides another: each mark takes the first row whose last mark has ended. A pin is `minSpan` seconds wide
+  // for this purpose (the width of a pin at the current zoom). Returns {rows: n, at: Map(key -> row)}; the key is `ref|start`.
+  R.packRows = (marks, minSpan = 0) => {
+    const ends = [], at = new Map();
+    for (const m of marks.slice().sort((a, b) => a.start - b.start || (b.end === null ? 0 : b.end) - (a.end === null ? 0 : a.end))) {
+      const e = Math.max(m.end === null ? m.start : m.end, m.start + (m.end === null ? minSpan : 0));
+      let r = ends.findIndex((x) => x <= m.start);
+      if (r < 0) { r = ends.length; ends.push(0); }
+      ends[r] = e; at.set(m.ref + "|" + m.start, r);
+    }
+    return { rows: Math.max(1, ends.length), at };
+  };
+  // The marks of the visible lanes, as the timeline draws them: [{ref, kind, lane, start, end|null, part, text}].
+  R.laneMarks = (model, hidden = []) => model.placed.filter((x) => !hidden.includes(x.kind === "clip" ? "clips" : x.kind === "question" ? "questions" : "notes"))
+    .flatMap((x) => x.marks.map((m) => ({ ref: x.ref, kind: x.kind, lane: x.kind === "clip" ? "clips" : x.kind === "question" ? "questions" : "notes", start: m.start, end: m.end, part: m.part, text: x.kind === "clip" ? x.label : x.text })));
+  // Reaction heat from the buckets that know their take second: bins over the duration. Buckets with no take are counted apart (they cannot be placed).
+  R.heat = (buckets, duration, bins = 60) => {
+    const len = Math.max(1, Number(duration) || 1), n = Math.max(1, Math.min(bins, Math.ceil(len)));
+    const cells = new Array(n).fill(0); let unplaced = 0;
+    for (const b of buckets || []) {
+      const c = Number(b.n) || 0;
+      if (b.take === null || b.take === undefined || !(Number(b.take) >= 0) || Number(b.take) > len) { unplaced += c; continue; }
+      cells[Math.min(n - 1, Math.floor(Number(b.take) / len * n))] += c;
+    }
+    const top = Math.max(0, ...cells);
+    return { bins: cells.map((v, i) => ({ start: i * len / n, end: (i + 1) * len / n, n: v, h: top ? v / top : 0 })), unplaced, top };
+  };
+  // The next or previous mark start from `t` (step 0.5 s so the one you stand on is skipped); null at the ends.
+  R.stepTo = (starts, t, dir) => {
+    const list = Array.from(new Set(starts)).sort((a, b) => a - b);
+    if (dir > 0) { const x = list.find((s) => s > t + 0.5); return x === undefined ? null : x; }
+    const back = list.filter((s) => s < t - 0.5); return back.length ? back[back.length - 1] : null;
+  };
+  // The refs of ranges the playhead is inside (what is "now" on the timeline).
+  R.activeAt = (model, t) => model.placed.filter((x) => x.marks.some((m) => m.end !== null && t >= m.start && t <= m.end)).map((x) => x.ref);
+  // The view of the ruler: {start, end} in seconds. zoom keeps `center` where it was on screen; fit is the whole video.
+  R.MIN_VIEW = 10;
+  R.fitView = (duration) => ({ start: 0, end: Math.max(1, duration) });
+  R.zoomView = (view, duration, factor, center) => {
+    const span = view.end - view.start, min = Math.min(R.MIN_VIEW, duration);
+    const next = Math.min(duration, Math.max(min, span / factor));
+    const frac = span > 0 ? (center - view.start) / span : 0.5;
+    let start = center - frac * next;
+    start = Math.max(0, Math.min(duration - next, start));
+    return { start, end: start + next };
+  };
+  R.panView = (view, duration, delta) => { const span = view.end - view.start; const start = Math.max(0, Math.min(duration - span, view.start + delta)); return { start, end: start + span }; };
+  // Keep a time on screen: pan the view the least that shows `t`.
+  R.revealIn = (view, duration, t) => (t >= view.start && t <= view.end ? view : R.panView(view, duration, t < view.start ? t - view.start - (view.end - view.start) * 0.1 : t - view.end + (view.end - view.start) * 0.1));
+  R.timeAt = (frac, view) => view.start + Math.max(0, Math.min(1, frac)) * (view.end - view.start);
+  R.fracOf = (t, view) => (t - view.start) / (view.end - view.start);
+  // Ruler ticks: a round step so there are at most about `max` of them; label "m:ss" or "h:mm:ss".
+  R.rulerTicks = (view, max = 8) => {
+    const span = view.end - view.start, steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+    const step = steps.find((x) => span / x <= max) || 7200;
+    const out = [];
+    for (let t = Math.ceil(view.start / step) * step; t <= view.end + 1e-9; t += step) out.push({ t, label: R.clock(t) });
+    return { step, ticks: out };
+  };
+  // What a selected range plays: from its start to its end, then stops. Null for a pin.
+  R.sectionOf = (item) => (item && item.placed && item.end !== null && item.end > item.start ? { start: item.start, end: item.end } : null);
+  // The words for a mark's time: "1:05" or "1:05 to 2:10".
+  R.spanLabel = (start, end) => (end === null || end === undefined ? R.clock(start) : R.clock(start) + " to " + R.clock(end));
+
   // The tabs of the session page, with counts; Messages and Reactions only when there is something to show.
   R.tabs = (d) => {
     const t = R.timeline(d);
     const out = [{ id: "timeline", label: "Timeline", count: t.length }, { id: "questions", label: "Questions", count: (d.questions || []).length }, { id: "notes", label: "Notes", count: (d.notes || []).length }];
+    const nClips = t.filter((x) => x.kind === "clip").length;
+    if (nClips) out.splice(1, 0, { id: "clips", label: "Clips", count: nClips });
     if ((d.messages || []).length) out.push({ id: "messages", label: "Messages", count: d.messages.length });
     if (d.reactions && d.reactions.total) out.push({ id: "reactions", label: "Reactions", count: d.reactions.total });
     return out;

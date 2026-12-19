@@ -28,7 +28,7 @@ test('the link and session pages resolve, a folder without its slash is redirect
 });
 
 test('the pages load only their own scripts and never write HTML from data', () => {
-  const pages = [['app/link', ['link/link.js']], ['app/session', ['session/session.js', 'shell.js']], ['app/account', ['account/account.js']], ['app/sessions', ['list.js']], ['app/shared', ['list.js']], ['app', ['app.js', 'demo.js', 'rules.js']], ['app/signin', ['signin/signin.js']]];
+  const pages = [['app/link', ['link/link.js']], ['app/session', ['session/session.js', 'session/timeline.js', 'shell.js']], ['app/account', ['account/account.js']], ['app/sessions', ['list.js']], ['app/shared', ['list.js']], ['app', ['app.js', 'demo.js', 'rules.js']], ['app/signin', ['signin/signin.js']]];
   for (const [dir, js] of pages) {
     const html = fs.readFileSync(path.join(SITE, dir, 'index.html'), 'utf8');
     assert.ok(html.includes('/shared/signin.js'));

@@ -184,3 +184,123 @@ test('the session video: YouTube first, then the cloud copy, else none; browser 
   assert.equal(R.previewStale(undefined, NOW), true);
   assert.match(R.UNPLAYABLE, /Open it in the Greenroom app/);
 });
+
+// ---- the timeline under the video (docs/specs/session-timeline.md)
+const REC = { v: 1, startedAt: 1_000_000, length: 600, pauses: [[1_100_000, 1_130_000]], clips: [{ id: 'c2', start: 300, end: 360 }, { id: 'c1', start: 60, end: 180 }, { id: 'c3', start: 100, end: 200 }],
+  questions: [{ id: 'q1', asked: 90, shows: [[120, 150], [320, null]], answered: 151 }, { id: 'q2', asked: null, shows: [], answered: null }] };
+const TL = {
+  session: { started: 1_000_000, ended: 1_700_000 },
+  recording: REC,
+  notes: [{ id: 'n1', at: 1_050_000, take: 50, takeEnd: 130, text: 'Section: the demo' }, { id: 'n2', at: 1_060_000, take: 70, text: 'A pin' }, { id: 'n3', at: 1_500_000, take: null, text: 'Written when idle' }, { id: 'n4', at: 1_070_000, take: 80, takeEnd: 80, text: 'Zero-length end' }],
+  questions: [{ id: 'q1', at: 1_090_000, text: 'Will it scale to a thousand people?', status: 'answered' }, { id: 'q2', at: 1_000_500, text: 'Asked before recording', status: 'new' }, { id: 'q3', at: 1_300_000, text: 'Not in the recording facts', status: 'new' }],
+};
+
+test('wallToVideo: pauses are taken out, a moment in a pause or outside the recording has no place, unknown pauses mean unknown', () => {
+  assert.equal(R.wallToVideo(1_050_000, REC), 50);
+  assert.equal(R.wallToVideo(1_200_000, REC), 170, '30 s of pause before it');
+  assert.equal(R.wallToVideo(1_110_000, REC), null, 'inside a pause');
+  assert.equal(R.wallToVideo(999_000, REC), null, 'before it began');
+  assert.equal(R.wallToVideo(1_900_000, REC), null, 'after the end');
+  assert.equal(R.wallToVideo(1_050_000, { startedAt: 1_000_000 }), null, 'pauses unknown');
+  assert.equal(R.wallToVideo(1_050_000, { startedAt: 1_000_000, pauses: [] }), 50);
+  assert.equal(R.wallToVideo(1_050_000, null), null);
+});
+
+test('buildModel: clips, question pins and on-screen ranges, notes as pins or sections; the rest are unplaced with a reason, never guessed', () => {
+  const m = R.buildModel(TL);
+  const by = new Map(m.items.map((x) => [x.ref, x]));
+  assert.deepEqual(m.items.filter((x) => x.kind === 'clip').map((x) => [x.label, x.start, x.end]), [['Clip 1', 60, 180], ['Clip 2', 100, 200], ['Clip 3', 300, 360]], 'numbered by start');
+  const q1 = by.get('question:q1');
+  assert.deepEqual(q1.marks, [{ start: 90, end: null, part: 'ask' }, { start: 120, end: 150, part: 'show' }, { start: 320, end: 600, part: 'show' }], 'an open end runs to the end of the recording');
+  assert.equal(by.get('note:n1').end, 130); assert.equal(by.get('note:n2').end, null);
+  assert.equal(by.get('note:n4').end, null, 'an end that is not after the start is a pin');
+  assert.equal(by.get('note:n3').placed, false); assert.match(by.get('note:n3').why, /nothing was recording/);
+  assert.equal(by.get('question:q2').placed, false); assert.match(by.get('question:q2').why, /before the recording began/);
+  // q3 is not in the Mac's facts, but the pauses are known, so its wall time is placed: 1_300_000 is 300 s in, less the 30 s pause
+  assert.equal(by.get('question:q3').start, 270);
+  assert.deepEqual(m.unplaced.map((x) => x.id), ['q2', 'n3'], 'unplaced in the order they happened');
+  assert.equal(m.duration, 600);
+});
+
+test('buildModel: without recording facts questions cannot be placed, and notes with a take still can', () => {
+  const m = R.buildModel({ session: { started: 0, ended: 1e6 }, notes: [{ id: 'n', at: 5, take: 30, text: 'x' }], questions: [{ id: 'q', at: 6, text: 'y' }] });
+  assert.equal(m.placed.length, 1); assert.match(m.unplaced[0].why, /without the recording/);
+  assert.equal(R.buildModel({}).duration, 60);
+  // the real video's length wins, and marks past it are unplaced
+  const short = R.buildModel(TL, { duration: 200 });
+  assert.equal(short.duration, 200);
+  assert.equal(short.items.find((x) => x.id === 'c2').placed, false);
+  assert.match(short.items.find((x) => x.id === 'c2').why, /past the end/);
+  assert.equal(short.items.find((x) => x.id === 'c1').end, 180);
+  assert.equal(R.buildModel(TL, { duration: 150 }).items.find((x) => x.id === 'c1').end, 150, 'a range is cut at the end of the video');
+});
+
+test('relations: a question in a clip, a clip in a note section, partly overlapping clips, what a range holds', () => {
+  const m = R.buildModel(TL);
+  const rel = m.relations;
+  assert.ok(rel.get('question:q1').in.includes('clip:c1'), 'the pin at 90 and the on-screen 120 to 150 are inside clip 1 (60 to 180)');
+  assert.ok(rel.get('clip:c1').has.includes('question:q1'));
+  assert.ok(rel.get('note:n2').in.includes('note:n1') && rel.get('note:n2').in.includes('clip:c1'), 'a pin at 70 is in the 50 to 130 section and in clip 1');
+  assert.ok(rel.get('clip:c1').overlaps.includes('clip:c3') && rel.get('clip:c3').overlaps.includes('clip:c1'), 'clips 60 to 180 and 100 to 200 only partly overlap');
+  assert.ok(!rel.get('clip:c1').has.includes('clip:c3'));
+  assert.ok(rel.get('question:q1').in.includes('clip:c2') === false, 'the 320 to 600 showing is not inside the clip 300 to 360');
+  assert.ok(rel.get('clip:c2').overlaps.includes('question:q1'), 'but they overlap');
+  const chips = R.relationChips('question:q1', rel, new Map(m.items.map((x) => [x.ref, x])));
+  assert.ok(chips.in.some((c) => c.text === 'In clip 1') && chips.in.some((c) => /During note/.test(c.text)));
+  const holds = R.relationChips('clip:c1', rel, new Map(m.items.map((x) => [x.ref, x])));
+  assert.match(holds.has[0].text, /^Holds 1 question, 3 notes?$|^Holds .*question/);
+  assert.deepEqual(R.relationChips('nope', rel, new Map()), { in: [], has: [], overlaps: [] });
+});
+
+test('timeline list: questions now seek when the recording knows where they were; notes carry their end', () => {
+  const t = R.timeline(TL);
+  const q1 = t.find((x) => x.id === 'q1'), q2 = t.find((x) => x.id === 'q2'), n1 = t.find((x) => x.id === 'n1');
+  assert.equal(q1.seek, 90); assert.equal(q2.seek, null); assert.match(q2.why, /before the recording/);
+  assert.equal(n1.seek, 50); assert.equal(n1.end, 130);
+});
+
+test('packRows: overlapping marks stack into rows, touching ones share, a pin takes its width', () => {
+  const marks = [{ ref: 'a', start: 0, end: 10 }, { ref: 'b', start: 5, end: 15 }, { ref: 'c', start: 10, end: 20 }, { ref: 'd', start: 6, end: null }, { ref: 'e', start: 6.5, end: null }];
+  const p = R.packRows(marks, 2);
+  assert.equal(p.at.get('a|0'), 0); assert.equal(p.at.get('b|5'), 1); assert.equal(p.at.get('c|10'), 0, 'starts where a ends');
+  assert.equal(p.at.get('d|6'), 2); assert.equal(p.at.get('e|6.5'), 3, 'two pins closer than a pin width do not cover each other');
+  assert.equal(p.rows, 4);
+  assert.equal(R.packRows([], 1).rows, 1);
+  assert.equal(R.packRows([{ ref: 'a', start: 1, end: null }, { ref: 'b', start: 10, end: null }], 2).rows, 1);
+});
+
+test('laneMarks hides a lane; heat bins reactions by take second and counts the unplaceable apart', () => {
+  const m = R.buildModel(TL);
+  assert.ok(R.laneMarks(m, ['clips']).every((x) => x.lane !== 'clips'));
+  assert.equal(R.laneMarks(m, []).filter((x) => x.ref === 'question:q1').length, 3);
+  const h = R.heat([{ take: 5, n: 3 }, { take: 55, n: 9 }, { take: null, n: 4 }, { take: 9999, n: 1 }], 100, 10);
+  assert.equal(h.bins.length, 10); assert.equal(h.bins[0].n, 3); assert.equal(h.bins[5].n, 9); assert.equal(h.bins[5].h, 1); assert.equal(h.unplaced, 5);
+  assert.equal(R.heat([], 50).top, 0);
+});
+
+test('stepping, the active ranges and the section a range plays', () => {
+  assert.equal(R.stepTo([10, 30, 30, 60], 10, 1), 30); assert.equal(R.stepTo([10, 30, 60], 60, 1), null);
+  assert.equal(R.stepTo([10, 30, 60], 30.2, -1), 10, 'the one you stand on is skipped'); assert.equal(R.stepTo([10, 30], 5, -1), null);
+  const m = R.buildModel(TL);
+  assert.deepEqual(R.activeAt(m, 125).sort(), ['clip:c1', 'clip:c3', 'note:n1', 'question:q1']);
+  assert.deepEqual(R.activeAt(m, 5), []);
+  assert.deepEqual(R.sectionOf(m.items.find((x) => x.id === 'c1')), { start: 60, end: 180 });
+  assert.equal(R.sectionOf(m.items.find((x) => x.id === 'n2')), null);
+  assert.equal(R.sectionOf(m.items.find((x) => x.id === 'n3')), null);
+  assert.equal(R.spanLabel(65, 130), '1:05 to 2:10'); assert.equal(R.spanLabel(65, null), '1:05');
+});
+
+test('zoom and the ruler: fit, zoom keeps the point under the cursor, never past the ends or below 10 s; ticks are round', () => {
+  assert.deepEqual(R.fitView(600), { start: 0, end: 600 });
+  const z = R.zoomView({ start: 0, end: 600 }, 600, 4, 300);
+  assert.deepEqual(z, { start: 225, end: 375 });
+  assert.deepEqual(R.zoomView({ start: 0, end: 600 }, 600, 4, 0), { start: 0, end: 150 });
+  assert.deepEqual(R.zoomView({ start: 0, end: 600 }, 600, 4, 600), { start: 450, end: 600 });
+  assert.equal(R.zoomView({ start: 0, end: 20 }, 600, 100, 10).end - R.zoomView({ start: 0, end: 20 }, 600, 100, 10).start, 10, 'no closer than 10 s');
+  assert.deepEqual(R.zoomView({ start: 100, end: 200 }, 600, 0.001, 150), { start: 0, end: 600 }, 'zooming out stops at fit');
+  assert.deepEqual(R.panView({ start: 450, end: 600 }, 600, 999), { start: 450, end: 600 }); assert.deepEqual(R.panView({ start: 10, end: 60 }, 600, -999), { start: 0, end: 50 });
+  assert.deepEqual(R.revealIn({ start: 0, end: 100 }, 600, 50), { start: 0, end: 100 }); assert.ok(R.revealIn({ start: 0, end: 100 }, 600, 300).end >= 300);
+  assert.equal(R.timeAt(0.5, { start: 100, end: 200 }), 150); assert.equal(R.timeAt(2, { start: 100, end: 200 }), 200); assert.equal(R.fracOf(150, { start: 100, end: 200 }), 0.5);
+  const t = R.rulerTicks({ start: 0, end: 600 }); assert.equal(t.step, 120); assert.deepEqual(t.ticks.map((x) => x.label), ['0:00', '2:00', '4:00', '6:00', '8:00', '10:00']);
+  assert.equal(R.rulerTicks({ start: 3590, end: 3650 }).ticks[0].t % R.rulerTicks({ start: 3590, end: 3650 }).step, 0);
+});

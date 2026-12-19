@@ -1,10 +1,11 @@
 // /app/session/?id=<id>: one saved session (docs/specs/accounts.md A5, A6, A7; workdrive-sharing.md W90 to W92). Header with people and Share; the video on the
-// left (YouTube IFrame API, so a note can seek it; with no YouTube video, the cloud copy in an HTML5 <video> through the server's preview stream); on the right Timeline, Questions, Notes, Messages (only my chats) and Reactions; versions if the session is a package.
+// left (YouTube IFrame API, so a note can seek it; with no YouTube video, the cloud copy in an HTML5 <video> through the server's preview stream); on the right Timeline, Clips, Questions, Notes, Messages (only my chats) and Reactions; versions if the session is a package. Under the video sits the timeline (timeline.js, docs/specs/session-timeline.md): clips, questions, notes and reactions on one clock, every item linked both ways with the lists.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
   let ctx = null, d = null, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
+  let tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
 
   // ---- the YouTube player (IFrame API from www.youtube.com, the frame itself from youtube-nocookie.com). Without the API the plain embed still plays; notes just do not seek.
   let apiPromise = null;
@@ -26,7 +27,7 @@
         videoId, host: "https://www.youtube-nocookie.com", width: "100%", height: "100%",
         playerVars: { rel: 0, playsinline: 1, modestbranding: 1, origin: location.origin },
         events: {
-          onReady: () => { playerReady = true; },
+          onReady: () => { playerReady = true; watchDuration(); },
           onStateChange: (e) => { if (e.data === 1) startTick(); else stopTick(); },
         },
       });
@@ -51,7 +52,7 @@
       if (p.poster) v.poster = p.poster;
       let expires = p.expiresAt, retried = false;
       v.src = p.url;
-      v.addEventListener("play", startTick); v.addEventListener("pause", stopTick); v.addEventListener("ended", stopTick); v.addEventListener("seeked", markNow);
+      v.addEventListener("loadedmetadata", refreshModel); v.addEventListener("durationchange", refreshModel); v.addEventListener("play", startTick); v.addEventListener("pause", stopTick); v.addEventListener("ended", stopTick); v.addEventListener("seeked", markNow);
       v.addEventListener("error", async () => {
         const code = v.error ? v.error.code : 0;
         // The address ran out (or the network blinked): ask for a fresh one once and carry on from where it was. Anything else is a file this browser cannot read.
@@ -71,23 +72,74 @@
       say("Video not available", why, d.session.cloud && d.session.cloud.ready ? macBtn() : null);
     });
   }
-  const startTick = () => { stopTick(); tickTimer = setInterval(markNow, 500); };
+  const startTick = () => { stopTick(); tickTimer = setInterval(markNow, 250); };
   const stopTick = () => { clearInterval(tickTimer); tickTimer = 0; };
+  const ready = () => !!vid || (!!player && playerReady && !!player.getCurrentTime);
+  const nowTime = () => (vid ? vid.currentTime : player.getCurrentTime());
+  const videoDuration = () => { try { if (vid) return Number.isFinite(vid.duration) ? vid.duration : 0; if (player && playerReady && player.getDuration) return Number(player.getDuration()) || 0; } catch (_) {} return 0; };
+  const pauseVideo = () => { if (vid) vid.pause(); else if (player && playerReady) player.pauseVideo(); };
+  const playVideo = () => { if (vid) { const p = vid.play(); if (p && p.catch) p.catch(() => {}); } else if (player && playerReady) player.playVideo(); };
+  const isPlaying = () => (vid ? !vid.paused : !!(player && playerReady && player.getPlayerState && player.getPlayerState() === 1));
+  // YouTube only knows its length a moment after it is ready: look until it does, then draw the timeline on the real length.
+  function watchDuration() { clearInterval(durTimer); let n = 0; durTimer = setInterval(() => { refreshModel(); if (videoDuration() > 0 || ++n > 40) clearInterval(durTimer); }, 500); }
   function markNow() {
-    if (!vid && (!player || !playerReady || !player.getCurrentTime)) return;
-    const t = vid ? vid.currentTime : player.getCurrentTime();
+    if (!ready()) return;
+    const t = nowTime();
+    if (tl) tl.setTime(t);
+    // "Play this section": the video stops when it reaches the end of the range (within a quarter second), or when it was taken somewhere else.
+    if (stopAt !== null) {
+      if (t >= stopAt - 0.05) { const end = stopAt; stopAt = null; pauseVideo(); if (tl) tl.setTime(end); } else if (t < stopFrom - 1 || t > stopAt + 1) stopAt = null;
+    }
     let hit = null;
     for (const x of nowItems) if (x.seek <= t) hit = x;
     for (const x of nowItems) x.node.classList.toggle("now", x === hit);
   }
-  function seek(sec) {
+  // `o.scrub`: a drag on the timeline moves the video without starting it. Anything else (an item, a list row) jumps and plays.
+  function seek(sec, o) {
+    const scrub = !!(o && o.scrub);
+    if (!(o && o.keepStop)) stopAt = null;
     if (vid || cloudNote) {
-      if (cloudNote) { Sh.toast(cloudNote); return; }
-      if (vid.readyState === 0 && !vid.currentSrc) { Sh.toast("The video is still loading."); return; }
-      vid.currentTime = sec; const p = vid.play(); if (p && p.catch) p.catch(() => {}); markNow(); return;
+      if (cloudNote) { if (!scrub) Sh.toast(cloudNote); return; }
+      if (vid.readyState === 0 && !vid.currentSrc) { if (!scrub) Sh.toast("The video is still loading."); return; }
+      vid.currentTime = sec; if (!scrub) playVideo(); markNow(); return;
     }
-    if (!player || !playerReady) { Sh.toast("The video is still loading."); return; }
-    player.seekTo(sec, true); player.playVideo();
+    if (!player || !playerReady) { if (!scrub) Sh.toast(R.videoSource(d.session) === "none" ? "There is no video to jump in yet." : "The video is still loading."); return; }
+    player.seekTo(sec, true); if (!scrub) player.playVideo(); if (tl) tl.setTime(sec);
+  }
+  function playSection(start, end) { seek(start, { keepStop: true }); stopFrom = start; stopAt = end; playVideo(); }
+  function togglePlay() { if (!ready()) { Sh.toast(cloudNote || "The video is still loading."); return; } if (isPlaying()) pauseVideo(); else playVideo(); }
+
+  // ---- the timeline under the video: one model of everything with a place in the video, rebuilt when the real length is known
+  function refreshModel() {
+    if (!tl || !d) return;
+    const dur = videoDuration();
+    if (model && Math.abs(dur - lastDur) < 1 && (dur === 0) === (lastDur === 0)) return;
+    lastDur = dur;
+    model = R.buildModel(d, dur > 0 ? { duration: dur } : {});
+    tl.setModel(model, d.reactions && d.reactions.total ? R.heat(d.reactions.buckets, model.duration) : null);
+    if (selected) tl.select(selected, null);
+    tl.setTime(ready() ? nowTime() : 0);
+    if (tabSelect) tabSelect(activeTab, false);
+  }
+  function timelinePanel() {
+    const m0 = R.buildModel(d, {});
+    if (!m0.items.length && !(d.reactions && d.reactions.total)) { tl = null; model = null; return null; }
+    tl = window.GreenroomTimeline.create({ seek, toggle: togglePlay, playSection, onSelect: (ref, mark) => selectRef(ref, mark), canSeek: R.videoSource(d.session) !== "none" });
+    lastDur = -1; model = null; refreshModel();
+    return tl.el;
+  }
+  // Select an item (from the timeline, a list row or a chip): both sides light up and the list scrolls to it. null clears.
+  function selectRef(ref, mark) {
+    selected = ref;
+    if (tl) tl.select(ref, mark);
+    markList(true);
+  }
+  function markList(scroll) {
+    const panel = document.getElementById("tabpanel"); if (!panel) return;
+    let node = selected ? panel.querySelector('[data-ref="' + selected + '"]') : null;
+    if (selected && !node && tabSelect) { tabSelect("timeline", false); node = document.getElementById("tabpanel").querySelector('[data-ref="' + selected + '"]'); }
+    for (const n of document.querySelectorAll("#tabpanel .item.sel")) n.classList.remove("sel");
+    if (node) { node.classList.add("sel"); if (scroll) node.scrollIntoView({ block: "nearest" }); }
   }
 
   // A saved cloud session with no live room: no notes, questions or video to show.
@@ -249,14 +301,33 @@
 
   // ---- the tabs (right)
   function itemNode(it, canSeek) {
-    const seekable = canSeek && it.seek !== null;
-    // A note shows its take time; a question the time since the session began (close to the video's clock).
-    const since = (it.at - d.session.started) / 1000;
-    const time = it.seek !== null ? R.clock(it.seek) : since >= 0 && since < 86400 ? R.clock(since) : R.timeOf(it.at);
-    const extra = it.kind === "note" ? [R.emoji(it.reactions)].filter(Boolean) : [it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean);
-    const kids = [el("span", { class: "tm" }, time), el("span", { class: "k" }, it.kind === "note" ? "Note" : "Question"), el("span", { class: "x" }, it.text), el("span", { class: "m" }, [it.who + (it.role ? " (" + it.role + ")" : "")].concat(extra).join(" · "))];
-    const node = el(seekable ? "button" : "div", { class: "item", type: seekable ? "button" : null, title: seekable ? "Jump to " + time + " in the video" : null }, ...kids);
-    if (seekable) { node.addEventListener("click", () => seek(it.seek)); nowItems.push({ seek: it.seek, node }); }
+    const placed = it.seek !== null;
+    const by = model ? new Map(model.items.map((x) => [x.ref, x])) : new Map();
+    // A placed item shows its place in the video; one with no reliable place shows the time of day, and says why it is not on the timeline.
+    const time = placed ? R.clock(it.seek) : R.timeOf(it.at);
+    const span = placed && it.end !== null && it.end !== undefined ? R.spanLabel(it.seek, it.end) : "";
+    const extra = it.kind === "note" ? [R.emoji(it.reactions)].filter(Boolean) : it.kind === "question" ? [it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean) : [];
+    const kindWord = it.kind === "note" ? (span ? "Note section" : "Note") : it.kind === "question" ? "Question" : "Clip";
+    const kids = [el("span", { class: "tm", title: placed ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, kindWord + (span ? " · " + span : "")), el("span", { class: "x" }, it.text),
+      el("span", { class: "m" }, (it.kind === "clip" ? [] : [it.who + (it.role ? " (" + it.role + ")" : "")]).concat(extra).filter(Boolean).join(" · "))];
+    if (!placed && it.why) kids.push(el("span", { class: "why" }, "Not on the timeline: " + it.why));
+    const main = el("button", { class: "main", type: "button", title: placed && canSeek ? "Jump to " + time + " in the video" : placed ? "Select" : "Select (no place in the video)" }, ...kids);
+    const node = el("div", { class: "item" + (placed ? " placed" : " unplaced") + (selected === it.ref ? " sel" : ""), "data-ref": it.ref }, main);
+    main.addEventListener("click", () => {
+      const x = by.get(it.ref), m = x && x.marks[0] ? x.marks[0] : null;
+      selectRef(it.ref, m);
+      if (placed && canSeek) seek(it.seek);
+    });
+    // The relations the model found: where it sits inside another item, and what a range holds. Each chip selects the other item.
+    if (model && placed) {
+      const chips = R.relationChips(it.ref, model.relations, by), all = [].concat(chips.in, chips.has, chips.overlaps).slice(0, 4);
+      if (all.length) {
+        const row = el("div", { class: "chips" });
+        for (const c of all) { const b = el("button", { type: "button", class: "rel" }, c.text); b.addEventListener("click", () => { const x = by.get(c.ref); selectRef(c.ref, x && x.marks[0]); if (x && x.start !== null && canSeek) seek(x.start); }); row.append(b); }
+        node.append(row);
+      }
+    }
+    if (placed && canSeek) nowItems.push({ seek: it.seek, node });
     return node;
   }
   function tabBody(tab) {
@@ -264,14 +335,15 @@
     const canSeek = R.videoSource(d.session) !== "none";
     const wrap = el("div", { class: "tabbody" });
     const none = (t) => wrap.append(el("p", { class: "none" }, t));
-    if (tab === "timeline" || tab === "questions" || tab === "notes") {
-      const all = R.timeline(d).filter((x) => tab === "timeline" || (tab === "questions" ? x.kind === "question" : x.kind === "note"));
-      if (!all.length) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No notes were saved for this session." : "No notes or questions were saved for this session.");
+    if (tab === "timeline" || tab === "questions" || tab === "notes" || tab === "clips") {
+      const kind = { questions: "question", notes: "note", clips: "clip" }[tab];
+      const all = R.timeline(d).filter((x) => tab === "timeline" || x.kind === kind);
+      if (!all.length) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No notes were saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No notes, questions or clips were saved for this session.");
       for (const it of all) wrap.append(itemNode(it, canSeek));
-      if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Select a note with a time to jump the video to it."));
+      if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Select an item to jump the video to it. Items with a time of day have no place in the video."));
     } else if (tab === "messages") {
       const now = Date.now();
-      for (const m of d.messages) wrap.append(el("div", { class: "item" }, el("span", { class: "tm" }, R.timeOf(m.at)), el("span", { class: "k" }, m.from + " to " + m.to), el("span", { class: "x" }, m.text), el("span", { class: "m" }, R.dayLabel(m.at, now))));
+      for (const m of d.messages) wrap.append(el("div", { class: "item" }, el("div", { class: "main" }, el("span", { class: "tm" }, R.timeOf(m.at)), el("span", { class: "k" }, m.from + " to " + m.to), el("span", { class: "x" }, m.text), el("span", { class: "m" }, R.dayLabel(m.at, now)))));
       wrap.append(el("p", { class: "hint" }, "Only the chats you were in."));
     } else if (tab === "reactions") {
       const g = R.reactionBars(d.reactions.buckets, d.session.started, d.session.ended);
@@ -306,6 +378,7 @@
       tabs.forEach((t, i) => { buttons[i].setAttribute("aria-selected", t.id === tid ? "true" : "false"); buttons[i].tabIndex = t.id === tid ? 0 : -1; if (t.id === tid && focus) buttons[i].focus(); });
       panel.setAttribute("aria-labelledby", "tab-" + tid); panel.replaceChildren(tabBody(tid)); markNow();
     };
+    tabSelect = select;
     bar.addEventListener("keydown", (e) => {
       const i = tabs.findIndex((t) => t.id === activeTab); let n = -1;
       if (e.key === "ArrowRight") n = (i + 1) % tabs.length; else if (e.key === "ArrowLeft") n = (i - 1 + tabs.length) % tabs.length; else if (e.key === "Home") n = 0; else if (e.key === "End") n = tabs.length - 1;
@@ -318,7 +391,9 @@
   function render() {
     const c = ctx.content;
     document.title = d.session.title + " - Greenroom";
+    tl = null; model = null; tabSelect = null; stopAt = null; clearInterval(durTimer);
     const left = el("div", { class: "left" }, videoPanel());
+    const tlp = timelinePanel(); if (tlp) left.append(tlp);
     if (d.session.cloud) left.append(cloudPanel(), versionsPanel());
     c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));
   }

@@ -54,9 +54,9 @@ final class LibraryClient: ObservableObject {
     }
 
     /// End session on a signed-in Mac: the record goes to the account. One retry; a failure leaves a sentence for Settings.
-    func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName]) async {
+    func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName], recording: [String: Any]? = nil) async {
         guard AccountStore.shared.isSignedIn,
-              let body = AccountRules.saveBody(code: code, title: title, started: started, ended: ended, youtubeID: nil, crew: crew) else { return }
+              let body = AccountRules.saveBody(code: code, title: title, started: started, ended: ended, youtubeID: nil, crew: crew, recording: recording) else { return }
         for attempt in 0..<2 {
             if attempt > 0 { try? await Task.sleep(nanoseconds: 2_000_000_000) }
             guard let r = AccountStore.shared.request("/api/library/sessions", method: "POST", host: hostKey, json: body),

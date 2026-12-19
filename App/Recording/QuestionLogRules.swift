@@ -22,6 +22,13 @@ enum QuestionLogRules {
         return f.string(from: date)
     }
 
+    /// The log's time of day back to a date ("2026-12-16T10:30:12+05:30"); nil when it is not that shape.
+    static func parseTimeOfDay(_ text: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: text)
+    }
+
     /// An event with the take's position (seconds, rounded to the millisecond) and the wall time.
     static func stamped(_ event: QuestionLogEvent, t: Double, now: Date, in zone: TimeZone = .current) -> QuestionLogEvent {
         var e = event

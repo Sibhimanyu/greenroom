@@ -18,16 +18,14 @@
 // private messages are cut down to the chats the reader was in (A6).
 const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
-const PR = require('./packages-rules');
+const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole } = require('./session-access');
 const TL = require('./timeline-rules');
 const PS = require('./package-state');
 const { seqCmp } = require('./ledger-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
-const MAX_PEOPLE = 50;
 const MAX_CREW = 30;
 const GRACE_MS = 10 * 60 * 1000;
 const COUNT_ROWS = 12;
-const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
 const ID_RE = /^m?[0-9]{1,24}$/;
 const YT_RE = /^[A-Za-z0-9_-]{6,20}$/;
 const out = (status, body) => ({ status, body });
@@ -35,7 +33,6 @@ const err = (status, error) => out(status, { error });
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 const sameHash = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-const normEmail = (e) => (typeof e === 'string' && EMAIL_RE.test(e.trim()) ? e.trim().toLowerCase() : '');
 const num = (v) => Number(v) || 0;
 
 // A YouTube id from an id or a pasted link (watch?v=, youtu.be/, embed/, shorts/); '' when it is none of those.
@@ -52,9 +49,6 @@ function youtubeId(v) {
   return YT_RE.test(id) ? id : '';
 }
 
-const parseCrew = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
-const roleOf = (r) => (r === 'operator' ? 'operator' : 'moderator');
-
 function summary(row, mine, role) {
   return {
     id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended),
@@ -65,20 +59,7 @@ function summary(row, mine, role) {
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
 function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock = Date.now }) {
-  async function access(lib, row, me) {
-    if (String(row.owner_id) === me.userId) return 'owner';
-    const email = normEmail(me.email);
-    if (!email) return null;
-    const a = (await lib.select('LibAccess', { session: row.id, email }))[0];
-    return a ? a.role : null;
-  }
-  const crewRole = (row, me) => {
-    const email = normEmail(me.email);
-    const c = parseCrew(row.crew).find((x) => email && normEmail(x.email) === email);
-    return c ? roleOf(c.role) : null;
-  };
-
-  async function save({ lib, me, body, headers, store, now }) {
+  async function save({ lib, access, me, body, headers, store, now }) {
     const code = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
     if (!/^[0-9]{6}$/.test(code)) return err(400, 'bad code');
     const session = store && await store.getSession(code);
@@ -101,15 +82,8 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const have = (await lib.select('LibSession', { code, owner_id: me.userId })).find((r) => num(r.started) === started);
     let id, stored = 'datastore';
     if (have) { id = have.id; await lib.update('LibSession', id, { ...row, youtube_id: yt || have.youtube_id || '' }); } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
-    // Access: the owner and every signed-in crew member. Invited people stay; nobody is added twice.
-    // Operators get Can edit (their Saves come back as versions); moderators can view. The host can still change either.
-    const wanted = [[row.owner_email, 'owner'], ...crew.filter((c) => c.email).map((c) => [c.email, c.role === 'operator' ? 'editor' : 'crew'])].filter(([e]) => e);
-    const existing = await lib.select('LibAccess', { session: id });
-    for (const [email, role] of wanted) {
-      const was = existing.find((a) => a.email === email);
-      if (!was) await lib.insert('LibAccess', { session: id, email, role, invited_by: me.userId });
-      else if (was.role === 'crew' && role === 'editor' && was.id) await lib.update('LibAccess', was.id, { role });
-    }
+    // Access: the owner and every signed-in crew member (session-access.js seedCrew).
+    await access.seedCrew(id, row.owner_email, crew, me.userId);
     // The recording's clips and question spans (T3): a separate write, so a Data Store without the `timeline` column never stops the save above.
     const rec = TL.cleanRecording(body.recording);
     if (rec) { try { await lib.update('LibSession', id, { timeline: JSON.stringify(rec) }); } catch (e) { console.error('library timeline not saved', e && e.message ? e.message : String(e)); } }
@@ -122,31 +96,21 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const thumb = packages && packages.thumbFor && row ? packages.thumbFor({ me, row, pkg: p, now }) : '';
     return { ...PS.cloudView(p, now, mine), versions, ...(thumb ? { thumb } : {}) };
   }
-  // How many people besides the owner can open a session.
-  async function sharedCountOf(lib, id, me) {
-    const own = normEmail(me.email);
-    return (await lib.select('LibAccess', { session: String(id) })).filter((a) => a.role !== 'owner' && a.email !== own).length;
-  }
-
-  async function list({ lib, me, store, now }) {
+  async function list({ lib, access, me, store, now }) {
     const mine = await lib.select('LibSession', { owner_id: me.userId });
     const rows = mine.map((r) => summary(r, true, 'owner'));
     const raw = new Map(mine.map((r) => [String(r.id), r]));
-    const email = normEmail(me.email);
-    if (email) {
-      const grants = await lib.select('LibAccess', { email });
-      for (const g of grants) {
-        if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
-        const r = (await lib.select('LibSession', { id: g.session }))[0];
-        if (r) { rows.push(summary(r, false, g.role)); raw.set(String(r.id), r); }
-      }
+    for (const g of await access.grantedTo(me)) {
+      if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
+      const r = (await lib.select('LibSession', { id: g.session }))[0];
+      if (r) { rows.push(summary(r, false, g.role)); raw.set(String(r.id), r); }
     }
     for (const r of rows) {
       const p = (await lib.select('LibPackage', { session: r.id }))[0];
       r.hasPackage = !!(p && PS.isLive(p));
-      r.canEdit = PR.canEdit(r.role);
+      r.canEdit = canEditRole(r.role);
       if (p) r.cloud = await cloudOf(lib, p, r.mine, now, raw.get(String(r.id)), me);
-      if (r.mine) r.sharedCount = await sharedCountOf(lib, r.id, me);
+      if (r.mine) r.sharedCount = await access.sharedCount(r.id, me);
     }
     rows.sort((a, b) => b.started - a.started);
     // The web app's cards show how many notes and questions a session has: counted for the newest few only (each count is a lookup).
@@ -169,7 +133,8 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     return [...byId.values()].sort((a, b) => a.at - b.at);
   }
 
-  async function detail({ lib, me, row, role, store, now }) {
+  async function detail({ lib, access, me, row, grant, store, now }) {
+    const role = grant.role;
     const from = num(row.started), to = num(row.ended) + GRACE_MS, code = row.code;
     const crew = parseCrew(row.crew);
     const email = normEmail(me.email);
@@ -198,17 +163,17 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       for (const [k, n] of Object.entries(b.counts || {})) { totals[k] = (totals[k] || 0) + num(n); total += num(n); here += num(n); }
       if (here > 0 && series.length < 600) series.push({ t: b.t, take: b.take == null ? null : b.take, n: here });
     }
-    const canShare = role === 'owner' || crewRole(row, me) === 'operator';
+    const canShare = grant.canShare;
     const body = {
       session: { ...summary(row, role === 'owner', role), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
       notes, questions, messages, reactions: { total, byEmoji: totals, buckets: series }, canShare,
       recording: TL.parseRecording(row.timeline),
     };
     const pk = (await lib.select('LibPackage', { session: String(row.id) }))[0];
-    body.session.hasPackage = !!(pk && PS.isLive(pk)); body.session.canEdit = PR.canEdit(role);
+    body.session.hasPackage = !!(pk && PS.isLive(pk)); body.session.canEdit = grant.canEdit;
     if (pk) body.session.cloud = await cloudOf(lib, pk, role === 'owner', now, row, me);
-    if (role === 'owner') body.session.sharedCount = await sharedCountOf(lib, row.id, me);
-    if (canShare) body.people = (await lib.select('LibAccess', { session: row.id })).map((a) => ({ email: a.email, role: a.role, canEdit: PR.canEdit(a.role), mine: String(a.invited_by) === me.userId }));
+    if (grant.isOwner) body.session.sharedCount = await access.sharedCount(row.id, me);
+    if (canShare) body.people = await access.people(row, me);
     return out(200, body);
   }
 
@@ -221,6 +186,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
     const lib = libFor(req);
+    const access = makeSessionAccess({ lib });
     if (isPk) {
       if (!packages) return err(404, 'not found');
       if (method === 'POST') return await packages.create({ lib, me, body: body || {}, headers, now });
@@ -230,49 +196,30 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const parts = (m[1] || '').split('/').filter(Boolean);
     try {
       if (parts.length === 0) {
-        if (method === 'GET') return await list({ lib, me, store, now });
-        if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, me, body: body || {}, headers, store, now }); }
+        if (method === 'GET') return await list({ lib, access, me, store, now });
+        if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, access, me, body: body || {}, headers, store, now }); }
         return err(405, 'method not allowed');
       }
       const id = parts[0];
       if (!ID_RE.test(id)) return err(404, 'not found');
       const row = (await lib.select('LibSession', { id }))[0];
-      const role = row ? await access(lib, row, me) : null;
+      const grant = row ? await access.grantFor(row, me) : null;
       // A session the reader may not see is the same answer as one that is not there.
-      if (!row || !role) return err(404, 'not found');
-      if (parts.length === 1) return method === 'GET' ? await detail({ lib, me, row, role, store, now }) : err(405, 'method not allowed');
-      const isOwner = role === 'owner';
-      const canShare = isOwner || crewRole(row, me) === 'operator';
+      if (!row || !grant) return err(404, 'not found');
+      if (parts.length === 1) return method === 'GET' ? await detail({ lib, access, me, row, grant, store, now }) : err(405, 'method not allowed');
       if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, req, now }) : err(405, 'method not allowed');
-      if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, role, body: body || {}, headers, req, now }) : err(404, 'not found');
+      if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'share' || parts[1] === 'unshare') {
         const del = method === 'DELETE' && parts[1] === 'share';
         if (!del && method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
-        if (parts[1] === 'unshare' || del) { if (!isOwner) return err(403, 'Only the host can remove people.'); } else if (!canShare) return err(403, 'Only the host and the session’s operators can share.');
-        const email = normEmail(del ? decodeURIComponent(parts[2] || '') : (body || {}).email);
-        if (!email) return err(400, 'Give an email address.');
-        const wantRole = (body || {}).role === 'edit' ? 'edit' : 'view';
-        const people = await lib.select('LibAccess', { session: row.id });
-        const have = people.find((a) => a.email === email);
-        if (parts[1] === 'share' && !del) {
-          if (!have) {
-            if (people.length >= MAX_PEOPLE) return err(409, 'This session is shared with the most people it can be (' + MAX_PEOPLE + ').');
-            await lib.insert('LibAccess', { session: row.id, email, role: PR.accessRole(wantRole), invited_by: me.userId });
-          } else if ((have.role === 'invited' || have.role === 'editor') && have.role !== PR.accessRole(wantRole)) {
-            await lib.update('LibAccess', have.id, { role: PR.accessRole(wantRole) });
-          }
-          return out(200, { ok: true });
-        }
-        if (!have) return out(200, { ok: true });
-        if (have.role === 'owner') return err(400, 'The owner stays.');
-        await lib.remove('LibAccess', have.id);
-        return out(200, { ok: true });
+        if (parts[1] === 'unshare' || del) return await access.unshare(row, grant, () => (del ? decodeURIComponent(parts[2] || '') : (body || {}).email));
+        return await access.share(row, grant, (body || {}).email, (body || {}).role);
       }
       if (parts[1] === 'video' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
-        if (!isOwner) return err(403, 'Only the owner can set the video.');
+        if (!grant.canSetVideo) return err(403, 'Only the owner can set the video.');
         const raw = (body || {}).youtube;
         const yt = raw === '' ? '' : youtubeId(String(raw || ''));
         if (raw !== '' && !yt) return err(400, 'That is not a YouTube link.');

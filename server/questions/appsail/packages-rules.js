@@ -27,11 +27,6 @@ function cleanPaths(v) {
   return [...new Set(v)];
 }
 
-// 'view' | 'edit' (default view) -> the LibAccess role, and back.
-const accessRole = (r) => (r === 'edit' ? 'editor' : 'invited');
-const roleName = (accessRoleValue) => (accessRoleValue === 'editor' ? 'edit' : 'view');
-const canEdit = (role) => role === 'owner' || role === 'editor';
-
 const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 const safeName = (n) => (String(n || '').normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-]+$/g, '').slice(0, 60) || 'version');
 // '<UTC stamp>-<by first name>-<safe name>': sorts by time, says who.
@@ -132,4 +127,4 @@ function previewRange(header) {
   return { start, end: Math.min(end, start + CHUNK_BYTES - 1) };
 }
 
-module.exports = { THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, accessRole, roleName, canEdit, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };
+module.exports = { THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };

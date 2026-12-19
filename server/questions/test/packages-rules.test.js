@@ -15,12 +15,6 @@ test('keys, folder ids and paths', () => {
   assert.equal(P.cleanPaths(new Array(201).fill('a').map((x, i) => x + i)), false);
 });
 
-test('roles', () => {
-  assert.equal(P.accessRole('edit'), 'editor'); assert.equal(P.accessRole('view'), 'invited'); assert.equal(P.accessRole(undefined), 'invited');
-  assert.equal(P.roleName('editor'), 'edit'); assert.equal(P.roleName('crew'), 'view');
-  assert.ok(P.canEdit('owner') && P.canEdit('editor')); assert.ok(!P.canEdit('invited') && !P.canEdit('crew') && !P.canEdit(null));
-});
-
 test('version file names and link expiry', () => {
   const ms = Date.UTC(2026, 11, 18, 16, 12, 5, 999);
   assert.equal(P.stamp(ms), '20261218T161205Z');

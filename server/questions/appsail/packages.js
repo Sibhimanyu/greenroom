@@ -22,6 +22,7 @@
 const R = require('./packages-rules');
 const S = require('./package-state');
 const { fromOurPage } = require('./auth');
+const { makeSessionAccess, normEmail } = require('./session-access');
 const { WdError } = require('./workdrive');
 const { Readable, Transform } = require('node:stream');
 
@@ -30,7 +31,6 @@ const err = (status, error, code) => out(status, code ? { error, code } : { erro
 const ID_RE = /^m?[0-9]{1,24}$/;
 const num = (v) => Number(v) || 0;
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
-const normEmail = (e) => (typeof e === 'string' ? e.trim().toLowerCase() : '');
 const WD_TROUBLE = 'Zoho WorkDrive did not answer. Try again.';
 const TREE_TTL_MS = 60 * 1000;
 const MAX_DOWNLOAD_BYTES = 2500000;
@@ -149,7 +149,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     const started = at > 0 && at <= now + HOUR ? at : now;
     const len = Math.max(0, Math.floor(num(body.lengthSeconds)));
     const s = await lib.insert('LibSession', { code: '', owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email), title, started, ended: started + len * 1000, youtube_id: '', crew: '[]' });
-    if (me.email) await lib.insert('LibAccess', { session: s.id, email: normEmail(me.email), role: 'owner', invited_by: me.userId });
+    await makeSessionAccess({ lib }).seedCrew(s.id, normEmail(me.email), [], me.userId);   // the owner's own access row
     await lib.insert('LibPackage', { session: s.id, owner_id: me.userId, pkg_key: key, title, folder_id: '', dc: '', size: 0, length_s: len, updated: now, created: now, state: 'pending', committed: 0, up_done: 0, up_total: 0, up_at: now, poster_id: '' });
     return out(200, { id: s.id, existing: false, ...(s.stored === 'memory' ? { stored: 'memory' } : {}) });
   }
@@ -160,7 +160,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     for (const v of await lib.select('LibVersion', { session: String(row.id) })) await lib.remove('LibVersion', v.id);
     await lib.remove('LibPackage', pkg.id);
     if (!row.code) {   // a package-only session has nothing else in it
-      for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
+      await makeSessionAccess({ lib }).revokeAll(row.id);
       await lib.remove('LibSession', row.id);
     }
   }
@@ -218,21 +218,20 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     const packages = [];
     for (const p of rows) {
       const versions = (await lib.select('LibVersion', { session: String(p.session) })).length;
-      const own = normEmail(me.email);
-      const shared = (await lib.select('LibAccess', { session: String(p.session) })).filter((a) => a.role !== 'owner' && a.email !== own).length;
+      const shared = await makeSessionAccess({ lib }).sharedCount(p.session, me);
       packages.push({ id: String(p.session), ...S.cloudView(p, now, true), title: p.title || '', versions, sharedCount: shared });
     }
     packages.sort((a, b) => b.updated - a.updated);
     return out(200, { packages });
   }
 
-  async function info({ lib, row, role, now = clock() }) {
+  async function info({ lib, row, grant, now = clock() }) {
     const pkg = await packageOf(lib, row.id);
     if (!pkg) return out(200, { package: null, versions: [] });
     const versions = await lib.select('LibVersion', { session: String(row.id) });
     versions.sort((a, b) => num(b.saved) - num(a.saved));
     return out(200, {
-      package: { title: pkg.title || row.title, ownerName: row.owner_name || '', updated: num(pkg.updated), size: num(pkg.size), lengthSeconds: num(pkg.length_s), canEdit: R.canEdit(role), ready: S.isLive(pkg), state: S.derive(pkg, now).state },
+      package: { title: pkg.title || row.title, ownerName: row.owner_name || '', updated: num(pkg.updated), size: num(pkg.size), lengthSeconds: num(pkg.length_s), canEdit: grant.canEdit, ready: S.isLive(pkg), state: S.derive(pkg, now).state },
       versions: versions.map((v) => ({ id: v.id, name: v.name, by: v.by_name || v.by_email || '', at: num(v.saved), size: num(v.size) })),
     });
   }
@@ -255,11 +254,8 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   }
 
   // ---- web preview (W127 and on): a signed address for the best video, and the proxy that serves it.
-  const hasAccess = async (lib, row, c) => {
-    if (String(row.owner_id) === String(c.u)) return true;
-    const email = normEmail(c.e);
-    return !!email && !!(await lib.select('LibAccess', { session: String(row.id), email }))[0];
-  };
+  // A ticket's claims say who asked; whether they still may is decided again by session-access.js on every request.
+  const hasAccess = async (lib, row, c) => !!(await makeSessionAccess({ lib }).grantFor(row, { userId: c.u, email: c.e }));
   const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
   async function preview({ lib, me, row, req, now }) {
     const pkg = await packageOf(lib, row.id);
@@ -386,9 +382,9 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     arr.push(now); rates.set(userId, arr);
     return true;
   }
-  async function saveVersion({ lib, me, row, role, body, headers, req, now }) {
+  async function saveVersion({ lib, me, row, grant, body, headers, req, now }) {
     const g = writeGate(me, headers); if (g) return g;
-    if (!R.canEdit(role)) return err(403, 'You can view this session but not save changes to it.');
+    if (!grant.canEdit) return err(403, 'You can view this session but not save changes to it.');
     const pkg = await packageOf(lib, row.id);
     if (!pkg || !S.isLive(pkg)) return err(404, 'not found');
     const text = body && body.text;
@@ -423,10 +419,10 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     return out(200, { ok: true });
   }
 
-  // parts = what follows ".../package". ctx: {lib, me, row, role, headers, body, req, now}
+  // parts = what follows ".../package". ctx: {lib, me, row, grant, headers, body, req, now}
   async function handle(method, parts, ctx) {
     try {
-      const own = ctx.role === 'owner';
+      const own = ctx.grant.canManagePackage;
       if (parts.length === 0) {
         return method === 'GET' ? await info(ctx) : err(405, 'method not allowed');
       }

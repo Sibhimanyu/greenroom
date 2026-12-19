@@ -8,6 +8,7 @@
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
 //   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
 //   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
+//   /api/account/connections/... Connections: WorkDrive's state and the encrypted own-app credentials (connections.js)
 //   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
@@ -27,6 +28,7 @@ const { makeAuth } = require('./auth');
 const { makeLib, makeMemory } = require('./libstore');
 const { makeLibrary } = require('./library');
 const { makeWorkDrive } = require('./workdrive');
+const { makeConnections } = require('./connections');
 const { makePackages } = require('./packages');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
@@ -43,6 +45,7 @@ const auth = makeAuth({ libFor });
 // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
 const cohost = makeCohost({ requireSignIn: true });
 const workdrive = makeWorkDrive({ auth, libFor });
+const connections = makeConnections({ auth, libFor });
 const packages = makePackages({ libFor, workdrive });
 const library = makeLibrary({ auth, libFor, packages, crewFor: (...codes) => cohost.crewOf(...codes) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
@@ -86,12 +89,14 @@ async function api(req, res, url) {
   if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/')) {
     // A saved edit version is the one big body (up to 2,000,000 characters of JSON text).
     const big = /^\/api\/library\/sessions\/[0-9m]+\/package\/versions\/?$/.test(url.pathname);
-    const body = req.method === 'POST' ? await readBody(req, big ? 3000000 : 20000) : {};
+    const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req, big ? 3000000 : 20000) : {};
     if (body === null) return json(res, 400, { error: 'bad request' });
     try {
       const kind = url.pathname.startsWith('/api/account/') ? 'account' : url.pathname.startsWith('/api/workdrive/') ? 'workdrive' : 'library';
       const query = Object.fromEntries(url.searchParams);
-      const r = kind === 'account'
+      const r = kind === 'account' && url.pathname.startsWith('/api/account/connections')
+        ? await connections.handle({ method: req.method, path: url.pathname, req, body })
+        : kind === 'account'
         ? await auth.handle({ method: req.method, path: url.pathname, req, query, body, ip: clientIp(req), limits })
         : kind === 'workdrive'
           ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })

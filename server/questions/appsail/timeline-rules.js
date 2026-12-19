@@ -9,7 +9,7 @@ const MAX_CLIPS = 100;
 const MAX_QUESTIONS = 300;
 const MAX_SHOWS = 20;
 const MAX_PAUSES = 200;
-const MAX_JSON = 60000;
+const MAX_JSON = 9900;   // LibSession.timeline is a Text column: 10,000 characters on Catalyst
 const ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
 
 const sec = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e6 ? Math.round(v * 1000) / 1000 : null);

@@ -627,9 +627,9 @@ test('role capabilities: operators run everything, moderators only the questions
   ['host', 'operator'].forEach((r) => assert.strictEqual(R.can(r, 'preview'), true, r + ' preview'));
 });
 
-test('role words and the default: no role from an older Mac is an operator', () => {
+test('role words and the default: no role, or an unknown one, is the least privileged (moderator)', () => {
   assert.deepStrictEqual(['host', 'operator', 'moderator'].map(R.roleLabel), ['Host', 'Operator', 'Moderator']);
-  assert.strictEqual(R.roleOf(undefined), 'operator'); assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf('weird'), 'operator');
+  assert.strictEqual(R.roleOf(undefined), 'moderator'); assert.strictEqual(R.roleOf('operator'), 'operator'); assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf('weird'), 'moderator'); assert.strictEqual(R.roleOf('host'), 'host');
   assert.strictEqual(R.youText('moderator'), 'You · Moderator');
   assert.match(R.NEEDS_OPERATOR, /needs an operator/);
 });
@@ -639,7 +639,7 @@ test('seats: 2 operators at once; moderators have no cap and show a plain count'
   assert.strictEqual(R.seatsLeft([], 'operator'), 2); assert.strictEqual(R.seatsLeft([], 'moderator'), Infinity, 'no cap on moderators');
   assert.strictEqual(R.seatsLeft(crew(1, 3), 'operator'), 1); assert.strictEqual(R.seatsLeft(crew(1, 3), 'moderator'), Infinity);
   assert.strictEqual(R.seatsLeft(crew(2, 0), 'operator'), 0); assert.strictEqual(R.seatsLeft(crew(5, 0), 'operator'), 0, 'never below zero');
-  assert.strictEqual(R.seatsLeft([{}], 'operator'), 1, 'no role counts as operator');
+  assert.strictEqual(R.seatsLeft([{}], 'operator'), 2, 'no role counts as moderator, so it takes no operator seat');
   assert.strictEqual(R.seatsLeft(crew(0, 40), 'moderator'), Infinity); assert.strictEqual(R.seatsLeft(null, 'bogus'), 0);
   assert.strictEqual(R.seatsText(crew(2, 3)), 'Operators 2 of 2 · Moderators 3');
 });
@@ -650,9 +650,9 @@ test('a moderator\'s top bar reads the recording as words', () => {
   assert.strictEqual(R.recordReadout({ recording: false }, '0:00'), 'Not recording');
 });
 
-test('peer list carries each person\'s role (none means operator)', () => {
+test('peer list carries each person\'s role (none means moderator)', () => {
   const l = R.peerList('Meera S', [{ id: 'a', name: 'A', role: 'moderator' }, { id: 'b', name: 'B' }], 'me', null);
-  assert.deepStrictEqual(l.map((p) => p.role), ['host', 'moderator', 'operator']);
+  assert.deepStrictEqual(l.map((p) => p.role), ['host', 'moderator', 'moderator']);
 });
 
 // ---------- crew sync (docs/specs/crew-catalyst-sync.md)
@@ -789,7 +789,7 @@ test('roles: the UI gates with can(); a 403 for an operator action has fixed wor
   assert.strictEqual(R.can('moderator', 'notes'), true); assert.strictEqual(R.can('moderator', 'messages'), true);
   assert.strictEqual(R.NEEDS_OPERATOR, 'That needs an operator.');
   assert.strictEqual(R.failText(403, R.NEEDS_OPERATOR), 'That needs an operator.');
-  assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf(undefined), 'operator');
+  assert.strictEqual(R.roleOf('moderator'), 'moderator'); assert.strictEqual(R.roleOf(undefined), 'moderator');
 });
 
 test('shell: phone, tablet rail or desktop from the window size, landscape phones fold too', () => {
@@ -906,4 +906,20 @@ test('notes as sections: a note with an end says so, "ends" and "canEnd" follow 
   assert.match(rows[1].takeText, /^at /);
   assert.deepEqual(R.noteChangeBody({ kind: 'noteEnd', cid: 'k' }), { cid: 'k', end: true });
   assert.deepEqual(R.noteChangeBody({ kind: 'noteEndClear', cid: 'k' }), { cid: 'k', end: false });
+});
+
+test('the crew page and the server agree on roles: same capabilities per role, same default (the server is the source of truth)', () => {
+  for (const role of ['host', 'operator', 'moderator']) {
+    assert.deepStrictEqual([...R.CAPS[role]].sort(), [...A.CAPS[role]].sort(), role + ' capabilities differ between site/cohost/rules.js and appsail/cohost-rules.js');
+  }
+  assert.deepStrictEqual(Object.keys(R.CAPS).sort(), Object.keys(A.CAPS).sort());
+  assert.deepStrictEqual([...A.ROLES].sort(), ['moderator', 'operator']);
+  assert.strictEqual(A.DEFAULT_ROLE, 'moderator');
+  for (const unknown of [undefined, null, '', 'weird', 'cohost']) assert.strictEqual(R.roleOf(unknown), A.DEFAULT_ROLE, 'unknown role ' + String(unknown));
+  for (const r of A.ROLES) assert.strictEqual(R.roleOf(r), r);
+  // The owner's decision: moderators show questions and the join card; they never see the picture.
+  for (const cap of ['questions', 'questionShow', 'joinCard', 'audience']) assert.ok(A.can('moderator', cap) && R.can('moderator', cap), cap);
+  for (const cap of ['preview', 'levels', 'fullPreview', 'record']) assert.ok(!A.can('moderator', cap) && !R.can('moderator', cap), cap);
+  // Every server action gate is a capability both sides know.
+  for (const cap of new Set(Object.values(A.ACTION_CAP))) for (const role of ['host', 'operator', 'moderator']) assert.strictEqual(R.can(role, cap), A.can(role, cap), role + ' ' + cap);
 });

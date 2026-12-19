@@ -208,8 +208,11 @@ const NEEDS_OPERATOR = 'That needs an operator.';
 const NEEDS_SIGNIN = 'Sign in to run the show.';   // an operator whose crew session is not bound to a signed-in user (accounts.md A1)
 const SIGNIN_CODE = 'signin_required';
 const OPERATORS_SEE_PICTURE = 'Only operators see the live picture.';   // moderators never get the preview, thumbnails or levels
-const MOD_CAPS = ['questions', 'notes', 'messages', 'preview', 'joinCard'];   // a moderator shows the join card too (stage-cohost.md, Two people at once)
-const OP_CAPS = MOD_CAPS.concat(['record', 'layout', 'screen', 'slides', 'presenter', 'projector', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']);
+// Capabilities. Most name an /action type's gate (ACTION_CAP below); `questionShow`, `audience`, `rename` and `addPresenter` gate buttons on the
+// crew page only (no server action behind them), listed here so the page's table (site/cohost/rules.js) and this one are the same list:
+// test/cohost-page.test.js loads both and compares them per role. A moderator never has `preview` or `levels` (the live picture is operators only).
+const MOD_CAPS = ['questions', 'questionShow', 'notes', 'messages', 'audience', 'joinCard'];   // a moderator shows questions and the join card too (stage-cohost.md C10, Two people at once)
+const OP_CAPS = MOD_CAPS.concat(['rename', 'preview', 'record', 'layout', 'screen', 'slides', 'presenter', 'addPresenter', 'projector', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']);
 const CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
 const can = (role, cap) => (CAPS[role] || []).includes(cap);
 // The capability each /action type needs (every type in ACTIONS has one: tested). `addSlide` is the server's own upload action.

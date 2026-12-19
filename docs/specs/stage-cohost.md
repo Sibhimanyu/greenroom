@@ -267,7 +267,7 @@ Several operators and moderators plus the host act together. The rules, in one p
 
 Status: page built in the localhost demo (`/cohost/?role=moderator#demo`, operator by default); server and Mac not built.
 
-"Crew" is the word for everyone helping (tentative); the path stays `/cohost/`. Each person in the `cohosts` list gets `role: "operator" | "moderator"` (none from an older Mac means operator); the host is `"host"`. The page learns its own role from the join answer and, live, from the list. A role change rebuilds the layout.
+"Crew" is the word for everyone helping (tentative); the path stays `/cohost/`. Each person in the `cohosts` list gets `role: "operator" | "moderator"` (none, or one we do not know, means moderator: the least privileged role, same on the server and the page); the host is `"host"`. The page learns its own role from the join answer and, live, from the list. A role change rebuilds the layout.
 
 | | Host | Operator (at most 2 at once) | Moderator (no product cap; a safety ceiling of 200) |
 |---|---|---|---|

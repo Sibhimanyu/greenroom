@@ -29,9 +29,12 @@ enum LedgerRules {
         var seq: Int
     }
 
+    /// A whole number from JSON. The service sends a `seq` (a ROWID, about 5.3e16: past 2^53) as a DECIMAL STRING, which parses straight to Int64
+    /// with no Double in between; a JSON number is taken too (an old answer), only when it is an integer.
     private static func whole(_ any: Any?) -> Int? {
+        if let s = any as? String { return s.isEmpty || s.count > 19 || !s.allSatisfy({ $0 >= "0" && $0 <= "9" }) ? nil : Int(s) }
         guard let n = any as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
-        return n.intValue
+        return n.doubleValue == Double(n.int64Value) ? Int(exactly: n.int64Value) : nil
     }
 
     /// The records of a `GET /<code>/records` answer (every kind), in `seq` order, minus the ones already mirrored (`seen` holds their keys).

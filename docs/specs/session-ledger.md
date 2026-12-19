@@ -116,12 +116,20 @@ S1 **Key by the session, never the room code.** Room codes are reused over time.
 code is only the lookup that finds the current session (`team.js`). Old `CrewNote`/`CrewMessage` rows are keyed by the room code and are read under it (L9).
 `LibSession` rows will carry the same key in phase 2.
 
-S2 **The cursor is the row's ROWID, not a counter.** No process allocates numbers. `seq` (on the wire and on the page) is the ROWID the insert returns. Catch-up is
+S2 **The cursor is the row's ROWID, not a counter.** No process allocates numbers. `seq` (on the wire and on the page) is the ROWID the insert returns, as a decimal string. Catch-up is
 `WHERE code = ? AND ROWID > ? ORDER BY ROWID` in pages of 300 (ZCQL's limit). Concurrent inserts can commit out of ROWID order (a row can appear *below* a cursor a reader
 already holds), so every catch-up also returns the **newest 50 rows again** (the overlap) and readers dedupe by id and `seq`/`ver`. A page's loop ends when an answer has nothing
 past its cursor (`Rules.newRecords`), so the overlap never makes it spin. The Mac does the same (`LedgerRules.newCount`). The stream's replay (`?records=`) has no overlap; every
-connect also runs the catch-up. **Open item:** pages hold the cursor as a JS number, so a ROWID must stay below 2^53 (about 9.0e15). Confirm the ROWIDs on Development and
-Production; if they are larger, the cursor must travel as a string (one place: `ledger-rules.js toSeq`, which refuses an unsafe id).
+connect also runs the catch-up.
+
+**The cursor is a decimal STRING end to end (decided 2026-12-19).** Development ROWIDs look like `53069000530566407` (about 5.3e16), above 2^53 (about 9.0e15), so a JS
+number would collapse neighbours (`Number("53069000530566407") === Number("53069000530566408")`). So: `seq` is a digit string in every JSON body (`record.seq`, `last`,
+`records/done {seq}`), in the SSE `id:` line, in `?after=` / `?records=` and `Last-Event-ID`. Server: `ledger-rules.js` `toSeq` (digits only; a Number past 2^53 is refused, never
+guessed), `seqCmp` / `seqGt` / `seqMax` (length first, then lexicographic: no BigInt in the hot path), `cursorOf` (a client's cursor, `'0'` when it is not digits, which is also what
+keeps it safe inside the ZCQL `ROWID > <digits>`). Page (`cohost/rules.js`): `seqCmp`, `seqGt`, `seqMax`, `isSeq`; the store's `last` starts as `"0"`; nothing calls `Number()` on a
+seq. Mac: `CrewRules.whole` / `LedgerRules.whole` parse a string straight to Int64 (no Double); `crew.json` `lastSeq` is an Int64 that encodes exactly; `doneBody` sends a string.
+The action and ack numbers of the stage stream are small counters and stay numbers (`parseAfter` ignores anything that big, so a `Last-Event-ID` taken from a record frame never
+skips an action). The unused `SessionEvent.seq` column is still written as 0. Tests use real-size ids (`53069000530566407` vs `...408`) on the server, the page and the Mac.
 
 S3 **Versions are insert-only rows.** Nothing is updated in place. The latest version of an item is the row with the highest `ver`, ties to the higher ROWID. Before a new
 version of an existing item the ledger reads that item's versions from the store (one small query) so `ver` keeps climbing across instances. Idempotency by `cid` is checked in

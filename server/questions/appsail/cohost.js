@@ -53,7 +53,7 @@ const { makeLedger } = require('./ledger');
 const { makeLocalFanout } = require('./fanout');
 
 // ?records=<seq> on a stream asks for the records after seq to be replayed (absent: none, the page pulls GET /records).
-const recordsAfterOf = (q) => (q && q.records !== undefined && /^\d+$/.test(String(q.records)) ? parseInt(q.records, 10) : null);
+const recordsAfterOf = (q) => (q && q.records !== undefined && /^\d+$/.test(String(q.records)) ? L.cursorOf(q.records) : null);   // a digit string
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
 
@@ -160,7 +160,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
   // ---- Crew records on the session ledger (session-ledger.md; the page-facing shapes and calls are still crew-catalyst-sync.md K2/K3).
   // room.key is the session key (never the room code); `room.recs` only keeps what the Mac said it has (K4.2).
-  const newRecs = () => ({ doneSeq: 0 });
+  const newRecs = () => ({ doneSeq: '0' });
   const loadRecords = (room, store) => ledger.load(room.key, store, room.storeCode);
   const serial = (room, fn) => ledger.serial(room.key, fn);
   // A person's records after `after` (their notes and their own messages; the host also gets every other kind of event), as the pages know them.
@@ -588,13 +588,13 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (method !== 'GET') return err(404, 'not found');
           if (crew && !C.rateOk(crew.rate.polls, now, C.RATE.pollsPerMinute)) return err(429, 'Slow down a little, then try again.');
           try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { return err(503, 'Try again in a moment.'); }
-          const after = C.parseAfter(query, {});
+          const after = L.cursorOf(query && query.after);   // a digit string: the cursor is past 2^53
           const all = recordsFor(room, actor.id, isHost, after);
           const cut = all.length > C.RECORDS_PER_CALL;
           const records = cut ? all.slice(0, C.RECORDS_PER_CALL) : all;
           // `last` is the cursor to ask from next (a ROWID): the newest row there is, or where a cut answer stopped. Rows just under the cursor that committed late
           // come back in the overlap of the next answer; the reader dedupes by id and seq. `state`: every live value with the time it was set.
-          return out(200, { records, last: cut ? records[records.length - 1].seq : Math.max(after, ledger.last(room.key)), state: ledger.states(room.key) });
+          return out(200, { records, last: cut ? records[records.length - 1].seq : L.seqMax(after, ledger.last(room.key)), state: ledger.states(room.key) });
         }
         if (method !== 'POST') return err(404, 'not found');
         if (b === 'note' && rest.length > 1 && !(rest.length === 2 && rest[1] === 'react')) return err(404, 'not found');
@@ -705,7 +705,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (b === 'records' && c === 'done' && method === 'POST') {
           const seq = C.parseDoneSeq(body);
           if (seq === null) return err(400, 'bad seq');
-          room.recs.doneSeq = Math.max(room.recs.doneSeq, seq);
+          room.recs.doneSeq = L.seqMax(room.recs.doneSeq, seq);
           return out(200, { ok: true, done: room.recs.doneSeq });
         }
         if (b === 'remove' && method === 'POST') {

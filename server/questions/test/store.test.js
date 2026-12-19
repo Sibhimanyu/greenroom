@@ -34,3 +34,25 @@ test('createSession rethrows every other failure, so a session is never silently
     assert.equal(rows.length, 0);
   }
 });
+
+test('ledger rows: the ROWID cursor is sent to the query as the digit string and comes back a string (a ROWID is past 2^53)', async () => {
+  const queries = [];
+  const mk = (n) => ({ SessionEvent: { ROWID: String(53069000530566407n + BigInt(n)), code: 'abc', eid: 'e' + n, kind: 'note', ver: '1', by_id: 'u', data: '{}', deleted: 'false', at: '1' } });
+  const fake = { initialize: () => ({
+    zcql: () => ({ executeZCQLQuery: async (q) => { queries.push(q); return q.includes('DESC') ? [mk(1), mk(0)] : [mk(1)]; } }),
+    datastore: () => ({ table: () => ({ insertRow: async (r) => ({ ROWID: '53069000530566408' }) }) }),
+  }) };
+  const orig = Module._load;
+  Module._load = function (request, ...rest) { return request === 'zcatalyst-sdk-node' ? fake : orig.call(this, request, ...rest); };
+  delete require.cache[require.resolve('../appsail/store')];
+  const { storeFor } = require('../appsail/store');
+  Module._load = orig;
+  const store = storeFor({});
+  const rows = await store.listSessionEvents('abc', { after: '53069000530566407', overlap: 50 });
+  assert.ok(queries[0].includes('ROWID > 53069000530566407'), queries[0]);
+  assert.deepStrictEqual(rows.map((r) => r.seq), ['53069000530566407', '53069000530566408']);
+  // a cursor that is not digits never reaches the query
+  await store.listSessionEvents('abc', { after: "1; DROP" });
+  assert.ok(!queries[queries.length - 1].includes('DROP'));
+  assert.deepStrictEqual(await store.insertSessionEvent('abc', { eid: 'x', kind: 'note', ver: 1, cid: '', by: { id: 'u' }, to: '', at: 1, data: {}, deleted: false }), { seq: '53069000530566408' });
+});

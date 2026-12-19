@@ -304,7 +304,7 @@ function storeFor(req) {
     async insertSessionEvent(key, ev) {
       try {
         const row = await withRetry(() => ds.table('SessionEvent').insertRow(LR.rowFromEvent(key, ev)));
-        return { seq: LR.toSeq(row && row.ROWID) || 0 };   // the ROWID is the cursor (an auto-increment bigint)
+        return { seq: LR.toSeq(row && row.ROWID) || '0' };   // the ROWID is the cursor: a decimal STRING (it is past 2^53)
       } catch (e) {
         if (!crewMissing(e)) throw e;
         warnOnce('SessionEvent', e);
@@ -313,8 +313,8 @@ function storeFor(req) {
     },
     // The session's events by ROWID: those after `after`, plus (overlap > 0) the newest `overlap` rows whatever their ROWID, because an insert that
     // committed late can sit below the cursor. Everything when `after` is 0 and there is no overlap.
-    async listSessionEvents(key, { after = 0, overlap = 0 } = {}) {
-      const cursor = /^[0-9]{1,20}$/.test(String(after)) ? String(after) : '0';
+    async listSessionEvents(key, { after = '0', overlap = 0 } = {}) {
+      const cursor = LR.cursorOf(after);   // a digit string only, so it is safe inside the query and never a Number
       const seen = new Map();
       const read = async (where, order, max) => {
         for (let from = 0; from < max; from += 300) {
@@ -330,7 +330,7 @@ function storeFor(req) {
       };
       await read(cursor === '0' ? '' : ` AND ROWID > ${cursor}`, 'ASC', 100000);
       if (overlap > 0 && cursor !== '0') await read('', 'DESC', Math.min(300, Math.floor(overlap)));
-      return [...seen.values()].sort((a, b) => a.seq - b.seq);
+      return [...seen.values()].sort((a, b) => LR.seqCmp(a.seq, b.seq));
     },
     // Every stored version of one item (a handful of rows).
     async listSessionEventVersions(key, eid) {

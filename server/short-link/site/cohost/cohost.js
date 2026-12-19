@@ -400,12 +400,12 @@
     lastCatch = Date.now();
     for (let i = 0; i < 6; i++) {
       const cursor = recs.last;
-      const r = await api("GET", "/" + code + "/records?after=" + cursor);
+      const r = await api("GET", "/" + code + "/records?after=" + encodeURIComponent(cursor));
       if (!r.ok || !r.body) return;
       const list = r.body.records || [];
       list.forEach((x) => onRecord(x, true));   // the answer repeats the newest rows (the overlap): upserting by id and seq makes that harmless
       if (r.body.state) onLiveAll(r.body.state);
-      if (Number.isFinite(r.body.last) && r.body.last > recs.last) recs = Object.assign({}, recs, { last: r.body.last });
+      if (R.isSeq(r.body.last) && R.seqGt(r.body.last, recs.last)) recs = Object.assign({}, recs, { last: r.body.last });
       if (!R.newRecords(list, cursor).length) return;
     }
   }

@@ -15,7 +15,10 @@ const L = require('./ledger-rules');
 const OVERLAP = 50;
 const hasEvents = (s) => !!s && typeof s.insertSessionEvent === 'function' && typeof s.listSessionEvents === 'function';
 const hasStates = (s) => !!s && typeof s.upsertSessionState === 'function' && typeof s.listSessionState === 'function';
-const newer = (a, b) => a.ver > b.ver || (a.ver === b.ver && a.seq > b.seq);
+const { seqCmp, seqGt } = L;
+const has = (q) => !!q && q !== '0';   // a real seq (a digit string; '0' = none yet)
+const bySeq = (a, b) => seqCmp(a.seq, b.seq);
+const newer = (a, b) => a.ver > b.ver || (a.ver === b.ver && seqGt(a.seq, b.seq));
 
 // onEvent(key, event): a version was stored (or found written by another instance). onState(key, stateKey, value, seq, at): a live value changed.
 // Both run at once; saving a state never delays them.
@@ -25,7 +28,7 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
   function sess(key) {
     let s = sessions.get(key);
     if (!s) {
-      s = { pub: 0, mem: 0, byEid: new Map(), cids: new Map(), dups: new Set(), counts: new Map(), rec: [], states: new Map(), loaded: false, loading: null, refreshedAt: 0, refreshing: null, chain: Promise.resolve(), persist: Promise.resolve() };
+      s = { pub: '0', mem: '0', byEid: new Map(), cids: new Map(), dups: new Set(), counts: new Map(), rec: [], states: new Map(), loaded: false, loading: null, refreshedAt: 0, refreshing: null, chain: Promise.resolve(), persist: Promise.resolve() };
       sessions.set(key, s);
     }
     return s;
@@ -33,19 +36,19 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
   // Takes a version in. Returns true when it was new here.
   function absorb(s, ev, cidBy = ev.by.id) {
     const have = s.byEid.get(ev.eid);
-    if (have && have.ver === ev.ver && have.seq === ev.seq) return false;
-    if (have && have.ver === ev.ver && have.seq && ev.seq && have.cid === ev.cid && ev.cid) return false;
+    if (have && have.ver === ev.ver && have.seq === ev.seq && has(ev.seq)) return false;
+    if (have && have.ver === ev.ver && has(have.seq) && has(ev.seq) && have.cid === ev.cid && ev.cid) return false;
     if (!have) s.counts.set(ev.kind, (s.counts.get(ev.kind) || 0) + 1);
     if (!have || newer(ev, have)) s.byEid.set(ev.eid, ev);
     if (ev.kind.startsWith('rec.') && !s.rec.some((x) => x.seq === ev.seq && x.eid === ev.eid)) s.rec.push(ev);
-    if (ev.seq > s.pub) s.pub = ev.seq;
-    if (ev.seq > s.mem) s.mem = ev.seq;
+    if (seqGt(ev.seq, s.pub)) s.pub = ev.seq;
+    if (seqGt(ev.seq, s.mem)) s.mem = ev.seq;
     if (ev.cid) {
       const k = cidBy + ':' + ev.cid;
       const first = s.cids.get(k);
       if (!first) s.cids.set(k, { eid: ev.eid, seq: ev.seq });
       else if (first.eid !== ev.eid) {   // two instances made the same write: the earlier row stays, the later one is hidden
-        if (ev.seq < first.seq) { s.dups.add(first.eid); s.cids.set(k, { eid: ev.eid, seq: ev.seq }); } else s.dups.add(ev.eid);
+        if (seqCmp(ev.seq, first.seq) < 0) { s.dups.add(first.eid); s.cids.set(k, { eid: ev.eid, seq: ev.seq }); } else s.dups.add(ev.eid);
       }
     }
     return true;
@@ -78,7 +81,7 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
           }
         }
         if (hasEvents(store)) for (const ev of await store.listSessionEvents(key)) events.push({ ev, cidBy: ev.by.id });
-        events.sort((a, b) => a.ev.seq - b.ev.seq);
+        events.sort((a, b) => bySeq(a.ev, b.ev));
         for (const x of events) absorb(s, x.ev, x.cidBy);
         if (hasStates(store)) for (const st of await store.listSessionState(key)) mergeState(key, s, st, false);
         s.loaded = true; s.refreshedAt = clock();
@@ -97,7 +100,7 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
       s.refreshing = (async () => {
         const rows = await store.listSessionEvents(key, { after: s.pub, overlap: OVERLAP });
         s.refreshedAt = clock();
-        for (const ev of rows.sort((a, b) => a.seq - b.seq)) if (absorb(s, ev)) publishEvent(key, ev, true);
+        for (const ev of rows.sort(bySeq)) if (absorb(s, ev)) publishEvent(key, ev, true);
         if (hasStates(store)) for (const st of await store.listSessionState(key)) mergeState(key, s, st, true);
       })().finally(() => { s.refreshing = null; });
     }
@@ -131,13 +134,13 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
       for (const e of await store.listSessionEventVersions(key, ev.eid)) absorb(s, e);
       prev = s.byEid.get(ev.eid);
     }
-    const out = { ...ev, ver: prev ? prev.ver + 1 : 1, seq: 0 };
+    const out = { ...ev, ver: prev ? prev.ver + 1 : 1, seq: '0' };
     let memory = false;
     if (hasEvents(store)) {
       const r = await store.insertSessionEvent(key, out);
-      if (r === false) memory = true; else if (r && r.seq) out.seq = r.seq;
+      if (r === false) memory = true; else if (r && has(r.seq)) out.seq = r.seq;
     }
-    if (!out.seq) out.seq = s.mem + 1;   // memory only: this process numbers it (a store without ROWIDs, or a table not made yet)
+    if (!has(out.seq)) out.seq = L.seqNext(s.mem);   // memory only: this process numbers it (a store without ROWIDs, or a table not made yet)
     absorb(s, out);
     publishEvent(key, out);
     return { event: out, memory };
@@ -158,11 +161,11 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
     const s = sessions.get(key);
     if (!s) return [];
     const all = [...s.byEid.values()].filter((e) => !s.dups.has(e.eid) && L.visibleTo(e, personId, isHost) && (!pageOnly || L.isPageKind(e)));
-    const tail = new Set(overlap ? all.slice().sort((a, b) => b.seq - a.seq).slice(0, OVERLAP) : []);
-    return all.filter((e) => e.seq > after || tail.has(e)).sort((a, b) => a.seq - b.seq);
+    const tail = new Set(overlap ? all.slice().sort((a, b) => bySeq(b, a)).slice(0, OVERLAP) : []);
+    return all.filter((e) => seqGt(e.seq, after) || tail.has(e)).sort(bySeq);
   }
-  const last = (key) => { const s = sessions.get(key); return s ? s.pub : 0; };
-  const all = (key) => { const s = sessions.get(key); return s ? [...s.byEid.values()].filter((e) => !s.dups.has(e.eid)).sort((a, b) => a.seq - b.seq) : []; };
+  const last = (key) => { const s = sessions.get(key); return s ? s.pub : '0'; };
+  const all = (key) => { const s = sessions.get(key); return s ? [...s.byEid.values()].filter((e) => !s.dups.has(e.eid)).sort(bySeq) : []; };
   const recEvents = (key) => { const s = sessions.get(key); return s ? s.rec.slice() : []; };
 
   // A message another instance published (through the fan-out): into memory, nothing re-published. Ignored for a session this process has not loaded

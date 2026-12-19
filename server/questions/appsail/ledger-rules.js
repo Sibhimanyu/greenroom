@@ -20,19 +20,43 @@ function sessionKey(session) {
   return session && session.code ? String(session.code) : '';
 }
 const isKey = (k) => typeof k === 'string' && /^[0-9a-z]{1,16}$/.test(k);
-// The cursor is the row's ROWID (a bigint). Pages keep it as a JS number, so it must be a safe integer; a ROWID past 2^53 is the open item
-// in the spec (it would need string cursors). Returns the number, or null when it is not safe.
-const toSeq = (rowid) => { const n = Number(rowid); return Number.isSafeInteger(n) && n > 0 ? n : null; };
+// The cursor is the row's ROWID (a bigint, about 5.3e16 on Development: past 2^53). It is a DECIMAL STRING everywhere (never a Number),
+// compared by length then lexicographically (digits only, no leading zeros).
+const SEQ_RE = /^[1-9][0-9]{0,19}$/;
+const isSeq = (v) => typeof v === 'string' && SEQ_RE.test(v);
+// A ROWID (string, number or bigint) as a normalized digit string, or null. A Number past 2^53 has already lost digits, so it is refused.
+const toSeq = (rowid) => {
+  if (typeof rowid === 'bigint') return rowid > 0n ? rowid.toString() : null;
+  if (typeof rowid === 'number') return Number.isSafeInteger(rowid) && rowid > 0 ? String(rowid) : null;
+  if (typeof rowid !== 'string' || !/^[0-9]{1,20}$/.test(rowid)) return null;
+  const t = rowid.replace(/^0+/, '');
+  return t || null;
+};
+// -1, 0, 1. Anything that is not a seq counts as '0' (before everything).
+const seqCmp = (a, b) => {
+  const x = toSeq(a) || '0', y = toSeq(b) || '0';
+  return x.length !== y.length ? (x.length < y.length ? -1 : 1) : (x === y ? 0 : (x < y ? -1 : 1));
+};
+const seqGt = (a, b) => seqCmp(a, b) > 0;
+const seqMax = (a, b) => (seqCmp(a, b) >= 0 ? (toSeq(a) || '0') : (toSeq(b) || '0'));
+// A client-sent cursor (query string, Last-Event-ID, JSON number or string) as a digit string; anything else is '0' (from the start).
+const cursorOf = (raw) => {
+  if (raw === undefined || raw === null) return '0';
+  if (typeof raw === 'number') return Number.isSafeInteger(raw) && raw > 0 ? String(raw) : '0';
+  return toSeq(String(raw).trim()) || '0';
+};
+// The next counter value when this process numbers events itself (memory fallback): a string, +1.
+const seqNext = (s) => (BigInt(toSeq(s) || '0') + 1n).toString();
 
 // ---- records <-> events
 // `actor` is who made THIS version (an edit by the host is the host's version of someone else's note): it is the event's `by`. A note's own
 // author rides in `data.author`.
 function eventFromRecord(rec, { ver = 1, cid = '', actor = null } = {}) {
   if (rec.kind === 'message') {
-    return { seq: rec.seq, eid: rec.id, kind: 'message', ver, cid, by: { ...rec.from }, to: rec.to, at: rec.at, take_ms: null, end_ms: null, take_no: null, data: { text: rec.text }, deleted: false };
+    return { seq: String(rec.seq || 0), eid: rec.id, kind: 'message', ver, cid, by: { ...rec.from }, to: rec.to, at: rec.at, take_ms: null, end_ms: null, take_no: null, data: { text: rec.text }, deleted: false };
   }
   return {
-    seq: rec.seq, eid: rec.id, kind: 'note', ver, cid, by: { ...(actor || rec.by) }, to: '', at: rec.at,
+    seq: String(rec.seq || 0), eid: rec.id, kind: 'note', ver, cid, by: { ...(actor || rec.by) }, to: '', at: rec.at,
     take_ms: rec.take == null ? null : rec.take * 1000, end_ms: rec.takeEnd == null ? null : rec.takeEnd * 1000, take_no: null,
     data: { author: { ...rec.by }, text: rec.text, editedAt: rec.editedAt == null ? null : rec.editedAt, reactions: rec.reactions || {} }, deleted: rec.deleted === true,
   };
@@ -100,7 +124,7 @@ function rowFromEvent(code, ev) {
 }
 function eventFromRow(x) {
   return {
-    seq: toSeq(x.ROWID) || 0, eid: x.eid, kind: x.kind, ver: Number(x.ver) || 1, cid: x.cid || '', by: { id: x.by_id, name: x.by_name || '', role: x.by_role || '' },
+    seq: toSeq(x.ROWID) || '0', eid: x.eid, kind: x.kind, ver: Number(x.ver) || 1, cid: x.cid || '', by: { id: x.by_id, name: x.by_name || '', role: x.by_role || '' },
     to: x.to_id || '', at: Number(x.at) || 0, take_ms: posOrNull(x.take_ms), end_ms: posOrNull(x.end_ms), take_no: posOrNull(x.take_no),
     data: parseJson(x.data), deleted: x.deleted === true || x.deleted === 'true',
   };
@@ -109,7 +133,7 @@ function eventFromRow(x) {
 // ---- recording time from the rec.* events (L4). `events` are any events; only rec.* count. Wall clock = the server's `at`.
 // Returns ms of recording at `wallMs` (running stretches only), or null when no take had started by then.
 function takeMsAt(events, wallMs) {
-  const recs = events.filter((e) => e.kind.startsWith('rec.') && e.at <= wallMs).sort((a, b) => a.seq - b.seq);
+  const recs = events.filter((e) => e.kind.startsWith('rec.') && e.at <= wallMs).sort((a, b) => seqCmp(a.seq, b.seq));
   let total = 0, since = null, started = false;
   for (const e of recs) {
     if (e.kind === 'rec.start') { started = true; total = 0; since = e.at; }
@@ -177,6 +201,6 @@ function validateProducerEvent(body) {
 const stateFrame = (key, value, seq, at) => ({ key, value, seq, at });
 
 module.exports = {
-  sessionKey, isKey, toSeq, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
+  sessionKey, isKey, toSeq, isSeq, seqCmp, seqGt, seqMax, cursorOf, seqNext, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
   takeMsAt, cleanState, publicState, recordingFromSnapshot, sameState, validateProducerEvent, stateFrame,
 };

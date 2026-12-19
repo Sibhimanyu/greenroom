@@ -13,15 +13,19 @@ const { makeBus } = require('../appsail/bus');
 const { makeCohost } = require('../appsail/cohost');
 const { handle } = require('../appsail/core');
 
+// Real-size ROWIDs (Development gives about 5.3e16, past 2^53): the cursor is a decimal string, S(n) is the n-th row's.
+const BASE = 53069000530566406n;
+const S = (n) => String(BASE + BigInt(n));
+
 // A shared "Data Store": several ledgers (instances) can use the same one. ROWID order = insert order.
 function sharedStore() {
   const s = { events: [], states: [], rowid: 0, failState: false, lateHold: [] };
   return Object.assign(s, {
-    async insertSessionEvent(key, ev) { const seq = ++s.rowid; s.events.push({ ...JSON.parse(JSON.stringify(ev)), seq, key }); return { seq }; },
-    async listSessionEvents(key, { after = 0, overlap = 0 } = {}) {
+    async insertSessionEvent(key, ev) { const seq = S(++s.rowid); s.events.push({ ...JSON.parse(JSON.stringify(ev)), seq, key }); return { seq }; },
+    async listSessionEvents(key, { after = '0', overlap = 0 } = {}) {
       const mine = s.events.filter((e) => e.key === key);
-      const list = after ? mine.filter((e) => e.seq > after).concat(overlap ? mine.slice(-overlap) : []) : mine;
-      return [...new Map(list.map((e) => [e.seq, JSON.parse(JSON.stringify(e))])).values()].sort((a, b) => a.seq - b.seq);
+      const list = after && after !== '0' ? mine.filter((e) => L.seqGt(e.seq, after)).concat(overlap ? mine.slice(-overlap) : []) : mine;
+      return [...new Map(list.map((e) => [e.seq, JSON.parse(JSON.stringify(e))])).values()].sort((a, b) => L.seqCmp(a.seq, b.seq));
     },
     async listSessionEventVersions(key, eid) { return s.events.filter((e) => e.key === key && e.eid === eid).map((e) => JSON.parse(JSON.stringify(e))); },
     async upsertSessionState(key, k, value, seq, updated) { if (s.failState) throw new Error('store down'); s.states = s.states.filter((x) => !(x.code === key && x.key === k)); s.states.push({ code: key, key: k, value, seq, updated }); return true; },
@@ -39,9 +43,9 @@ test('seq is the row id: it grows with every version, in the order they were sto
   const a = await led.append(KEY, store, note('n1', 'one'));
   const b = await led.append(KEY, store, note('n2', 'two'));
   const c = await led.append(KEY, store, { ...note('n1', 'one, fixed', who('ana'), { cid: 'edit-1' }) });
-  assert.deepStrictEqual([a.event.seq, b.event.seq, c.event.seq], [1, 2, 3]);
+  assert.deepStrictEqual([a.event.seq, b.event.seq, c.event.seq], [S(1), S(2), S(3)]);
   assert.deepStrictEqual([a.event.ver, b.event.ver, c.event.ver], [1, 1, 2], 'a change is a new version of the same eid');
-  assert.deepStrictEqual(led.since(KEY, 0, { isHost: true }).map((e) => [e.eid, e.ver]), [['n2', 1], ['n1', 2]], 'readers get the latest version of each eid');
+  assert.deepStrictEqual(led.since(KEY, '0', { isHost: true }).map((e) => [e.eid, e.ver]), [['n2', 1], ['n1', 2]], 'readers get the latest version of each eid');
 });
 
 test('the same cid from the same person is the same write; another person with that cid is another write', async () => {
@@ -75,7 +79,7 @@ test('versions are rows, never updates: the highest ver wins, ties go to the lat
   await led.append(KEY, store, note('n1', 'v1'));
   await led.append(KEY, store, note('n1', 'v2', who('ana'), { cid: 'e2' }));
   // another instance wrote a version 2 as well (it did not know about ours)
-  store.events.push({ ...note('n1', 'v2 elsewhere', who('ana'), { cid: 'e3' }), ver: 2, seq: ++store.rowid, key: KEY });
+  store.events.push({ ...note('n1', 'v2 elsewhere', who('ana'), { cid: 'e3' }), ver: 2, seq: S(++store.rowid), key: KEY });
   const fresh = makeLedger();
   await fresh.load(KEY, store);
   assert.strictEqual(fresh.latest(KEY, 'n1').data.text, 'v2 elsewhere');
@@ -105,13 +109,13 @@ test('catch-up: after=<seq> brings what is newer AND the overlap, and a refresh 
   await other.load(KEY, store);
   // a row that committed LATE: it got a row id below a cursor the reader already holds (simulate: lower seq pushed after seq 6)
   await mine.append(KEY, store, note('n6', 'six'));
-  store.events.push({ ...note('late', 'late one'), ver: 1, seq: 3.5, key: KEY });   // ROWID 3.5: sorts between 3 and 4 but arrives after 6
+  store.events.push({ ...note('late', 'late one'), ver: 1, seq: S(0), key: KEY });   // a ROWID below every row the reader holds, but it arrives after 6
   await other.refresh(KEY, store, { force: true });
   assert.deepStrictEqual(seen.map((x) => x[0]).sort(), ['late', 'n6'], 'found by the refresh, announced to this process only (foreign)');
   assert.ok(seen.every((x) => x[1]));
-  const after = other.since(KEY, 6, { isHost: true });
+  const after = other.since(KEY, S(6), { isHost: true });
   assert.ok(after.some((e) => e.eid === 'late'), 'the overlap hands the late row to a reader whose cursor is past it');
-  assert.strictEqual(other.last(KEY), 6);
+  assert.strictEqual(other.last(KEY), S(6));
 });
 
 test('live state: the push carries the value at once, saving comes after and a failed save never blocks or undoes the push', async () => {
@@ -445,4 +449,65 @@ test('ask page: a dead stream is one that has been silent for 45 s; backoff grow
   assert.strictEqual(G.liveShown(list, { id: '9' }).known, false, 'a question the page has not read yet: read the list once');
   assert.deepStrictEqual(G.liveShown(list, { id: null }).list.map((q) => q.status), ['new', 'new']);
   assert.strictEqual(G.liveShown(list, { id: null }).known, true);
+});
+
+test('real-size cursors: a ROWID past 2^53 is a decimal string and is compared as a number-free string', async () => {
+  // two ids a Number cannot tell apart
+  assert.strictEqual(Number('53069000530566407'), Number('53069000530566408'));
+  assert.strictEqual(L.toSeq('53069000530566407'), '53069000530566407');
+  assert.strictEqual(L.toSeq(53069000530566407), null, 'a Number past 2^53 has lost digits already: refused, never guessed');
+  assert.strictEqual(L.toSeq(53069000530566407n), '53069000530566407');
+  assert.strictEqual(L.toSeq('007'), '7');
+  assert.strictEqual(L.toSeq('12x'), null);
+  assert.strictEqual(L.seqCmp('53069000530566407', '53069000530566408'), -1);
+  assert.strictEqual(L.seqCmp('53069000530566408', '53069000530566407'), 1);
+  assert.strictEqual(L.seqCmp('53069000530566407', '53069000530566407'), 0);
+  assert.strictEqual(L.seqCmp('999999999999999', '1000000000000000'), -1, 'by length first');
+  assert.strictEqual(L.seqCmp('0', '5'), -1);
+  assert.strictEqual(L.seqMax('53069000530566407', '53069000530566408'), '53069000530566408');
+  assert.strictEqual(L.cursorOf('53069000530566407'), '53069000530566407');
+  assert.strictEqual(L.cursorOf(undefined), '0');
+  assert.strictEqual(L.cursorOf('x'), '0');
+  assert.strictEqual(L.cursorOf(53069000530566407), '0', 'a lossy Number is not a cursor');
+  assert.strictEqual(L.seqNext('53069000530566407'), '53069000530566408');
+  assert.deepStrictEqual(L.eventFromRow({ ROWID: '53069000530566407', eid: 'a', kind: 'note', ver: '1', by_id: 'x', data: '{}', deleted: 'false' }).seq, '53069000530566407');
+  // the ledger: the cursor distinguishes row +1, and catch-up from the first row returns only the second
+  const store = sharedStore();
+  store.rowid = 0;
+  const led = makeLedger();
+  const a = await led.append(KEY, store, note('n1', 'one'));
+  const b = await led.append(KEY, store, note('n2', 'two'));
+  assert.deepStrictEqual([a.event.seq, b.event.seq], ['53069000530566407', '53069000530566408']);
+  assert.strictEqual(led.last(KEY), '53069000530566408');
+  assert.deepStrictEqual(led.since(KEY, a.event.seq, { isHost: true, overlap: false }).map((e) => e.eid), ['n2']);
+  assert.deepStrictEqual(led.since(KEY, b.event.seq, { isHost: true, overlap: false }), []);
+  // a record carries the string, JSON keeps it a string
+  const rec = L.recordFromEvent(b.event);
+  assert.strictEqual(JSON.parse(JSON.stringify(rec)).seq, '53069000530566408');
+  // the memory fallback (a store with no ROWIDs) counts in strings too
+  const mem = makeLedger();
+  const m1 = await mem.append(KEY, {}, note('n1', 'one'));
+  const m2 = await mem.append(KEY, {}, note('n2', 'two'));
+  assert.deepStrictEqual([typeof m1.event.seq, L.seqCmp(m2.event.seq, m1.event.seq)], ['string', 1]);
+});
+
+test('crew page: real-size cursors stay strings; +1 on a ROWID a Number cannot tell apart is still news', () => {
+  const R = require('../../short-link/site/cohost/rules.js');
+  const a = '53069000530566407', b = '53069000530566408';
+  assert.strictEqual(R.seqCmp(a, b), -1);
+  assert.strictEqual(R.seqGt(b, a), true);
+  assert.strictEqual(R.seqGt(a, a), false);
+  assert.strictEqual(R.seqCmp('999999999999999', '1000000000000000'), -1);
+  assert.strictEqual(R.seqMax(a, b), b);
+  assert.strictEqual(R.isSeq(53069000530566407), false, 'a Number past 2^53 has lost digits');
+  assert.deepStrictEqual(R.newRecords([{ seq: a }, { seq: b }], a).map((x) => x.seq), [b]);
+  assert.strictEqual(R.newRecords([{ seq: a }, { seq: b }], b).length, 0);
+  let s = R.recStore();
+  assert.strictEqual(s.last, '0');
+  const rec = (seq, text) => ({ kind: 'note', id: 'n1', seq, text, at: 1, by: { id: 'u' }, deleted: false });
+  s = R.recIngest(s, rec(a, 'one'));
+  assert.strictEqual(s.last, a);
+  s = R.recIngest(s, rec(b, 'two'));
+  assert.deepStrictEqual([s.last, s.notes.n1.text], [b, 'two']);
+  assert.strictEqual(R.recIngest(s, rec(a, 'stale')).notes.n1.text, 'two', 'the older ROWID never overwrites, though a Number could not tell them apart');
 });

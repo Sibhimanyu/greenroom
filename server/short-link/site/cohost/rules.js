@@ -487,14 +487,20 @@
 
   // ---------- Crew records from the server (docs/specs/crew-catalyst-sync.md K2, K3): notes and messages arrive as `record` events and from
   // GET /records?after=<seq>. Each carries the record's full latest form, so the page only upserts by id; a tombstone (`deleted: true`) hides a note
-  // and a later record with `deleted: false` brings it back. The store is {notes: {id: rec}, messages: {id: rec}, last: seq, any: bool}.
-  Rules.recStore = () => ({ notes: {}, messages: {}, last: 0, any: false });
+  // and a later record with `deleted: false` brings it back. The store is {notes: {id: rec}, messages: {id: rec}, last: seq (a digit string), any: bool}.
+  // A seq is the row's ROWID: a DECIMAL STRING (about 5.3e16, past 2^53, so a Number would lose digits). Never Number() it; compare with these.
+  const seqOf = (v) => (typeof v === "string" && /^[1-9][0-9]{0,19}$/.test(v) ? v : (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? String(v) : "0"));
+  Rules.isSeq = (v) => seqOf(v) !== "0";   // a lossy Number (past 2^53) is not a seq
+  Rules.seqCmp = (a, b) => { const x = seqOf(a), y = seqOf(b); return x.length !== y.length ? (x.length < y.length ? -1 : 1) : (x === y ? 0 : (x < y ? -1 : 1)); };
+  Rules.seqGt = (a, b) => Rules.seqCmp(a, b) > 0;
+  Rules.seqMax = (a, b) => (Rules.seqCmp(a, b) >= 0 ? seqOf(a) : seqOf(b));
+  Rules.recStore = () => ({ notes: {}, messages: {}, last: "0", any: false });
   Rules.recIngest = (store, rec) => {
     const s = store || Rules.recStore();
     if (!rec || rec.id == null || (rec.kind !== "note" && rec.kind !== "message")) return s;
     const bucket = rec.kind === "note" ? "notes" : "messages", cur = s[bucket][rec.id];
-    const last = Number.isFinite(rec.seq) && rec.seq > s.last ? rec.seq : s.last;
-    if (cur && Number.isFinite(cur.seq) && Number.isFinite(rec.seq) && rec.seq <= cur.seq) return last === s.last ? s : Object.assign({}, s, { last });
+    const last = Rules.isSeq(rec.seq) && Rules.seqGt(rec.seq, s.last) ? seqOf(rec.seq) : s.last;
+    if (cur && Rules.isSeq(cur.seq) && Rules.isSeq(rec.seq) && Rules.seqCmp(rec.seq, cur.seq) <= 0) return last === s.last ? s : Object.assign({}, s, { last });
     return Object.assign({}, s, { [bucket]: Object.assign({}, s[bucket], { [rec.id]: rec }), last, any: true });
   };
   Rules.recIngestAll = (store, list) => (list || []).reduce((s, r) => Rules.recIngest(s, r), store || Rules.recStore());
@@ -535,7 +541,7 @@
     return st;
   };
   // A catch-up answer repeats the newest rows (the overlap): only rows past the cursor count as news (the loop stops when there are none).
-  Rules.newRecords = (list, cursor) => (list || []).filter((x) => x && Number.isFinite(x.seq) && x.seq > cursor);
+  Rules.newRecords = (list, cursor) => (list || []).filter((x) => x && Rules.isSeq(x.seq) && Rules.seqGt(x.seq, cursor));
   // Tombstones stay in the list (noteRows hides them), so a restore has its words.
   Rules.recNotes = (store) => Object.keys((store && store.notes) || {}).map((k) => store.notes[k]);
   // The notes the page shows: the records once any arrived, else the snapshot's `notes` (a Mac from before the records).

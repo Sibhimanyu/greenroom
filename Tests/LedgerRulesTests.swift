@@ -22,6 +22,17 @@ final class LedgerRulesTests: XCTestCase {
         XCTAssertEqual(L.startCount(in: text), 1)
     }
 
+    /// A ROWID (about 5.3e16, past 2^53) arrives as a decimal string and keeps every digit; two rows a Double cannot tell apart stay two rows.
+    func testRealSizeSeqsAsStrings() {
+        let json = #"{"records":[{"id":"n1","seq":"53069000530566407","kind":"note"},{"id":"n1","seq":"53069000530566408","kind":"note"}],"last":"53069000530566408"}"#
+        let lines = L.mirrorLines(from: Data(json.utf8), seen: [])
+        XCTAssertEqual(lines.map(\.key), ["n1#53069000530566407", "n1#53069000530566408"])
+        XCTAssertEqual(L.seqs(in: Data(json.utf8)), [53_069_000_530_566_407, 53_069_000_530_566_408])
+        XCTAssertEqual(L.newCount(seqs: L.seqs(in: Data(json.utf8)), cursor: 53_069_000_530_566_407), 1, "+1 is still news")
+        XCTAssertEqual(L.newCount(seqs: L.seqs(in: Data(json.utf8)), cursor: 53_069_000_530_566_408), 0)
+        XCTAssertEqual(L.seenKeys(in: lines.map(\.json).joined(separator: "\n")), Set(lines.map(\.key)))
+    }
+
     func testSeqsOfEveryKind() {
         XCTAssertEqual(L.seqs(in: answer([rec("n1", 4), rec("e1", 9, kind: "rec.stop")])), [4, 9])
     }

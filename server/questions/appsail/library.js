@@ -20,6 +20,7 @@ const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
 const PR = require('./packages-rules');
 const TL = require('./timeline-rules');
+const { seqCmp } = require('./ledger-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_PEOPLE = 50;
 const MAX_CREW = 30;
@@ -157,7 +158,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
   // Latest version of every crew record (one row per version, highest seq wins); deleted notes drop out.
   function latest(items) {
     const byId = new Map();
-    for (const it of items || []) { const r = it && it.record; if (r && (!byId.has(r.id) || byId.get(r.id).seq < r.seq)) byId.set(r.id, r); }
+    for (const it of items || []) { const r = it && it.record; if (r && (!byId.has(r.id) || seqCmp(byId.get(r.id).seq, r.seq) < 0)) byId.set(r.id, r); }
     return [...byId.values()].sort((a, b) => a.at - b.at);
   }
 

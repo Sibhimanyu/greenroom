@@ -896,3 +896,14 @@ test('hot switch: only a presenter card that is not standing by shows the live p
   assert.strictEqual(R.cardSub({ isPresenter: true, onAir: true }), 'Showing');
   assert.strictEqual(R.cardSub({ id: 's' }), 'Slide');
 });
+
+test('notes as sections: a note with an end says so, "ends" and "canEnd" follow the take clock, and the outbox bodies are end true/false', () => {
+  const R = require('../../short-link/site/cohost/rules.js');
+  const me = { id: 'u1' }, by = { id: 'u1', name: 'Ana', role: 'operator' };
+  const rows = R.noteRows([{ id: 'a', by, text: 'x', at: 1, take: 65, takeEnd: 130 }, { id: 'b', by, text: 'y', at: 2, take: 70 }, { id: 'c', by, text: 'z', at: 3, take: null }], me, {});
+  assert.deepEqual(rows.map((r) => [r.ends, r.canEnd]), [[true, false], [false, true], [false, false]]);
+  assert.match(rows[0].takeText, /from 01:05 to 02:10 in the take/);
+  assert.match(rows[1].takeText, /^at /);
+  assert.deepEqual(R.noteChangeBody({ kind: 'noteEnd', cid: 'k' }), { cid: 'k', end: true });
+  assert.deepEqual(R.noteChangeBody({ kind: 'noteEndClear', cid: 'k' }), { cid: 'k', end: false });
+});

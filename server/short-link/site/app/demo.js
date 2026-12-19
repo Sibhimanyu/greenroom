@@ -26,6 +26,42 @@
 
   const NOTES = [["Meera Iyer", "operator", "Intro landed well. Slides in sync.", 22, { "👍": 2 }], ["Tomas Berg", "moderator", "Question about pricing tiers, pick up after the demo.", 140, { "👍": 1 }], ["Meera Iyer", "operator", "Camera two is soft here, fix before the recording is shared.", 305, {}], ["Tomas Berg", "moderator", "Great answer on the roadmap.", 612, { "❤️": 3 }], ["Meera Iyer", "operator", "Cut this part from the highlights.", 905, {}], ["Tomas Berg", "moderator", "Wrap-up: three action items, owners named.", 1480, { "👍": 4 }]];
   const QS = [["Sam", "Will the new tier include audience polls?", 3, "answered"], ["", "Is the recording available afterwards?", 5, "answered"], ["Priya", "How do crew members get in?", 2, "new"], ["", "Can we use our own logo on the stage?", 1, "new"], ["Jon", "What happens if the Wi-Fi drops mid-session?", 4, "answered"], ["", "Does it work with Teams?", 0, "new"], ["Lena", "Any plan for Windows?", 6, "new"], ["", "Where do the notes go?", 1, "answered"], ["Ravi", "Can viewers react with emoji?", 2, "answered"]];
+  // The two rich sessions (docs/specs/session-timeline.md T8): 302 on the 90 second sample clip, 101 on a long YouTube video. Seconds are on the recording's own clock.
+  //   Between them: overlapping clips, a question inside a clip, a note section spanning a question, point notes, a question that was on screen twice,
+  //   reactions, an item written when nothing recorded, a question asked before the recording began.
+  const N = (id, by, role, text, take, takeEnd, at) => ({ id, by, role, text, take, ...(takeEnd ? { takeEnd } : {}), at, reactions: id === "n1" ? { "👍": 2 } : id === "n3" ? { "❤️": 3 } : {} });
+  function rich(s) {
+    const t0 = s.started, short = s.id === "302", k = short ? 1 : 48;   // the long one is the same shape, 48 times slower
+    const T = (x) => Math.round(x * k);
+    const notes = [
+      N("n0", "Meera Iyer", "operator", "Intro landed well. Slides in sync.", T(4), 0, t0 + T(4) * 1000),
+      N("n1", "Tomas Berg", "moderator", "Pricing section: pause on the tiers slide until the questions are done.", T(22), T(48), t0 + T(22) * 1000),
+      N("n2", "Meera Iyer", "operator", "Camera two is soft here.", T(40), 0, t0 + T(40) * 1000),
+      N("n3", "Tomas Berg", "moderator", "Roadmap answer, reuse for the highlights.", T(66), T(80), t0 + T(66) * 1000),
+      N("n4", "Meera Iyer", "operator", "Checking the lights before we start (not recording yet).", null, 0, t0 - 40000),
+      N("n5", "Tomas Berg", "moderator", "Wrap-up: three action items, owners named.", T(86), 0, t0 + T(86) * 1000),
+    ];
+    const questions = [
+      { id: "q0", text: "Will the new tier include audience polls?", name: "Sam", votes: 3, status: "answered", at: t0 + T(12) * 1000 },
+      { id: "q1", text: "Is the recording available afterwards?", name: "", votes: 5, status: "answered", at: t0 + T(30) * 1000 },
+      { id: "q2", text: "How do crew members get in?", name: "Priya", votes: 2, status: "answered", at: t0 + T(44) * 1000 },
+      { id: "q3", text: "Can we use our own logo on the stage?", name: "", votes: 1, status: "new", at: t0 - 90000 },
+    ];
+    const recording = {
+      v: 1, startedAt: t0, length: T(90), pauses: [],
+      clips: [{ id: "c1", start: T(8), end: T(30) }, { id: "c2", start: T(20), end: T(50) }, { id: "c3", start: T(62), end: T(84) }],
+      questions: [
+        { id: "q0", asked: T(12), shows: [[T(24), T(38)]], answered: T(39) },
+        { id: "q1", asked: T(30), shows: [], answered: null },
+        { id: "q2", asked: T(44), shows: [[T(55), T(72)], [T(76), null]], answered: T(73) },
+        { id: "q3", asked: null, shows: [], answered: null },
+      ],
+    };
+    const buckets = [];
+    for (let i = 0; i < 18; i++) buckets.push({ t: t0 + T(i * 5) * 1000, take: T(i * 5), n: 1 + ((i * 7) % 5) + (i > 6 && i < 10 ? 12 : 0) });
+    buckets.push({ t: t0 - 20000, take: null, n: 3 });
+    return { notes, questions, recording, buckets };
+  }
   function detail(s) {
     const t0 = s.started;
     const bare = ["104", "202", "301", "303"].includes(s.id);
@@ -33,9 +69,12 @@
     const questions = bare ? [] : QS.slice(0, s.questionCount || 5).map((q, i) => ({ id: "q" + i, text: q[1], name: q[0], votes: q[2], status: q[3], at: t0 + (90 + i * 160) * 1000 }));
     const len = Math.round((s.ended - s.started) / 10000), buckets = [];
     if (!bare) for (let i = 3; i < len; i += 1 + (i * 7) % 5) buckets.push({ t: t0 + i * 10000, take: i * 10, n: 1 + ((i * 13) % 9) + (i > len / 2 && i < len / 2 + 6 ? 14 : 0) });
+    const R2 = s.id === "302" || s.id === "101" ? rich(s) : null;
+    if (R2) { notes.length = 0; notes.push(...R2.notes); questions.length = 0; questions.push(...R2.questions); buckets.length = 0; buckets.push(...R2.buckets); }
     const total = buckets.reduce((a, b) => a + b.n, 0);
     const you = s.mine ? "owner" : s.role;
     return {
+      recording: R2 ? R2.recording : null,
       session: { ...s, crew: s.crew, you: { role: you } }, notes, questions, canShare: s.mine || s.id === "201",
       messages: s.id === "101" ? [{ id: "m1", from: "Meera Iyer", to: "Ada Lovelace", text: "Ready when you are. Chat is quiet so far.", at: t0 - 120000 }, { id: "m2", from: "Ada Lovelace", to: "Meera Iyer", text: "Go ahead and start the stage.", at: t0 - 90000 }] : [],
       reactions: { total, byEmoji: total ? { "👏": Math.round(total * 0.5), "❤️": Math.round(total * 0.3), "👍": Math.round(total * 0.2) } : {}, buckets },

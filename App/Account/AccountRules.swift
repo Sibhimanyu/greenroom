@@ -97,13 +97,14 @@ enum AccountRules {
     struct CrewName: Equatable { var name: String; var role: String }
 
     /// The body of `POST /api/library/sessions`: times in milliseconds, the crew as the Mac saw it (the service adds emails).
-    static func saveBody(code: String, title: String, started: Date, ended: Date, youtubeID: String?, crew: [CrewName]) -> Data? {
+    static func saveBody(code: String, title: String, started: Date, ended: Date, youtubeID: String?, crew: [CrewName], recording: [String: Any]? = nil) -> Data? {
         var o: [String: Any] = [
             "code": code, "title": String(title.prefix(80)),
             "started": Int(started.timeIntervalSince1970 * 1000), "ended": Int(max(ended, started).timeIntervalSince1970 * 1000),
             "crew": crew.prefix(30).map { ["name": $0.name, "role": $0.role] },
         ]
         if let youtubeID, !youtubeID.isEmpty { o["youtubeId"] = youtubeID }
+        if let recording { o["recording"] = recording }   // clips and question spans on the recording's clock (RecordingFactsRules)
         return try? JSONSerialization.data(withJSONObject: o)
     }
 

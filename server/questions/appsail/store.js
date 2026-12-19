@@ -220,7 +220,7 @@ function storeFor(req) {
     // ---- Crew records (docs/specs/crew-catalyst-sync.md K4.1). Tables CrewNote and CrewMessage, made by hand in the console
     // (never run yet). One row per VERSION of a record: an edit or a delete is another row with the same rid and a higher seq.
     // `code` is checked by the caller (digits); every number is an integer; free text only goes in through insertRow.
-    // CrewNote:    code, seq, rid, cid, cid_by, session_key_hash, by_id, by_name, by_role, body, at_ms, take_s (-1 = none), edited_ms (0 = never), deleted, reactions (JSON text)
+    // CrewNote:    code, seq, rid, cid, cid_by, session_key_hash, by_id, by_name, by_role, body, at_ms, take_s (-1 = none), end_s (OPTIONAL bigint: a section's end in seconds; only written when a note has one), edited_ms (0 = never), deleted, reactions (JSON text)
     // CrewMessage: code, seq, rid, cid, cid_by, session_key_hash, from_id, from_name, from_role, to_id, body, at_ms
     // Returns true when stored, false when the table or a column is missing (the caller keeps the record in memory only).
     async insertCrewRecord(code, item) {
@@ -240,6 +240,8 @@ function storeFor(req) {
           ...base, by_id: r.by.id, by_name: r.by.name, by_role: r.by.role, body: r.text, at_ms: r.at,
           take_s: r.take == null ? -1 : r.take, edited_ms: r.editedAt == null ? 0 : r.editedAt, deleted: r.deleted === true,
           reactions: JSON.stringify(r.reactions || {}),
+          // end_s (seconds, a section's end) only when there is one: a Data Store without the column keeps every ordinary note working.
+          ...(r.takeEnd == null ? {} : { end_s: r.takeEnd }),
         });
       } else {
         await ds.table('CrewMessage').insertRow({
@@ -261,7 +263,8 @@ function storeFor(req) {
           for (const x of rows) {
             const record = table === 'CrewNote'
               ? { kind: 'note', seq: num(x.seq), id: x.rid, by: { id: x.by_id, name: x.by_name, role: x.by_role }, text: x.body || '', at: num(x.at_ms),
-                  take: num(x.take_s) < 0 || x.take_s == null || x.take_s === '' ? null : num(x.take_s), editedAt: num(x.edited_ms) > 0 ? num(x.edited_ms) : null,
+                  take: num(x.take_s) < 0 || x.take_s == null || x.take_s === '' ? null : num(x.take_s),
+                  ...(x.end_s == null || x.end_s === '' || num(x.end_s) < 0 ? {} : { takeEnd: num(x.end_s) }), editedAt: num(x.edited_ms) > 0 ? num(x.edited_ms) : null,
                   deleted: x.deleted === true || x.deleted === 'true', reactions: parseReactions(x.reactions) }
               : { kind: 'message', seq: num(x.seq), id: x.rid, from: { id: x.from_id, name: x.from_name, role: x.from_role }, to: x.to_id, text: x.body || '', at: num(x.at_ms) };
             record.cid = x.cid || '';

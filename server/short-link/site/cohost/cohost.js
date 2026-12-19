@@ -1113,11 +1113,13 @@
     },
   };
   // The notes thread row: who, when, the words, reactions, and (the author's) edit and delete.
+  // True while the Mac says a take is rolling (the same test the notes box uses for "Stamped at"): only then can a note end on the take's clock.
+  const macRolling = () => { const rw = R.recordWords(state); return macUp() && rw.on; };
   function noteRow(r, prev) {
     const run = prev && prev.name === r.name && prev.isMe === r.isMe && !prev.pending && !r.pending;
     const editing = nEdit === r.id;
     if (editing) return '<div class="nrow first">' + av(r.name, r.isHost ? "host" : "", "sm") + '<div class="body"><textarea class="field" id="nEditBox" rows="2" maxlength="' + (R.NOTE_MAX + 40) + '" aria-label="Edit the note">' + esc(nEditDraft) + '</textarea><div class="btnrow" style="margin-top:8px">' + B("Save", { local: "noteEditSave", cls: "pri sm" }) + B("Cancel", { local: "noteEditCancel", cls: "sm" }) + '<span class="faint" style="font-size:12px;align-self:center">Enter saves, Esc cancels</span></div></div></div>';
-    const tools = r.canEdit && !r.pending ? '<button type="button" class="ibtn more-p" data-local="notemore" data-val="' + esc(r.id) + '" aria-label="Note actions">' + ic("more") + '</button><div class="tools"><button type="button" class="ibtn" data-local="noteEdit" data-val="' + esc(r.id) + '" title="Edit" aria-label="Edit note">' + ic("pencil", "sm") + '</button><button type="button" class="ibtn" data-local="noteDelete" data-val="' + esc(r.id) + '" title="Delete" aria-label="Delete note">' + ic("trash", "sm") + "</button></div>" : "";
+    const tools = r.canEdit && !r.pending ? '<button type="button" class="ibtn more-p" data-local="notemore" data-val="' + esc(r.id) + '" aria-label="Note actions">' + ic("more") + '</button><div class="tools">' + (r.canEnd && macRolling() ? '<button type="button" class="ibtn txt" data-local="noteEnd" data-val="' + esc(r.id) + '" title="Make this note a section that ends now" aria-label="This note ends now">Ends now</button>' : r.ends ? '<button type="button" class="ibtn txt" data-local="noteEndClear" data-val="' + esc(r.id) + '" title="Make this a single moment again" aria-label="Take the end back">Open again</button>' : "") + '<button type="button" class="ibtn" data-local="noteEdit" data-val="' + esc(r.id) + '" title="Edit" aria-label="Edit note">' + ic("pencil", "sm") + '</button><button type="button" class="ibtn" data-local="noteDelete" data-val="' + esc(r.id) + '" title="Delete" aria-label="Delete note">' + ic("trash", "sm") + "</button></div>" : "";
     const head = run ? "" : '<div class="nhead"><b>' + esc(r.label === "You" ? r.name : r.label) + "</b>" + (r.isHost ? '<span class="badge host">Host</span>' : "") + (r.isMe ? '<span class="badge you">You</span>' : "") + '<span class="tm">' + esc(r.time) + "</span>" + (r.take ? '<span class="tchip" title="Time into the take">' + esc(r.takeText) + "</span>" : "") + (r.edited ? '<span class="edited">edited</span>' : "") + "</div>";
     return '<div class="nrow ' + (run ? "" : "first") + (r.pending ? " state" : "") + '" data-nid="' + esc(r.id) + '">' + (run ? '<span class="gut"><span>' + esc(r.time) + "</span></span>" : av(r.name, r.isHost ? "host" : "", "sm")) + '<div class="body">' + head + '<p class="ntext">' + esc(r.text) + (run && r.edited ? ' <span class="edited">edited</span>' : "") + "</p>" + (r.pending ? pendHtml(r) : reactionRow(r)) + "</div>" + tools + "</div>";
   }
@@ -1373,7 +1375,7 @@
     if (sheet.kind === "kbhelp") return { title: "Keyboard shortcuts", html: R.KEY_HELP.map((k) => '<div class="kbrow"><kbd>' + esc(k[0]) + "</kbd><span>" + esc(k[1]) + "</span></div>").join("") };
     if (sheet.kind === "note") {
       const n = notesNow().find((x) => x.id === sheet.id); if (!n) return null;
-      return { title: "Note", html: '<p class="sq">' + esc(n.text) + "</p>" + B("Edit", { local: "noteEdit", val: n.id, cls: "wide big" }) + B("Delete", { local: "noteDelete", val: n.id, cls: "wide big dangerlink" }) };
+      return { title: "Note", html: '<p class="sq">' + esc(n.text) + "</p>" + (n.canEnd && macRolling() ? B("This note ends now", { local: "noteEnd", val: n.id, cls: "wide big" }) : n.ends ? B("Make it a single moment again", { local: "noteEndClear", val: n.id, cls: "wide big" }) : "") + B("Edit", { local: "noteEdit", val: n.id, cls: "wide big" }) + B("Delete", { local: "noteDelete", val: n.id, cls: "wide big dangerlink" }) };
     }
     if (sheet.kind === "slide") {
       const c = (state.slideCards || []).find((x) => x.id === sheet.id); if (!c) return null;
@@ -1536,6 +1538,8 @@
       if (el.dataset.local === "holdclose") return closeConfirm();
       if (el.dataset.local === "noteSend") return submitNote();
       if (el.dataset.local === "noteEdit") return openNoteEdit(v);
+      if (el.dataset.local === "noteEnd") { if (sheet) closeSheet(); return queueOut("noteEnd", { noteId: v }); }
+      if (el.dataset.local === "noteEndClear") { if (sheet) closeSheet(); return queueOut("noteEndClear", { noteId: v }); }
       if (el.dataset.local === "noteDelete") { nUndo = { id: v, until: Date.now() + R.UNDO_MS }; return queueOut("noteDelete", { noteId: v }); }
       if (el.dataset.local === "noteRestore") { nUndo = null; return queueOut("noteRestore", { noteId: v }); }
       if (el.dataset.local === "outRetry") return outRetry(v);

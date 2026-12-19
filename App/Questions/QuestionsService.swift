@@ -52,6 +52,8 @@ final class QuestionsService: ObservableObject {
     private var running = false
     /// When Start Session opened the room (the visit's start), for the account's library record.
     private var openedAt: Date?
+    /// The clips and question spans of the take, read from the session folder just before End session and sent with the library save (RecordingFactsRules).
+    var recordingFacts: [String: Any]?
     /// Start Session was pressed: the room is (to be) open. Survives a "New code", which opens the new room.
     private var wanted = false
     /// The loop is still making sure of the room, so nothing is open yet.
@@ -211,8 +213,9 @@ final class QuestionsService: ObservableObject {
         // A signed-in Mac keeps the ended session in its account (accounts.md A4), before the room closes: the service still knows the crew.
         if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
             let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
-            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew)
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts)
         }
+        recordingFacts = nil
         openedAt = nil
         reset()
         if let code = closing.0, let key = closing.1 {

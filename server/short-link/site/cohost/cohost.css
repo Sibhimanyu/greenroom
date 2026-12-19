@@ -1136,3 +1136,5 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .activity { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; line-height: 18px; color: var(--body); }
 #console .activity li { display: flex; justify-content: space-between; gap: 12px; }
 #console .activity time { font-variant-numeric: tabular-nums; color: var(--faint); }
+/* "Ends now" on a note: a small text button in the note's tools */
+#console .tools .ibtn.txt{width:auto;padding:0 10px;font-size:13px;font-weight:700;color:var(--green-text);white-space:nowrap}

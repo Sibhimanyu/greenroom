@@ -257,7 +257,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         prev = r.byId.get(noteId);
         if (!prev || prev.kind !== 'note') return err(404, 'That note is gone.');
         if (!C.canChangeNote(prev, actor)) return err(403, 'Only the author or the host can change this note.');
-        if (typeof v.deleted !== 'boolean') {
+        if (typeof v.deleted !== 'boolean' && typeof v.end !== 'boolean') {
           const clash = C.noteConflict({ base: v.base, force: v.force, prev });
           if (clash) return out(409, { error: 'That note was changed while you were editing it.', conflict: true, kind: 'note', current: { ...prev, cid: undefined } });
         }
@@ -277,8 +277,19 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (list.length) reactions[v.reaction] = list; else delete reactions[v.reaction];
         rec = { ...prev, seq: 0, reactions };
       } else if (kind === 'message') rec = { kind: 'message', seq: 0, id: 'm' + hex(6), from: whoOf(actor), to: v.to, text: v.text, at: now };
-      else if (!noteId) rec = { kind: 'note', seq: 0, id: 'n' + hex(6), by: whoOf(actor), text: v.text, at: now, take: C.takeSeconds(room.state && room.state.state, room.stateAt, now), editedAt: null, deleted: false, reactions: {} };
+      else if (!noteId) rec = { kind: 'note', seq: 0, id: 'n' + hex(6), by: whoOf(actor), text: v.text, at: now, take: C.takeSeconds(room.state && room.state.state, room.stateAt, now), takeEnd: null, editedAt: null, deleted: false, reactions: {} };
       else if (typeof v.deleted === 'boolean') rec = { ...prev, seq: 0, deleted: v.deleted, editedAt: now };
+      else if (typeof v.end === 'boolean') {
+        // A note becomes a section only on the take's own clock, so it can only end while recording and never before it began.
+        let takeEnd = null;
+        if (v.end) {
+          const t = C.takeSeconds(room.state && room.state.state, room.stateAt, now);
+          if (prev.take == null) return err(409, 'This note was written when nothing was recording, so it has no place in the video.');
+          if (t === null) return err(409, 'A note can end only while recording.');
+          takeEnd = Math.max(prev.take, t);
+        }
+        rec = { ...prev, seq: 0, takeEnd };
+      }
       else rec = { ...prev, seq: 0, text: v.text, editedAt: now };
       rec.cid = v.cid;   // the writer's client id rides on every version, so a page can match a stream echo to its outbox item
       let done;

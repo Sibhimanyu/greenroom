@@ -506,6 +506,7 @@ targets:
       - path: App/Stage/OwnSlideRules.swift
       - path: App/UI/StageConsole/StageSessionRules.swift
       - path: App/Account/AccountRules.swift
+      - path: App/Account/RecordingFactsRules.swift
       - path: App/Questions/QuestionsRules.swift
       - path: App/Questions/QuestionsCardRules.swift
       - path: App/Questions/CardMotionRules.swift

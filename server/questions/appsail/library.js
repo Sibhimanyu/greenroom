@@ -1,7 +1,7 @@
 'use strict';
 // The session library (docs/specs/accounts.md A4 to A7, minimum): sessions a signed-in Mac saved when a Stage session ended, owned by
 // the account and shared with people by email. Everything needs a signed-in user (the web cookie or a Mac's device token, auth.js).
-//   POST   /api/library/sessions                     {code, title, started, ended, youtubeId?, crew?: [{name, role}]}   (the Mac; proves the room with X-Host-Key)
+//   POST   /api/library/sessions                     {code, title, started, ended, youtubeId?, crew?: [{name, role}], recording?: {...}}   (the Mac; proves the room with X-Host-Key; `recording` is the clips, question spans and start of the take, timeline-rules.js)
 //   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email
 //   GET    /api/library/sessions/<id>                -> {session, notes, questions, reactions, messages, people?}
 //   POST   /api/library/sessions/<id>/share          {email}   the host (owner) and the session's operators
@@ -12,13 +12,14 @@
 //   GET    /api/library/packages                     -> {packages: [...]}   the caller's own cloud packages
 //   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
-//   LibSession (code, owner_id, owner_name, owner_email, title, started, ended, youtube_id, crew)
+//   LibSession (code, owner_id, owner_name, owner_email, title, started, ended, youtube_id, crew, timeline Long Text, optional until made)
 //   LibAccess  (session, email, role owner|crew|invited, invited_by)
 // Notes, questions and reactions are read from the questions tables by the session's code and its time window when the page asks;
 // private messages are cut down to the chats the reader was in (A6).
 const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
 const PR = require('./packages-rules');
+const TL = require('./timeline-rules');
 
 const MAX_PEOPLE = 50;
 const MAX_CREW = 30;
@@ -102,6 +103,9 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const wanted = [[row.owner_email, 'owner'], ...crew.filter((c) => c.email).map((c) => [c.email, 'crew'])].filter(([e]) => e);
     const existing = await lib.select('LibAccess', { session: id });
     for (const [email, role] of wanted) if (!existing.some((a) => a.email === email)) await lib.insert('LibAccess', { session: id, email, role, invited_by: me.userId });
+    // The recording's clips and question spans (T3): a separate write, so a Data Store without the `timeline` column never stops the save above.
+    const rec = TL.cleanRecording(body.recording);
+    if (rec) { try { await lib.update('LibSession', id, { timeline: JSON.stringify(rec) }); } catch (e) { console.error('library timeline not saved', e && e.message ? e.message : String(e)); } }
     return out(200, { id, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
@@ -171,7 +175,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
       .sort((a, b) => a.created - b.created).map((q) => ({ id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created }));
     const recs = noRoom ? [] : latest(typeof store.listCrewRecords === 'function' ? await safe(() => store.listCrewRecords(code), []) : []).filter((r) => r.at >= from && r.at <= to);
     const notes = recs.filter((r) => r.kind === 'note' && !r.deleted).map((r) => ({
-      id: r.id, by: r.by && r.by.name || '', role: r.by && r.by.role || '', text: r.text, at: r.at, take: r.take == null ? null : r.take,
+      id: r.id, by: r.by && r.by.name || '', role: r.by && r.by.role || '', text: r.text, at: r.at, take: r.take == null ? null : r.take, takeEnd: r.takeEnd == null ? null : r.takeEnd,
       reactions: Object.fromEntries(Object.entries(r.reactions || {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]).filter(([, n]) => n > 0)),
     }));
     const messages = recs.filter((r) => r.kind === 'message' && ((r.from && mine.has(r.from.id)) || mine.has(r.to)))
@@ -190,6 +194,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     const body = {
       session: { ...summary(row, role === 'owner', role), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
       notes, questions, messages, reactions: { total, byEmoji: totals, buckets: series }, canShare,
+      recording: TL.parseRecording(row.timeline),
     };
     const pk = (await lib.select('LibPackage', { session: String(row.id) }))[0];
     body.session.hasPackage = !!(pk && pk.folder_id); body.session.canEdit = PR.canEdit(role);

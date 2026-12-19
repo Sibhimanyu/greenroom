@@ -12,7 +12,8 @@ import SwiftUI
 
 // MARK: - A session's page: the Cloud card
 
-/// Under the YouTube card of a session on this Mac: where it is kept, what can be done, and its saved versions.
+/// Under the Share popover's choices: where it is kept, what else can be done, and its saved versions. Save to cloud and
+/// Share are left out: the choice cards right above already offer them.
 struct CloudCardSection: View {
     let folderPath: String
     let title: String
@@ -32,7 +33,7 @@ struct CloudCardSection: View {
         let s = status
         let list = CloudRules.actions(for: s, context: share.cloudContext)
         VStack(alignment: .leading, spacing: 8) {
-            CloudCardView(status: s, actions: list.filter { $0.action != .share }, run: run, cancelUpload: { share.cancelJob() },
+            CloudCardView(status: s, actions: list.filter { $0.action != .share && $0.action != .saveToCloud }, run: run, cancelUpload: { share.cancelJob() },
                           needsSignIn: !account.isSignedIn,
                           needsConnect: account.isSignedIn && share.connection != .connecting && !share.isConnected && share.connection != .notSetUp,
                           signIn: { account.signIn() }, connect: { share.connectWorkDrive() })

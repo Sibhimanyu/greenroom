@@ -44,9 +44,9 @@ test('role words and what each role may do with sharing', () => {
   assert.equal(R.roleLabel('editor'), 'Can edit');
   assert.equal(R.roleLabel('owner'), 'Owner');
   assert.equal(R.roleLabel('mystery'), 'Can view', 'unknown reads as the least');
-  assert.deepEqual(R.sharePlan('owner', true), { canInvite: true, canRemove: true, canSetVideo: true });
-  assert.deepEqual(R.sharePlan('crew', true), { canInvite: true, canRemove: false, canSetVideo: false }, 'an operator invites but never removes');
-  assert.deepEqual(R.sharePlan('editor', false), { canInvite: false, canRemove: false, canSetVideo: false });
+  assert.deepEqual(R.sharePlan('owner', true), { canInvite: true, canRemove: true, canChangeRole: true, canSetVideo: true });
+  assert.deepEqual(R.sharePlan('editor', true), { canInvite: true, canRemove: false, canChangeRole: false, canSetVideo: false }, 'Can edit invites onward, never removes or re-roles (W150)');
+  assert.deepEqual(R.sharePlan('invited', false), { canInvite: false, canRemove: false, canChangeRole: false, canSetVideo: false }, 'Can view cannot invite');
 });
 
 test('dates and lengths read in plain words', () => {
@@ -159,7 +159,7 @@ test('cloud: cloudInfo labels, the cloud filter and count, the Mac link, sizes, 
   assert.equal(R.cloudInfo({ mine: true, sharedCount: 1, cloud: { versions: 1 } }).sharedLabel, 'Shared with 1 person');
   assert.equal(R.cloudInfo({ mine: true, sharedCount: 1, cloud: { versions: 1 } }).versionsLabel, '1 version');
   const other = R.cloudInfo({ mine: false, owner: { name: 'Meera Iyer' }, cloud: { versions: 0 } });
-  assert.deepEqual([other.versionsLabel, other.sharedLabel, other.storedIn], ['', '', 'Stored in Meera Iyer’s WorkDrive']);
+  assert.deepEqual([other.versionsLabel, other.sharedLabel, other.storedIn], ['', '', 'Saved in Greenroom']);
   assert.equal(R.cloudInfo({ mine: true, sharedCount: 0, cloud: { versions: 0 } }).sharedLabel, 'Not shared');
   assert.equal(R.cloudInfo({ mine: true }), null);
   const L = LIST.map((s) => (s.id === '2' ? { ...s, hasPackage: true } : s));
@@ -355,4 +355,76 @@ test('thumbnails: YouTube first, then the cloud poster when ready; odd addresses
   for (const bad of ['https://evil.example/x.jpg', '//evil.example/x', 'javascript:alert(1)', '/api/library/sessions/12/thumb?t=a b']) assert.deepEqual(R.thumbSources({ cloud: { ready: true, thumb: bad } }), [], bad);
   assert.deepEqual(R.thumbSources({ cloud: { ready: true, thumb: '/app/demo-thumbs/studio.svg' } }), ['/app/demo-thumbs/studio.svg']);
   assert.deepEqual(R.thumbSources({}), []);
+});
+
+// ---- W151 to W155: the action area, the platform, the no-app flow
+const ready = (extra) => ({ id: '7', owner: { name: 'Ada' }, mine: true, cloud: { ready: true, state: 'ready', key: 'k', folderId: 'ABC123def456', dc: 'eu' }, hasPackage: true, you: { role: 'owner' }, ...extra });
+const ids = (r) => r.actions.map((a) => a.id);
+
+test('who sees which action, by role (W151)', () => {
+  const owner = R.sessionActions(ready(), true);
+  assert.deepEqual(ids(owner), ['share', 'edit', 'workdrive'], 'owner: Share, Edit in Greenroom, Open in WorkDrive, in that order');
+  assert.equal(owner.actions[1].label, 'Edit in Greenroom'); assert.equal(owner.actions[1].href, 'greenroom://session?id=7');
+  assert.equal(owner.actions[2].href, 'https://workdrive.zoho.eu/folder/ABC123def456');
+  assert.equal(owner.askEdit, '');
+  const editor = R.sessionActions(ready({ mine: false, you: { role: 'editor' }, cloud: { ready: true, state: 'ready', key: '', folderId: '', dc: '' } }), true);
+  assert.deepEqual(ids(editor), ['share', 'edit'], 'Can edit, WorkDrive state unknown: Share and Edit');
+  const folder = { ready: true, state: 'ready', key: '', folderId: 'ABC123def456', dc: 'eu' };
+  const ed = (wd) => R.sessionActions(ready({ mine: false, you: { role: 'editor' }, cloud: folder }), true, wd);
+  assert.deepEqual(ids(ed(true)), ['share', 'edit', 'workdrive'], 'Can edit with WorkDrive connected: the shared folder opens too (W156)');
+  assert.deepEqual(ids(ed(false)), ['share', 'connect'], 'Can edit without WorkDrive: Connect WorkDrive to edit, no edit, no folder');
+  assert.equal(ed(false).actions[1].label, 'Connect WorkDrive to edit'); assert.equal(ed(false).actions[1].href, '/app/account/#connections');
+  const vw = R.sessionActions(ready({ mine: false, you: { role: 'invited' }, cloud: folder }), false, true);
+  assert.deepEqual(ids(vw), [], 'Can view never sees WorkDrive, connected or not');
+  assert.deepEqual(ids(R.sessionActions(ready({ you: { role: 'owner' } }), true, false)), ['share', 'edit', 'workdrive'], 'the owner is never asked to connect here');
+  const viewer = R.sessionActions(ready({ mine: false, you: { role: 'invited' }, cloud: { ready: true, state: 'ready', key: '', folderId: '', dc: '' } }), false);
+  assert.deepEqual(ids(viewer), [], 'Can view: no buttons');
+  assert.equal(viewer.askEdit, 'Ask Ada for edit access to edit this in Greenroom.');
+  const crew = R.sessionActions(ready({ mine: false, you: { role: 'crew' } }), false);
+  assert.deepEqual(ids(crew), [], 'a moderator is a viewer');
+  // not in the cloud yet: nothing to open in Greenroom, no WorkDrive link, no hint
+  const pending = R.sessionActions(ready({ cloud: { ready: false, state: 'uploading', folderId: 'ABC123def456', dc: 'eu' } }), true);
+  assert.deepEqual(ids(pending), ['share']);
+  assert.equal(R.sessionActions(ready({ you: { role: 'invited' }, cloud: undefined, hasPackage: false }), false).askEdit, '', 'a session with no cloud copy has nothing to ask about');
+  // no folder id or an unknown data centre: no WorkDrive button rather than a wrong link
+  assert.deepEqual(ids(R.sessionActions(ready({ cloud: { ready: true, state: 'ready', folderId: '', dc: 'eu' } }), true)), ['share', 'edit']);
+  assert.deepEqual(ids(R.sessionActions(ready({ cloud: { ready: true, state: 'ready', folderId: 'ABC123def456', dc: 'mars' } }), true)), ['share', 'edit']);
+  assert.equal(R.workdriveFolderUrl('US', 'ABC123def456'), 'https://workdrive.zoho.com/folder/ABC123def456');
+  assert.equal(R.workdriveFolderUrl('us', '../evil'), '', 'the id is checked, never pasted raw');
+});
+
+test('which device the page is on, and what Edit does there (W153)', () => {
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+  assert.equal(R.platformOf(MAC, 0), 'mac');
+  assert.equal(R.platformOf(MAC, 5), 'ios', 'an iPad reports a Mac but has touch');
+  assert.equal(R.platformOf('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', 5), 'ios');
+  assert.equal(R.platformOf('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 5), 'android');
+  assert.equal(R.platformOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 0), 'windows');
+  assert.equal(R.platformOf('Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/120.0', 0), 'linux');
+  assert.equal(R.platformOf('', 0), 'other');
+  assert.deepEqual(['mac', 'ios', 'android', 'windows', 'linux', 'other'].map(R.editRoute), ['try-app', 'needs-mac', 'needs-mac', 'needs-mac', 'needs-mac', 'needs-mac']);
+});
+
+test('did the app take over after the link was opened (W154)', () => {
+  assert.equal(R.appTookOver({ hidden: false, blurred: false }), false, 'still here and focused: no app');
+  assert.equal(R.appTookOver({ hidden: true, blurred: false }), true);
+  assert.equal(R.appTookOver({ hidden: false, blurred: true }), true);
+  assert.equal(R.appTookOver(null), false);
+  assert.ok(R.APP_WAIT_MS >= 1500 && R.APP_WAIT_MS <= 2000);
+  assert.deepEqual(R.installSteps('ada@x.org'), ['Install Greenroom and open it.', 'Sign in with ada@x.org.', 'This session is waiting under Shared with you. It also opens by itself.']);
+  assert.match(R.installSteps('')[1], /same account/);
+});
+
+test('the Download button points at the newest DMG, else the Releases page (W154)', () => {
+  const url = (v) => 'https://github.com/Sibhimanyu/greenroom/releases/download/v' + v + '/Greenroom-' + v + '.dmg';
+  const rel = [
+    { draft: true, assets: [{ name: 'Greenroom-9.dmg', browser_download_url: url('9.0.0') }] },
+    { prerelease: true, assets: [{ name: 'Greenroom-8.dmg', browser_download_url: url('8.0.0') }] },
+    { assets: [{ name: 'Greenroom-2.zip', browser_download_url: 'https://github.com/Sibhimanyu/greenroom/releases/download/v2/Greenroom-2.zip' }] },
+    { assets: [{ name: 'Greenroom-1.2.dmg', browser_download_url: url('1.2.0') }] },
+  ];
+  assert.equal(R.pickDownload(rel), url('1.2.0'));
+  assert.equal(R.pickDownload([{ assets: [{ name: 'x.dmg', browser_download_url: 'https://evil.example/x.dmg' }] }]), R.RELEASES_LATEST, 'only GitHub downloads of this repo');
+  assert.equal(R.pickDownload(null), R.RELEASES_LATEST);
+  assert.equal(R.RELEASES_LATEST, 'https://github.com/Sibhimanyu/greenroom/releases/latest');
 });

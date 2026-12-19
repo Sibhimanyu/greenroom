@@ -21,9 +21,9 @@ test('view: the table', async () => {
   const thumbFor = ({ pkg }) => (PS.isLive(pkg) && pkg.poster_id ? 'thumb-url' : '');   // like packages.js: only a live copy has a picture
   const cases = [
     ['no package', null, true, { hasPackage: false }],
-    ['ready, mine', READY, true, { hasPackage: true, cloud: { key: 'K1', folderId: 'FOLDER', ready: true, state: 'ready', percent: null, updating: false, size: 7, lengthSeconds: 5, updated: NOW - 10, committed: NOW - 10, versions: 0, thumb: 'thumb-url' } }],
-    ['ready, not mine: no key, no folder', READY, false, { hasPackage: true, cloud: { key: '', folderId: '', ready: true, state: 'ready', percent: null, updating: false, size: 7, lengthSeconds: 5, updated: NOW - 10, committed: NOW - 10, versions: 0, thumb: 'thumb-url' } }],
-    ['first upload still going: a cloud object, but no live copy', { state: 'uploading', committed: 0, up_done: 1, up_total: 4 }, true, { hasPackage: false, cloud: { key: 'K1', folderId: 'FOLDER', ready: false, state: 'uploading', percent: 25, updating: false, size: 7, lengthSeconds: 5, updated: NOW - 10, committed: 0, versions: 0 } }],
+    ['ready, mine', READY, true, { hasPackage: true, cloud: { key: 'K1', folderId: 'FOLDER', dc: '', ready: true, state: 'ready', percent: null, updating: false, size: 7, lengthSeconds: 5, updated: NOW - 10, committed: NOW - 10, versions: 0, thumb: 'thumb-url' } }],
+    ['ready, not mine: no key, no folder', READY, false, { hasPackage: true, cloud: { key: '', folderId: '', dc: '', ready: true, state: 'ready', percent: null, updating: false, size: 7, lengthSeconds: 5, updated: NOW - 10, committed: NOW - 10, versions: 0, thumb: 'thumb-url' } }],
+    ['first upload still going: a cloud object, but no live copy', { state: 'uploading', committed: 0, up_done: 1, up_total: 4 }, true, { hasPackage: false, cloud: { key: 'K1', folderId: 'FOLDER', dc: '', ready: false, state: 'uploading', percent: 25, updating: false, size: 7, lengthSeconds: 5, updated: NOW - 10, committed: 0, versions: 0 } }],
     ['an update of a live copy', { state: 'uploading', committed: NOW - 100, up_done: 2, up_total: 4 }, true, { hasPackage: true }],
     ['failed first upload', { state: 'failed', committed: 0 }, false, { hasPackage: false }],
   ];
@@ -55,4 +55,12 @@ test('live and of', async () => {
   assert.equal((await cp(b).of(b.id)).state, 'pending');
   assert.equal(await cp(c).live(c.id), null);
   assert.equal(await cp(c).of(c.id), null);
+});
+
+test('view: a Can edit reader gets the folder and data centre, still no key (W156)', async () => {
+  const { lib, row } = await world({ ...READY, dc: 'eu' });
+  const v = await makeCloudCopies({ lib }).view(row, { mine: false, canEdit: true, me: ME, now: NOW });
+  assert.deepEqual([v.cloud.key, v.cloud.folderId, v.cloud.dc], ['', 'FOLDER', 'eu']);
+  const w = await makeCloudCopies({ lib }).view(row, { mine: false, canEdit: false, me: ME, now: NOW });
+  assert.deepEqual([w.cloud.key, w.cloud.folderId, w.cloud.dc], ['', '', ''], 'Can view: nothing about the folder');
 });

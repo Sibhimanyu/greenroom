@@ -44,8 +44,69 @@
   };
   R.ROLE_LABELS = { owner: "Owner", crew: "Crew", invited: "Can view", editor: "Can edit", operator: "Operator", moderator: "Moderator" };
   R.roleLabel = (role) => R.ROLE_LABELS[role] || "Can view";
-  // What the signed-in reader may do with a session (server rules, A5 and W71): the host and operators invite, only the host removes.
-  R.sharePlan = (you, canShare) => ({ canInvite: !!canShare, canRemove: you === "owner", canSetVideo: you === "owner" });
+  // What the signed-in reader may do with a session (server rules, W150): the owner and anyone with Can edit invite (the server's canShare says so; this
+  // page never decides it), only the owner removes people or changes a role.
+  R.sharePlan = (you, canShare) => ({ canInvite: !!canShare, canRemove: you === "owner", canChangeRole: you === "owner", canSetVideo: you === "owner" });
+
+  // ---- the actions of a session page (W151): the web page never edits; editing happens in the Mac app.
+  // Zoho's web app host per data centre, for the owner's "Open in WorkDrive". The folder path /folder/<id> is the common WorkDrive link shape but is UNVERIFIED
+  // against Zoho's docs, and the hosts other than .com/.eu/.in/.com.au/.jp are the same pattern guessed; an unknown data centre shows no button.
+  R.WORKDRIVE_WEB = { us: "workdrive.zoho.com", eu: "workdrive.zoho.eu", in: "workdrive.zoho.in", au: "workdrive.zoho.com.au", jp: "workdrive.zoho.jp", cn: "workdrive.zoho.com.cn", ca: "workdrive.zohocloud.ca", sa: "workdrive.zoho.sa", ae: "workdrive.zoho.ae" };
+  R.workdriveFolderUrl = (dc, folderId) => {
+    const host = R.WORKDRIVE_WEB[String(dc || "").toLowerCase()], id = String(folderId || "");
+    return host && /^[A-Za-z0-9]{6,64}$/.test(id) ? "https://" + host + "/folder/" + id : "";
+  };
+  // The buttons in the session's action area, in order. s = the session (you.role, cloud, owner); canShare = the server's answer. Room for one more
+  // (Upload to YouTube) at the end of `actions`.
+  //   share: owner and Can edit (server canShare).  edit ("Edit in Greenroom"): owner and Can edit, once the cloud copy is ready.
+  //   workdrive: the owner, and a Can edit person whose WorkDrive is connected (the folder is shared to them), with the folder link; never Can view.
+  //   connect: a Can edit person with no WorkDrive connected sees "Connect WorkDrive to edit" instead of edit.
+  //   Marked slot: the future "Upload to YouTube" button goes at the end of `actions`, in session.js header().  askEdit: a Can view person is told whom to ask; they get no edit button.
+  R.sessionActions = (s, canShare, wdConnected) => {
+    const role = s && s.you ? s.you.role : "", owner = role === "owner", editor = owner || role === "editor";
+    const ready = !!s && R.isReady(s);
+    const actions = [];
+    if (canShare) actions.push({ id: "share", label: "Share" });
+    // Option C (W156): a Can edit person edits through their own WorkDrive, where the host shares the folder. Not connected yet: connect first.
+    const needsWd = !owner && editor && wdConnected === false;
+    if (needsWd && ready) actions.push({ id: "connect", label: "Connect WorkDrive to edit", href: "/app/account/#connections" });
+    else if (editor && ready) actions.push({ id: "edit", label: "Edit in Greenroom", href: R.openInMacLink(s.id) });
+    const wd = (owner || (editor && wdConnected === true)) && ready && s.cloud ? R.workdriveFolderUrl(s.cloud.dc, s.cloud.folderId) : "";
+    if (wd) actions.push({ id: "workdrive", label: "Open in WorkDrive", href: wd });
+    const askEdit = !editor && ready ? "Ask " + ((s.owner && s.owner.name) || "the host") + " for edit access to edit this in Greenroom." : "";
+    return { actions, askEdit };
+  };
+  // Which device the page is on: "mac" | "ios" | "android" | "windows" | "linux" | "other". An iPad reports a Mac user agent but has touch points.
+  R.platformOf = (ua, touchPoints) => {
+    const u = String(ua || "");
+    if (/iPhone|iPad|iPod/.test(u)) return "ios";
+    if (/Android/.test(u)) return "android";
+    if (/Macintosh|Mac OS X/.test(u)) return Number(touchPoints) > 1 ? "ios" : "mac";
+    if (/Windows/.test(u)) return "windows";
+    if (/Linux|X11|CrOS/.test(u)) return "linux";
+    return "other";
+  };
+  // What "Edit in Greenroom" does here: only a Mac tries the app; anywhere else says editing needs a Mac (viewing still works).
+  R.editRoute = (platform) => (platform === "mac" ? "try-app" : "needs-mac");
+  // After the greenroom:// link was opened: did the app take over? The page loses focus or becomes hidden when it does.
+  R.APP_WAIT_MS = 1800;
+  R.appTookOver = (seen) => !!seen && (seen.hidden === true || seen.blurred === true);
+  // The steps in the "Don't have Greenroom yet?" dialog; email is the signed-in account.
+  R.installSteps = (email) => [
+    "Install Greenroom and open it.",
+    "Sign in with " + (email || "the same account you use here") + ".",
+    "This session is waiting under Shared with you. It also opens by itself.",
+  ];
+  // The Download button: the newest released DMG (same rule as docs/download-link.js); with no answer, the Releases page.
+  R.RELEASES_LATEST = "https://github.com/Sibhimanyu/greenroom/releases/latest";
+  R.pickDownload = (releases) => {
+    for (const r of Array.isArray(releases) ? releases : []) {
+      if (!r || r.draft || r.prerelease || !Array.isArray(r.assets)) continue;
+      const dmg = r.assets.find((a) => a && /\.dmg$/.test(String(a.name)) && /^https:\/\/github\.com\/Sibhimanyu\/greenroom\/releases\/download\//.test(String(a.browser_download_url)));
+      if (dmg) return dmg.browser_download_url;
+    }
+    return R.RELEASES_LATEST;
+  };
 
   // ---- dates and lengths (local time; the month names are fixed so the words do not depend on the browser's locale)
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -121,7 +182,7 @@
       label: st.label, state: st.state, ready: st.ready, note: st.note, hint: st.hint, tone: st.tone,
       versionsLabel: v > 0 ? R.plural(v, "version") : "",
       sharedLabel: s.mine ? (Number(s.sharedCount) > 0 ? "Shared with " + R.plural(Number(s.sharedCount), "person", "people") : "Not shared") : "",
-      storedIn: !st.ready ? "Not in the cloud yet" : s.mine ? "Stored in your WorkDrive" : "Stored in " + ((s.owner && s.owner.name) || "the owner") + "’s WorkDrive",
+      storedIn: !st.ready ? "Not in the cloud yet" : s.mine ? "Stored in your WorkDrive" : "Saved in Greenroom",
     };
   };
   R.openInMacLink = (id) => "greenroom://session?id=" + encodeURIComponent(id);

@@ -87,18 +87,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for url in urls where url.scheme?.lowercased() == "greenroom" {
                 // greenroom://oauth/zoho is the Zoho sign-in coming back; the sign-in session reads it itself.
                 if url.host?.lowercased() == "oauth" { continue }
-                // greenroom://session?id=<library session id>: the web page's "Open in the Mac app".
+                // greenroom://session?id=<library session id>: the web page's "Edit in Greenroom" (W155). The id waits in the share
+                // controller; the Sessions page opens it once the sign-in and the library are there (or says why it cannot).
                 if url.host?.lowercased() == "session" {
-                    let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value ?? ""
-                    if id.range(of: "^m?[0-9]{1,24}$", options: .regularExpression) != nil {
+                    if let id = SessionLinkRules.sessionID(from: url) {
                         ShareController.shared.pendingLibraryOpen = id
                         NSApp.activate(ignoringOtherApps: true)
-                        CoordinatorController.shared?.mainPage = .sessions
-                        NotificationCenter.default.post(name: .openLibrarySession, object: id)
+                        Self.showSessionsPage(then: id)
                     }
                     continue
                 }
                 CoordinatorController.shared?.handleZoomURL(url)
+            }
+        }
+    }
+
+    /// A cold launch hands the link over before the coordinator exists: wait for it (up to ~5 s) rather than dropping the link.
+    @MainActor private static func showSessionsPage(then id: String) {
+        if let coordinator = CoordinatorController.shared {
+            coordinator.mainPage = .sessions
+            NotificationCenter.default.post(name: .openLibrarySession, object: id)
+            return
+        }
+        Task { @MainActor in
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if let coordinator = CoordinatorController.shared {
+                    coordinator.mainPage = .sessions
+                    NotificationCenter.default.post(name: .openLibrarySession, object: id)
+                    return
+                }
             }
         }
     }

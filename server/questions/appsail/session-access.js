@@ -7,7 +7,9 @@
 //        who = {userId, email}; a preview ticket's claims map to it ({userId: c.u, email: c.e}). null = no access (callers answer 404,
 //        the same as a session that is not there).
 //        role: 'owner' | 'crew' | 'invited' | 'editor' (the LibAccess row; the owner is by owner_id).
-//        canShare: the owner, or the session's operator (crew list). canRemove, canSetVideo, canManagePackage: the owner only.
+//        canShare (W150): the owner, or anyone with Can edit (role 'editor'; an operator gets 'editor' from seedCrew; a crew-list operator also
+//        counts). Can view ('invited') and moderators ('crew') cannot invite. An editor may invite as Can view or Can edit, but only the owner
+//        changes the role of someone who already has access. canRemove, canSetVideo, canManagePackage: the owner only.
 //        canEdit: owner or 'editor' (a saved version may be sent back).
 //   access.seedCrew(sessionId, ownerEmail, crew, byUserId)  End session: owner row + every signed-in crew member
 //        (operator -> 'editor', moderator -> 'crew'; an existing 'crew' row upgrades to 'editor' for an operator; nobody twice).
@@ -48,7 +50,7 @@ function makeSessionAccess({ lib }) {
     }
     const isOwner = role === 'owner';
     return {
-      userId: who.userId, role, isOwner, canEdit: canEditRole(role), canShare: isOwner || crewRole(row, who) === 'operator',
+      userId: who.userId, role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor' || crewRole(row, who) === 'operator',
       canRemove: isOwner, canSetVideo: isOwner, canManagePackage: isOwner,
     };
   }
@@ -64,7 +66,7 @@ function makeSessionAccess({ lib }) {
   }
 
   async function share(row, grant, rawEmail, mode) {
-    if (!grant.canShare) return err(403, 'Only the host and the session’s operators can share.');
+    if (!grant.canShare) return err(403, 'Only the host and people who can edit can share.');
     const email = normEmail(typeof rawEmail === 'function' ? rawEmail() : rawEmail);
     if (!email) return err(400, 'Give an email address.');
     const role = accessRole(mode === 'edit' ? 'edit' : 'view');
@@ -74,6 +76,7 @@ function makeSessionAccess({ lib }) {
       if (people.length >= MAX_PEOPLE) return err(409, 'This session is shared with the most people it can be (' + MAX_PEOPLE + ').');
       await lib.insert('LibAccess', { session: row.id, email, role, invited_by: grant.userId });
     } else if ((have.role === 'invited' || have.role === 'editor') && have.role !== role) {
+      if (!grant.isOwner) return err(403, 'Only the host can change what someone can do.');
       await lib.update('LibAccess', have.id, { role });
     }
     return out(200, { ok: true });

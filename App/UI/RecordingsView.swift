@@ -195,6 +195,8 @@ struct RecordingsView: View {
     @State private var renaming: Session?
     /// Share with a Greenroom user through WorkDrive (docs/specs/workdrive-sharing.md).
     @State private var shareRequest: ShareRequest?
+    /// Share onward: a session someone else owns, with Can edit (W150).
+    @State private var onwardShare: OnwardTarget?
     /// The page of a session that is not on this Mac (in the cloud only, or shared with this account).
     @State private var remoteOpen: String?
     @State private var confirmingRemoveFromMac: Session?
@@ -477,6 +479,9 @@ struct RecordingsView: View {
             if let path { pendingOpenPath = path; pendingOpenEditor = editor }
             reload()
         }))
+        .sheet(item: $onwardShare) { target in
+            OnwardShareView(target: target, done: { onwardShare = nil })
+        }
         .sheet(isPresented: $review.showingSetup) {
             AnalysisSetupPanel(done: { review.showingSetup = false })
         }
@@ -659,7 +664,7 @@ struct RecordingsView: View {
             }
             if session.folder != nil {
                 cloudMenu(card, session)
-                Button("Share\u{2026}") { requestShare(session) }
+                if CloudRules.shareRoute(card.cloud) != .none { Button("Share\u{2026}") { requestShare(session) } }
             }
             if let take = session.primaryTake, let upload = take.upload, let url = URL(string: upload.url) {
                 Divider()
@@ -698,6 +703,9 @@ struct RecordingsView: View {
         let rowID = card.id.replacingOccurrences(of: RemoteSession.cloudPrefix, with: "").replacingOccurrences(of: RemoteSession.sharedPrefix, with: "")
         if let row = library.rows.first(where: { $0.id == rowID }) {
             Button("Open") { open(card.id) }
+            if CloudRules.shareRoute(card.cloud) == .onward {
+                Button("Share\u{2026}") { onwardShare = OnwardTarget(id: row.id, title: row.title) }
+            }
             let list = CloudRules.actions(for: card.cloud, context: share.cloudContext)
             ForEach(list) { a in
                 if a.action == .download {
@@ -894,7 +902,14 @@ struct RecordingsView: View {
 
     private func requestShare(_ session: Session) {
         guard let folder = session.folder else { return }
-        shareRequest = makeShareRequest(session, folder: folder, intent: .share)
+        switch CloudRules.shareRoute(share.cloudStatus(forFolder: session.id, rows: library.rows)) {
+        case .none: return
+        case .ownFolder: shareRequest = makeShareRequest(session, folder: folder, intent: .share)
+        case .onward:
+            if let id = share.libraryRow(forFolder: session.id, rows: library.rows)?.id ?? share.receivedRecord(forFolder: session.id)?.sessionID {
+                onwardShare = OnwardTarget(id: id, title: SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle))
+            }
+        }
     }
 
     private func inspectorActions(_ session: Session) -> SessionInspectorActions {

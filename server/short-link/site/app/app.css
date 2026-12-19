@@ -192,7 +192,9 @@ select.field { padding-right: 28px; }
 .shead h1 { font-size: 26px; line-height: 1.2; font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .shead h1:focus { outline: none; }
 .shead .meta { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; color: var(--body); margin-top: 6px; font-size: 14.5px; }
-.shead .acts { display: flex; align-items: center; gap: 12px; }
+.shead .acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+.shead .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.shead .askedit { flex-basis: 100%; margin: 0; text-align: right; font-size: 13px; color: var(--body); }
 .split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(400px, 1fr); gap: 20px; align-items: start; }
 .left { display: grid; gap: 20px; position: sticky; top: calc(var(--top) + 16px); }
 .frame { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #0b0d12; }
@@ -309,6 +311,7 @@ select.field { padding-right: 28px; }
 .list .grow span { color: var(--faint); font-size: 13.5px; }
 
 /* ---- dialog (the native one: focus is trapped, Esc closes) */
+.dbody .steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--body); }
 dialog { width: min(480px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--soft); color: var(--ink); box-shadow: var(--shadow); }
 dialog::backdrop { background: var(--scrim); }
 .dhead { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 6px; }

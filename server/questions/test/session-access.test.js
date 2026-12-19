@@ -26,7 +26,7 @@ test('grantFor: the who-can-do-what table', async () => {
     ['operator (crew)', { userId: 'u2', email: 'OP@x.org' }, ['editor', false, true, true, false, false, false]],
     ['moderator (crew)', { userId: 'u3', email: 'mod@x.org' }, ['crew', false, false, false, false, false, false]],
     ['invited to view', { userId: 'u4', email: 'view@x.org' }, ['invited', false, false, false, false, false, false]],
-    ['invited to edit', { userId: 'u5', email: 'edit@x.org' }, ['editor', false, true, false, false, false, false]],
+    ['invited to edit', { userId: 'u5', email: 'edit@x.org' }, ['editor', false, true, true, false, false, false]],
     ['stranger', { userId: 'u9', email: 'nobody@x.org' }, null],
     ['no email', { userId: 'u9', email: '' }, null],
     ['bad email', { userId: 'u9', email: 'not an email' }, null],
@@ -58,16 +58,26 @@ test('share and unshare rules', async () => {
   const op = await access.grantFor(row, { userId: 'u2', email: 'op@x.org' });
   const mod = await access.grantFor(row, { userId: 'u3', email: 'mod@x.org' });
   const roles = async () => Object.fromEntries((await lib.select('LibAccess', { session: row.id })).map((a) => [a.email, a.role]));
-  assert.deepEqual(await access.share(row, mod, 'x@x.org', 'view'), { status: 403, body: { error: 'Only the host and the session’s operators can share.' } });
+  assert.deepEqual(await access.share(row, mod, 'x@x.org', 'view'), { status: 403, body: { error: 'Only the host and people who can edit can share.' } });
   assert.deepEqual(await access.share(row, op, 'bad', 'view'), { status: 400, body: { error: 'Give an email address.' } });
   assert.deepEqual(await access.share(row, op, ' New@X.org ', 'view'), { status: 200, body: { ok: true } });
   assert.equal((await roles())['new@x.org'], 'invited');
+  assert.deepEqual(await access.share(row, op, 'new@x.org', 'edit'), { status: 403, body: { error: 'Only the host can change what someone can do.' } }, 'an editor never changes a role');
+  assert.equal((await roles())['new@x.org'], 'invited');
+  assert.deepEqual(await access.share(row, op, 'new@x.org', 'view'), { status: 200, body: { ok: true } }, 'asking for what they already have is fine');
   await access.share(row, owner, 'new@x.org', 'edit');
-  assert.equal((await roles())['new@x.org'], 'editor', 'view -> edit changes the role');
+  assert.equal((await roles())['new@x.org'], 'editor', 'the owner: view -> edit changes the role');
   await access.share(row, owner, 'new@x.org', undefined);
   assert.equal((await roles())['new@x.org'], 'invited', 'and back');
   await access.share(row, owner, 'mod@x.org', 'view');
   assert.equal((await roles())['mod@x.org'], 'crew', 'crew rows are not re-roled by sharing');
+  await access.share(row, owner, 'view@x.org', 'view'); await access.share(row, owner, 'edit@x.org', 'edit');
+  const editor = await access.grantFor(row, { userId: 'u5', email: 'edit@x.org' });
+  const viewer = await access.grantFor(row, { userId: 'u4', email: 'view@x.org' });
+  assert.equal((await access.share(row, viewer, 'y@x.org', 'view')).status, 403, 'Can view cannot invite');
+  assert.equal((await access.share(row, editor, 'y@x.org', 'edit')).status, 200, 'Can edit invites, even as Can edit');
+  assert.equal((await roles())['y@x.org'], 'editor');
+  assert.equal((await access.unshare(row, editor, 'y@x.org')).status, 403, 'only the owner removes');
   await access.share(row, op, 'ada@x.org', 'edit');
   assert.equal((await roles())['ada@x.org'], 'owner', 'the owner row stays');
   // unshare: the host only

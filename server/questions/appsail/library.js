@@ -101,7 +101,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
       if (r) { rows.push(summary(r, false, g.role)); raw.set(String(r.id), r); }
     }
     for (const r of rows) {
-      const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now });
+      const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now, canEdit: canEditRole(r.role) });
       r.hasPackage = v.hasPackage;
       r.canEdit = canEditRole(r.role);
       if (v.cloud) r.cloud = v.cloud;
@@ -164,7 +164,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
       notes, questions, messages, reactions: { total, byEmoji: totals, buckets: series }, canShare,
       recording: TL.parseRecording(row.timeline),
     };
-    const v = await copies.view(row, { mine: grant.isOwner, me, now });
+    const v = await copies.view(row, { mine: grant.isOwner, me, now, canEdit: grant.canEdit });
     body.session.hasPackage = v.hasPackage; body.session.canEdit = grant.canEdit;
     if (v.cloud) body.session.cloud = v.cloud;
     if (grant.isOwner) body.session.sharedCount = await access.sharedCount(row.id, me);

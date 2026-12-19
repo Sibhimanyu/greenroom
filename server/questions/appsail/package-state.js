@@ -71,10 +71,10 @@ function apply(row, event, now, data = {}) {
 }
 
 // The `cloud` object a list or session answer carries (the key and folder id only for the owner).
-function cloudView(row, now, mine) {
+function cloudView(row, now, mine, withFolder = mine) {
   const d = derive(row, now);
   return {
-    key: mine ? String(row.pkg_key || '') : '', folderId: mine ? String(row.folder_id || '') : '',
+    key: mine ? String(row.pkg_key || '') : '', folderId: withFolder ? String(row.folder_id || '') : '', dc: withFolder ? String(row.dc || '') : '',
     ready: d.ready, state: d.state, percent: d.percent, updating: d.updating,
     size: num(row.size), lengthSeconds: num(row.length_s), updated: num(row.updated), committed: num(row.committed),
   };

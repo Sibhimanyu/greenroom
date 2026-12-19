@@ -33,12 +33,40 @@ struct YouTubeUploadDetails: Equatable {
     var privacy: String
     /// The Made for Kids answer (`status.selfDeclaredMadeForKids`).
     var madeForKids: Bool
+    /// The channel it goes to (`YouTubeConnectedChannel.id`). Empty means the default channel.
+    var channelID: String = ""
 }
 
-/// The "signed in as" line: channels.list?mine=true.
+/// A channel from channels.list?mine=true.
 struct YouTubeChannel: Equatable, Codable {
+    /// The channel id (`items[].id`). Empty for a channel saved before ids were kept.
+    var id: String = ""
     var name: String
     var avatarURL: String?
+
+    init(id: String = "", name: String, avatarURL: String?) {
+        self.id = id
+        self.name = name
+        self.avatarURL = avatarURL
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, avatarURL }
+
+    /// An empty id is not written, so JSON saved before ids stays the same document when saved again.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if !id.isEmpty { try c.encode(id, forKey: .id) }
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(avatarURL, forKey: .avatarURL)
+    }
+
+    /// Saved JSON from before ids has no `id`: it reads as empty rather than failing.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        name = try c.decode(String.self, forKey: .name)
+        avatarURL = try c.decodeIfPresent(String.self, forKey: .avatarURL)
+    }
 }
 
 enum YouTubeUploadRules {
@@ -106,7 +134,7 @@ enum YouTubeUploadRules {
         let thumbnails = snippet["thumbnails"] as? [String: Any]
         let avatar = ["default", "medium", "high"].lazy
             .compactMap { (thumbnails?[$0] as? [String: Any])?["url"] as? String }.first
-        return YouTubeChannel(name: name, avatarURL: avatar)
+        return YouTubeChannel(id: first["id"] as? String ?? "", name: name, avatarURL: avatar)
     }
 }
 

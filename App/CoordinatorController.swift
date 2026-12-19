@@ -1572,19 +1572,33 @@ final class CoordinatorController: ObservableObject {
     /// "Greenroom's Google app" (false): what signing in and uploading use
     /// (YouTubeRouteRules, YouTubeAccountRules).
     @Published var youtubeUsesOwnApp: Bool {
-        didSet { SavedSettings.youtubeUsesOwnApp.save(youtubeUsesOwnApp, to: defaults) }
+        didSet {
+            SavedSettings.youtubeUsesOwnApp.save(youtubeUsesOwnApp, to: defaults)
+            syncYouTubeChannelMirror()
+        }
     }
     /// The Made for Kids answer, nil until the person first gives one (the
     /// upload sheet preselects it; automatic uploads need it).
     @Published var youtubeMadeForKids: Bool? = SavedSettings.youtubeMadeForKids.load(from: .standard)
-    /// The signed-in account's channel, for "Signed in as".
+    /// The default channel of the chosen Google app, for "Signed in as" (a mirror of `youtubeDefaultChannel`, kept in step by
+    /// `syncYouTubeChannelMirror()`; saved under its old key so an older build still reads one channel).
     @Published var youtubeChannel: YouTubeChannel? = SavedSettings.youtubeChannel.load(from: .standard)
+    /// Every connected YouTube channel, each with its own Keychain token (YouTubeChannelRules). A sign-in from before
+    /// several channels is in it as the legacy entry until its channel can be read.
+    @Published var youtubeChannels: [YouTubeConnectedChannel] = CoordinatorController.initialYouTubeChannels(defaults: .standard) {
+        didSet { youtubeChannelsDidChange() }
+    }
+    /// The channel uploads start on and automatic uploads use; the last one an upload went to. Empty: the first.
+    @Published var youtubeDefaultChannelID: String = SavedSettings.youtubeDefaultChannelID.load(from: .standard) {
+        didSet { syncYouTubeChannelMirror() }
+    }
     /// The upload sheet, when it is up (main window).
     @Published var youtubeUploadDraft: YouTubeUploadDraft?
     /// The last upload that failed, with its plain words and buttons.
     @Published var youtubeFailure: YouTubeUploadFailure?
     @Published var youtubeSigningIn = false
-    @Published var youtubeConnected = YouTubeAuth.isConnected
+    /// A channel is connected, through either Google app (`youtubeReadyToUpload` is the chosen app's).
+    var youtubeConnected: Bool { !youtubeChannels.isEmpty }
     @Published var isUploadingToYouTube = false
     /// 0...1 while an upload runs, for the menu bar; nil otherwise.
     @Published var youtubeUploadProgress: Double?
@@ -1960,6 +1974,7 @@ final class CoordinatorController: ObservableObject {
             MainActor.assumeIsolated { self?.recorder?.appendTrack(.phoneMic(id: id, name: name), samples, at: time, mono: true) }
         }
         mergeDuplicateWifiDevicesOnce()   // R57.1
+        startYouTubeChannelsAtLaunch()
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }

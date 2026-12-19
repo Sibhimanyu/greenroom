@@ -77,9 +77,12 @@ struct YouTubeAccountFacts: Equatable {
     var signedIn: Bool
     /// The app that issued it.
     var tokenApp: YouTubeGoogleApp
+    /// The default channel's name.
     var channelName: String?
     /// The browser sign-in is under way.
     var signingIn: Bool
+    /// How many channels are connected through the chosen app.
+    var channelCount: Int = 1
 }
 
 /// What the chosen option's section shows.
@@ -139,7 +142,8 @@ enum YouTubeAccountRules {
             (account, tone, buttons) = ("Waiting for Google in your browser\u{2026}", .waiting, [.signIn])
         } else if here {
             let name = f.channelName?.trimmingCharacters(in: .whitespaces) ?? ""
-            account = name.isEmpty ? "Signed in" : "Signed in as \(name)"
+            account = f.channelCount > 1 ? YouTubeChannelRules.summary(count: f.channelCount)
+                : name.isEmpty ? "Signed in" : "Signed in as \(name)"
             (tone, buttons) = (.good, [.useAnotherAccount, .signOut])
         } else if otherApp {
             account = selected == .greenroom ? "Not signed in with Greenroom\u{2019}s Google app"

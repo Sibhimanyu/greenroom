@@ -19,7 +19,7 @@
 import Foundation
 
 /// Which Google app issued (or will issue) the sign-in.
-enum YouTubeGoogleApp: String, Equatable {
+enum YouTubeGoogleApp: String, Equatable, Codable {
     case shared, own
 }
 

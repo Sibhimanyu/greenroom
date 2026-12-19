@@ -22,6 +22,9 @@ struct SessionMetadata: Codable {
         var privacy: String
         var title: String
         var uploadedAt: Date
+        /// The channel it went to (`YouTubeConnectedChannel.id`); nil on records from before several channels,
+        /// which use the default channel.
+        var channelID: String?
         var id: String { videoID }
     }
 
@@ -124,13 +127,13 @@ struct SessionMetadata: Codable {
 
     /// Remembers an upload against the recording's folder. Loose legacy files
     /// at the root have no folder of their own and are not recorded.
-    static func recordUpload(of recording: URL, videoID: String, url: String, privacy: String, title: String) {
+    static func recordUpload(of recording: URL, videoID: String, url: String, privacy: String, title: String, channelID: String? = nil) {
         let folder = recording.deletingLastPathComponent()
         guard folder != SessionFolders.recordingsDirectory else { return }
         var metadata = load(in: folder)
         metadata.uploads.removeAll { $0.file == recording.lastPathComponent }
         metadata.uploads.append(Upload(file: recording.lastPathComponent, videoID: videoID, url: url,
-                                       privacy: privacy, title: title, uploadedAt: Date()))
+                                       privacy: privacy, title: title, uploadedAt: Date(), channelID: channelID))
         metadata.save(in: folder)
     }
 

@@ -112,6 +112,73 @@ struct YouTubeAccountLine: View {
     }
 }
 
+/// The connected channels as a list: avatar, name, a Default tag, and per row Make default / Remove, then Add a
+/// channel with the hint on why a channel may be missing, and Sign out of all once there is more than one.
+/// Rows and words come from `YouTubeChannelRules`.
+struct YouTubeChannelList: View {
+    let rows: [YouTubeChannelRules.Row]
+    /// Why Add a channel is faded (the account choice's `signInReason`); nil when it can run.
+    var addReason: String? = nil
+    /// Google is open in the browser for a sign-in.
+    var waiting = false
+    var makeDefault: (String) -> Void = { _ in }
+    var remove: (String) -> Void = { _ in }
+    var add: () -> Void = {}
+    var signOutAll: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(rows) { row in channelRow(row) }
+            }
+            HStack(spacing: 10) {
+                if waiting { ProgressView().controlSize(.small) }
+                Button(action: add) {
+                    Label(YouTubeChannelRules.addButtonTitle, systemImage: "plus.circle")
+                }
+                .unavailable(because: addReason)
+                .help("Opens Google in your browser. Pick the channel to add when Google asks which one.")
+                Spacer(minLength: 8)
+                if rows.count > 1 {
+                    Button(YouTubeChannelRules.signOutAllTitle, action: signOutAll)
+                        .help("Signs out of every channel here and tells Google to remove Greenroom\u{2019}s access to each.")
+                }
+            }
+            Text(YouTubeChannelRules.addHint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func channelRow(_ row: YouTubeChannelRules.Row) -> some View {
+        HStack(spacing: 10) {
+            YouTubeChannelAvatar(url: row.avatarURL, size: 28)
+            Text(row.name).font(.body.weight(.medium)).lineLimit(1)
+            if row.isDefault {
+                Text(YouTubeChannelRules.defaultTag)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
+            }
+            Spacer(minLength: 8)
+            ForEach(row.actions, id: \.self) { action in
+                Button(YouTubeChannelRules.title(action)) {
+                    switch action {
+                    case .makeDefault: makeDefault(row.id)
+                    case .remove: remove(row.id)
+                    }
+                }
+                .help(YouTubeChannelRules.help(action, channel: row.name))
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// A `YouTubeStatusTone` as the shared badge's tone.
 extension StatusBadge.Tone {
     init(_ tone: YouTubeStatusTone) {

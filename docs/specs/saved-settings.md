@@ -58,6 +58,8 @@ Nothing makes the four agree. `autoRecordOnStart` shows the cost: a comment in `
 | `youtubeUsesOwnApp` | `youtubeUsesOwnApp` | Bool, may be absent | absent (`YouTubeRouteRules.initialPrefersOwnApp` decides at launch) | nothing |
 | `youtubeMadeForKids` | `youtubeMadeForKids` | Bool, may be absent | absent; setting nil removes the key | nothing |
 | `youtubeChannel` | `youtubeChannel` | JSON `YouTubeChannel`, may be absent | absent; setting nil removes the key | nothing |
+| `youtubeChannels` | `youtubeChannels` | JSON `[YouTubeConnectedChannel]` | `[]` | nothing |
+| `youtubeDefaultChannelID` | `youtubeDefaultChannelID` | String | `""` | nothing |
 | `screenCaptureDisplayUUID` | `screenCaptureDisplayUUID` | String | `""` | nothing |
 | `autoRecordOnStart` | `autoRecordOnStart` | Bool | `false` | nothing |
 | `recordingCountdownSeconds` | `recordingCountdownSeconds` | Int | `3` | nothing |

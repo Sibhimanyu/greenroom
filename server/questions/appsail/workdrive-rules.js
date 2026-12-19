@@ -1,7 +1,7 @@
 'use strict';
 // Pure rules for the WorkDrive carrier (docs/specs/workdrive-sharing.md): data centres, the encrypted refresh token, the signed
 // connect ticket and state, the Zoho sign-in address, the config and the public origin. Node built-ins only; no network.
-const crypto = require('node:crypto');
+const S = require('./sealing');
 
 // Copied from App/Share/ZohoRules.swift (ZohoRegion). suffix = the domain tail Zoho uses for that centre's accounts host.
 const DCS = {
@@ -33,53 +33,23 @@ function resolveDc({ accountsServer, apiDomain, location } = {}) {
 }
 const hostsFor = (dc) => DCS[dc] || null;
 
-// ---- keys: derived, never the raw secret
+// ---- keys: derived, never the raw secret (sealing.js holds the crypto; the salt and labels below are frozen: stored tokens depend on them)
+const SALT = 'greenroom-workdrive';
 function deriveKey(env, label) {
-  const material = (env && (env.WORKDRIVE_TOKEN_KEY || env.ZOHO_CLIENT_SECRET)) || '';
-  if (!material) return null;
-  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(String(material)), Buffer.from('greenroom-workdrive'), Buffer.from(label), 32));
+  return S.keyFrom((env && (env.WORKDRIVE_TOKEN_KEY || env.ZOHO_CLIENT_SECRET)) || '', SALT, label);
 }
-const b64 = (b) => Buffer.from(b).toString('base64url');
 
 // 'v1.<iv>.<tag>.<ct>' (base64url). null when there is no key.
-function encryptToken(plain, env, rand = crypto.randomBytes) {
-  const key = deriveKey(env, 'refresh-token-aes');
-  if (!key) return null;
-  const iv = rand(12);
-  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const ct = Buffer.concat([c.update(String(plain), 'utf8'), c.final()]);
-  return ['v1', b64(iv), b64(c.getAuthTag()), b64(ct)].join('.');
-}
+const encryptToken = (plain, env, rand) => S.box(deriveKey(env, 'refresh-token-aes')).seal(plain, undefined, rand);
 // The plain token, or null (wrong key, tampered, not ours).
-function decryptToken(blob, env) {
-  const key = deriveKey(env, 'refresh-token-aes');
-  const p = typeof blob === 'string' ? blob.split('.') : [];
-  if (!key || p.length !== 4 || p[0] !== 'v1') return null;
-  try {
-    const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(p[1], 'base64url'));
-    d.setAuthTag(Buffer.from(p[2], 'base64url'));
-    return Buffer.concat([d.update(Buffer.from(p[3], 'base64url')), d.final()]).toString('utf8');
-  } catch (_) { return null; }
-}
+const decryptToken = (blob, env) => S.box(deriveKey(env, 'refresh-token-aes')).open(blob);
 
 // ---- the signed ticket (connect link and OAuth state): userId.exp.nonce.hmac
-const same = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-function signTicket(userId, env, now, rand = crypto.randomBytes) {
-  const key = deriveKey(env, 'ticket-hmac');
-  if (!key) return null;
-  const body = [b64(String(userId)), String(now + TICKET_TTL_MS), rand(9).toString('base64url')].join('.');
-  return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url');
-}
+const signTicket = (userId, env, now, rand) => S.signer(deriveKey(env, 'ticket-hmac')).sign(String(userId), now + TICKET_TTL_MS, rand);
 // The user id, or null (bad shape, signature, expired).
 function verifyTicket(ticket, env, now) {
-  const key = deriveKey(env, 'ticket-hmac');
   const p = typeof ticket === 'string' ? ticket.split('.') : [];
-  if (!key || p.length !== 4) return null;
-  const body = p.slice(0, 3).join('.');
-  if (!same(crypto.createHmac('sha256', key).update(body).digest('base64url'), p[3])) return null;
-  const exp = Number(p[1]);
-  if (!(exp > now)) return null;
-  try { return Buffer.from(p[0], 'base64url').toString('utf8') || null; } catch (_) { return null; }
+  return p.length === 4 ? S.signer(deriveKey(env, 'ticket-hmac')).verify(ticket, now) : null;
 }
 
 // ---- config and addresses

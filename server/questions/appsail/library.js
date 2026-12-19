@@ -34,7 +34,7 @@ const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
-const sameHash = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const { sameHash } = require('./sealing');
 const normEmail = (e) => (typeof e === 'string' && EMAIL_RE.test(e.trim()) ? e.trim().toLowerCase() : '');
 const num = (v) => Number(v) || 0;
 

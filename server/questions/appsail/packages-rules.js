@@ -5,8 +5,8 @@ const FOLDER_RE = /^[0-9A-Za-z]{6,64}$/;
 const MAX_PATHS = 200;
 const MAX_VERSION_CHARS = 2000000;
 const LINK_HOURS = 24;
-const crypto = require('node:crypto');
-const { deriveKey } = require('./workdrive-rules');
+const S = require('./sealing');
+const { deriveKey } = require('./workdrive-rules');   // the preview key borrows the WorkDrive salt (frozen: outstanding addresses depend on it)
 const PREVIEW_TTL_MS = 60 * 60 * 1000;   // a preview address works for an hour
 const THUMB_BUCKET_MS = 60 * 60 * 1000;
 const THUMB_MAX_BYTES = 2 * 1024 * 1024;   // a poster is a ~640 px JPEG; anything bigger is not served as a thumbnail
@@ -104,21 +104,13 @@ function pickPoster(files) {
 // `bucket` (thumbnails): the expiry snaps to the next-but-one hour edge, so every list answer within that hour carries the SAME address
 // and the browser's cache keeps the picture (an address is valid for one to two hours).
 function signPreview(claims, env, now, bucket = false) {
-  const key = deriveKey(env, 'preview-hmac');
-  if (!key) return null;
   const x = bucket ? (Math.floor(now / THUMB_BUCKET_MS) + 2) * THUMB_BUCKET_MS : now + PREVIEW_TTL_MS;
-  const body = Buffer.from(JSON.stringify({ ...claims, x })).toString('base64url');
-  return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url');
+  return S.signer(deriveKey(env, 'preview-hmac')).sign(claims, x);
 }
 function verifyPreview(ticket, env, now) {
-  const key = deriveKey(env, 'preview-hmac');
-  const p = typeof ticket === 'string' && ticket.length < 1500 ? ticket.split('.') : [];
-  if (!key || p.length !== 2) return null;
-  const want = crypto.createHmac('sha256', key).update(p[0]).digest('base64url');
-  const a = Buffer.from(want), b = Buffer.from(p[1]);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  let c; try { c = JSON.parse(Buffer.from(p[0], 'base64url').toString('utf8')); } catch (_) { return null; }
-  return c && typeof c === 'object' && Number(c.x) > now && c.s && c.f && c.u ? c : null;
+  if (typeof ticket !== 'string' || ticket.length >= 1500 || ticket.split('.').length !== 2) return null;
+  const c = S.signer(deriveKey(env, 'preview-hmac')).verify(ticket, now);
+  return c && typeof c === 'object' && c.s && c.f && c.u ? c : null;
 }
 // The Range header the owner's WorkDrive is asked for. One range only; no range or an open end means "from there, one chunk";
 // never more than CHUNK_BYTES. Returns {start, end} (end inclusive) or null for a header that cannot be served (suffix ranges, lists, junk).

@@ -1,7 +1,7 @@
 'use strict';
 // Pure rules for Connections (docs/specs/connections.md): which services there are, which own-app fields each keeps, how a write is
 // cleaned and merged, what a browser may see (never a secret), and the AES-256-GCM vault blob. Node built-ins only; no network.
-const crypto = require('node:crypto');
+const S = require('./sealing');
 
 const SERVICES = ['zoom', 'youtube', 'workdrive'];
 const OWN_APP_SERVICES = ['zoom', 'youtube'];
@@ -80,32 +80,15 @@ function keyOf(env) {
   const raw = String((env && env.CONNECTIONS_KEY) || '').trim();
   if (!raw || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(raw)) return null;
   const bytes = Buffer.from(raw, 'base64');
-  if (bytes.length < 32) return null;
-  return Buffer.from(crypto.hkdfSync('sha256', bytes, Buffer.from('greenroom-connections'), Buffer.from('vault-aes'), 32));
+  return bytes.length < 32 ? null : S.keyFrom(bytes, 'greenroom-connections', 'vault-aes');
 }
-const b64 = (b) => Buffer.from(b).toString('base64url');
-const aad = (userId, service) => Buffer.from(`${userId}|${service}`);
-function encryptFields(fields, userId, service, env, rand = crypto.randomBytes) {
-  const key = keyOf(env);
-  if (!key) return null;
-  const iv = rand(12);
-  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
-  c.setAAD(aad(userId, service));
-  const ct = Buffer.concat([c.update(JSON.stringify(fields), 'utf8'), c.final()]);
-  return ['v1', b64(iv), b64(c.getAuthTag()), b64(ct)].join('.');
-}
+const aad = (userId, service) => `${userId}|${service}`;
+const encryptFields = (fields, userId, service, env, rand) => S.box(keyOf(env)).seal(JSON.stringify(fields), aad(userId, service), rand);
 // The fields object, or null (no key, wrong key, tampered, other user's row, not ours).
 function decryptFields(blob, userId, service, env) {
-  const key = keyOf(env);
-  const p = typeof blob === 'string' ? blob.split('.') : [];
-  if (!key || p.length !== 4 || p[0] !== 'v1') return null;
-  try {
-    const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(p[1], 'base64url'));
-    d.setAAD(aad(userId, service));
-    d.setAuthTag(Buffer.from(p[2], 'base64url'));
-    const j = JSON.parse(Buffer.concat([d.update(Buffer.from(p[3], 'base64url')), d.final()]).toString('utf8'));
-    return j && typeof j === 'object' && !Array.isArray(j) ? j : null;
-  } catch (_) { return null; }
+  const text = S.box(keyOf(env)).open(blob, aad(userId, service));
+  if (text === null) return null;
+  try { const j = JSON.parse(text); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch (_) { return null; }
 }
 
 module.exports = { SERVICES, OWN_APP_SERVICES, NAMES, OWN_APP, MAX_FIELD, isService, hasOwnApp, fieldDefs, sanitizePatch, mergeFields, publicFields, macFields, keyOf, encryptFields, decryptFields };

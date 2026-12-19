@@ -12,7 +12,7 @@ awk '/^\/\/ MARK: - The window/{skip=1} /^\/\/\/ One session: its picture, what 
 # Only VersionID and VersionTime from the take-version rules (the rest needs the editor), cut out as they are.
 { echo 'import Foundation'; awk '/^enum VersionTime/{p=1} /^enum VersionID/{p=1} p{print} p&&/^}/{p=0}' App/Recording/TakeVersionRules.swift; } > "$STAGE/VersionIDs.swift"
 render sessions-cloud-render sessions-cloud-main.swift "$STAGE/Brand.swift" "$STAGE/UnavailableStub.swift" "$STAGE/SessionsContentCut.swift" "$STAGE/VersionIDs.swift" \
-  App/UI/SessionsRow.swift App/UI/SessionsQuery.swift App/Share/CloudRules.swift App/Share/CloudParts.swift App/Share/CarrierRules.swift \
+  App/UI/SessionsRow.swift App/UI/SessionsQuery.swift App/Share/CloudRules.swift App/Share/CloudParts.swift App/Share/CarrierRules.swift App/Share/DirectEditRules.swift \
   App/Share/ShareProblem.swift App/Share/ShareManifestRules.swift App/Share/ShareStateRules.swift App/Share/ZohoRules.swift \
   App/UI/Tiles.swift App/UI/TileAppearance.swift App/UI/Glass.swift
 finish

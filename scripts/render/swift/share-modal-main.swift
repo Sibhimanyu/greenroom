@@ -24,12 +24,13 @@ struct Modal: View {
     var link: String?
     var field = ""
     var note = ""
+    var grants: [String: EditGrant] = [:]
     @State private var chat = true
     @State private var questions = false
     var body: some View {
         ShareModalView(input: ShareModalInput(title: "Intro to cells, week 3", length: 48 * 60, image: sampleFrame, readiness: readiness,
                                               ownEmail: "sibhi@example.com", existing: existing, phase: phase, pageLink: link,
-                                              includedLine: "The recording, its layers, voices, edits and saved versions. About 412 MB."),
+                                              includedLine: "The recording, its layers, voices, edits and saved versions. About 412 MB.", grants: grants),
                        includeChat: $chat, includeQuestions: $questions, field: field, draft: draft, note: note)
     }
 }
@@ -78,6 +79,13 @@ for dark in [false, true] {
     save(Modal(existing: people, draft: [("kim@example.com", .viewer)], phase: .uploading(fraction: 0.42, doneBytes: 173_000_000, totalBytes: 412_000_000, paused: false)), NSSize(width: w, height: 640), dark, "share-3-uploading-\(s)")
     save(Modal(existing: people, phase: .shared(people: 2), link: "https://example.com/app/session/?id=12"), NSSize(width: w, height: 640), dark, "share-4-shared-\(s)")
     save(Modal(readiness: .needsWorkDrive, draft: [("kim@example.com", .viewer)]), NSSize(width: w, height: 600), dark, "share-5-not-connected-\(s)")
+    let grantPeople: [(email: String, role: ShareRole)] = [("meera.iyer@example.com", .editor), ("ravi@example.com", .editor), ("kim@example.com", .editor),
+                                                          ("lee@example.com", .editor), ("sam@example.com", .editor), ("ann@example.com", .editor), ("joe@example.com", .viewer)]
+    let grantStates: [String: EditGrant] = [
+        "meera.iyer@example.com": EditGrant(state: .refused, code: "R910"), "ravi@example.com": EditGrant(state: .applying),
+        "kim@example.com": EditGrant(state: .needsConnect), "lee@example.com": EditGrant(state: .needsCopy),
+        "sam@example.com": EditGrant(state: .removing), "ann@example.com": EditGrant(state: .active)]
+    save(Modal(existing: grantPeople, phase: .shared(people: 7), link: "https://example.com/app/session/?id=12", grants: grantStates), NSSize(width: w, height: 780), dark, "share-7-grant-lines-\(s)")
     save(Modal(readiness: .signedOut), NSSize(width: w, height: 540), dark, "share-6-signed-out-\(s)")
     save(CloudSetupModalView(title: "Intro to cells, week 3", image: sampleFrame, readiness: .needsWorkDrive), NSSize(width: 440, height: 330), dark, "cloud-setup-\(s)")
     let before = ShareOptionRules.choices(youtube: .available, cloud: CloudStatus(), busy: false, sharedWith: 0)

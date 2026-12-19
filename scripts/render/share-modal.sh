@@ -11,5 +11,5 @@ printf 'import SwiftUI\nextension View { func unavailable(because reason: String
 { echo 'import Foundation'; awk '/^enum VersionTime/{p=1} /^enum VersionID/{p=1} p{print} p&&/^}/{p=0}' App/Recording/TakeVersionRules.swift; } > "$STAGE/VersionIDs.swift"
 render share-modal-render share-modal-main.swift "$STAGE/Brand.swift" "$STAGE/UnavailableStub.swift" "$STAGE/SessionsContentCut.swift" "$STAGE/VersionIDs.swift" \
   App/Share/ShareModalViews.swift App/Share/ShareModalRules.swift App/Share/CloudRules.swift App/Share/ShareStateRules.swift App/Share/ShareManifestRules.swift \
-  App/Share/ShareProblem.swift App/Share/CarrierRules.swift App/Share/ZohoRules.swift
+  App/Share/ShareProblem.swift App/Share/CarrierRules.swift App/Share/DirectEditRules.swift App/Share/ZohoRules.swift
 finish

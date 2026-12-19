@@ -38,6 +38,9 @@ struct CloudCardSection: View {
                           needsConnect: account.isSignedIn && share.connection != .connecting && !share.isConnected && share.connection != .notSetUp,
                           signIn: { account.signIn() }, connect: { share.connectWorkDrive() })
             VersionsSection(folderPath: folderPath, takeURL: takeURL, watching: watchingVersion, status: s, actions: actions)
+            if let id = share.libraryRowSessionID(forFolder: folderPath) {
+                RendersSection(sessionID: id)
+            }
         }
         .onAppear {
             if account.isSignedIn { Task { await library.refresh() } }
@@ -78,9 +81,15 @@ struct VersionsSection: View {
         return (info?.versions ?? []).map { CloudVersionInfo(id: $0.id, name: $0.name, by: $0.by, at: $0.at) }
     }
 
+    /// Why this Mac's versions are waiting, or the person's own edit-access line (only while something is not as it should be).
+    private var note: String? {
+        if let n = share.directNotes[folderPath] { return n }
+        return share.libraryRowSessionID(forFolder: folderPath).flatMap { share.editLine(forSession: $0) }
+    }
+
     var body: some View {
         let rows = VersionRows.merge(local: local, cloud: cloud, openID: watching)
-        VersionsListView(rows: rows, fetching: fetching, you: AccountStore.shared.profile?.name ?? "", open: open)
+        VersionsListView(rows: rows, note: note, fetching: fetching, you: AccountStore.shared.profile?.name ?? "", open: open)
             .task(id: takeURL) { reload() }
             .onReceive(NotificationCenter.default.publisher(for: .takeVersionSaved)) { _ in reload() }
             .task(id: record?.sessionID) {
@@ -103,6 +112,25 @@ struct VersionsSection: View {
             reload()
             actions.editVersion(row.id)
         }
+    }
+}
+
+/// The renders sent to a session, with "Use for preview and YouTube" for the owner and people who can edit.
+struct RendersSection: View {
+    let sessionID: String
+    @ObservedObject private var share = ShareController.shared
+    @ObservedObject private var library = LibraryClient.shared
+
+    private var row: AccountRules.Row? { library.rows.first { $0.id == sessionID } }
+
+    var body: some View {
+        let list = share.renderLists[sessionID] ?? RenderList(renders: [], play: nil)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            RendersListView(rows: DirectEditRules.renderRows(list, you: AccountStore.shared.profile?.name ?? "", now: context.date),
+                            canChoose: row.map { $0.mine || $0.canEdit } ?? false,
+                            use: { r in Task { await share.usePlay(sessionID: sessionID, source: DirectEditRules.playSource(renderID: r.id)) } })
+        }
+        .task(id: sessionID) { await share.refreshRenders(sessionID: sessionID) }
     }
 }
 
@@ -172,6 +200,7 @@ struct CloudSessionPage: View {
                     Label(CloudRules.signInReason, systemImage: "person.crop.circle").foregroundStyle(.secondary)
                 }
                 remoteVersions
+                RendersSection(sessionID: row.id)
                 if let d = detail { notes(d) } else if failed {
                     Label("Couldn\u{2019}t read the notes and questions. Check your connection and try again.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(Brand.netText)

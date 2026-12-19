@@ -67,6 +67,12 @@ enum CarrierRules {
         case "not_connected"?: return .notConnected
         case "reconnect"?: return .reconnect
         case "owner_not_connected"?: return .ownerNotConnected(text)
+        case "verify_failed"?, "size_mismatch"?: return .notVerified
+        case "stale"?: return .sendStale
+        case "not_active"?: return .editAccessChanged
+        case "wrong_folder"?: return .other("That file is not in this session\u{2019}s WorkDrive folder, so Greenroom did not use it.")
+        case "R214"?: return .unknownZohoEmail("")
+        case let c? where ShareProblemRules.sharingRefusalIDs.contains(c): return .sharingRefused(owner: "")
         default: break
         }
         switch status {
@@ -240,4 +246,164 @@ enum CarrierRules {
     static func shouldUploadSavedVersion(role: ShareRole?, ownsShare: Bool) -> Bool {
         ownsShare || role == .editor
     }
+
+    // MARK: - Direct editing (docs/specs/workdrive-sharing.md W160 to W172)
+
+    /// `GET .../package/direct`: where this person may write in the owner's WorkDrive folder.
+    static func decodeDirect(_ data: Data) -> DirectInfo? {
+        guard let o = object(data), let folder = o["folderId"] as? String, !folder.isEmpty else { return nil }
+        let f = o["folders"] as? [String: Any] ?? [:]
+        let files: [DirectFileRef] = (o["files"] as? [[String: Any]] ?? []).compactMap { d in
+            guard let path = d["path"] as? String, let id = d["id"] as? String, !id.isEmpty else { return nil }
+            return DirectFileRef(path: path, id: id, size: int64(d["size"]))
+        }
+        return DirectInfo(folderID: folder, region: (o["dc"] as? String).flatMap { ZohoRegion(location: $0) },
+                          grant: decodeEdit(o["grant"]),
+                          versionsFolder: f["versions"] as? String, mediaFolder: f["media"] as? String, rendersFolder: f["renders"] as? String,
+                          files: files)
+    }
+
+    /// `{state, message, code?}`: what a person's edit access is (also `edit` on a library row and on each person).
+    static func decodeEdit(_ v: Any?) -> EditGrant? {
+        guard let o = v as? [String: Any], let s = o["state"] as? String else { return nil }
+        return EditGrant(state: EditGrantState(rawValue: s) ?? .unknown, message: o["message"] as? String ?? "", code: o["code"] as? String)
+    }
+
+    static func registerBody(fileID: String, name: String, size: Int64, media: [DirectFileRef]) -> Data {
+        json(["fileId": fileID, "name": name, "size": size,
+              "media": media.map { ["path": $0.path, "id": $0.id, "size": $0.size] as [String: Any] }])
+    }
+
+    static func renderCreateBody(name: String, size: Int64, lengthSeconds: Double?) -> Data {
+        var o: [String: Any] = ["name": name, "size": size]
+        if let l = lengthSeconds, l > 0 { o["lengthSeconds"] = Int(l) }
+        return json(o)
+    }
+
+    static func renderProgressBody(doneBytes: Int64, fileID: String?) -> Data {
+        var o: [String: Any] = ["doneBytes": doneBytes]
+        if let fileID { o["fileId"] = fileID }
+        return json(o)
+    }
+
+    static func renderCommitBody(fileID: String, size: Int64, lengthSeconds: Double?) -> Data {
+        var o: [String: Any] = ["fileId": fileID, "size": size]
+        if let l = lengthSeconds, l > 0 { o["lengthSeconds"] = Int(l) }
+        return json(o)
+    }
+
+    static func renderCancelBody(fileID: String?) -> Data { json(fileID.map { ["fileId": $0] } ?? [:]) }
+
+    /// `source` is "render:<render id>", "export", "recording", or "" for automatic.
+    static func playBody(source: String) -> Data { json(["source": source]) }
+
+    /// `POST .../renders` -> `{id, existing, state, folderId, fileId?, upDone}`: the same sender, name and size while uploading
+    /// answers the same row, with the file already there when it is.
+    static func decodeRenderCreated(_ data: Data) -> RenderStart? {
+        guard let o = object(data), let id = o["id"] as? String, !id.isEmpty else { return nil }
+        return RenderStart(id: id, fileID: (o["fileId"] as? String).flatMap { $0.isEmpty ? nil : $0 }, existing: o["existing"] as? Bool ?? false)
+    }
+
+    /// `GET .../renders` (and `renders` + `play` on the session answer): the renders people sent, newest first, and which one plays.
+    static func decodeRenders(_ data: Data) -> RenderList {
+        let o = object(data) ?? [:]
+        let list: [CarrierRender] = (o["renders"] as? [[String: Any]] ?? []).compactMap { r in
+            guard let id = r["id"] as? String, !id.isEmpty else { return nil }
+            return CarrierRender(id: id, name: r["name"] as? String ?? "", by: r["by"] as? String ?? r["byName"] as? String ?? "",
+                                 at: date(r["made"] ?? r["at"]), size: int64(r["size"]),
+                                 lengthSeconds: (r["lengthSeconds"] as? Double) ?? (r["lengthSeconds"] as? Int).map(Double.init),
+                                 state: CarrierRender.State(rawValue: r["state"] as? String ?? "ready") ?? .ready)
+        }.sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }
+        let rawPlay = (o["play"] as? String) ?? ((o["play"] as? [String: Any])?["source"] as? String)
+        let play = rawPlay?.isEmpty == true ? nil : rawPlay
+        return RenderList(renders: list, play: play)
+    }
+
+    /// Version envelope file name in `versions/`, the same as the service's `versionFileName`: `<UTC stamp>-<first name>-<safe name>`.
+    static func versionFileName(at date: Date, byName: String, name: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        let first = String(safeName(byName.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? "someone").prefix(20))
+        return "\(f.string(from: date))-\(first)-\(safeName(name))"
+    }
+
+    static func safeName(_ n: String) -> String {
+        let folded = n.decomposedStringWithCompatibilityMapping
+        var out = ""
+        var lastDash = false
+        for ch in folded.unicodeScalars {
+            let ok = (ch.value < 128) && (CharacterSet.alphanumerics.contains(ch) || ch == "." || ch == "_" || ch == "-")
+            if ok { out.unicodeScalars.append(ch); lastDash = false }
+            else if !lastDash { out += "-"; lastDash = true }
+        }
+        while out.hasPrefix("-") || out.hasPrefix(".") { out.removeFirst() }
+        while out.hasSuffix("-") { out.removeLast() }
+        let cut = String(out.prefix(60))
+        return cut.isEmpty ? "version" : cut
+    }
+}
+
+/// A file in the owner's package folder, by path from the folder's root (`shared-media/ab12cd34-music.mp3`).
+struct DirectFileRef: Codable, Equatable {
+    var path: String
+    var id: String
+    var size: Int64
+}
+
+enum EditGrantState: String, Equatable {
+    case needsConnect = "needs_connect", needsCopy = "needs_copy", applying, active, refused
+    case ownerOffline = "owner_offline", removing
+    case unknown
+}
+
+/// What the service says about one person's edit access in WorkDrive (`edit` on a row and on each person, `grant` on `direct`).
+struct EditGrant: Equatable {
+    var state: EditGrantState
+    /// The service's own words, when it has them.
+    var message: String = ""
+    /// The Zoho error that refused it (R910...), when there is one.
+    var code: String?
+}
+
+/// `GET .../package/direct`.
+struct DirectInfo: Equatable {
+    var folderID: String
+    var region: ZohoRegion?
+    /// Nil for the owner and for a service that does not say: the same as active.
+    var grant: EditGrant?
+    var versionsFolder: String?
+    var mediaFolder: String?
+    var rendersFolder: String?
+    /// What is in the package now (path, WorkDrive id, size), for "is this file already there".
+    var files: [DirectFileRef]
+
+    var canWrite: Bool { grant == nil || grant?.state == .active }
+}
+
+/// One render someone sent to the session (the `renders/` folder).
+struct CarrierRender: Equatable, Identifiable {
+    enum State: String { case uploading, ready, failed, canceled }
+    var id: String
+    var name: String
+    var by: String
+    var at: Date?
+    var size: Int64
+    var lengthSeconds: Double?
+    var state: State
+}
+
+/// What the service answers to "a render starts".
+struct RenderStart: Equatable {
+    var id: String
+    /// The file already in `renders/` (a resumed send), when there is one.
+    var fileID: String?
+    var existing: Bool
+}
+
+struct RenderList: Equatable {
+    var renders: [CarrierRender]
+    /// What plays on the web and goes to YouTube: "render:<id>", "export", "recording", or nil (automatic).
+    var play: String?
 }

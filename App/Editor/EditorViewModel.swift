@@ -255,6 +255,8 @@ final class EditorViewModel: ObservableObject {
     /// File name for the export (no extension) — shown as "Save as" in the
     /// export sheet, prefilled from the source video.
     @Published var exportName = ""
+    /// "Send the render to the session" on the Export sheet (W169). Off each time the sheet opens; read when the export starts.
+    @Published var sendRenderToSession = false
     private var exportTask: Task<Void, Never>?
 
     /// The Save sheet's "For" choice as the format and size amount to (nil when they were set by hand).
@@ -1580,8 +1582,15 @@ final class EditorViewModel: ObservableObject {
         // The draft is written first, so what is exported is what opens again.
         saveEditDocument()
         submitExport(take: take, output: outputURL) { [weak self] in
-            self?.runExport(recipe: recipe, take: take, to: outputURL)
+            self?.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: self?.editedDuration)
         }
+    }
+
+    /// The session the Export sheet may send the render to (nil: the switch is not offered): the person owns it or may edit it with
+    /// an active WorkDrive grant, and it has a ready cloud copy.
+    var renderOfferTitle: String? {
+        guard let take = sourceURL else { return nil }
+        return ShareController.shared.renderOffer(forFolder: take.deletingLastPathComponent().path)?.title
     }
 
     /// "Export video" for a saved version, from Watch or the history: the version's own edit, rendered from the original take.
@@ -1604,7 +1613,7 @@ final class EditorViewModel: ObservableObject {
                     JobCenter.shared.fail(Self.renderJobID(outputURL), reason: "Could not read this version's video to export it.")
                     return
                 }
-                self.runExport(recipe: recipe, take: take, to: outputURL)
+                self.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: entry.summary.lengthSeconds)
             }
         }
     }
@@ -1628,7 +1637,10 @@ final class EditorViewModel: ObservableObject {
         JobCenter.shared.add(item, controls: controls)
     }
 
-    private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL) {
+    private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL, lengthSeconds: Double?) {
+        // The switch is read once, here, and put back off; it only counts where the session may take a render.
+        let sendToSession = sendRenderToSession && renderOfferTitle != nil
+        sendRenderToSession = false
         let format = exportFormat
         let maxHeight = exportQuality.maxHeight
         let takeName = Self.takeName(for: originalURL)
@@ -1657,6 +1669,9 @@ final class EditorViewModel: ObservableObject {
                 lastExportURL = outputURL
                 exportMessage = EditorSaveRules.savedTitle(outputURL.lastPathComponent)
                 JobCenter.shared.finish(jobID, outputPath: outputURL.path)
+                // Told to everyone who cares; `ShareController` sends it to the session when asked (W169).
+                NotificationCenter.default.post(name: .renderFinished, object: outputURL, userInfo: [
+                    "folder": originalURL.deletingLastPathComponent().path, "seconds": lengthSeconds as Any, "send": sendToSession])
             } catch is CancellationError {
                 isExporting = false
                 exportOutput = nil

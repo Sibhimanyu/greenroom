@@ -35,6 +35,10 @@ struct SharePersonRow: Identifiable, Equatable {
     var isHost = false
     /// Not shared yet: the list is a draft until Share is pressed.
     var isPending = false
+    /// The plain line under a Can edit person whose WorkDrive access is not active (W172); nil when active or not said.
+    var grantLine: String?
+    /// The line is a problem (Zoho refused), not a wait.
+    var grantIsProblem = false
     var id: String { email.lowercased() }
 }
 
@@ -185,11 +189,19 @@ enum ShareModalRules {
     // MARK: the list
 
     /// The host first, then people who have it, then the draft; nobody twice.
-    static func rows(host: String?, existing: [(email: String, role: ShareRole)], draft: [(email: String, role: ShareRole)]) -> [SharePersonRow] {
+    static func rows(host: String?, existing: [(email: String, role: ShareRole)], draft: [(email: String, role: ShareRole)],
+                     grants: [String: EditGrant] = [:]) -> [SharePersonRow] {
         var out: [SharePersonRow] = []
         func has(_ e: String) -> Bool { out.contains { $0.email.caseInsensitiveCompare(e) == .orderedSame } }
         if let host, !host.isEmpty { out.append(SharePersonRow(email: host, role: .editor, isHost: true)) }
-        for p in existing where !has(p.email) { out.append(SharePersonRow(email: p.email, role: p.role)) }
+        for p in existing where !has(p.email) {
+            var row = SharePersonRow(email: p.email, role: p.role)
+            if p.role == .editor, let g = grants[p.email.lowercased()] {
+                row.grantLine = DirectEditRules.grantLine(g, owner: "", person: DirectEditRules.firstName(email: p.email), forOwner: true)
+                row.grantIsProblem = row.grantLine != nil && !DirectEditRules.isWaiting(g)
+            }
+            out.append(row)
+        }
         for p in draft where !has(p.email) { out.append(SharePersonRow(email: p.email, role: p.role, isPending: true)) }
         return out
     }

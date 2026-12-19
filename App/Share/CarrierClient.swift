@@ -10,7 +10,7 @@
 //
 import Foundation
 
-final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource {
+final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, DirectService {
     private let service: ServiceClient
     private let now: () -> Date
     private let tokens: TokenCache
@@ -157,6 +157,49 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource {
         let d = try await call("/api/library/sessions/\(Self.segment(sessionID))/package/versions/\(Self.segment(versionID))")
         guard let text = CarrierRules.decodeVersionText(d) else { return nil }
         return CarrierRules.openEnvelope(text)
+    }
+
+    // MARK: DirectService
+
+    private func sessionPath(_ id: String) -> String { "/api/library/sessions/\(Self.segment(id))" }
+
+    func direct(sessionID: String, recheck: Bool) async throws -> DirectInfo {
+        let d = try await call(sessionPath(sessionID) + "/package/direct" + (recheck ? "?recheck=1" : ""))
+        guard let info = CarrierRules.decodeDirect(d) else { throw ShareProblem.other("Greenroom sent an answer this version cannot read.") }
+        return info
+    }
+
+    func registerVersion(sessionID: String, fileID: String, name: String, size: Int64, media: [DirectFileRef]) async throws {
+        _ = try await call(sessionPath(sessionID) + "/package/versions/register", method: "POST",
+                           json: CarrierRules.registerBody(fileID: fileID, name: name, size: size, media: media))
+    }
+
+    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?) async throws -> RenderStart {
+        let d = try await call(sessionPath(sessionID) + "/renders", method: "POST", json: CarrierRules.renderCreateBody(name: name, size: size, lengthSeconds: lengthSeconds))
+        guard let id = CarrierRules.decodeRenderCreated(d) else { throw ShareProblem.other("Greenroom sent an answer this version cannot read.") }
+        return id
+    }
+
+    func renderProgress(sessionID: String, renderID: String, doneBytes: Int64, fileID: String?) async throws {
+        _ = try await call(sessionPath(sessionID) + "/renders/\(Self.segment(renderID))/progress", method: "POST",
+                           json: CarrierRules.renderProgressBody(doneBytes: doneBytes, fileID: fileID))
+    }
+
+    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?) async throws {
+        _ = try await call(sessionPath(sessionID) + "/renders/\(Self.segment(renderID))/commit", method: "POST",
+                           json: CarrierRules.renderCommitBody(fileID: fileID, size: size, lengthSeconds: lengthSeconds))
+    }
+
+    func cancelRender(sessionID: String, renderID: String, fileID: String?) async throws {
+        _ = try await call(sessionPath(sessionID) + "/renders/\(Self.segment(renderID))/cancel", method: "POST", json: CarrierRules.renderCancelBody(fileID: fileID))
+    }
+
+    func renders(sessionID: String) async throws -> RenderList {
+        CarrierRules.decodeRenders(try await call(sessionPath(sessionID) + "/renders"))
+    }
+
+    func setPlay(sessionID: String, source: String) async throws {
+        _ = try await call(sessionPath(sessionID) + "/play", method: "POST", json: CarrierRules.playBody(source: source))
     }
 
     // MARK: PackageSource

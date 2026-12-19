@@ -248,6 +248,7 @@ struct VersionExportSheet: View {
             choice: Binding(get: { vm.saveFor }, set: { vm.saveFor = $0 }),
             format: $vm.exportFormat, size: $vm.exportQuality,
             estimate: nil, byHand: $byHand,
+            sendOffer: vm.renderOfferTitle, sendToSession: $vm.sendRenderToSession,
             cancel: done,
             save: {
                 done()

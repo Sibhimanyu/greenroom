@@ -94,3 +94,24 @@ protocol PackageSource: AnyObject {
     func download(_ link: PackageLink, to destination: URL, resumeFrom: Int64, control: TransferControl,
                   progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64
 }
+
+/// The Greenroom service's side of editing in the owner's WorkDrive folder directly (docs/specs/workdrive-sharing.md W160 to W172).
+/// This Mac writes the files with its own WorkDrive token (`WorkDriveClient`) and tells the service what it wrote, so the service
+/// can check it (with the writer's token) and list it for everyone.
+protocol DirectService: AnyObject {
+    /// Where this person may write, and what is there. `recheck`: ask the service to look at the person's grant again first
+    /// (after a refusal from WorkDrive).
+    func direct(sessionID: String, recheck: Bool) async throws -> DirectInfo
+    /// A version file and the media it names are in the package: the service checks them and lists the version.
+    func registerVersion(sessionID: String, fileID: String, name: String, size: Int64, media: [DirectFileRef]) async throws
+    /// A render is about to be uploaded to `renders/`. The same sender, name and size while uploading answers the same render.
+    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?) async throws -> RenderStart
+    func renderProgress(sessionID: String, renderID: String, doneBytes: Int64, fileID: String?) async throws
+    /// The file is in `renders/`: the service checks its size and folder and calls the render ready.
+    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?) async throws
+    /// The service trashes the partial file by `fileID`, else by name.
+    func cancelRender(sessionID: String, renderID: String, fileID: String?) async throws
+    func renders(sessionID: String) async throws -> RenderList
+    /// "Use for preview and YouTube": `source` is "render:<id>", "export", "recording", or "" for automatic.
+    func setPlay(sessionID: String, source: String) async throws
+}

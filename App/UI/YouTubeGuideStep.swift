@@ -6,7 +6,7 @@
 //  guided step in the Zoom step's language (owner, 2026-11-26): two cards,
 //  one open at a time, each with its state in its header.
 //
-//  1. Your YouTube account: the same choice as Settings -> YouTube (the
+//  1. Your YouTube account: the same choice as Settings -> Connections -> YouTube (the
 //     shared `YouTubeAppChoiceRow`, not a copy). Greenroom's Google app: Sign
 //     in with Google or the signed-in account. Your own Google app: Open
 //     Google Cloud and its numbered steps, the Client ID and Secret, then Sign

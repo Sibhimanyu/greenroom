@@ -280,8 +280,16 @@ enum SettingsTabs {
 
     /// Where a deep link lands. The Webcam tab is gone (R11): its old id, `cameraLookID` and `shareID` open
     /// Devices. Any other id is its own tab.
+    /// The ids that open a connector's page (`ConnectionsRules.connector(forTabID:)` picks which); kept as literals so this
+    /// file stays free of the account rules (the render scripts compile it alone).
+    private static let connectorIDs: Set<String> = ["zoom", "youtube", "workdrive", "connections"]
+
+    /// "zoom", "youtube" and "workdrive" are connectors now, pages of the Connections tab (docs/specs/connections-ux.md);
+    /// `ConnectionsRules.connector(forTabID:)` says which page.
     static func destination(for id: String) -> String {
-        id == "webcam" || id == cameraLookID || id == shareID ? "devices" : id
+        if id == "webcam" || id == cameraLookID || id == shareID { return "devices" }
+        if connectorIDs.contains(id) { return "connections" }
+        return id
     }
 
     /// ⌘1...⌘9, then ⌘0; nothing past ten. (`Character("10")` would trap.)
@@ -323,8 +331,7 @@ enum MorePanelRules {
         Tab(id: "devices", title: "Devices", symbol: "headphones"),
         Tab(id: "studio", title: "Recording", symbol: "film"),
         Tab(id: "shortcuts", title: "Shortcuts", symbol: "command"),
-        Tab(id: "zoom", title: "Zoom", symbol: "video.bubble"),
-        Tab(id: "youtube", title: "YouTube", symbol: "play.rectangle.fill"),
+        Tab(id: "connections", title: "Connections", symbol: "link"),
         Tab(id: "cues", title: "Cues", symbol: "waveform.and.magnifyingglass", beta: true),
         Tab(id: "transfer", title: "Transfer", symbol: "square.and.arrow.up.on.square"),
     ]

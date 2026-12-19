@@ -2,7 +2,7 @@
 //  YouTubeAccountViews.swift
 //  Greenroom
 //
-//  The YouTube account pieces Settings -> YouTube and the setup guide's
+//  The YouTube account pieces Settings -> Connections -> YouTube and the setup guide's
 //  YouTube step share, so both say the same thing the same way:
 //
 //  - `YouTubeAppChoiceRow`: "Greenroom's Google app | Your own Google app",

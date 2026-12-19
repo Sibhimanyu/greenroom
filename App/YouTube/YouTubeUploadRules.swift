@@ -11,7 +11,7 @@
 //
 import Foundation
 
-/// Settings → YouTube → "After a recording" (and the setup guide's "After each recording").
+/// Settings → Connections → YouTube → "After a recording" (and the setup guide's "After each recording").
 enum YouTubeUploadMode: String, CaseIterable, Identifiable {
     case off, ask, automatic
     var id: String { rawValue }

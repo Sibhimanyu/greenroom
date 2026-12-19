@@ -14,7 +14,7 @@ final class ZoomRefusalRulesTests: XCTestCase {
                        "Zoom refused to start this meeting on your account. "
                        + "Greenroom\u{2019}s Zoom app can only start meetings on the Zoom account that made it, "
                        + "and Zoom has not opened it to other accounts yet. Your account (Sibhi -8A) is a different one. "
-                       + "To host from Greenroom now, use your own Zoom apps: Settings \u{2192} Zoom \u{2192} Your own Zoom apps."
+                       + "To host from Greenroom now, use your own Zoom apps: Settings \u{2192} Connections \u{2192} Zoom \u{2192} Your own Zoom apps."
                        + "\n\nStart uses: your Zoom account (Sibhi -8A), through Greenroom\u{2019}s Zoom app.")
         XCTAssertEqual(failure.fix, .openOwnZoomApps)
     }
@@ -23,7 +23,7 @@ final class ZoomRefusalRulesTests: XCTestCase {
         let failure = ZoomRefusalRules.startFailure("x", crossAccount: true, route: own)
         XCTAssertEqual(failure.message,
                        "Zoom refused to start this meeting. Your Meeting SDK app and your Server-to-Server app "
-                       + "need to be on the same Zoom account. Check both in Settings \u{2192} Zoom."
+                       + "need to be on the same Zoom account. Check both in Settings \u{2192} Connections \u{2192} Zoom."
                        + "\n\nStart uses: your own Zoom apps (client ID \u{2026}wxyz).")
         XCTAssertEqual(failure.fix, .openOwnZoomApps)
     }

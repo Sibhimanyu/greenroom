@@ -83,7 +83,7 @@ final class HomeTilePanelRulesTests: XCTestCase {
     // R11: the Webcam tab is gone from the toolbar, the shortcuts and the More panel.
     func testMoreTabsAreTheSettingsTabsAndOnlyCuesIsBeta() {
         XCTAssertEqual(MorePanelRules.tabs.map(\.id),
-                       ["account", "layout", "devices", "studio", "shortcuts", "zoom", "youtube", "cues", "transfer"])
+                       ["account", "layout", "devices", "studio", "shortcuts", "connections", "cues", "transfer"])
         XCTAssertEqual(MorePanelRules.tabs.map(\.id), SettingsTabs.order(includingAccount: true))
         XCTAssertEqual(MorePanelRules.tabs.filter(\.beta).map(\.id), ["cues"])
         XCTAssertEqual(Set(MorePanelRules.tabs.map(\.id)).count, MorePanelRules.tabs.count)
@@ -91,7 +91,7 @@ final class HomeTilePanelRulesTests: XCTestCase {
 
     func testMoreTabsLeaveOutAccountWhenTheBuildHasNone() {
         let release = MorePanelRules.tabs(includingAccount: false).map(\.id)
-        XCTAssertEqual(release, ["layout", "devices", "studio", "shortcuts", "zoom", "youtube", "cues", "transfer"])
+        XCTAssertEqual(release, ["layout", "devices", "studio", "shortcuts", "connections", "cues", "transfer"])
         XCTAssertEqual(release, SettingsTabs.order(includingAccount: false))
         XCTAssertEqual(MorePanelRules.tabs(includingAccount: true).map(\.id).first, "account")
     }
@@ -130,6 +130,16 @@ final class SettingsTabsTests: XCTestCase {
             }
         }
         XCTAssertTrue(found.isSuperset(of: ["devices", "studio", "layout", "zoom"]), "the scan found \(found)")
+    }
+
+    // Zoom, YouTube and WorkDrive are connectors: their old tab ids open the Connections tab (docs/specs/connections-ux.md).
+    func testTheOldZoomAndYouTubeIdsOpenConnections() {
+        for id in ["zoom", "youtube", "workdrive", "connections"] {
+            XCTAssertEqual(SettingsTabs.destination(for: id), "connections", id)
+        }
+        let tabs = SettingsTabs.order(includingAccount: true)
+        XCTAssertFalse(tabs.contains("zoom"))
+        XCTAssertFalse(tabs.contains("youtube"))
     }
 
     // R11: other ids go where they said.

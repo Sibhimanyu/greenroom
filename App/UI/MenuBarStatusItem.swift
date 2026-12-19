@@ -336,7 +336,7 @@ final class MenuBarStatusItem: NSObject {
         case .fix(let fix):
             switch fix {
             case .zoomSettings:
-                // Settings -> Zoom, or the setup guide when that is where the fix is.
+                // Settings -> Connections -> Zoom, or the setup guide when that is where the fix is.
                 coordinator.openZoomFix()
             case .cameraPrivacy: coordinator.openSetup(at: .camera)
             case .micPrivacy: coordinator.fixMicrophone()

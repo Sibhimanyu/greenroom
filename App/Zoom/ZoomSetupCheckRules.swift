@@ -115,7 +115,7 @@ enum ZoomSignInCheckRules {
         }
     }
 
-    private static let ownAppsAdvice = "Settings \u{2192} Zoom \u{2192} Your own Zoom apps."
+    private static let ownAppsAdvice = "Settings \u{2192} Connections \u{2192} Zoom \u{2192} Your own Zoom apps."
     private static let onlyItsAccount = "Greenroom\u{2019}s Zoom app can only start meetings on the account that made it, and Zoom has not opened it to other accounts yet. Start will fail until then. Use your own Zoom apps instead: "
 
     private static func words(_ step: ZoomSignInCheckStep, _ fact: ZoomSignInCheckFact) -> (ZoomCheckStatus, String) {
@@ -128,7 +128,7 @@ enum ZoomSignInCheckRules {
         case (.profile, .failed(let why)): return (.failed, "Zoom didn\u{2019}t return your account: \(why)")
         case (.scopes, .ok): return (.passed, "Zoom granted every permission Greenroom asks for.")
         case (.scopes, .missingScopes(let names)):
-            return (.failed, "Missing \(names.joined(separator: ", ")). In Settings \u{2192} Zoom, sign in again and approve it.")
+            return (.failed, "Missing \(names.joined(separator: ", ")). In Settings \u{2192} Connections \u{2192} Zoom, sign in again and approve it.")
         case (.scopes, .unknown): return (.warned, "Zoom didn\u{2019}t say which permissions it granted. Start will tell.")
         case (.zak, .ok): return (.passed, "Zoom returned a host key. No meeting was started.")
         case (.zak, .failed(let why)): return (.failed, "Zoom didn\u{2019}t return a host key: \(why)")

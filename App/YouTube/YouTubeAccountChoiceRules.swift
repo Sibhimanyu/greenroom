@@ -2,7 +2,7 @@
 //  YouTubeAccountChoiceRules.swift
 //  Greenroom
 //
-//  Settings -> YouTube's account as one choice of two (owner, 2026-11-26:
+//  Settings -> Connections -> YouTube's account as one choice of two (owner, 2026-11-26:
 //  "like the two options how we did for the Zoom one"), the YouTube twin of
 //  ZoomRouteChoiceRules. The person picks "Greenroom's Google app" or "Your
 //  own Google app" at the top of the section, bound to the same stored

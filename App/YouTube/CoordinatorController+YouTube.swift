@@ -177,7 +177,7 @@ extension CoordinatorController {
             return
         }
         guard let madeForKids = youtubeMadeForKids else {
-            log("Automatic YouTube upload needs the Made for Kids answer in Settings \u{2192} YouTube; not uploaded.")
+            log("Automatic YouTube upload needs the Made for Kids answer in Settings \u{2192} Connections \u{2192} YouTube; not uploaded.")
             return
         }
         let draft = youtubeDraft(for: file)
@@ -469,7 +469,7 @@ extension CoordinatorController {
         }
     }
 
-    // MARK: Channels: add, default, remove (Settings → YouTube, the upload sheet)
+    // MARK: Channels: add, default, remove (Settings → Connections → YouTube, the upload sheet)
 
     /// Sign in with Google, through the chosen Google app, to add a channel. Google always shows its account
     /// chooser and, for an account with several channels, asks which one: the token is for that channel only. A

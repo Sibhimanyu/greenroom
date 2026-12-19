@@ -59,4 +59,65 @@ final class ConnectionsRulesTests: XCTestCase {
         XCTAssertEqual(R.statusLine(.workdrive, row: nil, localSet: false), "Checking\u{2026}")
         XCTAssertTrue(R.conflictText(.zoom).contains("Zoom"))
     }
+
+    // MARK: Settings > Connections (docs/specs/connections-ux.md)
+
+    func testConnectorStateWords() {
+        XCTAssertEqual(R.connectorState(ready: true, signedIn: true, accountAvailable: true), .connected)
+        XCTAssertEqual(R.connectorState(ready: true, signedIn: false, accountAvailable: true), .thisMacOnly)
+        XCTAssertEqual(R.connectorState(ready: false, signedIn: true, accountAvailable: true), .setUpNeeded)
+        XCTAssertEqual(R.connectorState(ready: false, signedIn: false, accountAvailable: true), .setUpNeeded)
+        // A build with no Account tab cannot sign in, so "only on this Mac" would point at nothing.
+        XCTAssertEqual(R.connectorState(ready: true, signedIn: false, accountAvailable: false), .connected)
+        XCTAssertEqual([R.ConnectorState.connected, .setUpNeeded, .comingSoon, .thisMacOnly].map(\.word),
+                       ["Connected", "Set up needed", "Coming soon", "On this Mac only"])
+    }
+
+    func testChannelsLine() {
+        XCTAssertEqual(R.channelsLine(count: 0, firstName: nil), "No channel connected")
+        XCTAssertEqual(R.channelsLine(count: 1, firstName: "Sample Channel"), "Connected as Sample Channel")
+        XCTAssertEqual(R.channelsLine(count: 3, firstName: "Sample Channel"), "3 channels connected")
+    }
+
+    func testDeepLinkIDsPickTheConnector() {
+        XCTAssertEqual(R.connector(forTabID: "zoom"), .zoom)
+        XCTAssertEqual(R.connector(forTabID: "youtube"), .youtube)
+        XCTAssertEqual(R.connector(forTabID: "workdrive"), .workdrive)
+        XCTAssertEqual(R.connector(forTabID: R.tabID), .zoom)
+        XCTAssertNil(R.connector(forTabID: "devices"))
+    }
+
+    func testWorkDriveIsListedOnlyWhereTheAccountExists() {
+        XCTAssertEqual(R.listed(accountAvailable: true), [.zoom, .youtube, .workdrive])
+        XCTAssertEqual(R.listed(accountAvailable: false), [.zoom, .youtube])
+    }
+
+    func testGuideCardsLeadZoomToItsOwnAppSetupAndHoldWorkDriveBehindSignIn() {
+        var f = R.GuideFacts()
+        var cards = R.guideCards(f)
+        XCTAssertEqual(cards.map(\.service), [.zoom, .youtube, .workdrive])
+        XCTAssertEqual(cards[0].primary, "Set up your own Zoom app")
+        XCTAssertEqual(cards[0].state, .setUpNeeded)
+        XCTAssertTrue(cards[0].line.contains("coming soon"))
+        XCTAssertEqual(cards[1].primary, "Connect YouTube")
+        XCTAssertEqual(cards[2].primaryReason, "Sign in to Greenroom first.")
+        f.signedIn = true; f.zoomReady = true; f.zoomLine = "Your own Zoom apps are ready"; f.youtubeChannels = 2; f.workDriveReady = true
+        cards = R.guideCards(f)
+        XCTAssertEqual(cards.map(\.state), [.connected, .connected, .connected])
+        XCTAssertEqual(cards[0].primary, "Edit setup\u{2026}")
+        XCTAssertEqual(cards[1].primary, "Add a channel")
+        XCTAssertEqual(cards[1].line, "2 channels connected")
+        f.signedIn = false; f.youtubeChannels = 0; f.skipped = [.youtube, .zoom]
+        cards = R.guideCards(f)
+        XCTAssertEqual(cards[0].state, .thisMacOnly, "Zoom works but nobody is signed in to Greenroom")
+        XCTAssertFalse(cards[0].skipped, "one that works is never shown as skipped")
+        XCTAssertTrue(cards[1].skipped)
+        f.accountAvailable = false
+        XCTAssertEqual(R.guideCards(f).map(\.service), [.zoom, .youtube])
+    }
+
+    func testGuideNextTitleOnTheSignInStepIsSkipUntilSignedIn() {
+        XCTAssertEqual(R.guideNextTitle(onAccountPage: false), "Skip for now")
+        XCTAssertEqual(R.guideNextTitle(onAccountPage: true), "Connect your services")
+    }
 }

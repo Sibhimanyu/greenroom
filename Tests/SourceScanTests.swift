@@ -252,7 +252,7 @@ final class SourceScanTests: XCTestCase {
                       "meeting control outside a meeting: the whole bar is inert and Home says no meeting is up"),
             Allowance("App/Share/ShareViews.swift", ".disabled(controller.job != nil)",
                       "busy for a moment, with visible progress; nothing is missing"),
-            Allowance("App/UI/AccountSettingsTab.swift", ".disabled(testing || !share.isConnected)",
+            Allowance("App/UI/ConnectionsTab.swift", ".disabled(testing || !share.isConnected)",
                       "Debug-only developer row: the WorkDrive status line above it says when it is not connected"),
             Allowance("App/UI/ZoomGuideStep.swift", ".disabled(isChecking)",
                       "busy for a moment, with visible progress; nothing is missing"),

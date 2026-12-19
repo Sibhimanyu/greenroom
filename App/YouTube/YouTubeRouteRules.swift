@@ -8,7 +8,7 @@
 //  - Greenroom's Google app (`.shared`): the default. Nothing to paste; any
 //    Google account. `YouTubeOAuth.sharedClient`.
 //  - Your own Google app (`.own`): a Desktop client the person made in Google
-//    Cloud and pasted into Settings -> YouTube -> Use your own Google app. For
+//    Cloud and pasted into Settings -> Connections -> YouTube -> Use your own Google app. For
 //    people past the shared app's 100-user cap, or who want their own quota.
 //
 //  The choice is the route: when the chosen way is not ready, sign-in says
@@ -63,7 +63,7 @@ enum YouTubeRoute: Equatable {
 }
 
 struct YouTubeRouteFacts: Equatable {
-    /// Settings -> YouTube -> Use your own Google app -> the switch.
+    /// Settings -> Connections -> YouTube -> Use your own Google app -> the switch.
     var prefersOwnApp: Bool
     var sharedClientID: String
     var ownClientID: String

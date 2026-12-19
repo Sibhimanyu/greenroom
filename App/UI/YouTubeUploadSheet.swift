@@ -272,7 +272,7 @@ struct YouTubeUploadSheetContent: View {
     }
 }
 
-// MARK: - Shared pieces (the sheet and Settings → YouTube)
+// MARK: - Shared pieces (the sheet and Settings → Connections → YouTube)
 
 /// Made for kids: No / Yes, nothing chosen until the person answers.
 struct MadeForKidsChoice: View {

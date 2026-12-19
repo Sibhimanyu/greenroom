@@ -1,6 +1,6 @@
 import XCTest
 
-/// Settings -> YouTube as one choice of two (owner, 2026-11-26): the option
+/// Settings -> Connections -> YouTube as one choice of two (owner, 2026-11-26): the option
 /// picked is the section shown, its status line, its buttons, and where
 /// "Set up… / Edit setup…" opens the setup guide. As a table.
 final class YouTubeAccountChoiceRulesTests: XCTestCase {

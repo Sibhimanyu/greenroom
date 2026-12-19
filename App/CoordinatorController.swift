@@ -644,7 +644,7 @@ final class CoordinatorController: ObservableObject {
     /// Where a check's "Show me where" asked the setup guide to open; the
     /// guide jumps there and clears it.
     @Published var zoomGuideSpot: ZoomGuideSpot?
-    /// Where Settings -> YouTube's "Set up… / Edit setup…" asked the guide to open; cleared once used.
+    /// Where Settings -> Connections -> YouTube's "Set up… / Edit setup…" asked the guide to open; cleared once used.
     @Published var youtubeGuideSpot: YouTubeGuideSpot?
     /// The permission step a fix (Home's "Finish setup", a Mic / Camera / Screen pill, the island) asked the
     /// guide to open on; the guide jumps there and clears it. Also set at launch when the guide was closed by a
@@ -767,7 +767,7 @@ final class CoordinatorController: ObservableObject {
     var zoomRouteFacts: ZoomRouteFacts { zoomCredentials.routeFacts }
     /// The route Start will use right now.
     var zoomRoute: ZoomRoute { zoomCredentials.route }
-    /// What Settings -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
+    /// What Settings -> Connections -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
     var zoomRouteChoice: ZoomRouteChoice { zoomCredentials.routeChoice }
     var zoomRESTSource: ZoomCredentialRules.RESTSource { zoomCredentials.restSource }
     /// nil when neither a Zoom sign-in nor pasted S2S credentials exist.
@@ -907,7 +907,7 @@ final class CoordinatorController: ObservableObject {
         zoomSignInChecker.run(user: zoomUser, endpoint: ZoomOAuth.sdkSignatureEndpoint, refused: zoomRefusedAccounts)
     }
 
-    /// The failure card's Open Settings (error 63): Settings -> Zoom with your own Zoom apps chosen.
+    /// The failure card's Open Settings (error 63): Settings -> Connections -> Zoom with your own Zoom apps chosen.
     func openZoomOwnApps() {
         zoomPrefersSignIn = false
         NSApp.activate(ignoringOtherApps: true)
@@ -1568,7 +1568,7 @@ final class CoordinatorController: ObservableObject {
             SecretStore.set(youtubeClientSecret, forKey: "youtubeClientSecret")
         }
     }
-    /// Settings -> YouTube's choice, "Your own Google app" (true) or
+    /// Settings -> Connections -> YouTube's choice, "Your own Google app" (true) or
     /// "Greenroom's Google app" (false): what signing in and uploading use
     /// (YouTubeRouteRules, YouTubeAccountRules).
     @Published var youtubeUsesOwnApp: Bool {
@@ -3795,7 +3795,7 @@ final class CoordinatorController: ObservableObject {
         var zak: String?
         if let access = zoomAccess {
             zak = try? await withStartTimeout(10, step: "Getting your Zoom key",
-                                              advice: "Check your Zoom account in Settings \u{2192} Zoom.") {
+                                              advice: "Check your Zoom account in Settings \u{2192} Connections \u{2192} Zoom.") {
                 try await access.fetchZAK()
             }
             if zak == nil { log("No Zoom key for this account; joining without one.") }
@@ -3862,7 +3862,7 @@ final class CoordinatorController: ObservableObject {
             } else {
                 mark(.creating, .active)
                 zak = try await withStartTimeout(20, step: "Getting your host key from Zoom",
-                                                 advice: "Check your Zoom account in Settings \u{2192} Zoom.") {
+                                                 advice: "Check your Zoom account in Settings \u{2192} Connections \u{2192} Zoom.") {
                     try await access.fetchZAK()
                 }
                 mark(.creating, .done)
@@ -4700,7 +4700,7 @@ final class CoordinatorController: ObservableObject {
         let created: ZoomServerToServerClient.CreatedMeeting
         do {
             created = try await withStartTimeout(30, step: "Creating the meeting",
-                advice: "Check your internet connection and the Server-to-Server credentials in Settings (\u{2318},) \u{2192} Zoom, then press Try again.") {
+                advice: "Check your internet connection and the Server-to-Server credentials in Settings (\u{2318},) \u{2192} Connections \u{2192} Zoom, then press Try again.") {
                 try await self.createMeetingViaAPI()
             }
         } catch {

@@ -167,7 +167,7 @@ enum ZoomCheckActionRules {
         case .openApp(let app): return marketplace + which(app) + ", then Activation \u{2192} Activate your app."
         case .showGuide: return "Opens the setup guide at this step."
         case .signInAgain: return "Signs in with Zoom again, so Zoom asks for what is missing."
-        case .useOwnApps: return "Switches Settings \u{2192} Zoom to your own Zoom apps."
+        case .useOwnApps: return "Switches Settings \u{2192} Connections \u{2192} Zoom to your own Zoom apps."
         case .checkAgain: return "Runs the checks again."
         }
     }

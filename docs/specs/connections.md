@@ -34,7 +34,7 @@ Its state is in the same list (`connected`, `label` "Zoho WorkDrive · <DC>", `s
 ### Web (`/app/account/`, `account/connections.js`)
 One card per service, a neutral icon, a status badge, Connect/Disconnect. Zoom: the disabled sign-in and the own-app form as the main content. YouTube: "Coming soon: connect from the Mac app for now" and a "Use your own app" disclosure. Secrets are write-only: a saved secret shows "Saved" with Replace and Remove; a blank secret field keeps it. Demo data in `app/demo.js`.
 
-### Mac (Settings > Account > Connections, `ConnectionsSection.swift`, `ConnectionsStore.swift`, pure `ConnectionsRules.swift`)
+### Mac (Settings > Connections since 2026-12-19, see connections-ux.md; `ConnectionsTab.swift`, `ConnectionsStore.swift`, pure `ConnectionsRules.swift`)
 Lists the three with the account's state and this Mac's. Own-app sync, hooked on the coordinator's own fields (no change to the YouTube files):
 - On sign-in (and at launch while signed in) the Mac pulls the account's own apps and decides per service: equal = nothing; this Mac empty = fill its fields (Keychain through the coordinator, so every local flow works unchanged); the account empty = save this Mac's; both present and different = **ask once** ("Use the ones saved in your Greenroom account" / "Keep this Mac's and save them to the account"). Nothing is overwritten before the answer, and nothing is saved while a question is open.
 - A field edited while signed in is saved 1.5 s after the last keystroke (only when it differs from the account's copy; a field cleared here is cleared there).

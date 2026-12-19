@@ -45,8 +45,7 @@ struct SettingsView: View {
         case "transfer": return 420
         case "cues": return 480
         case "account": return 560
-        case "zoom": return 640
-        case "youtube": return 640
+        case "connections": return 680
         default: return 730
         }
     }
@@ -85,15 +84,10 @@ struct SettingsView: View {
                 .tabItem { Label("Shortcuts", systemImage: "command") }
                 .tag("shortcuts")
 
-            ZoomSettingsTab()
+            ConnectionsTab()
                 .settingsPageClip()
-                .tabItem { Label("Zoom", systemImage: "video.bubble") }
-                .tag("zoom")
-
-            YouTubeSettingsTab()
-                .settingsPageClip()
-                .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
-                .tag("youtube")
+                .tabItem { Label("Connections", systemImage: "link") }
+                .tag("connections")
 
             CuesSettingsTab()
                 .settingsPageClip()
@@ -134,6 +128,8 @@ extension SettingsView {
     fileprivate func show(tabID id: String) {
         let destination = SettingsTabs.destination(for: id)
         guard Self.tabOrder.contains(destination) else { return }
+        // "zoom", "youtube" and "workdrive" open the Connections tab on that connector's page.
+        if let connector = ConnectionsRules.connector(forTabID: id) { ConnectionsNav.shared.selected = connector }
         tab = destination
     }
 }

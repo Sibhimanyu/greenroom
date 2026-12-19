@@ -82,7 +82,7 @@ extension HomeView {
                 if coordinator.isLoadingScheduled {
                     Text("Loading\u{2026}")
                 } else if !hasS2SCredentials {
-                    Button("Set up Zoom in Settings \u{2192} Zoom") { coordinator.openZoomSettings() }
+                    Button("Set up Zoom in Settings \u{2192} Connections \u{2192} Zoom") { coordinator.openZoomSettings() }
                 } else {
                     Text("No scheduled meetings yet")
                 }

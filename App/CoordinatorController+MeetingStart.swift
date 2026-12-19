@@ -52,7 +52,7 @@ extension CoordinatorController: MeetingStartHost {
             let why = zoomSDKAuthChoice == .notFinished ? ZoomCredentialRules.notFinishedText : zoomRouteMissingText
             reason = "Can't start yet \u{2014} \(why)"
         case .needsMorePermission:
-            reason = "\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Zoom \u{2192} Sign in again, then press Start."
+            reason = "\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Connections \u{2192} Zoom \u{2192} Sign in again, then press Start."
         case .cannotCreate:
             reason = "Can't create a meeting yet \u{2014} \(zoomRouteMissingText)"
         case .noMeetingChosen:

@@ -10,12 +10,6 @@ import SwiftUI
 struct AccountSettingsTab: View {
     @ObservedObject private var account = AccountStore.shared
     @ObservedObject private var library = LibraryClient.shared
-    @ObservedObject private var share = ShareController.shared
-    #if DEBUG
-    @State private var testLines: [String] = []
-    @State private var testing = false
-    #endif
-
     /// The browsers that can open a web page, for "Open in".
     static func browsers(for page: URL) -> [URL] {
         NSWorkspace.shared.urlsForApplications(toOpen: page).filter { !$0.path.contains("/Greenroom") }
@@ -26,7 +20,7 @@ struct AccountSettingsTab: View {
             switch account.state {
             case .signedOut:
                 Section("Account") {
-                    Text("Sign in to keep your sessions in your Greenroom account and to see sessions other people shared with you.")
+                    Text("Sign in to keep your sessions and your connections (Zoom, YouTube, WorkDrive) in your Greenroom account, and to see sessions other people shared with you.")
                         .foregroundStyle(.secondary)
                     Button("Sign in to Greenroom") { account.signIn() }
                         .buttonStyle(.borderedProminent)
@@ -77,58 +71,16 @@ struct AccountSettingsTab: View {
                     Text("Sign out also removes this Mac from your account. Your other Macs are listed on the web.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                ConnectionsSection()
-                workDriveSection
+                Section("Connections") {
+                    Text("Zoom, YouTube and WorkDrive are kept with this account. Set them up, or change them, in Connections.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button("Open Connections") { NotificationCenter.default.post(name: .showSettingsTab, object: ConnectionsRules.tabID) }
+                }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .task { await account.refresh(); await share.refreshConnection() }
-    }
-
-    /// Where sharing keeps the sessions: the account's own Zoho WorkDrive, connected once. People shared with never see it.
-    @ViewBuilder private var workDriveSection: some View {
-        Section("WorkDrive") {
-            Text("Sessions you save to the cloud or share are stored in your own Zoho WorkDrive, so recordings go straight there and never through Greenroom\u{2019}s servers. Connect it once. The people you share with only need a Greenroom sign-in.")
-                .font(.callout).foregroundStyle(.secondary)
-            switch share.connection {
-            case .connected(let region):
-                LabeledContent("Status", value: region.map { "Connected (\($0.label))" } ?? "Connected")
-                Button("Disconnect WorkDrive") { Task { await share.disconnectWorkDrive() } }
-                    .help("Forgets the connection on the Greenroom service. Sessions already shared stop opening until you connect again.")
-            case .connecting:
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text("Finish in your browser\u{2026}")
-                    Spacer()
-                    Button("Cancel") { share.cancelConnecting() }
-                }
-            case .notSetUp:
-                Label(ShareProblem.notSetUp.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
-            case .unknown, .notConnected:
-                Button { share.connectWorkDrive() } label: { Label("Connect WorkDrive", systemImage: "externaldrive.badge.icloud") }
-            }
-            if let p = share.problem {
-                Label(p.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.netText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            CloudAutoSaveToggle()
-            #if DEBUG
-            Button(testing ? "Testing\u{2026}" : "Test WorkDrive") {
-                testing = true
-                testLines = []
-                Task {
-                    testLines = await WorkDriveDebugTest.run(client: share.client, signedIn: share.isConnected)
-                    testing = false
-                }
-            }
-            .disabled(testing || !share.isConnected)
-            .help("Developer: makes a test folder in your WorkDrive, uploads a made-up file, downloads it back and deletes the folder")
-            ForEach(Array(testLines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-            }
-            #endif
-        }
+        .task { await account.refresh() }
     }
 }
 

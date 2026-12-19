@@ -120,7 +120,7 @@ enum ConnectionsRules {
         "This Mac and your Greenroom account have different details for your own \(s.title) app."
     }
 
-    // MARK: Words for the Account tab
+    // MARK: Words for Settings > Connections
 
     /// One line under a service: what the account holds, in plain words.
     static func statusLine(_ s: Service, row: Row?, localSet: Bool) -> String {
@@ -140,4 +140,145 @@ enum ConnectionsRules {
         }
     }
     static let comingSoonNote = "Signing in from your account is coming soon. For now this Mac keeps its own sign-in."
+}
+
+// MARK: Settings > Connections: one status word per connector (docs/specs/connections-ux.md)
+
+extension ConnectionsRules {
+    /// What the sidebar and the page header say about one connector, in one word or short phrase.
+    enum ConnectorState: Equatable {
+        /// Works, and (when there is a Greenroom account to keep it in) the account holds it.
+        case connected
+        /// Nothing to use yet: Connect it or set up your own app.
+        case setUpNeeded
+        /// The way in is not open yet (Zoom's own sign-in, waiting for Zoom's review).
+        case comingSoon
+        /// Works on this Mac, but nobody is signed in to Greenroom, so no other Mac has it.
+        case thisMacOnly
+
+        var word: String {
+            switch self {
+            case .connected: "Connected"
+            case .setUpNeeded: "Set up needed"
+            case .comingSoon: "Coming soon"
+            case .thisMacOnly: "On this Mac only"
+            }
+        }
+    }
+
+    /// `ready`: the connector works on this Mac now. `accountAvailable`: the build has the Account tab at all (a build without it
+    /// cannot sign in, so "only on this Mac" would point at nothing). `signedIn`: signed in to Greenroom.
+    static func connectorState(ready: Bool, signedIn: Bool, accountAvailable: Bool) -> ConnectorState {
+        guard ready else { return .setUpNeeded }
+        return accountAvailable && !signedIn ? .thisMacOnly : .connected
+    }
+
+    /// The one quiet line under the connectors while signed out (and only where signing in exists).
+    static let signedOutLine = "Sign in to Greenroom to keep these on every Mac."
+    static let signedOutButton = "Sign in to Greenroom"
+
+    /// Zoom's sign-in with Greenroom's own app, as a second line under the Zoom header.
+    static let zoomSignInSoon = "Sign in with Zoom: coming soon, waiting for Zoom\u{2019}s review. Your own Zoom app works today."
+
+    /// YouTube's header line: the channels, plainly.
+    static func channelsLine(count: Int, firstName: String?) -> String {
+        switch count {
+        case 0: return "No channel connected"
+        case 1: return "Connected as \(firstName ?? "your channel")"
+        default: return "\(count) channels connected"
+        }
+    }
+
+    /// The Settings tab id that holds the connectors.
+    static let tabID = "connections"
+
+    /// A deep link's id ("zoom", "youtube", "workdrive", or "connections" for the first one): the connector it opens.
+    /// nil for any other tab id.
+    static func connector(forTabID id: String) -> Service? {
+        switch id {
+        case "zoom": .zoom
+        case "youtube": .youtube
+        case "workdrive": .workdrive
+        case tabID: .zoom
+        default: nil
+        }
+    }
+
+    /// The connectors the build lists. WorkDrive is held by the account, so a build without the Account tab leaves it out.
+    static func listed(accountAvailable: Bool) -> [Service] {
+        accountAvailable ? [.zoom, .youtube, .workdrive] : [.zoom, .youtube]
+    }
+
+    /// A neutral icon per connector (no logos: DESIGN.md keeps third-party marks out).
+    static func symbol(_ s: Service) -> String {
+        switch s {
+        case .zoom: "video.bubble"
+        case .youtube: "play.rectangle.fill"
+        case .workdrive: "externaldrive.badge.icloud"
+        }
+    }
+}
+
+// MARK: The setup guide: Sign in, then Connect your services (docs/specs/connections-ux.md)
+
+extension ConnectionsRules {
+    /// One card on the guide's "Connect your services" step.
+    struct GuideCard: Equatable, Identifiable {
+        var service: Service
+        var state: ConnectorState
+        /// One plain line: what it is for, or who it is connected as.
+        var line: String
+        /// The card's one button.
+        var primary: String
+        /// Why the button is faded (WorkDrive needs a Greenroom sign-in first); nil when it works.
+        var primaryReason: String?
+        var skipped = false
+        var id: String { service.rawValue }
+    }
+
+    struct GuideFacts: Equatable {
+        var signedIn = false
+        var accountAvailable = true
+        var zoomReady = false
+        var zoomLine = ""
+        var youtubeChannels = 0
+        var youtubeFirstName: String?
+        var workDriveReady = false
+        var workDriveConnecting = false
+        var skipped: Set<Service> = []
+    }
+
+    /// The cards, top to bottom. WorkDrive is held by the account, so a build without the Account tab shows two.
+    static func guideCards(_ f: GuideFacts) -> [GuideCard] {
+        listed(accountAvailable: f.accountAvailable).map { s in
+            var card: GuideCard
+            switch s {
+            case .zoom:
+                card = GuideCard(service: s, state: connectorState(ready: f.zoomReady, signedIn: f.signedIn, accountAvailable: f.accountAvailable),
+                                 line: f.zoomReady ? f.zoomLine : "Runs your meetings. Greenroom\u{2019}s own Zoom sign-in is coming soon, so set up your own Zoom app.",
+                                 primary: f.zoomReady ? "Edit setup\u{2026}" : "Set up your own Zoom app")
+            case .youtube:
+                card = GuideCard(service: s, state: connectorState(ready: f.youtubeChannels > 0, signedIn: f.signedIn, accountAvailable: f.accountAvailable),
+                                 line: f.youtubeChannels > 0 ? channelsLine(count: f.youtubeChannels, firstName: f.youtubeFirstName)
+                                                             : "Optional. Upload recordings to your channels.",
+                                 primary: f.youtubeChannels > 0 ? "Add a channel" : "Connect YouTube")
+            case .workdrive:
+                let ready = f.workDriveReady
+                card = GuideCard(service: s, state: f.signedIn ? connectorState(ready: ready, signedIn: true, accountAvailable: true) : .setUpNeeded,
+                                 line: ready ? "Your sessions are kept in your own WorkDrive."
+                                             : "Optional. Keep sessions in your own Zoho WorkDrive and share them.",
+                                 primary: f.workDriveConnecting ? "Finish in your browser\u{2026}" : (ready ? "Connected" : "Connect WorkDrive"),
+                                 primaryReason: !f.signedIn ? "Sign in to Greenroom first." : (ready ? "Already connected." : nil))
+            }
+            card.skipped = f.skipped.contains(s) && card.state == .setUpNeeded
+            return card
+        }
+    }
+
+    /// The Sign in step's and the Connect step's words.
+    static let guideAccountTitle = "Sign in to Greenroom"
+    static let guideAccountWhy = "Optional. Signing in keeps your connections and your sessions with your Greenroom account, so every Mac you sign in on has them. Skip it and everything still works on this Mac."
+    static let guideConnectTitle = "Connect your services"
+    static let guideConnectWhy = "Zoom runs your meetings. YouTube and WorkDrive are optional. Skip any of them now; they are all in Settings \u{2192} Connections later."
+    static func guideNextTitle(onAccountPage signedIn: Bool) -> String { signedIn ? "Connect your services" : "Skip for now" }
 }

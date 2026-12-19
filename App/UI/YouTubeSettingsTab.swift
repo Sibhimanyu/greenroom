@@ -2,7 +2,8 @@
 //  YouTubeSettingsTab.swift
 //  Greenroom
 //
-//  Settings -> YouTube: uploading recordings, and the YouTube account.
+//  Settings -> Connections -> YouTube (docs/specs/connections-ux.md): the connector header (`ConnectionsTab`), the YouTube
+//  account and its channels, then what happens to recordings.
 //
 //  The account is one choice of two (owner, 2026-11-26), like Settings ->
 //  Zoom: "Greenroom's Google app | Your own Google app", one segmented
@@ -30,9 +31,12 @@ import SwiftUI
 
 struct YouTubeSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    /// The connector header (icon, status, the channels), put on top by `ConnectionsTab`.
+    var header: AnyView? = nil
 
     var body: some View {
         YouTubePageContent(
+            header: header,
             uploadMode: $coordinator.youtubeUploadMode,
             privacy: $coordinator.youtubePrivacy,
             madeForKids: $coordinator.youtubeMadeForKids,
@@ -58,6 +62,8 @@ struct YouTubeSettingsTab: View {
 // MARK: - The page
 
 struct YouTubePageContent: View {
+    /// The connector header, when the page sits in Settings -> Connections: the account comes first, then the recordings.
+    var header: AnyView? = nil
     @Binding var uploadMode: YouTubeUploadMode
     @Binding var privacy: String
     @Binding var madeForKids: Bool?
@@ -101,28 +107,33 @@ struct YouTubePageContent: View {
 
     var body: some View {
         Form {
-            Section("Recordings") {
-                UploadFlowPicture(mode: uploadMode, connected: current.readyToUpload, uploading: uploading)
-                uploadChoices
-                // Do nothing: no upload, so no visibility or audience to choose.
-                Collapsible(hidden: uploadMode == .off) { uploadDefaults }
-            }
-
+            if let header { Section { header } }
+            if header == nil { recordingsSection }
             Section {
                 YouTubeAppChoiceRow(usesOwnApp: $usesOwnApp)
                 Collapsible(hidden: usesOwnApp) { greenroomSection }
                 Collapsible(hidden: !usesOwnApp) { ownSection }
             } header: {
-                Text("How Greenroom connects to YouTube")
+                Text(header == nil ? "How Greenroom connects to YouTube" : "Your own app and channels")
             } footer: {
                 Text("Upload in YouTube Studio needs no sign-in: it is on every upload sheet.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if header != nil { recordingsSection }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var recordingsSection: some View {
+        Section("Recordings") {
+            UploadFlowPicture(mode: uploadMode, connected: current.readyToUpload, uploading: uploading)
+            uploadChoices
+            // Do nothing: no upload, so no visibility or audience to choose.
+            Collapsible(hidden: uploadMode == .off) { uploadDefaults }
+        }
     }
 
     // MARK: Account

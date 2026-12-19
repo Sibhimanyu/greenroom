@@ -2,8 +2,8 @@
 //  ZoomSettingsTab.swift
 //  Greenroom
 //
-//  Settings -> Zoom: how Greenroom connects to Zoom, as one choice of two,
-//  then how the meeting appears.
+//  Settings -> Connections -> Zoom (docs/specs/connections-ux.md): the connector header (`ConnectionsTab`), then how
+//  Greenroom connects to Zoom, as one choice of two, then how the meeting appears.
 //
 //  The choice (owner, 2026-11-26: "it should be visible by what we use"):
 //  "Your own Zoom apps" or "Sign in with Zoom", one segmented control at the
@@ -31,9 +31,12 @@ import SwiftUI
 
 struct ZoomSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    /// The connector header (icon, status, the one primary action), put on top by `ConnectionsTab`.
+    var header: AnyView? = nil
 
     var body: some View {
         ZoomPageContent(
+            header: header,
             displayName: $coordinator.userDisplayName,
             hideSelfView: $coordinator.hideSelfView,
             prefersSignIn: $coordinator.zoomPrefersSignIn,
@@ -72,6 +75,9 @@ struct ZoomSettingsTab: View {
 // MARK: - The page
 
 struct ZoomPageContent: View {
+    /// The connector header, when the page sits in Settings -> Connections. It carries "Set up\u{2026} / Edit setup\u{2026}", so the
+    /// own-app section leaves that button out when there is one.
+    var header: AnyView? = nil
     @Binding var displayName: String
     @Binding var hideSelfView: Bool
     /// The choice: true = Sign in with Zoom, false = your own Zoom apps. It is what Start uses.
@@ -115,12 +121,13 @@ struct ZoomPageContent: View {
 
     var body: some View {
         Form {
+            if let header { Section { header } }
             Section {
                 ZoomRouteChoiceRow(option: option, choice: choice)
                 Collapsible(hidden: showsSignIn) { ownAppsSection }
                 Collapsible(hidden: !showsSignIn) { signInSection }
             } header: {
-                Text("How Greenroom connects to Zoom")
+                Text(header == nil ? "How Greenroom connects to Zoom" : "Your own app")
             }
 
             Section("Meeting") {
@@ -153,8 +160,10 @@ struct ZoomPageContent: View {
             if choice.check == .setup, let setupCheck { setupCheck }
             ZoomRouteStartNote(choice: choice)
             HStack(spacing: 16) {
-                Button(setupEntry.title) { openGuide(setupEntry.spot) }
-                    .help("Opens the setup guide\u{2019}s Zoom step, where the keys, scopes and the step-by-step setup live.")
+                if header == nil {
+                    Button(setupEntry.title) { openGuide(setupEntry.spot) }
+                        .help("Opens the setup guide\u{2019}s Zoom step, where the keys, scopes and the step-by-step setup live.")
+                }
                 if let onStartOver {
                     ZoomStartOverButton(disabled: startOverDisabled, action: onStartOver)
                 }

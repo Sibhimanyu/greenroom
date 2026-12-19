@@ -37,10 +37,10 @@ enum YouTubeAuth {
             case .timedOut: return "Google did not call back within five minutes."
             case .badRedirect(let why): return "Google's callback was not what was expected: \(why)"
             case .tokenExchange(let why): return "Google refused the sign-in: \(why)."
-            case .notConnected: return "Not signed in to YouTube. Settings \u{2192} YouTube \u{2192} Add a channel."
+            case .notConnected: return "Not signed in to YouTube. Settings \u{2192} Connections \u{2192} YouTube \u{2192} Add a channel."
             case .refreshFailed(let why): return "Google would not renew the sign-in: \(why)."
             case .noChannel: return "This Google account has no YouTube channel yet. Create one on YouTube, or sign in with the account that has one."
-            case .signInExpired: return "Your Google sign-in has ended (signed out, access removed, or expired). Sign in again in Settings \u{2192} YouTube."
+            case .signInExpired: return "Your Google sign-in has ended (signed out, access removed, or expired). Sign in again in Settings \u{2192} Connections \u{2192} YouTube."
             }
         }
     }
@@ -48,7 +48,7 @@ enum YouTubeAuth {
     static var scope: String { YouTubeOAuth.scope }
 
     /// Tokens granted before the scope widened can upload but not rename.
-    static let reconnectHint = "Google needs a new permission for that. In Settings \u{2192} YouTube, sign in again."
+    static let reconnectHint = "Google needs a new permission for that. In Settings \u{2192} Connections \u{2192} YouTube, sign in again."
     /// Which Google app issued the old single token ("shared" / "own"); absent on
     /// tokens from before the shared app (YouTubeRouteRules.tokenApp). Only the
     /// one-time move into the channel list reads it (YouTubeChannelRules.migration).
@@ -442,11 +442,11 @@ enum YouTubeCallbackPage {
         static let youtube = Words(
             title: "YouTube", connected: "Connected to YouTube",
             success: "Recordings can now go to your channel. You can close this tab.",
-            retry: "Close this tab and try again from Greenroom \u{2192} Settings \u{2192} YouTube.")
+            retry: "Close this tab and try again from Greenroom \u{2192} Settings \u{2192} Connections \u{2192} YouTube.")
         static let zoom = Words(
             title: "Zoom", connected: "Signed in with Zoom",
             success: "Greenroom can start your meetings now. You can close this tab.",
-            retry: "Close this tab and try again from Greenroom \u{2192} Settings \u{2192} Zoom.")
+            retry: "Close this tab and try again from Greenroom \u{2192} Settings \u{2192} Connections \u{2192} Zoom.")
     }
 
     static func html(success: Bool, detail: String, words: Words = .youtube) -> String {

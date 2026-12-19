@@ -233,7 +233,7 @@ struct ScreenroomReportView: View {
     private func feedback(_ analysis: ScreenroomAnalysis) -> some View {
         let points = numbered(analysis)
         let lead = points.first { $0.tone == .change }
-        return section("FEEDBACK", trailing: "from \(analysis.engine)") {
+        return section("WRITTEN FEEDBACK", trailing: "from \(analysis.engine)") {
             VStack(alignment: .leading, spacing: 20) {
                 if let headline = analysis.headline, !headline.isEmpty {
                     Text(headline)
@@ -767,7 +767,7 @@ struct ScreenroomReportView: View {
                     mapRow("Facing") { presenceStrip(seen, height: 16) }
                 }
                 if !review.notes.isEmpty {
-                    mapRow("Notes") { tickRow(review.notes.map(\.atMs), span: span, height: 16) }
+                    mapRow("Feedback") { tickRow(review.notes.map(\.atMs), span: span, height: 16) }
                 }
                 if let analysis = review.analysis, analysis.hasPoints,
                    numbered(analysis).contains(where: { $0.point.atMs != nil }) {
@@ -1668,7 +1668,7 @@ struct ScreenroomReportView: View {
     private var timeline: some View {
         let span = max(Double(review.metrics?.durationMs ?? 0),
                        Double((review.notes.map(\.atMs).max() ?? 0) + 1))
-        return section("WHEN THE NOTES LANDED") {
+        return section("WHEN THE FEEDBACK LANDED") {
             VStack(alignment: .leading, spacing: 6) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -1697,7 +1697,7 @@ struct ScreenroomReportView: View {
     }
 
     private var noteList: some View {
-        section("EVERY NOTE", trailing: "click one to play it") {
+        section("EVERY PIECE OF FEEDBACK", trailing: "click one to play it") {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(review.notes.enumerated()), id: \.element.id) { index, note in
                     Button {
@@ -1854,9 +1854,9 @@ struct ScreenroomReportView: View {
     }
 
     private var provenanceLine: String {
-        var parts: [String] = ["Notes typed live during the presentation."]
+        var parts: [String] = ["Feedback typed live during the presentation."]
         if let analysis = review.analysis {
-            parts.append("The written sections came from \(analysis.engine), reading those notes and nothing else \u{2014} not the recording.")
+            parts.append("The written sections came from \(analysis.engine), reading that feedback and nothing else \u{2014} not the recording.")
         }
         if let metrics = review.metrics, metrics.wordCount > 0 {
             parts.append(metrics.verbatim

@@ -1,7 +1,7 @@
 // Greenroom co-host page (docs/specs/stage-cohost.md). The page holds no truth of its own: the Mac publishes one complete snapshot
 // (C7.5), every press is an action with an id the Mac acknowledges (C7.4), and the page shows pending -> done or the error.
-// Two interfaces, one per role, built from the same data and actions (crew-v2): the OPERATOR opens on Stage (Stage, Questions, Notes, Messages, Crew; the
-// record split-button in the top bar; a floating preview off the Stage page) and the MODERATOR on its own Overview (Questions, Notes, Messages, Crew; no
+// Two interfaces, one per role, built from the same data and actions (crew-v2): the OPERATOR opens on Stage (Stage, Questions, Feedback, Messages, Crew; the
+// record split-button in the top bar; a floating preview off the Stage page) and the MODERATOR on its own Overview (Questions, Feedback, Messages, Crew; no
 // picture, no recording controls). The shell folds by width: a sidebar, an icon rail (tablet), a tab bar (phone). Questions go through questionAct().
 "use strict";
 (function () {
@@ -461,7 +461,7 @@
   }
   // "Sending…" (quiet) or "Not sent. Retry" under a note or message that is not stored yet.
   const pendHtml = (r) => (!r.pending ? "" : r.pending === "conflict"
-    ? '<div class="nacts pendl cnote"><span class="nst">This note changed while you were editing it. Yours: \u201C' + esc(String(r.mine || "").slice(0, 80)) + '\u201D</span><button class="linkbtn" data-local="outTheirs" data-val="' + esc(r.cid) + '">Keep theirs</button><button class="linkbtn" data-local="outMine" data-val="' + esc(r.cid) + '">Use mine</button></div>'
+    ? '<div class="nacts pendl cnote"><span class="nst">This feedback changed while you were editing it. Yours: \u201C' + esc(String(r.mine || "").slice(0, 80)) + '\u201D</span><button class="linkbtn" data-local="outTheirs" data-val="' + esc(r.cid) + '">Keep theirs</button><button class="linkbtn" data-local="outMine" data-val="' + esc(r.cid) + '">Use mine</button></div>'
     : r.pending === "failed"
     ? '<div class="nacts pendl"><span class="nst err">' + esc(r.error || "Not sent.") + '</span><button class="linkbtn" data-local="outRetry" data-val="' + esc(r.cid) + '">Retry</button><button class="linkbtn" data-local="outDiscard" data-val="' + esc(r.cid) + '">Discard</button></div>'
     : '<div class="nacts pendl"><span class="nst">Sending\u2026</span></div>');
@@ -834,7 +834,7 @@
   const presImg = (st, c) => { const th = R.presenterThumb(st, c); return th.has ? '<img class="thumbimg" data-pres alt="" src="' + thumbUrl(th.key, th.rev) + '">' : '<span class="thumbimg pres">' + icon("display") + '<span class="pl">' + esc(th.label) + "</span></span>"; };
   const thumbBox = (inner, on) => '<span class="tb">' + inner + (on ? '<span class="ck">' + icon("check") + "</span>" : "") + "</span>";
   const peers = () => R.peerList(state && state.hostName, cohosts, myId, dm);
-  const TITLES = { more: "More", overview: "Overview", stage: "Stage", questions: "Questions", notes: "Notes", messages: "Messages", crew: "Crew" };
+  const TITLES = { more: "More", overview: "Overview", stage: "Stage", questions: "Questions", notes: "Feedback", messages: "Messages", crew: "Crew" };
   const layoutTitle = (st) => ((st.layoutCards || []).find((c) => c.selected) || {}).title || "";
   const onAirTitle = (st) => ((st.slideCards || []).find((c) => c.onAir) || {}).title || "Nothing";
   const openQs = (st) => (st.questions || []).filter((q) => q.status === "new" || q.status === "shown");
@@ -1013,10 +1013,10 @@
       const qc = '<section class="card ocard"><div class="ocard-h"><h3>Questions</h3>' + (nq ? '<span class="count new" style="margin:0">' + nq + " new</span>" : "") + '<span class="sp"></span>' + go("questions") + '</div><div class="stat"><b>' + oq.openCount + "</b><span>open</span></div>" +
         (jcTile ? Srow("qr", "Join card", joinCardSub(st), jcTile.on, jcTile.act, jcTile.args) : "") +
         top.map((r) => '<button type="button" class="lrow" data-local="page" data-val="questions">' + (r.showsVotes ? '<span class="votes" style="width:40px">' + ic("up", "sm") + "<b>" + r.votes + "</b></span>" : "") + '<div class="tx"><b>' + esc(r.text) + "</b><span>" + esc(r.meta) + "</span></div></button>").join("") + "</section>";
-      const nc = '<section class="card ocard"><div class="ocard-h"><h3>Notes</h3><span class="sp"></span>' + go("notes") + "</div>" + (notes.map((n) => {
+      const nc = '<section class="card ocard"><div class="ocard-h"><h3>Feedback</h3><span class="sp"></span>' + go("notes") + "</div>" + (notes.map((n) => {
         const tr = R.topReaction(n.reactions);
         return '<div class="lrow">' + av(n.name, n.isHost ? "host" : "", "sm") + '<div class="tx"><b>' + esc(n.label) + ' <span class="mono faint" style="display:inline;font-weight:500;font-size:12px">' + esc(n.time) + "</span></b><span>" + esc(n.text) + "</span></div>" + (tr ? '<span class="xr static" title="' + esc(tr.who) + '"><span class="e">' + tr.emoji + "</span><b>" + tr.count + "</b></span>" : "") + "</div>";
-      }).join("") || '<p class="muted" style="margin:0">No notes yet.</p>') + '<div class="foot"><input class="field" id="quickNote" placeholder="Add a note for the crew" aria-label="Add a note for the crew" value="' + esc(qnDraft) + '"><button type="button" class="btn" data-local="quickNote">Add</button></div></section>';
+      }).join("") || '<p class="muted" style="margin:0">No feedback yet.</p>') + '<div class="foot"><input class="field" id="quickNote" placeholder="Add feedback for the crew" aria-label="Add feedback for the crew" value="' + esc(qnDraft) + '"><button type="button" class="btn" data-local="quickNote">Add</button></div></section>';
       const un = R.dmUnreadTotal(dm), pl = peers().filter((p) => p.last).slice(0, 3);
       const mc = '<section class="card ocard"><div class="ocard-h"><h3>Messages</h3>' + (un ? '<span class="count new" style="margin:0">' + un + " unread</span>" : "") + '<span class="sp"></span>' + go("messages") + "</div>" +
         (pl.map((p) => '<button type="button" class="lrow" data-local="dmopen" data-val="' + esc(p.id) + '">' + av(p.name, p.role, "sm") + '<div class="tx"><b>' + esc(p.name) + "</b><span>" + esc(p.last.text) + "</span></div>" + (p.unread ? '<i class="udot"></i>' : "") + "</button>").join("") || '<p class="muted" style="margin:0">No messages yet.</p>') + "</section>";
@@ -1079,10 +1079,10 @@
     notesList(st) {
       const rows = R.noteRowsWith(notesNow(), outbox, { id: myId, role: myRole(), name: myName() }, {});
       const clip = R.can(myRole(), "clip") ? '<span class="muted" style="font-size:13px">Clip last ' + R.CLIP_MINUTES.map((m) => '<button type="button" class="btn link" data-act="clip" data-args=\'{"minutes":' + m + "}\'" + (R.clipState(state).available && macUp() ? "" : ' disabled title="' + esc(macUp() ? R.clipState(state).reason : R.MAC_WAIT) + '"') + ">" + m + "</button>").join(" · ") + " min</span>" : "";
-      let h = '<div class="feed-in"><div class="page-h" style="margin-bottom:0"><div><h2 style="font-size:20px">Notes</h2><p style="font-size:13px">One thread for the host and the crew. Saved with the session.</p></div>' + clip + '</div><div class="sep">Today</div>';
+      let h = '<div class="feed-in"><div class="page-h" style="margin-bottom:0"><div><h2 style="font-size:20px">Feedback</h2><p style="font-size:13px">One thread for the host and the crew. Saved with the session.</p></div>' + clip + '</div><div class="sep">Today</div>';
       h += rows.map((r, i) => noteRow(r, rows[i - 1])).join("");
-      if (!rows.length) h += '<div class="empty"><span class="eic">' + ic("notes") + "</span><b>No notes yet</b><p>Everyone on the crew sees every note.</p></div>";
-      if (nUndo && nUndo.until > Date.now()) h += '<div class="delrow">Note deleted. ' + B("Undo", { local: "noteRestore", val: nUndo.id, cls: "link" }) + "</div>";
+      if (!rows.length) h += '<div class="empty"><span class="eic">' + ic("notes") + "</span><b>No feedback yet</b><p>Everyone on the crew sees all of it.</p></div>";
+      if (nUndo && nUndo.until > Date.now()) h += '<div class="delrow">Feedback deleted. ' + B("Undo", { local: "noteRestore", val: nUndo.id, cls: "link" }) + "</div>";
       return h + "</div>";
     },
     notesHint() {
@@ -1132,8 +1132,8 @@
   function noteRow(r, prev) {
     const run = prev && prev.name === r.name && prev.isMe === r.isMe && !prev.pending && !r.pending;
     const editing = nEdit === r.id;
-    if (editing) return '<div class="nrow first">' + av(r.name, r.isHost ? "host" : "", "sm") + '<div class="body"><textarea class="field" id="nEditBox" rows="2" maxlength="' + (R.NOTE_MAX + 40) + '" aria-label="Edit the note">' + esc(nEditDraft) + '</textarea><div class="btnrow" style="margin-top:8px">' + B("Save", { local: "noteEditSave", cls: "pri sm" }) + B("Cancel", { local: "noteEditCancel", cls: "sm" }) + '<span class="faint" style="font-size:12px;align-self:center">Enter saves, Esc cancels</span></div></div></div>';
-    const tools = r.canEdit && !r.pending ? '<button type="button" class="ibtn more-p" data-local="notemore" data-val="' + esc(r.id) + '" aria-label="Note actions">' + ic("more") + '</button><div class="tools">' + (r.canEnd && macRolling() ? '<button type="button" class="ibtn txt" data-local="noteEnd" data-val="' + esc(r.id) + '" title="Make this note a section that ends now" aria-label="This note ends now">Ends now</button>' : r.ends ? '<button type="button" class="ibtn txt" data-local="noteEndClear" data-val="' + esc(r.id) + '" title="Make this a single moment again" aria-label="Take the end back">Open again</button>' : "") + '<button type="button" class="ibtn" data-local="noteEdit" data-val="' + esc(r.id) + '" title="Edit" aria-label="Edit note">' + ic("pencil", "sm") + '</button><button type="button" class="ibtn" data-local="noteDelete" data-val="' + esc(r.id) + '" title="Delete" aria-label="Delete note">' + ic("trash", "sm") + "</button></div>" : "";
+    if (editing) return '<div class="nrow first">' + av(r.name, r.isHost ? "host" : "", "sm") + '<div class="body"><textarea class="field" id="nEditBox" rows="2" maxlength="' + (R.NOTE_MAX + 40) + '" aria-label="Edit the feedback">' + esc(nEditDraft) + '</textarea><div class="btnrow" style="margin-top:8px">' + B("Save", { local: "noteEditSave", cls: "pri sm" }) + B("Cancel", { local: "noteEditCancel", cls: "sm" }) + '<span class="faint" style="font-size:12px;align-self:center">Enter saves, Esc cancels</span></div></div></div>';
+    const tools = r.canEdit && !r.pending ? '<button type="button" class="ibtn more-p" data-local="notemore" data-val="' + esc(r.id) + '" aria-label="Feedback actions">' + ic("more") + '</button><div class="tools">' + (r.canEnd && macRolling() ? '<button type="button" class="ibtn txt" data-local="noteEnd" data-val="' + esc(r.id) + '" title="Make this feedback a section that ends now" aria-label="This feedback ends now">Ends now</button>' : r.ends ? '<button type="button" class="ibtn txt" data-local="noteEndClear" data-val="' + esc(r.id) + '" title="Make this a single moment again" aria-label="Take the end back">Open again</button>' : "") + '<button type="button" class="ibtn" data-local="noteEdit" data-val="' + esc(r.id) + '" title="Edit" aria-label="Edit feedback">' + ic("pencil", "sm") + '</button><button type="button" class="ibtn" data-local="noteDelete" data-val="' + esc(r.id) + '" title="Delete" aria-label="Delete feedback">' + ic("trash", "sm") + "</button></div>" : "";
     const head = run ? "" : '<div class="nhead"><b>' + esc(r.label === "You" ? r.name : r.label) + "</b>" + (r.isHost ? '<span class="badge host">Host</span>' : "") + (r.isMe ? '<span class="badge you">You</span>' : "") + '<span class="tm">' + esc(r.time) + "</span>" + (r.take ? '<span class="tchip" title="Time into the take">' + esc(r.takeText) + "</span>" : "") + (r.edited ? '<span class="edited">edited</span>' : "") + "</div>";
     return '<div class="nrow ' + (run ? "" : "first") + (r.pending ? " state" : "") + '" data-nid="' + esc(r.id) + '">' + (run ? '<span class="gut"><span>' + esc(r.time) + "</span></span>" : av(r.name, r.isHost ? "host" : "", "sm")) + '<div class="body">' + head + '<p class="ntext">' + esc(r.text) + (run && r.edited ? ' <span class="edited">edited</span>' : "") + "</p>" + (r.pending ? pendHtml(r) : reactionRow(r)) + "</div>" + tools + "</div>";
   }
@@ -1145,7 +1145,7 @@
   }
 
   // ---------- the pages: skeletons with the sections the page fills (scrolling containers live in the skeleton, not in a replaced section)
-  const COMPOSE_N = '<div class="composer"><div class="composer-in"><div class="cbox"><textarea id="noteBox" rows="1" maxlength="' + (R.NOTE_MAX + 40) + '" placeholder="Write a note for the crew" aria-label="Write a note"></textarea><button type="button" class="sendb" data-local="noteSend" aria-label="Send note">' + ic("send") + '</button></div><div class="chint" data-sec="notesHint"></div></div></div>';
+  const COMPOSE_N = '<div class="composer"><div class="composer-in"><div class="cbox"><textarea id="noteBox" rows="1" maxlength="' + (R.NOTE_MAX + 40) + '" placeholder="Write feedback for the crew" aria-label="Write feedback"></textarea><button type="button" class="sendb" data-local="noteSend" aria-label="Send feedback">' + ic("send") + '</button></div><div class="chint" data-sec="notesHint"></div></div></div>';
   const COMPOSE_D = '<div id="dmComp" class="composer" hidden><div class="composer-in"><div class="cbox" id="dmCbox"><textarea id="dmBox" rows="1" maxlength="' + (R.DM_MAX + 40) + '" aria-label="Write a message"></textarea><button type="button" id="dmSendBtn" class="sendb" data-local="dmSend" aria-label="Send message">' + ic("send") + '</button></div><div class="chint"><span id="dmWhy" hidden></span><span id="dmHint">Enter to send · Shift+Enter for a new line</span></div></div></div>';
   const QADD = '<div class="addq"><input class="field" id="qAddBox" maxlength="' + R.QUESTION_MAX + '" autocomplete="off" enterkeyhint="send" placeholder="Add a question" aria-label="Add a question"><button type="button" class="btn primary" data-local="qaddSend">' + ic("plus", "sm") + "Add</button></div>";
   const PAGES = {
@@ -1292,7 +1292,7 @@
     const b = $("quickNote"), t = ((b && b.value) || "").trim();
     if (!t) return b && b.focus();
     if (!R.noteOk(t)) return toast("Keep it under " + R.NOTE_MAX + " characters.", true);
-    qnDraft = ""; b.value = ""; queueOut("note", { text: t }); toast("Note added");
+    qnDraft = ""; b.value = ""; queueOut("note", { text: t }); toast("Feedback added");
   }
   function submitDm() {
     const b = $("dmBox"), to = dmPeer, t = ((b && b.value) || "").trim();
@@ -1305,7 +1305,7 @@
   function saveNoteEdit() {
     const id = nEdit, n = notesNow().find((x) => x.id === id), t = String(nEditDraft || "").trim();
     if (!id || !n) { nEdit = null; return update(true); }
-    if (!R.noteOk(t)) return toast(t ? "Keep it under " + R.NOTE_MAX + " characters." : "A note needs some words. Delete it instead.", true);
+    if (!R.noteOk(t)) return toast(t ? "Keep it under " + R.NOTE_MAX + " characters." : "Feedback needs some words. Delete it instead.", true);
     nEdit = null; nEditDraft = ""; update(true);
     if (t !== String(n.text || "").trim()) queueOut("noteEdit", { noteId: id, text: t, base: n.editedAt == null ? null : n.editedAt });
   }
@@ -1389,7 +1389,7 @@
     if (sheet.kind === "kbhelp") return { title: "Keyboard shortcuts", html: R.KEY_HELP.map((k) => '<div class="kbrow"><kbd>' + esc(k[0]) + "</kbd><span>" + esc(k[1]) + "</span></div>").join("") };
     if (sheet.kind === "note") {
       const n = notesNow().find((x) => x.id === sheet.id); if (!n) return null;
-      return { title: "Note", html: '<p class="sq">' + esc(n.text) + "</p>" + (n.canEnd && macRolling() ? B("This note ends now", { local: "noteEnd", val: n.id, cls: "wide big" }) : n.ends ? B("Make it a single moment again", { local: "noteEndClear", val: n.id, cls: "wide big" }) : "") + B("Edit", { local: "noteEdit", val: n.id, cls: "wide big" }) + B("Delete", { local: "noteDelete", val: n.id, cls: "wide big dangerlink" }) };
+      return { title: "Feedback", html: '<p class="sq">' + esc(n.text) + "</p>" + (n.canEnd && macRolling() ? B("This feedback ends now", { local: "noteEnd", val: n.id, cls: "wide big" }) : n.ends ? B("Make it a single moment again", { local: "noteEndClear", val: n.id, cls: "wide big" }) : "") + B("Edit", { local: "noteEdit", val: n.id, cls: "wide big" }) + B("Delete", { local: "noteDelete", val: n.id, cls: "wide big dangerlink" }) };
     }
     if (sheet.kind === "slide") {
       const c = (state.slideCards || []).find((x) => x.id === sheet.id); if (!c) return null;

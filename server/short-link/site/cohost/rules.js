@@ -17,11 +17,11 @@
   // The sidebar's pages and the phone's tab bar, per role. An operator opens on Stage; a moderator on Overview (no picture, no recording).
   Rules.homePage = (role) => (role === "moderator" ? "overview" : "stage");
   Rules.navItems = (role) => (role === "moderator"
-    ? [{ id: "overview", label: "Overview", icon: "home" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]
-    : [{ id: "stage", label: "Stage", icon: "stage" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]);
+    ? [{ id: "overview", label: "Overview", icon: "home" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Feedback", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]
+    : [{ id: "stage", label: "Stage", icon: "stage" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Feedback", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]);
   Rules.tabItems = (role) => (role === "moderator"
-    ? [{ id: "overview", label: "Home", icon: "home" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]
-    : [{ id: "stage", label: "Stage", icon: "stage" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Notes", icon: "notes" }, { id: "more", label: "More", icon: "more" }]);
+    ? [{ id: "overview", label: "Home", icon: "home" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Feedback", icon: "notes" }, { id: "messages", label: "Messages", icon: "messages" }, { id: "crew", label: "Crew", icon: "crew" }]
+    : [{ id: "stage", label: "Stage", icon: "stage" }, { id: "questions", label: "Questions", icon: "questions" }, { id: "notes", label: "Feedback", icon: "notes" }, { id: "more", label: "More", icon: "more" }]);
   // A page a role may not have falls back to its home (an operator has no Overview, a moderator no Stage); "more" is the phone operator's list.
   Rules.pageFor = (role, page, shell) => {
     const ok = Rules.navItems(role).map((i) => i.id).concat(role !== "moderator" && shell === "phone" ? ["more"] : []);
@@ -257,7 +257,7 @@
     ? { showsSwitch: true, mode: mode === "new" ? "new" : "top", showsVotes: true }
     : { showsSwitch: false, mode: "new", showsVotes: false };
   // Notes need a take that is open, rolling or paused (the Mac's NotesRules.block). The reason, or null.
-  Rules.NOTES_BLOCK = "Start recording to add notes.";
+  Rules.NOTES_BLOCK = "Start recording to add feedback.";
   Rules.notesBlock = (st) => (st && st.recording && !st.saving ? null : Rules.NOTES_BLOCK);
 
   // ---------- Clip (owner, 2026-12-17; the Mac's ClipRules): save the last 1, 2 or 5 minutes. Recording: marked now and cut after the
@@ -611,7 +611,7 @@
     .map((i) => ({ id: "o:" + i.cid, cid: i.cid, from: myId, to: peer, text: i.text, at: i.at, pending: i.state, error: i.error })));
 
   // ---------- Is the Mac there? (K5) `mac` = {online, seenAt} from the server's `mac` event; nothing known yet counts as online.
-  Rules.MAC_OFFLINE = "The Mac is not connected. Notes and messages still save. Recording controls wait for it.";
+  Rules.MAC_OFFLINE = "The Mac is not connected. Feedback and messages still save. Recording controls wait for it.";
   Rules.MAC_WAIT = "Waiting for the Mac";
   Rules.macOnline = (mac) => !mac || mac.online !== false;
   // An action goes to the Mac; notes and messages do not (they are stored by the server), so they never wait for it.
@@ -679,7 +679,7 @@
       return { kind, text: cur.id ? who + " just showed another question" : who + " just cleared the screen", mineLabel: "Show yours anyway", current: cur };
     }
     if (kind === "edit") return { kind, text: "This question changed while you were editing it", mineLabel: "Use mine", theirsLabel: "Keep theirs", current: cur };
-    return { kind: "note", text: "This note changed while you were editing it", mineLabel: "Use mine", theirsLabel: "Keep theirs", current: cur };
+    return { kind: "note", text: "This feedback changed while you were editing it", mineLabel: "Use mine", theirsLabel: "Keep theirs", current: cur };
   };
   // "Shown by Meera S · 4:12": who put the question on screen (info is the server's {value, by, at}); empty unless it is about this one.
   Rules.shownBy = (info, matches, opts) => {
@@ -758,7 +758,7 @@
     if (pj) tiles.push({ id: "projector", title: pj.title || "Projector", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "setProjector", args: { on: !pj.lit }, help: on ? pj.help || "" : W });
     tiles.push({ id: "joincard", title: "Join card", sub: st.showJoinCard ? "On" : "Off", on: !!st.showJoinCard, enabled: on, act: "setJoinCard", args: { on: !st.showJoinCard }, help: on ? "" : W });
     if (st.shownQuestion) tiles.push({ id: "clear", title: "Clear question", sub: String(st.shownQuestion.text || "").slice(0, 40), on: false, enabled: on, act: "clearQuestion", args: {}, kind: "action", help: on ? "" : W });
-    tiles.push({ id: "note", title: "Note", sub: "Shared with the crew", on: false, enabled: true, local: "noteSheet", kind: "action" });   // notes work with the Mac offline
+    tiles.push({ id: "note", title: "Feedback", sub: "Shared with the crew", on: false, enabled: true, local: "noteSheet", kind: "action" });   // notes work with the Mac offline
     const clip = Rules.clipState(st);
     tiles.push({ id: "clip", title: "Clip", sub: clip.available ? Rules.CLIP_SUB : clip.reason, help: on ? clip.reason || "" : W, on: false, enabled: on && clip.available, local: "clipSheet", kind: "action" });
     tiles.push({ id: "addslide", title: "Add slide", sub: "Photo, PDF or paste", on: false, enabled: on, local: "addSlide", kind: "action", help: on ? "" : W });

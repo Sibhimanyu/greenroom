@@ -470,9 +470,9 @@ struct SessionNotesBarContent: View {
                     .foregroundStyle(draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
                     .frame(width: 48, alignment: .leading)
                     .help(timingRecording
-                          ? "Where this note lands in the recording. It is stamped at your first keystroke."
-                          : "Not recording, so no note can be added.")
-                TextField(blockReason ?? "Type a note, Return to save", text: $draft)
+                          ? "Where this feedback lands in the recording. It is stamped at your first keystroke."
+                          : "Not recording, so no feedback can be added.")
+                TextField(blockReason ?? "Type feedback, Return to save", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .disabled(blockReason != nil)
@@ -483,7 +483,7 @@ struct SessionNotesBarContent: View {
                 Label("\(count)", systemImage: "note.text")
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .help("\(count) note\(count == 1 ? "" : "s") in this session. They open in Sessions, under Notes.")
+                    .help("\(count) piece\(count == 1 ? "" : "s") of feedback in this session. They open in Sessions, under Feedback.")
                 // The bar could not be put away from itself (owner, 2026-11-15).
                 Button(action: close) {
                     Image(systemName: "xmark")
@@ -494,8 +494,8 @@ struct SessionNotesBarContent: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("Close the notes bar. Notes in the meeting bar or the menu bar opens it again.")
-                .accessibilityLabel("Close the notes bar")
+                .help("Close the feedback bar. Feedback in the meeting bar or the menu bar opens it again.")
+                .accessibilityLabel("Close the feedback bar")
             }
             Text(blockReason ?? last.map { "Saved: \($0)" }
                  ?? "Timed to the recording")
@@ -579,9 +579,9 @@ struct SessionNotesPanelView: View {
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(notes.draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
-                            .help("Where this note lands in the recording. It is stamped at your first keystroke.")
+                            .help("Where this feedback lands in the recording. It is stamped at your first keystroke.")
                     }
-                    TextField(notes.blockReason ?? "Type a note, Return to save", text: $notes.draft)
+                    TextField(notes.blockReason ?? "Type feedback, Return to save", text: $notes.draft)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
                         .disabled(notes.blockReason != nil)
@@ -598,7 +598,7 @@ struct SessionNotesPanelView: View {
             .padding(12)
             Divider()
             if notes.notes.isEmpty {
-                Text("No notes yet. Type one above; it saves with the recording.")
+                Text("No feedback yet. Type it above; it saves with the recording.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

@@ -4,6 +4,8 @@ Status: plan; step 1 (server and wire protocol, C7) built; steps 3 and 4 (the pa
 (separate specialised UI), should be able to do all the controls remotely: everything from the recording
 console."
 
+> Naming (2026-12-19, docs/specs/feedback.md): what this spec calls Notes is Feedback in every word a person reads (the crew page's nav item, composer and lists, the console card, the Mac panel). Code names, routes and files keep "note".
+
 ## C1 What a co-host is
 
 - C1.1 A helper who runs a Stage session from a browser: laptop (desktop layout) or phone (its own layout),

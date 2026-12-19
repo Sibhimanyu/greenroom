@@ -87,7 +87,7 @@
         for (const m of mine) {
           const isRange = m.end !== null;
           const sec = isRange ? R.spanLabel(m.start, m.end) : R.clock(m.start);
-          const what = m.kind === "clip" ? m.text : (m.kind === "question" ? (m.part === "ask" ? "Question asked: " : "Question on screen: ") : isRange ? "Note section: " : "Note: ") + R.snip(m.text, 60);
+          const what = m.kind === "clip" ? m.text : (m.kind === "question" ? (m.part === "ask" ? "Question asked: " : "Question on screen: ") : isRange ? "Feedback section: " : "Feedback: ") + R.snip(m.text, 60);
           const b = el("button", { type: "button", class: "mk " + m.kind + " " + m.part + (m.ref === sel ? " sel" : "") + (active.has(m.ref) ? " act" : ""), "data-ref": m.ref,
             style: "left:" + pct(m.start) + "%;" + (isRange ? "width:" + (pct(m.end) - pct(m.start)) + "%;" : "") + "--r:" + pack.at.get(m.ref + "|" + m.start), title: what + " (" + sec + ")", "aria-label": what + ", " + sec, "aria-pressed": m.ref === sel ? "true" : "false" },
             isRange ? el("span", { class: "tx" }, m.kind === "question" ? R.snip(m.text, 40) : m.text) : null);
@@ -127,7 +127,7 @@
       const chips = R.relationChips(it.ref, model.relations, by);
       const m = selMark || (it.marks[0] || null);
       const sectionRange = m && m.end !== null ? { start: m.start, end: m.end } : R.sectionOf(it);
-      const kind = it.kind === "clip" ? "Clip" : it.kind === "question" ? (m && m.part === "show" ? "Question on screen" : "Question") : it.end !== null ? "Note section" : "Note";
+      const kind = it.kind === "clip" ? "Clip" : it.kind === "question" ? (m && m.part === "show" ? "Question on screen" : "Question") : it.end !== null ? "Feedback section" : "Feedback";
       const head = el("div", { class: "d-head" }, el("span", { class: "k" }, kind), el("b", { class: "d-title" }, it.kind === "clip" ? it.label : R.snip(it.text, 140)),
         m ? el("span", { class: "d-time mono" }, R.spanLabel(m.start, m.end)) : null);
       const meta = it.kind === "clip" ? null : el("p", { class: "d-meta" }, [it.who ? it.who + (it.role ? " (" + it.role + ")" : "") : "", it.kind === "question" && it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean).join(" · "));

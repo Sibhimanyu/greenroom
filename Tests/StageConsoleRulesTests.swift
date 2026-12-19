@@ -80,7 +80,7 @@ final class StageConsoleRulesTests: XCTestCase {
     }
 
     func testNotesPromptSaysWhereTheNoteLands() {
-        XCTAssertEqual(NotesRules.prompt(clock: "12:48"), "Type a note. It is saved with the recording at 12:48.")
+        XCTAssertEqual(NotesRules.prompt(clock: "12:48"), "Type feedback. It is saved with the recording at 12:48.")
     }
 
     func testCameraDetail() {

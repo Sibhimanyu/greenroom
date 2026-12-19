@@ -944,7 +944,7 @@ extension ScreenroomReviewController {
               !notes.isEmpty, !isExportingVideo else { return }
         isExportingVideo = true
         videoProgress = 0
-        status = "Rendering the notes into the video\u{2026}"
+        status = "Rendering the feedback into the video\u{2026}"
         defer { isExportingVideo = false; videoProgress = 0 }
 
         let output = selected.folder.appendingPathComponent(ScreenroomVideoExport.annotatedFileName)

@@ -285,7 +285,7 @@ struct MeetingToolbarBar: View {
                                      : "Draw on the screen you share (marks show to the meeting and in the recording)",
                  action: actions.toggleDraw)
         case .notes:
-            cell(symbol: "note.text", caption: "Notes", on: state.notesOn, help: state.notesBlock, action: actions.toggleNotes)
+            cell(symbol: "note.text", caption: "Feedback", on: state.notesOn, help: state.notesBlock, action: actions.toggleNotes)
                 .unavailable(because: state.notesBlock)
         case .shots:
             let base = state.shotsOpen ? "Close Recording" : "Choose the scenes for the recording"
@@ -345,7 +345,7 @@ struct MeetingToolbarBar: View {
         case .draw:
             return .item(state.drawing ? "Close Drawing Tools" : "Draw on the Screen",
                          checked: state.drawing, actions.toggleDraw)
-        case .notes: return .item("Notes", checked: state.notesOn, actions.toggleNotes)
+        case .notes: return .item("Feedback", checked: state.notesOn, actions.toggleNotes)
         case .shots: return .item("Recording", checked: state.shotsOpen, actions.toggleShots)
         }
     }

@@ -119,8 +119,10 @@ test('timeline: notes and questions in time order; only a note with a take time 
   assert.equal(R.timeline({}).length, 0);
 });
 
-test('tabs: Timeline, Questions, Notes always; Messages and Reactions only with something in them', () => {
+test('tabs: Timeline, Questions, Feedback always; Messages and Reactions only with something in them', () => {
   assert.deepEqual(R.tabs(DETAIL).map((t) => [t.id, t.count]), [['timeline', 3], ['questions', 1], ['notes', 2]]);
+  assert.equal(R.tabs(DETAIL)[2].label, 'Feedback', 'the crew notes are called Feedback on the page (docs/specs/feedback.md)');
+  assert.equal(R.LANES.find((l) => l.id === 'notes').label, 'Feedback');
   const more = R.tabs({ ...DETAIL, messages: [{}], reactions: { total: 9, byEmoji: {} } });
   assert.deepEqual(more.map((t) => t.id), ['timeline', 'questions', 'notes', 'messages', 'reactions']);
 });
@@ -247,7 +249,7 @@ test('relations: a question in a clip, a clip in a note section, partly overlapp
   assert.ok(rel.get('question:q1').in.includes('clip:c2') === false, 'the 320 to 600 showing is not inside the clip 300 to 360');
   assert.ok(rel.get('clip:c2').overlaps.includes('question:q1'), 'but they overlap');
   const chips = R.relationChips('question:q1', rel, new Map(m.items.map((x) => [x.ref, x])));
-  assert.ok(chips.in.some((c) => c.text === 'In clip 1') && chips.in.some((c) => /During note/.test(c.text)));
+  assert.ok(chips.in.some((c) => c.text === 'In clip 1') && chips.in.some((c) => /During feedback/.test(c.text)));
   const holds = R.relationChips('clip:c1', rel, new Map(m.items.map((x) => [x.ref, x])));
   assert.match(holds.has[0].text, /^Holds 1 question, 3 notes?$|^Holds .*question/);
   assert.deepEqual(R.relationChips('nope', rel, new Map()), { in: [], has: [], overlaps: [] });

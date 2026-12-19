@@ -1150,11 +1150,11 @@ struct StageConsoleContent: View {
                             Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                             Spacer(minLength: 0)
-                            Button("Save note") { model.actions.commitNote() }
+                            Button("Save feedback") { model.actions.commitNote() }
                                 .controlSize(.small)
                                 .keyboardShortcut(.return, modifiers: .command)
                                 .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
-                                .help("Saves the note at the moment you began typing (\u{2318}Return).")
+                                .help("Saves the feedback at the moment you began typing (\u{2318}Return).")
                         }
                     }
                 }

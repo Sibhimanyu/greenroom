@@ -6,7 +6,7 @@ final class NotesRulesTests: XCTestCase {
         XCTAssertNil(NotesRules.block(.recording))
         XCTAssertNil(NotesRules.block(.paused), "a paused take is still open")
         for phase in [RecordingPhase.idle, .countdown, .saving] {
-            XCTAssertEqual(NotesRules.block(phase), "Start recording to add notes.", "\(phase)")
+            XCTAssertEqual(NotesRules.block(phase), "Start recording to add feedback.", "\(phase)")
         }
     }
 

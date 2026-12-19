@@ -35,7 +35,7 @@
       sort.setAttribute("aria-label", "Sort by date, " + (dir === "new" ? "newest first" : "oldest first") + ". Press to reverse.");
       if (!total) {
         out.replaceChildren(view === "mine"
-          ? Sh.empty("film", "No sessions yet", "Run a session in the Greenroom Mac app while you are signed in. When it ends, it is saved here with its video, notes, questions and reactions.", el("a", { class: "btn primary", href: RELEASES, target: "_blank", rel: "noopener" }, "Download Greenroom for Mac"))
+          ? Sh.empty("film", "No sessions yet", "Run a session in the Greenroom Mac app while you are signed in. When it ends, it is saved here with its video, feedback, questions and reactions.", el("a", { class: "btn primary", href: RELEASES, target: "_blank", rel: "noopener" }, "Download Greenroom for Mac"))
           : Sh.empty("people", "Nothing shared with you yet", "When someone shares a session with " + (ctx.me.email || "your email address") + ", it appears here. They can share with Can view or Can edit."));
         return;
       }
@@ -52,7 +52,7 @@
         const people = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
         const info = R.cloudInfo(s);
         const only = R.cloudOnly(s);
-        const live = [s.noteCount !== undefined ? R.plural(s.noteCount, "note") : "", s.questionCount !== undefined ? R.plural(s.questionCount, "question") : ""].filter(Boolean).join(", ");
+        const live = [s.noteCount !== undefined ? R.plural(s.noteCount, "piece of feedback", "pieces of feedback") : "", s.questionCount !== undefined ? R.plural(s.questionCount, "question") : ""].filter(Boolean).join(", ");
         const act = el("div", { class: "cloudline" });
         if (view === "shared") act.append(el("span", { class: "badge" }, s.hasPackage ? (s.canEdit ? "Can edit" : "Can view") : R.roleLabel(s.role)));
         else if (live) act.append(el("span", { class: "num" }, live));

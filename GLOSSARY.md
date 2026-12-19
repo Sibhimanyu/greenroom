@@ -30,6 +30,12 @@ the session** (End Session stops the tape and closes the file in the background)
 
 **Open / Answered** (stage-questions Q1): the two piles a question is in. Being on screen is a state of an open question, not a third pile. Service words: `new` = Open, `shown` = Open and on screen, `answered` = Answered, `hidden` = deleted. _Avoid_: "queue", "dismissed", "hidden" in UI text.
 
+## Feedback
+
+**Feedback** (owner, 2026-12-19): one section of a session that holds both halves of "how did it go". The **crew's feedback** is the timed remarks the host, operators and moderators type while the recording runs, each stamped on the take's clock, with reactions, one list. The **written feedback** is what Greenroom's analysis writes about the recording afterwards (Get feedback, its steps, the summary, the report, and **Feedback settings** for who writes it). On the Mac session page they are the Feedback tab (`SessionFeedbackPanel`, rules in `SessionFeedbackRules`); on the web session page the Feedback tab and the Feedback timeline lane show the crew's feedback (the written feedback lives on the Mac). A **Feedback ready** chip on a session means the written half exists. The crew page's Feedback nav item is where operators and moderators add theirs.
+
+**Notes** is retired as a UI word: it is Feedback everywhere a person reads it (menu bar Show Feedback, the feedback bar, the Stage console's Feedback card, the crew page, the web session, the report's "Every piece of feedback"). The code keeps its old names on purpose (`SessionNotes`, `NotesRules`, `CrewNote`, `notes.jsonl`, the `/note` routes, `notesOn`, the `.note` kind); renaming them would break saved sessions and shared links. _Avoid_: "notes" in copy, and "App feedback" for either half: **App feedback** is only the Heresay Report button.
+
 ## Layers
 
 One input of a take's picture saved on its own, beside the MP4, so a later edit

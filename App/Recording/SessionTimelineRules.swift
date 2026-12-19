@@ -53,7 +53,7 @@ enum SessionTimelineRules {
         }
         all += notes.map {
             let at = Double($0.atMs) / 1000
-            return TimelineEntry(id: $0.id, time: at, kind: .note, title: $0.by.map { "Note \u{00B7} \($0)" } ?? "Note", detail: $0.text,
+            return TimelineEntry(id: $0.id, time: at, kind: .note, title: $0.by.map { "Feedback \u{00B7} \($0)" } ?? "Feedback", detail: $0.text,
                                  context: duringQuestion(questions, at: at))
         }
         // Q3.2: one entry per question, where it first came on screen (or was answered); deleted ones are left out.
@@ -137,7 +137,7 @@ enum SessionTimelineRules {
     // MARK: Filter chips (R63.2)
 
     enum Filter: String, CaseIterable, Equatable {
-        case all = "All", clips = "Clips", questions = "Questions", notes = "Notes", chat = "Chat", reactions = "Reactions", moments = "Moments"
+        case all = "All", clips = "Clips", questions = "Questions", notes = "Feedback", chat = "Chat", reactions = "Reactions", moments = "Moments"
 
         func matches(_ kind: TimelineKind) -> Bool {
             switch self {

@@ -221,17 +221,17 @@
     if (body.cid && cids[body.cid]) return done(200, { record: cids[body.cid] });
     let rec;
     if (m[2]) {
-      const n = byId(m[1]); if (!n) return done(404, { error: "That note is gone." });
+      const n = byId(m[1]); if (!n) return done(404, { error: "That feedback is gone." });
       if (["+1", "done", "on-it", "important"].indexOf(body.reaction) < 0) return done(400, { error: "That reaction is not one of the four." });
       const r = Object.assign({}, n.reactions || {}), cur = (r[body.reaction] || []).filter((p) => p.id !== ME.id);
       r[body.reaction] = body.on ? cur.concat([{ id: ME.id, name: ME.name }]) : cur; if (!r[body.reaction].length) delete r[body.reaction];
       rec = emit(Object.assign({}, n, { reactions: r }), body.cid);
     } else if (m[4]) {
-      const t = String(body.text || "").trim(); if (!t || t.length > 2000) return done(400, { error: "A note is 1 to 2000 characters." });
+      const t = String(body.text || "").trim(); if (!t || t.length > 2000) return done(400, { error: "Feedback is 1 to 2000 characters." });
       rec = emit({ kind: "note", id: "n" + now() + (++seq), by: ME, text: t, at: now(), take: takeSec(), editedAt: null, deleted: false }, body.cid);
     } else if (m[3]) {
-      const n = byId(m[3]); if (!n) return done(404, { error: "That note is gone." });
-      if (n.by.id !== ME.id) return done(403, { error: "Only the author or the host can change this note." });
+      const n = byId(m[3]); if (!n) return done(404, { error: "That feedback is gone." });
+      if (n.by.id !== ME.id) return done(403, { error: "Only the author or the host can change this feedback." });
       rec = emit(Object.assign({}, n, typeof body.deleted === "boolean" ? { deleted: body.deleted } : { text: String(body.text || "").trim(), editedAt: now() }), body.cid);
     } else {
       if (!PEERS[body.to]) return done(404, { error: "That person is not in the session." });

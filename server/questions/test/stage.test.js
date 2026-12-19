@@ -317,14 +317,14 @@ test('S12.12 a pending token is refused everywhere: signals, streams, polling; o
   const again = await c.call('POST', '/join', { body: { presenterCode: code, presenterToken: k.token } });
   assert.notStrictEqual(again.body.presenterToken, k.token);
   assert.ok(again.body.knockId);
-  assert.deepStrictEqual((await c.call('GET', `/${code}/knock`, { query: { t: k.token } })).body, { state: 'pending' });
+  assert.deepStrictEqual((await c.call('GET', `/${code}/knock`, { query: { t: k.token } })).body, { state: 'pending', mode: null });
 });
 
 test('S12.12 knock: states, unknown token, rate limited as signal', async () => {
   const c = await setup();
   const k = await knocked(c);
   const poll = (t, o = {}) => c.call('GET', `/${c.presenterCode}/knock`, { query: { t }, ...o });
-  assert.deepStrictEqual((await poll(k.token)).body, { state: 'pending' });
+  assert.deepStrictEqual((await poll(k.token)).body, { state: 'pending', mode: null });
   assert.strictEqual((await poll('nope')).status, 403);
   assert.strictEqual((await poll(undefined)).status, 403);
   assert.strictEqual((await c.call('GET', '/999999/knock', { query: { t: k.token } })).status, 404);
@@ -348,9 +348,9 @@ test('S12.11 a knock unanswered for 2 minutes expires and the host hears knock-g
   const c = await setup();
   const k = await knocked(c, { now: 2000 });
   const other = await knocked(c, { now: 100000 });
-  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token }, now: 121999 })).body, { state: 'pending' });
-  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token }, now: 122000 })).body, { state: 'expired' });
-  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: other.token }, now: 122000 })).body, { state: 'pending' });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token }, now: 121999 })).body, { state: 'pending', mode: null });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token }, now: 122000 })).body, { state: 'expired', mode: null });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: other.token }, now: 122000 })).body, { state: 'pending', mode: null });
   const gone = (await c.call('GET', `/${c.presenterCode}/signals`, { headers: c.host, query: { role: 'host' }, now: 122000 })).body.signals.filter((s) => s.type === 'knock-gone');
   assert.deepStrictEqual(gone.map((s) => s.data), [{ id: k.id }]);
   // too late to allow
@@ -379,11 +379,11 @@ test('S12.13 allow: the knock token becomes THE presenter token and opens signal
   const other = await knocked(c);
   const r = await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: true } });
   assert.deepStrictEqual(r.body, { ok: true });
-  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).body, { state: 'allowed' });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).body, { state: 'allowed', mode: null });
   assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: k.pres, body: { to: 'host', type: 'offer', data: { sdp: 'v=0' } } })).status, 200);
   // the mailbox was cleared, except knocks still waiting; the other knock stays pending
   assert.deepStrictEqual((await hostSignals(c)).map((s) => s.type), ['knock', 'joined', 'offer']);
-  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: other.token } })).body, { state: 'pending' });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: other.token } })).body, { state: 'pending', mode: null });
   assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: other.pres, body: { to: 'host', type: 'ice' } })).status, 403);
 });
 
@@ -391,7 +391,7 @@ test('S12.13 decline: the state is declined and the token opens nothing', async 
   const c = await setup();
   const k = await knocked(c);
   assert.deepStrictEqual((await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: false } })).body, { ok: true });
-  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).body, { state: 'declined' });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).body, { state: 'declined', mode: null });
   assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: k.pres, body: { to: 'host', type: 'ice' } })).status, 403);
   assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: k.token } })).body.knockId.length, 16);   // not a rejoin
 });
@@ -406,7 +406,7 @@ test('S12.4 allowing a second presenter replaces the first: bye `replaced`, old 
   assert.match(res.text(), /"type":"bye","data":\{"reason":"replaced"\}/);
   assert.ok(res.ended);
   assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: first.pres, body: { to: 'host', type: 'ice' } })).status, 403);
-  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: first.token } })).body, { state: 'expired' });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: first.token } })).body, { state: 'expired', mode: null });
   assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: second.pres, body: { to: 'host', type: 'ice' } })).status, 200);
 });
 
@@ -415,7 +415,7 @@ test('S12.14 rejoin with the allowed token: same token, no knock, host hears joi
   const p = await joined(c);
   const before = (await hostSignals(c)).filter((s) => s.type === 'joined').length;
   const r = await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: p.token } });
-  assert.deepStrictEqual(r.body, { presenterToken: p.token });
+  assert.deepStrictEqual(r.body, { presenterToken: p.token, mode: null });
   const sigs = await hostSignals(c);
   assert.strictEqual(sigs.filter((s) => s.type === 'joined').length, 1);   // the mailbox is cleared on a rejoin, then one new joined
   assert.ok(before === 1);
@@ -580,4 +580,49 @@ test('restart: after a New code the stored session holds the current team code, 
   assert.strictEqual(old.status, 404);   // the old team code is no longer anyone's
   const fresh = await stage2.handle({ method: 'POST', path: '/api/stage/session', headers: c.host, body: { code: rot.body.teamCode, resume: true }, store: c.store, now: 3000, ip: '1.1.1.1' });
   assert.strictEqual(fresh.body.presenterCode, rot.body.teamCode);
+});
+
+// ---- S29: the Mac's room-screen mode rides on the knock answer, so the page knows its flow before any step
+test('mode: unknown until the Mac says; the knock answer carries it (null, then share/room)', async () => {
+  const c = await setup();
+  const p = await knocked(c);
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } })).body.mode, null);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/mode`, { headers: c.host, body: { mode: 'share' } })).status, 200);
+  const k = await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } });
+  assert.deepStrictEqual([k.body.state, k.body.mode], ['pending', 'share']);
+  await c.call('POST', `/${c.presenterCode}/mode`, { headers: c.host, body: { mode: 'room' } });
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } })).body.mode, 'room');
+});
+
+test('mode: only the host sets it, and only share or room', async () => {
+  const c = await setup();
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/mode`, { body: { mode: 'share' } })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/mode`, { headers: { 'x-host-key': 'wrong' }, body: { mode: 'share' } })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/mode`, { headers: c.host, body: { mode: 'hop' } })).status, 400);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/mode`, { headers: c.host, body: {} })).status, 400);
+});
+
+test('mode: admit {mode} sets it and the allowed answer carries it; a bad word is ignored', async () => {
+  const c = await setup();
+  const p = await knocked(c);
+  const r = await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: p.id, allow: true, mode: 'share' } });
+  assert.strictEqual(r.status, 200);
+  const k = await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } });
+  assert.deepStrictEqual([k.body.state, k.body.mode], ['allowed', 'share']);
+  const q = await knocked(c);
+  await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: q.id, allow: true, mode: 'nonsense' }, });
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: q.token } })).body.mode, 'share', 'a bad word leaves the last good mode');
+});
+
+test('mode: session {mode} starts the room with it; resume keeps the room and updates the mode; a rejoin answer carries it', async () => {
+  const c = await setup();
+  const again = await c.call('POST', '/session', { headers: c.host, body: { code: c.code, mode: 'room' } });
+  assert.strictEqual(again.body.existed, false);
+  const a = await joined(c);
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: a.token } })).body.mode, 'room');
+  const res = await c.call('POST', '/session', { headers: c.host, body: { code: c.code, resume: true, mode: 'share' } });
+  assert.strictEqual(res.body.existed, true);
+  const rejoin = await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: a.token } });
+  assert.strictEqual(rejoin.body.mode, 'share');
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: a.token } })).body.state, 'allowed');
 });

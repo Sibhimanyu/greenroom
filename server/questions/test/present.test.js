@@ -1453,3 +1453,80 @@ test('hot switch: bye with reason room-screen says why, and does not rejoin', ()
   assert.strictEqual(b.rejoin, false);
   assert.strictEqual(b.message, 'The host switched the room screen to the presenter’s laptop. You’re no longer needed on stage.');
 });
+
+// ---- S29: the Mac's mode is explicit and known before any step
+const waitIn = (o) => Object.assign({ canCapture: true, hasScreenDetails: true, isExtended: false, permission: "prompt" }, o);
+test('S29 unknown mode: the page waits ("Getting ready"), never the extend steps', () => {
+  const waiting = Rules.modeWaiting({ mode: null, projector: undefined });
+  assert.strictEqual(waiting, true);
+  assert.strictEqual(Rules.setupStep(waitIn({ waiting })), 'wait');
+  const v = Rules.stepView('wait', {});
+  assert.match(v.title, /Getting ready/); assert.strictEqual(v.button, '');
+  assert.deepStrictEqual(Rules.stepIndicator('wait'), []);
+  assert.strictEqual(Rules.modeWaiting({ mode: null, projector: undefined, gaveUp: true }), false, 'an old Mac that never speaks: after the wait, room');
+  assert.strictEqual(Rules.setupStep(waitIn({ waiting: false })), 'extend');
+  assert.strictEqual(Rules.setupStep({ canCapture: false, waiting: true }), 'laptop', 'a phone still says so');
+  assert.strictEqual(Rules.MODE_WAIT_MS > 4000, true);
+});
+
+test('S29 mode from the admit answer comes before caps: share flow at once, no extend step', () => {
+  let st = Rules.modeEvent(Rules.modeStart(), { kind: 'admit', mode: 'share' });
+  assert.deepStrictEqual([st.mode, st.from, st.changed], ['share', 'admit', true]);
+  assert.strictEqual(Rules.modeWaiting({ mode: st.mode }), false);
+  const step = Rules.setupStep(waitIn({ mode: st.mode, waiting: false }));
+  assert.strictEqual(step, 'pshare', 'Hop device: Share your screen, not the extended display');
+  assert.strictEqual(Rules.flowFor({ mode: 'share' }), 'share');
+  assert.strictEqual(Rules.flowFor({ mode: 'room' }), 'room');
+  assert.strictEqual(Rules.modeEvent(Rules.modeStart(), { kind: 'admit', mode: 'bogus' }).mode, null);
+});
+
+test('S29 caps later override the admit answer; the admit answer never overrides caps', () => {
+  let st = Rules.modeEvent(Rules.modeStart(), { kind: 'admit', mode: 'share' });
+  st = Rules.modeEvent(st, { kind: 'caps', mode: 'room', projector: false, seq: 1 });
+  assert.deepStrictEqual([st.mode, st.from, st.seq, st.changed], ['room', 'caps', 1, true]);
+  const late = Rules.modeEvent(st, { kind: 'admit', mode: 'share' });
+  assert.strictEqual(late.mode, 'room', 'the Mac\u2019s own word is newer than the service\u2019s');
+  assert.strictEqual(late.changed, false);
+});
+
+test('S29 stale caps (a lower seq) are ignored; equal or higher count', () => {
+  let st = Rules.modeEvent(Rules.modeStart(), { kind: 'caps', mode: 'room', seq: 5 });
+  const old = Rules.modeEvent(st, { kind: 'caps', mode: 'share', seq: 4 });
+  assert.strictEqual(old.stale, true); assert.strictEqual(old.mode, 'room');
+  assert.strictEqual(Rules.modeEvent(st, { kind: 'caps', mode: 'share', seq: 6 }).mode, 'share');
+  assert.strictEqual(Rules.modeEvent(st, { kind: 'caps', mode: 'share', seq: 5 }).stale, false);
+});
+
+test('S29 a reconnect re-requests: a new link restarts the numbers, keeps the mode, lets the service update it, and asks again until heard', () => {
+  let st = Rules.modeEvent(Rules.modeStart(), { kind: 'caps', mode: 'share', seq: 9 });
+  st = Rules.modeNewLink(st);
+  assert.deepStrictEqual([st.mode, st.seq], ['share', -1]);
+  assert.strictEqual(Rules.modeEvent(st, { kind: 'caps', mode: 'room', seq: 1 }).stale, false, 'the new Mac peer counts from 1 again');
+  assert.strictEqual(Rules.modeEvent(st, { kind: 'admit', mode: 'room' }).mode, 'room', 'the join answer may say it changed while the link was down');
+  assert.strictEqual(Rules.capsAskAgain({ known: false, asks: 1, lastAt: 1000, now: 3600 }), true);
+  assert.strictEqual(Rules.capsAskAgain({ known: false, asks: 1, lastAt: 1000, now: 2000 }), false, 'not before 2.5 s');
+  assert.strictEqual(Rules.capsAskAgain({ known: true, asks: 1, lastAt: 1000, now: 9000 }), false, 'heard: stop asking');
+  assert.strictEqual(Rules.capsAskAgain({ known: false, asks: 3, lastAt: 1000, now: 9000 }), false, 'at most three asks');
+});
+
+test('S29 mode change mid-session moves the flow, and live stays live (soLive / roomLive)', () => {
+  assert.strictEqual(Rules.flowFor({ mode: 'room' }), 'room');
+  assert.strictEqual(Rules.flowFor({ mode: 'share' }), 'share', 'host switched to Hop device while the presenter is at the extend step');
+  assert.strictEqual(Rules.flowFor({ mode: 'share', roomLive: true }), 'room', 'live and full screen on the big screen: stays until they leave it');
+  assert.strictEqual(Rules.flowFor({ mode: 'share', roomLive: false }), 'share');
+  assert.strictEqual(Rules.flowFor({ mode: 'room', soLive: true }), 'share', 'live in the share flow stays share');
+  assert.strictEqual(Rules.setupStep(waitIn({ mode: 'room', shared: true, soLive: false })), 'extend');
+  assert.strictEqual(Rules.setupStep(waitIn({ mode: 'share', shared: true })), 'plive');
+});
+
+test('S29 an old Mac without `mode` still works through `projector`', () => {
+  let st = Rules.modeEvent(Rules.modeStart(), { kind: 'caps', projector: true });
+  assert.strictEqual(st.mode, 'share');
+  assert.strictEqual(Rules.modeEvent(Rules.modeStart(), { kind: 'caps', projector: false }).mode, 'room');
+  assert.strictEqual(Rules.modeEvent(Rules.modeStart(), { kind: 'caps' }).mode, null);
+  assert.strictEqual(Rules.flowFor({ projector: true }), 'share');
+  assert.strictEqual(Rules.flowFor({ projector: false }), 'room');
+  assert.strictEqual(Rules.modeWaiting({ mode: null, projector: true }), false);
+  assert.strictEqual(Rules.modeWaiting({ mode: null, projector: false }), false);
+  assert.strictEqual(Rules.setupStep(waitIn({ projector: true, waiting: false })), 'pshare');
+});

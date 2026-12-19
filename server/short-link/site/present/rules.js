@@ -503,11 +503,50 @@
   // presenter's laptop drives the big screen (extend, allow, share, go). `projector` is caps.projector; `soLive` says the presenter is
   // already live in the share flow (it stays, whatever the Projector does next); `roomLive` says they are live in the room flow
   // and still full screen on the big screen (it stays until they leave full screen). An old Mac never says projector: always "room".
+  // S29: `mode` ("share" | "room"), when the Mac said it, decides the flow and `projector` is only the old Mac's way of saying it. `soLive` and
+  // `roomLive` still hold: live in the share flow stays share; live and full screen on the big screen stays room until they leave it.
   Rules.flowFor = function (o) {
     o = o || {};
     if (o.soLive === true) return "share";
-    if (o.projector === true && o.roomLive !== true) return "share";
+    if (o.mode === "share" && o.roomLive !== true) return "share";
+    if (o.mode === "room") return "room";
+    if (o.mode !== "share" && o.projector === true && o.roomLive !== true) return "share";
     return "room";
+  };
+  // ---------- S29: the Mac's mode, known before any step. `st` = { mode, from, seq }: mode null | "share" | "room"; from "" | "admit" | "caps"; seq the
+  // newest caps number heard on this link (-1: none). Events: { kind: "admit", mode } (the knock answer), { kind: "caps", mode, projector, seq }.
+  Rules.MODE_WAIT_MS = 8000;   // an old Mac that never says anything: after this the page goes on as if the room screen were the laptop
+  Rules.cleanMode = function (m) { return m === "share" || m === "room" ? m : null; };
+  Rules.modeStart = function () { return { mode: null, from: "", seq: -1, changed: false, stale: false }; };
+  Rules.modeEvent = function (st, ev) {
+    st = st || Rules.modeStart(); ev = ev || {};
+    const keep = Object.assign({}, st, { changed: false, stale: false });
+    if (ev.kind === "admit") {
+      const m = Rules.cleanMode(ev.mode);
+      if (!m || st.from === "caps") return keep;          // the Mac's own caps are newer than the service's word
+      return { mode: m, from: "admit", seq: st.seq, changed: m !== st.mode, stale: false };
+    }
+    if (ev.kind === "caps") {
+      const seq = typeof ev.seq === "number" ? ev.seq : null;
+      if (seq !== null && seq < st.seq) return Object.assign(keep, { stale: true });   // an older caps that arrived late
+      const m = Rules.cleanMode(ev.mode) || (ev.projector === true ? "share" : ev.projector === false ? "room" : null);   // an old Mac: its projector word
+      return { mode: m || st.mode, from: "caps", seq: seq !== null ? seq : st.seq, changed: !!m && m !== st.mode, stale: false };
+    }
+    return keep;
+  };
+  // A new link to the Mac numbers its caps from the start again; what is known stays.
+  // The service's word on the join answer may then update it (a mode that changed while the link was down), and the first caps of the new link has the last word.
+  Rules.modeNewLink = function (st) { st = st || Rules.modeStart(); return { mode: st.mode, from: st.mode ? "admit" : "", seq: -1, changed: false, stale: false }; };
+  // True while the page knows nothing yet: it shows "Getting ready" and never a step. `projector` is the old Mac's debounced word (true/false/undefined).
+  Rules.modeWaiting = function (o) {
+    o = o || {};
+    if (o.gaveUp === true || o.soLive === true || o.wasLive === true) return false;
+    return !Rules.cleanMode(o.mode) && o.projector !== true && o.projector !== false;
+  };
+  // When to ask the Mac for caps again: `askedAt` the times it was asked (ms), `now`, still unknown. At most 3 asks, 2.5 s apart.
+  Rules.capsAskAgain = function (o) {
+    o = o || {};
+    return o.known !== true && (o.asks | 0) < 3 && (o.asks | 0) > 0 && o.now - o.lastAt >= 2500;
   };
   // Live in the room flow and still really there: the tab is on the big screen and the screen is still extended. Unplugging the big
   // screen or leaving full screen ends it at once (then, with the Projector on, the presenter simply goes on in the share flow).
@@ -531,6 +570,7 @@
   Rules.setupStep = function (o) {
     o = o || {};
     if (o.canCapture === false) return "laptop";
+    if (o.waiting === true) return "wait";   // S29: the Mac has not said which flow this is yet: no step at all
     // The Projector is on at the Mac (caps.projector): only Share, then Live. No extend, no Allow screens, no Go, no full screen; `isExtended`
     // and `hasScreenDetails` are ignored (owner, 2026-12-18), so Safari and Firefox can present too.
     if (Rules.flowFor(o) === "share") return o.shared ? "plive" : "pshare";
@@ -632,6 +672,7 @@
   Rules.stepView = function (step, ctx) {
     ctx = ctx || {};
     switch (step) {
+      case "wait": return { title: "Getting ready\u2026", line: "Greenroom is telling this page what to do next.", button: "" };
       case "laptop": return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "" };
       case "browser": return { title: "Open this in Ulaa or Chrome", line: "Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
       case "extend": return { title: "Plug in the big screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };

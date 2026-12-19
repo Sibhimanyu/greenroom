@@ -86,4 +86,50 @@ final class RoomScreenChoiceTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.audienceQRButton, "Audience QR")
         XCTAssertEqual(QuestionsRules.joinLink(code: "588626"), QuestionsRules.serviceOrigin + "/ask/#588626")
     }
+
+    // S29: the mode is the choice alone, never whether the Projector or hop device is showing right now
+    func testTheModeFollowsTheChoiceAlone() {
+        XCTAssertEqual(R.mode(place: .presenterLaptop), .room)
+        XCTAssertEqual(R.mode(place: .thisMac), .share)
+        XCTAssertEqual(R.mode(place: .hopDevice), .share, "Hop device: share only, even before the hop page is in")
+        XCTAssertEqual(R.Mode.share.rawValue, "share"); XCTAssertEqual(R.Mode.room.rawValue, "room")
+    }
+
+    func testCapsWordsCarryTheModeAndTheNumber() {
+        let w = StageControlWords.capsAsking(fps: 30, projector: true, reason: "noDisplay", standby: nil, mode: "share", seq: 7)
+        XCTAssertTrue(w.contains(#""mode":"share""#) && w.contains(#""seq":7"#) && w.contains(#""projector":true"#))
+        let obj = (try? JSONSerialization.jsonObject(with: Data(w.utf8))) as? [String: Any]
+        XCTAssertNotNil(obj, "still valid JSON")
+        let old = StageControlWords.capsAsking(fps: 30)
+        XCTAssertFalse(old.contains("mode") || old.contains("seq"), "an old caller says neither")
+        XCTAssertFalse(StageControlWords.capsAsking(fps: 30, mode: "bogus").contains("mode"))
+    }
+
+    func testAnExplicitCapsAskIsAlwaysAnswered() {
+        let a = CapsSnapshot(fps: 30, open: false, projector: true, reason: "noDisplay", standby: nil, mode: .share)
+        XCTAssertTrue(StageCapsRules.shouldSend(last: nil, now: a, force: false), "the first caps goes")
+        XCTAssertFalse(StageCapsRules.shouldSend(last: a, now: a, force: false), "nothing changed: not repeated")
+        XCTAssertTrue(StageCapsRules.shouldSend(last: a, now: a, force: true), "the page asked: answered even though nothing changed")
+        var b = a; b.mode = .room
+        XCTAssertTrue(StageCapsRules.shouldSend(last: a, now: b, force: false), "a mode change is always said")
+        XCTAssertEqual(StageCapsRules.why(last: nil, now: a, force: false), "first")
+        XCTAssertEqual(StageCapsRules.why(last: nil, now: a, force: true), "page asked")
+        XCTAssertEqual(StageCapsRules.why(last: a, now: a, force: true), "page asked")
+        XCTAssertEqual(StageCapsRules.why(last: a, now: b, force: false), "mode share -> room")
+        var c = a; c.fps = 60
+        XCTAssertEqual(StageCapsRules.why(last: a, now: c, force: false), "changed")
+    }
+
+    func testTheServiceHearsTheMode() {
+        XCTAssertEqual(String(data: StageSignalRules.modeBody(.share), encoding: .utf8), #"{"mode":"share"}"#)
+        let admit = String(data: StageSignalRules.admitBody(id: "k", allow: true, mode: .share), encoding: .utf8) ?? ""
+        XCTAssertTrue(admit.contains(#""mode":"share""#))
+        XCTAssertFalse((String(data: StageSignalRules.admitBody(id: "k", allow: true), encoding: .utf8) ?? "").contains("mode"))
+        let session = String(data: StageRecoveryRules.presenterBody(code: "123456", resume: true, mode: .room), encoding: .utf8) ?? ""
+        XCTAssertTrue(session.contains(#""mode":"room""#) && session.contains(#""resume":true"#))
+    }
+
+    func testThePageAsksForCaps() {
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"capsPlease"}"#), .capsPlease)
+    }
 }

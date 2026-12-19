@@ -182,9 +182,11 @@ enum CarrierRules {
     /// `POST .../package/cancel` -> was the session forgotten (a canceled first upload)?
     static func decodeRemoved(_ data: Data) -> Bool { object(data)?["removed"] as? Bool ?? false }
 
-    static func shareBody(email: String, role: ShareRole, scope: SharePersonScope? = nil) -> Data {
+    /// `wholeIfNone`: an explicit change back to the whole session sends `scope:{mode:"whole"}` (left out, an existing person is unchanged).
+    static func shareBody(email: String, role: ShareRole, scope: SharePersonScope? = nil, wholeIfNone: Bool = false) -> Data {
         var o: [String: Any] = ["email": email, "role": role == .editor ? "edit" : "view"]
         if let scope = ShareScopeRules.effective(scope, role: role) { o["scope"] = ShareScopeRules.json(scope) }
+        else if wholeIfNone && role != .editor { o["scope"] = ["mode": "whole"] }
         return json(o)
     }
 

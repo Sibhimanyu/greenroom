@@ -62,15 +62,22 @@ enum SectionRules {
         var deleted: Bool
         /// Order in the file, the tie-break when two versions share a `ver`.
         var order: Int
+        /// Made while nothing recorded (`take_ms` null and `data.held`): it starts at 0 of the first take that began after `at`.
+        var held: Bool = false
+        var unstamped: Bool = false
+        var at: Int = 0
     }
 
     /// One take's end as the ledger knows it (a `rec.stop`).
+    struct TakeStart: Equatable { var takeNo: Int; var at: Int }
     struct TakeEnd: Equatable { var takeNo: Int; var endMs: Int }
 
     struct Decoded: Equatable {
         var events: [Event] = []
         var takeEnds: [TakeEnd] = []
         var takeStarts: [Int] = []
+        /// `(takeNo, at)` of each `rec.start`, the wall clock a held section is placed by.
+        var takeStartTimes: [TakeStart] = []
     }
 
     private static func whole(_ any: Any?) -> Int? {
@@ -83,14 +90,29 @@ enum SectionRules {
     static func decode(ledgerText: String) -> Decoded {
         var out = Decoded()
         var order = 0
+        var clock: (no: Int, start: Int, paused: Int, pausedAt: Int?)?
         for line in ledgerText.split(separator: "\n") {
             guard let d = line.data(using: .utf8), let r = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
                   let kind = r["kind"] as? String else { continue }
             order += 1
-            if kind == "rec.stop", let t = whole(r["take_no"]), let ms = whole(r["take_ms"]) {
+            // The take clock by the wall clock, for a `rec.stop` that carries no `take_ms` (the server's own records): pauses do not count.
+            let at = whole(r["at"])
+            if kind == "rec.start" || kind == "rec.pause" || kind == "rec.resume" {
+                if kind == "rec.start" { clock = (whole(r["take_no"]) ?? (out.takeStarts.count + 1), at ?? 0, 0, nil) }
+                else if kind == "rec.pause", clock != nil, clock!.pausedAt == nil { clock!.pausedAt = at }
+                else if kind == "rec.resume", clock != nil, let p = clock!.pausedAt, let a = at { clock!.paused += max(0, a - p); clock!.pausedAt = nil }
+            }
+            var wallMs: Int?
+            if let c = clock, let now = at {
+                let open = c.pausedAt.map { now - $0 } ?? 0
+                wallMs = max(0, now - c.start - c.paused - open)
+            }
+            if kind == "rec.stop", let t = whole(r["take_no"]) ?? clock?.no, let ms = whole(r["take_ms"]) ?? wallMs {
                 out.takeEnds.append(TakeEnd(takeNo: t, endMs: ms))
-            } else if kind == "rec.start", let t = whole(r["take_no"]) {
+                clock = nil
+            } else if kind == "rec.start", let t = whole(r["take_no"]) ?? clock?.no {
                 out.takeStarts.append(t)
+                out.takeStartTimes.append(TakeStart(takeNo: t, at: at ?? 0))
             } else if kinds.contains(kind), let eid = (r["eid"] as? String) ?? (r["id"] as? String), !eid.isEmpty {
                 let data = r["data"] as? [String: Any] ?? [:]
                 var assignee: Assignee?
@@ -102,7 +124,8 @@ enum SectionRules {
                     takeMs: max(0, whole(r["take_ms"]) ?? 0), endMs: whole(r["end_ms"]),
                     name: clean(data["name"] as? String ?? ""), source: Source(rawValue: (data["source"] as? String) ?? "") ?? .manual,
                     slot: whole(data["slot"]).flatMap { (1...4).contains($0) ? $0 : nil }, assignee: assignee,
-                    deleted: (r["deleted"] as? Bool) == true, order: order))
+                    deleted: (r["deleted"] as? Bool) == true, order: order,
+                    held: (data["held"] as? Bool) == true, unstamped: r["take_ms"] == nil || r["take_ms"] is NSNull, at: whole(r["at"]) ?? 0))
             }
         }
         return out
@@ -118,14 +141,31 @@ enum SectionRules {
             if let old = latest[e.eid], (old.ver, old.order) > (e.ver, e.order) { continue }
             latest[e.eid] = e
         }
-        let live = latest.values.filter { !$0.deleted }
         var ends: [Int: Int] = [:]
         for t in decoded.takeEnds { ends[t.takeNo] = max(ends[t.takeNo] ?? 0, t.endMs) }
+        // A held section starts at 0 of the first take that began at or after it was made; one with no such take is not shown (the server's rule).
+        var live: [Event] = []
+        for var e in latest.values where !e.deleted {
+            if e.unstamped {
+                guard e.held, let t = decoded.takeStartTimes.first(where: { $0.at >= e.at }) else { continue }
+                e.takeNo = t.takeNo; e.takeMs = 0
+            }
+            live.append(e)
+        }
         var out: [Section] = []
         let takes = Set(live.map(\.takeNo)).sorted()
         for take in takes {
-            let mine = live.filter { $0.takeNo == take }.sorted { ($0.takeMs, $0.eid) < ($1.takeMs, $1.eid) }
             let takeEnd = ends[take] ?? recordingLengthMs
+            // Same start: a hand-made one beats an automatic one, else the later version wins; the other is dropped.
+            var best: [Int: Event] = [:]
+            for e in live where e.takeNo == take && (takeEnd == nil || e.takeMs < takeEnd!) {
+                if let have = best[e.takeMs] {
+                    let wins = (e.source == .manual && have.source != .manual) || (e.source == have.source && e.order > have.order)
+                    if !wins { continue }
+                }
+                best[e.takeMs] = e
+            }
+            let mine = best.values.sorted { $0.takeMs < $1.takeMs }
             for (i, e) in mine.enumerated() {
                 var end = takeEnd ?? e.takeMs
                 if i + 1 < mine.count { end = mine[i + 1].takeMs }
@@ -216,7 +256,7 @@ enum SectionRules {
         guard enabled, recording, let next else { return .none }
         if let prev, prev.slot == next.slot { return .none }
         let name = presenterName(next)
-        if let last = lastAutoAt, now - last >= 0, now - last <= slipWindow { return .renameLast(name: name, slot: next.slot) }
+        if let last = lastAutoAt, now - last >= 0, now - last < slipWindow { return .renameLast(name: name, slot: next.slot) }
         return .start(name: name, slot: next.slot)
     }
 

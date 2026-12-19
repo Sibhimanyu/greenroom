@@ -54,8 +54,12 @@ final class ShareScopeRulesTests: XCTestCase {
         XCTAssertNil(try obj(CarrierRules.shareBody(email: "a@x.com", role: .viewer))["scope"])
         let scoped = try obj(CarrierRules.shareBody(email: "a@x.com", role: .viewer, scope: one))
         let scope = try XCTUnwrap(scoped["scope"] as? [String: Any])
+        XCTAssertEqual(scope["mode"] as? String, "sections")
         XCTAssertEqual(scope["sections"] as? [String], ["s0000000b"])
         XCTAssertEqual(scope["video"] as? String, "part")
+        let whole = try obj(CarrierRules.shareBody(email: "a@x.com", role: .viewer, wholeIfNone: true))
+        XCTAssertEqual((whole["scope"] as? [String: Any])?["mode"] as? String, "whole")
+        XCTAssertNil(try obj(CarrierRules.shareBody(email: "a@x.com", role: .editor, wholeIfNone: true))["scope"])
         XCTAssertNil(try obj(CarrierRules.shareBody(email: "a@x.com", role: .editor, scope: one))["scope"])
     }
 
@@ -92,18 +96,26 @@ final class ShareScopeRulesTests: XCTestCase {
 
     // MARK: Clips
 
-    func testWantedClipsAreReadTolerantlyAndFreshOnesLeftOut() {
-        let json = #"{"wanted":[{"section":"s0000000b","name":"Asha","takeNo":1,"startMs":60000,"endMs":120000},{"section":"s0000000c","startMs":1,"endMs":9,"fresh":true},{"section":"bad","startMs":1,"endMs":9},{"section":"s0000000d","startMs":9,"endMs":9}]}"#
+    func testWantedClipsReadOnlyTheWantedList() {
+        let json = #"{"clips":[{"section":"s0000000c","startMs":1,"endMs":9}],"wanted":[{"section":"s0000000b","name":"Asha","takeNo":1,"startMs":60000,"endMs":120000,"fileName":"s0000000b-2.mp4"},{"section":"bad","startMs":1,"endMs":9},{"section":"s0000000d","startMs":9,"endMs":9}]}"#
         let w = SectionClipRules.decodeWanted(Data(json.utf8))
-        XCTAssertEqual(w, [SectionClipRules.Want(sectionID: "s0000000b", name: "Asha", takeNo: 1, startMs: 60_000, endMs: 120_000)])
+        XCTAssertEqual(w, [SectionClipRules.Want(sectionID: "s0000000b", name: "Asha", takeNo: 1, startMs: 60_000, endMs: 120_000, fileName: "s0000000b-2.mp4")])
         XCTAssertTrue(SectionClipRules.decodeWanted(Data("nope".utf8)).isEmpty)
     }
 
+    func testClipBodiesFollowTheContract() throws {
+        let w = SectionClipRules.Want(sectionID: "s0000000b", name: "Asha", takeNo: 1, startMs: 60_000, endMs: 120_000, fileName: "s0000000b-2.mp4")
+        let c = try XCTUnwrap(try JSONSerialization.jsonObject(with: SectionClipRules.createBody(w, size: 99, lengthMs: 61_000)) as? [String: Any])
+        XCTAssertEqual(Set(c.keys), ["section", "startMs", "endMs", "name", "size", "lengthMs"])
+        XCTAssertEqual(c["name"] as? String, "s0000000b-2.mp4")
+        let m = try XCTUnwrap(try JSONSerialization.jsonObject(with: SectionClipRules.commitBody(fileID: "F", size: 99, clipStartMs: 58_000, lengthMs: 62_000)) as? [String: Any])
+        XCTAssertEqual(Set(m.keys), ["fileId", "size", "clipStartMs", "lengthMs"])
+    }
+
     func testStartAndNames() {
-        let s = SectionClipRules.decodeStart(Data(#"{"id":"c9","folderId":"F1","n":3}"#.utf8))
-        XCTAssertEqual(s, SectionClipRules.Start(id: "c9", folderID: "F1", fileID: nil, n: 3))
+        let s = SectionClipRules.decodeStart(Data(#"{"id":"c9","existing":true,"state":"uploading","folderId":"F1","fileId":"","upDone":5}"#.utf8))
+        XCTAssertEqual(s, SectionClipRules.Start(id: "c9", folderID: "F1", fileID: nil, existing: true, upDone: 5))
         XCTAssertNil(SectionClipRules.decodeStart(Data("{}".utf8)))
-        XCTAssertEqual(SectionClipRules.fileName(sectionID: "s0000000b", n: 2), "s0000000b-2.mp4")
         XCTAssertEqual(SectionClipRules.jobTitle("Asha"), "Asha\u{2019}s part")
         XCTAssertEqual(SectionClipRules.jobTitle("Chris"), "Chris\u{2019} part")
         XCTAssertEqual(SectionClipRules.jobTitle(""), "A section")

@@ -72,8 +72,8 @@ enum ShareScopeRules {
     static let noSectionsLine = "This session has no sections yet. Start one on the Stage console, or add one in the editor."
     static let changeToEditWarning = "Can edit people always see the whole session, so their section limit is dropped."
 
-    /// The JSON the service takes: `{"sections":[...],"video":"part"}`.
-    static func json(_ scope: SharePersonScope) -> [String: Any] { ["sections": scope.sections, "video": scope.video.rawValue] }
+    /// The JSON the service takes: `{"mode":"sections","sections":[...],"video":"part"}`; a whole-session share sends `{"mode":"whole"}`.
+    static func json(_ scope: SharePersonScope) -> [String: Any] { ["mode": "sections", "sections": scope.sections, "video": scope.video.rawValue] }
 
     /// Changing a limited person to Can edit drops the limit (the UI warns first).
     static func scopeAfterRoleChange(_ scope: SharePersonScope?, to role: ShareRole) -> SharePersonScope? { effective(scope, role: role) }

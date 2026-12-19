@@ -20,6 +20,8 @@ enum SectionClipRules {
         var takeNo: Int
         var startMs: Int
         var endMs: Int
+        /// The name to upload as (`<sid>-<n>.mp4`), chosen by the service.
+        var fileName: String = ""
         var id: String { sectionID }
     }
 
@@ -28,8 +30,9 @@ enum SectionClipRules {
         var id: String
         var folderID: String?
         var fileID: String?
-        /// The number in `<sid>-<n>.mp4`.
-        var n: Int
+        /// The service already holds a clip row for these bounds (a retry or a second Mac).
+        var existing: Bool = false
+        var upDone: Int64 = 0
     }
 
     // MARK: Reading
@@ -41,27 +44,27 @@ enum SectionClipRules {
         return nil
     }
 
-    /// `GET .../sections/clips?wanted=1` -> `{clips:[{section, name?, takeNo, startMs, endMs}]}`; a clip that is already fresh is not listed.
+    /// `GET .../sections/clips?wanted=1` -> `{clips:[C], wanted:[{section, name, takeNo, startMs, endMs, fileName}]}`; only `wanted` is read.
     static func decodeWanted(_ data: Data) -> [Want] {
         let o = object(data) ?? [:]
-        let list = (o["wanted"] as? [[String: Any]]) ?? (o["clips"] as? [[String: Any]]) ?? []
+        let list = (o["wanted"] as? [[String: Any]]) ?? []
         return list.compactMap { c in
             guard let sid = (c["section"] as? String) ?? (c["sectionId"] as? String) ?? (c["id"] as? String), SectionRules.isEid(sid),
                   let start = int(c["startMs"] ?? c["start_ms"]), let end = int(c["endMs"] ?? c["end_ms"]), end > start else { return nil }
-            if (c["fresh"] as? Bool) == true || (c["state"] as? String) == "ready" { return nil }
             return Want(sectionID: sid, name: SectionRules.clean((c["name"] as? String) ?? ""), takeNo: max(1, int(c["takeNo"] ?? c["take_no"]) ?? 1),
-                        startMs: start, endMs: end)
+                        startMs: start, endMs: end, fileName: (c["fileName"] as? String) ?? "\(sid)-1.mp4")
         }
     }
 
-    /// `POST .../sections/clips` -> `{id, folderId, fileId?, n}`.
+    /// `POST .../sections/clips` -> `{id, existing, state, folderId, fileId, upDone}`.
     static func decodeStart(_ data: Data) -> Start? {
         guard let o = object(data), let id = (o["id"] as? String) ?? (o["clip"] as? String), !id.isEmpty else { return nil }
         func text(_ k: String) -> String? { (o[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        return Start(id: id, folderID: text("folderId"), fileID: text("fileId"), n: max(1, int(o["n"] ?? o["take_no"]) ?? 1))
+        return Start(id: id, folderID: text("folderId"), fileID: text("fileId"), existing: (o["existing"] as? Bool) ?? false,
+                     upDone: Int64(int(o["upDone"]) ?? 0))
     }
 
-    /// `GET .../sections` -> `{sections:[{id, name, takeNo, startMs, endMs, assignee?, source, slot?}]}`.
+    /// `GET .../sections` -> `{sections:[S], scope, canEdit}`; S = `{id, name, takeNo, startMs, endMs|null, source, slot?, assignee?, clip:{state,percent?,stale?}}`.
     static func decodeSections(_ data: Data) -> [SectionRules.Section]? {
         guard let o = object(data), let list = o["sections"] as? [[String: Any]] else { return nil }
         return list.compactMap { c in
@@ -82,17 +85,17 @@ enum SectionClipRules {
 
     private static func json(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data("{}".utf8) }
 
-    static func createBody(_ w: Want, name: String, size: Int64, clipStartMs: Int, lengthMs: Int) -> Data {
-        json(["section": w.sectionID, "name": name, "size": size, "startMs": w.startMs, "endMs": w.endMs,
-              "clipStartMs": clipStartMs, "lengthMs": lengthMs])
+    /// `{section, startMs, endMs, name, size, lengthMs?}`; `name` is the wanted `fileName`.
+    static func createBody(_ w: Want, size: Int64, lengthMs: Int) -> Data {
+        json(["section": w.sectionID, "name": w.fileName, "size": size, "startMs": w.startMs, "endMs": w.endMs, "lengthMs": lengthMs])
     }
     static func progressBody(doneBytes: Int64, fileID: String?) -> Data {
         var o: [String: Any] = ["doneBytes": doneBytes]
         if let fileID { o["fileId"] = fileID }
         return json(o)
     }
-    static func commitBody(fileID: String, size: Int64, clipStartMs: Int, lengthMs: Int, startMs: Int, endMs: Int) -> Data {
-        json(["fileId": fileID, "size": size, "clipStartMs": clipStartMs, "lengthMs": lengthMs, "startMs": startMs, "endMs": endMs])
+    static func commitBody(fileID: String, size: Int64, clipStartMs: Int, lengthMs: Int) -> Data {
+        json(["fileId": fileID, "size": size, "clipStartMs": clipStartMs, "lengthMs": lengthMs])
     }
     static func cancelBody(fileID: String?) -> Data { json(fileID.map { ["fileId": $0] } ?? [:]) }
 

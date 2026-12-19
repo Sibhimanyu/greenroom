@@ -351,7 +351,7 @@ final class ShareController: ObservableObject {
         let limit = ShareScopeRules.effective(scope, role: role)
         Task {
             do {
-                try await carrier.share(sessionID: id, email: email, role: role, scope: limit)
+                try await carrier.setScope(sessionID: id, email: email, role: role, scope: limit)
                 var r = record
                 var limits = r.personScopes ?? [:]
                 limits[email.lowercased()] = limit

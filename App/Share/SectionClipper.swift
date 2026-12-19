@@ -77,10 +77,9 @@ final class SectionClipper {
         try Task.checkCancellation()
         let size = ((try? FileManager.default.attributesOfItem(atPath: cut.file.path))?[.size] as? NSNumber)?.int64Value ?? 0
         guard size > 0 else { throw ShareProblem.other("The section came out empty, so it was not sent.") }
-        let start = try await service.createClip(sessionID: sessionID, body: SectionClipRules.createBody(want, name: want.name, size: size,
-                                                                                                         clipStartMs: cut.clipStartMs, lengthMs: cut.lengthMs))
+        let start = try await service.createClip(sessionID: sessionID, body: SectionClipRules.createBody(want, size: size, lengthMs: cut.lengthMs))
         guard let folder = start.folderID else { throw ShareProblem.other("Greenroom has no folder for this section yet. Try again in a moment.") }
-        let name = SectionClipRules.fileName(sectionID: want.sectionID, n: start.n)
+        let name = want.fileName
         let service = self.service
         do {
             let item = try await client.upload(fileURL: cut.file, name: name, parentID: folder, overwrite: true, control: control, progress: { sent in
@@ -89,7 +88,7 @@ final class SectionClipper {
             })
             try await service.commitClip(sessionID: sessionID, clipID: start.id,
                                          body: SectionClipRules.commitBody(fileID: item.id, size: size, clipStartMs: cut.clipStartMs,
-                                                                           lengthMs: cut.lengthMs, startMs: want.startMs, endMs: want.endMs))
+                                                                           lengthMs: cut.lengthMs))
             progress(size, size)
         } catch {
             if error is CancellationError || control.isCancelled {

@@ -1,6 +1,6 @@
 # Sections
 
-Status: spec written 2026-12-19. **Server built locally** (branch `sibhimanyu/crew-v2-sec-server`, tests pass, not deployed). Web (`sibhimanyu/crew-v2-sec-web`) and Mac (`sibhimanyu/crew-v2-sec-mac`) read this file. The Data Store columns and the table `LibSectionClip` already exist on Development.
+Status: spec written 2026-12-19. **Server built locally** (branch `sibhimanyu/crew-v2-sec-server`, tests pass, not deployed, not run against the live Data Store). Web (`sibhimanyu/crew-v2-sec-web`) and Mac (`sibhimanyu/crew-v2-sec-mac`) read this file. The Data Store columns and the table `LibSectionClip` already exist on Development.
 
 A **section** is a named stretch of one take. The host, an operator or the Mac starts them while recording (usually one per presenter). Afterwards the owner and people who can edit adjust them. The owner can share a person only some sections: the server then gives that person only those parts of the session, and, if the owner chooses "Only their part", only a clip of that stretch of video.
 
@@ -153,9 +153,9 @@ Other scoped answers: `GET .../renders` in part mode `{renders:[],play:""}`; `PO
   - `C`: `{id, section, name, size, lengthMs, startMs, endMs, clipStartMs, takeNo, by, at, state: uploading|ready|failed, percent, fresh}`.
   - `W`: `{section, name, takeNo, startMs, endMs, fileName}`; `fileName` is the name to upload as (`<sid>-<n>.mp4`).
 - `POST .../sections/clips {section, startMs, endMs, name, size, lengthMs?}` → `{id, existing, state:"uploading", folderId, fileId, upDone}`. `startMs`/`endMs` must equal the section's now (409 `stale_section`; 409 `open_section` when the section has no end). `name` must be `<sid>-<n>.mp4` (or `.m4v`, `.mov`).
-- `POST .../sections/clips/<cid>/progress {doneBytes, fileId?}` → `{ok, state, percent}`
+- `POST .../sections/clips/<cid>/progress {doneBytes, fileId?}` → `{ok, state, id, percent}`
 - `POST .../sections/clips/<cid>/commit {fileId, size?, clipStartMs, lengthMs?}` → `{ok, state:"ready", id, source:"section:<sid>"}` only after WorkDrive holds that file in `sections/` with the declared size (409 `verify_failed`, `size_mismatch`, `duplicate`).
-- `POST .../sections/clips/<cid>/cancel {fileId?}` → `{ok, state}`
+- `POST .../sections/clips/<cid>/cancel {fileId?}` → `{ok, state, id, percent}`
 - 404 `no_package`, 409 `stale` (an upload nobody spoke for in 30 minutes), 503 `not_ready`.
 
 ### The crew page and the Mac (ledger)

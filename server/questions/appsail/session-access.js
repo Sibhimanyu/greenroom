@@ -15,7 +15,10 @@
 //        (operator -> 'editor', moderator -> 'crew'; an existing 'crew' row upgrades to 'editor' for an operator; nobody twice).
 //   access.share(row, grant, email, 'view'|'edit') / access.unshare(row, grant, email) -> {status, body}
 //        share: only 'invited'/'editor' rows change role; unshare: the owner row stays. `email` may be a function (read after the permission check).
-//   access.people(row, me) -> [{email, role, canEdit, mine}]   (what the share sheet lists)
+//        grant.scope: {mode:'whole'} or {mode:'sections', video:'part'|'whole', sections:[ids]} (Can view rows only; owner, crew and Can edit are always whole); grant.scoped
+//   access.share(row, grant, email, mode, scope?)  scope (already parsed by section-rules parseScope; undefined = leave as is): a sections scope is Can view only,
+//        changing an EXISTING person's scope is the owner's, and every write that touches the scope is read back (503 not_ready, nothing kept, when the columns are missing).
+//   access.people(row, me) -> [{email, role, canEdit, mine, scope}]   (what the share sheet lists)
 //   access.sharedCount(sessionId, me) -> people besides the owner and me
 //   access.grantedTo(me) -> [{session, role}]   sessions shared with my email (the Sessions list)
 //   access.revokeAll(sessionId)                 every access row of a session (a package-only session going away)
@@ -23,11 +26,13 @@
 //   access.people rows also carry edit:{state, message} (the owner's wording); access.pendingRemovals(row) -> [{email, message}] (removed from Greenroom, WorkDrive access still going)
 //   makeSessionAccess({ lib, onChange }): onChange(sessionId, email|null) is awaited after share, unshare, a role change and seedCrew (grants.js checks WorkDrive; it never throws)
 const GR = require('./grant-rules');
+const SR = require('./section-rules');   // the share scope (sections.md SC12 to SC14, SC23)
 const MAX_PEOPLE = 50;
 const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
 const normEmail = (e) => (typeof e === 'string' && EMAIL_RE.test(e.trim()) ? e.trim().toLowerCase() : '');
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
+const NOT_READY_SCOPE = out(503, { error: "Greenroom can't share parts of a session yet (the LibAccess table needs its scope columns).", code: 'not_ready' });
 
 const parseCrew = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
 const roleOf = (r) => (r === 'operator' ? 'operator' : 'moderator');
@@ -44,18 +49,19 @@ function makeSessionAccess({ lib, onChange = null }) {
   };
 
   async function grantFor(row, who) {
-    let role = null;
+    let role = null, a_ = null;
     if (String(row.owner_id) === String(who.userId)) role = 'owner';
     else {
       const email = normEmail(who.email);
       if (!email) return null;
       const a = (await lib.select('LibAccess', { session: row.id, email }))[0];
       if (!a) return null;
-      role = a.role;
+      role = a.role; a_ = a;
     }
     const isOwner = role === 'owner';
+    const scope = role === 'invited' ? SR.scopeOfRow(a_) : SR.WHOLE;
     return {
-      userId: who.userId, email: normEmail(who.email), role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor' || crewRole(row, who) === 'operator',
+      scope, scoped: SR.isScoped(scope), userId: who.userId, email: normEmail(who.email), role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor' || crewRole(row, who) === 'operator',
       canRemove: isOwner, canSetVideo: isOwner, canManagePackage: isOwner,
     };
   }
@@ -71,23 +77,51 @@ function makeSessionAccess({ lib, onChange = null }) {
     await notify(sessionId, null);
   }
 
-  async function share(row, grant, rawEmail, mode) {
+  async function share(row, grant, rawEmail, mode, scope) {
     if (!grant.canShare) return err(403, 'Only the host and people who can edit can share.');
     const email = normEmail(typeof rawEmail === 'function' ? rawEmail() : rawEmail);
     if (!email) return err(400, 'Give an email address.');
     const role = accessRole(mode === 'edit' ? 'edit' : 'view');
+    const wantsScope = SR.isScoped(scope);
+    if (wantsScope && role !== 'invited') return err(400, 'Section sharing is for Can view.');
     const people = await lib.select('LibAccess', { session: row.id });
     const have = people.find((a) => a.email === email);
+    if (wantsScope && have && have.role !== 'invited' && have.role !== 'editor') return err(400, 'Section sharing is for Can view.');
     if (!have) {
       if (people.length >= MAX_PEOPLE) return err(409, 'This session is shared with the most people it can be (' + MAX_PEOPLE + ').');
-      await lib.insert('LibAccess', { session: row.id, email, role, invited_by: grant.userId });
+      const cols = wantsScope ? SR.columnsOfScope(scope) : {};
+      const made = await lib.insert('LibAccess', { session: row.id, email, role, invited_by: grant.userId, ...cols });
+      if (wantsScope) {
+        // Fail closed (SC23): a store that kept the row in memory, or does not hold the scope, must not leave a whole share behind.
+        const back = made.stored === 'memory' ? null : (await lib.select('LibAccess', { id: made.id }))[0];
+        if (!back || !SR.sameScope(SR.scopeOfRow(back), scope) || back.role !== role) { try { await lib.remove('LibAccess', made.id); } catch (_) { /* nothing more to undo */ } return NOT_READY_SCOPE; }
+      }
       if (role === 'editor') await notify(row.id, email);
-    } else if ((have.role === 'invited' || have.role === 'editor') && have.role !== role) {
-      if (!grant.isOwner) return err(403, 'Only the host can change what someone can do.');
-      await lib.update('LibAccess', have.id, { role });
+      return out(200, scope === undefined ? { ok: true } : { ok: true, scope: wantsScope ? scope : SR.WHOLE });
+    }
+    const current = have.role === 'invited' ? SR.scopeOfRow(have) : SR.WHOLE;
+    const changesScope = scope !== undefined && !SR.sameScope(scope, current);
+    if (changesScope && !grant.isOwner) return err(403, 'Only the host can change what someone sees.');
+    if ((have.role === 'invited' || have.role === 'editor') && have.role !== role && !grant.isOwner) return err(403, 'Only the host can change what someone can do.');
+    const patch = {};
+    if ((have.role === 'invited' || have.role === 'editor') && have.role !== role) patch.role = role;
+    // Can edit people are never limited: a change to Can edit drops the scope.
+    if (role === 'editor' && SR.isScoped(current)) Object.assign(patch, SR.columnsOfScope(SR.WHOLE));
+    else if (changesScope) Object.assign(patch, SR.columnsOfScope(scope));
+    if (Object.keys(patch).length) {
+      const before = { role: have.role, ...SR.columnsOfScope(current) };
+      await lib.update('LibAccess', have.id, patch);
+      if ('scope' in patch) {
+        const back = (await lib.select('LibAccess', { id: have.id }))[0];
+        const wanted = role === 'editor' ? SR.WHOLE : scope;
+        if (!back || !SR.sameScope(back.role === 'invited' ? SR.scopeOfRow(back) : SR.WHOLE, wanted)) {
+          try { await lib.update('LibAccess', have.id, before); } catch (_) { /* the read-back below tells the truth */ }
+          return NOT_READY_SCOPE;
+        }
+      }
       await notify(row.id, email);
     }
-    return out(200, { ok: true });
+    return out(200, scope === undefined ? { ok: true } : { ok: true, scope: role === 'invited' ? (changesScope ? scope : current) : SR.WHOLE });
   }
 
   async function unshare(row, grant, rawEmail) {
@@ -113,7 +147,7 @@ function makeSessionAccess({ lib, onChange = null }) {
   const people = async (row, me) => {
     const rows = await lib.select('LibAccess', { session: row.id });
     const out = [];
-    for (const a of rows) out.push({ email: a.email, role: a.role, canEdit: canEditRole(a.role), mine: String(a.invited_by) === me.userId, edit: await editOf(row, a.role, a.email, 'owner') });
+    for (const a of rows) out.push({ email: a.email, role: a.role, canEdit: canEditRole(a.role), mine: String(a.invited_by) === me.userId, scope: a.role === 'invited' ? SR.scopeOfRow(a) : SR.WHOLE, edit: await editOf(row, a.role, a.email, 'owner') });
     return out;
   };
   async function pendingRemovals(row) {
@@ -128,7 +162,7 @@ function makeSessionAccess({ lib, onChange = null }) {
 
   async function grantedTo(me) {
     const email = normEmail(me.email);
-    return email ? (await lib.select('LibAccess', { email })).map((g) => ({ session: g.session, role: g.role })) : [];
+    return email ? (await lib.select('LibAccess', { email })).map((g) => ({ session: g.session, role: g.role, ...(g.role === 'invited' && SR.isScoped(SR.scopeOfRow(g)) ? { scope: SR.scopeOfRow(g) } : {}) })) : [];
   }
 
   async function revokeAll(sessionId) {

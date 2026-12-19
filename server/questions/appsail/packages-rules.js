@@ -80,6 +80,8 @@ const PIECE_DIR = /(^| )(layers|voices|frames|versions)$/i;
 const PIECE_FILE = /^(screen|camera2?|mask2?)\.[a-z0-9]+$/i;
 const EXPORT_HINT = /(edited|export|render)/i;
 const RENDERS_DIR = 'renders';   // the package folder editors send their renders to (W169). Never an "export" (W170): the name hint must not see it.
+const SECTIONS_DIR = 'sections';   // the package folder section clips go to (sections.md SC18). Never a video to play on its own.
+const isSectionPath = (path) => { const parts = String(path).split('/'); return parts.length > 1 && parts[0] === SECTIONS_DIR; };
 const isRenderPath = (path) => { const parts = String(path).split('/'); return parts.length > 1 && parts[0] === RENDERS_DIR; };
 const isPiece = (path) => { const parts = path.split('/'); return PIECE_FILE.test(parts[parts.length - 1]) || parts.slice(0, -1).some((d) => PIECE_DIR.test(d)); };
 const isExport = (path) => EXPORT_HINT.test(path);
@@ -88,7 +90,7 @@ const bestOf = (pool) => {
   const rank = (f) => [browserFriendly(f.path) ? 0 : 1, f.path.split('/').length, -(Number(f.size) || 0), f.path];
   return [...pool].sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; })[0] || null;
 };
-const videosOf = (files) => (files || []).filter((f) => f && videoType(f.path) && !isPiece(f.path) && !isRenderPath(f.path));
+const videosOf = (files) => (files || []).filter((f) => f && videoType(f.path) && !isPiece(f.path) && !isRenderPath(f.path) && !isSectionPath(f.path));
 function pickPreview(files) {
   const vids = videosOf(files);
   if (!vids.length) return null;
@@ -150,4 +152,4 @@ function previewRange(header) {
   return { start, end: Math.min(end, start + CHUNK_BYTES - 1) };
 }
 
-module.exports = { RENDERS_DIR, isRenderPath, parseSource, resolveSource, pickPlay, THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };
+module.exports = { RENDERS_DIR, SECTIONS_DIR, isSectionPath, isRenderPath, parseSource, resolveSource, pickPlay, THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };

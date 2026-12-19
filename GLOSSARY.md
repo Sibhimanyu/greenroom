@@ -315,3 +315,7 @@ Code lives in `App/YouTube/`.
 **Upload in YouTube Studio**: the way that needs no sign-in. Opens YouTube's upload page, shows the recording in Finder and copies the title and description. _Avoid_: manual upload, fallback (in UI text).
 
 **Hop device** (`HopRules`, stage-hop H1): a laptop at the room screen that shows the Projector over the Wi-Fi when the cable does not reach the host Mac. One per session; the Projector is on this Mac or on a hop device, never both. It opens `/hop/`, knocks, and the host lets it in like a presenter. _Avoid_: second projector, remote projector, mirror.
+
+## Section
+
+A named stretch of one **take**, usually one presenter's turn (sections.md SC1). Started by the Mac when the on-air presenter changes, or by the host or an operator ("New section"); adjusted afterwards by the owner and people who can edit. It is a version-by-version record on the session ledger (`section.start`, `section.edit`, `section.assign`), never a file. Feedback, questions and reactions belong to the section that holds their take time. The owner can share a Can view person **only some sections**: "Whole video, their feedback" (the whole video plays, the feedback is only theirs) or "Only their part" (they get a **section clip**, a passthrough cut of that stretch, and nothing else). _Avoid_: "chapter", "segment", "part" for the thing itself (a person sees "their part" only in the share choice).

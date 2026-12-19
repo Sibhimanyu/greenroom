@@ -51,6 +51,8 @@ struct CloudCardView: View {
                 Button("Cancel upload", action: cancelUpload).controlSize(.small)
             } else if let problem = s.problem, !s.inCloud {
                 Text(problem).font(.callout).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+            } else if let line = s.attemptLine {
+                Text(line).font(.callout).foregroundStyle(s.remote.isStopped ? Brand.netText : .secondary).fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(actions) { a in

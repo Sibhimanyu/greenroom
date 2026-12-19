@@ -70,6 +70,15 @@ struct ShareScan {
     var missing: [String] = []
     var lengthSeconds: Double?
     var totalBytes: Int64 { files.reduce(0) { $0 + $1.size } }
+
+    /// The session's picture (`poster.jpg` at the package root): not a file of the folder, so it comes from memory.
+    mutating func addPoster(_ jpeg: Data) {
+        let path = CloudCommitRules.posterName
+        files.removeAll { $0.path == path }
+        files.append(ShareFile(path: path, size: Int64(jpeg.count), hash: ShareHash.digest(of: jpeg)))
+        files.sort { $0.path < $1.path }
+        sources[path] = .data(jpeg)
+    }
 }
 
 enum ShareScanner {
@@ -164,12 +173,20 @@ final class ShareEngine {
         record.lastProblem = nil
         record.stopped = false
         store.save(record)
+        // The service's copy moves pending -> uploading -> ready (package-state.js). `begun`: it knows this upload started, so a
+        // cancel or failure must be told to it.
+        var begun = false
+        let reporter = ProgressReporter(service: service, now: now)
         do {
             if !scan.missing.isEmpty { throw ShareProblem.other(SharePathRules.missingLine(scan.missing)) }
             let sessionID = try await ensureSession(&record, length: scan.lengthSeconds)
             let folderID = try await ensureFolder(&record)
             let plan = ShareDiffRules.plan(uploaded: record.uploaded.filter { $0.path != ShareManifest.fileName }, current: scan.files)
             let total = plan.uploadBytes
+            do { try await service.beginUpload(sessionID: sessionID, folderID: folderID, totalBytes: total) }
+            catch { throw ShareProblemRules.map(error: error) }
+            begun = true
+            reporter.start(sessionID: sessionID, total: total)
             var done: Int64 = 0
             for file in plan.upload {
                 try await waitWhilePaused(shouldPause, control: control, progress: progress, done: done, total: total, name: file.path)
@@ -178,8 +195,10 @@ final class ShareEngine {
                 let base = done
                 let item = try await uploadWithRetry(file, scan: scan, parent: parent, record: record, control: control) { sent in
                     progress(ShareProgress(doneBytes: base + sent, totalBytes: total, currentName: file.path))
+                    reporter.report(done: base + sent)
                 }
                 done += file.size
+                reporter.report(done: done)
                 record.uploaded.removeAll { $0.path == file.path }
                 record.uploaded.append(file)
                 if !item.id.isEmpty { record.remoteFileIDs[file.path] = item.id }
@@ -195,8 +214,10 @@ final class ShareEngine {
             if !plan.isEmpty || first || record.sharedWith.isEmpty {
                 try await writeManifest(&record, scan: scan, identity: identity, parent: folderID)
             }
-            let publishedBytes = record.uploaded.reduce(Int64(0)) { $0 + $1.size }
-            do { try await service.publish(sessionID: sessionID, folderID: folderID, size: publishedBytes, lengthSeconds: scan.lengthSeconds, title: record.title) }
+            // Ready is only ever set by this call, after everything is in WorkDrive; the service checks WorkDrive before it agrees.
+            let commit = CloudCommitRules.make(uploaded: record.uploaded, ids: record.remoteFileIDs, folderID: folderID,
+                                               lengthSeconds: scan.lengthSeconds, title: record.title)
+            do { try await service.commitUpload(sessionID: sessionID, commit: commit) }
             catch { throw ShareProblemRules.map(error: error) }
             let newcomers = record.recipients.filter { r in !record.sharedWith.contains { $0.caseInsensitiveCompare(r) == .orderedSame } }
             for email in newcomers {
@@ -210,17 +231,34 @@ final class ShareEngine {
             store.save(record)
             return record
         } catch is CancellationError {
-            record.jobOpen = false
-            record.stopped = true
-            store.save(record)
+            await canceled(&record, begun: begun)
             throw CancellationError()
         } catch {
             let problem = ShareProblemRules.map(error: error)
-            if control.isCancelled { record.jobOpen = false; record.stopped = true; store.save(record); throw CancellationError() }
+            if control.isCancelled { await canceled(&record, begun: begun); throw CancellationError() }
+            if begun, let id = record.sessionID, !problem.isRetryable { await reporter.fail(sessionID: id) }
             record.lastProblem = problem.message
             store.save(record)
             throw problem
         }
+    }
+
+    /// The person canceled: tell the service (it forgets a first upload and trashes its partial folder, or keeps the previous
+    /// version live for an update), and make this Mac's record agree. Runs apart from the canceled task, so the call is not cut off.
+    private func canceled(_ record: inout ShareRecord, begun: Bool) async {
+        record.jobOpen = false
+        record.stopped = true
+        if let id = record.sessionID, record.lastUpdated == nil || begun {
+            let service = self.service
+            let removed = await Task.detached { (try? await service.cancelUpload(sessionID: id)) ?? false }.value
+            if removed {
+                // Nothing finished was ever there: forget the upload entirely, so the session reads as "on this Mac only".
+                store.remove(folderPath: record.folderPath)
+                record.sessionID = nil; record.remoteFolderID = nil; record.remoteFolders = [:]; record.uploaded = []; record.remoteFileIDs = [:]
+                return
+            }
+        }
+        store.save(record)
     }
 
     // MARK: pieces
@@ -378,5 +416,41 @@ extension ShareScanner {
             bytes += Int64(v?.fileSize ?? 0); count += 1
         }
         return (bytes, count)
+    }
+}
+
+/// Tells the service how far an upload got: at most every few seconds and only when the percent moved (`CloudProgressRules`).
+/// Best effort: a failed call is ignored (a silent upload simply reads as stale on the service after ten minutes).
+final class ProgressReporter: @unchecked Sendable {
+    private let service: PackageService
+    private let now: () -> Date
+    private let lock = NSLock()
+    private var sessionID: String?
+    private var total: Int64 = 0
+    private var lastAt: Date?
+    private var lastPercent: Int?
+
+    init(service: PackageService, now: @escaping () -> Date) { self.service = service; self.now = now }
+
+    func start(sessionID: String, total: Int64) {
+        lock.lock(); self.sessionID = sessionID; self.total = total; lastAt = now(); lastPercent = 0; lock.unlock()
+    }
+
+    func report(done: Int64) {
+        lock.lock()
+        guard let id = sessionID, total > 0 else { lock.unlock(); return }
+        let pct = CloudProgressRules.percent(done: done, total: total)
+        let t = now()
+        guard CloudProgressRules.shouldSend(lastAt: lastAt, lastPercent: lastPercent, now: t, percent: pct) else { lock.unlock(); return }
+        lastAt = t; lastPercent = pct
+        let total = self.total
+        lock.unlock()
+        let service = self.service
+        Task.detached { try? await service.reportProgress(sessionID: id, doneBytes: done, totalBytes: total) }
+    }
+
+    func fail(sessionID id: String) async {
+        let service = self.service
+        await Task.detached { try? await service.failUpload(sessionID: id) }.value
     }
 }

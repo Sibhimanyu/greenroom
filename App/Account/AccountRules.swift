@@ -131,9 +131,12 @@ enum AccountRules {
         func n(_ x: Any?) -> Int64 { (x as? Int64) ?? (x as? Int).map(Int64.init) ?? (x as? Double).map(Int64.init) ?? 0 }
         let upd = n(o["updated"])
         let len = (o["lengthSeconds"] as? Double) ?? (o["lengthSeconds"] as? Int).map(Double.init)
-        return CloudInfo(key: o["key"] as? String ?? "", folderID: o["folderId"] as? String ?? "", ready: o["ready"] as? Bool ?? false,
+        let ready = o["ready"] as? Bool ?? false
+        return CloudInfo(key: o["key"] as? String ?? "", folderID: o["folderId"] as? String ?? "", ready: ready,
                          size: n(o["size"]), lengthSeconds: (len ?? 0) > 0 ? len : nil,
-                         updated: upd > 0 ? Date(timeIntervalSince1970: Double(upd) / 1000) : nil, versions: Int(n(o["versions"])))
+                         updated: upd > 0 ? Date(timeIntervalSince1970: Double(upd) / 1000) : nil, versions: Int(n(o["versions"])),
+                         state: RemoteCloudState.parse(o["state"] as? String, ready: ready), percent: o["percent"] as? Int,
+                         thumb: o["thumb"] as? String)
     }
 
     static func info(_ r: Row) -> LibraryRowInfo {

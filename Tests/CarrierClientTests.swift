@@ -65,14 +65,14 @@ final class CarrierClientTests: XCTestCase {
         let c = make(t)
         let id = try await c.createPackage(key: "k", title: "T", lengthSeconds: nil)
         XCTAssertEqual(id, "S9")
-        try await c.publish(sessionID: "S9", folderID: "F", size: 1, lengthSeconds: nil, title: "T")
+        try await c.commitUpload(sessionID: "S9", commit: CloudCommit(folderID: "F", size: 1, lengthSeconds: nil, title: "T", fileCount: 1, files: []))
         try await c.share(sessionID: "S9", email: "a@x.com", role: .editor)
         try await c.unshare(sessionID: "S9", email: "a@x.com")
         try await c.removePackage(sessionID: "S9", deleteCopy: true)
         _ = try await c.connectURL()
         try await c.uploadVersion(sessionID: "S9", path: "T.versions/20261218T101500Z-a1b2c3d4.version.json", content: "{}")
         XCTAssertEqual(t.requests.map { "\($0.httpMethod ?? "") \($0.url!.path)" }, [
-            "POST /api/library/packages", "POST /api/library/sessions/S9/package", "POST /api/library/sessions/S9/share",
+            "POST /api/library/packages", "POST /api/library/sessions/S9/package/commit", "POST /api/library/sessions/S9/share",
             "POST /api/library/sessions/S9/unshare", "POST /api/library/sessions/S9/package/remove", "POST /api/workdrive/connect",
             "POST /api/library/sessions/S9/package/versions"])
     }

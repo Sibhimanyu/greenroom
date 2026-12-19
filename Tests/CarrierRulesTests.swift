@@ -60,7 +60,7 @@ final class CarrierRulesTests: XCTestCase {
         XCTAssertNil(try obj(CarrierRules.accessBody(paths: nil))["paths"])
         XCTAssertEqual((try obj(CarrierRules.accessBody(paths: Array(repeating: "a", count: 300)))["paths"] as? [String])?.count, 200)
         XCTAssertEqual(try obj(CarrierRules.removeBody(deleteCopy: true))["deleteCopy"] as? Bool, true)
-        let p = try obj(CarrierRules.publishBody(folderID: "F1", size: 7, lengthSeconds: nil, title: "T"))
+        let p = try obj(CarrierRules.commitBody(CloudCommit(folderID: "F1", size: 7, lengthSeconds: nil, title: "T", fileCount: 1, files: [])))
         XCTAssertEqual(p["folderId"] as? String, "F1"); XCTAssertEqual(p["size"] as? Int, 7)
     }
 

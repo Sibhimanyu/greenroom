@@ -39,17 +39,18 @@ struct YouTubeSettingsTab: View {
             usesOwnApp: $coordinator.youtubeUsesOwnApp,
             account: coordinator.youtubeAccountFacts,
             channel: coordinator.youtubeChannel,
+            channelRows: YouTubeChannelRules.rows(coordinator.youtubeChannelsHere, defaultID: coordinator.youtubeDefaultChannelID),
             uploading: coordinator.isUploadingToYouTube,
             status: coordinator.youtubeStatus,
             signIn: { await coordinator.signInToYouTube() },
             signOut: { await coordinator.signOutOfYouTube() },
+            makeDefault: { coordinator.makeYouTubeChannelDefault($0) },
+            removeChannel: { id in await coordinator.removeYouTubeChannel(id) },
             openSetup: { coordinator.openYouTubeSetupGuide(at: $0) })
             .onAppear { coordinator.loadSecretsIfNeeded() }
             .task {
-                // A sign-in from before the channel line existed: read it once.
-                if coordinator.youtubeConnected, coordinator.youtubeChannel == nil {
-                    await coordinator.refreshYouTubeChannel()
-                }
+                // A sign-in from before channels were listed, or one saved without a name: read it once.
+                if coordinator.youtubeConnected { await coordinator.refreshYouTubeChannel() }
             }
     }
 }
@@ -65,11 +66,15 @@ struct YouTubePageContent: View {
     /// The sign-in, the stored token's app and the own app's fields, for `YouTubeAccountRules`.
     let account: YouTubeAccountFacts
     let channel: YouTubeChannel?
+    /// The chosen app's connected channels, as Settings lists them (`YouTubeChannelRules.rows`).
+    var channelRows: [YouTubeChannelRules.Row] = []
     let uploading: Bool
     /// The coordinator's last word on the account, or empty.
     let status: String
     let signIn: () async -> Void
     let signOut: () async -> Void
+    var makeDefault: (String) -> Void = { _ in }
+    var removeChannel: (String) async -> Void = { _ in }
     /// Opens the setup guide's YouTube step at a spot (your own app's part).
     var openSetup: (YouTubeGuideSpot) -> Void = { _ in }
 
@@ -88,7 +93,9 @@ struct YouTubePageContent: View {
         if !account.signedIn && !account.signingIn && status.hasPrefix("Not connected:") {
             return String(status.dropFirst("Not connected: ".count))
         }
-        if account.signedIn && channel == nil && !status.isEmpty { return status }
+        if account.signedIn && !account.signingIn && !status.isEmpty {
+            return status.hasPrefix("Not connected: ") ? String(status.dropFirst("Not connected: ".count)) : status
+        }
         return nil
     }
 
@@ -147,11 +154,38 @@ struct YouTubePageContent: View {
         .padding(.vertical, 4)
     }
 
+    @ViewBuilder
     private func accountLine(_ c: YouTubeAccountChoice) -> some View {
-        YouTubeAccountLine(choice: c, avatarURL: channel?.avatarURL, uploading: uploading,
-                           problem: c.selected == current.selected ? problem : nil,
-                           signIn: { Task { await signIn() } },
-                           signOut: { Task { await signOut() } })
+        let isCurrent = c.selected == current.selected
+        if c.signedInHere && isCurrent && !channelRows.isEmpty {
+            // Signed in: the channels, one row each, and Add a channel.
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(c.selected == .greenroom ? "Through Greenroom\u{2019}s Google app" : "Through your own Google app")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    if uploading { ProgressView().controlSize(.small) }
+                }
+                YouTubeChannelList(rows: channelRows, addReason: c.signInReason, waiting: c.waiting,
+                                   makeDefault: makeDefault,
+                                   remove: { id in Task { await removeChannel(id) } },
+                                   add: { Task { await signIn() } },
+                                   signOutAll: { Task { await signOut() } })
+                if let note = problem {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else {
+            YouTubeAccountLine(choice: c, avatarURL: channel?.avatarURL, uploading: uploading,
+                               problem: isCurrent ? problem : nil,
+                               signIn: { Task { await signIn() } },
+                               signOut: { Task { await signOut() } })
+        }
     }
 
     private var uploadChoices: some View {

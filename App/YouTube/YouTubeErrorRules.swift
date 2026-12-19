@@ -13,12 +13,13 @@ import Foundation
 
 /// A button under a YouTube problem.
 enum YouTubeAction: String, Equatable, CaseIterable {
-    case signIn, signInAnother, openStudio, tryAgain, createChannel, openCloudConsole
+    case signIn, signInAnother, addChannel, openStudio, tryAgain, createChannel, openCloudConsole
 
     var title: String {
         switch self {
         case .signIn: return "Sign in again"
         case .signInAnother: return "Use another account"
+        case .addChannel: return "Add a channel"
         case .openStudio: return "Upload in YouTube Studio"
         case .tryAgain: return "Try again"
         case .createChannel: return "Create a channel"
@@ -44,6 +45,8 @@ struct YouTubeProblem: Equatable {
         case apiNotEnabled
         /// The connection kept dropping, or Google's servers had trouble.
         case connection
+        /// YouTube refused this channel: the signed-in person does not own or manage it.
+        case channelCantTake
         case unreadable
         case other
     }
@@ -73,8 +76,19 @@ enum YouTubeErrorRules {
         return (json["error"] as? String, json["error_description"] as? String)
     }
 
-    /// An HTTP error from the YouTube Data API.
-    static func problem(status: Int, reason: String?, message: String, sharedApp: Bool) -> YouTubeProblem {
+    /// Reasons that mean "this channel can't take it": forbidden, a channel the sign-in has no rights on, or none.
+    static let channelRefusedReasons: Set<String> = [
+        "forbidden", "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "youtubeSignupRequired",
+        "channelClosed", "channelSuspended", "channelNotFound",
+    ]
+
+    /// An HTTP error from the YouTube Data API. `channelName`, when the upload went to a known channel, makes a
+    /// refusal of that channel say which channel it was.
+    static func problem(status: Int, reason: String?, message: String, sharedApp: Bool,
+                        channelName: String? = nil) -> YouTubeProblem {
+        if let channelName, let reason, channelRefusedReasons.contains(reason) {
+            return channelCantTake(channelName)
+        }
         switch reason ?? "" {
         case "quotaExceeded", "dailyLimitExceeded":
             return problem(.quotaUsedUp, sharedApp: sharedApp)
@@ -95,6 +109,17 @@ enum YouTubeErrorRules {
         let words = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty { p.detail = words }
         return p
+    }
+
+    /// YouTube would not take the upload to this channel. Names it, and says what to check.
+    static func channelCantTake(_ channelName: String) -> YouTubeProblem {
+        let name = channelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let which = name.isEmpty ? "this channel" : "\u{201C}\(name)\u{201D}"
+        return YouTubeProblem(
+            kind: .channelCantTake,
+            title: "YouTube won\u{2019}t take uploads to \(which)",
+            detail: "Check that you own or manage \(name.isEmpty ? "it" : which) (a channel you were only added to in YouTube Studio can\u{2019}t take uploads from apps), or pick another channel.",
+            actions: [.addChannel, .openStudio])
     }
 
     static func problem(_ kind: YouTubeProblem.Kind, sharedApp: Bool) -> YouTubeProblem {
@@ -140,6 +165,8 @@ enum YouTubeErrorRules {
                 kind: kind, title: "The upload couldn\u{2019}t reach YouTube",
                 detail: "The connection kept dropping. Check the internet connection and try again.",
                 actions: [.tryAgain, .openStudio])
+        case .channelCantTake:
+            return channelCantTake("")
         case .unreadable:
             return YouTubeProblem(
                 kind: kind, title: "The recording couldn\u{2019}t be read",

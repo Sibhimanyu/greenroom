@@ -36,6 +36,8 @@ struct YouTubeUploadSheet: View {
             signingIn: coordinator.youtubeSigningIn,
             route: coordinator.youtubeSignInRoute,
             uploading: coordinator.isUploadingToYouTube,
+            channels: coordinator.youtubeChannelsHere,
+            defaultChannelID: coordinator.youtubeDefaultChannelID,
             signIn: { Task { await coordinator.signInToYouTube() } },
             upload: { details in coordinator.startYouTubeUpload(draft.file, details: details) },
             openStudio: { title, description in
@@ -53,6 +55,8 @@ struct YouTubeUploadSheetContent: View {
     let signingIn: Bool
     let route: YouTubeRoute
     let uploading: Bool
+    /// The chosen Google app's connected channels, for the picker.
+    let channels: [YouTubeConnectedChannel]
     let signIn: () -> Void
     let upload: (YouTubeUploadDetails) -> Void
     let openStudio: (_ title: String, _ description: String) -> Void
@@ -62,9 +66,12 @@ struct YouTubeUploadSheetContent: View {
     @State private var description: String
     @State private var privacy: String
     @State private var madeForKids: Bool?
+    /// The channel this upload goes to; starts on the default.
+    @State private var channelID: String
 
     init(draft: YouTubeUploadDraft, privacy: String, madeForKids: Bool?, signedIn: Bool,
          channel: YouTubeChannel?, signingIn: Bool, route: YouTubeRoute, uploading: Bool,
+         channels: [YouTubeConnectedChannel] = [], defaultChannelID: String = "",
          signIn: @escaping () -> Void, upload: @escaping (YouTubeUploadDetails) -> Void,
          openStudio: @escaping (String, String) -> Void, cancel: @escaping () -> Void) {
         self.signedIn = signedIn
@@ -72,6 +79,7 @@ struct YouTubeUploadSheetContent: View {
         self.signingIn = signingIn
         self.route = route
         self.uploading = uploading
+        self.channels = channels
         self.signIn = signIn
         self.upload = upload
         self.openStudio = openStudio
@@ -80,6 +88,7 @@ struct YouTubeUploadSheetContent: View {
         _description = State(initialValue: draft.description)
         _privacy = State(initialValue: privacy == "private" ? "private" : YouTubeUploadRules.defaultPrivacy)
         _madeForKids = State(initialValue: madeForKids)
+        _channelID = State(initialValue: YouTubeChannelRules.initialSelection(channels, defaultID: defaultChannelID) ?? "")
     }
 
     /// Why Upload cannot run yet, in words; nil when it can (ButtonReasons).
@@ -117,13 +126,7 @@ struct YouTubeUploadSheetContent: View {
     @ViewBuilder
     private var account: some View {
         if signedIn {
-            HStack(spacing: 10) {
-                YouTubeChannelAvatar(url: channel?.avatarURL, size: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(channel?.name ?? "Your YouTube channel").font(.callout.weight(.medium))
-                    Text("Uploads go to this channel").font(.caption).foregroundStyle(.secondary)
-                }
-            }
+            channelPicker
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
@@ -142,6 +145,54 @@ struct YouTubeUploadSheetContent: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// The channel the recording goes to. Several: a menu of them, then "Add a channel…" (Google asks which channel).
+    /// One: its name as plain text, and a small Add a channel link.
+    private var channelPicker: some View {
+        let picked = channels.first { $0.id == channelID }
+        let name = picked.map(YouTubeChannelRules.displayName) ?? channel?.name ?? "Your YouTube channel"
+        return HStack(spacing: 10) {
+            YouTubeChannelAvatar(url: picked?.avatarURL ?? channel?.avatarURL, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                if channels.count > 1 {
+                    Menu {
+                        ForEach(YouTubeChannelRules.pickerItems(channels)) { item in
+                            switch item.kind {
+                            case .channel(let id):
+                                Button { channelID = id } label: {
+                                    if id == channelID { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
+                                }
+                            case .addChannel:
+                                Divider()
+                                Button(item.title, action: signIn)
+                            }
+                        }
+                    } label: {
+                        Text(name).font(.callout.weight(.medium))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("Channel: \(name)")
+                } else {
+                    Text(name).font(.callout.weight(.medium))
+                }
+                Text("Uploads go to this channel").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if channels.count < 2 {
+                Button(YouTubeChannelRules.addButtonTitle, action: signIn)
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .unavailable(because: signingIn ? "Waiting for Google in your browser. Finish signing in there first."
+                                                     : route.app == nil ? "Uploading from Greenroom isn\u{2019}t set up." : nil)
+                    .help(YouTubeChannelRules.addHint)
+            }
+        }
+        // A channel added from this sheet is the one to upload to.
+        .onChange(of: channels.map(\.id)) { old, new in
+            if let added = new.first(where: { !old.contains($0) }) { channelID = added }
         }
     }
 
@@ -210,7 +261,7 @@ struct YouTubeUploadSheetContent: View {
             Button("Upload") {
                 guard let madeForKids else { return }
                 upload(YouTubeUploadDetails(title: title, description: description,
-                                            privacy: privacy, madeForKids: madeForKids))
+                                            privacy: privacy, madeForKids: madeForKids, channelID: channelID))
             }
             .buttonStyle(.borderedProminent)
             .tint(Brand.net)

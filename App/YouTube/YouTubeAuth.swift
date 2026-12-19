@@ -12,10 +12,15 @@
 //  person's own) is YouTubeRouteRules; the URL and the PKCE challenge are
 //  YouTubeOAuth.swift.
 //
-//  What is kept: the refresh token, in the Keychain with the Zoom credentials
-//  (SecretStore), and which app issued it (UserDefaults). It grants managing the channel's own videos
-//  (youtube.force-ssl, see `YouTubeOAuth.scope`) and is revoked at Google on
-//  Sign out, and when Use another account replaces it.
+//  What is kept: one refresh token PER CHANNEL, in the Keychain with the Zoom
+//  credentials (SecretStore, key `youtubeRefreshToken.<channelID>`,
+//  YouTubeChannelRules). A Google token is tied to one channel identity, so
+//  Add a channel runs this sign-in again and picks another channel in Google's
+//  consent screen. Which channels are connected, and which Google app issued
+//  each, is the list the coordinator keeps (YouTubeConnectedChannel). A token
+//  grants managing the channel's own videos (youtube.force-ssl, see
+//  `YouTubeOAuth.scope`) and is revoked at Google on Remove, and when signing
+//  in to the same channel again replaces it. Other channels' tokens are never touched.
 //
 import AppKit
 import Foundation
@@ -24,7 +29,7 @@ import Darwin
 enum YouTubeAuth {
 
     enum AuthError: LocalizedError {
-        case noPort(String), timedOut, badRedirect(String), tokenExchange(String), notConnected, refreshFailed(String), signInExpired
+        case noPort(String), timedOut, badRedirect(String), tokenExchange(String), notConnected, refreshFailed(String), signInExpired, noChannel
 
         var errorDescription: String? {
             switch self {
@@ -32,8 +37,9 @@ enum YouTubeAuth {
             case .timedOut: return "Google did not call back within five minutes."
             case .badRedirect(let why): return "Google's callback was not what was expected: \(why)"
             case .tokenExchange(let why): return "Google refused the sign-in: \(why)."
-            case .notConnected: return "Not signed in to YouTube. Settings \u{2192} YouTube \u{2192} Sign in with Google."
+            case .notConnected: return "Not signed in to YouTube. Settings \u{2192} YouTube \u{2192} Add a channel."
             case .refreshFailed(let why): return "Google would not renew the sign-in: \(why)."
+            case .noChannel: return "This Google account has no YouTube channel yet. Create one on YouTube, or sign in with the account that has one."
             case .signInExpired: return "Your Google sign-in has ended (signed out, access removed, or expired). Sign in again in Settings \u{2192} YouTube."
             }
         }
@@ -43,29 +49,45 @@ enum YouTubeAuth {
 
     /// Tokens granted before the scope widened can upload but not rename.
     static let reconnectHint = "Google needs a new permission for that. In Settings \u{2192} YouTube, sign in again."
-    private static let refreshTokenKey = "youtubeRefreshToken"
-    /// Which Google app issued the stored token ("shared" / "own"); absent on
-    /// tokens from before the shared app (YouTubeRouteRules.tokenApp).
-    private static let tokenAppKey = "youtubeTokenApp"
+    /// Which Google app issued the old single token ("shared" / "own"); absent on
+    /// tokens from before the shared app (YouTubeRouteRules.tokenApp). Only the
+    /// one-time move into the channel list reads it (YouTubeChannelRules.migration).
+    private static let legacyTokenAppKey = "youtubeTokenApp"
 
-    static var isConnected: Bool { !(SecretStore.get(refreshTokenKey) ?? "").isEmpty }
+    // MARK: Stored tokens (one per channel)
 
-    /// The app the stored token must be refreshed with.
-    static var tokenApp: YouTubeGoogleApp {
-        YouTubeRouteRules.tokenApp(issuedBy: UserDefaults.standard.string(forKey: tokenAppKey).flatMap(YouTubeGoogleApp.init))
+    /// A refresh token per channel, under `YouTubeChannelRules.tokenKey(channelID:)`.
+    static func hasToken(channelID: String) -> Bool {
+        !(SecretStore.get(YouTubeChannelRules.tokenKey(channelID: channelID)) ?? "").isEmpty
     }
 
-    /// Short-lived access token, cached until a few minutes before expiry.
-    private static var cachedAccess: (token: String, expiresAt: Date)?
+    /// The token from before several channels (the plain key), until it moves under its channel's key.
+    static var hasLegacyToken: Bool { hasToken(channelID: YouTubeChannelRules.legacyID) }
+
+    /// The app that issued the legacy token.
+    static var legacyTokenApp: YouTubeGoogleApp {
+        YouTubeRouteRules.tokenApp(issuedBy: UserDefaults.standard.string(forKey: legacyTokenAppKey).flatMap(YouTubeGoogleApp.init))
+    }
+
+    /// Short-lived access tokens, per channel, cached until a few minutes before expiry.
+    private static var cachedAccess: [String: (token: String, expiresAt: Date)] = [:]
+
+    private static func forget(channelID: String) {
+        SecretStore.set("", forKey: YouTubeChannelRules.tokenKey(channelID: channelID))
+        cachedAccess[channelID] = nil
+    }
 
     // MARK: Sign in
 
     /// Opens Google's account chooser and consent page in the browser and
-    /// waits for its callback. Returns once a refresh token is stored. Runs
-    /// for as long as the person takes, up to five minutes. A token already
-    /// stored (Use another account) is revoked once the new one is in.
+    /// waits for its callback, for as long as the person takes, up to five
+    /// minutes. Google asks which channel when the account has several; the
+    /// token it issues is for that one channel. The channel is then read with
+    /// the new token and the token stored under it: a channel already
+    /// connected has its token replaced (the old one is revoked), any other
+    /// is added. Other channels' tokens are never touched. Returns the channel.
     @MainActor
-    static func connect(client: YouTubeOAuthClient, app: YouTubeGoogleApp) async throws {
+    static func connect(client: YouTubeOAuthClient, app: YouTubeGoogleApp) async throws -> YouTubeChannel {
         let verifier = randomToken(bytes: 48)
         let state = randomToken(bytes: 12)
 
@@ -77,8 +99,8 @@ enum YouTubeAuth {
 
         let code = try await listener.waitForCode(expectedState: state, timeout: 300)
 
-        // The browser tab is answered only once the exchange has actually
-        // succeeded, so it never says "connected" over a failure.
+        // The browser tab is answered only once the exchange and the channel
+        // read have actually succeeded, so it never says "connected" over a failure.
         let form = [
             "code": code,
             "client_id": client.id,
@@ -89,28 +111,56 @@ enum YouTubeAuth {
         ]
         do {
             let json = try await postForm(YouTubeOAuth.tokenEndpoint, form, failure: AuthError.tokenExchange)
-            guard let refresh = json["refresh_token"] as? String, !refresh.isEmpty else {
+            guard let refresh = json["refresh_token"] as? String, !refresh.isEmpty,
+                  let access = json["access_token"] as? String else {
                 throw AuthError.tokenExchange("no refresh token in the response")
             }
-            let previous = SecretStore.get(refreshTokenKey) ?? ""
-            SecretStore.set(refresh, forKey: refreshTokenKey)
-            UserDefaults.standard.set(app.rawValue, forKey: tokenAppKey)
-            cacheAccess(from: json)
+            let channel: YouTubeChannel
+            do {
+                guard let read = try await Self.channel(token: access), !read.id.isEmpty else { throw AuthError.noChannel }
+                channel = read
+            } catch {
+                // Nothing is kept of a sign-in that could not be tied to a channel.
+                await revoke(refresh)
+                throw error
+            }
+            let key = YouTubeChannelRules.tokenKey(channelID: channel.id)
+            let previous = SecretStore.get(key) ?? ""
+            SecretStore.set(refresh, forKey: key)
+            cacheAccess(from: json, channelID: channel.id)
             listener.reply(success: true, detail: "")
             if !previous.isEmpty, previous != refresh { await revoke(previous) }
+            return channel
         } catch {
             listener.reply(success: false, detail: error.localizedDescription)
             throw error
         }
     }
 
-    /// Forgets the account here and tells Google to revoke the grant. The
-    /// revoke is best-effort: the local token is gone either way.
-    static func disconnect() async {
-        if let refresh = SecretStore.get(refreshTokenKey), !refresh.isEmpty { await revoke(refresh) }
-        SecretStore.set("", forKey: refreshTokenKey)
-        UserDefaults.standard.removeObject(forKey: tokenAppKey)
-        cachedAccess = nil
+    /// Forgets one channel here and tells Google to revoke its grant. The
+    /// revoke is best-effort: the local token is gone either way. Other
+    /// channels are untouched.
+    static func disconnect(channelID: String) async {
+        if let refresh = SecretStore.get(YouTubeChannelRules.tokenKey(channelID: channelID)), !refresh.isEmpty {
+            await revoke(refresh)
+        }
+        forget(channelID: channelID)
+        if channelID == YouTubeChannelRules.legacyID { UserDefaults.standard.removeObject(forKey: legacyTokenAppKey) }
+    }
+
+    /// The legacy token's channel is known now: its token moves under that channel's key. If that channel was
+    /// connected meanwhile, the newer token stays and the legacy one is revoked.
+    static func moveLegacyToken(to channelID: String) async {
+        guard let legacy = SecretStore.get(YouTubeChannelRules.tokenKey(channelID: YouTubeChannelRules.legacyID)),
+              !legacy.isEmpty else { return }
+        let key = YouTubeChannelRules.tokenKey(channelID: channelID)
+        if (SecretStore.get(key) ?? "").isEmpty {
+            SecretStore.set(legacy, forKey: key)
+        } else {
+            await revoke(legacy)
+        }
+        forget(channelID: YouTubeChannelRules.legacyID)
+        UserDefaults.standard.removeObject(forKey: legacyTokenAppKey)
     }
 
     private static func revoke(_ token: String) async {
@@ -123,13 +173,13 @@ enum YouTubeAuth {
 
     // MARK: Access tokens
 
-    /// A valid access token, renewed with the refresh token when needed.
-    /// `client` must be the app that issued the token (`tokenApp`).
-    static func accessToken(client: YouTubeOAuthClient) async throws -> String {
-        if let cached = cachedAccess, cached.expiresAt.timeIntervalSinceNow > 300 {
+    /// A valid access token for one channel, renewed with its refresh token when needed.
+    /// `client` must be the app that issued the token.
+    static func accessToken(channelID: String, client: YouTubeOAuthClient) async throws -> String {
+        if let cached = cachedAccess[channelID], cached.expiresAt.timeIntervalSinceNow > 300 {
             return cached.token
         }
-        guard let refresh = SecretStore.get(refreshTokenKey), !refresh.isEmpty else {
+        guard let refresh = SecretStore.get(YouTubeChannelRules.tokenKey(channelID: channelID)), !refresh.isEmpty else {
             throw AuthError.notConnected
         }
         let form = [
@@ -143,15 +193,14 @@ enum YouTubeAuth {
             json = try await postForm(YouTubeOAuth.tokenEndpoint, form,
                                       failure: AuthError.refreshFailed, invalidGrant: .signInExpired)
         } catch AuthError.signInExpired {
-            // invalid_grant means this refresh token is dead (expired or
-            // revoked). Forget it so the app stops believing it is connected;
-            // no revoke call, Google has already ended it.
-            SecretStore.set("", forKey: refreshTokenKey)
-            UserDefaults.standard.removeObject(forKey: tokenAppKey)
-            cachedAccess = nil
+            // invalid_grant means this channel's refresh token is dead (expired
+            // or revoked). Forget only it, so the app stops believing it is
+            // connected; no revoke call, Google has already ended it.
+            forget(channelID: channelID)
+            if channelID == YouTubeChannelRules.legacyID { UserDefaults.standard.removeObject(forKey: legacyTokenAppKey) }
             throw AuthError.signInExpired
         }
-        guard let token = cacheAccess(from: json) else {
+        guard let token = cacheAccess(from: json, channelID: channelID) else {
             throw AuthError.refreshFailed("no access token in the response")
         }
         return token
@@ -174,10 +223,10 @@ enum YouTubeAuth {
     }
 
     @discardableResult
-    private static func cacheAccess(from json: [String: Any]) -> String? {
+    private static func cacheAccess(from json: [String: Any], channelID: String) -> String? {
         guard let token = json["access_token"] as? String else { return nil }
         let seconds = (json["expires_in"] as? Double) ?? 3600
-        cachedAccess = (token, Date().addingTimeInterval(seconds))
+        cachedAccess[channelID] = (token, Date().addingTimeInterval(seconds))
         return token
     }
 

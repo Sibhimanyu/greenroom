@@ -40,6 +40,8 @@ extension CoordinatorController {
         .bind(SavedSettings.youtubeClientID, \.youtubeClientID, \.$youtubeClientID),
         .bind(SavedSettings.youtubeMadeForKids, \.youtubeMadeForKids, \.$youtubeMadeForKids),
         .bind(SavedSettings.youtubeChannel, \.youtubeChannel, \.$youtubeChannel),
+        .bind(SavedSettings.youtubeChannels, \.youtubeChannels, \.$youtubeChannels),
+        .bind(SavedSettings.youtubeDefaultChannelID, \.youtubeDefaultChannelID, \.$youtubeDefaultChannelID),
         .bind(SavedSettings.screenCaptureDisplayUUID, \.screenCaptureDisplayUUID, \.$screenCaptureDisplayUUID),
         .bind(SavedSettings.autoRecordOnStart, \.autoRecordOnStart, \.$autoRecordOnStart),
         .bind(SavedSettings.recordingCountdownSeconds, \.recordingCountdownSeconds, \.$recordingCountdownSeconds),

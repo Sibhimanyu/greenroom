@@ -345,6 +345,12 @@ enum SavedSettings {
     static let youtubeUsesOwnApp = SavedSetting<Bool?>.optionalBool(key: "youtubeUsesOwnApp", file: .excluded("Picks between Greenroom's Google app and the pasted one for this Mac's sign-in; the sign-in does not travel, so neither does the choice."), catalogDefault: .derived("your own Google app when one was pasted before, else Greenroom's"))
     static let youtubeMadeForKids = SavedSetting<Bool?>.optionalBool(key: "youtubeMadeForKids", file: .excluded("An answer the person gives about their own videos, on their own Mac."))
     static let youtubeChannel = SavedSetting<YouTubeChannel?>.optionalJSON(key: "youtubeChannel", other: YouTubeChannel(name: "A", avatarURL: nil), file: .excluded("The signed-in account's channel name and picture; each Mac signs in itself."))
+    static let youtubeChannels = SavedSetting<[YouTubeConnectedChannel]>.json(
+        key: "youtubeChannels", default: [YouTubeConnectedChannel](),
+        other: [YouTubeConnectedChannel(id: "UC1", name: "A", avatarURL: nil, app: .shared)],
+        file: .excluded("The channels this Mac is signed in to (names and pictures; the tokens are in the Keychain); each Mac signs in itself."))
+    static let youtubeDefaultChannelID = SavedSetting<String>.string(key: "youtubeDefaultChannelID", default: "",
+        file: .excluded("Which signed-in channel uploads start on; it goes with the sign-ins."))
 
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
@@ -361,6 +367,6 @@ enum SavedSettings {
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,
         cuesUseWhisper.info, cuesLocaleIdentifier.info,
         youtubeUploadMode.info, youtubePrivacy.info, youtubeClientID.info, youtubeUsesOwnApp.info,
-        youtubeMadeForKids.info, youtubeChannel.info,
+        youtubeMadeForKids.info, youtubeChannel.info, youtubeChannels.info, youtubeDefaultChannelID.info,
     ]
 }

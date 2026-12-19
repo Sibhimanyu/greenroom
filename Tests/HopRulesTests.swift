@@ -151,4 +151,38 @@ final class HopRulesTests: XCTestCase {
         XCTAssertTrue(R.Place.hopDevice.presenterSharesOnly)
         for p in R.Place.allCases { XCTAssertFalse(p.help.isEmpty) }
     }
+
+    func testAStillPictureIsSentAgainEverySecond() {
+        XCTAssertTrue(R.keepAliveDue(now: 5, lastSent: nil), "nothing sent yet")
+        XCTAssertFalse(R.keepAliveDue(now: 5.5, lastSent: 5))
+        XCTAssertTrue(R.keepAliveDue(now: 6, lastSent: 5))
+        XCTAssertTrue(R.keepAliveDue(now: 60, lastSent: 5))
+    }
+
+    func testThePageCanAskForAFreshFrame() {
+        XCTAssertTrue(R.isFrameRequest(R.frameRequest))
+        XCTAssertTrue(R.isFrameRequest(#"{"type":"frame"}"#))
+        XCTAssertFalse(R.isFrameRequest(#"{"type":"hello"}"#))
+        XCTAssertFalse(R.isFrameRequest("junk"))
+        XCTAssertTrue(R.isHello(#"{"type":"hello","page":"hop"}"#))
+        XCTAssertFalse(R.isHello(R.frameRequest))
+    }
+
+    func testALateJoinedDoesNotKillTheConnectionBeingBuilt() {
+        XCTAssertEqual(R.joinedAction(peerHasOffer: true), .keep)
+        XCTAssertEqual(R.joinedAction(peerHasOffer: false), .restart)
+    }
+
+    func testTheOutboundLineSaysWhetherAnythingWasEncoded() {
+        var now = R.OutboundSample(frames: 12, framesEncoded: 12, bytes: 600_000, width: 1920, height: 1080, codec: "video/H264", encoder: "VideoToolbox", limit: "none")
+        var before = now; before.framesEncoded = 0; before.frames = 0; before.bytes = 0
+        let line = R.outboundLine(now, before: before, seconds: 6, framesFed: 14, framesDropped: 2)
+        XCTAssertTrue(line.contains("sent 1920x1080@2 800 kbps"), line)
+        XCTAssertTrue(line.contains("video/H264") && line.contains("encoder VideoToolbox"), line)
+        XCTAssertFalse(line.contains("limited"), line)
+        XCTAssertFalse(line.contains("NO FRAME"), line)
+        now.framesEncoded = 0; now.limit = "bandwidth"
+        let dead = R.outboundLine(now, before: nil, seconds: 6, framesFed: 0, framesDropped: 0)
+        XCTAssertTrue(dead.contains("NO FRAME ENCODED YET") && dead.contains("limited by bandwidth"), dead)
+    }
 }

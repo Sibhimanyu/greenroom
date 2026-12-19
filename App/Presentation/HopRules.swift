@@ -177,9 +177,53 @@ enum HopRules {
     static func hello(width: Int, height: Int) -> String { #"{"height":\#(height),"type":"hello","width":\#(width)}"# }
 
     /// What the hop device sent on `control` (it says hello when the channel opens; anything else is ignored).
-    static func isHello(_ text: String) -> Bool {
-        guard let d = text.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return false }
-        return (o["type"] as? String) == "hello"
+    static func isHello(_ text: String) -> Bool { wordType(text) == "hello" }
+
+    /// The page asks for a fresh picture (H14): `{"type":"frame"}`. The Mac sends its last frame again at once.
+    static let frameRequest = #"{"type":"frame"}"#
+    static func isFrameRequest(_ text: String) -> Bool { wordType(text) == "frame" }
+
+    private static func wordType(_ text: String) -> String? {
+        guard let d = text.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
+        return o["type"] as? String
+    }
+
+    // MARK: Frames keep flowing (H13)
+
+    /// With nothing new to show, the last frame goes out again this often, so a still picture (or the waiting card) always
+    /// reaches a page that connected after the last real frame, and the page's decoder always has something to start on.
+    static let keepAliveEvery: TimeInterval = 1
+    static func keepAliveDue(now: TimeInterval, lastSent: TimeInterval?) -> Bool {
+        guard let lastSent else { return true }
+        return now - lastSent >= keepAliveEvery
+    }
+
+    /// The Mac logs the outbound numbers this often while connected (H15).
+    static let statsEvery: TimeInterval = 6
+
+    /// What the Mac does with a `joined` signal. A page that already made an offer has a peer being built (or up): a late or
+    /// repeated `joined` must not tear it down (it would leave the page waiting for an answer that never comes). A page that
+    /// joins again makes a NEW offer, and every offer gets a fresh peer, so the old one is replaced then.
+    enum JoinedAction: Equatable { case restart, keep }
+    static func joinedAction(peerHasOffer: Bool) -> JoinedAction { peerHasOffer ? .keep : .restart }
+
+    /// One line for the session log from the outbound-rtp numbers (`before`: the sample 6 s ago, nil on the first).
+    struct OutboundSample: Equatable {
+        var frames = 0.0, framesEncoded = 0.0, bytes = 0.0
+        var width = 0, height = 0
+        var codec = "", encoder = "", limit = ""
+    }
+    static func outboundLine(_ now: OutboundSample, before: OutboundSample?, seconds: Double, framesFed: Int, framesDropped: Int) -> String {
+        let enc = now.framesEncoded - (before?.framesEncoded ?? 0)
+        let fps = seconds > 0 ? enc / seconds : 0
+        let kbps = seconds > 0 && before != nil ? max(0, (now.bytes - before!.bytes) * 8 / 1000 / seconds) : 0
+        var parts = ["sent \(now.width)x\(now.height)@\(Int(fps.rounded())) \(kbps >= 1000 ? String(format: "%.1f Mbps", kbps / 1000) : String(format: "%.0f kbps", kbps))",
+                     "encoded \(Int(now.framesEncoded)) frames", "fed \(framesFed) (kept \(framesFed - framesDropped), cap-dropped \(framesDropped))"]
+        if !now.codec.isEmpty { parts.append(now.codec) }
+        if !now.encoder.isEmpty { parts.append("encoder " + now.encoder) }
+        if !now.limit.isEmpty, now.limit != "none" { parts.append("limited by " + now.limit) }
+        if now.framesEncoded == 0 { parts.append("NO FRAME ENCODED YET") }
+        return parts.joined(separator: ", ")
     }
 
     // MARK: Whether a hop knock is wanted

@@ -132,3 +132,38 @@ test('appsail-site.sh copies the whole site folder, so the hop folder goes with 
   assert.match(sh, /rsync -a --delete .*"\$SRC" "\$DST"/);
   assert.match(sh, /SRC="\$ROOT\/server\/short-link\/site\/"/);
 });
+
+test('waiting for the picture: ask the Mac at 6 s and 10.5 s, reconnect at 15 s (H14)', () => {
+  assert.strictEqual(Rules.pictureStep(0, 0), 'wait');
+  assert.strictEqual(Rules.pictureStep(5999, 0), 'wait');
+  assert.strictEqual(Rules.pictureStep(6000, 0), 'ask');
+  assert.strictEqual(Rules.pictureStep(7000, 1), 'wait', 'asked once; the second ask is later');
+  assert.strictEqual(Rules.pictureStep(10500, 1), 'ask');
+  assert.strictEqual(Rules.pictureStep(12000, 2), 'wait', 'two asks are enough');
+  assert.strictEqual(Rules.pictureStep(14999, 2), 'wait');
+  assert.strictEqual(Rules.pictureStep(15000, 2), 'reconnect');
+  assert.strictEqual(Rules.pictureStep(20000, 0), 'reconnect');
+  assert.deepStrictEqual(JSON.parse(Rules.frameRequest), { type: 'frame' });
+  assert.ok(/Connected/.test(Rules.connectedView.title) && /picture/.test(Rules.connectedView.title));
+  assert.ok(/Connecting/.test(Rules.connectingView.title));
+});
+
+test('the console line says where the media stops (H14)', () => {
+  assert.strictEqual(Rules.inboundSummary([]), null);
+  assert.ok(/no video line/.test(Rules.pictureDiagnosis(null)));
+  const entries = (o) => [{ id: 'RTCCodec_1', type: 'codec', mimeType: 'video/H264' }, Object.assign({ id: 'RTCInboundRTPVideoStream_1', type: 'inbound-rtp', kind: 'video', codecId: 'RTCCodec_1' }, o)];
+  assert.ok(/no video packets/.test(Rules.pictureDiagnosis(Rules.inboundSummary(entries({})))));
+  assert.ok(/key frame/.test(Rules.pictureDiagnosis(Rules.inboundSummary(entries({ packetsReceived: 40 })))));
+  const nodecode = Rules.inboundSummary(entries({ packetsReceived: 40, framesReceived: 3 }));
+  assert.strictEqual(nodecode.codec, 'video/H264');
+  assert.ok(/none decoded/.test(Rules.pictureDiagnosis(nodecode)));
+  const decoded = Rules.inboundSummary(entries({ packetsReceived: 40, framesReceived: 3, framesDecoded: 3, frameWidth: 1920, frameHeight: 1080 }));
+  assert.strictEqual(decoded.width, 1920);
+  assert.ok(/not played/.test(Rules.pictureDiagnosis(decoded)));
+});
+
+test('the stage is laid out (not display:none) while it waits, so the video can start (H14)', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../../short-link/site/hop/hop.css'), 'utf8');
+  assert.ok(/#stage\[hidden\]\s*\{[^}]*display:\s*block !important/.test(css));
+  assert.ok(/#stage\[hidden\]\s*\{[^}]*opacity:\s*0/.test(css));
+});

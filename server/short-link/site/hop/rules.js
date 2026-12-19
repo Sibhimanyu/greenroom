@@ -88,7 +88,43 @@
     return o && Rules.isCode(o.code) && o.code === code && typeof o.token === "string" && o.token ? o.token : "";
   };
 
-  // The H264 first (hardware decoders are common, and the Mac encodes H264 on its own hardware), the rest after, in their own order.
+  // ---- waiting for the picture (H14): the control channel is open, but nothing has played yet
+  Rules.PICTURE_ASK_MS = 6000;       // still nothing: ask the Mac for a fresh frame ({"type":"frame"} on control)
+  Rules.PICTURE_ASK_AGAIN_MS = 10500; // and once more
+  Rules.PICTURE_GIVEUP_MS = 15000;   // still nothing: make a new connection
+  Rules.STATS_EVERY_MS = 3000;       // the console line while waiting
+  Rules.connectedView = { title: "Connected. Waiting for the picture…", line: "The Mac is sending it. This can take a few seconds." };
+  Rules.connectingView = { title: "Connecting to the Mac…", line: "Both need to be on the same Wi-Fi." };
+  // `since`: ms since the control channel opened without a picture; `asks`: how many times the Mac was already asked.
+  Rules.pictureStep = (since, asks) => {
+    if (since >= Rules.PICTURE_GIVEUP_MS) return "reconnect";
+    if (asks === 0 && since >= Rules.PICTURE_ASK_MS) return "ask";
+    if (asks === 1 && since >= Rules.PICTURE_ASK_AGAIN_MS) return "ask";
+    return "wait";
+  };
+  // The Mac's request for a fresh frame, and what the page reads out of getStats() (an array of the report's entries).
+  Rules.frameRequest = JSON.stringify({ type: "frame" });
+  Rules.inboundSummary = (entries) => {
+    const list = Array.isArray(entries) ? entries : [];
+    const rtp = list.find((e) => e && e.type === "inbound-rtp" && (e.kind || e.mediaType) === "video");
+    if (!rtp) return null;
+    const codec = rtp.codecId ? list.find((e) => e && e.id === rtp.codecId) : null;
+    return {
+      packets: rtp.packetsReceived || 0, bytes: rtp.bytesReceived || 0, received: rtp.framesReceived || 0, decoded: rtp.framesDecoded || 0,
+      dropped: rtp.framesDropped || 0, keyframes: rtp.keyFramesDecoded || 0, width: rtp.frameWidth || 0, height: rtp.frameHeight || 0,
+      codec: codec ? codec.mimeType || "" : "", decoder: rtp.decoderImplementation || "",
+    };
+  };
+  // One plain line for the console, and what it means.
+  Rules.pictureDiagnosis = (s) => {
+    if (!s) return "no video in the stats: the Mac's answer had no video line for this page";
+    if (!s.packets) return "no video packets have arrived: the Mac is not sending, or the path blocks media";
+    if (!s.received) return "packets arrive but no frame was assembled: waiting for a key frame";
+    if (!s.decoded) return "frames arrive but none decoded: the decoder (" + (s.codec || "?") + ") cannot read them";
+    return "frames decode (" + s.decoded + ") but the video element has not played";
+  };
+
+  // The H264 first  // The H264 first (hardware decoders are common, and the Mac encodes H264 on its own hardware), the rest after, in their own order.
   Rules.preferH264 = (codecs) => {
     const list = Array.isArray(codecs) ? codecs : [];
     return list.filter((c) => /h264/i.test(c.mimeType)).concat(list.filter((c) => !/h264/i.test(c.mimeType)));

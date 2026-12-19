@@ -100,6 +100,29 @@ its two buttons).
 (`static-rules.js` `DIRS` lists it so `/hop` gets its slash). Localhost demo: `/hop/#demo` (the live picture, a canvas stream in the real
 video element), `#demo-code`, `-start`, `-knock`, `-connecting`, `-reconnecting`, `-ended`, `-taken`, `-removed`, `-closed`; never on any other host.
 
+## Getting the first picture (H13 to H16, 2026-12-19, live bug)
+
+Live bug: the page sat on "Connecting to the Mac…" although ICE connected and the control channel opened. Causes found and fixed:
+the page's only way out was the `<video>` element's `playing` event, while the whole stage was `display:none` (a hidden video is not
+played by Chrome); the Mac sent frames only as they were drawn, so a still picture sent before the link was up never came again;
+and the Mac relied on libwebrtc's track-reuse rule to bind the track to the page's receive-only line.
+
+- **H13 Frames keep flowing.** The Mac keeps the newest Projector frame and sends it again when nothing was sent for 1 s
+  (`HopRules.keepAliveEvery`, a 0.5 s tick), so a still picture or the waiting card always reaches a page that connected late. The
+  moment ICE connects the last frame goes out at once. The 30 fps cap stays.
+- **H14 The page never waits blind.** The video line is chosen explicitly on the Mac: the offer's video transceiver gets the track and
+  `sendOnly` before the answer is made (a new line only if the offer had none, and it is logged). The page's stage is laid out but
+  transparent while hidden (`#stage[hidden]`, never `display:none`). A picture counts on `playing`, `loadeddata`, `resize` or a video-frame
+  callback with a real size. When the control channel opens the page says "Connected. Waiting for the picture…"; no picture after 6 s
+  (and again at 10.5 s) sends `{"type":"frame"}` on `control` and the Mac sends its last frame again; after 15 s the page makes a new
+  connection (`Rules.pictureStep`). While waiting, the console gets a `greenroom hop: …` line every 3 s from `getStats()`: packets, frames
+  received, frames decoded, codec, decoder, the video element's state, and what it means (`Rules.pictureDiagnosis`).
+- **H15 The Mac logs what it sends.** Every 6 s while connected: `Hop device: sent 1920x1080@fps kbps, encoded N frames, fed N (kept, cap-dropped), codec, encoder, limited by …`
+  (`NO FRAME ENCODED YET` when none), and once in the answer: `answer: video line mid … set to send-only`.
+- **H16 One peer per offer.** Every offer from the page gets a fresh peer (a rejoining page makes a new connection; a second offer on an
+  answered peer would be a renegotiation it never means). A `joined` that arrives after the page's offer is ignored, not allowed to tear
+  the peer down (`HopRules.joinedAction`).
+
 ## Not in this round
 
 - Sound. The hop device shows the picture only; the room's sound is whatever the room already uses.
@@ -116,4 +139,5 @@ video element), `#demo-code`, `-start`, `-knock`, `-connecting`, `-reconnecting`
 | H9 | Built and tested on the service. |
 | H10 | Built; the service side tested; **untested with a real Mac switching back**. |
 | H11 | Built by reuse of the presenter's restart handling; **untested**. |
+| H13 to H16 | Built; rules tested (Swift and node); **not yet seen on real hardware** (the fix for the live "Connecting" hang). |
 | The picture | **Never run on real hardware**: the track, the 30 fps cap, 8 Mbps, H.264 negotiation with Windows browsers and the full-screen look on a real room screen have not been seen. |

@@ -47,6 +47,7 @@ final class HopProjector: ObservableObject {
     private var peer: HopPeer?
     private var renderer: ProjectorRenderer?
     private var peerID = 0
+    private var peerOffered = false   // main actor: the current peer was handed the page's offer
 
     private func log(_ text: String) { WifiCamLog.line("Hop device: \(text)") }
 
@@ -117,11 +118,19 @@ final class HopProjector: ObservableObject {
         guard place == .hopDevice else { return }
         switch payload {
         case .joined:
+            // H16: a `joined` that arrives after the page's offer (the two come by different roads) must not kill the peer being built.
+            if HopRules.joinedAction(peerHasOffer: peerOffered) == .keep { log("hop device joined (its offer is already being answered)"); break }
             dropPeer()
             move(.joined)
             log("hop device joined")
         case .offer(let sdp):
-            if peer == nil { makePeer(); if link == .waiting || link == .offline { move(.joined) } }
+            // H16: every offer gets a fresh peer. A second offer on a peer that is already answered would be a renegotiation the
+            // page never means (it rejoined and made a new connection), and would leave it waiting for media that never comes.
+            if peerOffered { dropPeer(); log("a new offer: the old connection is replaced") }
+            makePeer()
+            if link == .waiting || link == .offline || link == .live { move(.joined) }
+            peerOffered = true
+            log("the page's offer arrived; answering")
             peer?.handleOffer(sdp: sdp)
         case .ice(let candidate, let mid, let index, _):
             peer?.addRemoteCandidate(candidate: candidate, sdpMid: mid, sdpMLineIndex: index)
@@ -159,6 +168,7 @@ final class HopProjector: ObservableObject {
     private func dropPeer() {
         stopRenderer()
         peerID += 1
+        peerOffered = false
         let old = peer
         peer = nil
         if let old { DispatchQueue.global(qos: .utility).async { old.close() } }

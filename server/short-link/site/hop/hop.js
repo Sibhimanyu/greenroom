@@ -15,7 +15,7 @@
     codeForm: $("codeForm"), codeInput: $("codeInput"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"),
     startLine: $("startLine"), startBtn: $("startBtn"), startOther: $("startOther"),
     knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"),
-    connectLeave: $("connectLeave"), endedLine: $("endedLine"), endedAgain: $("endedAgain"),
+    connectLeave: $("connectLeave"), connectLine: $("connectLine"), endedLine: $("endedLine"), endedAgain: $("endedAgain"),
     troubleLine: $("troubleLine"), troubleAgain: $("troubleAgain"), troubleOther: $("troubleOther"),
     stage: $("stage"), video: $("video"), veil: $("veil"), veilText: $("veilText"), fsBtn: $("fsBtn"),
   };
@@ -32,6 +32,7 @@
 
   let phase = "code", code = "", token = "", ended = false, connGen = 0, knockGen = 0, knockTimer = 0, retryN = 0, retryTimer = 0, lostTimer = 0, connectTimer = 0;
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, pc = null, chan = null, haveRemote = false, pendingIce = [], sigQueue = Promise.resolve();
+  let pictureOk = false, pictureTimer = 0, pictureSince = 0, pictureAsks = 0, statsAt = 0;
   let firstJoin = null, vanishedUntil = 0, lastBeat = 0, watchdog = 0, controlOpen = false, everLive = false, lastMove = Date.now();
 
   // ---------- what shows
@@ -75,7 +76,8 @@
   }
   function showStart(c) { code = c; el.startLine.textContent = "Code " + Rules.groupCode(c) + ". This laptop will show what the room sees."; setPhase("code"); screen("start"); }
   function showTrouble(message) { ended = true; connGen++; teardown(); leaveFullscreen(); setPhase("code"); el.troubleLine.textContent = message; screen("trouble"); setChip("problem", "Problem"); }
-  function showConnecting() { if (everLive) { setPhase("reconnecting"); setChip("connecting", "Reconnecting…"); } else { setPhase("code"); screen("connect"); setChip("connecting", "Connecting"); } }
+  function showConnecting() { if (everLive) { setPhase("reconnecting"); setChip("connecting", "Reconnecting…"); } else { connectWords(Rules.connectingView); setPhase("code"); screen("connect"); setChip("connecting", "Connecting"); } }
+  function connectWords(v) { el.heads.connect.textContent = v.title; el.connectLine.textContent = v.line; }
   function showEnded(reason) {
     const v = Rules.byeView(reason);
     ended = true; connGen++; knockGen++; clearTimeout(retryTimer); token = ""; store.del("gr.hoptoken");
@@ -260,6 +262,7 @@
 
   // ---------- the connection: a receive-only video line and the control channel, then offer
   function teardown() {
+    clearInterval(pictureTimer); pictureTimer = 0; pictureOk = false;
     clearTimeout(connectTimer); clearTimeout(lostTimer); clearInterval(watchdog); watchdog = 0; closeSignals();
     controlOpen = false; lastBeat = 0;
     const old = pc; pc = null; chan = null; haveRemote = false; pendingIce = [];
@@ -277,6 +280,7 @@
     } catch (_) {}
     conn.ontrack = (e) => {
       if (gen !== connGen) return;
+      console.info("greenroom hop: the Mac's video line arrived (" + (e.track && e.track.readyState) + ", muted=" + (e.track && e.track.muted) + ")");
       el.video.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
       const p = el.video.play(); if (p && p.catch) p.catch(() => {});
     };
@@ -288,7 +292,12 @@
       if (s === "failed" || s === "closed") lost("peer " + s);
       else if (s === "disconnected") lostTimer = setTimeout(() => { if (gen === connGen && conn.connectionState === "disconnected") lost("peer disconnected"); }, Rules.DISCONNECT_GRACE_MS);
     };
-    channel.onopen = () => { if (gen !== connGen) return; controlOpen = true; lastBeat = Date.now(); retryN = 0; try { channel.send(JSON.stringify({ type: "hello", page: "hop" })); } catch (_) {} startWatchdog(gen); };
+    channel.onopen = () => {
+      if (gen !== connGen) return;
+      controlOpen = true; lastBeat = Date.now(); retryN = 0;
+      try { channel.send(JSON.stringify({ type: "hello", page: "hop" })); } catch (_) {}
+      startWatchdog(gen); waitForPicture(gen);
+    };
     channel.onclose = () => { if (gen === connGen && controlOpen) lost("control closed"); };
     channel.onmessage = (ev) => { if (gen === connGen && typeof ev.data === "string") onControl(ev.data); };
     connectTimer = setTimeout(() => { if (gen === connGen && !controlOpen) lost("no answer from the Mac"); }, Rules.CONNECT_TIMEOUT_MS);
@@ -296,6 +305,33 @@
       if (gen !== connGen) return;
       sendSignal("offer", { type: "offer", sdp: conn.localDescription.sdp });
     }).catch(() => lost("could not make an offer"));
+  }
+  // The control channel is open: the Mac is there. Say so, then watch for the first picture; ask the Mac for a fresh frame, and
+  // after a while make a new connection (H14). Every few seconds one console line says where the media stops.
+  function waitForPicture(gen) {
+    if (pictureOk) return;
+    pictureSince = Date.now(); pictureAsks = 0; statsAt = 0;
+    if (!everLive) { connectWords(Rules.connectedView); setChip("connecting", "Connected"); }
+    console.info("greenroom hop: control channel open; waiting for the picture");
+    clearInterval(pictureTimer);
+    pictureTimer = setInterval(() => {
+      if (gen !== connGen || pictureOk || ended) { clearInterval(pictureTimer); pictureTimer = 0; return; }
+      const since = Date.now() - pictureSince, step = Rules.pictureStep(since, pictureAsks);
+      if (Date.now() - statsAt >= Rules.STATS_EVERY_MS) { statsAt = Date.now(); logInbound(gen, since); }
+      if (step === "ask") { pictureAsks++; try { chan.send(Rules.frameRequest); console.info("greenroom hop: asked the Mac for a fresh frame"); } catch (_) {} }
+      else if (step === "reconnect") { clearInterval(pictureTimer); pictureTimer = 0; lost("no picture " + Math.round(since / 1000) + " s after the link opened"); }
+    }, 1000);
+  }
+  function logInbound(gen, since) {
+    if (!pc || !pc.getStats) return;
+    const conn = pc;
+    conn.getStats().then((report) => {
+      if (gen !== connGen) return;
+      const entries = []; report.forEach((v) => entries.push(v));
+      const s = Rules.inboundSummary(entries);
+      console.info("greenroom hop: " + Math.round(since / 1000) + " s, " + (s ? s.packets + " packets, " + s.received + " frames received, " + s.decoded + " decoded" + (s.width ? ", " + s.width + "x" + s.height : "") + (s.codec ? ", " + s.codec : "") + (s.decoder ? ", decoder " + s.decoder : "") : "no inbound video") +
+        "; video " + el.video.videoWidth + "x" + el.video.videoHeight + " paused=" + el.video.paused + " ready=" + el.video.readyState + ". " + Rules.pictureDiagnosis(s));
+    }).catch(() => {});
   }
   function onControl(text) {
     let m; try { m = JSON.parse(text); } catch (_) { return; }
@@ -308,10 +344,18 @@
     watchdog = setInterval(() => { if (gen !== connGen) { clearInterval(watchdog); return; } if (Rules.beatStale(lastBeat, Date.now())) lost("no heartbeat from the Mac"); }, 1000);
   }
   // The first real picture: the stage replaces the set-up screens.
-  el.video.addEventListener("playing", () => {
-    if (ended || !pc) return;
+  // Not only `playing`: a decoded frame (loadeddata, resize, a video-frame callback) with a real size counts too.
+  function gotPicture(why) {
+    if (ended || !pc || !el.video.videoWidth) return;
+    if (!pictureOk) console.info("greenroom hop: the picture is here (" + why + ", " + el.video.videoWidth + "x" + el.video.videoHeight + ")");
+    pictureOk = true; clearInterval(pictureTimer); pictureTimer = 0;
     everLive = true; retryN = 0; setPhase("live"); setChip("live", "Connected");
-  });
+    if (el.video.paused) { const p = el.video.play(); if (p && p.catch) p.catch(() => {}); }
+  }
+  el.video.addEventListener("playing", () => gotPicture("playing"));
+  el.video.addEventListener("loadeddata", () => gotPicture("loadeddata"));
+  el.video.addEventListener("resize", () => gotPicture("resize"));
+  if (el.video.requestVideoFrameCallback) { const onFrame = () => { gotPicture("frame"); el.video.requestVideoFrameCallback(onFrame); }; el.video.requestVideoFrameCallback(onFrame); }
 
   // ---------- the local demo (localhost only): a pretend picture and one state at a time, no network
   function demoPicture() {

@@ -47,6 +47,8 @@ final class CoHostService: ObservableObject {
     private var requests: [CoHostRules.Request] = []
     private var people: [CoHostRules.Person] = []
     private var problem: String?
+    /// "Allow owner remote control" (L11, session-ledger.md): the owner may open this session's console from the web. Remembered on this Mac, on unless switched off.
+    private(set) var ownerControl: Bool = CoHostRules.ownerControlAllowed(stored: UserDefaults.standard.object(forKey: CoHostRules.ownerControlKey) as? Bool)
     /// Rides through a Wi-Fi change (stage-mode S18): cuts the waiting stream and the backoff when the network returns.
     private lazy var kick = NetworkKick(onLost: { [weak self] in self?.networkLost() }, onBack: { [weak self] in self?.networkBack() })
     /// Since when the service has been unreachable (uptime seconds), nil while it answers.
@@ -220,7 +222,7 @@ final class CoHostService: ObservableObject {
     private func updatePanel() {
         // The presenter's live picture is only made while a co-host is in (no work for nobody).
         PresenterThumbnail.shared.want("cohost", running && roomReady && !people.isEmpty)
-        let next = CoHostRules.Panel(code: runCode, ready: roomReady, requests: requests, people: people, problem: problem)
+        let next = CoHostRules.Panel(code: runCode, ready: roomReady, requests: requests, people: people, problem: problem, ownerControl: ownerControl)
         if next != panel { panel = next }
     }
 
@@ -265,6 +267,29 @@ final class CoHostService: ObservableObject {
             }
             self.updatePanel()
         }
+    }
+
+    /// The "Allow owner remote control" switch. Off removes every web console of the owner and refuses new ones; on lets them open again from the web.
+    func setOwnerControl(_ on: Bool) {
+        guard on != ownerControl else { return }
+        ownerControl = on
+        UserDefaults.standard.set(on, forKey: CoHostRules.ownerControlKey)
+        if !on { people = CoHostRules.withoutOwner(people) }
+        updatePanel()
+        guard running, roomReady, let code = runCode, let key = runKey else { return }
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            await self.sendOwnerControl(code: code, key: key, generation: mine)
+            await self.refreshListing(generation: mine)
+        }
+    }
+
+    /// Tells the service the switch (a room made new starts with it on, so it is sent after the room opens when it is off, and again after every change).
+    private func sendOwnerControl(code: String, key: String, generation mine: Int) async {
+        let result = await call(code: code, key: key, path: ["owner-control"], json: CoHostRules.ownerControlBody(allow: ownerControl) ?? Data("{}".utf8))
+        guard mine == generation else { return }
+        if let status = result?.1, !(200..<300).contains(status) { problem = CoHostRules.didNotGoThrough; updatePanel() }
     }
 
     func remove(_ id: String) {
@@ -329,6 +354,7 @@ final class CoHostService: ObservableObject {
             lastPublished = nil; thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
             updatePanel()
             enter(.roomReady)
+            if !ownerControl { await sendOwnerControl(code: code, key: key, generation: mine) }
             await refreshListing(generation: mine)
             schedulePublish(force: true)
             requestPull()

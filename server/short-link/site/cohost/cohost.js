@@ -34,7 +34,7 @@
   let lastAck = 0, attempt = 0, streamGen = 0, knockGen = 0;
   let es = null, esOpen = false, pollTimer = 0, reopenTimer = 0, dead = false;
   let qSel = null, qEditOrig = "", qEdit = null, qEditDraft = "", noteDraft = "", connState = "connecting", sheet = null, sheetFrom = null, apOpen = false, apFrom = null, apAllowing = false, wakeLock = null, demo = null, tileSeen = {};
-  let joinRole = null, builtRole = null;
+  let joinRole = null, builtRole = null, ownerOpen = false, ownerLib = null;
   let dm = R.dmStore(), dmPeer = null, dmDrafts = {}, nEdit = null, nEditDraft = "", nUndo = null, stickNext = false;
   let layout = null, page = null, stageTab = "show", recMenu = false, sideOpen = false, rxOpen = null, pipHidden = false, pipMini = window.innerWidth < 1360, pipPos = null, qnDraft = "", titleEdit = null, titleDraft = "", titleLocal = null, rx = { enabled: true, emoji: R.AUDIENCE_DEFAULT.slice(), recent: {}, total: {} }, slotPick = null, qMode = "top", qPile = "open", qReply = null, qDraft = "", qAddDraft = "", qUndo = null, qOpen = new Set(), armed = null, shownConsole = false;
   // Two people at once: who put the question and the join card on screen, the last things anyone did, who is editing, a note about a clash.
@@ -89,8 +89,8 @@
 
   // ---------- joining: the session code and a name, then the host allows (no private link, no #fragment)
   function saved() { try { return JSON.parse(store.get(SAVED) || "null"); } catch (_) { return null; } }
-  function persist() { store.set(SAVED, JSON.stringify({ code, token, id: myId, role: joinRole })); }
-  function forget() { code = token = myId = null; store.del(SAVED); }
+  function persist() { store.set(SAVED, JSON.stringify(Object.assign({ code, token, id: myId, role: joinRole }, ownerOpen ? { owner: true, lib: ownerLib } : {}))); }
+  function forget() { code = token = myId = null; ownerOpen = false; store.del(SAVED); }
 
   // Demo mode (localhost /cohost/#demo only): a fake Mac in cohost/demo.js feeds the page and answers its actions. Never loaded elsewhere.
   function startDemo() {
@@ -110,6 +110,7 @@
   }
   function boot() {
     if (R.demoMode(location.hostname, location.hash)) return startDemo();
+    { const lib = R.consoleLink(location.hash); if (lib) return openOwnerConsole(lib); }
     const kind = R.deviceKind(navigator.userAgent, window.innerWidth, navigator.maxTouchPoints);
     $("deviceWord").textContent = kind === "phone" ? "phone" : "computer";
     const s = saved();
@@ -123,6 +124,30 @@
     const linked = fromHash();
     if (s && s.token && R.isCode(s.code) && (!R.isCode(linked) || linked === s.code)) { code = s.code; token = s.token; myId = s.id; joinRole = s.role || null; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
     else { forget(); if (R.isCode(R.cleanCode(cc.value)) && R.isCode(fromHash())) checkLink(R.cleanCode(cc.value)); else showJoin(); }
+  }
+  // L11: /cohost/#console=<library session id> from the web app's "Open console". The signed-in account is the session's owner (the server checks that against
+  // the live session's row): no code, no knock. Every tab of the owner is the same seat; a reload opens the console again with the saved place.
+  async function openOwnerConsole(libId) {
+    screen("connectScreen"); setConn("connecting", "Opening your console…");
+    const saved0 = saved();
+    if (saved0 && saved0.owner && saved0.token && saved0.lib === libId && R.isCode(saved0.code)) {
+      code = saved0.code; token = saved0.token; myId = saved0.id; joinRole = "operator"; ownerOpen = true; ownerLib = libId;
+      useOrigin(await Api.originFor(code));
+      const k = await call("GET", "/" + code + "/knock");
+      if (k.ok && k.body && k.body.state === "allowed") return watchKnock(true);
+      forget();   // removed on the Mac, or the room is gone: opening the console again asks the server afresh (it says so if the Mac turned it off)
+    }
+    let r = { ok: false, status: 0, body: null };
+    try {
+      const x = await fetch("/api/library/sessions/" + libId + "/console", { method: "POST", cache: "no-store", credentials: "include", headers: { "X-Greenroom": "1", "Content-Type": "text/plain;charset=UTF-8" }, body: "{}" });
+      let j = null; try { j = await x.json(); } catch (_) {}
+      r = { ok: x.ok, status: x.status, body: j };
+    } catch (_) { /* r stays a failure */ }
+    if (!r.ok || !r.body || !r.body.cohostToken) return endScreen("Couldn\u2019t open the console", R.consoleRefusal(r.status, r.body), false);
+    code = r.body.code; token = r.body.cohostToken; myId = r.body.id; joinRole = "operator"; ownerOpen = true; ownerLib = libId;
+    persist();
+    useOrigin(await Api.originFor(code));
+    enter();
   }
   function restart() { const c = R.cleanCode($("ccode").value); if (R.isCode(c) && R.isCode(fromHash())) checkLink(c); else showJoin(); }
   function fromHash() { return (location.hash || "").replace(/^#/, "").replace(/[^0-9]/g, ""); }
@@ -170,8 +195,10 @@
       const r = await call("GET", "/" + code + "/knock");
       if (gen !== knockGen) return;
       // Resuming a saved place whose session is gone: start over at the join screen (with the link's code, if any), not a dead end.
+      if (r.status === 404 && resume && ownerOpen) { forget(); return endScreen("The session ended", "This session is not live any more. Open the console again from your Sessions list if it is.", false); }
       if (r.status === 404 && resume) { forget(); return restart(); }
       if (r.status === 404) return endScreen("The session ended", "The host closed this session, or the code no longer works.", false);
+      if (r.status === 403 && ownerOpen) { const o = R.byeMessage("removed", true); forget(); return endScreen(o.title, o.text, false); }
       if (r.status === 403) { forget(); return resume ? restart() : endScreen("You are no longer on the list", "Ask the host for the code.", false); }
       const st = r.ok && r.body && r.body.state;
       if (st === "allowed") {
@@ -227,7 +254,7 @@
       };
       const on = (name, fn) => es.addEventListener(name, (ev) => { if (gen !== streamGen) return; lastEvt = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } fn(m); });
       on("ping", () => {}); on("state", (m) => onState(m.rev, m.state)); on("preview", (m) => onPreview(m.n)); on("cohosts", (m) => onCohosts(m.cohosts));
-      on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("live", (m) => m && onLive(m.key, m.value, m.at)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason); endScreen(b.title, b.text, false); });
+      on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("live", (m) => m && onLive(m.key, m.value, m.at)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason, ownerMe()); endScreen(b.title, b.text, false); });
     }
     clearInterval(pollTimer);
     pollTimer = setInterval(() => { if (gen === streamGen && !esOpen) poll(gen); }, 1000);
@@ -263,7 +290,7 @@
     if (gen !== streamGen || dead) return;
     const k = r.status === 0 ? "retry" : R.failKind(r.status);
     if (k === "ended") return roomVanished();
-    if (k === "gone") { forget(); return endScreen("You are no longer on the crew", "The host removed you or made a new code. Ask them for the code.", false); }
+    if (k === "gone") { const mine = ownerMe(); forget(); const b = R.byeMessage("removed", mine); return mine ? endScreen(b.title, b.text, false) : endScreen("You are no longer on the crew", "The host removed you or made a new code. Ask them for the code.", false); }
     if (!r.ok || !r.body) { if (r.status !== 429) setConn("problem"); return; }
     setConn("live", "Connected (slow link)");
     if (Date.now() - lastCatch > 2500) { catchUp(); flushOutbox(); }
@@ -317,8 +344,9 @@
   const editorsOn = (id) => R.editorsOn(presence, id, myId, Date.now());
   // "Arjun is editing", on the question's row and in its detail.
   const editingChip = (id) => { const t = R.editingText(editorsOn(id)); return t ? '<span class="badge editing">' + esc(t) + "</span>" : ""; };
-  function onCohosts(list) { cohosts = list || []; dm = R.dmRemember(dm, cohosts); if (gateSignin()) return; if (shownConsole && builtRole && builtRole !== myRole()) return buildLayout(true); update(); }
+  function onCohosts(list) { cohosts = R.labelled(list, myId); dm = R.dmRemember(dm, cohosts); if (gateSignin()) return; if (shownConsole && builtRole && builtRole !== myRole()) return buildLayout(true); update(); }
   // My role: from the crew list the server sends (it can change while I am here: the host promotes or demotes), else what the join answer said.
+  const ownerMe = () => { const m = cohosts.find((c) => c.id === myId); return !!(m && m.owner) || ownerOpen; };
   const myRole = () => { const m = cohosts.find((c) => c.id === myId); return R.roleOf((m && m.role) || joinRole); };
   const isMod = () => myRole() === "moderator";
   // ---------- signing in (accounts.md A1): an operator must be signed in; a moderator may be. The sign-in form is Catalyst's, embedded
@@ -393,7 +421,7 @@
     update();
   }
   const notesNow = () => R.notesSource(recs, state);
-  const myName = () => { const m = cohosts.find((c) => c.id === myId); return (m && (m.label || m.name)) || "You"; };
+  const myName = () => { const m = cohosts.find((c) => c.id === myId); return (m && (m.owner ? m.name : (m.label || m.name))) || "You"; };   // an owner's notes carry their own name; "You (from the web)" is only how the lists show them
   // After a (re)connect: everything written since the last seq we saw.
   async function catchUp() {
     if (!code || dead) return;
@@ -838,7 +866,7 @@
   const layoutTitle = (st) => ((st.layoutCards || []).find((c) => c.selected) || {}).title || "";
   const onAirTitle = (st) => ((st.slideCards || []).find((c) => c.onAir) || {}).title || "Nothing";
   const openQs = (st) => (st.questions || []).filter((q) => q.status === "new" || q.status === "shown");
-  const crewHere = () => 1 + cohosts.length;
+  const crewHere = () => 1 + R.invitedOnly(cohosts).length;   // the owner's web console is the host, not one more person
 
   // ---------- the program picture: one still, shown in the Stage page and in the floating preview
   let previewSrc = "";
@@ -897,7 +925,7 @@
       const dms = peers().map((p) => '<button type="button" class="dm' + (page === "messages" && dmPeer === p.id ? " on" : "") + (p.left ? " left" : "") + '" data-local="dmopen" data-val="' + esc(p.id) + '" title="' + esc(p.name) + '">' + av(p.name, p.role, "sm") + '<span class="lbl">' + esc(p.name) + "</span>" + (p.left ? "<small>Left</small>" : p.unread ? '<i class="udot" title="Unread"></i>' : "") + "</button>").join("");
       return '<div class="side-in"><div class="sess"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="logo-m" src="/mark.svg" alt="Greenroom" width="24" height="25"></picture><div class="tname">' + titleHtml(st, "side") + '<span class="code">' + esc(R.groupCode(code)) + "</span></div></div>" +
         '<nav class="nav" aria-label="Sections">' + nav + '</nav><div class="side-label"><span>Direct messages</span></div><div class="dms">' + dms + "</div>" +
-        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + R.roleLabel(role) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-heresay-open aria-label="App feedback"><span data-heresay-mark="currentColor"></span><span class="lbl">App feedback</span></button></div></div>' +
+        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + (ownerMe() ? "Owner \u00B7 from the web" : R.roleLabel(role)) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-heresay-open aria-label="App feedback"><span data-heresay-mark="currentColor"></span><span class="lbl">App feedback</span></button></div></div>' +
         (sideOpen ? '<div class="side-scrim" data-local="sideclose"></div>' : "");
     },
     top(st) {
@@ -1020,7 +1048,7 @@
       const un = R.dmUnreadTotal(dm), pl = peers().filter((p) => p.last).slice(0, 3);
       const mc = '<section class="card ocard"><div class="ocard-h"><h3>Messages</h3>' + (un ? '<span class="count new" style="margin:0">' + un + " unread</span>" : "") + '<span class="sp"></span>' + go("messages") + "</div>" +
         (pl.map((p) => '<button type="button" class="lrow" data-local="dmopen" data-val="' + esc(p.id) + '">' + av(p.name, p.role, "sm") + '<div class="tx"><b>' + esc(p.name) + "</b><span>" + esc(p.last.text) + "</span></div>" + (p.unread ? '<i class="udot"></i>' : "") + "</button>").join("") || '<p class="muted" style="margin:0">No messages yet.</p>') + "</section>";
-      const ops = cohosts.filter((c) => R.roleOf(c.role) === "operator").length, mods = cohosts.length - ops;
+      const crewList = R.invitedOnly(cohosts), ops = crewList.filter((c) => R.roleOf(c.role) === "operator").length, mods = crewList.length - ops;
       const cc = '<section class="card ocard"><div class="ocard-h"><h3>Crew</h3><span class="sp"></span>' + go("crew") + '</div><div class="stat"><b>' + crewHere() + '</b><span>here now</span></div><div class="muted" style="font-size:13px;margin-bottom:12px">Host ' + esc(st.hostName || "Host") + " · " + ops + " operator" + (ops === 1 ? "" : "s") + " · " + mods + " moderator" + (mods === 1 ? "" : "s") + '</div><div style="display:flex;gap:8px;flex-wrap:wrap">' +
         av(st.hostName || "Host", "host") + cohosts.slice(0, 9).map((c) => av(c.label || c.name || "Crew", R.roleOf(c.role))).join("") + "</div></section>";
       const ac = '<section class="card ocard"><div class="ocard-h"><h3>Audience</h3></div><div class="aud-h"><b>Reactions right now</b></div>' + stripHtml() + '<div style="margin-top:12px">' + audienceSettings() + "</div></section>";
@@ -1110,11 +1138,11 @@
 
     // ----- Crew
     crew(st) {
-      const row = (id, name, role, me) => '<div class="tr"><div class="who">' + av(name, role) + '<div style="min-width:0"><b>' + esc(name) + '</b></div></div><div class="c c-role"><span class="badge ' + (role === "host" ? "host" : "") + '">' + R.roleLabel(role) + "</span>" + (me ? ' <span class="badge you">You</span>' : "") + '</div><div class="c c-msg" style="text-align:right">' + (me ? "" : '<button type="button" class="btn sm" data-local="dmopen" data-val="' + esc(id) + '">' + ic("messages", "sm") + "Message</button>") + "</div></div>";
-      const ops = cohosts.filter((c) => R.roleOf(c.role) === "operator").length, mods = cohosts.length - ops;
+      const row = (id, name, role, me, owner, avName) => '<div class="tr"><div class="who">' + av(avName || name, role) + '<div style="min-width:0"><b>' + esc(name) + '</b></div></div><div class="c c-role"><span class="badge ' + (role === "host" || owner ? "host" : "") + '">' + (owner ? "Owner" : R.roleLabel(role)) + "</span>" + (me && !owner ? ' <span class="badge you">You</span>' : "") + '</div><div class="c c-msg" style="text-align:right">' + (me || owner ? "" : '<button type="button" class="btn sm" data-local="dmopen" data-val="' + esc(id) + '">' + ic("messages", "sm") + "Message</button>") + "</div></div>";
+      const crewList = R.invitedOnly(cohosts), ops = crewList.filter((c) => R.roleOf(c.role) === "operator").length, mods = crewList.length - ops;
       return '<div class="page-h"><div><h2>Crew</h2><p>' + crewHere() + " here: host, " + ops + " operator" + (ops === 1 ? "" : "s") + ", " + mods + " moderator" + (mods === 1 ? "" : "s") + '</p></div></div>' +
         '<div class="seats"><div class="seat"><b>' + ops + "/" + R.SEATS.operator + "</b><span>Operators<br>run the show</span></div><div class=\"seat\"><b>" + mods + "</b><span>Moderators<br>look after questions</span></div><div class=\"seat\"><b>1</b><span>Host " + esc(st.hostName || "") + "<br>on the Mac</span></div></div>" +
-        '<div class="table tr3" role="table"><div class="tr th" role="row"><div>Name</div><div>Role</div><div></div></div>' + row(R.HOST_ID, st.hostName || "Host", "host", false) + cohosts.map((c) => row(c.id, c.label || c.name || "Crew", R.roleOf(c.role), c.id === myId)).join("") + "</div>";
+        '<div class="table tr3" role="table"><div class="tr th" role="row"><div>Name</div><div>Role</div><div></div></div>' + row(R.HOST_ID, st.hostName || "Host", "host", false) + cohosts.map((c) => row(c.id, c.label || c.name || "Crew", R.roleOf(c.role), c.id === myId, !!c.owner, c.name)).join("") + "</div>";
     },
     // ----- More (an operator's phone)
     more(st) {

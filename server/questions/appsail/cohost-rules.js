@@ -230,7 +230,8 @@ const actionAllowed = (role, type) => !!ACTION_CAP[type] && can(role, ACTION_CAP
 const isRole = (r) => ROLES.includes(r);
 // null when one more person can take `role` given the people already in (`except` is the one whose role is changing), else the words.
 function seatFree(list, role, exceptId = null) {
-  const others = list.filter((c) => c.id !== exceptId && c.role === role);
+  // L11: the session owner's console from the web is not an invited seat; the 2-operator cap counts invited operators only.
+  const others = list.filter((c) => c.id !== exceptId && c.role === role && c.owner !== true);
   if (role === 'operator') return others.length < MAX_OPERATORS ? null : 'Two operators are already in.';
   return others.length < MAX_MODERATORS ? null : 'This session is full.';
 }

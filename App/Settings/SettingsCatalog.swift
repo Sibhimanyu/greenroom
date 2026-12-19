@@ -104,6 +104,7 @@ enum SettingsCatalog {
         // Zoom and YouTube credentials (the secrets live in the Keychain).
         travels("zoomSDKClientSecret", .string(""), as: "sdkClientSecret"),
         travels("zoomS2SClientSecret", .string(""), as: "s2sClientSecret"),
+        excluded("greenroom.allowOwnerRemoteControl", .bool(true), "Whether the owner may open this Mac\u{2019}s live session from the web; a security choice each Mac makes for itself."),
         excluded("wifiPairedDevices", .unset, "The phones and browsers paired with this Mac over wifi; a device is paired to one Mac, so the list stays here."),
         excluded("zoomSDKAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Meeting app; it only builds links on this Mac."),
         excluded("zoomS2SAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Hosting app; it only builds links on this Mac."),

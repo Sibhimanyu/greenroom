@@ -139,6 +139,17 @@
   };
   R.plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 
+  // ---- Live now (session-ledger.md L11): sessions in progress (the library row is open: no end, not "ended unexpectedly"; the server sets `open`)
+  R.isLive = (s) => !!s && s.open === true && !s.endedUnexpectedly;
+  // The owner's own live sessions and the live ones the person is on the crew list of; newest first. A person who was only given view or edit access does not get a Live card.
+  R.liveNow = (list) => (list || []).filter((s) => R.isLive(s) && (s.mine || s.role === "crew")).sort((a, b) => b.started - a.started);
+  // The one button of a Live card: the owner opens the console (the crew page, which asks the server; no code), crew join the normal way (code and knock).
+  // The owner of a session that has no room (a plain recording) has no console to open: no button, the card says it is recording on the Mac.
+  R.liveAction = (s) => (!R.isLive(s) ? null : s.mine ? (s.canConsole ? { kind: "console", label: "Open console", href: "/cohost/#console=" + encodeURIComponent(s.id) } : null) : s.role === "crew" ? { kind: "join", label: "Join as crew", href: "/cohost/" } : null);
+  // "Running for 12 min", "Running for 1 h 5 min"; "Just started" under a minute.
+  R.liveFor = (s, now) => { const l = R.lengthLabel(s.started, now); return l === "under a minute" || !l ? "Just started" : "Running for " + l; };
+  R.liveWhere = (s) => (s.mine ? (s.canConsole ? "" : "Recording on your Mac") : "Run by " + ((s.owner && s.owner.name) || "someone"));
+
   // ---- the lists
   R.matches = (s, q) => {
     const words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);

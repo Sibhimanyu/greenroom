@@ -75,7 +75,8 @@
   Rules.liveness = (o) => (o.force || o.woke) ? "reopen" : Rules.streamStale(o.lastEventAt, o.now, o.limit) ? "reopen" : "ok";
 
   // ---------- why a stream ended (bye) and what an HTTP failure means
-  Rules.byeMessage = (reason) => {
+  Rules.byeMessage = (reason, owner) => {
+    if (owner && (reason === "removed" || reason === "other")) return { title: "Control from the web ended", text: "The Mac removed this console or turned off control from the web. Open it again from your Sessions list if you want it back.", retry: false };
     if (reason === "rotated") return { title: "The host made a new code", text: "The old code stopped working. Ask the host for the new one and join again.", retry: false };
     if (reason === "removed") return { title: "You were removed", text: "The host took you off the crew.", retry: false };
     if (reason === "closed") return { title: "The session ended", text: "The host closed this session. Nothing more to do here.", retry: false };
@@ -355,9 +356,18 @@
   Rules.CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
   Rules.can = (role, cap) => (Rules.CAPS[role] || []).indexOf(cap) >= 0;
   Rules.roleOf = (r) => (r === "operator" || r === "host" ? r : "moderator");   // same as the server's DEFAULT_ROLE: no or an unknown role is the LEAST privileged one
+  // L11, the session owner's console from the web: the same person as the Mac host, an operator the 2-operator cap does not count.
+  Rules.consoleLink = (hash) => { const m = /^#console=([0-9]{1,24})$/.exec(String(hash || "")); return m ? m[1] : null; };   // /cohost/#console=<library session id>
+  // What a refused "Open console" says. The server's own words win when it sent some.
+  Rules.consoleRefusal = (status, body) => (status === 401 ? "Sign in to Greenroom on the web with the account that runs this session, then open the console from your Sessions list." : body && body.error ? String(body.error) : status === 0 ? "Couldn\u2019t reach Greenroom. Check your connection and try again." : "That did not work. Try again from your Sessions list.");
+  Rules.OWNER_YOU = "You (from the web)";
+  Rules.ownerName = (c, myId) => (c && c.id === myId ? Rules.OWNER_YOU : String((c && (c.name || c.label)) || "Owner") + " (owner, from the web)");
+  Rules.crewLabel = (c, myId) => (c && c.owner ? Rules.ownerName(c, myId) : String((c && (c.label || c.name)) || "Crew"));
+  Rules.labelled = (list, myId) => (list || []).map((c) => (c && c.owner ? Object.assign({}, c, { label: Rules.ownerName(c, myId) }) : c));
+  Rules.invitedOnly = (list) => (list || []).filter((c) => c && !c.owner);   // who counts as crew, as seats and as people here
   Rules.roleLabel = (role) => (role === "host" ? "Host" : role === "moderator" ? "Moderator" : "Operator");
   // Seats still free for a role: list is the crew [{role}] (never counting the host).
-  Rules.seatsLeft = (list, role) => role === "moderator" ? Infinity : Math.max(0, (Rules.SEATS[role] || 0) - (list || []).filter((c) => c && Rules.roleOf(c.role) === role).length);
+  Rules.seatsLeft = (list, role) => role === "moderator" ? Infinity : Math.max(0, (Rules.SEATS[role] || 0) - Rules.invitedOnly(list).filter((c) => Rules.roleOf(c.role) === role).length);
   Rules.seatsText = (list) => "Operators " + (Rules.SEATS.operator - Rules.seatsLeft(list, "operator")) + " of " + Rules.SEATS.operator + " \u00B7 Moderators " + (list || []).filter((c) => c && Rules.roleOf(c.role) === "moderator").length;
   // "You · Moderator", for the top bar.
   Rules.youText = (role) => "You · " + Rules.roleLabel(role);
@@ -470,8 +480,9 @@
       const th = s.threads[id] || [], last = th[th.length - 1] || null;
       out.push({ id, name: String(name || "Crew"), role, left, unread: s.unread[id] || 0, last: last ? { text: last.text, at: last.at, mine: last.from === myId } : null });
     };
-    if (myId !== Rules.HOST_ID) add(Rules.HOST_ID, hostName || "Host", "host", false);
-    (cohosts || []).forEach((c) => add(c.id, c.label || c.name, Rules.roleOf(c.role), false));
+    const iAmOwner = (cohosts || []).some((c) => c && c.owner && c.id === myId);
+    if (myId !== Rules.HOST_ID && !iAmOwner) add(Rules.HOST_ID, hostName || "Host", "host", false);
+    (cohosts || []).forEach((c) => { if (!c.owner) add(c.id, c.label || c.name, Rules.roleOf(c.role), false); });   // the owner's web console is the host: nobody messages it apart
     Object.keys(s.threads).forEach((id) => { if (!seen.has(id)) add(id, (s.names && s.names[id]) || "Crew", "operator", true); });
     return out;
   };

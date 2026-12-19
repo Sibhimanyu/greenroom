@@ -18,10 +18,33 @@
     const seg = el("div", { class: "seg", role: "group", "aria-label": "Show" }, segAll, segCloud);
     const tools = el("div", { class: "tools" }, seg, count, el("div", { class: "right" }, sort));
     const out = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading sessions" }));
-    c.append(tools, out); c.focus({ preventScroll: true });
+    const liveBox = el("section", { class: "livenow", "aria-labelledby": "livenow-h" });
+    liveBox.hidden = true;
+    c.append(liveBox, tools, out); c.focus({ preventScroll: true });
     tools.hidden = true;
 
+    // L11 "Live now": the sessions in progress at the top, a pulsing Live tag, and one button (Open console for the owner, Join as crew for crew).
+    const liveTag = () => el("span", { class: "livetag" }, el("i", { class: "pulse", "aria-hidden": "true" }), "Live");
+    function drawLive() {
+      const live = R.liveNow(all);
+      liveBox.hidden = !live.length;
+      if (!live.length) { liveBox.replaceChildren(); return; }
+      const cards = live.map((s) => {
+        const a = R.liveAction(s), where = R.liveWhere(s);
+        const crew = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
+        return el("li", { class: "livecard" },
+          el("div", { class: "lc-main" },
+            el("div", { class: "lc-top" }, liveTag(), el("span", { class: "lc-for num" }, R.liveFor(s, Date.now()))),
+            el("a", { class: "name lc-name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title),
+            el("div", { class: "facts" }, where || (s.crewCount ? R.plural(s.crewCount, "person", "people") + " on the crew" : "Started " + R.timeOf(s.started)))),
+          Sh.avatars(crew, 4, "People: " + crew.map((p) => p.name).filter(Boolean).join(", ")),
+          a ? el("a", { class: "btn primary", href: a.href, "data-live-action": a.kind }, a.label) : null);
+      });
+      liveBox.replaceChildren(el("h2", { id: "livenow-h", class: "lc-h" }, "Live now"), el("ul", { class: "livelist" }, ...cards));
+    }
+
     function draw() {
+      drawLive();
       const rows = R.view(all, { view, q, dir, cloud });
       const inView = all.filter((s) => (view === "mine" ? s.mine : !s.mine));
       const total = inView.length, nCloud = R.counts(inView).cloud;
@@ -67,7 +90,7 @@
         const len = R.lengthLabel(s.started, s.ended);
         if (len && s.ended) th2.append(el("span", { class: "len" }, len.replace(" min", "m").replace(" h ", "h ").replace(/ h$/, "h")));
         body.append(el("tr", null,
-          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), view === "shared" ? el("div", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null))),
+          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), R.isLive(s) ? liveTag() : null, view === "shared" ? el("div", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null))),
           el("td", { class: "num" }, R.dayLabel(s.started, now), el("span", { class: "muted" }, " · " + R.timeOf(s.started))),
           el("td", { class: "num hide-sm" }, R.lengthLabel(s.started, s.ended) || "–"),
           el("td", { class: "hide-sm" }, Sh.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", "))),

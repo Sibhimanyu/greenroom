@@ -115,6 +115,8 @@ enum CoHostRules {
         var connected: Bool
         /// `operator` or `moderator` (C10). A service that sends none (an older one) means operator: everyone could do everything.
         var role: String = CoHostRules.roleOperator
+        /// L11: the session owner's own console from the web (the same person as the host). An operator the 2-operator cap does not count.
+        var isOwner = false
     }
 
     /// A co-host waiting at the door.
@@ -153,7 +155,8 @@ enum CoHostRules {
         let kind = (o["kind"] as? String) == "phone" ? "phone" : "desktop"
         return Person(id: id, name: name, kind: kind, label: (o["label"] as? String) ?? "\(name) \u{00B7} \(kind)",
                       connected: (o["connected"] as? Bool) ?? false,
-                      role: (o["role"] as? String) == roleModerator ? roleModerator : roleOperator)
+                      role: (o["role"] as? String) == roleModerator ? roleModerator : roleOperator,
+                      isOwner: (o["owner"] as? Bool) == true)
     }
 
     private static func request(_ any: Any?) -> Request? {
@@ -517,7 +520,8 @@ enum CoHostRules {
     static let makeOperatorTitle = "Make operator"
     static let makeModeratorTitle = "Make moderator"
 
-    static func operatorCount(_ people: [Person]) -> Int { people.filter { $0.role == roleOperator }.count }
+    /// Invited operators only: the owner's web console is not counted against the two (L11).
+    static func operatorCount(_ people: [Person]) -> Int { people.filter { $0.role == roleOperator && !$0.isOwner }.count }
     /// An operator seat is free (at most two operators at once).
     static func canMakeOperator(_ people: [Person]) -> Bool { operatorCount(people) < maxOperators }
     /// The role Allow gives: a moderator unless the host chose "Make operator" (offered only while a seat is free).
@@ -525,8 +529,9 @@ enum CoHostRules {
         makeOperator && canMakeOperator(people) ? roleOperator : roleModerator
     }
     static func roleTitle(_ role: String) -> String { role == roleModerator ? "Moderator" : "Operator" }
-    /// The button on a person's row: demote an operator, or promote a moderator (only while a seat is free).
+    /// The button on a person's row: demote an operator, or promote a moderator (only while a seat is free). The owner's web console has none.
     static func roleChange(of person: Person, among people: [Person]) -> (role: String, title: String)? {
+        if person.isOwner { return nil }
         if person.role == roleOperator { return (roleModerator, makeModeratorTitle) }
         return canMakeOperator(people) ? (roleOperator, makeOperatorTitle) : nil
     }
@@ -975,7 +980,25 @@ enum CoHostRules {
         var requests: [Request] = []
         var people: [Person] = []
         var problem: String?
+        /// "Allow owner remote control" (L11): on unless the host turned it off.
+        var ownerControl = true
     }
+
+    // MARK: The owner's console from the web (session-ledger.md L11)
+
+    /// "Ada (owner, from the web)": how the owner's own console from the web shows in the list; everybody else keeps their label.
+    static func personLabel(_ p: Person) -> String { p.isOwner ? "\(p.name) (owner, from the web)" : p.label }
+    /// The line under the name: "Owner \u{00B7} Here now", else "Operator \u{00B7} Here now".
+    static func personRole(_ p: Person) -> String { p.isOwner ? "Owner" : roleTitle(p.role) }
+    static let ownerControlTitle = "Allow owner remote control"
+    static let ownerControlHelp = "Lets you open this session\u{2019}s console from the web, signed in as yourself, with no code. Turn it off and any web console is removed and none can open."
+    static let ownerControlKey = "greenroom.allowOwnerRemoteControl"
+    static func ownerRemoveHelp(_ name: String) -> String { "Closes \(name)\u{2019}s console on the web. It can be opened again from the web unless Allow owner remote control is off." }
+    static func ownerControlBody(allow: Bool) -> Data? { try? JSONSerialization.data(withJSONObject: ["allow": allow], options: [.sortedKeys]) }
+    /// What a stored setting means: on unless it was switched off (default on).
+    static func ownerControlAllowed(stored: Bool?) -> Bool { stored ?? true }
+    /// The list once the Mac switched remote control off: every web console of the owner is gone (the service removes them too).
+    static func withoutOwner(_ people: [Person]) -> [Person] { people.filter { !$0.isOwner } }
 
     static let sectionTitle = "Co-hosts"
     static let startingText = "Getting ready\u{2026}"

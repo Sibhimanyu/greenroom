@@ -925,3 +925,28 @@ test('the crew page and the server agree on roles: same capabilities per role, s
   // Every server action gate is a capability both sides know.
   for (const cap of new Set(Object.values(A.ACTION_CAP))) for (const role of ['host', 'operator', 'moderator']) assert.strictEqual(R.can(role, cap), A.can(role, cap), role + ' ' + cap);
 });
+
+test('L11 the owner\'s console: the link, the names and the seats (the owner is the host, not one more crew member)', () => {
+  assert.strictEqual(R.consoleLink('#console=53069000530566407'), '53069000530566407');
+  assert.strictEqual(R.consoleLink('#console=12;x'), null);
+  assert.strictEqual(R.consoleLink('#123456'), null);
+  const me = { id: 'o', name: 'Ada Lovelace', label: 'Ada Lovelace', role: 'operator', owner: true };
+  const ana = { id: 'a', name: 'Ana', label: 'Ana', role: 'operator' };
+  assert.strictEqual(R.ownerName(me, 'o'), 'You (from the web)');
+  assert.strictEqual(R.ownerName(me, 'a'), 'Ada Lovelace (owner, from the web)');
+  assert.deepStrictEqual(R.labelled([me, ana], 'a').map((c) => c.label), ['Ada Lovelace (owner, from the web)', 'Ana']);
+  assert.deepStrictEqual(R.labelled([me, ana], 'o').map((c) => c.label), ['You (from the web)', 'Ana']);
+  // two invited operators still fit when the owner is in; the owner does not use a seat
+  const two = [me, ana, { id: 'b', role: 'operator' }];
+  assert.strictEqual(R.seatsLeft(two, 'operator'), 0);
+  assert.strictEqual(R.seatsLeft([me, ana], 'operator'), 1);
+  assert.match(R.seatsText([me, ana]), /^Operators 1 of 2/);
+  assert.strictEqual(R.invitedOnly(two).length, 2);
+  // nobody messages the owner's console apart from the host: it is not a peer, and the owner has no "Host" to write to
+  assert.deepStrictEqual(R.peerList('Ada', [me, ana], 'a').map((p) => p.id), ['host']);
+  assert.deepStrictEqual(R.peerList('Ada', [me, ana], 'o').map((p) => p.id), ['a']);
+  assert.match(R.byeMessage('removed', true).title, /web/);
+  assert.match(R.byeMessage('removed', false).title, /removed/);
+  assert.match(R.consoleRefusal(401, null), /Sign in/);
+  assert.strictEqual(R.consoleRefusal(409, { error: 'This session is not live.' }), 'This session is not live.');
+});

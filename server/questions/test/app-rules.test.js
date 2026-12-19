@@ -476,3 +476,24 @@ test('videoChoices: ready renders, then the owner export, then the recording; on
   assert.equal(R.videoSourceToSend('export', 'render:1'), 'export');
   assert.equal(R.videoSourceToSend('', 'export'), '');
 });
+
+test('L11 Live now: owner sessions in progress and the ones the person is crew on; ended, unexpected and view-only ones are not', () => {
+  const mk = (o) => ({ id: '1', title: 't', started: NOW - 3600000, ended: 0, mine: true, role: 'owner', ...o });
+  const list = [
+    mk({ id: 'a', open: true, canConsole: true, started: NOW - 600000 }),
+    mk({ id: 'b', open: true, started: NOW - 60000 }),                                              // owner, no room: live, no console
+    mk({ id: 'c', open: true, mine: false, role: 'crew', started: NOW - 1200000 }),                 // on the crew list
+    mk({ id: 'd', open: true, mine: false, role: 'editor' }),                                       // can edit: not a Live card
+    mk({ id: 'e', endedUnexpectedly: true }),
+    mk({ id: 'f', ended: NOW - 1000 }),
+  ];
+  assert.deepEqual(R.liveNow(list).map((s) => s.id), ['b', 'a', 'c'], 'newest first');
+  assert.equal(R.isLive(list[4]), false);
+  assert.deepEqual(R.liveAction(list[0]), { kind: 'console', label: 'Open console', href: '/cohost/#console=a' });
+  assert.equal(R.liveAction(list[1]), null, 'no room: nothing to open');
+  assert.deepEqual(R.liveAction(list[2]), { kind: 'join', label: 'Join as crew', href: '/cohost/' }, 'crew go through the normal flow: no code in the link');
+  assert.equal(R.liveAction(list[5]), null);
+  assert.equal(R.liveFor(list[0], NOW), 'Running for 10 min');
+  assert.equal(R.liveFor(mk({ started: NOW - 20000 }), NOW), 'Just started');
+  assert.equal(R.liveWhere(list[1]), 'Recording on your Mac');
+});

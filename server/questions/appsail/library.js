@@ -11,6 +11,7 @@
 //   share takes an optional role: 'view' (default) or 'edit' (LibAccess.role 'invited' or 'editor'); rows say hasPackage and canEdit.
 //   GET    /api/library/sessions/<id>/preview        -> a signed, short-lived address to play the cloud video in the browser (packages.js; the bytes come from .../preview/stream)
 //   GET|POST /api/library/sessions/<id>/renders[/<rid>/progress|commit|cancel], POST .../play {source}   renders and which video plays (packages.js, renders.js; W169, W170); the session answer carries `renders` and `play`
+//   POST   /api/library/sessions/<id>/console       {}  -> {code, id, cohostToken, role: 'operator', owner: true}   L11: the OWNER of a session that is open (no end, not "ended unexpectedly") opens the operator console from the web: no code, no knock (cohost.ownerJoin)
 //   GET    /api/library/packages                     -> {packages: [...]}   the caller's own cloud packages
 //   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
@@ -60,13 +61,14 @@ function summary(row, mine, role, now = 0) {
     id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended),
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
     ...(open ? (now && now - num(row.started) > OPEN_MAX_MS ? { endedUnexpectedly: true } : { open: true }) : {}),
+    ...(open && !(now && now - num(row.started) > OPEN_MAX_MS) && mine && /^[0-9a-z]{1,13}$/.test(row.session_key || '') ? { canConsole: true } : {}),   // L11: a live room can be opened from the web (not a roomless session: its key is 'l:...')
     owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '',
     crewCount: parseCrew(row.crew).length, crew: parseCrew(row.crew).slice(0, 6).map((c) => ({ name: clean(c && c.name, 40), role: roleOf(c && c.role) })).filter((c) => c.name),
   };
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publisher = null, grants = null, clock = Date.now }) {
+function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, clock = Date.now }) {
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
   // added later) comes as `{key, title, started, ended?}` with no code: it needs the signed-in person only (it makes their own row), keyed by the Mac's own
@@ -223,6 +225,18 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     return out(200, body);
   }
 
+  // L11: only the account that owns the row, only while the session is open, and only the live room that row is tied to (its `session_key`).
+  async function openConsole({ me, row, now }) {
+    if (!ownerConsole) return err(404, 'not found');
+    if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can open the console from the web.');
+    const open = num(row.ended) === 0 && num(row.started) > 0 && !(now - num(row.started) > OPEN_MAX_MS);
+    if (!open) return err(409, 'This session is not live.');
+    if (!/^[0-9a-z]{1,13}$/.test(row.session_key || '')) return err(409, 'This session has no room to control from the web.');
+    const r = await ownerConsole({ key: row.session_key, user: me, now });
+    if (!r || !r.ok) return err((r && r.status) || 409, (r && r.error) || 'This session is not open on the web yet.');
+    return out(200, { code: r.code, id: r.id, cohostToken: r.cohostToken, role: r.role, owner: true });
+  }
+
   async function writeGate(me, headers) { return me.deviceId || fromOurPage(headers) ? null : err(403, 'forbidden'); }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, store, now = clock() }) {
@@ -265,6 +279,11 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
         const g = await writeGate(me, headers); if (g) return g;
         if (parts[1] === 'unshare' || del) return await access.unshare(row, grant, () => (del ? decodeURIComponent(parts[2] || '') : (body || {}).email));
         return await access.share(row, grant, (body || {}).email, (body || {}).role);
+      }
+      if (parts[1] === 'console' && parts.length === 2) {
+        if (method !== 'POST') return err(405, 'method not allowed');
+        const g = await writeGate(me, headers); if (g) return g;
+        return await openConsole({ me, row, now });
       }
       if (parts[1] === 'video' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');

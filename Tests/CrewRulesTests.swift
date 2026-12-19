@@ -223,4 +223,42 @@ final class CrewRulesTests: XCTestCase {
         let l = CoHostRules.decodeListing(Data(#"{"cohosts":[{"id":"a","name":"A","kind":"phone","connected":true},{"id":"b","name":"B","kind":"phone","role":"moderator"}],"knocks":[],"watching":0}"#.utf8))!
         XCTAssertEqual(l.people.map(\.role), ["operator", "moderator"])
     }
+    // MARK: The owner's console from the web (session-ledger.md L11)
+
+    func testTheOwnersWebConsoleIsOutsideTheOperatorCapAndHasNoRoleButton() {
+        typealias R = CoHostRules
+        let owner = CoHostRules.Person(id: "o", name: "Ada", kind: "desktop", label: "Ada", connected: true, role: "operator", isOwner: true)
+        let two = [person("a", "operator"), person("b", "operator")]
+        XCTAssertEqual(R.operatorCount(two + [owner]), 2, "the owner is not counted")
+        XCTAssertFalse(R.canMakeOperator(two + [owner]))
+        XCTAssertTrue(R.canMakeOperator([person("a", "operator"), owner]), "an invited seat is still free with the owner in")
+        XCTAssertEqual(R.admitRole(makeOperator: true, people: [owner, person("a", "operator")]), "operator")
+        XCTAssertNil(R.roleChange(of: owner, among: [owner]), "no Make moderator on the owner")
+    }
+
+    func testTheOwnerShowsAsOwnerFromTheWebAndReadsFromTheServersList() {
+        typealias R = CoHostRules
+        let l = R.decodeListing(Data(#"{"cohosts":[{"id":"o","name":"Ada Lovelace","kind":"desktop","label":"Ada Lovelace \u00B7 desktop","connected":true,"role":"operator","owner":true,"email":"ada@x.org"},{"id":"a","name":"Ana","kind":"phone","connected":true,"role":"operator"}],"knocks":[],"watching":1}"#.utf8))!
+        XCTAssertEqual(l.people.map(\.isOwner), [true, false])
+        XCTAssertEqual(R.personLabel(l.people[0]), "Ada Lovelace (owner, from the web)")
+        XCTAssertEqual(R.personLabel(l.people[1]), "Ana \u{00B7} phone")
+        XCTAssertEqual(R.personRole(l.people[0]), "Owner")
+        XCTAssertEqual(R.personRole(l.people[1]), "Operator")
+        XCTAssertEqual(R.withoutOwner(l.people).map(\.id), ["a"])
+        // a `joined` push from the service carries the same flag
+        let joined = Data(#"{"seq":5,"type":"joined","data":{"id":"o","name":"Ada","kind":"desktop","role":"operator","owner":true},"at":1}"#.utf8)
+        let ev = try? XCTUnwrap(JSONSerialization.jsonObject(with: joined) as? [String: Any])
+        XCTAssertNotNil(ev)
+    }
+
+    func testAllowOwnerRemoteControlIsOnUnlessSwitchedOff() throws {
+        typealias R = CoHostRules
+        XCTAssertTrue(R.ownerControlAllowed(stored: nil))
+        XCTAssertTrue(R.ownerControlAllowed(stored: true))
+        XCTAssertFalse(R.ownerControlAllowed(stored: false))
+        XCTAssertTrue(R.Panel().ownerControl)
+        let off = try JSONSerialization.jsonObject(with: R.ownerControlBody(allow: false)!) as! [String: Any]
+        XCTAssertEqual(off["allow"] as? Bool, false)
+        XCTAssertTrue(R.ownerRemoveHelp("Ada").contains("opened again from the web"))
+    }
 }

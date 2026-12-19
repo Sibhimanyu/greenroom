@@ -74,7 +74,7 @@ const connections = makeConnections({ auth, libFor });
 const packages = makePackages({ libFor, workdrive, grants, auth });
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
-const library = makeLibrary({ auth, libFor, packages, publisher, grants, crewFor: (...codes) => cohost.crewOf(...codes) });
+const library = makeLibrary({ auth, libFor, packages, publisher, grants, crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own

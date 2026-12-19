@@ -5,6 +5,8 @@
 (function () {
   // Demo only: /cohost/?role=moderator#demo shows the moderator's page; the default is an operator.
   const ROLE = /[?&]role=moderator/.test(location.search) ? "moderator" : "operator";
+  // /cohost/?owner=1#demo: the session owner's console from the web (L11): the same person as the host, an operator outside the seat count.
+  const OWNER = /[?&]owner=1/.test(location.search);
   // Demo only: ?mac=offline starts with the Mac not connected; Alt+O flips it while the page is open.
   let macOnline = !/[?&]mac=offline/.test(location.search), recSeq = 0;
   const records = [], cids = {};
@@ -53,7 +55,7 @@
   }
 
   // ---------- the pretend Mac's snapshot
-  const MEERA = { id: "host", name: "Meera S", role: "host" }, ME = { id: "me", name: "Ravi K", role: ROLE }, ARJUN = { id: "c2", name: "Arjun P", role: "operator" };
+  const MEERA = { id: "host", name: "Meera S", role: "host" }, ME = { id: "me", name: OWNER ? "Meera S" : "Ravi K", role: ROLE }, ARJUN = { id: "c2", name: "Arjun P", role: "operator" };
   function seedNotes() {
     const t = (min) => now() - min * 60000;
     return [
@@ -269,7 +271,7 @@
     hooks = h; st = seed(); if (/[?&]presenters=3/.test(location.search)) threePresenters(st);
     if (STALL) setTimeout(stallNow, 5000);
     setInterval(() => { if (hooks && hooks.onPing) hooks.onPing(); }, 20000);
-    hooks.onCohosts([{ id: "me", name: "Ravi K", label: "Ravi K", role: ROLE, signedIn: true }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);
+    hooks.onCohosts([OWNER ? { id: "me", name: "Meera S", label: "Meera S", role: "operator", owner: true, signedIn: true } : { id: "me", name: "Ravi K", label: "Ravi K", role: ROLE, signedIn: true }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);
     push(); nudge(); hooks.onMac({ online: macOnline, seenAt: now() });
     // The records the server already holds: the earlier notes.
     seedNotes().forEach((n) => { n.kind = "note"; n.deleted = false; n.seq = ++recSeq; records.push(n); hooks.onRecord(n, true); });

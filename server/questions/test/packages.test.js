@@ -170,7 +170,7 @@ test('versions: edit role saves, view role cannot; labelled with who and when; l
   assert.equal(row.name, '20231114T221420Z-Meera-Edit-3.json'); assert.deepEqual([row.by_name, row.by_email, row.saved], ['Meera Nair', 'meera@x.org', T0 + 60_000]);
   assert.ok(s.wd.folders.VERSDIR01.some((f) => f.name === row.name), 'uploaded into the versions subfolder');
   await s.call(ADA, 'POST', base, { body: { name: 'owner.json', text: '{"a":1}' } });
-  assert.equal(s.wd.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/files')).length, 1, 'the versions folder is made once');
+  assert.equal(s.wd.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/files')).length, 3, 'the three working folders are made once, at commit (W166)');
   const list = (await s.call(VIEW, 'GET', base)).body.versions;
   assert.equal(list.length, 2); assert.deepEqual(Object.keys(list[0]).sort(), ['at', 'by', 'id', 'name', 'size']);
   assert.ok(list.some((v) => v.by === 'Meera Nair'));

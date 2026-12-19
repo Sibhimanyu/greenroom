@@ -12,6 +12,8 @@
 //   POST .../package/fail     {}                         (owner, Mac)  -> {ok, state}
 //   GET  .../package                                    -> {package: null | {title, ownerName, updated, size, lengthSeconds, canEdit, ready}, versions}
 //   POST .../package/access {paths?}                    -> {files:[{path,size,url}], expiresAt, all?, truncated?}   (anyone with access)
+//   GET  .../package/direct                             -> {folderId, dc, grant:{state,message}, folders:{versions,media,renders}, files:[{path,id,size}]}   (owner, Can edit; W166/W167)
+//        checks the caller's WorkDrive grant first. Only an owner or an ACTIVE editor gets folders and files (the folders are made with the owner's token and kept on LibPackage); anyone else gets the grant and empty values.
 //   POST .../package/versions {name, text}              (owner or can edit) -> {id}
 //   GET  .../package/versions, GET .../package/versions/<vid> -> {name, by, at, text}
 //   GET  /api/library/packages                          -> {packages: [{id, key, title, ready, size, lengthSeconds, updated, versions, sharedCount}]}   (the caller's own)
@@ -44,7 +46,7 @@ const STALL_MS = 30000;            // and must not go quiet for longer than this
 
 class PkgError extends Error { constructor(res) { super('pkg'); this.res = res; } }
 
-function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
+function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
   const trees = new Map();       // folderId -> {until, files}
   const versionDirs = new Map(); // folderId -> versions folder id
   const rates = new Map();       // userId -> [ms]
@@ -107,6 +109,44 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     versionDirs.set(folderId, String(id));
     return String(id);
   }
+  // The package's three working folders (versions, shared-media, renders), made with the OWNER's token and remembered on LibPackage
+  // (versions_id, media_id, renders_id) so editors writing straight to WorkDrive know where to put things. A missing column just means
+  // they are looked up (and made once) again next time.
+  async function folderNamed(t, folderId, kids, name) {
+    const found = kids.find((c) => c.isFolder && c.name === name);
+    if (found) return String(found.id);
+    const made = await wdJson(t, 'POST', 'files', { data: { attributes: { parent_id: folderId, name }, type: 'files' } });
+    const id = made && made.data && made.data.id;
+    if (!id) throw new PkgError(err(502, WD_TROUBLE));
+    return String(id);
+  }
+  async function ensureFolders(lib, t, pkg) {
+    if (pkg.versions_id && pkg.media_id && pkg.renders_id) return { versions: String(pkg.versions_id), media: String(pkg.media_id), renders: String(pkg.renders_id) };
+    const kids = await children(t, pkg.folder_id);
+    const f = { versions: await folderNamed(t, pkg.folder_id, kids, 'versions'), media: await folderNamed(t, pkg.folder_id, kids, 'shared-media'), renders: await folderNamed(t, pkg.folder_id, kids, 'renders') };
+    versionDirs.set(pkg.folder_id, f.versions);
+    await lib.update('LibPackage', pkg.id, { versions_id: f.versions, media_id: f.media, renders_id: f.renders });
+    trees.delete(pkg.folder_id);
+    return f;
+  }
+  async function direct({ lib, me, row, grant, req, now }) {
+    const pkg = await copiesOf(lib).of(row.id);
+    if (!pkg || !S.isLive(pkg)) return err(404, 'There is no cloud copy to edit.', 'no_package');
+    let g = { state: 'active', message: '' };
+    if (!grant.isOwner) {
+      if (!grant.canEdit) return err(403, 'You can view this session but not edit it.');
+      if (grants) await grants.check({ lib, sessionId: row.id, email: me.email, req, verify: true });
+      g = await makeSessionAccess({ lib }).editFor(row, grant);
+    }
+    const base = { folderId: String(pkg.folder_id), dc: pkg.dc || '', grant: g };
+    if (g.state !== 'active') return out(200, { ...base, folders: { versions: '', media: '', renders: '' }, files: [] });
+    const t = await owner(row, req);
+    const folders = await ensureFolders(lib, t, pkg);
+    trees.delete(pkg.folder_id);
+    const files = (await tree(t, pkg.folder_id)).map((f) => ({ path: f.path, id: f.id, size: f.size }));
+    return out(200, { ...base, folders, files });
+  }
+
   async function uploadText(t, parentId, name, text) {
     const boundary = 'greenroom-' + clock().toString(36) + Math.random().toString(36).slice(2);
     const body = Buffer.concat([
@@ -210,6 +250,10 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
       return out(200, { ok: true, removed: true });
     }
     await lib.update('LibPackage', pkg.id, r.patch);
+    if (event === 'commit') {   // the copy is ready: working folders, and the editors waiting on it get their WorkDrive access (W166)
+      try { await ensureFolders(lib, await owner(row, req), { ...pkg, ...r.patch }); } catch (_) { /* made on the first direct call */ }
+      if (grants) { try { await grants.check({ lib, sessionId: row.id, req }); } catch (_) { /* the sweep catches up */ } }
+    }
     return out(200, { ok: true, removed: false, state: S.derive({ ...pkg, ...r.patch }, now).state });
   }
 
@@ -433,6 +477,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
         if (method !== 'POST') return err(405, 'method not allowed');
         return own ? await lifecycle(parts[0], ctx) : err(403, 'Only the owner can do that.');
       }
+      if (parts[0] === 'direct' && parts.length === 1) return method === 'GET' ? await direct(ctx) : err(405, 'method not allowed');
       if (parts[0] === 'access' && parts.length === 1) return method === 'POST' ? await access(ctx) : err(405, 'method not allowed');
       if (parts[0] === 'remove' && parts.length === 1) {
         if (method !== 'POST') return err(405, 'method not allowed');

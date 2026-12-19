@@ -6,9 +6,12 @@
 //   POST /api/workdrive/connect     -> {url}   (signed in) the address to open in the browser; carries a signed 10-minute ticket
 //   GET  /api/workdrive/connect?t=  -> 302 to Zoho's consent page (the ticket, or a web sign-in, says who)
 //   GET  /api/workdrive/callback    -> html page; exchanges the code and stores the link
-//   GET  /api/workdrive/token       -> {accessToken, expiresIn, dc}   (device token or cookie)
+//   GET  /api/workdrive/token       -> {accessToken, expiresIn, dc}   (a Mac's device token ONLY: a web cookie gets 403, so no page script can ever read a token)
 //   POST /api/workdrive/disconnect  -> {ok}
-//   tokenFor(userId, req)           -> {accessToken, dc, api, upload, download}  (server-side use by packages.js; throws WdError)
+//   tokenFor(userId, req)           -> {accessToken, dc, api, upload, download, scopes}  (server-side use by packages.js and grants.js; throws WdError)
+// Who is who (grants.js): the callback (and, for links made before, the first status/token call) asks WorkDrive `users/me` and keeps the
+// Greenroom email, the Zoho user id (zuid) and the Zoho email in WorkDriveLink (email, zuid, zoho_email), then tells `onConnected` so
+// waiting edit grants apply. UNVERIFIED: the users/me answer shape (data.id, data.attributes.email_id).
 // Answers: {status, body} (json), {status, redirect} or {status, html}. Tokens and the secret are never logged or sent to a page.
 const R = require('./workdrive-rules');
 const { fromOurPage } = require('./auth');
@@ -56,7 +59,7 @@ const page = (title, message, ok) => ({
 });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.env, clock = Date.now } = {}) {
+function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fetch, env = process.env, clock = Date.now } = {}) {
   const cache = new Map();     // userId -> {accessToken, dc, until}
   const inflight = new Map();  // userId -> Promise
 
@@ -91,7 +94,7 @@ function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.e
     }
     const expiresIn = Number(json.expires_in_sec || json.expires_in) || 3600;
     const until = clock() + (expiresIn > 1000000 ? expiresIn : expiresIn * 1000);
-    const hit = { accessToken: String(json.access_token), dc: link.dc, until };
+    const hit = { accessToken: String(json.access_token), dc: link.dc, until, scopes: link.scopes || '' };
     cache.set(String(userId), hit);
     return hit;
   }
@@ -106,9 +109,44 @@ function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.e
   async function tokenFor(userId, req) {
     const t = await access(userId, req);
     const h = R.hostsFor(t.dc);
-    return { accessToken: t.accessToken, dc: t.dc, api: h.api, upload: h.upload, download: h.download };
+    return { accessToken: t.accessToken, dc: t.dc, api: h.api, upload: h.upload, download: h.download, scopes: t.scopes };
   }
   const wdOut = (e) => (e instanceof WdError ? err(e.status, e.message, e.code) : null);
+
+  // Who this WorkDrive account is (users/me), kept on the link. Best effort: a failure leaves the fields empty and is tried again later.
+  const askedAt = new Map();   // userId -> ms of the last try (lazy fills wait five minutes between tries)
+  async function identify(lib, link, userId, accessToken, greenroomEmail) {
+    const hosts = R.hostsFor(link.dc);
+    const patch = {};
+    const email = String(greenroomEmail || '').trim().toLowerCase();
+    if (email && link.email !== email) patch.email = email;
+    if (hosts && accessToken) {
+      try {
+        const res = await fetch(hosts.api + '/workdrive/api/v1/users/me', { method: 'GET', headers: { Authorization: 'Zoho-oauthtoken ' + accessToken, Accept: 'application/vnd.api+json' } });
+        const json = res.ok ? await res.json() : {};
+        const d = json && json.data && !Array.isArray(json.data) ? json.data : Array.isArray(json && json.data) ? json.data[0] : null;
+        const zoho = d && d.attributes ? String(d.attributes.email_id || d.attributes.email || '').trim().toLowerCase() : '';
+        if (zoho && link.zoho_email !== zoho) patch.zoho_email = zoho;
+        if (d && d.id && String(link.zuid || '') !== String(d.id)) patch.zuid = String(d.id);
+      } catch (_) { /* tried again later */ }
+    }
+    if (Object.keys(patch).length) { try { await lib.update('WorkDriveLink', link.id, patch); } catch (e) { console.error('workdrive identity not saved', e && e.message ? e.message : String(e)); return null; } }
+    return { ...link, ...patch };
+  }
+  async function connectedNow(lib, userId, email, req) {
+    if (!onConnected) return;
+    try { await onConnected({ lib, userId: String(userId), email, req }); } catch (e) { console.error('grants after connect failed', e && e.message ? e.message : String(e)); }
+  }
+  // A link made before identities were kept: fill them the first time its owner is seen again.
+  async function fillLater(lib, me, link, req) {
+    if (!link || (link.email && link.zoho_email) || clock() - (askedAt.get(String(me.userId)) || 0) < 5 * 60 * 1000) return;
+    askedAt.set(String(me.userId), clock());
+    try {
+      const t = await access(me.userId, req);
+      const got = await identify(lib, link, me.userId, t.accessToken, me.email);
+      if (got && got.email && got.zoho_email) await connectedNow(lib, me.userId, got.email, req);
+    } catch (_) { /* not now */ }
+  }
 
   async function callback({ query, headers, req }) {
     const c = cfg();
@@ -141,6 +179,13 @@ function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.e
       const have = await linkOf(lib, userId);
       const row = { user_id: String(userId), dc: dcFinal, refresh_token: blob, scopes: R.SCOPES, updated: now };
       if (have) await lib.update('WorkDriveLink', have.id, row); else await lib.insert('WorkDriveLink', { ...row, created: now });
+      // Who they are: the Greenroom email (this browser's sign-in when it is theirs, else the Mac's device record) and the Zoho identity.
+      let mine = '';
+      try { const u = await auth.userFor(req); if (u && String(u.userId) === String(userId)) mine = u.email; } catch (_) { /* below */ }
+      if (!mine) { const d = (await lib.select('DeviceLink', { user_id: String(userId) }))[0]; mine = d ? d.email : ''; }
+      const link = await linkOf(lib, userId);
+      const got = link ? await identify(lib, link, userId, r.json.access_token, mine) : null;
+      await connectedNow(lib, userId, (got && got.email) || mine, req);
     } catch (e) { console.error('workdrive store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false); }
     cache.delete(String(userId));
     return page('WorkDrive is connected', 'Greenroom can now save and share your sessions through your WorkDrive.', true);
@@ -169,8 +214,10 @@ function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.e
       const me = await auth.userFor(req);
       if (!me) return err(401, 'Sign in first.');
       if (route === 'status' && method === 'GET') {
-        const link = await linkOf(libFor(req), me.userId);
-        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0 } : {}) });
+        const lib = libFor(req);
+        const link = await linkOf(lib, me.userId);
+        if (link) await fillLater(lib, me, link, req);
+        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0 } : {}), ...(link && link.scopes !== undefined && !require('./grant-rules').hasSharingScopes(link.scopes) ? { needsReconnect: true } : {}) });
       }
       if (route === 'connect' && method === 'POST') {
         if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden');
@@ -180,6 +227,7 @@ function makeWorkDrive({ auth, libFor, fetch = globalThis.fetch, env = process.e
         return out(200, { url: origin + '/api/workdrive/connect?t=' + R.signTicket(me.userId, env, clock()) });
       }
       if (route === 'token' && method === 'GET') {
+        if (!me.deviceId) return err(403, 'forbidden');   // a Mac's device token only (W167): a web cookie never reads a WorkDrive token
         const t = await access(me.userId, req);
         return out(200, { accessToken: t.accessToken, expiresIn: Math.max(0, Math.floor((t.until - clock()) / 1000)), dc: t.dc });
       }

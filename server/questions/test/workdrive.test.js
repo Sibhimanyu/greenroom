@@ -20,7 +20,16 @@ function setup({ env = ENV, fetchImpl } = {}) {
   const fetch = async (url, opts = {}) => { calls.push({ url: String(url), opts }); return fetchImpl ? fetchImpl(String(url), opts, calls) : jres({}); };
   const wd = makeWorkDrive({ auth, libFor: () => lib, fetch, env, clock: () => state.now });
   const call = (user, method, path, o = {}) => wd.handle({ method, path, req: { user, headers: o.headers || {} }, headers: o.headers || { host: 'app.example.in' }, query: o.query || {}, body: o.body || {} });
-  return { wd, call, calls, backend, lib, state };
+  // The Mac: a linked device (DeviceLink row, bearer token) of user 1. Only a device token may read a WorkDrive token (W167).
+  const TOKEN = 'ab'.repeat(32);
+  let linked = null;
+  const mac = async (method, path, o = {}) => {
+    if (!linked) linked = (async () => { await lib.insert('DeviceLink', { user_id: '1', email: 'ada@x.org', user_name: 'Ada', token_hash: require('node:crypto').createHash('sha256').update(TOKEN).digest('hex'), name: 'Mac', created: 1, last_seen: 1 }); })();
+    await linked;
+    const headers = { authorization: 'Bearer ' + TOKEN, host: 'app.example.in' };
+    return wd.handle({ method, path, req: { headers }, headers, query: o.query || {}, body: o.body || {} });
+  };
+  return { wd, call, mac, calls, backend, lib, state };
 }
 const tokenAnswer = (extra = {}) => (url) => (url.endsWith('/oauth/v2/token') ? jres({ access_token: 'AT1', refresh_token: 'RT1', api_domain: 'https://www.zohoapis.in', expires_in_sec: 3600, ...extra }) : jres({}));
 
@@ -100,20 +109,20 @@ test('callback failures are plain: bad or old state, a host we do not know, admi
 test('token: not connected, then connected; cached until two minutes before expiry; one refresh at a time', async () => {
   let refreshes = 0;
   const s = setup({ fetchImpl: (url) => { if (url.endsWith('/oauth/v2/token')) { refreshes++; return new Promise((r) => setTimeout(() => r(jres({ access_token: 'AT' + refreshes, refresh_token: 'RT1', expires_in_sec: 3600 })), 10)); } return jres({}); } });
-  const none = await s.call(ADA, 'GET', '/api/workdrive/token');
+  const none = await s.mac('GET', '/api/workdrive/token');
   assert.equal(none.status, 409); assert.equal(none.body.code, 'not_connected');
   assert.equal((await s.call(null, 'GET', '/api/workdrive/token')).status, 401);
   await connected(s); refreshes = 0;
-  const [a, b, c] = await Promise.all([1, 2, 3].map(() => s.call(ADA, 'GET', '/api/workdrive/token')));
+  const [a, b, c] = await Promise.all([1, 2, 3].map(() => s.mac('GET', '/api/workdrive/token')));
   assert.equal(refreshes, 1, 'single flight');
   assert.equal(a.body.accessToken, 'AT1'); assert.equal(c.body.accessToken, 'AT1'); assert.equal(a.body.dc, 'in');
   assert.ok(a.body.expiresIn > 3000 && a.body.expiresIn <= 3600);
   const refreshForm = new URLSearchParams(s.calls[s.calls.length - 1].opts.body);
   assert.equal(refreshForm.get('grant_type'), 'refresh_token'); assert.equal(refreshForm.get('refresh_token'), 'RT1');
   s.state.now += 55 * 60 * 1000;
-  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/token')).body.accessToken, 'AT1', 'still cached 5 minutes before expiry');
+  assert.equal((await s.mac('GET', '/api/workdrive/token')).body.accessToken, 'AT1', 'still cached 5 minutes before expiry');
   s.state.now += 4 * 60 * 1000;
-  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/token')).body.accessToken, 'AT2', 'a new one inside the last two minutes');
+  assert.equal((await s.mac('GET', '/api/workdrive/token')).body.accessToken, 'AT2', 'a new one inside the last two minutes');
   assert.ok(!JSON.stringify(a.body).includes('top-secret-value') && !JSON.stringify(a.body).includes('RT1'));
 });
 
@@ -122,24 +131,24 @@ test('token: a refused refresh deletes the link and asks for a reconnect; troubl
   const s = setup({ fetchImpl: (url) => { if (mode === 'down') throw new Error('network'); return mode === 'refused' ? jres({ error: 'invalid_grant' }) : jres({ access_token: 'AT', refresh_token: 'RT1', expires_in_sec: 3600 }); } });
   await connected(s);
   mode = 'down';
-  const down = await s.call(ADA, 'GET', '/api/workdrive/token');
+  const down = await s.mac('GET', '/api/workdrive/token');
   assert.equal(down.status, 502); assert.equal(s.backend.tables.WorkDriveLink.length, 1);
   mode = 'refused';
-  const r = await s.call(ADA, 'GET', '/api/workdrive/token');
+  const r = await s.mac('GET', '/api/workdrive/token');
   assert.equal(r.status, 409); assert.equal(r.body.code, 'reconnect'); assert.equal(s.backend.tables.WorkDriveLink.length, 0);
-  assert.equal((await setup({ env: {} }).call(ADA, 'GET', '/api/workdrive/token')).status, 503);
+  assert.equal((await setup({ env: {} }).mac('GET', '/api/workdrive/token')).status, 503);
 });
 
 test('disconnect: revokes at Zoho (best effort), deletes the row, forgets the cached token', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
   await connected(s);
-  await s.call(ADA, 'GET', '/api/workdrive/token');
+  await s.mac('GET', '/api/workdrive/token');
   assert.equal((await s.call(ADA, 'POST', '/api/workdrive/disconnect')).status, 403);
   const r = await s.call(ADA, 'POST', '/api/workdrive/disconnect', { headers: PAGE });
   assert.deepEqual(r.body, { ok: true });
   assert.ok(s.calls.some((c) => c.url.startsWith('https://accounts.zoho.in/oauth/v2/token/revoke?token=RT1')));
   assert.equal(s.backend.tables.WorkDriveLink.length, 0);
-  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/token')).body.code, 'not_connected');
+  assert.equal((await s.mac('GET', '/api/workdrive/token')).body.code, 'not_connected');
   assert.deepEqual((await s.call(ADA, 'POST', '/api/workdrive/disconnect', { headers: PAGE })).body, { ok: true }, 'again is fine');
 });
 

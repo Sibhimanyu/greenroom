@@ -32,6 +32,7 @@ const { makeLibrary } = require('./library');
 const { makeWorkDrive } = require('./workdrive');
 const { makeConnections } = require('./connections');
 const { makePackages } = require('./packages');
+const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
 
@@ -66,12 +67,14 @@ const fanout = dsEnv
   : makeLocalFanout();
 const cohost = makeCohost({ requireSignIn: true, fanout, onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }) });
 if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) => console.error('data streams not started: ' + (e && e.message ? e.message : String(e)))); }, 3000).unref();
-const workdrive = makeWorkDrive({ auth, libFor });
+// grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
+const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
+const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
 const connections = makeConnections({ auth, libFor });
-const packages = makePackages({ libFor, workdrive });
+const packages = makePackages({ libFor, workdrive, grants });
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
-const library = makeLibrary({ auth, libFor, packages, publisher, crewFor: (...codes) => cohost.crewOf(...codes) });
+const library = makeLibrary({ auth, libFor, packages, publisher, grants, crewFor: (...codes) => cohost.crewOf(...codes) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -123,6 +126,7 @@ async function thumbStream(req, res, url, id) {
 async function api(req, res, url) {
   lastReq = req;
   publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
+  grants.sweep(req).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
   const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
   if (pv) return previewStream(req, res, url, pv[1]);
   const th = /^\/api\/library\/sessions\/([0-9m]{1,24})\/thumb\/?$/.exec(url.pathname);

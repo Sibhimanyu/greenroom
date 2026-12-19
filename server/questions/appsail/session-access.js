@@ -19,6 +19,10 @@
 //   access.sharedCount(sessionId, me) -> people besides the owner and me
 //   access.grantedTo(me) -> [{session, role}]   sessions shared with my email (the Sessions list)
 //   access.revokeAll(sessionId)                 every access row of a session (a package-only session going away)
+//   access.editFor(row, grant) -> {state, message}   what the reader can do (W162): owner 'active'; Can edit = the grant's state (grants.js) with its words; everyone else 'view'
+//   access.people rows also carry edit:{state, message} (the owner's wording); access.pendingRemovals(row) -> [{email, message}] (removed from Greenroom, WorkDrive access still going)
+//   makeSessionAccess({ lib, onChange }): onChange(sessionId, email|null) is awaited after share, unshare, a role change and seedCrew (grants.js checks WorkDrive; it never throws)
+const GR = require('./grant-rules');
 const MAX_PEOPLE = 50;
 const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
 const normEmail = (e) => (typeof e === 'string' && EMAIL_RE.test(e.trim()) ? e.trim().toLowerCase() : '');
@@ -31,7 +35,8 @@ const roleOf = (r) => (r === 'operator' ? 'operator' : 'moderator');
 const accessRole = (r) => (r === 'edit' ? 'editor' : 'invited');
 const canEditRole = (role) => role === 'owner' || role === 'editor';
 
-function makeSessionAccess({ lib }) {
+function makeSessionAccess({ lib, onChange = null }) {
+  const notify = async (sessionId, email) => { if (onChange) { try { await onChange(String(sessionId), email || null); } catch (_) { /* a WorkDrive hiccup never fails the share */ } } };
   const crewRole = (row, who) => {
     const email = normEmail(who.email);
     const c = parseCrew(row.crew).find((x) => email && normEmail(x.email) === email);
@@ -50,7 +55,7 @@ function makeSessionAccess({ lib }) {
     }
     const isOwner = role === 'owner';
     return {
-      userId: who.userId, role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor' || crewRole(row, who) === 'operator',
+      userId: who.userId, email: normEmail(who.email), role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor' || crewRole(row, who) === 'operator',
       canRemove: isOwner, canSetVideo: isOwner, canManagePackage: isOwner,
     };
   }
@@ -63,6 +68,7 @@ function makeSessionAccess({ lib }) {
       if (!was) await lib.insert('LibAccess', { session: sessionId, email, role, invited_by: byUserId });
       else if (was.role === 'crew' && role === 'editor' && was.id) await lib.update('LibAccess', was.id, { role });
     }
+    await notify(sessionId, null);
   }
 
   async function share(row, grant, rawEmail, mode) {
@@ -75,9 +81,11 @@ function makeSessionAccess({ lib }) {
     if (!have) {
       if (people.length >= MAX_PEOPLE) return err(409, 'This session is shared with the most people it can be (' + MAX_PEOPLE + ').');
       await lib.insert('LibAccess', { session: row.id, email, role, invited_by: grant.userId });
+      if (role === 'editor') await notify(row.id, email);
     } else if ((have.role === 'invited' || have.role === 'editor') && have.role !== role) {
       if (!grant.isOwner) return err(403, 'Only the host can change what someone can do.');
       await lib.update('LibAccess', have.id, { role });
+      await notify(row.id, email);
     }
     return out(200, { ok: true });
   }
@@ -90,10 +98,28 @@ function makeSessionAccess({ lib }) {
     if (!have) return out(200, { ok: true });
     if (have.role === 'owner') return err(400, 'The owner stays.');
     await lib.remove('LibAccess', have.id);
+    await notify(row.id, email);
     return out(200, { ok: true });
   }
 
-  const people = async (row, me) => (await lib.select('LibAccess', { session: row.id })).map((a) => ({ email: a.email, role: a.role, canEdit: canEditRole(a.role), mine: String(a.invited_by) === me.userId }));
+  async function editOf(row, role, email, who) {
+    if (role === 'owner') return { state: 'active', message: '' };
+    if (role !== 'editor') return { state: 'view', message: '' };
+    const g = (await lib.select('LibGrant', { session: String(row.id), email }))[0];
+    const state = g ? g.state : 'applying';
+    return { state, message: GR.message(state, { owner: row.owner_name, code: g ? g.code : '', email, who }) };
+  }
+  const editFor = (row, grant) => editOf(row, grant.role, normEmail(grant.email || ''), 'self');
+  const people = async (row, me) => {
+    const rows = await lib.select('LibAccess', { session: row.id });
+    const out = [];
+    for (const a of rows) out.push({ email: a.email, role: a.role, canEdit: canEditRole(a.role), mine: String(a.invited_by) === me.userId, edit: await editOf(row, a.role, a.email, 'owner') });
+    return out;
+  };
+  async function pendingRemovals(row) {
+    const have = new Set((await lib.select('LibAccess', { session: row.id })).map((a) => a.email));
+    return (await lib.select('LibGrant', { session: String(row.id), state: 'removing' })).filter((g) => !have.has(g.email)).map((g) => ({ email: g.email, message: GR.message('removing', { email: g.email, who: 'owner' }) }));
+  }
 
   async function sharedCount(sessionId, me) {
     const own = normEmail(me.email);
@@ -109,7 +135,7 @@ function makeSessionAccess({ lib }) {
     for (const a of await lib.select('LibAccess', { session: String(sessionId) })) await lib.remove('LibAccess', a.id);
   }
 
-  return { grantFor, seedCrew, share, unshare, people, sharedCount, grantedTo, revokeAll };
+  return { grantFor, seedCrew, share, unshare, people, sharedCount, grantedTo, revokeAll, editFor, pendingRemovals };
 }
 
 module.exports = { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, accessRole, canEditRole, MAX_PEOPLE };

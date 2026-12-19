@@ -14,7 +14,8 @@
 //   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
 //   LibSession (code, owner_id, owner_name, owner_email, title, started, ended, youtube_id, crew, timeline Long Text, optional until made)
-//   LibAccess  (session, email, role owner|crew|invited, invited_by)
+//   LibAccess  (session, email, role owner|crew|invited|editor, invited_by)
+//   LibGrant   (session, email, user_id, zoho_email, perm_id, state, code, tries, next_at, checked, updated)  WorkDrive edit grants (grants.js); rows say edit:{state,message}
 // Notes, questions and reactions are read from the questions tables by the session's code and its time window when the page asks;
 // private messages are cut down to the chats the reader was in (A6).
 const crypto = require('node:crypto');
@@ -59,7 +60,7 @@ function summary(row, mine, role) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publisher = null, clock = Date.now }) {
+function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publisher = null, grants = null, clock = Date.now }) {
   async function save({ lib, access, me, body, headers, store, now }) {
     const code = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
     if (!/^[0-9]{6}$/.test(code)) return err(400, 'bad code');
@@ -104,6 +105,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
       const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now, canEdit: canEditRole(r.role) });
       r.hasPackage = v.hasPackage;
       r.canEdit = canEditRole(r.role);
+      r.edit = await access.editFor(raw.get(String(r.id)), { role: r.role, email: me.email });
       if (v.cloud) r.cloud = v.cloud;
       if (r.mine) r.sharedCount = await access.sharedCount(r.id, me);
     }
@@ -166,9 +168,11 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     };
     const v = await copies.view(row, { mine: grant.isOwner, me, now, canEdit: grant.canEdit });
     body.session.hasPackage = v.hasPackage; body.session.canEdit = grant.canEdit;
+    body.session.edit = await access.editFor(row, grant);
     if (v.cloud) body.session.cloud = v.cloud;
     if (grant.isOwner) body.session.sharedCount = await access.sharedCount(row.id, me);
     if (canShare) body.people = await access.people(row, me);
+    if (grant.isOwner) { const gone = await access.pendingRemovals(row); if (gone.length) body.pendingRemovals = gone; }
     return out(200, body);
   }
 
@@ -181,7 +185,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
     const lib = libFor(req);
-    const access = makeSessionAccess({ lib });
+    const access = makeSessionAccess({ lib, onChange: grants ? grants.changed(req) : null });
     const copies = makeCloudCopies({ lib, thumbFor: packages && packages.thumbFor });
     if (isPk) {
       if (!packages) return err(404, 'not found');

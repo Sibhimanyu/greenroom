@@ -529,6 +529,22 @@
     if (p.type === "note") { const b = $("noteBox"); if (!noteDraft) { noteDraft = p.args.text; if (b && !b.value) { b.value = p.args.text; grow(b); } } }
     else if (p.type === "dm") { const to = p.args.to; if (!dmDrafts[to]) { dmDrafts[to] = p.args.text; const b = $("dmBox"); if (b && dmPeer === to && !b.value) { b.value = p.args.text; grow(b); } } }
   }
+  // ---------- sections (docs/specs/sections.md SC7): operators and the host start one by hand; the Mac starts them by itself when the presenter changes.
+  let secDraft = "", secSlot = 0;
+  function openSection() {
+    if (!R.canSection(myRole()) || !state || sheet) return;
+    secDraft = ""; secSlot = 0; recMenu = false; openSheet({ kind: "section" });
+  }
+  async function startSection() {
+    const b = $("secBox"), name = R.cleanSectionName(b && b.value), slot = secSlot, held = !(R.recordWords(state).on && macUp());
+    const r = await api("POST", "/" + code + "/section", R.sectionCall(uid(), name, slot, recs));
+    if (!r.ok) {
+      if (R.isSigninRefusal(r.status, r.body)) { knownSigned = false; closeSheet(); showSignin(false); return; }
+      return toast((r.status === 403 ? R.NEEDS_SECTION : r.body && r.body.error) || "That did not go through.", true);
+    }
+    if (r.body && r.body.section) onRecord(r.body.section);
+    closeSheet(); toast(held || (r.body && r.body.held) ? R.SECTION_HELD : "Section started.");
+  }
   const grow = (t) => { if (!t) return; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 132) + "px"; };
   async function send(type, args) {
     const key = R.actionKey(type, args);
@@ -936,7 +952,7 @@
       const up = macUp();
       const conn = connState !== "live" ? '<span class="conn off">' + ic("alert", "sm") + '<span class="t">' + (connState === "problem" ? "Can’t reach the server" : "Reconnecting…") + "</span></span>"
         : up ? '<span class="conn on-d"><i></i>Mac connected</span>' : '<span class="conn off">' + ic("alert", "sm") + '<span class="t">Mac offline</span></span>';
-      return back + '<button type="button" class="ibtn side-toggle" data-local="sidetoggle" aria-label="Toggle sidebar" aria-expanded="' + sideOpen + '">' + ic("panel") + '</button><div class="ttl"><h1>' + esc(title) + '</h1><span class="tsub">' + titleHtml(st, "top") + '</span></div><span class="sp"></span><div class="top-r">' + SEC.upchip() + pipBtn + conn + SEC.air(st) + "</div>";
+      return back + '<button type="button" class="ibtn side-toggle" data-local="sidetoggle" aria-label="Toggle sidebar" aria-expanded="' + sideOpen + '">' + ic("panel") + '</button><div class="ttl"><h1>' + esc(title) + '</h1><span class="tsub">' + titleHtml(st, "top") + '</span></div><span class="sp"></span><div class="top-r">' + SEC.upchip() + SEC.secnow(st) + pipBtn + conn + SEC.air(st) + "</div>";
     },
     // The record control: status, then (operators) Record / Pause / Resume and a chevron with Stop and Clip.
     air(st) {
@@ -953,9 +969,19 @@
       const main = '<button type="button" class="seg" ' + (act ? 'data-act="' + act + '" ' + (act === "setPaused" ? 'data-args="' + esc(JSON.stringify(actArgs)) + '" ' : "") : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
       const chev = '<button type="button" class="seg chev" data-local="recmenu" aria-label="More recording actions" aria-haspopup="menu" aria-expanded="' + recMenu + '"' + (off ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("chevD", "sm") + "</button>";
       const cl = R.clipState(state);
-      const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" class="danger" data-local="confirm" data-val="stop"' + (c.stopEnabled ? "" : " disabled") + ">" + ic("stop", "sm") + "<span>Stop recording…</span></button>" +
+      const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>New section</span></button>" + '<button type="button" role="menuitem" class="danger" data-local="confirm" data-val="stop"' + (c.stopEnabled ? "" : " disabled") + ">" + ic("stop", "sm") + "<span>Stop recording…</span></button>" +
         (R.can(myRole(), "clip") ? '<button type="button" role="menuitem" data-act="clip" data-args=\'{"minutes":2}\'' + (cl.available && macUp() ? "" : ' disabled title="' + esc(macUp() ? cl.reason : R.MAC_WAIT) + '"') + ">" + ic("scissors", "sm") + "<span>Clip last 2 min</span></button>" : "") + "</div>" : "";
       return '<span class="air-wrap"><span class="air ' + cls + (hasT ? " has-t" : "") + '">' + status + main + chev + "</span>" + menu + "</span>";
+    },
+    // Sections (docs/specs/sections.md SC7, SC8): "Now: <name>", or the held name until the recording starts.
+    secnow(st) {
+      const rw = R.recordWords(st), n = R.sectionNow(recs, R.recordMs(st, offset, Date.now()), rw.on && macUp());
+      if (!n) return "";
+      return '<span class="secnow' + (n.held ? " held" : "") + '" role="status" title="' + esc(n.held ? R.SECTION_HELD : "The section the recording is in") + '"><span class="k">' + (n.held ? "Next" : "Now") + ':</span> <b>' + esc(n.name) + "</b></span>";
+    },
+    secbtn(cls) {
+      if (!R.canSection(myRole())) return "";
+      return '<button type="button" class="b ' + (cls || "sm") + '" data-local="sectionopen" title="' + (macDown() ? R.MAC_WAIT : "Start a new section (S)") + '"' + (macDown() ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>New section</span></button>";
     },
     upchip() {
       if (isMod() || !recv || !recv.hidden || recv.phase !== "uploading") return "";
@@ -1000,7 +1026,7 @@
       const add = upload ? '<div class="drop"><b>' + esc(upload.name) + "</b><span>" + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>"
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
       const rw = R.recordWords(st);
-      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span></span>" : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
+      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span></span>" : "") + '<span class="sp"></span>' + SEC.secbtn("sm") + '<span class="muted ago" data-ago></span></div>' + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
         '<div class="card lay"><div class="sec-h" style="margin:0 0 8px"><h3>Layout</h3></div><div class="lopts">' + cards + "</div></div></div>" +
         '<div class="sec" style="margin-top:24px"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
     },
@@ -1414,6 +1440,13 @@
         (R.can(myRole(), "joinCard") ? Sw("Join card", !!state.showJoinCard, "setJoinCard", { on: !state.showJoinCard }) + '<p class="small">' + esc(joinCardSub(state)) + "</p>" : "") + (state.questionsLink ? B("Copy link", { local: "copy", val: state.questionsLink, cls: "wide big" }) : "") + (R.can(myRole(), "startFresh") ? H("Start fresh\u2026", "startFresh") : "") };
     }
     if (sheet.kind === "emoji") return { title: "Pick a reaction", html: '<p class="small">Slot ' + ((slotPick || 0) + 1) + " of 5. If you pick one that is already there, the two swap.</p>" + '<div class="egrid">' + R.AUDIENCE_PICKS.map((e) => '<button type="button" class="eb' + (e === rx.emoji[slotPick] ? " on" : "") + '" data-local="emojiuse" data-val="' + esc(e) + '" aria-label="' + esc(e) + '">' + e + "</button>").join("") + '</div><input id="emojiBox" class="note" type="text" autocomplete="off" placeholder="Or type any emoji" aria-label="Type any emoji" style="margin-top:12px"><p id="emojiMsg" class="small err-t" role="status"></p><button type="button" class="b pri big wide" data-local="emojitype">Use it</button>' };
+    if (sheet.kind === "section") {
+      const rolling = R.recordWords(state).on && macUp(), pr = R.sectionPresenters(state);
+      const chips = pr.length ? '<p class="small">Name it after a presenter, or type a name.</p><div class="secpick">' + pr.map((x) => '<button type="button" class="b" data-local="sectionpick" data-val="' + esc(x.name) + '" data-slot="' + (x.slot || "") + '">' + esc(x.name) + "</button>").join("") + "</div>" : "";
+      return { title: "New section", html: '<p class="small">' + esc(rolling ? "It starts now, at " + R.formatClock(R.recordMs(state, offset, Date.now())) + " in the recording." : R.SECTION_HELD) + "</p>" + chips +
+        '<input id="secBox" class="note" type="text" maxlength="' + R.SECTION_NAME_MAX + '" autocomplete="off" enterkeyhint="done" placeholder="' + esc(R.sectionDefaultName(recs)) + '" aria-label="Section name" value="' + esc(secDraft) + '">' +
+        '<button class="b pri big wide" data-local="sectionstart">Start section</button>' };
+    }
     if (sheet.kind === "kbhelp") return { title: "Keyboard shortcuts", html: R.KEY_HELP.map((k) => '<div class="kbrow"><kbd>' + esc(k[0]) + "</kbd><span>" + esc(k[1]) + "</span></div>").join("") };
     if (sheet.kind === "note") {
       const n = notesNow().find((x) => x.id === sheet.id); if (!n) return null;
@@ -1563,6 +1596,9 @@
       if (el.dataset.local === "pipmini") { pipMini = !pipMini; return update(true); }
       if (el.dataset.local === "piphide") { pipHidden = true; return update(true); }
       if (el.dataset.local === "recmenu") { recMenu = !recMenu; return update(true); }
+      if (el.dataset.local === "sectionopen") return openSection();
+      if (el.dataset.local === "sectionpick") { secSlot = +el.dataset.slot || 0; const b = $("secBox"); if (b) { b.value = v; b.focus(); } return; }
+      if (el.dataset.local === "sectionstart") return startSection();
       if (el.dataset.local === "stagetab") { stageTab = v; return update(true); }
       if (el.dataset.local === "titleedit") return startTitle(v);
       if (el.dataset.local === "audon") return audienceSet({ enabled: !rx.enabled });
@@ -1815,6 +1851,12 @@
       const tag = ev.target && ev.target.tagName, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag || "") || (ev.target && ev.target.isContentEditable);
       const onBtn = (ev.key === "Enter" || ev.key === " ") && /^(BUTTON|A|SUMMARY)$/.test(tag || "");
       if (!typing && !onBtn) { const a = R.keyAction(ev.key, { meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey }); if (a && (a !== "cancel" || qEdit || qReply || qSel)) { ev.preventDefault(); return keyDo(a); } }
+    }
+    if (ev.target && ev.target.id === "secBox") { if (ev.key === "Enter") { ev.preventDefault(); return startSection(); } return; }
+    // Key S: New section, outside text fields. The Questions workspace keeps S for "show on screen" (its own keys win there).
+    if (state && page !== "questions" && !apOpen && !sheet && !hc && !(recv && !recv.hidden)) {
+      const tg = ev.target && ev.target.tagName, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tg || "") || (ev.target && ev.target.isContentEditable);
+      if (R.sectionKey(ev.key, { meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey }, typing, myRole())) { ev.preventDefault(); return openSection(); }
     }
     const id = ev.target && ev.target.id;
     if (id === "noteBox" || id === "dmBox" || id === "nEditBox") {

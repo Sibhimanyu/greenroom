@@ -5,6 +5,11 @@
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
   let ctx = null, d = null, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
+  // Sections (docs/specs/sections.md): `sec` is the section helper (sections.js); `partId` the section a part-mode viewer is watching; `span` its start, end and the clip's lead.
+  let sec = null, partId = "", span = null, partTimer = 0, shareOpen = null;
+  const partOn = () => R.isPart(d);
+  const partStartSec = () => (partOn() && span ? span.startMs / 1000 : 0);
+  const canSeekNow = () => partOn() || R.videoSource(d.session) !== "none";
   let wdConnected, tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
 
   // ---- the YouTube player (IFrame API from www.youtube.com, the frame itself from youtube-nocookie.com). Without the API the plain embed still plays; notes just do not seek.
@@ -45,12 +50,13 @@
     const macBtn = () => editButton("btn primary");
     const unplayable = () => { vid = null; stopTick(); cloudNote = R.UNPLAYABLE; say("This recording can’t play in the browser", canEditInApp() ? "Open it in Greenroom." : "Ask " + hostName() + " for edit access to open it in Greenroom.", macBtn()); };
     say("Loading the video…", "");
-    const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview");
+    const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview" + (partOn() && partId ? "?source=" + encodeURIComponent("section:" + partId) : ""));
     const attach = (p) => {
       if (!R.canPlayHere(p.type, (t) => document.createElement("video").canPlayType(t))) { unplayable(); return; }
       const v = el("video", { controls: true, playsinline: true, preload: "metadata", "aria-label": "Session video" });
       if (p.poster) v.poster = p.poster;
       let expires = p.expiresAt, retried = false;
+      if (partOn()) { const x = R.partChoices(d).find((c) => c.id === partId); span = x ? R.partSpan(x, p) : null; v.addEventListener("loadedmetadata", () => { if (span && span.lead > 0 && v.currentTime < span.lead) v.currentTime = span.lead; }, { once: true }); }
       v.src = p.url;
       v.addEventListener("loadedmetadata", refreshModel); v.addEventListener("durationchange", refreshModel); v.addEventListener("play", startTick); v.addEventListener("pause", stopTick); v.addEventListener("ended", stopTick); v.addEventListener("seeked", markNow);
       v.addEventListener("error", async () => {
@@ -67,16 +73,25 @@
     };
     ask().then((r) => {
       if (r.status === 200 && r.body.url) { attach(r.body); return; }
+      if (partOn()) {
+        const x = R.partChoices(d).find((c) => c.id === partId), st = R.partState(r.status, r.body);
+        cloudNote = st === "pending" ? R.partPending(x) : "This part can’t be played right now.";
+        say(st === "pending" ? R.partPending(x) : "This part isn’t available", st === "pending" ? "Their feedback is below. The video appears here by itself." : (r.body && r.body.error) || "Reload to try again.");
+        if (st === "pending") { clearTimeout(partTimer); partTimer = setTimeout(() => { if (frame.isConnected) { span = null; mountCloudAgain(); } }, R.PART_POLL_MS); }
+        return;
+      }
       cloudNote = "There is no video to play yet.";
       const why = r.body && r.body.code === "owner_not_connected" ? r.body.error : r.body && r.body.code === "no_video" ? "This cloud copy has no video the browser can play." : "Couldn’t load the video. Reload to try again.";
       say("Video not available", why, d.session.cloud && d.session.cloud.ready ? macBtn() : null);
     });
   }
+  let partHost = null;
+  function mountCloudAgain() { if (partHost && partHost.isConnected) { partHost.replaceChildren(); mountCloud(partHost); } }
   const startTick = () => { stopTick(); tickTimer = setInterval(markNow, 250); };
   const stopTick = () => { clearInterval(tickTimer); tickTimer = 0; };
   const ready = () => !!vid || (!!player && playerReady && !!player.getCurrentTime);
-  const nowTime = () => (vid ? vid.currentTime : player.getCurrentTime());
-  const videoDuration = () => { try { if (vid) return Number.isFinite(vid.duration) ? vid.duration : 0; if (player && playerReady && player.getDuration) return Number(player.getDuration()) || 0; } catch (_) {} return 0; };
+  const nowTime = () => (vid ? (partOn() && span ? R.partNow(vid.currentTime, span) : vid.currentTime) : player.getCurrentTime());
+  const videoDuration = () => { try { if (partOn() && span) return span.len; if (vid) return Number.isFinite(vid.duration) ? vid.duration : 0; if (player && playerReady && player.getDuration) return Number(player.getDuration()) || 0; } catch (_) {} return 0; };
   const pauseVideo = () => { if (vid) vid.pause(); else if (player && playerReady) player.pauseVideo(); };
   const playVideo = () => { if (vid) { const p = vid.play(); if (p && p.catch) p.catch(() => {}); } else if (player && playerReady) player.playVideo(); };
   const isPlaying = () => (vid ? !vid.paused : !!(player && playerReady && player.getPlayerState && player.getPlayerState() === 1));
@@ -84,6 +99,10 @@
   function watchDuration() { clearInterval(durTimer); let n = 0; durTimer = setInterval(() => { refreshModel(); if (videoDuration() > 0 || ++n > 40) clearInterval(durTimer); }, 500); }
   function markNow() {
     if (!ready()) return;
+    if (vid && partOn() && span) {   // inside a section: stop at its end, never show what lies before it
+      if (R.partAtEnd(vid.currentTime, span) && !vid.paused) { vid.pause(); vid.currentTime = span.lead + span.len; }
+      else if (R.partBefore(vid.currentTime, span)) vid.currentTime = span.lead;
+    }
     const t = nowTime();
     if (tl) tl.setTime(t);
     // "Play this section": the video stops when it reaches the end of the range (within a quarter second), or when it was taken somewhere else.
@@ -101,7 +120,7 @@
     if (vid || cloudNote) {
       if (cloudNote) { if (!scrub) Sh.toast(cloudNote); return; }
       if (vid.readyState === 0 && !vid.currentSrc) { if (!scrub) Sh.toast("The video is still loading."); return; }
-      vid.currentTime = sec; if (!scrub) playVideo(); markNow(); return;
+      vid.currentTime = partOn() && span ? R.partSeek(sec, span) : sec; if (!scrub) playVideo(); markNow(); return;
     }
     if (!player || !playerReady) { if (!scrub) Sh.toast(R.videoSource(d.session) === "none" ? "There is no video to jump in yet." : "The video is still loading."); return; }
     player.seekTo(sec, true); if (!scrub) player.playVideo(); if (tl) tl.setTime(sec);
@@ -110,21 +129,30 @@
   function togglePlay() { if (!ready()) { Sh.toast(cloudNote || "The video is still loading."); return; } if (isPlaying()) pauseVideo(); else playVideo(); }
 
   // ---- the timeline under the video: one model of everything with a place in the video, rebuilt when the real length is known
-  function refreshModel() {
+  function refreshModel(force) {
     if (!tl || !d) return;
     const dur = videoDuration();
-    if (model && Math.abs(dur - lastDur) < 1 && (dur === 0) === (lastDur === 0)) return;
+    if (!force && model && Math.abs(dur - lastDur) < 1 && (dur === 0) === (lastDur === 0)) return;
     lastDur = dur;
-    model = R.buildModel(d, dur > 0 ? { duration: dur } : {});
-    tl.setModel(model, d.reactions && d.reactions.total ? R.heat(d.reactions.buckets, model.duration) : null);
+    let buckets = d.reactions && d.reactions.buckets;
+    if (partOn()) {
+      // A part viewer's timeline is the picked section alone: time 0 is its start.
+      const x = R.partChoices(d).find((c) => c.id === partId), sp = x ? R.partSpan(x, span ? { startMs: span.startMs, endMs: span.endMs, clipStartMs: span.clipStartMs } : null) : null;
+      if (sp && sp.len > 0) { model = R.clipModel(R.buildModel(d, {}), R.viewerScope(d), { id: x.id, startMs: sp.startMs, endMs: sp.endMs, lead: span ? span.lead : sp.lead }); buckets = R.clipBuckets(buckets, sp); }
+      else model = R.buildModel(d, {});
+    } else model = R.buildModel(d, dur > 0 ? { duration: dur } : {});
+    tl.setModel(model, d.reactions && d.reactions.total ? R.heat(buckets, model.duration) : null);
     if (selected) tl.select(selected, null);
     tl.setTime(ready() ? nowTime() : 0);
     if (tabSelect) tabSelect(activeTab, false);
   }
   function timelinePanel() {
     const m0 = R.buildModel(d, {});
-    if (!m0.items.length && !(d.reactions && d.reactions.total)) { tl = null; model = null; return null; }
-    tl = window.GreenroomTimeline.create({ seek, toggle: togglePlay, playSection, onSelect: (ref, mark) => selectRef(ref, mark), canSeek: R.videoSource(d.session) !== "none" });
+    if (!m0.items.length && !(sec && sec.plan.canAdd) && !(d.reactions && d.reactions.total)) { tl = null; model = null; return null; }
+    const plan = R.sectionEditPlan(d.session.you.role, d.canShare);
+    tl = window.GreenroomTimeline.create({ seek, toggle: togglePlay, playSection, onSelect: (ref, mark) => selectRef(ref, mark), canSeek: canSeekNow(),
+      canEditSections: plan.canEdit && !partOn() && !!sec, sectionMove: (sid, edge, secs) => sec && sec.move(sid, edge, secs), sectionAct: (k, it) => sec && sec.act(k, it), sectionActions: (it) => (sec ? sec.actions(it) : []),
+      barExtra: () => (sec && plan.canAdd && !partOn() ? sec.barExtra() : null) });
     lastDur = -1; model = null; refreshModel();
     return tl.el;
   }
@@ -225,7 +253,8 @@
       group.append(b);
     }
     if (s.you.role !== "owner") acts.append(el("span", { class: "badge" }, s.hasPackage ? R.roleLabel(s.you.role) : "Shared with you"));
-    if (s.cloud) acts.prepend(Sh.cloudBadge(s));
+    if (s.cloud && !R.viewerScope(d)) acts.prepend(Sh.cloudBadge(s));
+    if (R.viewerScope(d)) acts.prepend(el("span", { class: "badge part" }, "Part of this session"));
     // Upload to YouTube (docs/specs/youtube-publish.md): the owner and Can edit people, once the cloud copy is ready; the server copies it from WorkDrive.
     if (s.hasPackage && (s.you.role === "owner" || s.canEdit) && typeof window.mountYouTubePublish === "function") {
       const yt = el("button", { class: "btn", type: "button" }, ctx.icon("video"), "Upload to YouTube");
@@ -247,15 +276,21 @@
       el("div", { class: "shead" }, el("div", { class: "t" }, h1, meta), acts));
   }
 
-  function shareDialog(opener) {
+  function shareDialog(opener, pre) {
     Sh.dialog("Share “" + d.session.title + "”", (body) => {
+      shareOpen = true;
       const plan = R.sharePlan(d.session.you.role, d.canShare);
       const msg = el("p", { class: "msg", role: "status" });
       const list = el("ul", { class: "list", "aria-label": "People with access" });
       const drawPeople = () => {
         list.replaceChildren();
         for (const p of d.people || []) {
-          const li = el("li", null, Sh.avatar("", p.email), el("div", { class: "grow" }, el("b", null, p.email), el("span", null, R.roleLabel(p.role === "invited" && p.canEdit ? "editor" : p.role))));
+          const li = el("li", null, Sh.avatar("", p.email), el("div", { class: "grow" }, el("b", null, p.email), el("span", null, R.roleLabel(p.role === "invited" && p.canEdit ? "editor" : p.role)), R.scopeLine(p, R.sectionList(d)) ? el("span", { class: "scopeline" }, R.scopeLine(p, R.sectionList(d))) : null));
+          if (plan.canChangeScope && p.role === "invited" && !p.canEdit && R.sectionList(d).length) {
+            const ch = el("button", { class: "btn small", type: "button", "aria-label": "Change what " + p.email + " sees" }, "Change");
+            ch.addEventListener("click", () => scopeChange(p, ch));
+            li.append(ch);
+          }
           if (plan.canRemove && p.role !== "owner") {
             const rm = el("button", { class: "btn small", type: "button", "aria-label": "Remove " + p.email }, "Remove");
             rm.addEventListener("click", async () => {
@@ -273,20 +308,50 @@
         const emails = el("input", { class: "field", type: "text", inputmode: "email", placeholder: "Add emails, separated by commas", "aria-label": "Email addresses to share with", autocomplete: "off", spellcheck: "false" });
         const role = el("select", { class: "field", "aria-label": "Access" }, el("option", { value: "view" }, "Can view"), el("option", { value: "edit" }, "Can edit"));
         const add = el("button", { class: "btn primary", type: "submit" }, "Share");
+        const secList = R.sectionList(d);
+        let draft = R.scopeDraft(null);
+        if (pre && pre.section) draft = { mode: "sections", ids: [pre.section], video: "part" };
+        if (pre && pre.email) emails.value = pre.email;
+        const seeBox = el("div", { class: "seebox" });
+        const drawSee = () => {
+          seeBox.replaceChildren();
+          if (!plan.canScope || !secList.length) return;
+          if (role.value === "edit") { seeBox.append(el("p", { class: "muted" }, "Can edit people see the whole session.")); return; }
+          seeBox.append(window.GreenroomSections.scopeEditor({ sections: secList, draft, role: role.value, onChange: (nd) => { draft = nd; } }));
+        };
+        role.addEventListener("change", drawSee); drawSee();
         const form = el("form", { class: "row", novalidate: true }, emails, role, add);
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
           const p = R.parseEmails(emails.value);
           if (!p.valid.length) { msg.textContent = p.invalid.length ? p.invalid[0] + " is not an email address." : "Type an email address."; msg.className = "msg err"; return; }
+          const bad = R.scopeError(draft, role.value);
+          if (bad && plan.canScope && secList.length) { msg.textContent = bad; msg.className = "msg err"; return; }
           add.disabled = true; const failed = [];
-          for (const email of p.valid) { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email, role: role.value }); if (r.status !== 200) failed.push(r.body.error || email); }
+          const scope = plan.canScope && secList.length ? R.scopeBody(draft, role.value) : null;
+          for (const email of p.valid) { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email, role: role.value, ...(scope ? { scope } : {}) }); if (r.status !== 200) failed.push(r.body.error || email); }
           add.disabled = false;
           await reload(); drawPeople();
           if (failed.length) { msg.textContent = failed[0]; msg.className = "msg err"; }
           else { emails.value = ""; msg.textContent = (p.invalid.length ? "Skipped " + p.invalid.join(", ") + ". " : "") + "Shared with " + R.plural(p.valid.length, "person", "people") + "."; msg.className = "msg"; }
         });
-        body.append(form);
+        body.append(form, seeBox);
         setTimeout(() => emails.focus(), 0);
+      }
+      // The owner changes what an existing Can view person sees (SC14): a small dialog on top of this one, then the list is read again.
+      function scopeChange(p, opener2) {
+        Sh.dialog("What " + p.email + " sees", (b2, close2) => {
+          let dr = R.scopeDraft(p); const m2 = el("p", { class: "msg", role: "status" });
+          b2.append(window.GreenroomSections.scopeEditor({ sections: R.sectionList(d), draft: dr, role: "view", onChange: (nd) => { dr = nd; } }), m2);
+          const save = el("button", { class: "btn primary", type: "button" }, "Save");
+          save.addEventListener("click", async () => {
+            const bad = R.scopeError(dr, "view"); if (bad) { m2.textContent = bad; m2.className = "msg err"; return; }
+            save.disabled = true;
+            const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email: p.email, role: "view", scope: R.scopeBody(dr, "view", true) });
+            if (r.status === 200) { await reload(); close2(); drawPeople(); } else { save.disabled = false; m2.textContent = (r.body && r.body.error) || "Couldn’t save. Try again."; m2.className = "msg err"; }
+          });
+          b2.append(el("div", { class: "row" }, save));
+        }, opener2);
       }
       body.append(msg, el("p", { class: "muted" }, plan.canInvite ? "They see it when they sign in to Greenroom with that email. Can edit lets them save new versions from the Mac editor and share it onward." + (plan.canRemove ? "" : " Only the host removes people or changes what they can do.") : "Only the host and people who can edit can add people."), list);
       drawPeople();
@@ -298,6 +363,18 @@
     const s = d.session, owner = d.session.you.role === "owner";
     const box = el("section", { "aria-label": "Video" });
     vid = null; cloudNote = "";
+    if (partOn()) {
+      // Only their part (SC13, SC17): the section's own clip, never YouTube. Several sections: a picker.
+      const ch = R.partChoices(d);
+      if (!ch.some((c) => c.id === partId)) partId = ch.length ? ch[0].id : "";
+      if (ch.length > 1) {
+        const pick = el("select", { class: "field partpick", "aria-label": "Section to watch" }, ...ch.map((c) => el("option", { value: c.id, selected: c.id === partId ? true : null }, c.name)));
+        pick.addEventListener("change", () => { partId = pick.value; span = null; selected = null; render(); });
+        box.append(el("div", { class: "tools" }, pick));
+      }
+      const host = el("div"); box.append(host); partHost = host; span = null; mountCloud(host);
+      return box;
+    }
     if (R.videoSource(s) === "cloud") { mountCloud(box); return box; }
     if (cloudOnly() && !s.youtubeId) {
       const st = R.cloudInfo(s);
@@ -432,8 +509,9 @@
     const placed = it.seek !== null;
     const by = model ? new Map(model.items.map((x) => [x.ref, x])) : new Map();
     // A placed item shows its place in the video; one with no reliable place shows the time of day, and says why it is not on the timeline.
-    const time = placed ? R.clock(it.seek) : R.timeOf(it.at);
-    const span = placed && it.end !== null && it.end !== undefined ? R.spanLabel(it.seek, it.end) : "";
+    const ps = partStartSec(), seekAt = placed ? it.seek - ps : null;
+    const time = placed ? R.clock(seekAt) : R.timeOf(it.at);
+    const span = placed && it.end !== null && it.end !== undefined ? R.spanLabel(seekAt, it.end - ps) : "";
     const extra = it.kind === "note" ? [R.emoji(it.reactions)].filter(Boolean) : it.kind === "question" ? [it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean) : [];
     const kindWord = it.kind === "note" ? (span ? "Feedback section" : "Feedback") : it.kind === "question" ? "Question" : "Clip";
     const kids = [el("span", { class: "tm", title: placed ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, kindWord + (span ? " · " + span : "")), el("span", { class: "x" }, it.text),
@@ -444,7 +522,7 @@
     main.addEventListener("click", () => {
       const x = by.get(it.ref), m = x && x.marks[0] ? x.marks[0] : null;
       selectRef(it.ref, m);
-      if (placed && canSeek) seek(it.seek);
+      if (placed && canSeek) seek(seekAt);
     });
     // The relations the model found: where it sits inside another item, and what a range holds. Each chip selects the other item.
     if (model && placed) {
@@ -455,17 +533,17 @@
         node.append(row);
       }
     }
-    if (placed && canSeek) nowItems.push({ seek: it.seek, node });
+    if (placed && canSeek) nowItems.push({ seek: seekAt, node });
     return node;
   }
   function tabBody(tab) {
     nowItems = [];
-    const canSeek = R.videoSource(d.session) !== "none";
+    const canSeek = canSeekNow();
     const wrap = el("div", { class: "tabbody" });
     const none = (t) => wrap.append(el("p", { class: "none" }, t));
     if (tab === "timeline" || tab === "questions" || tab === "notes" || tab === "clips") {
       const kind = { questions: "question", notes: "note", clips: "clip" }[tab];
-      const all = R.timeline(d).filter((x) => tab === "timeline" || x.kind === kind);
+      const all = R.timeline(d).filter((x) => (tab === "timeline" || x.kind === kind) && (!partOn() || !span || R.inPart(x.seek, span)));
       if (!all.length) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
       for (const it of all) wrap.append(itemNode(it, canSeek));
       if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Select an item to jump the video to it. Items with a time of day have no place in the video."));
@@ -492,7 +570,7 @@
   }
   function tabsPanel() {
     if (cloudOnly()) return el("section", { class: "panel", "aria-label": "Session content" }, el("div", { class: "tabbody" }, el("p", { class: "none" }, "This session has no live-room feedback or questions; it is a saved editable session.")));
-    const tabs = R.tabs(d);
+    const tabs = R.tabs(d).filter((t) => !(partOn() && t.id === "reactions"));
     if (!tabs.some((t) => t.id === activeTab)) activeTab = "timeline";
     const bar = el("div", { class: "tabsbar", role: "tablist", "aria-label": "Session content" });
     const panel = el("div", { role: "tabpanel", id: "tabpanel", tabindex: "0", "aria-labelledby": "tab-" + activeTab });
@@ -519,11 +597,18 @@
   function render() {
     const c = ctx.content;
     document.title = d.session.title + " - Greenroom";
-    tl = null; model = null; tabSelect = null; stopAt = null; clearInterval(durTimer); clearTimeout(rendersTimer);
+    tl = null; model = null; tabSelect = null; stopAt = null; clearInterval(durTimer); clearTimeout(rendersTimer); clearTimeout(partTimer); partHost = null;
+    if (sec) sec.stop();
+    sec = null;
+    if (window.GreenroomSections && !R.viewerScope(d) && R.sectionEditPlan(d.session.you.role, d.canShare).canEdit) {
+      sec = window.GreenroomSections.create({ id, role: d.session.you.role, canShare: d.canShare, getList: () => d.sections || [], getTime: () => (ready() ? nowTime() : 0),
+        toast: (t, bad) => Sh.toast(t, bad), setList: (list) => { d.sections = list; if (tl) refreshModel(true); else if (list.length) render(); }, onShareWith: (email, sid) => shareDialog(null, { email, section: sid }), limitMs: () => (model ? Math.round(model.duration * 1000) : null) });
+      sec.start();
+    }
     const left = el("div", { class: "left" }, videoPanel());
     const tlp = timelinePanel(); if (tlp) left.append(tlp);
-    if (d.session.cloud) left.append(cloudPanel());
-    if (d.session.cloud && R.isReady(d.session)) left.append(rendersPanel(), versionsPanel());
+    if (d.session.cloud && !R.viewerScope(d)) left.append(cloudPanel());
+    if (d.session.cloud && R.isReady(d.session) && !R.viewerScope(d)) left.append(rendersPanel(), versionsPanel());
     c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));
   }
   async function reload() { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id)); if (r.status === 200) d = r.body; return r.status; }

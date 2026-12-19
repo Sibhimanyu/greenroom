@@ -1,0 +1,24 @@
+/* Sections on the session page (docs/specs/sections.md). Tokens only: lime-tint is a fill, green text is --green-text. */
+.chip.lane-sections.on .sw { background: var(--lime-tint); box-shadow: inset 0 0 0 2px var(--green-text); border-radius: 3px; }
+.mk.section { top: 6px; height: calc(var(--row) + 6px); min-width: 10px; border-radius: 7px; text-align: left; overflow: hidden; border-color: var(--green-text); color: var(--green-text); background: var(--lime-tint); }
+.mk.section.tone1 { background: var(--soft2); border-color: var(--deep); color: var(--ink); }
+.mk.section .tx { padding: 0 12px; line-height: calc(var(--row) + 2px); }
+.mk.section .h { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; touch-action: none; }
+.mk.section .h::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 4px; width: 2px; border-radius: 1px; background: var(--green-text); opacity: .55; }
+.mk.section .h.start { left: 0; }
+.mk.section .h.end { right: 0; }
+.mk.section:hover .h::after, .mk.section.sel .h::after { opacity: 1; }
+.tl-lane.lane-sections { height: calc(var(--row) + 18px); }
+.tl-detail .btn.danger-link { color: var(--danger); border-color: var(--danger-line); }
+.badge.part { background: var(--lime-tint); color: var(--green-text); }
+.partpick { max-width: 100%; }
+.seebox { margin-top: 10px; }
+.seewhat { border: 1.5px solid var(--line-strong); border-radius: 10px; padding: 10px 14px 12px; margin: 0; min-width: 0; background: var(--soft); }
+.seewhat legend { padding: 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.seewhat .opt { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.seewhat .opt input { width: 16px; height: 16px; accent-color: var(--green-text); }
+.seewhat .opt .when { margin-left: auto; font-size: 12px; color: var(--faint); }
+.seewhat .secs { margin: 2px 0 6px 26px; padding-left: 12px; border-left: 2px solid var(--line); }
+.seewhat .vmode { margin-left: 26px; padding-top: 6px; border-top: 1px dashed var(--line-strong); }
+.scopeline { display: block; color: var(--green-text); font-size: 12.5px; font-weight: 700; }
+@media (max-width: 760px) { .mk.section .h { width: 18px; } .seewhat .opt { min-height: 44px; } }

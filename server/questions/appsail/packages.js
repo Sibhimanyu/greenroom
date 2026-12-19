@@ -23,6 +23,7 @@ const R = require('./packages-rules');
 const S = require('./package-state');
 const { fromOurPage } = require('./auth');
 const { makeSessionAccess, normEmail } = require('./session-access');
+const { makeCloudCopies } = require('./cloud-copies');
 const { WdError } = require('./workdrive');
 const { Readable, Transform } = require('node:stream');
 
@@ -130,7 +131,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   }
 
   // ---- rows
-  const packageOf = async (lib, sessionId) => (await lib.select('LibPackage', { session: String(sessionId) }))[0] || null;
+  const copiesOf = (lib) => makeCloudCopies({ lib });
   const writeGate = (me, headers) => (me.deviceId || fromOurPage(headers) ? null : err(403, 'forbidden'));
 
   async function create({ lib, me, body, headers, now }) {
@@ -166,7 +167,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   }
   async function lifecycle(event, { lib, me, row, body, headers, req, now }) {
     const g = writeGate(me, headers); if (g) return g;
-    const pkg = await packageOf(lib, row.id);
+    const pkg = await copiesOf(lib).of(row.id);
     if (!pkg) return err(404, 'not found');
     const b = body || {};
     const data = { totalBytes: b.totalBytes, doneBytes: b.doneBytes };
@@ -215,9 +216,10 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   // The caller's own packages (GET /api/library/packages): what the Mac asks to see what it has in the cloud.
   async function mine({ lib, me, now = clock() }) {
     const rows = await lib.select('LibPackage', { owner_id: me.userId });
+    const copies = copiesOf(lib);
     const packages = [];
     for (const p of rows) {
-      const versions = (await lib.select('LibVersion', { session: String(p.session) })).length;
+      const versions = (await copies.versions(p.session)).length;
       const shared = await makeSessionAccess({ lib }).sharedCount(p.session, me);
       packages.push({ id: String(p.session), ...S.cloudView(p, now, true), title: p.title || '', versions, sharedCount: shared });
     }
@@ -226,9 +228,10 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   }
 
   async function info({ lib, row, grant, now = clock() }) {
-    const pkg = await packageOf(lib, row.id);
+    const copies = copiesOf(lib);
+    const pkg = await copies.of(row.id);
     if (!pkg) return out(200, { package: null, versions: [] });
-    const versions = await lib.select('LibVersion', { session: String(row.id) });
+    const versions = await copies.versions(row.id);
     versions.sort((a, b) => num(b.saved) - num(a.saved));
     return out(200, {
       package: { title: pkg.title || row.title, ownerName: row.owner_name || '', updated: num(pkg.updated), size: num(pkg.size), lengthSeconds: num(pkg.length_s), canEdit: grant.canEdit, ready: S.isLive(pkg), state: S.derive(pkg, now).state },
@@ -237,8 +240,8 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   }
 
   async function access({ lib, row, body, req, now }) {
-    const pkg = await packageOf(lib, row.id);
-    if (!pkg || !S.isLive(pkg)) return err(404, 'not found');
+    const pkg = await copiesOf(lib).live(row.id);
+    if (!pkg) return err(404, 'not found');
     const paths = R.cleanPaths(body && body.paths);
     if (paths === false) return err(400, 'Those file names are not allowed.');
     const t = await owner(row, req);
@@ -258,8 +261,8 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   const hasAccess = async (lib, row, c) => !!(await makeSessionAccess({ lib }).grantFor(row, { userId: c.u, email: c.e }));
   const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
   async function preview({ lib, me, row, req, now }) {
-    const pkg = await packageOf(lib, row.id);
-    if (!pkg || !S.isLive(pkg)) return err(404, 'There is no cloud copy to play.', 'no_package');
+    const pkg = await copiesOf(lib).live(row.id);
+    if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
     const t = await owner(row, req);
     const files = await tree(t, pkg.folder_id);
     const pick = R.pickPreview(files);
@@ -287,8 +290,8 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     const lib = libFor(req);
     const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
     if (!row || !(await hasAccess(lib, row, c))) return bad(404, 'not found');   // access is checked again on every request
-    const pkg = await packageOf(lib, row.id);
-    if (!pkg || !S.isLive(pkg)) return bad(404, 'not found');
+    const pkg = await copiesOf(lib).live(row.id);
+    if (!pkg) return bad(404, 'not found');
     let t;
     try { t = await owner(row, req); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
     let files;
@@ -353,8 +356,8 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
     const lib = libFor(req);
     const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
     if (!row || !(await hasAccess(lib, row, c))) return bad(404, 'not found');
-    const pkg = await packageOf(lib, row.id);
-    if (!pkg || !S.isLive(pkg) || String(pkg.poster_id) !== String(c.f)) return bad(404, 'not found');
+    const pkg = await copiesOf(lib).live(row.id);
+    if (!pkg || String(pkg.poster_id) !== String(c.f)) return bad(404, 'not found');
     const mine = thumbsLive.get(String(c.u)) || 0;
     if (mine >= THUMBS_PER_USER || thumbsTotal >= THUMBS_TOTAL) return { ...bad(429, 'Too many pictures at once.'), headers: { 'Content-Type': 'application/json', 'Retry-After': '1', 'Cache-Control': 'no-store' } };
     thumbsLive.set(String(c.u), mine + 1); thumbsTotal++;
@@ -385,8 +388,8 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   async function saveVersion({ lib, me, row, grant, body, headers, req, now }) {
     const g = writeGate(me, headers); if (g) return g;
     if (!grant.canEdit) return err(403, 'You can view this session but not save changes to it.');
-    const pkg = await packageOf(lib, row.id);
-    if (!pkg || !S.isLive(pkg)) return err(404, 'not found');
+    const pkg = await copiesOf(lib).live(row.id);
+    if (!pkg) return err(404, 'not found');
     const text = body && body.text;
     if (typeof text !== 'string' || !text || text.length > R.MAX_VERSION_CHARS) return err(400, 'That version is empty or too large.');
     if (!allowVersion(me.userId, now)) return err(429, 'Slow down a little, then try again.');
@@ -406,7 +409,7 @@ function makePackages({ libFor, workdrive, fetch = globalThis.fetch, clock = Dat
   }
   async function remove({ lib, me, row, body, headers, req }) {
     const g = writeGate(me, headers); if (g) return g;
-    const pkg = await packageOf(lib, row.id);
+    const pkg = await copiesOf(lib).of(row.id);
     if (!pkg) return out(200, { ok: true });
     if (body && body.deleteCopy === true && pkg.folder_id) {
       const t = await owner(row, req);

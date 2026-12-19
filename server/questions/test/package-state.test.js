@@ -63,11 +63,7 @@ test('derive: ready only with a commit; a ready copy being updated stays ready; 
   assert.deepEqual([S.derive({ folder_id: 'F', updated: T0 }, T0 + 5).ready, S.derive({ folder_id: '', created: T0 }, T0 + 5).state], [true, 'pending']);
   assert.equal(S.derive(row('ready', { committed: 0 }), T0).ready, false);
 });
-test('words and verifyCommit', () => {
-  assert.equal(S.words({ state: 'uploading', percent: 42 }), 'Uploading 42%');
-  assert.equal(S.words({ state: 'canceled' }), 'Upload canceled');
-  assert.equal(S.words({ state: 'stale' }), "Upload didn't finish");
-  assert.equal(S.words({ state: 'ready' }), 'In the cloud');
+test('verifyCommit', () => {
   const tree = [{ path: 'greenroom-share.json', id: 'm', size: 50 }, { path: 'Take.mp4', id: 'v', size: 900 }, { path: 'poster.jpg', id: 'p', size: 30 }];
   const ok = S.verifyCommit([{ path: 'greenroom-share.json', id: 'm', size: 50 }, { path: 'Take.mp4', id: 'v', size: 900 }, { path: 'poster.jpg', id: 'p', size: 30, poster: true }], tree);
   assert.deepEqual(ok, { ok: true, posterId: 'p' });

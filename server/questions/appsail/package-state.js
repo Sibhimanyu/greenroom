@@ -80,16 +80,6 @@ function cloudView(row, now, mine) {
   };
 }
 
-// The words for a state, shared by the web (and mirrored on the Mac).
-function words(view) {
-  if (view.state === 'uploading') return view.percent == null ? 'Uploading' : `Uploading ${view.percent}%`;
-  if (view.state === 'canceled') return 'Upload canceled';
-  if (view.state === 'failed') return "Upload didn't finish";
-  if (view.state === 'stale') return "Upload didn't finish";
-  if (view.state === 'pending') return 'Waiting for the Mac app to start uploading';
-  return 'In the cloud';
-}
-
 // Does a commit's manifest match what WorkDrive holds? `claimed`: [{path,id,size}] (manifest file, main video, poster) from the Mac;
 // `tree`: [{path,id,size}] from WorkDrive. -> {ok, posterId} or {ok: false, reason}.
 const MANIFEST_NAME = 'greenroom-share.json';
@@ -108,4 +98,4 @@ function verifyCommit(claimed, tree) {
   return { ok: true, posterId };
 }
 
-module.exports = { STALE_MS, STATES, TRANSITIONS, MANIFEST_NAME, stored, isLive, derive, apply, cloudView, words, verifyCommit, percentOf };
+module.exports = { STALE_MS, STATES, TRANSITIONS, MANIFEST_NAME, stored, isLive, derive, apply, cloudView, verifyCommit, percentOf };

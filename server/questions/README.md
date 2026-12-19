@@ -67,7 +67,7 @@ A missing table or column keeps the value in memory and logs once. Optional envi
 
 ## Accounts and the session library (`/api/account`, `/api/library`)
 
-Spec: `docs/specs/accounts.md` A1 to A8. Same origin as the pages (no CORS): the web uses the Catalyst session cookie plus the header `X-Greenroom: 1` on every change; the Mac uses `Authorization: Bearer <device token>`. Code: `appsail/auth.js` (who is signed in, the device link, devices), `appsail/library.js` (saved sessions, sharing), `appsail/session-access.js` (who may do what with a saved session), `appsail/libstore.js` (tables with the memory fallback), `store.js` `lib` (the Data Store side).
+Spec: `docs/specs/accounts.md` A1 to A8. Same origin as the pages (no CORS): the web uses the Catalyst session cookie plus the header `X-Greenroom: 1` on every change; the Mac uses `Authorization: Bearer <device token>`. Code: `appsail/auth.js` (who is signed in, the device link, devices), `appsail/library.js` (saved sessions, sharing), `appsail/session-access.js` (who may do what with a saved session), `appsail/cloud-copies.js` (a session's cloud copy as the lists show it), `appsail/libstore.js` (tables with the memory fallback), `store.js` `lib` (the Data Store side).
 
 | Who | Call | Answer |
 |---|---|---|

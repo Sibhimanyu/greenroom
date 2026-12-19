@@ -30,6 +30,11 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout,
     pending.add(code);
     setTimer(() => send(code), coalesceMs);
   }
+  // A named event to every audience stream at once (no coalescing): a live value with its value in it (session-ledger.md L7).
+  function push(code, event, data) {
+    const frame = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
+    for (const e of listeners.get(code) || []) if (!e.host) { try { e.res.write(frame); } catch (_) { /* gone */ } }
+  }
   function subscribe(code, res, { ip = 'unknown', host = false } = {}) {
     const set = listeners.get(code) || new Set();
     const audienceIn = () => [...set].filter((e) => !e.host);
@@ -41,7 +46,9 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout,
       if (oldest) { oldest.drop(); oldest.res.end && oldest.res.end(); }
     }
     const entry = { res, host, ip, drop: null };
-    const beat = setInterval(() => res.write(': keep-alive\n\n'), heartbeatMs);
+    // A browser's EventSource never sees an SSE comment, so an audience page could not tell a live stream from a dead one (2026-12-18: a
+    // question did not show until a reload). Audience streams get a named `ping` the page watches; the Mac's stream (host) keeps the comment.
+    const beat = setInterval(() => res.write(host ? ': keep-alive\n\n' : 'event: ping\ndata: ' + JSON.stringify({ t: Date.now() }) + '\n\n'), heartbeatMs);
     if (beat.unref) beat.unref();
     entry.drop = () => {
       clearInterval(beat);
@@ -52,9 +59,11 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout,
     set.add(entry); listeners.set(code, set);
     if (!host) { total++; perIp.set(ip, (perIp.get(ip) || 0) + 1); }
     res.on('close', entry.drop);
+    // The live values at once, so a page that connects (or comes back) starts right.
+    if (!host) { const live = payload(code) || {}; if (live.live) for (const k of Object.keys(live.live)) res.write('event: live\ndata: ' + JSON.stringify({ key: k, ...live.live[k] }) + '\n\n'); }
     return true;
   }
-  return { notify, subscribe, count: () => total };
+  return { notify, push, subscribe, count: () => total };
 }
 
 module.exports = { makeBus, MAX_PER_IP, MAX_PER_SESSION, MAX_TOTAL };

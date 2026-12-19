@@ -32,8 +32,15 @@ function votesQuery(questionIds, limit = BATCH) {
 
 // The crew's notes and messages of a session (CrewNote, CrewMessage: one row per version, all carry `code`).
 const CREW_TABLES = ['CrewNote', 'CrewMessage'];
+// The session ledger (docs/specs/session-ledger.md): events and live state, also keyed by `code`.
+const LEDGER_TABLES = ['SessionEvent', 'SessionState'];
+// The ledger's `code` column holds the SESSION KEY: the QSession ROWID in base 36 (same as appsail/ledger-rules.js sessionKey), never the room code.
+const isLedgerKey = (k) => /^[0-9a-z]{1,16}$/.test(String(k));
+function sessionKey(rowId) { try { return /^[0-9]{1,20}$/.test(String(rowId)) ? BigInt(String(rowId)).toString(36) : ''; } catch (_) { return ''; } }
 function crewRowsQuery(table, code, limit = BATCH) {
-  if (!CREW_TABLES.includes(table) || !isCode(code)) throw new Error('bad crew query');
+  const ledger = LEDGER_TABLES.includes(table);
+  if (!CREW_TABLES.includes(table) && !ledger) throw new Error('bad crew query');
+  if (!(ledger ? isLedgerKey(code) : isCode(code))) throw new Error('bad crew query');
   return `SELECT ROWID FROM ${table} WHERE code = '${code}' LIMIT 0, ${limit}`;
 }
 // A table or column that was never created by hand (Development before the tables exist): nothing to delete there, not a failure.
@@ -52,4 +59,4 @@ function chunk(list, size = DELETE_CHUNK) {
 
 const shouldContinue = (remainingMs) => remainingMs > STOP_WHEN_LEFT_MS;
 
-module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, keptQuery, questionsQuery, votesQuery, crewRowsQuery, isMissingTable, CREW_TABLES, chunk, shouldContinue, isCode, isRowId };
+module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, keptQuery, questionsQuery, votesQuery, crewRowsQuery, isMissingTable, CREW_TABLES, LEDGER_TABLES, sessionKey, isLedgerKey, chunk, shouldContinue, isCode, isRowId };

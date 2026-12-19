@@ -152,12 +152,14 @@
   /* ---------- the room ---------- */
   var code = null, timer = null, live = null, sseOpen = false, voted = {}, busy = false, everyone = false;
   var seenV = null;   // the view version of the last list read (events carry the same number)
+  var lastEvt = 0, wd = null, reopen = null, attempt = 0, wasDown = false;   // the stream's watchdog
   var last = [], order = 'top', ul = $('list'), items = {};
 
   // Stop everything that belongs to the current session: poll, stream, pending list.
   function teardown() {
     clearTimeout(timer); timer = null;
     if (live) { live.close(); live = null; }
+    clearInterval(wd); wd = null; clearTimeout(reopen); reopen = null; attempt = 0; wasDown = false;
     sseOpen = false; code = null; busy = false; seenV = null;
     if (typeof inviteCard !== 'undefined' && inviteCard) inviteCard.hidden = true;
     applyReactions(null); closeSheet(true);
@@ -342,11 +344,29 @@
 
   function openStream() {
     if (!window.EventSource || live || body.classList.contains('closed')) return;
+    clearTimeout(reopen); reopen = null;
+    lastEvt = Date.now();
+    if (!wd) wd = setInterval(watchdog, 5000);
     live = new EventSource(API + '/api/questions/session/' + code + '/stream');
-    live.onopen = function () { sseOpen = true; };
     var mine = live;
+    var heard = function () { if (live === mine) lastEvt = Date.now(); };
+    live.onopen = function () {
+      if (live !== mine) return;
+      sseOpen = true; lastEvt = Date.now(); attempt = 0;
+      // Back after a gap: say so is over, and read the list once (the values arrive with the stream's first frames).
+      if (wasDown) { wasDown = false; setOffline(false); refresh(); }
+    };
+    live.addEventListener('ping', heard);
+    // A live value comes WITH its value: apply it, fetch nothing (session-ledger.md L7).
+    live.addEventListener('live', function (ev) {
+      if (live !== mine) return;
+      heard();
+      var d = null; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d && d.key) applyLive(d.key, d.value);
+    });
     live.addEventListener('change', function (ev) {
       if (live !== mine) return;
+      heard();
       // The event carries the session's version. A page that already holds it has nothing new to read.
       var v = null, d = {}; try { d = JSON.parse(ev.data) || {}; v = d.v; } catch (e) {}
       // The reactions and the session's name ride on the event, and apply at once (they do not move the list's version).
@@ -355,7 +375,36 @@
       if (typeof v === 'number' && v === seenV) return;
       refresh();
     });
-    live.onerror = function () { sseOpen = false; };
+    live.onerror = function () {
+      if (live !== mine) return;
+      sseOpen = false;
+      // The browser retries by itself while it can; once it gives up (CLOSED) we open it again ourselves, with backoff.
+      if (live.readyState === 2) restartStream();
+    };
+  }
+  // Dead or closed: show "Reconnecting\u2026" and open it again after a pause that grows (1 s to 15 s).
+  function restartStream() {
+    if (live) { live.onerror = null; live.close(); live = null; }
+    sseOpen = false; wasDown = true; setOffline(true);
+    clearTimeout(reopen);
+    reopen = setTimeout(function () { reopen = null; openStream(); }, G.backoff(attempt++, Math.random()));
+  }
+  function watchdog() {
+    if (!live || body.classList.contains('closed')) return;
+    if (G.streamStale(lastEvt, Date.now())) restartStream();   // 45 s of silence: the server pings every 20 s, so this one is dead
+  }
+  window.addEventListener('online', function () { if (live && G.streamStale(lastEvt, Date.now(), 25000)) restartStream(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && live && G.streamStale(lastEvt, Date.now(), 25000)) restartStream(); });
+
+  // What the server pushed as a live value: the question on screen (with its words), the session's name. Others are not shown on this page.
+  function applyLive(key, v) {
+    if (!v) return;
+    if (key === 'title' && typeof v.title === 'string') applyTitle(v.title);
+    else if (key === 'question') {
+      var r = G.liveShown(last, v);
+      last = r.list; render();
+      if (!r.known) refresh();   // a question this page has not read yet: read the list once
+    }
   }
 
   function refresh() {

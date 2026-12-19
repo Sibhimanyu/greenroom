@@ -29,9 +29,11 @@ function fakeStore() {
     async setEveryoneSees(c, on) { s.sessions[c].everyone_sees = on; },
     async countSessionQuestions(c) { return Object.values(s.qs).filter((q) => q.session_code === c).length; },
     async listFeatured(c) { return Object.values(s.qs).filter((q) => q.session_code === c && q.status === 'shown'); },
-    async insertCrewRecord(code, item) { if (s.memoryOnly) return false; s.rows.push({ code, item: JSON.parse(JSON.stringify(item)) }); return true; },
-    async listCrewRecords(code) { return s.rows.filter((r) => r.code === code).map((r) => JSON.parse(JSON.stringify(r.item))); },
-    async deleteCrewRecords() {},
+    async insertSessionEvent(key, ev) { if (s.memoryOnly) return false; const seq = s.rows.length + 1; s.rows.push({ code: key, item: JSON.parse(JSON.stringify({ ...ev, seq })) }); return { seq }; },
+    async listSessionEvents(key, { after = 0 } = {}) { return s.rows.filter((r) => r.code === key && r.item.seq > after).map((r) => JSON.parse(JSON.stringify(r.item))); },
+    async upsertSessionState() { return true; },
+    async listSessionState() { return []; },
+    async deleteSessionLedger() {},
   });
 }
 let n = 0;

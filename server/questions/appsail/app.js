@@ -22,6 +22,8 @@ const { makeStage } = require('./stage');
 const { serveStatic } = require('./static');
 const { readBody, readRaw } = require('./body');
 const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
+const { makeLocalFanout, makeRelayFanout } = require('./fanout');
+const { makeDataStreamsChannel, enabledFromEnv } = require('./datastreams-channel');
 const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
 const { makeLib, makeMemory } = require('./libstore');
@@ -33,7 +35,8 @@ const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
 const reactions = makeReactions();
 // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
-const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code) }) });
+// It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
+const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code) }) });
 const limits = makeLimits();
 const stage = makeStage();
 // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
@@ -41,7 +44,24 @@ const libMemory = makeMemory();
 const libFor = (req) => makeLib({ backend: storeFor(req).lib, memory: libMemory });
 const auth = makeAuth({ libFor });
 // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
-const cohost = makeCohost({ requireSignIn: true });
+// Between AppSail instances, what happened is relayed through ONE Catalyst Data Streams channel, server to server (browsers never subscribe to it): set
+// DATASTREAMS_CHANNEL_ID and DATASTREAMS_USER_ID (session-ledger.md "Scale"). Unset: this process only, which is right while AppSail runs one instance.
+let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
+const dsEnv = enabledFromEnv();
+const instanceId = require('node:crypto').randomBytes(6).toString('hex');
+const fanout = dsEnv
+  ? makeRelayFanout({
+    instanceId,
+    channel: makeDataStreamsChannel({
+      ...dsEnv,
+      sdk: () => ({ ...require('@zcatalyst/datastreams') }),
+      getApp: async () => { if (!lastReq) throw new Error('no request yet'); return require('@zcatalyst/auth').zcAuth.init(lastReq); },
+    }),
+    onResync: () => cohost.refreshAll(),
+  })
+  : makeLocalFanout();
+const cohost = makeCohost({ requireSignIn: true, fanout, onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }) });
+if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) => console.error('data streams not started: ' + (e && e.message ? e.message : String(e)))); }, 3000).unref();
 const workdrive = makeWorkDrive({ auth, libFor });
 const packages = makePackages({ libFor, workdrive });
 const library = makeLibrary({ auth, libFor, packages, crewFor: (...codes) => cohost.crewOf(...codes) });
@@ -79,6 +99,7 @@ async function previewStream(req, res, url, id) {
 }
 
 async function api(req, res, url) {
+  lastReq = req;
   const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
   if (pv) return previewStream(req, res, url, pv[1]);
   // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session

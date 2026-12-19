@@ -1,0 +1,182 @@
+'use strict';
+// The session ledger's pure decisions (docs/specs/session-ledger.md). No I/O, no clock, no randomness.
+// An EVENT is one version of a timeline item: {seq, eid, kind, ver, cid, by:{id,name,role}, to, at, take_ms, end_ms, take_no, data, deleted}.
+// A RECORD is the page-facing view of the latest version of a note or a message (crew-catalyst-sync.md K2.2): same shapes as before.
+
+const DATA_MAX = 10000;                 // SessionEvent.data and SessionState.value are text(10000)
+const PAGE_KINDS = ['note', 'message']; // what the crew page's record stream and records answers carry (it knows nothing else yet)
+const PRODUCER_KINDS = ['rec.start', 'rec.pause', 'rec.resume', 'rec.stop'];   // what the Mac may send through POST /event in phase 1
+const STATE_KEYS = ['joinCard', 'question', 'recording', 'title'];
+const MAX_EVENT_BODY_DATA = 2000;
+
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+const posOrNull = (v) => { const n = num(v); return n === null || v === '' || n < 0 ? null : n; };
+
+// ---- the session's key (session-ledger.md "Scale"): the QSession ROWID in base 36 (at most 13 characters, so it fits varchar16), never the
+// room code (codes are reused over time). Without a row id (tests, a store with none) the code stands in.
+function sessionKey(session) {
+  const id = session && session.id != null ? String(session.id) : '';
+  if (/^[0-9]{1,20}$/.test(id)) { try { return BigInt(id).toString(36); } catch (_) { /* fall through */ } }
+  return session && session.code ? String(session.code) : '';
+}
+const isKey = (k) => typeof k === 'string' && /^[0-9a-z]{1,16}$/.test(k);
+// The cursor is the row's ROWID (a bigint). Pages keep it as a JS number, so it must be a safe integer; a ROWID past 2^53 is the open item
+// in the spec (it would need string cursors). Returns the number, or null when it is not safe.
+const toSeq = (rowid) => { const n = Number(rowid); return Number.isSafeInteger(n) && n > 0 ? n : null; };
+
+// ---- records <-> events
+// `actor` is who made THIS version (an edit by the host is the host's version of someone else's note): it is the event's `by`. A note's own
+// author rides in `data.author`.
+function eventFromRecord(rec, { ver = 1, cid = '', actor = null } = {}) {
+  if (rec.kind === 'message') {
+    return { seq: rec.seq, eid: rec.id, kind: 'message', ver, cid, by: { ...rec.from }, to: rec.to, at: rec.at, take_ms: null, end_ms: null, take_no: null, data: { text: rec.text }, deleted: false };
+  }
+  return {
+    seq: rec.seq, eid: rec.id, kind: 'note', ver, cid, by: { ...(actor || rec.by) }, to: '', at: rec.at,
+    take_ms: rec.take == null ? null : rec.take * 1000, end_ms: rec.takeEnd == null ? null : rec.takeEnd * 1000, take_no: null,
+    data: { author: { ...rec.by }, text: rec.text, editedAt: rec.editedAt == null ? null : rec.editedAt, reactions: rec.reactions || {} }, deleted: rec.deleted === true,
+  };
+}
+function recordFromEvent(ev) {
+  const d = ev.data || {};
+  if (ev.kind === 'message') {
+    return { kind: 'message', seq: ev.seq, id: ev.eid, from: { ...ev.by }, to: ev.to, text: d.text || '', at: ev.at, cid: ev.cid || '' };
+  }
+  if (ev.kind === 'note') {
+    return {
+      kind: 'note', seq: ev.seq, id: ev.eid, by: { ...(d.author || ev.by) }, text: d.text || '', at: ev.at,
+      take: ev.take_ms == null ? null : Math.floor(ev.take_ms / 1000), takeEnd: ev.end_ms == null ? null : Math.floor(ev.end_ms / 1000),
+      editedAt: d.editedAt == null ? null : d.editedAt, deleted: ev.deleted === true, reactions: d.reactions || {}, cid: ev.cid || '',
+    };
+  }
+  // Any other kind: the generic form (host only in phase 1).
+  return { kind: ev.kind, seq: ev.seq, id: ev.eid, ver: ev.ver, cid: ev.cid || '', by: { ...ev.by }, ...(ev.to ? { to: ev.to } : {}), at: ev.at,
+    take: ev.take_ms == null ? null : ev.take_ms / 1000, takeEnd: ev.end_ms == null ? null : ev.end_ms / 1000, take_no: ev.take_no == null ? null : ev.take_no,
+    data: ev.data || {}, deleted: ev.deleted === true };
+}
+
+// Who may read an event: the host sees all; a private message only its two people; every other kind everybody on the crew.
+function visibleTo(ev, personId, isHost) {
+  if (isHost) return true;
+  if (ev.kind === 'message') return ev.by.id === personId || ev.to === personId;
+  return true;
+}
+const isPageKind = (ev) => PAGE_KINDS.includes(ev.kind);
+
+// ---- the data column
+// What is stored must fit 10,000 characters (Data Store Text). Notes can outgrow it through reactions: drop the reactors' names first (ids
+// stay), then whole reactions from the end. If the WORDS themselves do not fit they are cut, and `truncated: true` says so (the memory copy,
+// which the live crew sees, always keeps the full text). Returns the JSON text; always fits.
+function fitData(data) {
+  let text = JSON.stringify(data || {});
+  if (text.length <= DATA_MAX) return text;
+  const d = { ...(data || {}) };
+  if (d.reactions) {
+    d.reactions = Object.fromEntries(Object.entries(d.reactions).map(([k, v]) => [k, v.map((p) => ({ id: p.id }))]));
+    text = JSON.stringify(d);
+    const keys = Object.keys(d.reactions);
+    while (keys.length && text.length > DATA_MAX) { delete d.reactions[keys.pop()]; text = JSON.stringify(d); }
+    if (text.length <= DATA_MAX) return text;
+  }
+  if (typeof d.text === 'string') {
+    d.truncated = true;
+    const over = text.length - DATA_MAX + 16;
+    d.text = d.text.slice(0, Math.max(0, d.text.length - over));
+    text = JSON.stringify(d);
+    while (text.length > DATA_MAX && d.text.length) { d.text = d.text.slice(0, Math.floor(d.text.length * 0.9)); text = JSON.stringify(d); }
+  }
+  return text.length <= DATA_MAX ? text : JSON.stringify({ truncated: true });
+}
+const parseJson = (t) => { try { const o = typeof t === 'string' && t ? JSON.parse(t) : null; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (_) { return {}; } };
+
+// ---- rows <-> events (SessionEvent columns)
+function rowFromEvent(code, ev) {
+  const data = fitData(ev.data);
+  return {
+    code, seq: 0, eid: ev.eid, kind: ev.kind, ver: ev.ver, cid: ev.cid || '', by_id: ev.by.id, by_name: ev.by.name || '', by_role: ev.by.role || '',
+    to_id: ev.to || '', at: ev.at, ...(ev.take_ms == null ? {} : { take_ms: ev.take_ms }), ...(ev.end_ms == null ? {} : { end_ms: ev.end_ms }),
+    ...(ev.take_no == null ? {} : { take_no: ev.take_no }), data, deleted: ev.deleted === true,
+  };
+}
+function eventFromRow(x) {
+  return {
+    seq: toSeq(x.ROWID) || 0, eid: x.eid, kind: x.kind, ver: Number(x.ver) || 1, cid: x.cid || '', by: { id: x.by_id, name: x.by_name || '', role: x.by_role || '' },
+    to: x.to_id || '', at: Number(x.at) || 0, take_ms: posOrNull(x.take_ms), end_ms: posOrNull(x.end_ms), take_no: posOrNull(x.take_no),
+    data: parseJson(x.data), deleted: x.deleted === true || x.deleted === 'true',
+  };
+}
+
+// ---- recording time from the rec.* events (L4). `events` are any events; only rec.* count. Wall clock = the server's `at`.
+// Returns ms of recording at `wallMs` (running stretches only), or null when no take had started by then.
+function takeMsAt(events, wallMs) {
+  const recs = events.filter((e) => e.kind.startsWith('rec.') && e.at <= wallMs).sort((a, b) => a.seq - b.seq);
+  let total = 0, since = null, started = false;
+  for (const e of recs) {
+    if (e.kind === 'rec.start') { started = true; total = 0; since = e.at; }
+    else if (e.kind === 'rec.resume') { if (started && since === null) since = e.at; }
+    else if ((e.kind === 'rec.pause' || e.kind === 'rec.stop') && since !== null) { total += e.at - since; since = null; }
+  }
+  if (!started) return null;
+  return since !== null ? total + (wallMs - since) : total;
+}
+
+// ---- live state (L7)
+// What a state value must look like. Returns the cleaned value or null.
+function cleanState(key, v) {
+  if (!STATE_KEYS.includes(key) || !v || typeof v !== 'object') return null;
+  const t = (s, max) => (typeof s === 'string' ? s.slice(0, max) : '');
+  const who = (w) => (w && typeof w === 'object' ? { id: t(w.id, 64), name: t(w.name, 120), ...(w.role ? { role: t(w.role, 16) } : {}) } : null);
+  if (key === 'joinCard') return { on: v.on === true, by: who(v.by), at: num(v.at) || 0 };
+  if (key === 'question') return { id: v.id == null ? null : String(v.id).slice(0, 64), text: t(v.text, 400), by: who(v.by), at: num(v.at) || 0 };
+  if (key === 'title') return { title: t(v.title, 80), by: who(v.by) };
+  const state = ['off', 'on', 'paused'].includes(v.state) ? v.state : 'off';
+  return { state, takeStartedAt: num(v.takeStartedAt), pausedAt: num(v.pausedAt), pausedTotalMs: num(v.pausedTotalMs) || 0, macNow: num(v.macNow), at: num(v.at) || 0 };
+}
+// What the audience may see of a state value: no names of crew members.
+function publicState(key, v) {
+  if (!v) return null;
+  if (key === 'question') return { id: v.id, text: v.text, at: v.at };
+  if (key === 'joinCard') return { on: v.on, at: v.at };
+  if (key === 'title') return { title: v.title };
+  if (key === 'recording') return { state: v.state, takeStartedAt: v.takeStartedAt, pausedAt: v.pausedAt, pausedTotalMs: v.pausedTotalMs, macNow: v.macNow };
+  return null;
+}
+// The recording state the Mac's snapshot describes (null when it does not say).
+function recordingFromSnapshot(st, now) {
+  if (!st || typeof st !== 'object') return null;
+  const started = typeof st.takeStartedAt === 'number' ? st.takeStartedAt : null;
+  const rec = st.recording !== false && started !== null;
+  const paused = rec && typeof st.pausedAt === 'number';
+  return cleanState('recording', { state: !rec ? 'off' : paused ? 'paused' : 'on', takeStartedAt: rec ? started : null, pausedAt: paused ? st.pausedAt : null, pausedTotalMs: typeof st.pausedTotalMs === 'number' ? st.pausedTotalMs : 0, macNow: typeof st.macNow === 'number' ? st.macNow : null, at: now });
+}
+// Same meaning, ignoring `at`/`macNow` (they move on every snapshot): true when a push would tell the page nothing new.
+function sameState(key, a, b) {
+  if (!a || !b) return a === b;
+  const strip = (v) => { const { at, macNow, ...rest } = v; return JSON.stringify(rest); };
+  return strip(a) === strip(b);
+}
+
+// ---- POST /event (the Mac as a producer): {cid, kind, eid?, take_ms?, take_no?, data?}
+function validateProducerEvent(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'bad request' };
+  if (typeof body.cid !== 'string' || !/^[A-Za-z0-9_.:-]{1,64}$/.test(body.cid)) return { ok: false, error: 'bad cid' };
+  if (typeof body.kind !== 'string' || !PRODUCER_KINDS.includes(body.kind)) return { ok: false, error: 'unknown kind' };
+  const take_ms = body.take_ms === undefined || body.take_ms === null ? null : (Number.isFinite(body.take_ms) && body.take_ms >= 0 ? Math.floor(body.take_ms) : undefined);
+  if (take_ms === undefined) return { ok: false, error: 'bad take_ms' };
+  const take_no = body.take_no === undefined || body.take_no === null ? null : (Number.isInteger(body.take_no) && body.take_no >= 1 && body.take_no < 1000 ? body.take_no : undefined);
+  if (take_no === undefined) return { ok: false, error: 'bad take_no' };
+  let data = {};
+  if (body.data !== undefined) {
+    if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data) || JSON.stringify(body.data).length > MAX_EVENT_BODY_DATA) return { ok: false, error: 'bad data' };
+    data = body.data;
+  }
+  return { ok: true, cid: body.cid, kind: body.kind, take_ms, take_no, data };
+}
+
+// ---- SSE frames for state
+const stateFrame = (key, value, seq, at) => ({ key, value, seq, at });
+
+module.exports = {
+  sessionKey, isKey, toSeq, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
+  takeMsAt, cleanState, publicState, recordingFromSnapshot, sameState, validateProducerEvent, stateFrame,
+};

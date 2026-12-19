@@ -53,6 +53,20 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
           done[table === 'CrewNote' ? 'crewNotes' : 'crewMessages'] += ids.length;
         }
       }
+      // The session ledger's rows go with their session too; they are keyed by the session (its ROWID in base 36), not by the room code.
+      const key = R.sessionKey(s.ROWID);
+      if (key) {
+        for (const table of R.LEDGER_TABLES) {
+          for (;;) {
+            if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
+            let ids;
+            try { ids = rowsOf(await run(R.crewRowsQuery(table, key)), table).map((x) => String(x.ROWID)); } catch (e) { if (R.isMissingTable(e)) break; throw e; }
+            if (!ids.length) break;
+            await deleteAll(del, table, ids);
+            done.ledgerRows = (done.ledgerRows || 0) + ids.length;
+          }
+        }
+      }
       await del('QSession', [String(s.ROWID)]); done.sessions++; removedAny = true;
     }
     if (!removedAny && offset === offsetBefore) return done;   // never loop on rows that could not go

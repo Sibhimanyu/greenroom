@@ -6,6 +6,7 @@
 // through insertRow, never through a query.
 
 const catalyst = require('zcatalyst-sdk-node');
+const LR = require('./ledger-rules');
 
 // The Data Store refusing a column the table does not have yet (the columns are added by hand). The exact error shape is not
 // documented in this repo, so this is conservative: only an error whose code or message talks about a column that is
@@ -45,6 +46,17 @@ const crewMissing = (e) => isUnknownTable(e) || isUnknownColumn(e);
 const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess', 'WorkDriveLink', 'LibPackage', 'LibVersion'];
 const LIB_SAFE = /^[A-Za-z0-9@._+\-]{0,254}$/;
 function libError(e) { return crewMissing(e) ? Object.assign(new Error(e && e.message ? e.message : 'table missing'), { missingTable: true }) : e; }
+
+// A 429 (too many requests) from the Data Store is waited out and tried again, a few times, with growing pauses. Anything else is thrown at once.
+const isBusy = (e) => /\b429\b|too many requests|rate limit/i.test([e && e.code, e && e.statusCode, e && e.status, e && e.message].filter(Boolean).join(' '));
+async function withRetry(fn, { tries = 4, pause = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); } catch (e) {
+      if (!isBusy(e) || i >= tries - 1) throw e;
+      await pause(200 * 2 ** i + Math.floor(Math.random() * 100));
+    }
+  }
+}
 
 function storeFor(req) {
   const app = catalyst.initialize(req, { scope: 'admin' });
@@ -249,8 +261,8 @@ function storeFor(req) {
         });
       }
     },
-    // Every stored version of the session's records: [{record, cid, cidBy}], any order (the caller sorts by seq).
-    async listCrewRecords(code) {
+    // The OLD tables only (sessions that began before the ledger, session-ledger.md L9): [{record, cid, cidBy}], any order.
+    async listLegacyCrewRecords(code) {
       const items = [];
       for (const table of ['CrewNote', 'CrewMessage']) {
         for (let from = 0; ; from += 300) {
@@ -274,6 +286,97 @@ function storeFor(req) {
         }
       }
       return items;
+    },
+    // Every note and message of the session in the old record shape, from the old tables AND the ledger (the library's list and End-session save read this).
+    async listCrewRecords(code) {
+      const items = await this.listLegacyCrewRecords(code);
+      // The ledger is keyed by the session, not by the room code: find the session this code belongs to.
+      let key = '';
+      try { const row = (await this.getSession(code)) || (await this.getSessionByTeamCode(code)); key = row ? LR.sessionKey(row) : ''; } catch (_) { key = ''; }
+      if (key) for (const ev of await this.listSessionEvents(key)) if (LR.isPageKind(ev)) items.push({ record: LR.recordFromEvent(ev), cid: ev.cid || '', cidBy: ev.by.id });
+      return items;
+    },
+    // ---- The session ledger (docs/specs/session-ledger.md). Tables SessionEvent, SessionState (made by hand). Events are plain objects (ledger-rules.js).
+    // `key` is the session key (ledger-rules sessionKey), never the room code. Limits kept here: 300 rows per ZCQL query (paged), `SELECT *` (the 20-column
+    // select limit is about named columns), Text 10,000 characters (ledger-rules fitData), booleans come back as strings (eventFromRow), no transactions
+    // (rows are only ever inserted; a state is last-write-wins), and a 429 from the Data Store is retried with backoff.
+    // A false from a write means the table or a column is missing: the ledger keeps the value in memory only.
+    async insertSessionEvent(key, ev) {
+      try {
+        const row = await withRetry(() => ds.table('SessionEvent').insertRow(LR.rowFromEvent(key, ev)));
+        return { seq: LR.toSeq(row && row.ROWID) || 0 };   // the ROWID is the cursor (an auto-increment bigint)
+      } catch (e) {
+        if (!crewMissing(e)) throw e;
+        warnOnce('SessionEvent', e);
+        return false;
+      }
+    },
+    // The session's events by ROWID: those after `after`, plus (overlap > 0) the newest `overlap` rows whatever their ROWID, because an insert that
+    // committed late can sit below the cursor. Everything when `after` is 0 and there is no overlap.
+    async listSessionEvents(key, { after = 0, overlap = 0 } = {}) {
+      const cursor = /^[0-9]{1,20}$/.test(String(after)) ? String(after) : '0';
+      const seen = new Map();
+      const read = async (where, order, max) => {
+        for (let from = 0; from < max; from += 300) {
+          let rows;
+          try { rows = flat(await withRetry(() => run(`SELECT * FROM SessionEvent WHERE code = '${key}'${where} ORDER BY ROWID ${order} LIMIT ${from}, ${Math.min(300, max - from)}`)), 'SessionEvent'); } catch (e) {
+            if (!crewMissing(e)) throw e;
+            warnOnce('SessionEvent', e);
+            return;
+          }
+          for (const x of rows) seen.set(String(x.ROWID), LR.eventFromRow(x));
+          if (rows.length < Math.min(300, max - from)) return;
+        }
+      };
+      await read(cursor === '0' ? '' : ` AND ROWID > ${cursor}`, 'ASC', 100000);
+      if (overlap > 0 && cursor !== '0') await read('', 'DESC', Math.min(300, Math.floor(overlap)));
+      return [...seen.values()].sort((a, b) => a.seq - b.seq);
+    },
+    // Every stored version of one item (a handful of rows).
+    async listSessionEventVersions(key, eid) {
+      if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(String(eid))) return [];
+      try { return flat(await withRetry(() => run(`SELECT * FROM SessionEvent WHERE code = '${key}' AND eid = '${eid}' ORDER BY ROWID ASC LIMIT 0, 300`)), 'SessionEvent').map(LR.eventFromRow); } catch (e) {
+        if (!crewMissing(e)) throw e;
+        warnOnce('SessionEvent', e);
+        return [];
+      }
+    },
+    // Last write wins by `updated`. A race between two instances can leave two rows for a key: readers take the newest `updated`.
+    async upsertSessionState(key, stateKey, value, seq, updated) {
+      try {
+        const row = { code: key, skey: stateKey, value: JSON.stringify(value).slice(0, LR.DATA_MAX), seq, updated };
+        const have = flat(await withRetry(() => run(`SELECT ROWID, updated FROM SessionState WHERE code = '${key}' AND skey = '${stateKey}' ORDER BY ROWID ASC LIMIT 0, 1`)), 'SessionState');
+        if (have.length) { if (num(have[0].updated) <= updated) await withRetry(() => ds.table('SessionState').updateRow({ ROWID: have[0].ROWID, ...row })); }
+        else await withRetry(() => ds.table('SessionState').insertRow(row));
+        return true;
+      } catch (e) {
+        if (!crewMissing(e)) throw e;
+        warnOnce('SessionState', e);
+        return false;
+      }
+    },
+    async listSessionState(key) {
+      let rows;
+      try { rows = flat(await withRetry(() => run(`SELECT * FROM SessionState WHERE code = '${key}' LIMIT 0, 100`)), 'SessionState'); } catch (e) {
+        if (!crewMissing(e)) throw e;
+        warnOnce('SessionState', e);
+        return [];
+      }
+      return rows.map((x) => ({ key: x.skey, value: LR.parseJson(x.value), seq: num(x.seq), updated: num(x.updated) }));
+    },
+    async deleteSessionLedger(key) {
+      for (const table of ['SessionEvent', 'SessionState']) {
+        for (;;) {
+          let rows;
+          try { rows = flat(await withRetry(() => run(`SELECT ROWID FROM ${table} WHERE code = '${key}' LIMIT 0, 300`)), table); } catch (e) {
+            if (!crewMissing(e)) throw e;
+            warnOnce(table, e);
+            break;
+          }
+          for (const x of rows) await withRetry(() => ds.table(table).deleteRow(x.ROWID));
+          if (rows.length < 300) break;
+        }
+      }
     },
     // ---- The account and library tables (libstore.js wraps these with the memory fallback): DeviceLink, LibSession, LibAccess.
     // Generic on purpose. Every table and column name is checked here; a value is a number or text from a safe alphabet (emails, ids,
@@ -328,4 +431,4 @@ function storeFor(req) {
   };
 }
 
-module.exports = { storeFor, isUnknownColumn, isUnknownTable };
+module.exports = { storeFor, isUnknownColumn, isUnknownTable, withRetry };

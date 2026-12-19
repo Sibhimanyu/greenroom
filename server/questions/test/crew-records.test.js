@@ -9,22 +9,35 @@ const { handle } = require('../appsail/core');
 const { makeCohost } = require('../appsail/cohost');
 const C = require('../appsail/cohost-rules');
 
-// A fake Data Store: sessions as in cohost.test.js, plus the crew record methods (rows kept in arrays, every version).
+// A fake Data Store: sessions as in cohost.test.js, plus the session ledger methods (rows kept in an array, every version, ROWID = the cursor).
+// `rows` is the old view of the same data ({code, item: {record, cid, cidBy}}) so the K2 to K4 assertions below read as they did.
+const LR = require('../appsail/ledger-rules');
 function fakeStore() {
-  const s = { sessions: {}, rows: [], deleted: [], failInsert: false, inserts: 0 };
+  let rowid = 0;
+  const s = { sessions: {}, events: [], states: [], deleted: [], failInsert: false, inserts: 0, missing: false };
+  Object.defineProperty(s, 'rows', { get: () => s.events.map((e) => ({ code: e.key, item: { record: LR.recordFromEvent(e), cid: e.cid, cidBy: e.by.id } })) });
   return Object.assign(s, {
     async getSession(c) { return s.sessions[c] || null; },
     async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; },
     async endSession(c, now) { s.sessions[c].expires_at = now; },
     async closeSession(c) { s.sessions[c].is_open = false; },
-    async createSession(x) { s.sessions[x.code] = x; },
-    async insertCrewRecord(code, item) {
+    async createSession(x) { s.sessions[x.code] = { ...x, id: String(7000000 + Object.keys(s.sessions).length) }; },
+    async insertSessionEvent(key, ev) {
       if (s.failInsert) throw new Error('store down');
+      if (s.missing) return false;
       s.inserts++;
-      s.rows.push({ code, item: JSON.parse(JSON.stringify(item)) });
+      const seq = ++rowid;
+      s.events.push({ ...JSON.parse(JSON.stringify(ev)), seq, key });
+      return { seq };
     },
-    async listCrewRecords(code) { return s.rows.filter((r) => r.code === code).map((r) => JSON.parse(JSON.stringify(r.item))); },
-    async deleteCrewRecords(code) { s.deleted.push(code); s.rows = s.rows.filter((r) => r.code !== code); },
+    async listSessionEvents(key, { after = 0, overlap = 0 } = {}) {
+      const mine = s.events.filter((e) => e.key === key);
+      const list = after ? mine.filter((e) => e.seq > after).concat(overlap ? mine.slice(-overlap) : []) : mine;
+      return [...new Map(list.map((e) => [e.seq, JSON.parse(JSON.stringify(e))])).values()].sort((a, b) => a.seq - b.seq);
+    },
+    async upsertSessionState(key, k, value, seq, updated) { s.states = s.states.filter((x) => !(x.key === k && x.code === key)); s.states.push({ code: key, key: k, value, seq, updated }); return true; },
+    async listSessionState(key) { return s.states.filter((x) => x.code === key); },
+    async deleteSessionLedger(key) { s.deleted.push(key); s.events = s.events.filter((e) => e.key !== key); },
   });
 }
 function fakeRes() {
@@ -112,8 +125,13 @@ test('seq only grows, one counter per session; edit, delete and restore are new 
   const all = (await records(c, null)).body;
   assert.deepStrictEqual(all.records.map((r) => [r.id, r.seq]), [[m1.body.record.id, 2], [all.records[1].id, 3], [id, 6]]);
   assert.strictEqual(all.last, 6);
-  assert.deepStrictEqual((await records(c, null, 3)).body.records.map((r) => r.seq), [6]);
-  assert.deepStrictEqual((await records(c, null, 6)).body, { records: [], last: 6 });
+  // newer than the cursor, PLUS the overlap (the newest rows again, because an insert that committed late sits below the cursor): readers dedupe by id and seq
+  const after3 = (await records(c, null, 3)).body;
+  assert.deepStrictEqual(after3.records.filter((r) => r.seq > 3).map((r) => r.seq), [6]);
+  assert.deepStrictEqual(after3.records.map((r) => r.seq), [2, 3, 6]);
+  const after6 = (await records(c, null, 6)).body;
+  assert.strictEqual(after6.last, 6);
+  assert.deepStrictEqual(after6.records.filter((r) => r.seq > 6), []);
   // every version is in the store
   assert.deepStrictEqual(c.store.rows.map((r) => r.item.record.seq), [1, 2, 3, 4, 5, 6]);
 });
@@ -561,16 +579,16 @@ test('restart: the room reloads its records from the store on first use; seq car
   const hs = await hostStream(d2, { records: '0' });
   assert.deepStrictEqual(recordFrames(hs).map((f) => f.record.text), ['persisted']);
   // a store that cannot be read yet: 503, and the next call tries again
-  store2.listCrewRecords = async () => { throw new Error('down'); };
+  const readEvents = store2.listSessionEvents;
+  store2.listSessionEvents = async () => { throw new Error('down'); };
   const d3 = await setup(store2, { reuse: d1 });
   assert.strictEqual((await records(d3, null)).status, 503);
-  delete store2.listCrewRecords;
-  store2.listCrewRecords = fakeStore().listCrewRecords.bind(store2);
+  store2.listSessionEvents = readEvents;
   assert.strictEqual((await records(d3, null)).status, 200);
 });
 
-test('records/done and forgetting: kept until the Mac covers them AND the session expired, then deleted from the store', async () => {
-  let store = fakeStore();
+test('records/done is remembered (never goes back); an expired room forgets its memory but never deletes the ledger rows', async () => {
+  const store = fakeStore();
   const c = await setup(store);
   const a = await joined(c, 'Ana');
   await note(c, a, 'a1', 'one'); await note(c, a, 'a2', 'two');
@@ -580,42 +598,17 @@ test('records/done and forgetting: kept until the Mac covers them AND the sessio
   assert.strictEqual((await done({ seq: 'x' })).status, 400);
   assert.strictEqual((await done({ seq: 1 })).body.done, 1);
   assert.strictEqual((await done({ seq: 0 })).body.done, 1, 'never goes back');
-  // expired but not covered: kept
-  const later = 13 * 3600 * 1000;
-  c.cohost.sweep(later);
+  // The rows stay (the web reads them after the session; phase 4 archives them first): expiry only drops the room and its memory.
+  c.cohost.sweep(13 * 3600 * 1000);
   await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual(store.deleted, []);
   assert.strictEqual(store.rows.length, 2);
-
-  // covered but the session not expired: kept
-  const c2 = await setup(store = fakeStore());
-  const b = await joined(c2, 'Ben');
-  await note(c2, b, 'b1', 'one'); await note(c2, b, 'b2', 'two');
-  await c2.call('POST', `/${c2.code}/records/done`, { headers: c2.host, body: { seq: 2 } });
-  c2.cohost.sweep(60 * 1000);
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(store.deleted, []);
-  // covered and expired: forgotten, in the store and in memory
-  c2.cohost.sweep(later);
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(store.deleted, [c2.code]);
-  assert.strictEqual(store.rows.length, 0);
-  assert.strictEqual((await records(c2, null, 0)).status, 404, 'the room is gone');
-
-  // a note written after the Mac's last done is not covered: kept
-  const c3 = await setup(store = fakeStore());
-  const d = await joined(c3, 'Dee');
-  await note(c3, d, 'd1', 'one');
-  await c3.call('POST', `/${c3.code}/records/done`, { headers: c3.host, body: { seq: 1 } });
-  await note(c3, d, 'd2', 'two');
-  c3.cohost.sweep(later);
-  await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(store.deleted, []);
+  assert.strictEqual((await records(c, null, 0)).status, 404, 'the room is gone');
 });
 
 test('a store without the record methods still works (memory only)', async () => {
   const store = fakeStore();
-  delete store.insertCrewRecord; delete store.listCrewRecords; delete store.deleteCrewRecords;
+  delete store.insertSessionEvent; delete store.listSessionEvents; delete store.upsertSessionState; delete store.listSessionState; delete store.deleteSessionLedger;
   const c = await setup(store);
   const a = await joined(c, 'Ana');
   assert.strictEqual((await note(c, a, 'm1', 'in memory')).status, 201);

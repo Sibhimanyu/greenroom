@@ -347,7 +347,7 @@
           save.addEventListener("click", async () => {
             const bad = R.scopeError(dr, "view"); if (bad) { m2.textContent = bad; m2.className = "msg err"; return; }
             save.disabled = true;
-            const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email: p.email, role: "view", scope: R.scopeBody(dr, "view") });
+            const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email: p.email, role: "view", scope: R.scopeBody(dr, "view", true) });
             if (r.status === 200) { await reload(); close2(); drawPeople(); } else { save.disabled = false; m2.textContent = (r.body && r.body.error) || "Couldn’t save. Try again."; m2.className = "msg err"; }
           });
           b2.append(el("div", { class: "row" }, save));

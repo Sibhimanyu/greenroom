@@ -311,7 +311,7 @@
       const s0 = x.startMs / 1000, e0 = Math.min(x.endMs !== null ? x.endMs / 1000 : (real || len || s0), real || Infinity);
       const e = e0 > s0 ? e0 : null;
       items.push({ ref: "section:" + x.id, kind: "section", id: x.id, label: x.name, text: x.name, who: x.assignee ? x.assignee.name || x.assignee.email || "" : "", at: 0, start: s0, end: e, tone: i % 2,
-        assignee: x.assignee, source: x.source, slot: x.slot, takeNo: x.takeNo, marks: [{ start: s0, end: e, part: e === null ? "point" : "range" }], placed: true, why: "" });
+        assignee: x.assignee, source: x.source, slot: x.slot, takeNo: x.takeNo, clip: x.clip, marks: [{ start: s0, end: e, part: e === null ? "point" : "range" }], placed: true, why: "" });
     });
     items.sort((a, b) => (a.start === null) - (b.start === null) || (a.start || 0) - (b.start || 0) || a.at - b.at);
     const maxEnd = Math.max(0, ...items.flatMap((x) => x.marks.map((m) => (m.end === null ? m.start : m.end))));
@@ -423,18 +423,20 @@
 
   // ---- Sections (docs/specs/sections.md SC1 to SC24). The server resolves the spans; this page only shapes, clips and words them.
   // d.sections: [{id, name, takeNo, startMs, endMs|null, assignee?: {email, name}, source: "auto"|"manual", slot?}] (a scoped reader gets only theirs).
-  // d.scope (a scoped reader only): {mode: "part"|"whole", sections: [ids or {id,...}]}. No d.scope means the whole session (SC22).
+  // d.scope: {mode: "whole"} (no limit) or {mode: "sections", video: "part"|"whole", sections: [ids]} (a scoped reader). No d.scope means the whole session (SC22).
+  // Each section may carry clip: {state: "none"|"uploading"|"ready", percent?, stale?} (percent and stale for the owner and Can edit only).
   const msOf = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
   R.sectionList = (d) => ((d && Array.isArray(d.sections) ? d.sections : []).map((x) => ({
     id: String((x && x.id) || ""), name: String((x && x.name) || "").trim() || "Section", takeNo: Number(x && x.takeNo) || 1, startMs: msOf(x && x.startMs), endMs: msOf(x && x.endMs),
     assignee: x && x.assignee && (x.assignee.email || x.assignee.name) ? { email: x.assignee.email || "", name: x.assignee.name || "" } : null, source: x && x.source === "manual" ? "manual" : "auto", slot: x && x.slot ? x.slot : null,
+    clip: x && x.clip && typeof x.clip === "object" ? { state: x.clip.state || "none", percent: Number(x.clip.percent) || 0, stale: !!x.clip.stale } : null,
   })).filter((x) => x.id && x.startMs !== null).sort((a, b) => a.takeNo - b.takeNo || a.startMs - b.startMs));
   // The viewer's limit: null for the owner, crew and Can edit people (and every old session); else {mode, ids}.
   R.viewerScope = (d) => {
     const sc = d && d.scope; if (!sc || typeof sc !== "object") return null;
     const ids = (Array.isArray(sc.sections) ? sc.sections : []).map((x) => String(x && typeof x === "object" ? x.id : x)).filter(Boolean);
-    const mode = sc.mode === "part" || sc.mode === "whole" ? sc.mode : sc.video === "part" ? "part" : sc.video === "whole" ? "whole" : null;
-    return mode ? { mode, ids } : null;
+    if (sc.mode === "whole" || (sc.mode !== "sections" && !ids.length)) return null;   // {mode:"whole"}: not limited
+    return { mode: sc.video === "whole" ? "whole" : "part", ids };
   };
   R.isPart = (d) => { const v = R.viewerScope(d); return !!v && v.mode === "part"; };
   // The sections a part-mode viewer can pick between: their own, in time order.
@@ -512,7 +514,7 @@
   R.sectionLabel = (x) => (x.assignee && (x.assignee.name || x.assignee.email) ? x.name + " · " + (x.assignee.name || x.assignee.email) : x.name);
   // Words for a Can view person's scope (SC24): "Shared: Asha’s talk · only their part". Empty for a whole share.
   R.SCOPE_VIDEO = { part: "Only their part", whole: "Whole video, their feedback" };
-  R.personScope = (p) => { const sc = p && p.scope; const ids = sc && Array.isArray(sc.sections) ? sc.sections.map((x) => String(x && typeof x === "object" ? x.id : x)).filter(Boolean) : []; return ids.length ? { mode: "sections", ids, video: sc.video === "whole" ? "whole" : "part" } : { mode: "whole", ids: [], video: "part" }; };
+  R.personScope = (p) => { const sc = p && p.scope && p.scope.mode !== "whole" ? p.scope : null; const ids = sc && Array.isArray(sc.sections) ? sc.sections.map((x) => String(x && typeof x === "object" ? x.id : x)).filter(Boolean) : []; return ids.length ? { mode: "sections", ids, video: sc.video === "whole" ? "whole" : "part" } : { mode: "whole", ids: [], video: "part" }; };
   R.scopeLine = (p, sections) => {
     const sc = R.personScope(p); if (sc.mode === "whole") return "";
     const names = sc.ids.map((id) => ((sections || []).find((x) => x.id === id) || {}).name).filter(Boolean);
@@ -522,7 +524,10 @@
   // The share dialog's "What they see" choice: {mode: "whole"|"sections", ids, video}. A section scope needs at least one (SC12); only Can view takes one (SC21).
   R.scopeDraft = (p) => R.personScope(p);
   R.scopeError = (draft, role) => (role === "edit" ? "" : draft && draft.mode === "sections" && !(draft.ids || []).length ? "Pick at least one section." : "");
-  R.scopeBody = (draft, role) => (role === "edit" || !draft || draft.mode !== "sections" || !(draft.ids || []).length ? null : { sections: draft.ids.slice(), video: draft.video === "whole" ? "whole" : "part" });
+  // The share body's scope: {mode:"sections", sections, video}. A whole choice is null for a new person (the server's default) and {mode:"whole"} when `explicit` (widening someone already scoped).
+  R.scopeBody = (draft, role, explicit) => (role === "edit" || !draft || draft.mode !== "sections" || !(draft.ids || []).length ? (explicit && role !== "edit" ? { mode: "whole" } : null) : { mode: "sections", sections: draft.ids.slice(), video: draft.video === "whole" ? "whole" : "part" });
+  // A clip's state in words, for the owner's section panel (the part viewer's own words are R.partPending).
+  R.clipLine = (clip) => (!clip || clip.state === "none" ? "" : clip.state === "uploading" ? "Part clip: preparing" + (clip.percent ? " (" + Math.round(clip.percent) + "%)" : "") : clip.stale ? "Part clip: out of date, a new one is needed" : "Part clip: ready");
   R.scopeToggle = (draft, id) => ({ ...draft, ids: draft.ids.includes(id) ? draft.ids.filter((x) => x !== id) : draft.ids.concat(id) });
 
   // The tabs of the session page, with counts; Messages and Reactions only when there is something to show.

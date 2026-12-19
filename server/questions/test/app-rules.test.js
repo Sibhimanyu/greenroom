@@ -530,10 +530,11 @@ test('part playback: the section’s clock maps to the file’s, clamps, and sto
 
 test('viewerScope and partChoices: none for the owner, part or whole for a scoped reader', () => {
   assert.equal(R.viewerScope(SDETAIL), null);
-  assert.deepEqual(R.viewerScope({ scope: { mode: 'part', sections: ['s2'] } }), { mode: 'part', ids: ['s2'] });
-  assert.deepEqual(R.viewerScope({ scope: { mode: 'whole', sections: [{ id: 's2' }, { id: 's3' }] } }), { mode: 'whole', ids: ['s2', 's3'] });
-  assert.equal(R.isPart({ scope: { mode: 'part', sections: [] } }), true); assert.equal(R.isPart({ scope: { mode: 'whole', sections: [] } }), false);
-  assert.deepEqual(R.partChoices({ ...SDETAIL, scope: { mode: 'part', sections: ['s3', 's2'] } }).map((x) => x.id), ['s2', 's3']);
+  assert.equal(R.viewerScope({ scope: { mode: 'whole' } }), null, 'mode whole is no limit');
+  assert.deepEqual(R.viewerScope({ scope: { mode: 'sections', video: 'part', sections: ['s2'] } }), { mode: 'part', ids: ['s2'] });
+  assert.deepEqual(R.viewerScope({ scope: { mode: 'sections', video: 'whole', sections: ['s2', 's3'] } }), { mode: 'whole', ids: ['s2', 's3'] });
+  assert.equal(R.isPart({ scope: { mode: 'sections', video: 'part', sections: ['s1'] } }), true); assert.equal(R.isPart({ scope: { mode: 'sections', video: 'whole', sections: ['s1'] } }), false);
+  assert.deepEqual(R.partChoices({ ...SDETAIL, scope: { mode: 'sections', video: 'part', sections: ['s3', 's2'] } }).map((x) => x.id), ['s2', 's3']);
 });
 
 test('sectionEditPlan: the owner and Can edit people edit; Can view and crew do not; sharing follows the server’s say', () => {
@@ -557,13 +558,16 @@ test('sectionMoveCall: a start moves its own start; a shared end is the later se
 });
 
 test('share scope: the line, the body, the error, and only Can view takes one', () => {
-  const p = { email: 'a@x.org', role: 'invited', scope: { sections: ['s2'], video: 'part' } };
+  const p = { email: 'a@x.org', role: 'invited', scope: { mode: 'sections', sections: ['s2'], video: 'part' } };
   assert.equal(R.scopeLine(p, R.sectionList(SDETAIL)), 'Shared: Asha’s talk · only their part');
   assert.equal(R.scopeLine({ scope: { sections: ['s1', 's2'], video: 'whole' } }, R.sectionList(SDETAIL)), 'Shared: Opening, Asha’s talk · whole video, their feedback');
   assert.equal(R.scopeLine({ scope: { sections: ['s1', 's2', 's3'], video: 'part' } }, R.sectionList(SDETAIL)), 'Shared: 3 sections · only their part');
   assert.equal(R.scopeLine({ email: 'b@x.org' }, []), '', 'an old row is a whole share');
+  assert.equal(R.scopeLine({ scope: { mode: 'whole' } }, []), '');
   const d = { mode: 'sections', ids: ['s2'], video: 'whole' };
-  assert.deepEqual(R.scopeBody(d, 'view'), { sections: ['s2'], video: 'whole' });
+  assert.deepEqual(R.scopeBody(d, 'view'), { mode: 'sections', sections: ['s2'], video: 'whole' });
+  assert.deepEqual(R.scopeBody({ mode: 'whole', ids: [], video: 'part' }, 'view', true), { mode: 'whole' }, 'widening an existing person says so');
+  assert.equal(R.clipLine({ state: 'uploading', percent: 40 }), 'Part clip: preparing (40%)'); assert.equal(R.clipLine({ state: 'ready', stale: true }), 'Part clip: out of date, a new one is needed'); assert.equal(R.clipLine({ state: 'none' }), '');
   assert.equal(R.scopeBody(d, 'edit'), null); assert.equal(R.scopeBody({ mode: 'whole', ids: [], video: 'part' }, 'view'), null);
   assert.equal(R.scopeError({ mode: 'sections', ids: [], video: 'part' }, 'view'), 'Pick at least one section.');
   assert.equal(R.scopeError({ mode: 'sections', ids: [], video: 'part' }, 'edit'), '');

@@ -514,8 +514,8 @@
       if (R.isSigninRefusal(r.status, r.body)) { knownSigned = false; closeSheet(); showSignin(false); return; }
       return toast((r.status === 403 ? R.NEEDS_SECTION : r.body && r.body.error) || "That did not go through.", true);
     }
-    if (r.body && r.body.record) onRecord(r.body.record);
-    closeSheet(); toast(held ? R.SECTION_HELD : "Section started.");
+    if (r.body && r.body.section) onRecord(r.body.section);
+    closeSheet(); toast(held || (r.body && r.body.held) ? R.SECTION_HELD : "Section started.");
   }
   const grow = (t) => { if (!t) return; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 132) + "px"; };
   async function send(type, args) {

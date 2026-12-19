@@ -928,15 +928,15 @@ test('the crew page and the server agree on roles: same capabilities per role, s
 
 // ---- Sections on the crew page (docs/specs/sections.md SC5 to SC8)
 test('section records: the highest version wins, a removal hides, a held one waits for the recording', () => {
-  const rec = (eid, ver, extra) => ({ kind: 'section', eid, ver, seq: String(ver + 100), data: { name: 'Opening' }, takeMs: 0, ...extra });
+  const rec = (id, ver, extra) => ({ kind: 'section', id, ver, seq: String(ver + 100), name: 'Opening', takeNo: 1, startMs: 0, endMs: null, source: 'auto', assignee: null, held: false, deleted: false, ...extra });
   let s = R.recStore();
-  s = R.recIngest(s, rec('s1', 1)); s = R.recIngest(s, rec('s1', 2, { data: { name: 'Asha' }, takeMs: 5000 }));
+  s = R.recIngest(s, rec('s1', 1)); s = R.recIngest(s, rec('s1', 2, { name: 'Asha', startMs: 5000 }));
   assert.strictEqual(R.recIngest(s, rec('s1', 1)), s, 'an older version changes nothing');
   assert.equal(R.sectionsList(s)[0].name, 'Asha');
   assert.deepEqual(R.sectionNow(s, 4000, true), null, 'before the section starts: no section');
   assert.deepEqual(R.sectionNow(s, 9000, true), { name: 'Asha', held: false });
   assert.equal(R.sectionNow(s, 9000, false), null, 'not recording: nothing is "now"');
-  s = R.recIngest(s, rec('s2', 1, { takeMs: undefined, held: true, data: { name: 'Ben' } }));
+  s = R.recIngest(s, rec('s2', 1, { startMs: null, held: true, name: 'Ben' }));
   assert.deepEqual(R.sectionNow(s, 0, false), { name: 'Ben', held: true });
   assert.equal(R.SECTION_HELD, 'Starts when recording starts.');
   s = R.recIngest(s, rec('s1', 3, { deleted: true }));

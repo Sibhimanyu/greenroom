@@ -24,7 +24,7 @@
       busy = true;
       try {
         const r = await S.api(base, "POST", { ...body, cid: cid() });
-        if (r.status === 200) await load();
+        if (r.status === 200 || r.status === 201) { if (r.body && Array.isArray(r.body.sections)) o.setList(r.body.sections); else await load(); }
         else o.toast((r.body && r.body.error) || "Couldn’t save that change. Try again.", true);
         return r;
       } finally { busy = false; }
@@ -40,7 +40,7 @@
       b.addEventListener("click", async () => {
         const t = o.getTime(), list = R.sectionList({ sections: o.getList() });
         const r = await post(R.sectionAddCall(list, t, "", 1));
-        if (r.status === 200) o.toast("Section added at " + R.clock(t) + ". Double-click it to rename.");
+        if (r.status === 200 || r.status === 201) o.toast("Section added at " + R.clock(t) + ". Double-click it to rename.");
       });
       return b;
     }
@@ -110,7 +110,7 @@
       const list = R.sectionList({ sections: o.getList() });
       const call = R.sectionMoveCall(list, id, edge, secs, o.limitMs ? o.limitMs() : null);
       if (!call) return false;
-      const r = await post(call); return r.status === 200;
+      const r = await post(call); return r.status === 200 || r.status === 201;
     }
 
     return {

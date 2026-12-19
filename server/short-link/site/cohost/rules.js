@@ -868,8 +868,8 @@
 
 
   // ---------- Sections (docs/specs/sections.md SC5 to SC8). A `section` record is one version of one section (`eid`): the highest `ver` wins and carries the full state.
-  // Shape read here: {kind:"section", eid|id, ver, seq, takeMs|take_ms|startMs, endMs?, data:{name, slot?, source}|name, deleted?, held?}. A held section (started while nothing
-  // recorded, SC8) has no time yet and starts at the next rec.start. Kept in store.sections, beside notes and messages; the store from recStore() gets the key lazily.
+  // The record (docs/specs/sections.md, API contract): {kind:"section", seq, id, ver, cid, by, at, takeNo, startMs, endMs (a manual end only), name, source, slot?, assignee, held, deleted, via}.
+  // A held section (started while nothing recorded, SC8) has no time yet and starts at the next rec.start. Kept in store.sections, beside notes and messages; the store from recStore() gets the key lazily.
   Rules.NEEDS_SECTION = "Moderators can’t start sections.";
   Rules.canSection = (role) => role === "operator" || role === "host";
   Rules.SECTION_HELD = "Starts when recording starts.";
@@ -877,12 +877,11 @@
   Rules.cleanSectionName = (t) => String(t == null ? "" : t).replace(/\s+/g, " ").trim().slice(0, Rules.SECTION_NAME_MAX);
   const secNum = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
   Rules.sectionOfRecord = (rec) => {
-    const data = rec && rec.data && typeof rec.data === "object" ? rec.data : rec || {};
-    const id = String((rec && (rec.eid || rec.id)) || "");
+    const id = String((rec && rec.id) || "");
     if (!id) return null;
-    const start = [rec.takeMs, rec.take_ms, rec.startMs].map(secNum).find((x) => x !== null);
-    return { id, ver: Number(rec.ver) || 1, name: Rules.cleanSectionName(data.name || rec.name) || "Section", slot: data.slot || null, source: data.source === "manual" ? "manual" : "auto",
-      startMs: start === undefined ? null : start, endMs: [rec.endMs, rec.end_ms].map(secNum).find((x) => x !== null) ?? null, takeNo: Number(rec.takeNo || rec.take_no) || 1, held: !!rec.held || start === undefined, deleted: !!(rec.deleted || data.deleted), seq: rec.seq };
+    const start = secNum(rec.startMs);
+    return { id, ver: Number(rec.ver) || 1, name: Rules.cleanSectionName(rec.name) || "Section", slot: rec.slot || null, source: rec.source === "manual" ? "manual" : "auto",
+      startMs: start, endMs: secNum(rec.endMs), takeNo: Number(rec.takeNo) || 1, held: !!rec.held, deleted: !!rec.deleted, seq: rec.seq };
   };
   Rules.sectionIngest = (store, rec) => {
     const s = store || Rules.recStore(), x = Rules.sectionOfRecord(rec); if (!x) return s;

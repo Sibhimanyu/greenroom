@@ -124,8 +124,8 @@
         st.recording = true; st.paused = false; st.takeStartedAt = now(); st.pausedAt = null; st.pausedTotalMs = 0;
         // Sections: a held one starts now (SC8), and with auto start on the Mac opens one at rec.start (SC6) named after the on-air presenter, else "Opening".
         { const held = records.filter((r) => r.kind === "section" && r.held && !r.deleted);
-          if (held.length) held.forEach((r) => emit(Object.assign({}, r, { ver: r.ver + 1, held: false, takeMs: 0 })));
-          else emit({ kind: "section", id: "s" + now().toString(36), eid: "s" + now().toString(36), ver: 1, data: { name: "Opening", source: "auto" }, takeMs: 0, at: now() }); }
+          if (held.length) held.forEach((r) => emit(Object.assign({}, r, { ver: r.ver + 1, held: false, startMs: 0, via: "section.edit" })));
+          else emit({ kind: "section", id: "s" + now().toString(36), ver: 1, by: HOST_BY, at: now(), takeNo: 1, startMs: 0, endMs: null, name: "Opening", source: "auto", assignee: null, held: false, deleted: false, via: "section.start" }); }
         break;
       case "setPaused":
         if (!!a.on === !!st.paused) break;   // already so: nothing to do
@@ -223,12 +223,12 @@
       if (ROLE === "moderator") return done(403, { error: "That needs an operator." });
       const b = body || {}, name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
       if (!name) return done(400, { error: "A section needs a name." });
-      if (b.cid && cids[b.cid]) return done(200, { record: cids[b.cid] });
+      if (b.cid && cids[b.cid]) return done(200, { duplicate: true, section: cids[b.cid] });
       const secs = records.filter((r) => r.kind === "section" && !r.deleted), id = "s" + now().toString(36) + (++seq);
-      const sec = st.recording ? { takeMs: (takeSec() || 0) * 1000 } : { held: true };
-      const rec = emit(Object.assign({ kind: "section", id, eid: id, ver: 1, data: { name, slot: b.slot || null, source: "manual" }, at: now(), n: secs.length + 1 }, sec), b.cid);
+      const sec = st.recording ? { startMs: (takeSec() || 0) * 1000, held: false } : { startMs: null, held: true };
+      const rec = emit(Object.assign({ kind: "section", id, ver: 1, cid: b.cid || "", by: { id: ME.id, name: ME.name, role: ME.role }, at: now(), takeNo: 1, endMs: null, name, source: "manual", assignee: null, deleted: false, via: "section.start", n: secs.length + 1 }, b.slot ? { slot: b.slot } : {}, sec), b.cid);
       if (b.cid) cids[b.cid] = rec;
-      return done(200, { record: rec });
+      return done(st.recording ? 201 : 200, Object.assign({ section: rec }, st.recording ? {} : { held: true }));
     }
     if (method === "POST" && /\/question$/.test(path)) return questionCall(body || {});
     const m = /\/(?:note\/([^/?]+)\/(react)|note\/([^/?]+)|(note)|(message)|records)(?:\?after=(\d+))?$/.exec(path);
@@ -260,6 +260,7 @@
     if (body.cid) cids[body.cid] = rec;
     return done(rec.kind === "note" && m[4] ? 201 : 200, { record: rec });
   }
+  const HOST_BY = { id: "host", name: "Meera S", role: "host" };
   const PEER_WHO = { host: MEERA, c2: ARJUN, c3: { id: "c3", name: "Divya N", role: "moderator" } };
   function setMac(on) { macOnline = on; hooks.onMac({ online: on, seenAt: on ? now() : now() - 30000 }); }
 

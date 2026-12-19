@@ -883,7 +883,7 @@
       const dms = peers().map((p) => '<button type="button" class="dm' + (page === "messages" && dmPeer === p.id ? " on" : "") + (p.left ? " left" : "") + '" data-local="dmopen" data-val="' + esc(p.id) + '" title="' + esc(p.name) + '">' + av(p.name, p.role, "sm") + '<span class="lbl">' + esc(p.name) + "</span>" + (p.left ? "<small>Left</small>" : p.unread ? '<i class="udot" title="Unread"></i>' : "") + "</button>").join("");
       return '<div class="side-in"><div class="sess"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="logo-m" src="/mark.svg" alt="Greenroom" width="24" height="25"></picture><div class="tname">' + titleHtml(st, "side") + '<span class="code">' + esc(R.groupCode(code)) + "</span></div></div>" +
         '<nav class="nav" aria-label="Sections">' + nav + '</nav><div class="side-label"><span>Direct messages</span></div><div class="dms">' + dms + "</div>" +
-        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + R.roleLabel(role) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-heresay-open aria-label="Report a problem"><span data-heresay-mark="currentColor"></span><span class="lbl">Report a problem</span></button></div></div>' +
+        '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + R.roleLabel(role) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-heresay-open aria-label="App feedback"><span data-heresay-mark="currentColor"></span><span class="lbl">App feedback</span></button></div></div>' +
         (sideOpen ? '<div class="side-scrim" data-local="sideclose"></div>' : "");
     },
     top(st) {
@@ -1109,7 +1109,7 @@
         '<div class="card"><button type="button" class="lrow bigrow" data-local="page" data-val="messages">' + ic("messages") + '<div class="tx"><b>Messages</b><span>Private, one to one</span></div>' + (un ? '<span class="count new" style="margin:0">' + un + "</span>" : "") + ic("chevR", "sm") + "</button>" +
         '<button type="button" class="lrow bigrow" data-local="page" data-val="crew">' + ic("crew") + '<div class="tx"><b>Crew</b><span>' + crewHere() + " here</span></div>" + ic("chevR", "sm") + "</button>" +
         (can ? '<button type="button" class="lrow bigrow" data-act="clip" data-args=\'{"minutes":2}\'' + (cl.available && macUp() ? "" : ' disabled title="' + esc(macUp() ? cl.reason : R.MAC_WAIT) + '"') + ">" + ic("scissors") + '<div class="tx"><b>Clip last 2 min</b><span>Saved to Recordings</span></div></button>' : "") +
-        '<button type="button" class="lrow bigrow" data-heresay-open><span data-heresay-mark="currentColor"></span><div class="tx"><b>Report a problem</b><span>Tell the Greenroom team</span></div></button></div>';
+        '<button type="button" class="lrow bigrow" data-heresay-open><span data-heresay-mark="currentColor"></span><div class="tx"><b>App feedback</b><span>Tell the Greenroom team</span></div></button></div>';
     },
   };
   // The notes thread row: who, when, the words, reactions, and (the author's) edit and delete.

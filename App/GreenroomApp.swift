@@ -127,7 +127,7 @@ struct GreenroomApp: App {
             key: "pk_Bt1i6kv0DKI4Wcm-AzYdlYu2",
             url: URL(string: "https://heresay-sibhi.web.app")!,
             // Steps: "What's going on?" rows, then the text (owner's pick, 2026-11-24).
-            style: HeresayStyle(layout: .steps),
+            style: HeresayStyle(label: "App feedback", layout: .steps),
             // .crash included: after a crash Heresay's own prompt offers the report, and
             // Greenroom's redacted log errors reach it through AppLog (docs/specs/crash-reports.md).
             nudge: .all

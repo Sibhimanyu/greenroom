@@ -869,7 +869,7 @@ test('watchdog: a stream with no event (ping included) for 45 s is stale; a long
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, force: true }), 'reopen');
 });
 
-test('crew page: no floating Heresay pill; "Report a problem" is our own item (sidebar and More tab) using Heresay\'s own attributes', () => {
+test('crew page: no floating Heresay pill; "App feedback" is our own item (sidebar and More tab) using Heresay\'s own attributes', () => {
   const fs = require('node:fs'), path = require('node:path');
   const dir = path.join(__dirname, '../../short-link/site/cohost');
   const idx = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
@@ -878,7 +878,7 @@ test('crew page: no floating Heresay pill; "Report a problem" is our own item (s
   const js = fs.readFileSync(path.join(dir, 'cohost.js'), 'utf8');
   const items = js.match(/<button[^>]*data-heresay-open[^>]*>.*?<\/button>/g) || [];
   assert.strictEqual(items.length, 2, 'sidebar and More tab');
-  for (const i of items) { assert.ok(i.includes('data-heresay-mark'), i); assert.ok(i.includes('Report a problem'), i); }
+  for (const i of items) { assert.ok(i.includes('data-heresay-mark'), i); assert.ok(i.includes('App feedback'), i); }
 });
 
 test('hot switch: only a presenter card that is not standing by shows the live picture', () => {

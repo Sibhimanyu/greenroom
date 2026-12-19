@@ -142,7 +142,7 @@ final class PresenterRTC: ObservableObject {
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = StageSignalRules.admitBody(id: id, allow: allow, slot: slot)
+        request.httpBody = StageSignalRules.admitBody(id: id, allow: allow, slot: slot, mode: RoomScreenChoice.mode(place: place))
         Task { [weak self] in
             let status = (try? await session.data(for: request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode } ?? 0
             guard let self, mine == self.generation else { return }
@@ -236,12 +236,23 @@ final class PresenterRTC: ObservableObject {
     private func placeChanged(_ next: HopRules.Place) {
         place = next
         guard running else { return }
+        postMode()
         if next == .presenterLaptop {
             let cut = HotSwitchRules.cutForLaptop(inRoom: Set(presenters.map(\.slot)), onAir: onAirSlot)
             if let keep = cut.keep, onAirSlot == nil, !cut.end.isEmpty { putOnAir(keep) }
             for slot in cut.end { endForLaptop(slot: slot) }
         }
         refreshRoles()
+    }
+
+    /// S29: tells the service the Room screen mode, so a page that knocks or reloads learns its flow before it shows any step
+    /// (the connected pages hear it in `caps`). Best effort: the next admit and the next room both carry it too.
+    private func postMode() {
+        guard let code = presenterCode, let c = QuestionsService.shared.credentials,
+              let url = StageSignalRules.url(origin: origin, path: [code, "mode"]) else { return }
+        let mode = RoomScreenChoice.mode(place: place)
+        log("room screen mode \(mode.rawValue), told to the service")
+        postKick(url: url, key: c.hostKey, body: StageSignalRules.modeBody(mode), failure: nil)
     }
 
     private func watchDeck(_ p: PresenterPeer?) {
@@ -427,7 +438,7 @@ final class PresenterRTC: ObservableObject {
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = StageRecoveryRules.presenterBody(code: audience, resume: resume)
+        request.httpBody = StageRecoveryRules.presenterBody(code: audience, resume: resume, mode: RoomScreenChoice.mode(place: place))
         guard let (data, response) = try? await session.data(for: request) else { return (nil, 0) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { return (nil, status) }

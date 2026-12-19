@@ -141,6 +141,8 @@
   // The Projector, as the Mac's `caps` says it (S27): what the page acts on is `pdb.eff`, which moves only after the same caps held 2 s.
   let pdb = Rules.debounceCaps(null, null, 0), pdbTimer = 0, capsKnown = false, soLive = false, backUntil = 0, trackQuiet = false;
   let demoRole = "";
+  // S29: which flow the Mac says this is (share | room), known before any step. null = not said yet: the page shows "Getting ready", never a step.
+  let mdb = Rules.modeStart(), modeGaveUp = false, modeWaitTimer = 0, capsAsk = { n: 0, at: 0, timer: 0 };
   let standby = false, roleKnown = false;          // hot switch (several presenters): the Mac's `caps.standby` (boolean only when the Mac draws the room screen)
   let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its Projector is open) / the connection check's verdict (S18)
   let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
@@ -207,7 +209,7 @@
     // never says: after 4 s the page goes on as if it were off.
     if (state === "live") {
       connLiveAt = connLiveAt || Date.now();
-      advanceTimer = setTimeout(() => { if (scr === "connect") { if (capsKnown || Date.now() - connLiveAt > 4000) toReady("", false); else showConnect("live"); } }, capsKnown ? 1000 : 250);
+      advanceTimer = setTimeout(() => { if (scr === "connect") { if (capsKnown || mdb.mode || Date.now() - connLiveAt > 4000) toReady("", false); else showConnect("live"); } }, capsKnown ? 1000 : 250);
     }
   }
   function inFullscreen() { return fake ? fake.fs : !!(document.fullscreenElement || document.webkitFullscreenElement); }
@@ -367,7 +369,7 @@
         .then((r) => {
           if (stale()) return;
           const state = r.status === 200 && r.body ? r.body.state : "";
-          if (state === "allowed") { clearTimeout(knockTimer); knockGen++; admitted(gen, pendingToken); }
+          if (state === "allowed") { clearTimeout(knockTimer); knockGen++; admitted(gen, pendingToken, r.body.mode); }
           else if (state === "declined" || state === "expired") showKnock(state);
           else if (r.status === 403 || r.status === 404) showKnock("expired");
           else again();
@@ -375,8 +377,8 @@
     };
     tick();
   }
-  function admitted(gen, t) {
-    tMark("allowed");
+  function admitted(gen, t, said) {
+    tMark("allowed"); modeHeard("admit", said);
     token = t; store.set("gr.ptoken", JSON.stringify({ code, token }));
     if (firstJoin) firstJoin(true);
     openSignals(gen); makePeer(gen);
@@ -486,7 +488,7 @@
         if (firstJoin && r.status === 429) { firstJoin(false, (r.body && r.body.error) || "Too many tries. Wait a minute, then try again."); return; }
         retryLater(gen); return;
       }
-      tMark("allowed");
+      tMark("allowed"); modeHeard("admit", r.body.mode);
       token = r.body.presenterToken; store.set("gr.ptoken", JSON.stringify({ code, token }));
       if (firstJoin) firstJoin(true);
       openSignals(gen);
@@ -518,6 +520,11 @@
     if (old) { old.onicecandidate = old.onconnectionstatechange = null; try { old.close(); } catch (_) {} }
   }
   function makePeer(gen) {
+    mdb = Rules.modeNewLink(mdb); capsAsk.n = 0;   // a new link to the Mac numbers its caps from the start
+    if (!modeWaitTimer && mdb.mode === null && !capsKnown) {
+      // An old Mac never says anything: after a while the page goes on as if the room screen were the presenter's laptop.
+      modeWaitTimer = setTimeout(() => { modeWaitTimer = 0; if (!ended && mdb.mode === null && pdb.eff === null) { modeGaveUp = true; console.info("greenroom: mode: the Mac never said; going on as room (an old Mac)"); render(); } }, Rules.MODE_WAIT_MS);
+    }
     const conn = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     pc = conn;
     chan.control = conn.createDataChannel("control", { ordered: true });
@@ -559,8 +566,28 @@
       sendSignal("offer", { type: "offer", sdp: conn.localDescription.sdp });
     }).catch(() => lost("could not make an offer"));
   }
+  // S29: the mode from the service (the knock or join answer) or from the Mac's `caps`. Logged, and the page redraws when it moved.
+  function modeHeard(kind, said, extra) {
+    const was = mdb.mode;
+    const ev = Rules.modeEvent(mdb, Object.assign({ kind, mode: said }, extra));
+    if (ev.stale) { console.info("greenroom: mode ignored a stale caps", extra && extra.seq, "<", mdb.seq); return false; }
+    mdb = ev;
+    if (ev.changed) console.info("greenroom: mode", was, "->", ev.mode, "(" + kind + (extra && typeof extra.seq === "number" ? " #" + extra.seq : "") + ")");
+    if (ev.changed || (was === null && ev.mode !== null)) { render(); }
+    return true;
+  }
+  // Ask the Mac for its caps now (it always answers), and again every 2.5 s, up to three asks, while the page still knows nothing.
+  function askCaps() {
+    clearTimeout(capsAsk.timer);
+    if (!controlOpen) return;
+    capsAsk.n++; capsAsk.at = Date.now();
+    sendControl({ type: "capsPlease" });
+    console.info("greenroom: mode: asked the Mac for caps (" + capsAsk.n + ")", "known:", mdb.mode);
+    capsAsk.timer = setTimeout(() => { if (controlOpen && Rules.capsAskAgain({ known: capsKnown, asks: capsAsk.n, lastAt: capsAsk.at, now: Date.now() })) askCaps(); }, 2600);
+  }
   function onControlOpen() {
     clearTimeout(connectTimer);
+    capsAsk.n = 0; askCaps();   // every (re)connect: the Mac may have said its caps before this page was listening
     controlOpen = true; retryN = 0; tMark("channels");
     setConn("live", "Connected to Greenroom");
     sendControl(Rules.hostSlideFeatures());   // the Mac sends the host's slide only to a page that says it can show it
@@ -581,6 +608,7 @@
   function onControl(text) {
     let m; try { m = JSON.parse(text); } catch (_) { return; }
     if (m.type === "caps") {
+      if (!modeHeard("caps", m.mode, { projector: m.projector, seq: typeof m.seq === "number" ? m.seq : undefined })) return;   // an older caps arriving late
       capsKnown = true; capsDebounce({ projector: m.projector, reason: m.reason });
       if (scr === "connect") showConnect("live");
       macDataVideo = !!m.videoData; macStill = !!m.still; macCheck = !!m.check;
@@ -605,7 +633,7 @@
 
   // The session is over for good (the Mac or another presenter ended it, or the code died): back to the code screen.
   function endSession(message, quiet) {
-    ended = true; connGen++; clearTimeout(retryTimer); capsKnown = false; standby = false; roleKnown = false; pdb = Rules.debounceCaps(null, null, 0); clearTimeout(pdbTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
+    ended = true; connGen++; clearTimeout(retryTimer); capsKnown = false; mdb = Rules.modeStart(); modeGaveUp = false; clearTimeout(modeWaitTimer); modeWaitTimer = 0; clearTimeout(capsAsk.timer); standby = false; roleKnown = false; pdb = Rules.debounceCaps(null, null, 0); clearTimeout(pdbTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
@@ -1031,7 +1059,8 @@
     return { currentIsInternal: i >= 0 && ps[i] ? ps[i].isInternal : undefined, sameSize, currentIsTarget: i >= 0 && i === targetIdx };
   }
   function setupInputs() {
-    const proj = { projector: pdb.eff === true ? true : pdb.eff === false ? false : undefined, soLive,
+    const projector = pdb.eff === true ? true : pdb.eff === false ? false : undefined;
+    const proj = { projector, soLive, mode: mdb.mode || undefined, waiting: !fake && Rules.modeWaiting({ mode: mdb.mode, projector, soLive, wasLive, gaveUp: modeGaveUp }),
       roomLive: Rules.roomLiveNow({ wasLive, mode, fullscreen: inFullscreen(), extended: fake ? fake.ext : window.screen.isExtended }) };
     if (fake) return Object.assign({ canCapture: true, hasScreenDetails: true, isExtended: fake.ext, permission: "granted", shared: true, surface: "monitor", fullscreen: fake.fs, wasLive, wasLost,
       currentIsInternal: false, sameSize: false, currentIsTarget: true, asked }, proj);
@@ -1682,6 +1711,7 @@
       stopped = q.get("stopped") === "1"; if (q.get("platform")) PLATFORM = q.get("platform");
       // The Projector, for screenshots: ?projector=1|0 (&reason=noDisplay, &back=1, &quiet=1). Pins what the Mac's `caps` would say.
       if (q.get("projector") !== null) { pdb = Rules.debounceCaps(null, { projector: q.get("projector") === "1", reason: q.get("reason") || "" }, Date.now()); capsKnown = true; }
+      if (q.get("mode") === "share" || q.get("mode") === "room") { mdb = Rules.modeEvent(Rules.modeStart(), { kind: "caps", mode: q.get("mode"), seq: 1 }); capsKnown = true; }   // S29: pins the Mac's mode for screenshots
       if (q.get("role") === "onair" || q.get("role") === "standby") demoRole = q.get("role");   // ?role=onair|standby (with projector=1): pins the role badge
       if (q.get("back") === "1") backUntil = Date.now() + 36e5;
       if (q.get("quiet") === "1") trackQuiet = true;

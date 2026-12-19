@@ -152,13 +152,9 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     }
 
     private var lastVerdict: ConnectionCheckRules.Verdict?   // queue
-    private var lastCapsFPS = ProjectorPacing.normalFPS          // queue
-    private var lastCapsFlag = false                              // queue
-    private var lastCapsReason = ""                               // queue
-    private var lastCapsProjector = false                         // queue
-    private var capsSent = false                                  // queue
+    private var lastCaps: CapsSnapshot?                         // queue: what the last `caps` said (nil: none yet on this link)
+    private var capsSeq = 0                                       // queue: numbers each caps on this link (S29)
     private var capsStandby: Bool?                                // queue: nil while one presenter is the rule
-    private var lastCapsStandby: Bool?                            // queue
     private var projectorObserver: NSObjectProtocol?              // queue
 
     func close() {
@@ -298,6 +294,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             control = Outbox(channel: channel, queue: queue)
             // Cards that were up before the presenter joined go to the page now, and stay in sync after.
             attachControlLinks()
+            lastCaps = nil   // a new control channel hears everything again
             sendCaps()   // the page may use the steady data path (S15), and 60 fps while the Projector is open (S18)
             watchProjector()
             if onAir.load() { onEvent(.deckCountWanted) }
@@ -330,6 +327,11 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         }
     }
 
+    /// The control channel reports open (it may have been written to while still opening): say `caps` again, to be sure.
+    fileprivate func controlOpened() {
+        queue.async { [self] in if !closed { sendCaps(force: true, because: "control channel opened") } }
+    }
+
     fileprivate func channelClosed(_ label: String) {
         queue.async { [self] in
             guard !closed else { return }
@@ -348,6 +350,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             mode = said; log("presenter says hello (\(said))")
             firstPicture.withLock { $0.hello(now: ProcessInfo.processInfo.systemUptime) }
             feedEffect(.hello) { PresentationFeed.shared.presenterHello() }
+        case .capsPlease: sendCaps(force: true)   // S29: the page asks on every (re)connect: always answered, nothing is de-duplicated
         case .stop: log("presenter pressed Stop"); feedEffect(.stop) { PresentationFeed.shared.presenterStopped() }
         case .room(let lost): log("room screen \(lost ? "lost the slides" : "has the slides")"); feedEffect(.room) { PresentationFeed.shared.presenterRoom(lost: lost) }
         case .quiet(let on): log("presenter's capture is \(on ? "quiet" : "moving again")"); feedEffect(.quiet) { PresentationFeed.shared.presenterQuiet(on: on) }
@@ -593,15 +596,20 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     /// S18: the Mac's frame rate ask, said in `caps`: 60 while the Projector is open on a great (or unjudged) connection.
     /// Said again whenever either changes; the page switches live. Queue only.
-    private func sendCaps() {
+    /// S29: `force` (the page asked) bypasses the de-dup: an explicit ask is always answered. Every caps carries the mode and a number.
+    private func sendCaps(force: Bool = false, because: String? = nil) {
         let open = PresentationFeed.shared.isProjectorOpen
         let facts = PresentationFeed.shared.capsFacts
+        let mode = PresentationFeed.shared.capsMode
         let fps = ProjectorPacing.targetFPS(projectorOpen: open, verdict: lastVerdict)
         let reason = facts.reason?.rawValue ?? ""
-        guard fps != lastCapsFPS || open != lastCapsProjector || facts.projector != lastCapsFlag || reason != lastCapsReason || capsStandby != lastCapsStandby || !capsSent else { return }
-        capsSent = true; lastCapsFPS = fps; lastCapsProjector = open; lastCapsFlag = facts.projector; lastCapsReason = reason; lastCapsStandby = capsStandby
-        log("asked the page for \(fps) fps, projector \(facts.projector ? "on" : "off")\(reason.isEmpty ? "" : " (\(reason))")\(capsStandby.map { $0 ? ", standing by" : ", on air" } ?? "").")
-        control?.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue, standby: capsStandby))
+        let now = CapsSnapshot(fps: fps, open: open, projector: facts.projector, reason: reason, standby: capsStandby, mode: mode)
+        guard StageCapsRules.shouldSend(last: lastCaps, now: now, force: force) else { return }
+        guard let box = control else { return }
+        let why = because ?? StageCapsRules.why(last: lastCaps, now: now, force: force)
+        lastCaps = now; capsSeq += 1
+        log("asked the page for \(fps) fps, projector \(facts.projector ? "on" : "off")\(reason.isEmpty ? "" : " (\(reason))")\(capsStandby.map { $0 ? ", standing by" : ", on air" } ?? ""); mode \(mode.rawValue) #\(capsSeq) (\(why)).")
+        box.send(text: StageControlWords.capsAsking(fps: fps, projector: facts.projector, reason: facts.reason?.rawValue, standby: capsStandby, mode: mode.rawValue, seq: capsSeq))
     }
 
     private func watchProjector() {
@@ -790,6 +798,7 @@ private final class ChannelHandler: NSObject, RTCDataChannelDelegate {
 
     func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
         if dataChannel.readyState == .closed { owner?.channelClosed(label) }
+        if dataChannel.readyState == .open, label == "control" { owner?.controlOpened() }
     }
     func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
         owner?.channelMessage(label, buffer: buffer)
@@ -805,6 +814,7 @@ private final class Outbox {
     private let queue: DispatchQueue
     private var items: [Entry] = []
     private var pumping = false
+    private var opening = 0
     private static let highWater: UInt64 = 1 << 20
 
     init(channel: RTCDataChannel, queue: DispatchQueue) { self.channel = channel; self.queue = queue }
@@ -833,7 +843,17 @@ private final class Outbox {
 
     private func step() {
         while !items.isEmpty {
-            guard channel.readyState == .open else { items = []; pumping = false; return }
+            guard channel.readyState == .open else {
+                // A channel the page made may still be opening when the Mac first writes (S29): wait for it, up to 5 s, instead of
+                // dropping what was written (that lost the first `caps` for good).
+                if channel.readyState == .connecting, opening < 100 {
+                    opening += 1
+                    queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.step() }
+                    return
+                }
+                items = []; pumping = false; return
+            }
+            opening = 0
             if channel.bufferedAmount > Self.highWater {
                 queue.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.step() }
                 return

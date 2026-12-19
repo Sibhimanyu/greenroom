@@ -8,8 +8,10 @@
 //                                      The presenter page never says which slot it is: the server finds the slot that owns its token.
 //                                      kind 'hop' is the hop device (docs/specs/stage-hop.md): its own token slot, ONE per room (a newer one replaces it),
 //                                      its signals reach the host marked from:'hop', and the host's reach it as to:'hop'.
-//   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired}
-//   POST /api/stage/<pc>/admit         X-Host-Key {id, allow, slot?:1..4} -> {ok}   (a presenter knock is let into slot `slot`, default 1; whoever held that slot hears `bye` `replaced`, the other slots are left alone; a bad slot is 400)
+//   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired, mode: 'share'|'room'|null}
+//   POST /api/stage/<pc>/mode          X-Host-Key {mode:'share'|'room'} -> {ok}   (S29: the Mac's Room screen mode; the knock answer carries it so the page knows
+//                                      which flow to guide before it shows any step. Also taken by session {mode} and admit {mode}. Unknown/missing = null)
+//   POST /api/stage/<pc>/admit         X-Host-Key {id, allow, slot?:1..4, mode?} -> {ok}   (a presenter knock is let into slot `slot`, default 1; whoever held that slot hears `bye` `replaced`, the other slots are left alone; a bad slot is 400)
 //   POST /api/stage/<pc>/kick          X-Host-Key {role?:'hop'|'presenter'|'presenter2'..'presenter4', reason?:'removed'|'ended'|'room-screen'} -> {ok, removed}
 //                                      (that one device hears `bye` with the reason, default 'removed'; its token is dead, a reload must knock again; no role = 'presenter', slot 1; other slots are untouched)
 //   Up to 4 presenters at once. Slot 1 has role `presenter`, slots 2..4 `presenter2`..`presenter4`: mail for a slot is addressed `to` that role,
@@ -184,12 +186,13 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       const old = sessions.get(code);
       // {resume: true} is "make my room again if it is gone" (the Mac after a server restart): a room that exists is left as it
       // is (nobody is dropped, no knock lost) and the answer says so. Without it a repeat call is a reset, as before.
-      if (old && body && body.resume === true) { extend(old, now); return out(200, { presenterCode: old.presenterCode, existed: true }); }
+      const mode0 = S.cleanMode(body && body.mode);
+      if (old && body && body.resume === true) { extend(old, now); if (mode0) old.roomMode = mode0; return out(200, { presenterCode: old.presenterCode, existed: true }); }
       if (old) destroy(old, now);
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
       const state = {
         sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        codes: new Set([code]), slots: Object.fromEntries(S.PRESENTER_ROLES.map((r) => [r, null])), hopHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(),
+        codes: new Set([code]), slots: Object.fromEntries(S.PRESENTER_ROLES.map((r) => [r, null])), hopHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(), roomMode: mode0,
       };
       sessions.set(code, state);
       return out(200, { presenterCode: code, existed: false });
@@ -209,7 +212,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       if (resumes) {
         clearMailbox(st, resumeRole);
         push(st, { to: 'host', type: 'joined', data: {}, from: resumeRole }, now);
-        return out(200, { presenterToken: had });
+        return out(200, { presenterToken: had, mode: st.roomMode || null });
       }
       // Anyone else knocks: the token is pending and opens nothing until the host allows it (S12.11).
       if (pendingCount(st) >= S.MAX_PENDING_KNOCKS) return err(429, 'The host already has people waiting. Try again in a minute.');
@@ -241,13 +244,22 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         // An allowed knock is only "allowed" while its token is THE presenter token; a replaced presenter is out.
         const current = k.kind === 'hop' ? st.hopHash : st.slots[k.role || 'presenter'];
         const state = k.state === 'allowed' && current !== k.tokenHash ? 'expired' : k.state;
-        return out(200, { state });
+        return out(200, { state, mode: st.roomMode || null });
+      }
+
+      if (b === 'mode' && method === 'POST') {
+        if (!hostOk(st, headers['x-host-key'])) return err(403, 'forbidden');
+        const m = S.cleanMode(body && body.mode);
+        if (!m) return err(400, 'mode must be share or room');
+        st.roomMode = m;
+        return out(200, { ok: true });
       }
 
       if (b === 'admit' && method === 'POST') {
         if (!hostOk(st, headers['x-host-key'])) return err(403, 'forbidden');
         const k = body && typeof body.id === 'string' ? st.knocks.get(body.id) : null;
         if (!k || k.state !== 'pending') return err(404, 'not found');
+        const said = S.cleanMode(body.mode); if (said) st.roomMode = said;
         let role = 'presenter';
         if (body.slot !== undefined && k.kind !== 'hop') {
           role = S.presenterRole(body.slot);

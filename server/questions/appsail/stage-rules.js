@@ -101,6 +101,8 @@ function cleanBrowser(b) {
   if (typeof b !== 'string') return '';
   return b.replace(/[\u0000-\u001f\u007f\u2028\u2029<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL).trim();
 }
+// The Room screen mode the Mac says (docs/specs/stage-webrtc.md S29): 'share' | 'room'; anything else is null (unknown).
+const cleanMode = (m) => (m === 'share' || m === 'room' ? m : null);
 function knockLabel(name, ua) { return cleanName(name) || describeAgent(ua); }
 
 const newMailbox = () => ({ seq: 0, items: [] });
@@ -113,6 +115,6 @@ function sseFrame(item) {
 }
 
 module.exports = {
-  SIGNAL_TYPES, CLIENT_SIGNAL_TYPES, MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_LABEL, cleanName, describeAgent, cleanBrowser, knockLabel, ROLES, MAX_SIGNAL_BYTES, MAILBOX_CAP, MAILBOX_BYTES, MAILBOX_TTL_MS, MAX_SESSIONS, STREAMS_PER_ROLE, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP,
+  SIGNAL_TYPES, CLIENT_SIGNAL_TYPES, MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_LABEL, cleanName, describeAgent, cleanBrowser, cleanMode, knockLabel, ROLES, MAX_SIGNAL_BYTES, MAILBOX_CAP, MAILBOX_BYTES, MAILBOX_TTL_MS, MAX_SESSIONS, STREAMS_PER_ROLE, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP,
   KINDS, KICK_REASONS, MAX_PRESENTERS, PRESENTER_ROLES, presenterRole, isPresenterRole, slotNumber, canSend, cleanKind, fromOf, isRole, validateSignal, newMailbox, pushSignal, pruneMailbox, signalsAfter, parseAfter, sseFrame,
 };

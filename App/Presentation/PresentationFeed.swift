@@ -414,6 +414,11 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return RoomScreenChoice.capsFacts(place: roomPlace, open: projectorOpen, display: roomDisplay, waiting: projectorWaiting)
     }
+    /// S29: the flow the presenter page guides, from the Room screen choice alone.
+    var capsMode: RoomScreenChoice.Mode {
+        lock.lock(); defer { lock.unlock() }
+        return RoomScreenChoice.mode(place: roomPlace)
+    }
     /// S27 (E9): since when the presenter's page says its capture is quiet (uptime), nil when it is not.
     private var quietSince: TimeInterval?
 

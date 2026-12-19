@@ -37,6 +37,13 @@ enum RoomScreenChoice {
         }
     }
 
+    // MARK: The presenter's mode (docs/specs/stage-webrtc.md S29)
+
+    /// Which flow the presenter page guides: `share` (only share; This Mac and Hop device) or `room` (the presenter's laptop drives the
+    /// big screen). Decided by the choice alone, never by whether the Projector or the hop device is showing right now.
+    enum Mode: String, Equatable { case share, room }
+    static func mode(place: HopRules.Place) -> Mode { place == .presenterLaptop ? .room : .share }
+
     /// With the presenter's laptop chosen, a Projector window that opens (a layout, the Views menu) means the room screen is on this Mac.
     static func placeWhenWindowOpens(place: HopRules.Place, windowOpen: Bool) -> HopRules.Place {
         place == .presenterLaptop && windowOpen ? .thisMac : place

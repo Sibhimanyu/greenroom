@@ -176,8 +176,10 @@ enum StageSignalRules {
 
     /// `{"id":..,"allow":true|false}` for `POST /api/stage/<code>/admit` (S12.13).
     /// `slot` (1 to 4) says which presenter slot an allowed presenter takes; left out for slot 1, and for a decline.
-    static func admitBody(id: String, allow: Bool, slot: Int? = nil) -> Data {
+    /// `mode` (S29): the Room screen mode, told to the service with the answer so the page hears it before any step.
+    static func admitBody(id: String, allow: Bool, slot: Int? = nil, mode: RoomScreenChoice.Mode? = nil) -> Data {
         var obj: [String: Any] = ["id": id, "allow": allow]
+        if let mode { obj["mode"] = mode.rawValue }
         if allow, let slot, slot != 1 { obj["slot"] = slot }
         return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
@@ -185,6 +187,11 @@ enum StageSignalRules {
     /// The admit answer after which a knock leaves the list: it worked (2xx), or the service no longer knows it (404:
     /// expired or answered elsewhere). Anything else (offline, 403) leaves it so the person can press again.
     static func admitRemovesKnock(status: Int) -> Bool { (200..<300).contains(status) || status == 404 }
+
+    /// `{"mode":"share"|"room"}` for `POST /api/stage/<code>/mode` (S29).
+    static func modeBody(_ mode: RoomScreenChoice.Mode) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["mode": mode.rawValue], options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
 
     static func sessionBody(audienceCode: String) -> Data {
         (try? JSONSerialization.data(withJSONObject: ["code": audienceCode])) ?? Data("{}".utf8)
@@ -381,6 +388,8 @@ enum StageControlMessage: Equatable {
     case timing(PageTiming)
     /// The picture's rectangle inside the shared screen (black bars trimmed), as fractions; the full frame when there is no crop.
     case crop(CGRect)
+    /// S29: the page asks for `caps` (it just connected or reconnected, or has not heard them yet): `{"type":"capsPlease"}`. Always answered.
+    case capsPlease
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -394,6 +403,7 @@ enum StageControlMessage: Equatable {
             let n = (obj["slide"] as? Int) ?? Int((obj["slide"] as? Double) ?? -1)
             return n >= 0 && n < 100_000 ? .goTo(n) : .unknown
         case "stop": return .stop
+        case "capsPlease": return .capsPlease
         case "room":
             switch obj["state"] as? String {
             case "lost": return .room(lost: true)
@@ -440,13 +450,38 @@ enum StageControlWords {
     /// Hot switch (docs/specs/stage-webrtc.md S28): `standby` is present only while the Mac draws the room screen and several presenters
     /// may be in: true for a presenter that stands by (its page sends a small slow picture), false for the one on air. nil leaves it out
     /// (the presenter's laptop drives the room screen, or an older page ignores it).
-    static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil, standby: Bool? = nil) -> String {
+    /// `mode` ("share" | "room", S29) says which flow the page guides; `seq` numbers each caps this link sends so a page ignores a stale one.
+    static func capsAsking(fps: Int, projector: Bool = false, reason: String? = nil, standby: Bool? = nil, mode: String? = nil, seq: Int? = nil) -> String {
         // "noDisplay" with either flag; "off" (the host hid the window while This Mac is chosen) only with `projector` true.
         let why = (reason == "noDisplay" || (projector && reason == "off")) ? #","reason":"\#(reason ?? "")""# : ""
         let role = standby.map { ",\"standby\":\($0)" } ?? ""
-        return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true\#(role)}"#
+        let modeWord = (mode == "share" || mode == "room") ? ",\"mode\":\"\(mode ?? "")\"" : ""
+        let seqWord = seq.map { ",\"seq\":\($0)" } ?? ""
+        return #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"projector":\#(projector)\#(why),"still":true,"videoData":true\#(role)\#(modeWord)\#(seqWord)}"#
     }
     static let caps = capsAsking(fps: ProjectorPacing.normalFPS)
+}
+
+/// S29: what one `caps` said, and whether the next one must go out. A new page link starts from nothing (`last` nil).
+struct CapsSnapshot: Equatable {
+    var fps: Int
+    var open: Bool
+    var projector: Bool
+    var reason: String
+    var standby: Bool?
+    var mode: RoomScreenChoice.Mode
+}
+
+enum StageCapsRules {
+    /// An explicit ask from the page (`force`) is ALWAYS answered, even when nothing changed; otherwise only a first caps or a change goes.
+    static func shouldSend(last: CapsSnapshot?, now: CapsSnapshot, force: Bool) -> Bool { force || last == nil || last != now }
+
+    /// Why this caps goes, for the Mac log: "page asked", "first", "mode share -> room", or "changed".
+    static func why(last: CapsSnapshot?, now: CapsSnapshot, force: Bool) -> String {
+        guard let last else { return force ? "page asked" : "first" }
+        if last.mode != now.mode { return "mode \(last.mode.rawValue) -> \(now.mode.rawValue)" }
+        return force && last == now ? "page asked" : "changed"
+    }
 }
 
 enum StageChunking {

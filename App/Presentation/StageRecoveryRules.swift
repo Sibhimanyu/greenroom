@@ -24,9 +24,11 @@ enum StageRecoveryRules {
 
     /// The body of the "make my room again" call. `resume` asks the service to leave a room that exists as it is (nobody dropped,
     /// no knock lost); without it a repeat call is the reset it always was.
-    static func presenterBody(code: String, resume: Bool) -> Data {
+    /// `mode` (S29): the Room screen mode (`share` | `room`), so the knock answer can carry it from the start.
+    static func presenterBody(code: String, resume: Bool, mode: RoomScreenChoice.Mode? = nil) -> Data {
         var object: [String: Any] = ["code": code]
         if resume { object["resume"] = true }
+        if let mode { object["mode"] = mode.rawValue }
         return (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
     }
 

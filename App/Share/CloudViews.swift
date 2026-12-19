@@ -318,20 +318,69 @@ struct CloudHooks: ViewModifier {
     @AppStorage("sessionsNeed") private var need = ""
     private let tick = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
+    /// What a `greenroom://session?id=` link does (W155): open the session, or leave a banner that says what is missing and keep the
+    /// link, so the sign-in or the account switch carries straight on to the session.
+    private func resolveLink(_ id: String) {
+        Task { @MainActor in
+            var step = SessionLinkRules.step(signedIn: account.isSignedIn, listLoaded: LibraryClient.shared.loaded,
+                                             listProblem: LibraryClient.shared.listProblem,
+                                             hasRow: LibraryClient.shared.rows.contains { $0.id == id }, needsWorkDrive: needsWorkDrive(id))
+            if step == .notShared || step == .unreachable {   // the list may be older than the share: ask once more
+                await LibraryClient.shared.refresh()
+                step = SessionLinkRules.step(signedIn: account.isSignedIn, listLoaded: LibraryClient.shared.loaded,
+                                             listProblem: LibraryClient.shared.listProblem,
+                                             hasRow: LibraryClient.shared.rows.contains { $0.id == id }, needsWorkDrive: needsWorkDrive(id))
+            }
+            if step == .open {
+                share.linkNotice = nil; share.pendingLibraryOpen = nil
+                onLibraryLink(id)
+            } else {
+                share.pendingLibraryOpen = id
+                share.linkNotice = SessionLinkRules.notice(for: step, sessionID: id, email: account.profile?.email ?? "")
+            }
+        }
+    }
+
+    /// Can edit on someone else's session, and WorkDrive is known not to be connected (W156).
+    private func needsWorkDrive(_ id: String) -> Bool {
+        guard let row = LibraryClient.shared.rows.first(where: { $0.id == id }) else { return false }
+        return !row.mine && row.canEdit && share.connection == .notConnected
+    }
+
+    private func runNotice(_ n: SessionLinkRules.Notice) {
+        share.pendingLibraryOpen = n.sessionID
+        switch n.button {
+        case .signIn: account.signIn()
+        case .switchAccount: account.signOut(); share.pendingLibraryOpen = n.sessionID; account.signIn()
+        case .tryAgain: resolveLink(n.sessionID)
+        case .connectWorkDrive: share.connectWorkDrive()
+        }
+    }
+
     func body(content: Content) -> some View {
         content
             .task(id: account.isSignedIn) {
-                guard account.isSignedIn else { LibraryClient.shared.clear(); return }
+                guard account.isSignedIn else {
+                    LibraryClient.shared.clear()
+                    if let id = share.pendingLibraryOpen { resolveLink(id) }   // a link waiting for the sign-in says so
+                    return
+                }
                 await LibraryClient.shared.refresh()
                 await share.refreshConnection()
-                if let id = share.pendingLibraryOpen { share.pendingLibraryOpen = nil; onLibraryLink(id) }
+                if let id = share.pendingLibraryOpen { resolveLink(id) }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let notice = share.linkNotice {
+                    LinkNoticeBanner(notice: notice, run: runNotice, dismiss: { share.linkNotice = nil; share.pendingLibraryOpen = nil })
+                }
+            }
+            .onChange(of: share.isConnected) { _, on in if on, let id = share.pendingLibraryOpen { resolveLink(id) } }
             .onReceive(tick) { _ in
                 guard account.isSignedIn, share.job == nil else { return }
                 Task { await LibraryClient.shared.refresh() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openLibrarySession)) { n in
-                if let id = n.object as? String { onLibraryLink(id) }
+                if let id = n.object as? String { resolveLink(id) }
             }
             // Picking anything in the sidebar leaves a session's page that is open over the grid.
             .onChange(of: place) { opening = nil }
@@ -361,4 +410,28 @@ struct CloudHooks: ViewModifier {
     }
 
     private func title(_ s: RecordingsView.Session) -> String { SessionsIndex.shared.title(for: s.id, fallback: s.displayTitle) }
+}
+
+/// The line above the Sessions page for a link that could not open yet (signed out, another account, offline).
+struct LinkNoticeBanner: View {
+    let notice: SessionLinkRules.Notice
+    var run: (SessionLinkRules.Notice) -> Void
+    var dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "link").font(.system(size: 15, weight: .medium)).foregroundStyle(Brand.link).padding(.top, 2).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(notice.title).font(.system(size: 14, weight: .semibold))
+                Text(notice.text).font(.system(size: 12)).foregroundStyle(ShareInk.body).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button(notice.buttonTitle) { run(notice) }.buttonStyle(.borderedProminent).tint(Brand.green)
+            Button("Dismiss", action: dismiss).buttonStyle(.plain).foregroundStyle(ShareInk.body)
+        }
+        .padding(12)
+        .background(ShareInk.card)
+        .overlay(alignment: .bottom) { Rectangle().fill(ShareInk.line).frame(height: 1) }
+        .accessibilityElement(children: .contain)
+    }
 }

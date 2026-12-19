@@ -40,7 +40,7 @@ const APP_CSP = [
   "img-src 'self' data: blob: https://static.zohocdn.com https://i.ytimg.com https://heresay-sibhi.web.app",
   "font-src 'self' https://static.zohocdn.com",
   "media-src 'self'",   // the cloud copy plays through this server's own preview stream (packages.js), never straight from WorkDrive
-  "connect-src 'self' https://heresay-sibhi.web.app " + ACCOUNT_ORIGINS.join(' '),
+  "connect-src 'self' https://heresay-sibhi.web.app https://api.github.com " + ACCOUNT_ORIGINS.join(' '),
   "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com " + ACCOUNT_ORIGINS.join(' '),
   "form-action 'self' " + ACCOUNT_ORIGINS.join(' '),
   "base-uri 'none'",

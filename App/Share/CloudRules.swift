@@ -29,6 +29,8 @@ struct CloudStatus: Equatable, Hashable {
     var sharedWithMe = false
     /// This account owns the session (false for a session shared with it).
     var isOwner = true
+    /// A session shared with this account that it may edit (Can edit; an operator has it automatically). Can view is false.
+    var canEdit = false
     /// Saved versions, this Mac's and the cloud's, counted once each.
     var versions = 0
     /// Files on this Mac differ from the cloud copy.
@@ -228,6 +230,8 @@ enum CloudRules {
             if !s.inCloud && !uploading { add(.saveToCloud, account ?? (c.busy ? busyReason : nil)) }
             if s.inCloud && s.changedSinceUpload && !uploading { add(.updateCloud, account ?? (c.busy ? busyReason : nil)) }
             add(.share, c.signedIn ? nil : signInReason)
+        } else if shareRoute(s) == .onward {
+            add(.share, c.signedIn ? nil : signInReason)
         }
         if !s.onThisMac, s.inCloud || s.sharedWithMe {
             add(.download, c.signedIn ? (c.busy ? "Another download or upload is running. Wait for it to finish." : nil) : signInReason)
@@ -243,6 +247,15 @@ enum CloudRules {
     }
 
     static func state(_ action: CloudAction, in list: [CloudActionState]) -> CloudActionState? { list.first { $0.action == action } }
+
+    /// Where Share goes (workdrive-sharing.md W150): the owner uploads this Mac's folder to their own cloud and invites; a person with
+    /// Can edit invites onward on the session the owner already stored (no upload, no WorkDrive of their own); Can view has no Share.
+    enum ShareRoute: Equatable { case ownFolder, onward, none }
+
+    static func shareRoute(_ s: CloudStatus) -> ShareRoute {
+        if s.sharedWithMe && !s.isOwner { return s.canEdit ? .onward : .none }
+        return .ownFolder
+    }
 
     // MARK: Ending the copy
 
@@ -440,7 +453,7 @@ enum CloudMerge {
 
     /// The status of a session folder on this Mac.
     static func status(row: LibraryRowInfo?, uploading: Double?, problem: String?, changedSinceUpload: Bool, localVersions: Int,
-                       published: Bool, shared: Bool) -> CloudStatus {
+                       published: Bool, shared: Bool, sharedCanEdit: Bool = false) -> CloudStatus {
         var s = CloudStatus()
         s.onThisMac = true
         s.uploading = uploading
@@ -449,6 +462,7 @@ enum CloudMerge {
         if let row {
             s.isOwner = row.mine
             s.sharedWithMe = !row.mine
+            s.canEdit = !row.mine && row.canEdit
             s.inCloud = row.mine ? (row.cloud?.ready ?? row.hasPackage) : row.hasPackage
             s.sharedWith = row.mine ? row.sharedCount : 0
             s.versions = max(localVersions, row.cloud?.versions ?? 0)
@@ -461,6 +475,7 @@ enum CloudMerge {
             // The library has not answered (signed out, offline): this Mac's own record of a finished upload still says it is there.
             s.inCloud = published && !shared
             s.sharedWithMe = shared
+            s.canEdit = shared && sharedCanEdit
             s.isOwner = !shared
             s.versions = localVersions
         }
@@ -483,7 +498,7 @@ enum CloudMerge {
                                  lengthSeconds: c.lengthSeconds, ownerName: r.ownerName, status: s, canEdit: true))
             } else {
                 var s = CloudStatus()
-                s.onThisMac = false; s.inCloud = r.hasPackage; s.isOwner = false; s.sharedWithMe = true; s.versions = r.cloud?.versions ?? 0
+                s.onThisMac = false; s.inCloud = r.hasPackage; s.isOwner = false; s.sharedWithMe = true; s.canEdit = r.canEdit; s.versions = r.cloud?.versions ?? 0
                 out.append(.init(id: RemoteSession.sharedPrefix + r.id, rowID: r.id, title: r.title, date: r.started,
                                  lengthSeconds: r.cloud?.lengthSeconds, ownerName: r.ownerName, status: s, canEdit: r.canEdit))
             }

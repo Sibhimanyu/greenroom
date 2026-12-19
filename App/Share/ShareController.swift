@@ -125,6 +125,8 @@ final class ShareController: ObservableObject {
     var pendingLibraryOpen: String?
     /// A Share modal asked for from outside the Sessions page (the card after a recording); the page opens it.
     @Published var pendingRequest: ShareRequest?
+    /// Why a `greenroom://session?id=` link did not open (signed out, another account, offline); the Sessions page shows it.
+    @Published var linkNotice: SessionLinkRules.Notice?
 
     private init() {
         let carrier = CarrierClient(service: AccountStore.shared.service)
@@ -320,6 +322,17 @@ final class ShareController: ObservableObject {
                 shareProblems[record.folderPath] = ShareProblemRules.map(error: error).message
             }
         }
+    }
+
+    /// Share onward (Can edit on someone else's session): each address through the service, which checks the rule again.
+    /// Returns nil, or a plain sentence for the first thing that failed.
+    func shareOnward(sessionID: String, emails: [String], role: ShareRole) async -> String? {
+        var problem: String?
+        for e in emails {
+            do { try await carrier.share(sessionID: sessionID, email: e, role: role) }
+            catch { problem = problem ?? ShareProblemRules.map(error: error).message }
+        }
+        return problem
     }
 
     private var lengths: [String: Double?] = [:]
@@ -552,7 +565,7 @@ final class ShareController: ObservableObject {
         return CloudMerge.status(row: row.map(AccountRules.info), uploading: uploadFraction(for: path),
                                  problem: shareProblems[path] ?? rec?.lastProblem, changedSinceUpload: changedFolders.contains(path),
                                  localVersions: localVersions, published: rec?.sessionID != nil && rec?.lastUpdated != nil,
-                                 shared: receivedRecord(forFolder: path) != nil)
+                                 shared: receivedRecord(forFolder: path) != nil, sharedCanEdit: receivedRecord(forFolder: path)?.canEdit ?? false)
     }
 
     /// "Save to cloud": the same upload as sharing (the sharer's own WorkDrive, resumable, one file at a time, the pill shows

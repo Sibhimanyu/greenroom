@@ -204,7 +204,20 @@ test('roles: share with edit or view, change by sharing again; owner and crew ro
   const people = (await s.call(ADA, 'GET', `/api/library/sessions/${id}`)).body.people;
   assert.deepEqual(people.map((p) => [p.email, p.role, p.canEdit]).sort(), [['ada@x.org', 'owner', true], ['meera@x.org', 'editor', true]]);
   assert.equal((await s.call(MEERA, 'GET', '/api/library/sessions')).body.sessions[0].canEdit, true);
-  assert.equal((await s.call(MEERA, 'POST', `/api/library/sessions/${id}/share`, { body: { email: 'x@y.org' } })).status, 403, 'an editor cannot invite');
+  const byMeera = (email, role) => s.call(MEERA, 'POST', `/api/library/sessions/${id}/share`, { body: { email, role } });
+  assert.equal((await s.call(MEERA, 'GET', `/api/library/sessions/${id}`)).body.canShare, true, 'the detail tells an editor Share is on');
+  assert.ok((await s.call(MEERA, 'GET', `/api/library/sessions/${id}`)).body.people, 'and lists the people');
+  assert.equal((await byMeera('x@y.org', 'view')).status, 200, 'an editor invites (W150)');
+  assert.equal(s.backend.tables.LibAccess.find((a) => a.email === 'x@y.org').role, 'invited');
+  assert.equal((await byMeera('z@y.org', 'edit')).status, 200, 'an editor may invite as Can edit');
+  assert.equal(s.backend.tables.LibAccess.find((a) => a.email === 'z@y.org').role, 'editor');
+  assert.equal((await byMeera('x@y.org', 'edit')).status, 403, 'but never changes the role of someone who has access');
+  assert.equal(s.backend.tables.LibAccess.find((a) => a.email === 'x@y.org').role, 'invited');
+  assert.equal((await s.call(MEERA, 'POST', `/api/library/sessions/${id}/unshare`, { body: { email: 'x@y.org' } })).status, 403, 'only the owner removes');
+  await share(s, id, 'vic@x.org', 'view');
+  const vd = (await s.call(VIEW, 'GET', `/api/library/sessions/${id}`)).body;
+  assert.deepEqual([vd.canShare, vd.people], [false, undefined], 'Can view: no Share, no people list');
+  assert.equal((await s.call(VIEW, 'POST', `/api/library/sessions/${id}/share`, { body: { email: 'q@y.org' } })).status, 403, 'Can view cannot invite');
 });
 
 test('unshare and strangers: no access to any package route', async () => {
@@ -256,7 +269,7 @@ test('an unshared cloud package: the owner’s list and detail carry cloud and s
   const { id } = await published(s);
   const mine = (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions;
   assert.equal(mine.length, 1);
-  assert.deepEqual(mine[0].cloud, { key: 'optics-3', folderId: 'PKGFOLDER1', ready: true, state: 'ready', percent: null, updating: false, size: 12345, lengthSeconds: 600, updated: T0 + 60_000, committed: T0 + 60_000, versions: 0 });
+  assert.deepEqual(mine[0].cloud, { key: 'optics-3', folderId: 'PKGFOLDER1', dc: 'in', ready: true, state: 'ready', percent: null, updating: false, size: 12345, lengthSeconds: 600, updated: T0 + 60_000, committed: T0 + 60_000, versions: 0 });
   assert.equal(mine[0].sharedCount, 0); assert.equal(mine[0].hasPackage, true); assert.equal(mine[0].canEdit, true);
   const d = (await s.call(ADA, 'GET', `/api/library/sessions/${id}`)).body.session;
   assert.deepEqual([d.cloud.key, d.cloud.ready, d.sharedCount], ['optics-3', true, 0]);
@@ -279,10 +292,13 @@ test('a shared cloud package: owner sees sharedCount 1 and versions; the grantee
   const a = (await s.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
   assert.deepEqual([a.sharedCount, a.cloud.versions, a.cloud.key], [1, 1, 'optics-3']);
   const m = (await s.call(MEERA, 'GET', '/api/library/sessions')).body.sessions[0];
-  assert.deepEqual([m.hasPackage, m.cloud.key, m.cloud.folderId, m.cloud.versions, m.cloud.ready], [true, '', '', 1, true]);
+  assert.deepEqual([m.hasPackage, m.cloud.key, m.cloud.folderId, m.cloud.versions, m.cloud.ready], [true, '', 'PKGFOLDER1', 1, true], 'a Can edit person gets the folder (shared to them in WorkDrive, W156) but never the key');
   assert.equal('sharedCount' in m, false);
   const md = (await s.call(MEERA, 'GET', `/api/library/sessions/${id}`)).body.session;
-  assert.equal(md.cloud.key, ''); assert.equal(md.cloud.folderId, ''); assert.equal('sharedCount' in md, false);
+  assert.equal(md.cloud.key, ''); assert.equal(md.cloud.folderId, 'PKGFOLDER1');
+  await share(s, id, 'vic@x.org', 'view');
+  const vd = (await s.call(VIEW, 'GET', `/api/library/sessions/${id}`)).body.session;
+  assert.deepEqual([vd.cloud.key, vd.cloud.folderId, vd.cloud.dc], ['', '', ''], 'Can view: no folder'); assert.equal('sharedCount' in md, false);
 });
 
 test('create with started and lengthSeconds sets ended; a bad started is ignored; an existing package keeps its times', async () => {
@@ -341,7 +357,7 @@ test('GET /api/library/packages lists only the caller’s own packages', async (
   const a = await s.call(ADA, 'GET', '/api/library/packages');
   assert.equal(a.status, 200);
   assert.deepEqual(a.body.packages.map((p) => p.key).sort(), ['k2', 'optics-3']);
-  assert.deepEqual(a.body.packages.find((p) => p.key === 'optics-3'), { id, key: 'optics-3', folderId: 'PKGFOLDER1', title: 'Optics 3', ready: true, state: 'ready', percent: null, updating: false, size: 12345, lengthSeconds: 600, updated: T0 + 60_000, committed: T0 + 60_000, versions: 0, sharedCount: 1 });
+  assert.deepEqual(a.body.packages.find((p) => p.key === 'optics-3'), { id, key: 'optics-3', folderId: 'PKGFOLDER1', dc: 'in', title: 'Optics 3', ready: true, state: 'ready', percent: null, updating: false, size: 12345, lengthSeconds: 600, updated: T0 + 60_000, committed: T0 + 60_000, versions: 0, sharedCount: 1 });
   assert.equal(a.body.packages.find((p) => p.key === 'k2').ready, false);
   assert.deepEqual((await s.call(MEERA, 'GET', '/api/library/packages')).body.packages.map((p) => p.key), ['m1']);
   assert.equal((await s.call(null, 'GET', '/api/library/packages')).status, 401);

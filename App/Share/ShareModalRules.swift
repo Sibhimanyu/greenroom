@@ -320,6 +320,8 @@ enum ShareOptionRules {
         var sh = ShareOption(kind: .share, title: "Share\u{2026}",
                              blurb: "Invite people by email. They can view or edit the session.",
                              symbol: "person.2.fill", state: .available)
+        // Someone else's session (W150): no copy of it goes to this person's own cloud; Share only if they can edit; never "Save to cloud".
+        if cloud.sharedWithMe && !cloud.isOwner { return CloudRules.shareRoute(cloud) == .onward ? [yt, sh] : [yt] }
         if sharedWith > 0 { sh.title = "Share with more people\u{2026}"; sh.state = .done("Shared with \(ShareAgoRules.people(sharedWith))") }
         return [yt, cl, sh]
     }

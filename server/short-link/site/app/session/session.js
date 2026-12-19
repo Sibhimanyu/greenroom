@@ -5,7 +5,7 @@
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
   let ctx = null, d = null, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
-  let tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
+  let wdConnected, tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
 
   // ---- the YouTube player (IFrame API from www.youtube.com, the frame itself from youtube-nocookie.com). Without the API the plain embed still plays; notes just do not seek.
   let apiPromise = null;
@@ -42,8 +42,8 @@
     stopTick(); player = null; playerReady = false; vid = null; cloudNote = "";
     const frame = el("div", { class: "frame" }); host.append(frame);
     const say = (title, text, extra) => { frame.replaceChildren(el("div", { class: "vmsg", role: "status" }, el("b", null, title), text ? el("p", null, text) : null, extra || null)); };
-    const macBtn = () => el("a", { class: "btn primary", href: R.openInMacLink(d.session.id) }, "Open in the Mac app");
-    const unplayable = () => { vid = null; stopTick(); cloudNote = R.UNPLAYABLE; say("This recording can’t play in the browser", "Open it in the Greenroom app.", macBtn()); };
+    const macBtn = () => editButton("btn primary");
+    const unplayable = () => { vid = null; stopTick(); cloudNote = R.UNPLAYABLE; say("This recording can’t play in the browser", canEditInApp() ? "Open it in Greenroom." : "Ask " + hostName() + " for edit access to open it in Greenroom.", macBtn()); };
     say("Loading the video…", "");
     const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview");
     const attach = (p) => {
@@ -151,16 +151,84 @@
     const list = [{ name: d.session.owner.name || "Host", email: "" }].concat((d.session.crew || []).map((c) => ({ name: c.name })));
     return list;
   }
+  // ---- Edit in Greenroom (W152 to W155). The page never edits: this opens the Mac app on this session, or says what is missing.
+  const hostName = () => (d.session.owner && d.session.owner.name) || "the host";
+  const canEditInApp = () => ["owner", "editor"].includes(d.session.you.role);
+  function editButton(cls) {
+    if (!canEditInApp()) return null;   // Can view: no edit button anywhere on the page
+    if (d.session.you.role !== "owner" && wdConnected === false) return el("a", { class: cls, href: "/app/account/#connections" }, "Connect WorkDrive to edit");
+    const a = el("a", { class: cls, href: R.openInMacLink(d.session.id), "data-edit": "greenroom" }, "Edit in Greenroom");
+    a.addEventListener("click", (e) => { e.preventDefault(); startEdit(a); });
+    return a;
+  }
+  let downloadUrl = R.RELEASES_LATEST, downloadAsked = false;
+  function askDownload() {
+    if (downloadAsked || !window.fetch) return; downloadAsked = true;
+    fetch("https://api.github.com/repos/Sibhimanyu/greenroom/releases?per_page=15", { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : null)).then((rel) => { downloadUrl = R.pickDownload(rel); for (const b of document.querySelectorAll("a[data-download]")) b.href = downloadUrl; }).catch(() => {});
+  }
+  function startEdit(opener) {
+    const platform = R.platformOf(navigator.userAgent, navigator.maxTouchPoints);
+    if (R.editRoute(platform) === "needs-mac") { needsMacDialog(opener); return; }
+    askDownload();
+    const seen = { hidden: false, blurred: false };
+    const onHide = () => { if (document.hidden) seen.hidden = true; }, onBlur = () => { seen.blurred = true; }, onFocus = () => { seen.blurred = false; };
+    document.addEventListener("visibilitychange", onHide); window.addEventListener("blur", onBlur); window.addEventListener("focus", onFocus);
+    Sh.toast("Opening Greenroom…");
+    const frame = el("iframe", { src: R.openInMacLink(d.session.id), hidden: true, title: "" });
+    document.body.append(frame);
+    setTimeout(() => {
+      document.removeEventListener("visibilitychange", onHide); window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onFocus);
+      frame.remove();
+      if (!R.appTookOver(seen)) noAppDialog(opener);
+    }, R.APP_WAIT_MS);
+  }
+  function noAppDialog(opener) {
+    Sh.dialog("Don’t have Greenroom yet?", (body, close) => {
+      const dl = el("a", { class: "btn primary", href: downloadUrl, "data-download": "1", target: "_blank", rel: "noopener" }, ctx.icon("download"), "Download Greenroom for Mac");
+      const again = el("button", { class: "btn", type: "button" }, "Try again");
+      again.addEventListener("click", () => { close(); startEdit(opener); });
+      const steps = el("ol", { class: "steps" }); for (const t of R.installSteps(ctx.me.email)) steps.append(el("li", null, t));
+      body.append(el("p", { class: "muted" }, "We tried to open Greenroom on this Mac and nothing answered."), steps, el("div", { class: "row" }, dl, again));
+    }, opener);
+  }
+  function needsMacDialog(opener) {
+    Sh.dialog("Editing needs Greenroom on a Mac", (body) => {
+      const link = location.origin + "/app/session/?id=" + encodeURIComponent(d.session.id);
+      const msg = el("p", { class: "msg", role: "status" });
+      const copy = el("button", { class: "btn primary", type: "button" }, ctx.icon("link"), "Copy link");
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(link); msg.textContent = "Link copied. Open it on your Mac and choose Edit in Greenroom."; msg.className = "msg"; }
+        catch (_) { msg.textContent = link; msg.className = "msg"; }
+      });
+      body.append(el("p", { class: "muted" }, "Greenroom’s editor runs on a Mac. You can keep watching and reading here. To edit, open this session on your Mac."), el("div", { class: "row" }, copy), msg);
+      setTimeout(() => copy.focus(), 0);
+    }, opener);
+  }
+
   function header() {
     const s = d.session, now = Date.now();
     const meta = el("div", { class: "meta" }, el("span", null, R.dateTime(s.started, now)), R.lengthLabel(s.started, s.ended) ? el("span", null, R.lengthLabel(s.started, s.ended)) : null,
       el("span", null, "by " + (s.owner.name || "the host")), Sh.avatars(people(), 5, "People: " + people().map((p) => p.name).join(", ")));
     const acts = el("div", { class: "acts" });
-    if (d.canShare) {
-      const b = el("button", { class: "btn primary", type: "button" }, ctx.icon("share"), "Share");
-      b.addEventListener("click", () => shareDialog(b)); acts.append(b);
-    } else acts.append(el("span", { class: "badge" }, s.hasPackage ? R.roleLabel(s.you.role) : "Shared with you"));
+    // The action area (W151): Share, Edit in Greenroom, Open in WorkDrive (owner, and Can edit people with WorkDrive connected), in that order. A future "Upload to YouTube" goes at the end of this group.
+    const plan = R.sessionActions(s, d.canShare, wdConnected);
+    const group = el("div", { class: "actions", role: "group", "aria-label": "Session actions" });
+    const lead = plan.actions.some((a) => a.id === "edit") ? "edit" : "share";
+    for (const a of plan.actions) {
+      const cls = "btn" + (a.id === lead ? " primary" : "") + (a.id === "workdrive" ? " ghost" : "");
+      let b;
+      if (a.id === "share") { b = el("button", { class: cls, type: "button" }, ctx.icon("share"), a.label); b.addEventListener("click", () => shareDialog(b)); }
+      else if (a.id === "edit") b = editButton(cls);
+      else if (a.id === "connect") b = el("a", { class: "btn primary", href: a.href }, ctx.icon("link"), a.label);
+      else b = el("a", { class: cls, href: a.href, target: "_blank", rel: "noopener" }, a.label, ctx.icon("external"));
+      group.append(b);
+    }
+    if (s.you.role !== "owner") acts.append(el("span", { class: "badge" }, s.hasPackage ? R.roleLabel(s.you.role) : "Shared with you"));
     if (s.cloud) acts.prepend(Sh.cloudBadge(s));
+    // SLOT: "Upload to YouTube" (youtube-publish.js, mountYouTubePublish) joins `group` here, after Open in WorkDrive.
+    if (group.children.length) acts.append(group);
+    if (plan.askEdit) acts.append(el("p", { class: "askedit" }, plan.askEdit));
     const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title);
     return el("div", null,
       el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: s.mine ? "/app/sessions/" : "/app/shared/" }, s.mine ? "Sessions" : "Shared with me"), ctx.icon("chev"), el("span", null, "Session")),
@@ -208,7 +276,7 @@
         body.append(form);
         setTimeout(() => emails.focus(), 0);
       }
-      body.append(msg, el("p", { class: "muted" }, plan.canInvite ? "They see it when they sign in to Greenroom with that email. Can edit lets them save new versions from the Mac editor." : "Only the host and operators can add people."), list);
+      body.append(msg, el("p", { class: "muted" }, plan.canInvite ? "They see it when they sign in to Greenroom with that email. Can edit lets them save new versions from the Mac editor and share it onward." + (plan.canRemove ? "" : " Only the host removes people or changes what they can do.") : "Only the host and people who can edit can add people."), list);
       drawPeople();
     }, opener);
   }
@@ -223,8 +291,8 @@
       const st = R.cloudInfo(s);
       box.append(st.ready
         ? el("div", { class: "novideo mac" }, el("b", null, "A saved, editable session"),
-          el("p", { class: "muted" }, "Editing and downloading happen in the Greenroom Mac app."),
-          el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app"))
+          el("p", { class: "muted" }, canEditInApp() ? "Editing and downloading happen in the Greenroom Mac app." : "Ask " + hostName() + " for edit access to edit it in Greenroom."),
+          editButton("btn primary"))
         : el("div", { class: "novideo mac" }, el("b", null, st.label), el("p", { class: "muted" }, st.hint)));
       return box;
     }
@@ -287,14 +355,14 @@
     const dl = el("dl", null);
     for (const [k, v] of rows) dl.append(el("dt", null, k), el("dd", null, v));
     const acts = el("div", { class: "acts" });
-    if (info.ready) acts.append(el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app"));
-    else if (info.state !== "uploading") acts.append(el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open the Mac app to try again"));
+    if (info.ready && canEditInApp()) acts.append(editButton("btn primary"));
+    else if (!info.ready && s.mine && info.state !== "uploading") acts.append(el("a", { class: "btn primary", href: R.openInMacLink(s.id), "data-edit": "greenroom" }, "Open Greenroom to try again"));
     if (s.mine) {
       const del = el("button", { class: "btn danger", type: "button" }, cloudOnly() ? "Delete from the cloud" : "Delete the cloud copy");
       del.addEventListener("click", () => removeDialog(del)); acts.append(del);
     }
     return el("section", { class: "panel cloudcard", "aria-label": "Cloud copy" }, el("h2", null, info.storedIn), dl, acts,
-      el("p", { class: "hint" }, info.ready ? "Editing and downloading happen in the Greenroom Mac app." : info.hint));
+      el("p", { class: "hint" }, info.ready ? (canEditInApp() ? "Editing and downloading happen in the Greenroom Mac app." : "You can watch and read here. Editing needs edit access.") : info.hint));
   }
   function versionsPanel() {
     const box = el("section", { class: "panel", "aria-label": "Versions" }, heading("Versions"));
@@ -420,7 +488,10 @@
     if (r.status === 401) { location.replace(S.signinUrl("/app/session/?id=" + encodeURIComponent(id))); return; }
     if (r.status === 404) { c.replaceChildren(Sh.empty("people", "That session isn’t shared with this account", "Ask the host to share it with " + (ctx.me.email || "your email address") + ", or sign in with the address they used.", el("a", { class: "btn primary", href: "/app/sessions/" }, "Go to Sessions"))); return; }
     if (r.status !== 200) { c.replaceChildren(Sh.empty("clock", "Couldn’t load the session", "Check your connection and reload.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
-    d = r.body; render();
+    d = r.body;
+    // Whether this account has WorkDrive connected (a boolean from the server; no token ever reaches the page). A Can edit person needs it.
+    if (d.session.you.role === "editor") { const w = await S.api("/api/workdrive/status"); if (w.status === 200) wdConnected = !!(w.body && w.body.connected); }
+    render();
     const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true });
   }
   start();

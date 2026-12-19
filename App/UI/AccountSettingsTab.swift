@@ -77,6 +77,7 @@ struct AccountSettingsTab: View {
                     Text("Sign out also removes this Mac from your account. Your other Macs are listed on the web.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
+                ConnectionsSection()
                 workDriveSection
             }
         }

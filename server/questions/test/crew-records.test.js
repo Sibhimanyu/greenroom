@@ -481,8 +481,8 @@ test('the capability table: every action type has a capability, and it matches C
   assert.ok(C.ACTION_CAP.addSlide);
   assert.strictEqual(C.MAX_OPERATORS, 2);
   assert.strictEqual(C.MAX_MODERATORS, 200);
-  for (const cap of ['questions', 'notes', 'messages', 'preview', 'joinCard']) for (const r of ['host', 'operator', 'moderator']) assert.ok(C.can(r, cap), r + ' ' + cap);
-  for (const cap of ['record', 'layout', 'screen', 'slides', 'presenter', 'projector', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']) {
+  for (const cap of ['questions', 'questionShow', 'notes', 'messages', 'audience', 'joinCard']) for (const r of ['host', 'operator', 'moderator']) assert.ok(C.can(r, cap), r + ' ' + cap);
+  for (const cap of ['rename', 'preview', 'record', 'layout', 'screen', 'slides', 'presenter', 'addPresenter', 'projector', 'clip', 'cameras', 'sound', 'startFresh', 'levels', 'fullPreview']) {
     assert.ok(C.can('host', cap) && C.can('operator', cap), cap);
     assert.ok(!C.can('moderator', cap), 'moderator ' + cap);
   }

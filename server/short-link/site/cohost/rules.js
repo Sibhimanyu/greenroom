@@ -349,11 +349,12 @@
   Rules.needsSignIn = (role, signedIn) => role === "operator" && signedIn === false;
   Rules.isSigninRefusal = (status, body) => status === 403 && !!body && body.code === Rules.SIGNIN_CODE;
   Rules.SEATS = { operator: 2 };   // moderators have no cap
+  // Must stay the same list as the server's CAPS (appsail/cohost-rules.js; the server is the source of truth, test/cohost-page.test.js compares them).
   const MOD_CAPS = ["questions", "questionShow", "notes", "messages", "audience", "joinCard"];   // no live feed for a moderator: no "preview", no "levels"
   const OP_CAPS = MOD_CAPS.concat(["rename", "preview", "record", "layout", "screen", "slides", "presenter", "addPresenter", "projector", "clip", "cameras", "sound", "startFresh", "levels", "fullPreview"]);
   Rules.CAPS = { host: OP_CAPS, operator: OP_CAPS, moderator: MOD_CAPS };
   Rules.can = (role, cap) => (Rules.CAPS[role] || []).indexOf(cap) >= 0;
-  Rules.roleOf = (r) => (r === "moderator" || r === "host" ? r : "operator");   // an older Mac names no role: that is an operator
+  Rules.roleOf = (r) => (r === "operator" || r === "host" ? r : "moderator");   // same as the server's DEFAULT_ROLE: no or an unknown role is the LEAST privileged one
   Rules.roleLabel = (role) => (role === "host" ? "Host" : role === "moderator" ? "Moderator" : "Operator");
   // Seats still free for a role: list is the crew [{role}] (never counting the host).
   Rules.seatsLeft = (list, role) => role === "moderator" ? Infinity : Math.max(0, (Rules.SEATS[role] || 0) - (list || []).filter((c) => c && Rules.roleOf(c.role) === role).length);

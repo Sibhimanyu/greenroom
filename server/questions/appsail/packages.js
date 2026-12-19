@@ -35,6 +35,8 @@ const { makeCloudCopies } = require('./cloud-copies');
 const { WdError } = require('./workdrive');
 const RR = require('./renders-rules');
 const { makeRenders } = require('./renders');
+const SR = require('./section-rules');   // sections.md: scoped readers, section clips
+const { makeSectionClips } = require('./section-clips');
 const { Readable, Transform } = require('node:stream');
 
 const out = (status, body) => ({ status, body });
@@ -54,7 +56,8 @@ const STALL_MS = 30000;            // and must not go quiet for longer than this
 
 class PkgError extends Error { constructor(res) { super('pkg'); this.res = res; } }
 
-function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
+// sectionsFor(req, row, now) -> the resolved sections of a session (library-sections.js loadSectionData; app.js supplies it with the request's store).
+function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsFor = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
   const trees = new Map();       // folderId -> {until, files}
   const versionDirs = new Map(); // folderId -> versions folder id
   const rates = new Map();       // userId -> [ms]
@@ -303,7 +306,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
     const copies = copiesOf(lib);
     const pkg = await copies.of(row.id);
     if (!pkg) return out(200, { package: null, versions: [] });
-    const versions = await copies.versions(row.id);
+    const versions = grant.scoped ? [] : await copies.versions(row.id);   // SC15: a scoped reader never sees the versions
     versions.sort((a, b) => num(b.saved) - num(a.saved));
     return out(200, {
       package: { title: pkg.title || row.title, ownerName: row.owner_name || '', updated: num(pkg.updated), size: num(pkg.size), lengthSeconds: num(pkg.length_s), canEdit: grant.canEdit, ready: S.isLive(pkg), state: S.derive(pkg, now).state },
@@ -311,7 +314,9 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
     });
   }
 
-  async function access({ lib, row, body, req, now }) {
+  const SECTION_ONLY = err(403, 'This session was shared with you in part. Watch it on the web.', 'section_only');
+  async function access({ lib, row, grant, body, req, now }) {
+    if (grant && grant.scoped) return SECTION_ONLY;   // SC16: no download of the package for a section-scoped reader
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return err(404, 'not found');
     const paths = R.cleanPaths(body && body.paths);
@@ -330,13 +335,18 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
 
   // ---- web preview (W127 and on): a signed address for the best video, and the proxy that serves it.
   // A ticket's claims say who asked; whether they still may is decided again by session-access.js on every request.
-  const hasAccess = async (lib, row, c) => !!(await makeSessionAccess({ lib }).grantFor(row, { userId: c.u, email: c.e }));
+  const grantOf = (lib, row, c) => makeSessionAccess({ lib }).grantFor(row, { userId: c.u, email: c.e });
+  const hasAccess = async (lib, row, c) => !!(await grantOf(lib, row, c));
+  const sectionsOf = async (req, row, now) => { if (!sectionsFor) throw new Error('no sections'); return await sectionsFor(req, row, now); };
   const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
   const rendersOf = async (lib, row, now) => (await lib.select('LibRender', { session: String(row.id) })).map((r) => ({ ...r, state: RR.derive(r, now) }));
   async function preview({ lib, me, row, grant, req, now, query = {} }) {
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
     const asked = typeof query.source === 'string' && query.source ? query.source : '';
+    const sid = SR.parseSectionSource(asked);
+    if (grant.scoped && grant.scope.video === 'part' && !sid) return SECTION_ONLY;   // SC17: only a section clip plays in part mode
+    if (sid) return await sectionPreview({ lib, me, row, grant, req, now, sid });
     if (asked && !R.parseSource(asked)) return err(400, 'That is not a video of this session.');
     const rd = await reader(lib, row, { me, grant }, req);
     const files = await tree(rd.t, pkg.folder_id);
@@ -355,6 +365,31 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
       ...(pick.render ? { render: { id: String(pick.render.id), by: pick.render.by_name || '', at: Number(pick.render.made) || 0 } } : {}),
     });
   }
+  // The clip of one section (sections.md SC17): needs a ready clip cut for the section as it is now. The ticket carries the section (`sc`).
+  async function sectionPreview({ lib, me, row, grant, req, now, sid }) {
+    if (grant.scoped && !grant.scope.sections.includes(sid)) return SECTION_ONLY;
+    let sections;
+    try { sections = await sectionsOf(req, row, now); } catch (_) { return err(503, 'That did not work. Try again.'); }
+    const s = sections.find((x) => x.id === sid);
+    if (!s) return err(404, 'That part is not in this session.', 'no_source');
+    const pending = err(404, 'That part is being prepared.', 'clip_pending');
+    const pkg = await copiesOf(lib).live(row.id);
+    if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
+    const clip = SR.freshReady(await lib.select('LibSectionClip', { session: String(row.id), section: sid }), s, now);
+    if (!clip) return pending;
+    const rd = await reader(lib, row, { me, grant }, req);
+    const files = await tree(rd.t, pkg.folder_id);
+    const file = files.find((f) => f.id === String(clip.file_id) && R.isSectionPath(f.path) && R.videoType(f.path));
+    if (!file) return pending;
+    const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email), ...(rd.as ? { o: 'self' } : {}), sc: sid };
+    const ticket = R.signPreview({ ...claims, f: file.id, k: 'v' }, env, now);
+    if (!ticket) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
+    const type = R.videoType(file.path);
+    return out(200, {
+      kind: 'section', source: SR.sectionSource(sid), name: file.path.split('/').pop(), type, size: file.size, url: previewUrl(row.id, ticket), expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),
+      clipStartMs: num(clip.clip_start_ms), startMs: s.startMs, endMs: s.endMs, section: { id: s.id, name: s.name },
+    });
+  }
   // One range request of the preview. Returns {status, headers, body (a Readable) | null, done()}; the caller pipes body to the response
   // and calls done() when the response ends or the client goes away. Nothing is buffered: WorkDrive's body is piped through a byte cap.
   async function stream({ sessionId, ticket, range, req }) {
@@ -366,7 +401,17 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
     if (!rng) return { status: 416, headers: { 'Content-Range': 'bytes */0', 'Cache-Control': 'no-store' }, body: null, done() {} };
     const lib = libFor(req);
     const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
-    if (!row || !(await hasAccess(lib, row, c))) return bad(404, 'not found');   // access is checked again on every request
+    const grant = row ? await grantOf(lib, row, c) : null;
+    if (!grant) return bad(404, 'not found');   // access is checked again on every request
+    // Sections (SC17): the scope and the clip are checked again too. A ticket made before a share was narrowed, or before the section moved, stops here.
+    if (c.sc) {
+      if (c.k !== 'v' || (grant.scoped && !grant.scope.sections.includes(c.sc))) return bad(403, 'This preview address has run out. Reload the page.');
+      try {
+        const s = (await sectionsOf(req, row, now)).find((x) => x.id === c.sc);
+        const clip = s && SR.freshReady(await lib.select('LibSectionClip', { session: String(row.id), section: c.sc }), s, now);
+        if (!clip || String(clip.file_id) !== String(c.f)) return bad(403, 'This preview address has run out. Reload the page.');
+      } catch (_) { return bad(503, 'That did not work. Try again.'); }
+    } else if (grant.scoped && grant.scope.video === 'part') return bad(403, 'This session was shared with you in part. Watch it on the web.');
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return bad(404, 'not found');
     let t;
@@ -381,7 +426,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
     try { files = await tree(t, pkg.folder_id); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
     const file = files.find((f) => f.id === String(c.f));
     const type = file && (c.k === 'p' ? R.imageType(file.path) : R.videoType(file.path));
-    if (!file || !type) return bad(404, 'not found');
+    if (!file || !type || (R.isSectionPath(file.path) !== !!c.sc)) return bad(404, 'not found');
     const mine = live.get(String(c.u)) || 0;
     if (mine >= STREAMS_PER_USER || liveTotal >= STREAMS_TOTAL) return { ...bad(429, 'Too many videos playing at once. Try again in a moment.'), headers: { 'Content-Type': 'application/json', 'Retry-After': '2', 'Cache-Control': 'no-store' } };
     live.set(String(c.u), mine + 1); liveTotal++;
@@ -438,7 +483,9 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
     if (!c || c.k !== 't' || String(c.s) !== String(sessionId)) return bad(403, 'This picture address has run out.');
     const lib = libFor(req);
     const row = (await lib.select('LibSession', { id: String(sessionId) }))[0];
-    if (!row || !(await hasAccess(lib, row, c))) return bad(404, 'not found');
+    const grant = row ? await grantOf(lib, row, c) : null;
+    if (!grant) return bad(404, 'not found');
+    if (grant.scoped && grant.scope.video === 'part') return bad(403, 'This session was shared with you in part. Watch it on the web.');   // the poster is a picture of the whole video
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg || String(pkg.poster_id) !== String(c.f)) return bad(404, 'not found');
     const mine = thumbsLive.get(String(c.u)) || 0;
@@ -561,8 +608,22 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
     changed(pkg) { trees.delete(pkg.folder_id); },
   };
   const renders = makeRenders({ ops: renderOps, copiesOf, writeGate, clock });
+  // ---- section clips (section-clips.js keeps the rows; the WorkDrive calls are here). The `sections` folder is made with whoever's token reads.
+  const clipOps = {
+    async sectionsFolder({ lib, me, row, grant, req }, pkg) {
+      if (pkg.sections_folder) return String(pkg.sections_folder);
+      const t = (await reader(lib, row, { me, grant }, req)).t;
+      const id = await folderNamed(t, pkg.folder_id, await children(t, pkg.folder_id), 'sections');
+      try { await lib.update('LibPackage', pkg.id, { sections_folder: id }); } catch (_) { /* looked up again next time */ }
+      trees.delete(pkg.folder_id);
+      return id;
+    },
+    listFolder: renderOps.listFolder, trash: renderOps.trash, changed: renderOps.changed,
+  };
+  const sectionClips = makeSectionClips({ ops: clipOps, copiesOf, writeGate, clock });
   // GET .../renders: the list, what is playing, and which sources exist (WorkDrive is asked, with the reader's token; failing that, the list alone).
   async function rendersGet({ lib, me, row, grant, req, now }) {
+    if (grant.scoped && grant.scope.video === 'part') return out(200, { renders: [], play: '' });   // SC15
     const list = await renders.views({ lib, me, row, grant, now });
     const body = { renders: list, play: row.play || '' };
     try {
@@ -583,7 +644,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
       return await renders.handle(method, parts, ctx);
     } catch (e) { if (e instanceof PkgError) return e.res; throw e; }
   }
-  async function readVersion({ lib, row, vid, req }) {
+  async function readVersion({ lib, row, grant, vid, req }) {
+    if (grant && grant.scoped) return SECTION_ONLY;
     if (!ID_RE.test(vid)) return err(404, 'not found');
     const v = (await lib.select('LibVersion', { id: vid }))[0];
     if (!v || String(v.session) !== String(row.id)) return err(404, 'not found');
@@ -661,7 +723,10 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = g
     } catch (e) { if (e instanceof PkgError) return { error: e.res }; throw e; }
   }
   const renderViews = async (ctx) => { try { return await renders.views(ctx); } catch (_) { return []; } };
-  return { videoFor, renderViews, renders: handleRenders, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  async function handleSectionClips(method, parts, ctx) {
+    try { return await sectionClips.handle(method, parts, ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; }
+  }
+  return { videoFor, renderViews, renders: handleRenders, sectionClips: handleSectionClips, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

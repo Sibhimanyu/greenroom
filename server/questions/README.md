@@ -17,7 +17,7 @@ serves the JSON API AND the web pages (audience, presenter, co-host, chooser), a
   the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
   JSON whatever its type.
 - API base: `https://greenroom.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*` (set in `app.js`; do not also turn on Catalyst Authorized Domains for this app, the header would be sent twice and browsers refuse it), nothing in the app names an environment.
-- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, bus.js, viewcache.js, body.js, static.js, static-rules.js, stage.js, stage-rules.js}`, `appsail/public/` (copy of the site, git-ignored), `functions/cleanup/` (the nightly Job function).
+- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, tables.js, bus.js, viewcache.js, body.js, static.js, static-rules.js, stage.js, stage-rules.js}`, `appsail/public/` (copy of the site, git-ignored), `functions/cleanup/` (the nightly Job function).
   Other Greenroom web features can live under other paths of the same app.
 
 ## Endpoints (JSON; host = header `X-Host-Key: <hostKey>`)

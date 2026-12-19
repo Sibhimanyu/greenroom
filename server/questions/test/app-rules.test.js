@@ -184,3 +184,14 @@ test('the session video: YouTube first, then the cloud copy, else none; browser 
   assert.equal(R.previewStale(undefined, NOW), true);
   assert.match(R.UNPLAYABLE, /Open it in the Greenroom app/);
 });
+
+test('connections: status words, own-app progress and the patch from a form', () => {
+  const R = require('../../short-link/site/app/rules.js');
+  assert.deepEqual(R.connectionStatus({ id: 'workdrive', connected: true }), { tone: 'on', text: 'Connected' });
+  assert.equal(R.connectionStatus({ id: 'workdrive', connected: false, configured: false }).text, 'Not set up on the server');
+  assert.equal(R.connectionStatus({ id: 'zoom', ownApp: { set: false } }).text, 'Coming soon');
+  assert.equal(R.connectionStatus({ id: 'youtube', ownApp: { set: true } }).tone, 'on');
+  assert.equal(R.ownAppProgress({ fields: { a: { set: true }, b: { set: false }, c: { set: true } } }), '2 of 3 saved');
+  assert.equal(R.ownAppProgress({ fields: { a: { set: false } } }), '');
+  assert.deepEqual(R.ownAppPatch({ a: ' x ', b: '  ', c: 5 }, ['d']), { a: 'x', d: '' });
+});

@@ -23,6 +23,10 @@
   people[302] = [{ email: "ada@example.org", role: "owner", canEdit: true }, { email: "meera@example.org", role: "editor", canEdit: true }, { email: "ines@example.org", role: "invited", canEdit: false }];
   const devices = [{ id: "d1", name: "Ada’s MacBook Pro", created: now - 40 * D, lastSeen: now - 2 * H, current: false }, { id: "d2", name: "Studio Mac mini", created: now - 12 * D, lastSeen: now - 5 * D, current: false }];
   let wd = { configured: true, connected: true };
+  // Connections: own-app fields kept in memory (secrets are write-only, as on the real server).
+  const own = { zoom: { sdkClientId: "demo-sdk-id", sdkClientSecret: "x" }, youtube: {} };
+  const DEFS = { zoom: [["sdkClientId", 0], ["sdkClientSecret", 1], ["s2sAccountId", 0], ["s2sClientId", 0], ["s2sClientSecret", 1]], youtube: [["clientId", 0], ["clientSecret", 1]] };
+  const ownView = (id) => { const f = {}; let set = false; for (const [k, sec] of DEFS[id]) { const v = own[id][k] || ""; if (v) set = true; f[k] = sec ? { secret: true, set: !!v } : { secret: false, set: !!v, ...(v ? { value: v } : {}) }; } return { set, broken: false, fields: f, updated: now - D, lastUsed: now - 2 * H }; };
 
   const NOTES = [["Meera Iyer", "operator", "Intro landed well. Slides in sync.", 22, { "👍": 2 }], ["Tomas Berg", "moderator", "Question about pricing tiers, pick up after the demo.", 140, { "👍": 1 }], ["Meera Iyer", "operator", "Camera two is soft here, fix before the recording is shared.", 305, {}], ["Tomas Berg", "moderator", "Great answer on the roadmap.", 612, { "❤️": 3 }], ["Meera Iyer", "operator", "Cut this part from the highlights.", 905, {}], ["Tomas Berg", "moderator", "Wrap-up: three action items, owners named.", 1480, { "👍": 4 }]];
   const QS = [["Sam", "Will the new tier include audience polls?", 3, "answered"], ["", "Is the recording available afterwards?", 5, "answered"], ["Priya", "How do crew members get in?", 2, "new"], ["", "Can we use our own logo on the stage?", 1, "new"], ["Jon", "What happens if the Wi-Fi drops mid-session?", 4, "answered"], ["", "Does it work with Teams?", 0, "new"], ["Lena", "Any plan for Windows?", 6, "new"], ["", "Where do the notes go?", 1, "answered"], ["Ravi", "Can viewers react with emoji?", 2, "answered"]];
@@ -66,6 +70,16 @@
     if (p === "/api/account/devices") return ok({ devices: devices.map((d) => ({ ...d })) });
     m = /^\/api\/account\/devices\/(\w+)\/revoke$/.exec(p);
     if (m) { const i = devices.findIndex((d) => d.id === m[1]); if (i >= 0) devices.splice(i, 1); return ok({ ok: true }); }
+    if (p === "/api/account/connections") return ok({ vaultReady: true, services: [
+      { id: "zoom", name: "Zoom", connected: false, configured: true, label: "", since: 0, lastUsed: 0, comingSoon: true, ownApp: ownView("zoom") },
+      { id: "youtube", name: "YouTube", connected: false, configured: true, label: "", since: 0, lastUsed: 0, comingSoon: true, ownApp: ownView("youtube") },
+      { id: "workdrive", name: "WorkDrive", connected: wd.connected, configured: true, label: wd.connected ? "Zoho WorkDrive · IN" : "", since: wd.connected ? now - 9 * D : 0, lastUsed: 0, comingSoon: false, ownApp: null }] });
+    m = /^\/api\/account\/connections\/(zoom|youtube)\/own-app(\/remove)?$/.exec(p);
+    if (m) {
+      if (m[2]) own[m[1]] = {};
+      else for (const [k, v] of Object.entries((data && data.fields) || {})) { if (v) own[m[1]][k] = v; else delete own[m[1]][k]; }
+      return ok(m[2] ? { ok: true } : { ownApp: ownView(m[1]) });
+    }
     if (p === "/api/workdrive/status") return ok(wd);
     if (p === "/api/workdrive/disconnect") { wd = { configured: true, connected: false }; return ok({ ok: true }); }
     if (p === "/api/workdrive/connect") { wd = { configured: true, connected: true }; return ok({ url: "about:blank" }); }

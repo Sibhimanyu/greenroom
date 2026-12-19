@@ -380,3 +380,24 @@ dialog::backdrop { background: var(--scrim); }
 .cloudcard .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .novideo.mac a.btn { width: auto; }
 .panel > div > .empty { padding: 8px 16px 16px; font-size: 14px; line-height: 1.5; }
+
+/* ---- Connections (account page) */
+.conns { display: grid; gap: 14px; margin-top: 14px; }
+.card.conn { background: var(--bg); }
+.chead { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.chead h3 { font-size: 16px; font-weight: 800; }
+.chead .grow { min-width: 0; }
+.tile { width: 36px; height: 36px; border-radius: 10px; flex: none; display: grid; place-items: center; background: var(--soft2); border: 1px solid var(--line); color: var(--faint); }
+.tile .icon { width: 20px; height: 20px; }
+.small { font-size: 13.5px; }
+.soonrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+details.own { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.own summary { cursor: pointer; font-weight: 700; display: flex; align-items: center; gap: 8px; min-height: 32px; }
+details.own summary:focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; border-radius: 6px; }
+.oform { display: grid; gap: 12px; margin-top: 10px; }
+.ofield { display: grid; gap: 4px; }
+.ofield label { font-weight: 700; font-size: 14px; }
+.ofield .saved { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.oform .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.status.soon::before { background: var(--faint); }
+@media (min-width: 1100px) { .conns { grid-template-columns: 1fr; } }

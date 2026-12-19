@@ -180,6 +180,35 @@
   R.peak = (graph) => { const b = graph.bars.reduce((m, x) => (x.n > m.n ? x : m), { n: 0, at: 0 }); return b.n > 0 ? b : null; };
   R.clock = (sec) => { const n = Math.max(0, Math.floor(Number(sec) || 0)); const h = Math.floor(n / 3600); return (h ? h + ":" + pad2(Math.floor(n / 60) % 60) : Math.floor(n / 60)) + ":" + pad2(n % 60); };
 
+
+  // ---- Connections (docs/specs/connections.md): the words for one service of GET /api/account/connections.
+  R.OWN_APP_LABELS = {
+    zoom: [["sdkClientId", "Meeting app: Client ID"], ["sdkClientSecret", "Meeting app: Client Secret"], ["s2sAccountId", "Hosting app: Account ID"], ["s2sClientId", "Hosting app: Client ID"], ["s2sClientSecret", "Hosting app: Client Secret"]],
+    youtube: [["clientId", "Google OAuth client ID"], ["clientSecret", "Google OAuth client secret"]],
+  };
+  // {tone: on|off|soon, text}: what the badge says. WorkDrive is a real connection; Zoom and YouTube are "Coming soon" until phases 2 and 3,
+  // and say whether their own app is saved meanwhile.
+  R.connectionStatus = (svc) => {
+    if (!svc) return { tone: "off", text: "Unknown" };
+    if (svc.id === "workdrive") return svc.connected ? { tone: "on", text: "Connected" } : { tone: "off", text: svc.configured === false ? "Not set up on the server" : "Not connected" };
+    const own = svc.ownApp || {};
+    if (own.set) return { tone: "on", text: "Your own app is saved" };
+    return { tone: "soon", text: "Coming soon" };
+  };
+  // How many own-app fields are set, as "3 of 5 saved"; "" when none.
+  R.ownAppProgress = (own) => {
+    const f = own && own.fields ? Object.values(own.fields) : [];
+    const n = f.filter((x) => x && x.set).length;
+    return n ? n + " of " + f.length + " saved" : "";
+  };
+  // The patch to send from a form: only fields the person typed in (blank = keep), plus keys listed in `clear` (sent as "").
+  R.ownAppPatch = (typed, clear) => {
+    const out = {};
+    for (const [k, v] of Object.entries(typed || {})) if (typeof v === "string" && v.trim()) out[k] = v.trim();
+    for (const k of clear || []) out[k] = "";
+    return out;
+  };
+
   if (typeof module !== "undefined" && module.exports) module.exports = R;
   else root.AppRules = R;
 })(typeof window !== "undefined" ? window : globalThis);

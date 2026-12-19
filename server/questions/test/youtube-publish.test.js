@@ -68,11 +68,12 @@ function fakeYouTube(opts = {}) {
 
 // WorkDrive's Range reads through the fake packages.videoFor.
 function fakeSource({ size = SOURCE.length } = {}) {
-  const st = { reads: [], error: null, size };
+  const st = { reads: [], error: null, size, asked: [], as: '', legacySame: true };
   st.packages = {
-    async videoFor() {
+    async videoFor(a) {
+      st.asked.push({ source: a.source, asUser: a.asUser, hasMe: !!a.me });
       if (st.error) return { error: st.error };
-      return { file: { id: 'vid1', path: 'Take 1.mp4', size: st.size }, kind: 'recording', type: 'video/mp4', url: 'https://dl.example/v1/workdrive/download/vid1', authorization: 'Zoho-oauthtoken OWNER' };
+      return { file: { id: 'vid1', path: 'Take 1.mp4', size: st.size }, kind: 'recording', source: a.source || 'recording', as: a.asUser || st.as, legacySame: st.legacySame, type: 'video/mp4', url: 'https://dl.example/v1/workdrive/download/vid1', authorization: 'Zoho-oauthtoken OWNER' };
     },
   };
   st.fetch = async (url, o) => {
@@ -356,4 +357,42 @@ test('rules: offsets, chunks, form, tickets', () => {
   const t = R.signTicket('s', '9', ENV, T0);
   assert.equal(R.verifyTicket('s', t, ENV, T0 + 1), '9'); assert.equal(R.verifyTicket('t', t, ENV, T0 + 1), null, 'a state is not a connect ticket'); assert.equal(R.verifyTicket('s', t, ENV, T0 + R.TICKET_TTL_MS + 1), null);
   assert.equal(R.percentOf(50, 200), 25); assert.equal(R.percentOf(1, 0), 0);
+});
+
+test('source (W170): the job keeps the chosen video and whose token reads it; a bad source is 400; the upload asks for exactly that source', async () => {
+  const s = await setup();
+  assert.equal((await s.call(ADA, 'POST', s.path, { ...BODY, source: 'banana' })).status, 400);
+  const r = await s.call(ADA, 'POST', s.path, { ...BODY, source: 'render:7' });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  assert.equal(r.body.job.source, 'render:7');
+  assert.deepEqual(s.wd.asked[0], { source: 'render:7', asUser: undefined, hasMe: true }, 'start asks with the caller, so the editor fallback can apply');
+  const job = await s.settle(r.body.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.deepEqual([job.source, job.src_user], ['render:7', '']);
+  const driven = s.wd.asked.slice(1);
+  assert.ok(driven.length > 0 && driven.every((a) => a.source === 'render:7' && a.asUser === ''), 'every chunk reads the same source with the owner token');
+});
+test('source: no source means what plays by default; an editor on their own token is remembered and used for every chunk', async () => {
+  const s = await setup();
+  s.wd.as = '3';   // the owner's token is broken; Vic's own carries the read
+  const r = await s.call(VIC, 'POST', s.path, { ...BODY, channelId: 'UCvic' });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  assert.equal(s.wd.asked[0].source, '', 'default');
+  const job = await s.settle(r.body.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.deepEqual([job.source, job.src_user], ['recording', '3']);
+  assert.ok(s.wd.asked.slice(1).every((a) => a.asUser === '3'));
+});
+test('source: a missing source column still takes an old-style job, but never one that needs it', async () => {
+  const s = await setup();
+  const real = s.lib.insert;
+  s.lib.insert = async (t, row) => (t === 'YouTubeJob' && 'source' in row ? { id: 'm1', stored: 'memory' } : real(t, row));   // what a missing column does
+  const ok = await s.call(ADA, 'POST', s.path, BODY);
+  assert.equal(ok.status, 202, JSON.stringify(ok.body));
+  await s.settle(ok.body.job.id);
+  s.wd.as = '3';
+  const need = await s.call(VIC, 'POST', s.path, { ...BODY, channelId: 'UCvic' });
+  assert.deepEqual([need.status, need.body.code], [503, 'not_ready']);
+  s.wd.as = ''; s.wd.legacySame = false;
+  assert.equal((await s.call(ADA, 'POST', s.path, { ...BODY, source: 'render:1' })).body.code, 'not_ready');
 });

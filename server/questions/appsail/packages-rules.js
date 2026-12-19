@@ -79,17 +79,48 @@ const imageType = (path) => IMAGE_TYPES[extOf(path)] || '';
 const PIECE_DIR = /(^| )(layers|voices|frames|versions)$/i;
 const PIECE_FILE = /^(screen|camera2?|mask2?)\.[a-z0-9]+$/i;
 const EXPORT_HINT = /(edited|export|render)/i;
+const RENDERS_DIR = 'renders';   // the package folder editors send their renders to (W169). Never an "export" (W170): the name hint must not see it.
+const isRenderPath = (path) => { const parts = String(path).split('/'); return parts.length > 1 && parts[0] === RENDERS_DIR; };
 const isPiece = (path) => { const parts = path.split('/'); return PIECE_FILE.test(parts[parts.length - 1]) || parts.slice(0, -1).some((d) => PIECE_DIR.test(d)); };
 const isExport = (path) => EXPORT_HINT.test(path);
 const browserFriendly = (path) => extOf(path) !== 'mov';
+const bestOf = (pool) => {
+  const rank = (f) => [browserFriendly(f.path) ? 0 : 1, f.path.split('/').length, -(Number(f.size) || 0), f.path];
+  return [...pool].sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; })[0] || null;
+};
+const videosOf = (files) => (files || []).filter((f) => f && videoType(f.path) && !isPiece(f.path) && !isRenderPath(f.path));
 function pickPreview(files) {
-  const vids = (files || []).filter((f) => f && videoType(f.path) && !isPiece(f.path));
+  const vids = videosOf(files);
   if (!vids.length) return null;
   const exports = vids.filter((f) => isExport(f.path));
-  const pool = exports.length ? exports : vids;
-  const rank = (f) => [browserFriendly(f.path) ? 0 : 1, f.path.split('/').length, -(Number(f.size) || 0), f.path];
-  const best = [...pool].sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; })[0];
-  return { file: best, kind: exports.length ? 'export' : 'recording' };
+  return { file: bestOf(exports.length ? exports : vids), kind: exports.length ? 'export' : 'recording' };
+}
+// ---- which video plays (W170). A "source" is 'render:<render id>', 'export' (the owner's own export, pickPreview's tier 1) or 'recording'.
+const SOURCE_RE = /^(?:(export|recording)|render:(m?[0-9]{1,24}))$/;
+function parseSource(s) {
+  const m = typeof s === 'string' ? SOURCE_RE.exec(s) : null;
+  return m ? (m[1] ? { kind: m[1] } : { kind: 'render', id: m[2] }) : null;
+}
+// One source exactly, or null when it is not there (not ready, file gone, no such video). `renders` = LibRender rows (any state).
+function resolveSource(source, files, renders) {
+  const p = parseSource(source);
+  if (!p) return null;
+  if (p.kind === 'render') {
+    const r = (renders || []).find((x) => String(x.id) === p.id && x.state === 'ready');
+    const f = r && (files || []).find((x) => x && isRenderPath(x.path) && videoType(x.path) && String(x.id) === String(r.file_id));
+    return f ? { file: f, kind: 'render', source, render: r } : null;
+  }
+  const vids = videosOf(files), exports = vids.filter((f) => isExport(f.path));
+  const pool = p.kind === 'export' ? exports : vids.filter((f) => !isExport(f.path));
+  return pool.length ? { file: bestOf(pool), kind: p.kind, source: p.kind } : null;
+}
+// What plays when nobody asks for a particular one: the session's `play` choice, else the latest ready render, else the owner's export, else the recording.
+function pickPlay({ files, renders, play }) {
+  const hit = play && resolveSource(play, files, renders);
+  if (hit) return hit;
+  const ready = (renders || []).filter((r) => r.state === 'ready').sort((a, b) => (Number(b.made) - Number(a.made)) || (Number(String(b.id).replace(/\D/g, '')) - Number(String(a.id).replace(/\D/g, ''))));
+  for (const r of ready) { const x = resolveSource('render:' + r.id, files, renders); if (x) return x; }
+  return resolveSource('export', files, renders) || resolveSource('recording', files, renders) || null;
 }
 // A poster: an image at the root called thumbnail/poster/cover/preview (any case); null when there is none.
 function pickPoster(files) {
@@ -119,4 +150,4 @@ function previewRange(header) {
   return { start, end: Math.min(end, start + CHUNK_BYTES - 1) };
 }
 
-module.exports = { THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };
+module.exports = { RENDERS_DIR, isRenderPath, parseSource, resolveSource, pickPlay, THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };

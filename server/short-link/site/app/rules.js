@@ -471,6 +471,36 @@
     return out;
   };
 
+  // ---- renders and which video plays (docs/specs/workdrive-sharing.md W169, W170; the lists on the session page and the YouTube dialog's Video menu)
+  // 16:12 -> "4:12 pm" (12-hour, like the Mac's Sessions list).
+  R.clock12 = (ms) => { const d = new Date(Number(ms)); const h = d.getHours(); return (h % 12 || 12) + ":" + pad2(d.getMinutes()) + " " + (h < 12 ? "am" : "pm"); };
+  // Owner and people who can edit choose what plays (the server checks again); viewers only watch.
+  R.canChoosePlay = (s) => !!s && !!s.you && (s.you.role === "owner" || s.you.role === "editor");
+  // "Meera's render · 4:12 pm"; a render from another day says the day too, so two of them are never confused.
+  R.renderLabel = (r, now) => {
+    const first = R.firstName(r && r.by, "") || "Someone";
+    const day = R.dayLabel(r && r.at, now);
+    return first + "’s render · " + (day && day !== "Today" ? day + ", " : "") + R.clock12(r && r.at);
+  };
+  // The Renders list: newest first; ready ones can be used, the one in use says so. `playing` = the source the server says plays now (its `default`, else the session's `play`).
+  R.renderRows = (renders, { playing, canChoose, now } = {}) => (renders || []).slice().sort((a, b) => Number(b.at) - Number(a.at)).map((r) => {
+    const ready = r.state === "ready";
+    const meta = [r.by || "Someone", R.dateTime(r.at, now), r.size ? R.sizeLabel(r.size) : "", r.lengthSeconds ? R.clock(r.lengthSeconds) : ""].filter(Boolean).join(" · ");
+    const status = r.state === "uploading" ? "Sending " + (r.percent || 0) + "%" : r.state === "failed" ? "Did not finish" : ready ? "" : "Canceled";
+    const inUse = ready && !!playing && playing === r.source;
+    return { id: r.id, source: r.source, title: r.name || "Render", meta, status, state: r.state, inUse, canUse: !!canChoose && ready && !inUse };
+  });
+  // The YouTube dialog's Video menu: every ready render, then the owner's export, then the recording (only the ones that exist). `selected` is what the server would pick by default.
+  R.videoChoices = ({ renders, sources, ownerName, youAreOwner, selected, now } = {}) => {
+    const out = [];
+    for (const r of (renders || []).filter((x) => x.state === "ready").sort((a, b) => Number(b.at) - Number(a.at))) out.push({ source: r.source, label: R.renderLabel(r, now), hint: [r.size ? R.sizeLabel(r.size) : "", r.lengthSeconds ? R.clock(r.lengthSeconds) : ""].filter(Boolean).join(" · ") });
+    if (sources && sources.export) out.push({ source: "export", label: youAreOwner ? "Your export" : (R.firstName(ownerName, "") || "The host") + "’s export", hint: "" });
+    if (sources && sources.recording) out.push({ source: "recording", label: "The recording", hint: "" });
+    return out.map((c) => ({ ...c, selected: c.source === selected }));
+  };
+  // The choice to send: nothing when it is the default the server already picks (the upload then follows what plays, and a menu left alone changes nothing).
+  R.videoSourceToSend = (choice, selectedAtStart) => (choice && choice !== selectedAtStart ? choice : "");
+
   if (typeof module !== "undefined" && module.exports) module.exports = R;
   else root.AppRules = R;
 })(typeof window !== "undefined" ? window : globalThis);

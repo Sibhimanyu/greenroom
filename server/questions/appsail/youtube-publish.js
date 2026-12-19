@@ -2,7 +2,10 @@
 // Upload a cloud session to YouTube from the server (docs/specs/youtube-publish.md Y10 to Y30). The video goes straight from the OWNER's
 // WorkDrive (Range reads with the owner's token) into a YouTube resumable upload made with the uploader's channel token, one chunk at a time
 // (never the whole file in memory, nothing sent to the browser).
-//   POST   /api/library/sessions/<id>/youtube {channelId, title, description, privacy, madeForKids} -> 202 {job}   owner or can edit
+//   POST   /api/library/sessions/<id>/youtube {channelId, title, description, privacy, madeForKids, source?} -> 202 {job}   owner or can edit
+//        source (W170): 'render:<id>' | 'export' | 'recording'; absent = what plays by default. The job keeps it (YouTubeJob.source) so a later change
+//        of the session's choice never moves a running upload, and src_user: the user whose OWN WorkDrive token reads the video, set only when the
+//        owner's token is broken and the editor who started the job is active (W171); '' = the owner's token.
 //   GET    /api/library/sessions/<id>/youtube    -> {job: null | {state, percent, ...}}   the latest job (owner or can edit)
 //   DELETE /api/library/sessions/<id>/youtube    -> {job}   cancel the active job (the uploader or the owner); POST .../youtube/cancel too
 // library.js calls handle(method, parts, ctx) with parts = what follows ".../youtube".
@@ -14,6 +17,7 @@
 // writer's mismatched chunk and the loser stops at its next lease check. Nothing is uploaded twice into the video.
 const R = require('./youtube-rules');
 const { youtubeId } = require('./library');
+const { parseSource } = require('./packages-rules');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
@@ -103,8 +107,8 @@ function makePublisher({
   }
 
   // ---- WorkDrive: one Range read of the owner's video (owner's token is looked up again per chunk; it is cached and refreshed there)
-  async function readSource(lib, sessionRow, req, c, expectTotal) {
-    const src = await packages.videoFor({ lib, row: sessionRow, req });
+  async function readSource(lib, sessionRow, req, c, expectTotal, jobRow0) {
+    const src = await packages.videoFor({ lib, row: sessionRow, req, source: jobRow0.source || undefined, asUser: jobRow0.src_user || '' });
     if (src.error) {
       const s = src.error.status;
       if (s === 502) throw new Transient('workdrive');
@@ -164,7 +168,7 @@ function makePublisher({
           }
           const c = R.nextChunk(offset, total, chunkBytes);
           if (!c) { needQuery = true; if (++fails >= MAX_TRIES) throw new JobFail('YouTube did not confirm the upload. Try again.', 'upload_interrupted'); await sleep(R.backoffMs(fails)); continue; }
-          const buf = await readSource(lib, sessionRow, req, c, total);
+          const buf = await readSource(lib, sessionRow, req, c, total, row);
           const r = await putChunk(url, token, buf, c, total);
           if (r.unauthorized) {
             if (refreshed) throw new JobFail('YouTube needs to be connected again.', 'reconnect');
@@ -221,7 +225,9 @@ function makePublisher({
     if (!(await youtube.channelRow(lib, me.userId, d.channelId))) return err(409, 'Connect that YouTube channel first.', 'channel_not_connected');
     if ((await activeOf(lib, { session: String(row.id) })).length) return err(409, 'This session is already uploading to YouTube.', 'already_running');
     if ((await activeOf(lib, { user_id: String(me.userId) })).length) return err(409, 'You are already uploading a video to YouTube. Wait for it to finish.', 'user_busy');
-    const src = await packages.videoFor({ lib, row, req });
+    const wanted = body && body.source !== undefined && body.source !== null ? body.source : '';
+    if (wanted !== '' && !parseSource(wanted)) return err(400, 'That is not a video of this session.');
+    const src = await packages.videoFor({ lib, row, req, source: wanted, me, grant });
     if (src.error) return src.error;
     const total = Number(src.file.size) || 0;
     if (total <= 0) return err(404, 'This cloud copy has no video to upload.', 'no_video');
@@ -232,12 +238,19 @@ function makePublisher({
       throw e;
     }
     const now = clock();
-    const made = await lib.insert('YouTubeJob', {
+    const base = {
       session: String(row.id), user_id: String(me.userId), channel_id: d.channelId, channel_name: '', title: d.title, privacy: d.privacy, kids: d.madeForKids ? 'true' : 'false',
       file_name: src.file.path.split('/').pop().slice(0, 200), upload_url: '', bytes_done: 0, total, state: 'pending', video_id: '', error: '', error_code: '',
       lease_owner: instanceId, lease_until: now + R.LEASE_MS, created: now, updated: now,
-    });
-    if (made.stored === 'memory') { await lib.remove('YouTubeJob', made.id); return NOT_READY; }
+    };
+    let made = await lib.insert('YouTubeJob', { ...base, source: src.source, src_user: src.as });
+    if (made.stored === 'memory') {
+      // A Data Store without the `source` and `src_user` columns takes the job as before, as long as the old way would pick this same video with the owner's token.
+      await lib.remove('YouTubeJob', made.id);
+      if (src.as || !src.legacySame) return err(503, "Greenroom can't upload that video yet (YouTubeJob needs the source and src_user columns).", 'not_ready');
+      made = await lib.insert('YouTubeJob', base);
+      if (made.stored === 'memory') { await lib.remove('YouTubeJob', made.id); return NOT_READY; }
+    }
     const id = made.id;
     try {
       const ch = await youtube.channelRow(lib, me.userId, d.channelId);

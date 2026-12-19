@@ -233,7 +233,7 @@
         let h = null;
         const dlg = Sh.dialog("Upload to YouTube", (body, close) => {
           const box = el("div"); body.append(box);
-          h = window.mountYouTubePublish(box, { sessionId: s.id, title: s.title, api: S.api, onDone: async () => { await reload(); render(); }, onClose: () => close() });
+          h = window.mountYouTubePublish(box, { sessionId: s.id, title: s.title, ownerName: (s.owner && s.owner.name) || "", youAreOwner: s.you.role === "owner", api: S.api, onDone: async () => { await reload(); render(); }, onClose: () => close() });
         }, yt);
         dlg.addEventListener("close", () => { if (h && h.destroy) h.destroy(); });
       });
@@ -390,6 +390,43 @@
     return box;
   }
 
+  // ---- Renders (W169, W170): videos the owner and people who can edit sent from the Mac, and which one plays and goes to YouTube
+  let rendersInfo = null, rendersTimer = 0;
+  function rendersPanel() {
+    const box = el("section", { class: "panel rendersbox", "aria-label": "Renders" }, heading("Renders"));
+    const body = el("div", null, el("p", { class: "muted pad" }, "Loading…")); box.append(body);
+    const base = "/api/library/sessions/" + encodeURIComponent(id);
+    const canChoose = R.canChoosePlay(d.session);
+    const choose = async (source, btn) => {
+      btn.disabled = true;
+      const r = await S.api(base + "/play", "POST", { source });
+      if (r.status === 200) { d.play = r.body.play; rendersInfo = null; Sh.toast(source ? "That video now plays here and goes to YouTube." : "Back to the automatic choice."); await reload(); render(); return; }
+      btn.disabled = false; Sh.toast((r.body && r.body.error) || "Couldn’t save that choice. Try again.", true);
+    };
+    const draw = () => {
+      clearTimeout(rendersTimer);
+      const info = rendersInfo || { renders: d.renders || [], play: d.play || "" };
+      const rows = R.renderRows(info.renders, { playing: info.default || info.play, canChoose, now: Date.now() });
+      if (!rows.length) { body.replaceChildren(el("p", { class: "pad muted empty" }, canChoose ? "No renders yet. Turn on “Send the render to the session” when you export in Greenroom, and it appears here." : "No one has sent a render yet.")); return; }
+      const ul = el("ul", { class: "list renders" });
+      for (const r of rows) {
+        const act = r.inUse ? el("span", { class: "badge" }, "Plays now")
+          : r.canUse ? (() => { const b = el("button", { class: "btn small", type: "button" }, "Use for preview and YouTube"); b.addEventListener("click", () => choose(r.source, b)); return b; })() : null;
+        ul.append(el("li", { "data-render": r.id },
+          Sh.avatar((info.renders.find((x) => x.id === r.id) || {}).by || "", ""),
+          el("div", { class: "grow" }, el("b", null, r.title), el("span", null, r.meta)),
+          r.status ? el("span", { class: "badge" + (r.state === "failed" ? " warn" : "") }, r.status) : null, act));
+      }
+      const foot = el("div", { class: "hint" }, info.play ? "You chose what plays here." : "By default the newest render plays, then the host’s own export, then the recording.");
+      if (canChoose && info.play) { const b = el("button", { class: "btn ghost small", type: "button" }, "Back to automatic"); b.addEventListener("click", () => choose("", b)); foot.append(" ", b); }
+      body.replaceChildren(ul, foot);
+      if (rows.some((r) => r.state === "uploading")) rendersTimer = setTimeout(() => { if (box.isConnected) load(); }, 5000);
+    };
+    const load = () => S.api(base + "/renders").then((r) => { if (r.status === 200) rendersInfo = r.body; if (box.isConnected || !rendersInfo) draw(); });
+    draw(); load();
+    return box;
+  }
+
   // ---- the tabs (right)
   function itemNode(it, canSeek) {
     const placed = it.seek !== null;
@@ -482,11 +519,11 @@
   function render() {
     const c = ctx.content;
     document.title = d.session.title + " - Greenroom";
-    tl = null; model = null; tabSelect = null; stopAt = null; clearInterval(durTimer);
+    tl = null; model = null; tabSelect = null; stopAt = null; clearInterval(durTimer); clearTimeout(rendersTimer);
     const left = el("div", { class: "left" }, videoPanel());
     const tlp = timelinePanel(); if (tlp) left.append(tlp);
     if (d.session.cloud) left.append(cloudPanel());
-    if (d.session.cloud && R.isReady(d.session)) left.append(versionsPanel());
+    if (d.session.cloud && R.isReady(d.session)) left.append(rendersPanel(), versionsPanel());
     c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));
   }
   async function reload() { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id)); if (r.status === 200) d = r.body; return r.status; }

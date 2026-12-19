@@ -134,6 +134,7 @@ function jobView(row, meId) {
   return {
     id: row.id, state: row.state, percent: row.state === 'done' ? 100 : percentOf(row.bytes_done, row.total), bytesDone: Number(row.bytes_done) || 0, total: Number(row.total) || 0,
     channelId: row.channel_id, channelName: row.channel_name || '', title: row.title || '', privacy: row.privacy,
+    ...(row.source ? { source: row.source } : {}),
     ...(row.video_id ? { videoId: row.video_id, url: 'https://www.youtube.com/watch?v=' + row.video_id } : {}),
     ...(row.error ? { error: row.error, code: row.error_code || '' } : {}), mine: String(row.user_id) === String(meId), updated: Number(row.updated) || 0,
   };

@@ -14,11 +14,17 @@
 //   POST .../package/access {paths?}                    -> {files:[{path,size,url}], expiresAt, all?, truncated?}   (anyone with access)
 //   GET  .../package/direct                             -> {folderId, dc, grant:{state,message}, folders:{versions,media,renders}, files:[{path,id,size}]}   (owner, Can edit; W166/W167)
 //        checks the caller's WorkDrive grant first. Only an owner or an ACTIVE editor gets folders and files (the folders are made with the owner's token and kept on LibPackage); anyone else gets the grant and empty values.
-//   POST .../package/versions {name, text}              (owner or can edit) -> {id}
+//   POST .../package/versions {name, text}              (owner or can edit) -> {id}     the old relay (the OWNER's token writes the file); kept one release
+//   POST .../package/versions/register {fileId, name, size, media:[{path,id,size}]}   (owner, ACTIVE editor; W168) -> {id, existing}
+//        the Mac already wrote the version file into versions/ with its own token; this checks, with the UPLOADER's token, that WorkDrive holds that file in
+//        versions/ with that size and every media file (path, id, size), then writes LibVersion (media kept as JSON). 400 wrong_folder, 409 verify_failed.
+//   POST/GET /api/library/sessions/<id>/renders ...     renders.js (W169): create, progress, commit, cancel; GET lists them with what plays
+//   POST /api/library/sessions/<id>/play {source}       (owner, can edit) -> {ok, play}   source = 'render:<id>' | 'export' | 'recording' | '' (automatic); W170
 //   GET  .../package/versions, GET .../package/versions/<vid> -> {name, by, at, text}
 //   GET  /api/library/packages                          -> {packages: [{id, key, title, ready, size, lengthSeconds, updated, versions, sharedCount}]}   (the caller's own)
 //   POST .../package/remove {deleteCopy}                (owner) -> {ok}
-//   GET  /api/library/sessions/<id>/preview             -> {kind: export|recording, name, type, size, url, poster?, expiresAt, maybeUnplayable}   (anyone with access; W127)
+//   GET  /api/library/sessions/<id>/preview[?source=]   -> {kind: render|export|recording, source, name, type, size, url, poster?, expiresAt, maybeUnplayable, render?:{id,by,at}}   (anyone with access; W127, W170)
+//        no source: the session's `play` choice, else the latest ready render, else the owner's export, else the recording (packages-rules.js pickPlay)
 //   GET  /api/library/sessions/<id>/preview/stream?t=<ticket>   the bytes, through this server with the OWNER's token, Range only (app.js calls stream())
 // UNVERIFIED WorkDrive calls (each in ONE function): createDownloadLink (POST links), the children list shape, the upload answer shape.
 const R = require('./packages-rules');
@@ -27,6 +33,8 @@ const { fromOurPage } = require('./auth');
 const { makeSessionAccess, normEmail } = require('./session-access');
 const { makeCloudCopies } = require('./cloud-copies');
 const { WdError } = require('./workdrive');
+const RR = require('./renders-rules');
+const { makeRenders } = require('./renders');
 const { Readable, Transform } = require('node:stream');
 
 const out = (status, body) => ({ status, body });
@@ -46,7 +54,7 @@ const STALL_MS = 30000;            // and must not go quiet for longer than this
 
 class PkgError extends Error { constructor(res) { super('pkg'); this.res = res; } }
 
-function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
+function makePackages({ libFor, workdrive, grants = null, auth = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
   const trees = new Map();       // folderId -> {until, files}
   const versionDirs = new Map(); // folderId -> versions folder id
   const rates = new Map();       // userId -> [ms]
@@ -59,6 +67,26 @@ function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fet
       if (e instanceof WdError && (e.code === 'not_connected' || e.code === 'reconnect')) throw new PkgError(err(409, `${row.owner_name || 'The owner'} needs to reconnect WorkDrive in Greenroom.`, 'owner_not_connected'));
       if (e instanceof WdError && e.code === 'not_configured') throw new PkgError(err(503, "WorkDrive isn't set up on the server yet.", 'not_configured'));
       throw new PkgError(err(502, WD_TROUBLE));
+    }
+  }
+  // A person's OWN WorkDrive token (an editor writing or reading with their own connection). Same errors as owner().
+  async function ownTokenOf(userId, req) {
+    try { return await workdrive.tokenFor(String(userId), req); } catch (e) {
+      if (e instanceof WdError && (e.code === 'not_connected' || e.code === 'reconnect')) throw new PkgError(err(409, 'Connect WorkDrive in Greenroom first.', 'not_connected'));
+      if (e instanceof WdError && e.code === 'not_configured') throw new PkgError(err(503, "WorkDrive isn't set up on the server yet.", 'not_configured'));
+      throw new PkgError(err(502, WD_TROUBLE));
+    }
+  }
+  // W171: reads use the OWNER's token. Only when it is broken (not connected, needs reconnecting) and the caller is an ACTIVE editor does the
+  // caller's own token stand in, and `as` says so (the user id) so a ticket or a job can remember whose token it is. A viewer never gets
+  // this (they have no WorkDrive permission), and nobody's token ever serves someone else (stream() holds a self ticket to its owner).
+  async function reader(lib, row, who, req) {
+    try { return { t: await owner(row, req), as: '' }; } catch (e) {
+      const broken = e instanceof PkgError && e.res.body && e.res.body.code === 'owner_not_connected';
+      if (broken && who && who.grant && who.grant.canEdit && !who.grant.isOwner && (await makeSessionAccess({ lib }).editFor(row, who.grant)).state === 'active') {
+        try { return { t: await ownTokenOf(who.me.userId, req), as: String(who.me.userId) }; } catch (_) { /* the owner's message below */ }
+      }
+      throw e;
     }
   }
   async function wd(t, method, url, { body, headers = {} } = {}) {
@@ -304,22 +332,27 @@ function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fet
   // A ticket's claims say who asked; whether they still may is decided again by session-access.js on every request.
   const hasAccess = async (lib, row, c) => !!(await makeSessionAccess({ lib }).grantFor(row, { userId: c.u, email: c.e }));
   const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
-  async function preview({ lib, me, row, req, now }) {
+  const rendersOf = async (lib, row, now) => (await lib.select('LibRender', { session: String(row.id) })).map((r) => ({ ...r, state: RR.derive(r, now) }));
+  async function preview({ lib, me, row, grant, req, now, query = {} }) {
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
-    const t = await owner(row, req);
-    const files = await tree(t, pkg.folder_id);
-    const pick = R.pickPreview(files);
-    if (!pick) return err(404, 'This cloud copy has no video to play.', 'no_video');
-    const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email) };
+    const asked = typeof query.source === 'string' && query.source ? query.source : '';
+    if (asked && !R.parseSource(asked)) return err(400, 'That is not a video of this session.');
+    const rd = await reader(lib, row, { me, grant }, req);
+    const files = await tree(rd.t, pkg.folder_id);
+    const renders = await rendersOf(lib, row, now);
+    const pick = asked ? R.resolveSource(asked, files, renders) : R.pickPlay({ files, renders, play: row.play || '' });
+    if (!pick) return asked ? err(404, 'That video is not in this cloud copy.', 'no_source') : err(404, 'This cloud copy has no video to play.', 'no_video');
+    const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email), ...(rd.as ? { o: 'self' } : {}) };
     const ticket = R.signPreview({ ...claims, f: pick.file.id, k: 'v' }, env, now);
     if (!ticket) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
     const poster = R.pickPoster(files);
     const type = R.videoType(pick.file.path);
     return out(200, {
-      kind: pick.kind, name: pick.file.path.split('/').pop(), type, size: pick.file.size,
+      kind: pick.kind, source: pick.source, name: pick.file.path.split('/').pop(), type, size: pick.file.size,
       url: previewUrl(row.id, ticket), ...(poster ? { poster: previewUrl(row.id, R.signPreview({ ...claims, f: poster.id, k: 'p' }, env, now)) } : {}),
       expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),
+      ...(pick.render ? { render: { id: String(pick.render.id), by: pick.render.by_name || '', at: Number(pick.render.made) || 0 } } : {}),
     });
   }
   // One range request of the preview. Returns {status, headers, body (a Readable) | null, done()}; the caller pipes body to the response
@@ -337,7 +370,13 @@ function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fet
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return bad(404, 'not found');
     let t;
-    try { t = await owner(row, req); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
+    try {
+      if (c.o === 'self') {   // this address was made with its person's OWN token: only that person, signed in, may use it (W171)
+        const who = auth && await auth.userFor(req);
+        if (!who || String(who.userId) !== String(c.u)) return bad(403, 'This preview address is for someone else.');
+        t = await ownTokenOf(c.u, req);
+      } else t = await owner(row, req);
+    } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
     let files;
     try { files = await tree(t, pkg.folder_id); } catch (e) { if (e instanceof PkgError) return bad(e.res.status, e.res.body.error); throw e; }
     const file = files.find((f) => f.id === String(c.f));
@@ -444,12 +483,114 @@ function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fet
     await lib.update('LibPackage', pkg.id, { updated: now });
     return out(200, { id: v.id });
   }
+  // ---- W168: a version the editor already wrote into versions/ with their own token. We check, with THEIR token, that it is really there.
+  async function activeWriter({ lib, row, grant }) {
+    if (grant.isOwner) return null;
+    if (!grant.canEdit) return err(403, 'You can view this session but not save changes to it.');
+    const e = await makeSessionAccess({ lib }).editFor(row, grant);
+    return e.state === 'active' ? null : err(403, e.message || 'You cannot save changes to this session yet.', 'not_active');
+  }
+  const MAX_MEDIA = 200;
+  async function registerVersion({ lib, me, row, grant, body, headers, req, now }) {
+    const g = writeGate(me, headers); if (g) return g;
+    const w = await activeWriter({ lib, row, grant }); if (w) return w;
+    const pkg = await copiesOf(lib).live(row.id);
+    if (!pkg) return err(404, 'not found');
+    const b = body && typeof body === 'object' ? body : {};
+    const size = Math.floor(num(b.size));
+    if (!R.isFolderId(b.fileId) || !(size > 0)) return err(400, 'Say which file the version is and how big.');
+    const rawMedia = b.media === undefined ? [] : b.media;
+    if (!Array.isArray(rawMedia) || rawMedia.length > MAX_MEDIA) return err(400, 'Too many media files.');
+    const media = [];
+    for (const m of rawMedia) {
+      if (!m || !R.safePath(m.path) || !R.isFolderId(m.id) || !(Math.floor(num(m.size)) >= 0)) return err(400, 'A media file is not described right.');
+      media.push({ path: m.path, id: m.id, size: Math.floor(num(m.size)) });
+    }
+    const dup = (await lib.select('LibVersion', { session: String(row.id), file_id: b.fileId }))[0];
+    if (dup) return out(200, { id: dup.id, existing: true });
+    if (!allowVersion(me.userId, now)) return err(429, 'Slow down a little, then try again.');
+    const t = await ownTokenOf(me.userId, req);
+    const files = await R.flattenTree(pkg.folder_id, (id) => children(t, id));   // fresh, never the cached tree
+    const f = files.find((x) => x.id === b.fileId);
+    if (!f) return err(409, 'WorkDrive does not hold that version yet.', 'verify_failed');
+    if (f.path.split('/').length !== 2 || !f.path.startsWith('versions/')) return err(400, 'That file is not in the versions folder.', 'wrong_folder');
+    if (f.size !== size) return err(409, 'WorkDrive holds a different size than you said.', 'size_mismatch');
+    for (const m of media) {
+      const x = files.find((y) => y.id === m.id && y.path === m.path);
+      if (!x) return err(409, 'A media file is not in WorkDrive: ' + m.path, 'verify_failed');
+      if (x.size !== m.size) return err(409, 'A media file has a different size in WorkDrive: ' + m.path, 'size_mismatch');
+    }
+    const name = clean(b.name, 120) || f.path.split('/').pop();
+    const v = await lib.insert('LibVersion', { session: String(row.id), name, by_name: clean(me.name, 80), by_email: normEmail(me.email), by_id: me.userId, saved: now, file_id: b.fileId, size, media: JSON.stringify(media) });
+    if (v.stored === 'memory') { await lib.remove('LibVersion', v.id); return err(503, "Greenroom can't keep versions yet (the LibVersion table or its media column is missing on the server).", 'not_ready'); }
+    await lib.update('LibPackage', pkg.id, { updated: now });
+    trees.delete(pkg.folder_id);
+    return out(200, { id: v.id, existing: false });
+  }
+
+  // ---- W170: which video plays by default (the session's `play`), chosen by the owner or anyone who can edit
+  async function setPlay({ lib, me, row, grant, body, headers, req, now }) {
+    const g = writeGate(me, headers); if (g) return g;
+    if (!grant.canEdit) return err(403, 'Only the owner and people who can edit can choose the video.');
+    const raw = body && body.source;
+    const source = raw === undefined || raw === null || raw === '' ? '' : raw;
+    if (source && !R.parseSource(source)) return err(400, 'That is not a video of this session.');
+    if (source) {
+      const pkg = await copiesOf(lib).live(row.id);
+      if (!pkg) return err(404, 'There is no cloud copy.', 'no_package');
+      const rd = await reader(lib, row, { me, grant }, req);
+      if (!R.resolveSource(source, await tree(rd.t, pkg.folder_id), await rendersOf(lib, row, now))) return err(404, 'That video is not ready in this cloud copy.', 'no_source');
+    }
+    await lib.update('LibSession', row.id, { play: source });
+    const back = (await lib.select('LibSession', { id: String(row.id) }))[0];
+    if (source && (!back || (back.play || '') !== source)) return err(503, "Greenroom can't remember that choice yet (the LibSession table needs a play column).", 'not_ready');
+    return out(200, { ok: true, play: source });
+  }
+
+  // ---- renders (renders.js keeps the rows; every WorkDrive call it needs is here)
+  const renderOps = {
+    async rendersFolder({ lib, me, row, grant, req }, pkg) {
+      if (pkg.renders_id) return String(pkg.renders_id);
+      return (await ensureFolders(lib, (await reader(lib, row, { me, grant }, req)).t, pkg)).renders;   // made with whoever's token reads; a viewer never gets here
+    },
+    async listFolder({ me, req }, folderId) { return await children(await ownTokenOf(me.userId, req), folderId); },
+    async trash({ me, row, req }, fileId) {
+      const attempt = async (t) => { await wdJson(t, 'PATCH', `files/${fileId}`, { data: { attributes: { status: '51' }, type: 'files' } }); };
+      try { await attempt(await ownTokenOf(me.userId, req)); } catch (e) { await attempt(await owner(row, req)); }
+    },
+    changed(pkg) { trees.delete(pkg.folder_id); },
+  };
+  const renders = makeRenders({ ops: renderOps, copiesOf, writeGate, clock });
+  // GET .../renders: the list, what is playing, and which sources exist (WorkDrive is asked, with the reader's token; failing that, the list alone).
+  async function rendersGet({ lib, me, row, grant, req, now }) {
+    const list = await renders.views({ lib, me, row, grant, now });
+    const body = { renders: list, play: row.play || '' };
+    try {
+      const pkg = await copiesOf(lib).live(row.id);
+      if (pkg) {
+        const files = await tree((await reader(lib, row, { me, grant }, req)).t, pkg.folder_id);
+        const rows = await rendersOf(lib, row, now);
+        const pick = R.pickPlay({ files, renders: rows, play: row.play || '' });
+        body.default = pick ? pick.source : '';
+        body.sources = { export: !!R.resolveSource('export', files, rows), recording: !!R.resolveSource('recording', files, rows) };
+      }
+    } catch (_) { /* the list is still true */ }
+    return out(200, body);
+  }
+  async function handleRenders(method, parts, ctx) {
+    try {
+      if (parts.length === 0 && method === 'GET') return await rendersGet(ctx);
+      return await renders.handle(method, parts, ctx);
+    } catch (e) { if (e instanceof PkgError) return e.res; throw e; }
+  }
   async function readVersion({ lib, row, vid, req }) {
     if (!ID_RE.test(vid)) return err(404, 'not found');
     const v = (await lib.select('LibVersion', { id: vid }))[0];
     if (!v || String(v.session) !== String(row.id)) return err(404, 'not found');
     const t = await owner(row, req);
-    return out(200, { name: v.name, by: v.by_name || v.by_email || '', at: num(v.saved), text: await downloadText(t, v.file_id) });
+    let media = [];
+    try { const m = JSON.parse(v.media || '[]'); if (Array.isArray(m)) media = m; } catch (_) { /* none */ }
+    return out(200, { name: v.name, by: v.by_name || v.by_email || '', at: num(v.saved), text: await downloadText(t, v.file_id), media });
   }
   async function remove({ lib, me, row, body, headers, req }) {
     const g = writeGate(me, headers); if (g) return g;
@@ -484,6 +625,7 @@ function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fet
         return own ? await remove(ctx) : err(403, 'Only the owner can do that.');
       }
       if (parts[0] === 'versions') {
+        if (parts.length === 2 && parts[1] === 'register') return method === 'POST' ? await registerVersion(ctx) : err(405, 'method not allowed');
         if (parts.length === 1) {
           if (method === 'POST') return await saveVersion(ctx);
           if (method !== 'GET') return err(405, 'method not allowed');
@@ -497,19 +639,29 @@ function makePackages({ libFor, workdrive, grants = null, fetch = globalThis.fet
       throw e;
     }
   }
-  // The best video of a session's live cloud copy, with the OWNER's WorkDrive token, for server-side use only (youtube-publish.js streams it
-  // to YouTube): {file:{id,path,size}, kind, type, url, headers(range)} or {error: {status, body}}. The token never leaves the server.
-  async function videoFor({ lib, row, req }) {
+  // A session's video for server-side use (youtube-publish.js streams it to YouTube): {file:{id,path,size}, kind, type, url, authorization, source, as, legacySame} or {error: {status, body}}. The token never leaves the server.
+  //   source undefined: the old pick (pickPreview: an export, else the recording), for jobs made before sources existed
+  //   source '':        what plays by default (the session's play choice, the latest ready render, the owner's export, the recording; W170)
+  //   source 'render:<id>' | 'export' | 'recording': exactly that one, or {error 404 no_source}
+  // Token (W171): the owner's; when it is broken and `me`+`grant` are an ACTIVE editor, theirs (`as` = their user id). `asUser` (a job that
+  // started that way) goes straight to that person's own token.
+  async function videoFor({ lib, row, req, source, me = null, grant = null, asUser = '', now = clock() }) {
     try {
       const pkg = await copiesOf(lib).live(row.id);
       if (!pkg) return { error: err(404, 'There is no cloud copy to upload.', 'no_package') };
-      const t = await owner(row, req);
-      const pick = R.pickPreview(await tree(t, pkg.folder_id));
-      if (!pick) return { error: err(404, 'This cloud copy has no video to upload.', 'no_video') };
-      return { file: pick.file, kind: pick.kind, type: R.videoType(pick.file.path), url: `${t.download}/v1/workdrive/download/${pick.file.id}`, authorization: 'Zoho-oauthtoken ' + t.accessToken };
+      const rd = asUser ? { t: await ownTokenOf(asUser, req), as: String(asUser) } : await reader(lib, row, me && grant ? { me, grant } : null, req);
+      const files = await tree(rd.t, pkg.folder_id);
+      const legacy = R.pickPreview(files);
+      let pick;
+      if (source === undefined) pick = legacy && { file: legacy.file, kind: legacy.kind, source: legacy.kind };
+      else if (source === '') pick = R.pickPlay({ files, renders: await rendersOf(lib, row, now), play: row.play || '' });
+      else pick = R.resolveSource(source, files, await rendersOf(lib, row, now));
+      if (!pick) return { error: source ? err(404, 'That video is not in this cloud copy any more.', 'no_source') : err(404, 'This cloud copy has no video to upload.', 'no_video') };
+      return { file: pick.file, kind: pick.kind, source: pick.source, as: rd.as, legacySame: !!legacy && legacy.file.id === pick.file.id, type: R.videoType(pick.file.path), url: `${rd.t.download}/v1/workdrive/download/${pick.file.id}`, authorization: 'Zoho-oauthtoken ' + rd.t.accessToken };
     } catch (e) { if (e instanceof PkgError) return { error: e.res }; throw e; }
   }
-  return { videoFor, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  const renderViews = async (ctx) => { try { return await renders.views(ctx); } catch (_) { return []; } };
+  return { videoFor, renderViews, renders: handleRenders, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

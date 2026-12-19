@@ -544,3 +544,8 @@ details.own summary:focus-visible { outline: 3px solid var(--green-text); outlin
 .ytp-bar i { display: block; height: 100%; background: var(--green); border-radius: 999px; }
 @media (prefers-reduced-motion: no-preference) { .ytp-bar i { transition: width .4s ease-out; } }
 .ytp-watch { color: var(--green-text); font-weight: 700; word-break: break-all; }
+
+/* ==== renders list (session/session.js rendersPanel; docs/specs/workdrive-sharing.md W169, W170). Tokens only. ==== */
+.renders li { flex-wrap: wrap; }
+.renders li > .btn, .renders li > .badge { flex: none; }
+.rendersbox .hint .btn { margin-left: 6px; vertical-align: baseline; }

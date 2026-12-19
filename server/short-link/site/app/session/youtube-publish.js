@@ -1,10 +1,12 @@
 // "Upload to YouTube" for a cloud session (docs/specs/youtube-publish.md Y40 to Y49). Self-contained: renders the whole dialog body into a
 // container and drives the server's routes; the session page only gives it a place and a button.
-//   mountYouTubePublish(container, {sessionId, title, api, onDone?, onClose?})  -> {destroy()}
+//   mountYouTubePublish(container, {sessionId, title, api, ownerName?, youAreOwner?, onDone?, onClose?})  -> {destroy()}
 //     api(path, method, body) -> Promise<{status, body}>   (shared/signin.js S.api; the session page passes it in)
 // States: loading -> form (channel, title, description, visibility, made for kids, the certify line) -> progress (percent, Cancel) -> done
 // (link) | failed (message, Try again). A job already running for the session resumes straight into progress, so a reload or a second
 // person opening the dialog sees the same bar. The video never reaches the browser: the server copies it from the owner's WorkDrive.
+// A Video menu (W170) says which video goes: a ready render ("Meera's render · 4:12 pm"), "Your export", "The recording". It starts on what the server would pick;
+// the choice is sent as `source` only when it was changed (docs/specs/youtube-publish.md Y41).
 "use strict";
 (function () {
   const POLL_MS = 2000;
@@ -22,7 +24,7 @@
   function mountYouTubePublish(container, opts) {
     const { sessionId, api } = opts;
     const base = "/api/library/sessions/" + encodeURIComponent(sessionId) + "/youtube";
-    let timer = null, dead = false, connectTimer = null;
+    let timer = null, dead = false, connectTimer = null, videos = null;
     const root = el("div", { class: "ytp", "aria-live": "polite" });
     container.replaceChildren(root);
     const show = (...kids) => { if (!dead) root.replaceChildren(...kids); };
@@ -31,8 +33,9 @@
 
     async function load() {
       show(el("div", { class: "skeleton", style: "height:160px" }));
-      const [job, ch] = await Promise.all([api(base, "GET"), api("/api/connections/youtube/channels", "GET")]);
+      const [job, ch, rd] = await Promise.all([api(base, "GET"), api("/api/connections/youtube/channels", "GET"), api("/api/library/sessions/" + encodeURIComponent(sessionId) + "/renders", "GET")]);
       if (dead) return;
+      videos = rd.status === 200 ? rd.body : null;
       if (job.status === 403) return show(msg("Only the owner and people who can edit can upload this session to YouTube."), closeRow());
       if (job.status !== 200) return show(msg("Couldn\u2019t reach Greenroom. Try again.", "bad"), el("div", { class: "ytp-row" }, button("Try again", load, "btn small")));
       const j = job.body.job;
@@ -40,7 +43,7 @@
       if (j && j.state === "done" && !opts.again) return finished(j);
       if (ch.status !== 200) return show(msg("Couldn\u2019t read your YouTube connections. Try again.", "bad"), el("div", { class: "ytp-row" }, button("Try again", load, "btn small")));
       if (!ch.body.configured) return show(msg("YouTube isn\u2019t set up on this Greenroom server yet. Ask whoever runs it.", "warn"), closeRow());
-      form(ch.body.channels || [], j && j.state === "failed" ? j : null);
+      form(ch.body.channels || [], j && j.state === "failed" ? j : null, videos);
     }
     const closeRow = () => el("div", { class: "ytp-row" }, button("Close", close, "btn small"));
     function button(label, fn, cls, type) { const b = el("button", { class: cls || "btn", type: type || "button" }, label); b.addEventListener("click", fn); return b; }
@@ -63,7 +66,7 @@
       return el("div", { class: "ytp-connect" }, el("p", null, reason || "Connect the YouTube channel this video should go to. Greenroom keeps the sign-in encrypted and can only upload."), go, note);
     }
 
-    function form(channels, failed) {
+    function form(channels, failed, videos) {
       const f = el("form", { class: "ytp-form", novalidate: true });
       const chId = "ytp-ch-" + sessionId;
       let channel = channels[0] ? channels[0].id : "";
@@ -88,12 +91,25 @@
         draw();
         return wrap;
       };
+      // Which video goes. Only when the page knows the choices (the renders answer came); the default is what the server would pick.
+      const R = window.AppRules;
+      const choices = videos && R && R.videoChoices ? R.videoChoices({ renders: videos.renders, sources: videos.sources, ownerName: opts.ownerName, youAreOwner: !!opts.youAreOwner, selected: videos.default, now: Date.now() }) : [];
+      const atStart = videos ? videos.default || "" : "";
+      let video = atStart;
+      const videoField = choices.length
+        ? el("div", { class: "ytp-f" }, el("label", { for: "ytp-video-" + sessionId }, "Video"), (() => {
+          const s = el("select", { class: "field", id: "ytp-video-" + sessionId }, ...choices.map((c) => el("option", { value: c.source, selected: c.selected }, c.label + (c.hint ? " (" + c.hint + ")" : ""))));
+          s.addEventListener("change", () => { video = s.value; });
+          return s;
+        })(), el("p", { class: "ytp-hint" }, "The one that plays on the session page is already chosen."))
+        : null;
       const err = el("p", { class: "ytp-msg bad", role: "alert" });
       const up = el("button", { class: "btn primary", type: "submit" }, "Upload");
       const kidsHelp = el("a", { href: "https://support.google.com/youtube/answer/9528076", target: "_blank", rel: "noopener" }, "What does made for kids mean?");
       f.append(
-        failed ? msg(failed.error || "The last upload did not finish.", "bad") : null,
+        ...(failed ? [msg(failed.error || "The last upload did not finish.", "bad")] : []),   // append(null) would print "null"
         chField,
+        ...(videoField ? [videoField] : []),
         el("div", { class: "ytp-f" }, el("label", { for: title.id }, "Title"), title),
         el("div", { class: "ytp-f" }, el("label", { for: desc.id }, "Description"), desc),
         el("div", { class: "ytp-f" }, el("span", { class: "ytp-label" }, "Visibility"), seg("Visibility", PRIVACY, () => privacy, (v) => { privacy = v; })),
@@ -107,7 +123,8 @@
         if (!channel) { err.textContent = "Connect a YouTube channel first."; return; }
         if (kids === null) { err.textContent = "Choose whether the video is made for kids. YouTube needs an answer."; return; }
         up.disabled = true;
-        const r = await api(base, "POST", { channelId: channel, title: title.value, description: desc.value, privacy, madeForKids: kids });
+        const source = R && R.videoSourceToSend ? R.videoSourceToSend(video, atStart) : "";
+        const r = await api(base, "POST", { channelId: channel, title: title.value, description: desc.value, privacy, madeForKids: kids, ...(source ? { source } : {}) });
         if (r.status === 202 || r.status === 200) return progress(r.body.job);
         up.disabled = false;
         err.textContent = r.body.error || (r.status === 0 ? "Couldn\u2019t reach Greenroom. Try again." : "That didn\u2019t work. Try again.");

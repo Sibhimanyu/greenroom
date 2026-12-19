@@ -428,3 +428,49 @@ test('the Download button points at the newest DMG, else the Releases page (W154
   assert.equal(R.pickDownload(null), R.RELEASES_LATEST);
   assert.equal(R.RELEASES_LATEST, 'https://github.com/Sibhimanyu/greenroom/releases/latest');
 });
+
+// ---- renders and which video plays (W169, W170)
+const NOW19 = new Date(2026, 11, 19, 17, 0).getTime();
+const at19 = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
+test('clock12 and the render label: "Meera\'s render · 4:12 pm", with the day when it is not today', () => {
+  assert.equal(R.clock12(at19(19, 16, 12)), '4:12 pm');
+  assert.equal(R.clock12(at19(19, 0, 5)), '12:05 am');
+  assert.equal(R.clock12(at19(19, 12, 0)), '12:00 pm');
+  assert.equal(R.renderLabel({ by: 'Meera Iyer', at: at19(19, 16, 12) }, NOW19), 'Meera’s render · 4:12 pm');
+  assert.equal(R.renderLabel({ by: 'Meera Iyer', at: at19(18, 9, 3) }, NOW19), 'Meera’s render · Yesterday, 9:03 am');
+  assert.equal(R.renderLabel({ by: '', at: at19(19, 9, 3) }, NOW19), 'Someone’s render · 9:03 am');
+});
+test('canChoosePlay: owner and editors, never a viewer', () => {
+  assert.equal(R.canChoosePlay({ you: { role: 'owner' } }), true);
+  assert.equal(R.canChoosePlay({ you: { role: 'editor' } }), true);
+  for (const role of ['invited', 'crew']) assert.equal(R.canChoosePlay({ you: { role } }), false, role);
+  assert.equal(R.canChoosePlay(null), false);
+});
+test('renderRows: newest first, what is playing says so, only ready ones can be used, unfinished ones say why', () => {
+  const rs = [
+    { id: '1', source: 'render:1', name: 'one.mp4', by: 'Ada', at: at19(19, 10, 0), size: 5200000, lengthSeconds: 252, state: 'ready', percent: 100 },
+    { id: '2', source: 'render:2', name: 'two.mp4', by: 'Meera', at: at19(19, 16, 12), size: 812000000, lengthSeconds: 0, state: 'ready', percent: 100 },
+    { id: '3', source: 'render:3', name: 'three.mp4', by: 'Meera', at: at19(19, 16, 50), size: 100, lengthSeconds: 0, state: 'uploading', percent: 42, mine: true },
+    { id: '4', source: 'render:4', name: 'four.mp4', by: 'Meera', at: at19(19, 8, 0), size: 100, lengthSeconds: 0, state: 'failed', percent: 7 },
+  ];
+  const rows = R.renderRows(rs, { playing: 'render:2', canChoose: true, now: NOW19 });
+  assert.deepEqual(rows.map((r) => r.id), ['3', '2', '1', '4']);
+  assert.deepEqual(rows.map((r) => [r.inUse, r.canUse]), [[false, false], [true, false], [false, true], [false, false]]);
+  assert.deepEqual(rows.map((r) => r.status), ['Sending 42%', '', '', 'Did not finish']);
+  assert.equal(rows[1].meta, 'Meera · Today, 16:12 · 812 MB');
+  assert.equal(rows[2].meta, 'Ada · Today, 10:00 · 5.2 MB · 4:12');
+  assert.equal(R.renderRows(rs, { playing: '', canChoose: false, now: NOW19 }).some((r) => r.canUse), false, 'a viewer gets no button');
+  assert.deepEqual(R.renderRows(undefined), []);
+});
+test('videoChoices: ready renders, then the owner export, then the recording; only what exists; the default is marked', () => {
+  const rs = [{ id: '1', source: 'render:1', by: 'Meera Iyer', at: at19(19, 16, 12), size: 812000000, lengthSeconds: 252, state: 'ready' }, { id: '2', source: 'render:2', by: 'Ada', at: at19(19, 9, 0), state: 'uploading' }];
+  const mine = R.videoChoices({ renders: rs, sources: { export: true, recording: true }, ownerName: 'Ada Lovelace', youAreOwner: true, selected: 'render:1', now: NOW19 });
+  assert.deepEqual(mine.map((c) => [c.source, c.label, c.selected]), [['render:1', 'Meera’s render · 4:12 pm', true], ['export', 'Your export', false], ['recording', 'The recording', false]]);
+  assert.equal(mine[0].hint, '812 MB · 4:12');
+  const theirs = R.videoChoices({ renders: [], sources: { export: true, recording: false }, ownerName: 'Ada Lovelace', youAreOwner: false, selected: 'export', now: NOW19 });
+  assert.deepEqual(theirs.map((c) => [c.source, c.label, c.selected]), [['export', 'Ada’s export', true]]);
+  assert.deepEqual(R.videoChoices({}), []);
+  assert.equal(R.videoSourceToSend('render:1', 'render:1'), '', 'the default is not sent');
+  assert.equal(R.videoSourceToSend('export', 'render:1'), 'export');
+  assert.equal(R.videoSourceToSend('', 'export'), '');
+});

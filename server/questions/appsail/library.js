@@ -10,6 +10,7 @@
 //   GET|POST|DELETE /api/library/sessions/<id>/youtube   upload the cloud video to YouTube from the server: owner or can edit (youtube-publish.js)
 //   share takes an optional role: 'view' (default) or 'edit' (LibAccess.role 'invited' or 'editor'); rows say hasPackage and canEdit.
 //   GET    /api/library/sessions/<id>/preview        -> a signed, short-lived address to play the cloud video in the browser (packages.js; the bytes come from .../preview/stream)
+//   GET|POST /api/library/sessions/<id>/renders[/<rid>/progress|commit|cancel], POST .../play {source}   renders and which video plays (packages.js, renders.js; W169, W170); the session answer carries `renders` and `play`
 //   GET    /api/library/packages                     -> {packages: [...]}   the caller's own cloud packages
 //   POST   /api/library/packages and /api/library/sessions/<id>/package/...   a full session carried in the owner's WorkDrive (packages.js)
 // Tables (Data Store, made by hand; libstore.js keeps rows in memory until they exist):
@@ -130,7 +131,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     return [...byId.values()].sort((a, b) => a.at - b.at);
   }
 
-  async function detail({ access, copies, me, row, grant, store, now }) {
+  async function detail({ lib, access, copies, me, row, grant, store, now }) {
     const role = grant.role;
     const from = num(row.started), to = num(row.ended) + GRACE_MS, code = row.code;
     const crew = parseCrew(row.crew);
@@ -170,6 +171,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     body.session.hasPackage = v.hasPackage; body.session.canEdit = grant.canEdit;
     body.session.edit = await access.editFor(row, grant);
     if (v.cloud) body.session.cloud = v.cloud;
+    if (v.hasPackage && packages) { body.renders = await packages.renderViews({ lib, me, row, grant, now }); body.play = row.play || ''; }   // W169, W170
     if (grant.isOwner) body.session.sharedCount = await access.sharedCount(row.id, me);
     if (canShare) body.people = await access.people(row, me);
     if (grant.isOwner) { const gone = await access.pendingRemovals(row); if (gone.length) body.pendingRemovals = gone; }
@@ -178,7 +180,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
 
   async function writeGate(me, headers) { return me.deviceId || fromOurPage(headers) ? null : err(403, 'forbidden'); }
 
-  async function handle({ method, path, req, headers = (req && req.headers) || {}, body = {}, store, now = clock() }) {
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, store, now = clock() }) {
     const isPk = /^\/api\/library\/packages\/?$/.test(path || '');
     const m = isPk ? [null, ''] : /^\/api\/library\/sessions(?:\/(.*?))?\/?$/.exec(path || '');
     if (!m) return null;
@@ -206,8 +208,10 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
       const grant = row ? await access.grantFor(row, me) : null;
       // A session the reader may not see is the same answer as one that is not there.
       if (!row || !grant) return err(404, 'not found');
-      if (parts.length === 1) return method === 'GET' ? await detail({ access, copies, me, row, grant, store, now }) : err(405, 'method not allowed');
-      if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, req, now }) : err(405, 'method not allowed');
+      if (parts.length === 1) return method === 'GET' ? await detail({ lib, access, copies, me, row, grant, store, now }) : err(405, 'method not allowed');
+      if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, grant, req, now, query }) : err(405, 'method not allowed');
+      if (parts[1] === 'renders') return packages ? await packages.renders(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
+      if (parts[1] === 'play' && parts.length === 2) return method === 'POST' && packages ? await packages.play({ lib, me, row, grant, body: body || {}, headers, req, now }) : err(405, 'method not allowed');
       if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'youtube') return publisher ? await publisher.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'share' || parts[1] === 'unshare') {

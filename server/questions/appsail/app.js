@@ -71,7 +71,7 @@ if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) =
 const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
 const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
 const connections = makeConnections({ auth, libFor });
-const packages = makePackages({ libFor, workdrive, grants });
+const packages = makePackages({ libFor, workdrive, grants, auth });
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
 const library = makeLibrary({ auth, libFor, packages, publisher, grants, crewFor: (...codes) => cohost.crewOf(...codes) });
@@ -149,7 +149,7 @@ async function api(req, res, url) {
         ? await auth.handle({ method: req.method, path: url.pathname, req, query, body, ip: clientIp(req), limits })
         : kind === 'workdrive'
           ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })
-          : await library.handle({ method: req.method, path: url.pathname, req, body, store: storeFor(req) });
+          : await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
       if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
       if (r && r.html) {
         res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });

@@ -9,7 +9,8 @@
   // Localhost demo only (/app/signin/#demo): the Catalyst form cannot load there, so draw what it looks like for review.
   function demoForm() {
     const box = document.getElementById("signinBox");
-    for (const n of ["Continue with Zoho", "Continue with Google"]) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = n; b.style.marginBottom = "10px"; box.append(b); }
+    box.dataset.state = "ready"; box.replaceChildren();
+    for (const n of ["Continue with Zoho", "Continue with Google"]) { const b = document.createElement("button"); b.type = "button"; b.className = "btn pbtn"; b.textContent = n; box.append(b); }
   }
   async function start() {
     say("");
@@ -19,6 +20,7 @@
     say("Loading sign-in…");
     try { await S.mount("signinBox", next); say(""); }
     catch (_) {
+      document.getElementById("signinBox").dataset.state = "error";
       say("Couldn’t load the sign-in form. Check your connection.", true);
       const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = "Try again";
       b.addEventListener("click", () => { b.remove(); start(); });

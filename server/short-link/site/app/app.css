@@ -483,3 +483,33 @@ details.own summary:focus-visible { outline: 3px solid var(--green-text); outlin
 .oform .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .status.soon::before { background: var(--faint); }
 @media (min-width: 1100px) { .conns { grid-template-columns: 1fr; } }
+
+/* ---- /app/signin/: one centred card, Linear/Vercel-style. The provider buttons are Catalyst's frame, drawn by /css/embeddediframe.css. */
+.signin-page { grid-template-columns: 1fr; place-items: center; padding: 32px 20px; background: radial-gradient(900px 420px at 50% -8%, var(--lime-tint), transparent 70%), var(--bg); }
+.signin-page .card-wrap { width: min(400px, 100%); display: grid; gap: 22px; }
+.signin-page .box { gap: 0; padding: 36px 32px 28px; background: var(--soft); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+@media (prefers-color-scheme: dark) { .signin-page .box { box-shadow: 0 0 0 1px var(--line-strong), var(--shadow); border-color: var(--line-strong); } }
+.signin-page .box .mark { height: 48px; margin: 0 auto 18px; }
+.signin-page .box h1 { font-size: 24px; letter-spacing: -.02em; }
+.signin-page .box .lede { margin-top: 8px; font-size: 15px; }
+.gate.signin-page .box .signin-box { position: relative; margin: 24px -6px 0; min-height: 60px; }
+.gate.signin-page .box .signin-box iframe { display: block; width: 100%; height: 60px; border: 0; background: transparent; color-scheme: light dark; opacity: 0; }
+.gate.signin-page .box .signin-box[data-state="ready"] iframe { opacity: 1; transition: opacity .18s; }
+.gate.signin-page .box .signin-box .skel { position: absolute; inset: 6px; border-radius: 12px; background: linear-gradient(90deg, var(--soft2) 0%, var(--line) 50%, var(--soft2) 100%); background-size: 200% 100%; height: 48px; }
+.gate.signin-page .box .signin-box[data-state="ready"] .skel, .gate.signin-page .box .signin-box[data-state="error"] .skel { display: none; }
+@media (prefers-reduced-motion: no-preference) { .gate.signin-page .box .signin-box .skel { animation: skel 1.4s ease-in-out infinite; } }
+@keyframes skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.signin-page .msg { margin-top: 4px; min-height: 0; }
+.signin-page .msg:empty { display: none; }
+.signin-page .msg .btn, .signin-page .box > .btn { margin-top: 10px; }
+.signin-page .trust { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; color: var(--faint); font-size: 13px; }
+.signin-page .trust .icon { width: 15px; height: 15px; }
+.signin-page .fine { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; }
+.signin-page .tag { text-align: center; color: var(--faint); font-size: 14px; }
+.signin-page .pbtn { width: 100%; margin-bottom: 10px; min-height: 48px; border-radius: 12px; }
+@media (max-width: 480px) {
+  .signin-page { padding: 20px 14px; place-items: start center; }
+  .signin-page .card-wrap { padding-top: 6vh; }
+  .signin-page .box { padding: 28px 20px 22px; }
+}
+

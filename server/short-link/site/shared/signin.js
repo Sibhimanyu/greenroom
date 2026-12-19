@@ -90,7 +90,39 @@
     const safe = S.safeNext(next);
     try { sessionStorage.setItem(S.NEXT_KEY, safe); } catch (_) {}
     const c = await S.loadSdk();
+    const box = document.getElementById(elementId);
+    if (box) { box.dataset.state = "loading"; S.tune(box); }
     c.auth.signIn(elementId, S.config(safe));
+  };
+  // The frame is Catalyst's, but same-origin with this page, so this page can finish what the stylesheet (css/embeddediframe.css) cannot:
+  // size the frame to its buttons, keep it transparent in dark mode, and make each provider tile a real keyboard button (Catalyst ships a bare
+  // span with tabindex -1). Marks the box data-state="ready" once a provider button is there. Best effort: a frame that is not readable is left as it is.
+  S.tune = (box) => {
+    let done = false, ro = null;
+    const fit = (f) => {
+      let d; try { d = f.contentDocument; } catch (_) { return; }
+      if (!d || !d.body) return;
+      f.style.colorScheme = "light dark"; f.setAttribute("allowtransparency", "true");
+      const tiles = d.querySelectorAll(".fed_div");
+      for (const t of tiles) {
+        if (t.getAttribute("role")) continue;
+        const v = (t.getAttribute("value") || "").trim();
+        t.setAttribute("role", "button"); t.setAttribute("tabindex", "0");
+        t.setAttribute("aria-label", "Continue with " + (v ? v[0].toUpperCase() + v.slice(1) : "this account"));
+        t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); t.click(); } });
+      }
+      const row = d.querySelector(".fed_2show");
+      if (row && tiles.length) {
+        f.style.height = Math.ceil(row.getBoundingClientRect().height) + "px";
+        if (!done) { done = true; box.dataset.state = "ready"; }
+        if (!ro && d.defaultView.ResizeObserver) { ro = new d.defaultView.ResizeObserver(() => fit(f)); ro.observe(row); }
+      }
+    };
+    const watch = (f) => { f.addEventListener("load", () => fit(f)); fit(f); const t = setInterval(() => { fit(f); if (done) clearInterval(t); }, 250); setTimeout(() => clearInterval(t), 20000); };
+    const have = box.querySelector("iframe");
+    if (have) { watch(have); return; }
+    const mo = new MutationObserver(() => { const f = box.querySelector("iframe"); if (f) { mo.disconnect(); watch(f); } });
+    mo.observe(box, { childList: true });
   };
   // Where the landing page should send a signed-in person: ?next=, else what mount() remembered; consumed once.
   S.takeNext = (search) => {

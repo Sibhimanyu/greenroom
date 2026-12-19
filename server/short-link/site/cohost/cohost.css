@@ -1120,10 +1120,11 @@ body.con main#main { height: 100vh; height: 100dvh; }
 .eb:hover { border-color: var(--green-text); }
 .eb.on { background: var(--lime-tint); border-color: var(--green-text); }
 
-/* The Catalyst sign-in form (embedded frame; its own stylesheet is /css/embeddediframe.css). A white card so the frame reads on any ground. */
-.signinbox { max-width: 360px; margin: 0 auto 8px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-height: 120px; }
+/* The Catalyst sign-in form (embedded frame; its own stylesheet is /css/embeddediframe.css, which draws the labelled provider buttons and is transparent
+   in light and dark). The frame is sized to its content by shared/signin.js. */
+.signinbox { max-width: 360px; margin: 0 auto 8px; min-height: 56px; }
 .signinbox:empty { display: none; }
-.signinbox iframe { display: block; width: 100%; height: 320px; border: 0; }
+.signinbox iframe { display: block; width: 100%; height: 64px; border: 0; background: transparent; color-scheme: light dark; }
 
 /* Two people at once (stage-cohost.md): a calm note when someone else got there first, who is editing, who showed what, the last few things done. */
 #console .cnote { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; margin: 0 0 12px; border: 1px solid var(--tint-line); background: var(--tint); border-radius: 12px; font-size: 14px; line-height: 20px; }

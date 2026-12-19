@@ -11,31 +11,25 @@
 <link rel="stylesheet" href="/app/app.css">
 </head>
 <body>
-<div class="gate">
-  <section class="hero" aria-label="About Greenroom">
-    <a class="brand" href="/" aria-label="Greenroom home"><picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></picture></a>
-    <h2>Run the session. Keep the record.</h2>
-    <p>Greenroom runs your Zoom sessions from one Mac: your screen, camera and slides, with your crew and the audience’s questions in the room.</p>
-    <ul>
-      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg><span>Every session is saved with its video, notes, questions and reactions.</span></li>
-      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg><span>Share a session with your team by email, to view or to edit.</span></li>
-      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg><span>Operators and moderators sign in so the host knows who is running the show.</span></li>
-    </ul>
-  </section>
-  <main class="form">
+<div class="gate signin-page">
+  <main class="card-wrap">
     <div class="box">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="52" height="54"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="Greenroom" width="52" height="54"></picture>
       <h1 id="title" tabindex="-1">Sign in to Greenroom</h1>
-      <p id="lede" class="lede">Use your Zoho or Google account. Greenroom never sees your password.</p>
-      <div id="signinBox" class="signin-box" aria-live="polite"></div>
+      <p id="lede" class="lede">Use your Zoho or Google account to run and review your sessions.</p>
+      <div id="signinBox" class="signin-box" data-state="loading" aria-live="polite">
+        <div class="skel" aria-hidden="true"><span></span></div>
+      </div>
       <p id="msg" class="msg" role="status"></p>
-      <p class="fine">Joining a session with a code? <a href="/">Enter it here</a>, no account needed.</p>
+      <p class="trust"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Greenroom never sees your password.</p>
+      <p class="fine">Joining with a code? <a href="/">Enter it here</a></p>
     </div>
+    <p class="tag">Run the session. Keep the record.</p>
   </main>
 </div>
 <script src="/shared/signin.js"></script>
 <script src="/app/rules.js"></script>
 <script src="/app/signin/signin.js"></script>
-<script src="https://heresay-sibhi.web.app/sdk/v1.js" data-key="pk_8Y6s_bRTEb7alKdqgXUzpnrL" data-layout="steps" data-intro="auto" defer></script>
+<script src="https://heresay-sibhi.web.app/sdk/v1.js" data-label="App feedback" data-key="pk_8Y6s_bRTEb7alKdqgXUzpnrL" data-layout="steps" data-intro="auto" defer></script>
 </body>
 </html>

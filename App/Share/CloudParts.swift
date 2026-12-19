@@ -77,6 +77,9 @@ struct CloudCardView: View {
 /// The Versions section: who saved each, when, where it is kept, which is the latest and which Watch is showing.
 struct VersionsListView: View {
     let rows: [VersionRow]
+    /// Why some of this Mac's versions are not in the cloud yet ("Your versions will be sent when you connect WorkDrive."), or the
+    /// person's own edit-access line.
+    var note: String?
     var fetching: String?
     var you = ""
     var now: Date?
@@ -84,10 +87,13 @@ struct VersionsListView: View {
     @State private var showAll = false
 
     var body: some View {
-        if !rows.isEmpty {
+        if !rows.isEmpty || note != nil {
             VStack(alignment: .leading, spacing: 6) {
                 Divider().padding(.vertical, 2)
                 Text("Versions").font(.callout.weight(.medium))
+                if let note {
+                    Label(note, systemImage: "clock").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if let now { list(now) } else {
                     TimelineView(.periodic(from: .now, by: 60)) { context in list(context.date) }
                 }
@@ -130,5 +136,40 @@ struct VersionsListView: View {
     private func tag(_ text: String) -> some View {
         Text(text).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
             .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.secondary.opacity(0.14)))
+    }
+}
+
+/// The Renders list: videos people sent to the session from their exports, and which one plays on the web and goes to YouTube.
+/// Choosing is for the owner and people who can edit.
+struct RendersListView: View {
+    let rows: [DirectEditRules.RenderRow]
+    var canChoose = true
+    var use: (DirectEditRules.RenderRow) -> Void = { _ in }
+
+    var body: some View {
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Divider().padding(.vertical, 2)
+                Text("Renders").font(.callout.weight(.medium))
+                ForEach(rows) { row in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: row.isSending ? "arrow.up.circle" : "film")
+                            .foregroundStyle(Brand.net).frame(width: 16)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.name).font(.callout).lineLimit(1).truncationMode(.middle)
+                            Text(row.line).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if row.isUsed {
+                            Text(DirectEditRules.usedRenderTitle).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.secondary.opacity(0.14)))
+                        } else if canChoose && !row.isSending {
+                            Button(DirectEditRules.useRenderTitle) { use(row) }.controlSize(.small)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

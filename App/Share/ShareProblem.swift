@@ -32,6 +32,18 @@ enum ShareProblem: Error, Equatable {
     case virus
     /// Zoho had trouble (500s).
     case serverTrouble(Int)
+    /// Zoho refused to share the owner's folder with this person (R905, R910 and the rest of `ShareProblemRules.sharingRefusalIDs`):
+    /// the owner's Zoho organisation does not allow sharing outside it. Names the owner when known ("" when not).
+    case sharingRefused(owner: String)
+    /// R214: Zoho does not know the email the person was added with. Names it when known ("" when not).
+    case unknownZohoEmail(String)
+    /// A direct write to the owner's WorkDrive folder was refused (401, 403, R004): the person's edit access changed. The service
+    /// is asked to check it again; what was being sent waits.
+    case editAccessChanged
+    /// The service looked in WorkDrive and the file is not there in full (verify_failed, size_mismatch): it waits and goes again.
+    case notVerified
+    /// A send sat too long and the service stopped it (stale).
+    case sendStale
     case other(String)
 
     var message: String {
@@ -53,6 +65,16 @@ enum ShareProblem: Error, Equatable {
         case .rateLimited: return "Zoho asked Greenroom to slow down. It will try again shortly."
         case .virus: return "Zoho found a virus in a file and stopped."
         case .serverTrouble: return "Zoho is having trouble right now. Greenroom will try again."
+        case .sharingRefused(let owner):
+            let who = owner.isEmpty ? "The owner" : owner
+            let ask = owner.isEmpty ? "the owner" : owner
+            return "\(who)\u{2019}s Zoho organisation doesn\u{2019}t allow sharing outside it, so you can view this session but not edit it. "
+                + "Ask \(ask) to allow outside sharing, or connect a WorkDrive in the same organisation."
+        case .unknownZohoEmail(let email):
+            return "Zoho doesn\u{2019}t know the email \(email.isEmpty ? "you were added with" : email). Connect WorkDrive with the account you use in Zoho."
+        case .editAccessChanged: return "Your edit access in WorkDrive changed. Greenroom is checking it again."
+        case .notVerified: return "Greenroom could not confirm the whole file reached WorkDrive. It will try again."
+        case .sendStale: return "This send took too long and was stopped. Send it again."
         case .other(let text): return text.isEmpty ? "Something went wrong with Zoho." : text
         }
     }
@@ -69,7 +91,7 @@ enum ShareProblem: Error, Equatable {
     var stopsEverything: Bool {
         switch self {
         case .adminBlock, .signedOut, .notSetUp, .notConnected, .reconnect, .ownerNotConnected, .storageFull, .licenseSuspended,
-             .accessRemoved: return true
+             .accessRemoved, .sharingRefused, .unknownZohoEmail, .editAccessChanged: return true
         default: return false
         }
     }
@@ -90,6 +112,8 @@ enum ShareProblemRules {
         case "F7004"?: return .reconnect          // wrong scope: connecting again asks for the right ones
         case "R004"?, "R009"?: return .accessRemoved
         case "R008"?: return .accessRemoved
+        case "R214"?: return .unknownZohoEmail("")
+        case let id? where sharingRefusalIDs.contains(id): return .sharingRefused(owner: "")
         case "V001"?: return .virus
         default: break
         }
@@ -137,4 +161,11 @@ enum ShareProblemRules {
     static func backoff(attempt: Int) -> TimeInterval { min(pow(2, Double(max(attempt, 1))), 60) }
 
     static let maxAttempts = 5
+
+    /// Zoho's answers to "share this folder with that person" that mean the owner's organisation does not allow it (W172).
+    static let sharingRefusalIDs: Set<String> = ["R905", "R910", "R911", "R914", "R952", "R953", "R955", "R956", "R260", "R971", "R973", "R974"]
+
+    /// A write into the owner's folder the person's own token was not allowed to make: 401, 403 or R004. It is not "the share is gone":
+    /// the service re-checks the person's grant (`package/direct?recheck=1`) and what was being sent waits (W167).
+    static func isDirectRefusal(_ p: ShareProblem) -> Bool { p == .accessRemoved || p == .reconnect }
 }

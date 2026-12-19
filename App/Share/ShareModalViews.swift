@@ -209,6 +209,8 @@ struct ShareModalInput {
     var pageLink: String?
     var anotherJob = false
     var includedLine: String?
+    /// Each Can edit person's WorkDrive access (by lowercased email), for the line under them.
+    var grants: [String: EditGrant] = [:]
 }
 
 struct ShareModalActions {
@@ -245,7 +247,7 @@ struct ShareModalView: View {
     }
 
     private var rows: [SharePersonRow] {
-        ShareModalRules.rows(host: input.ownEmail, existing: input.existing, draft: draft)
+        ShareModalRules.rows(host: input.ownEmail, existing: input.existing, draft: draft, grants: input.grants)
     }
     private var pending: Int { draft.filter { d in !input.existing.contains { $0.email.caseInsensitiveCompare(d.email) == .orderedSame } }.count }
     private var uploading: Bool { if case .uploading = input.phase { return true }; return false }
@@ -375,6 +377,14 @@ struct ShareModalView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.isHost ? "\(row.email) (you)" : row.email).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 Text(ShareModalRules.subline(row)).font(.system(size: 11)).foregroundStyle(ShareInk.body)
+                if let line = row.grantLine {
+                    Label(line, systemImage: row.grantIsProblem ? "exclamationmark.triangle.fill" : "clock")
+                        .labelStyle(.titleAndIcon)
+                        .font(.system(size: 11))
+                        .foregroundStyle(row.grantIsProblem ? Brand.netText : ShareInk.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(line)
+                }
             }
             Spacer(minLength: 8)
             if row.isHost {

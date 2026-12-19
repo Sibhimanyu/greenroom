@@ -21,6 +21,8 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
     case youtube
     /// An export of the editor's picture to a video file.
     case render
+    /// A finished export going to the session's `renders/` folder in the owner's WorkDrive (W169). Carries on after a restart.
+    case renderUpload
 
     var symbol: String {
         switch self {
@@ -29,6 +31,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .download: return "icloud.and.arrow.down"
         case .youtube: return "play.rectangle"
         case .render: return "film"
+        case .renderUpload: return "film.stack"
         }
     }
 
@@ -40,6 +43,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .download: return .cloudDown
         case .youtube: return .youtube
         case .render: return .render
+        case .renderUpload: return .cloudUp
         }
     }
 
@@ -51,6 +55,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .download: return "Downloading"
         case .youtube: return "Uploading to YouTube"
         case .render: return "Exporting video"
+        case .renderUpload: return "Sending the render to the session"
         }
     }
 }
@@ -243,6 +248,7 @@ enum JobTextRules {
         case .download: return "Downloaded"
         case .youtube: return "Uploaded to YouTube"
         case .render: return "Export ready"
+        case .renderUpload: return "Render sent to the session"
         }
     }
 
@@ -253,6 +259,7 @@ enum JobTextRules {
         case .download: return "Could not download"
         case .youtube: return "Could not upload to YouTube"
         case .render: return "Export failed"
+        case .renderUpload: return "Could not send the render"
         }
     }
 
@@ -409,8 +416,9 @@ enum JobQuitRules {
 
     /// What quitting does to them: uploads to WorkDrive carry on from the last finished file next time.
     static func message(_ items: [JobItem]) -> String {
-        let resumes = items.contains { $0.isActive && $0.kind == .cloudUpload }
-        let stops = items.contains { $0.isActive && $0.kind != .cloudUpload && $0.kind != .versionUpload }
+        func resumable(_ k: JobKind) -> Bool { k == .cloudUpload || k == .renderUpload }
+        let resumes = items.contains { $0.isActive && resumable($0.kind) }
+        let stops = items.contains { $0.isActive && !resumable($0.kind) && $0.kind != .versionUpload }
         switch (resumes, stops) {
         case (true, true): return "Uploads to the cloud carry on next time you open Greenroom. The rest stop and start again from the beginning."
         case (true, false): return "They carry on next time you open Greenroom."

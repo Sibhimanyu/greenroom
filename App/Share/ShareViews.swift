@@ -71,6 +71,10 @@ struct ShareModal: View {
         } else if let r {
             existing = r.recipients.map { ($0, ShareStatusRules.role(for: $0, in: r)) }
         }
+        var grants: [String: EditGrant] = [:]
+        if let id = r?.sessionID, let people = controller.ownPeople[id] {
+            for p in people { if let g = p.edit { grants[p.email.lowercased()] = g } }
+        }
         var uploading: (fraction: Double, done: Int64, total: Int64, paused: Bool)?
         if let j = controller.job, j.folderPath == path {
             uploading = (j.progress.fraction, j.progress.doneBytes, j.progress.totalBytes, j.progress.paused)
@@ -84,7 +88,8 @@ struct ShareModal: View {
             phase: ShareModalRules.phase(uploading: uploading, published: published, people: existing.count, problem: problem),
             pageLink: ShareModalRules.pageLink(origin: QuestionsRules.serviceOrigin, sessionID: r?.sessionID),
             anotherJob: controller.job != nil && controller.job?.folderPath != path,
-            includedLine: estimate.map { "The recording, its layers, voices, edits and saved versions. About \(ShareSizeRules.bytesLine($0.bytes))." })
+            includedLine: estimate.map { "The recording, its layers, voices, edits and saved versions. About \(ShareSizeRules.bytesLine($0.bytes))." },
+            grants: grants)
     }
 
     private var actions: ShareModalActions {
@@ -176,6 +181,11 @@ struct SharedPeopleList: View {
                             .buttonStyle(.plain).foregroundStyle(.secondary)
                             .help("Remove \(p.email)")
                             .accessibilityLabel("Remove \(p.email)")
+                    }
+                    if p.canEdit, let g = p.edit,
+                       let line = DirectEditRules.grantLine(g, owner: "", person: DirectEditRules.firstName(email: p.email), forOwner: true) {
+                        Text(line).font(.caption2).foregroundStyle(DirectEditRules.isWaiting(g) ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.netText))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

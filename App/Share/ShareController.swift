@@ -24,6 +24,9 @@ extension Notification.Name {
     static let sessionFolderFinished = Notification.Name("GreenroomSessionFolderFinished")
     /// A `greenroom://session?id=` link (the web page's "Open in the Mac app"): the Sessions page opens it (object: library session id).
     static let openLibrarySession = Notification.Name("GreenroomOpenLibrarySession")
+    /// An export finished (object: the video's file URL; userInfo `["folder": <session folder path>, "seconds": <length>, "send": Bool]`).
+    /// `send` true: the person asked to send the render to the session (W169).
+    static let renderFinished = Notification.Name("GreenroomRenderFinished")
 }
 
 /// A flag one thread sets and another reads.
@@ -106,6 +109,13 @@ final class ShareController: ObservableObject {
     private var received: [SharedRecord] = []
     private let receivedURL: URL
     private let pendingURL: URL
+    private let rendersURL: URL
+    /// Sends saved versions and renders straight into the owner's WorkDrive folder with this Mac's own WorkDrive token (W167 to W169).
+    let direct: DirectEditor
+    /// Why a session's saved versions are waiting, by session folder path ("Your versions will be sent when you connect WorkDrive.").
+    @Published private(set) var directNotes: [String: String] = [:]
+    /// The renders people sent to each session, and which one plays, by library session id.
+    @Published private(set) var renderLists: [String: RenderList] = [:]
     private var control = TransferControl()
     private var jobTask: Task<Void, Never>?
     private var connectTask: Task<Void, Never>?
@@ -117,6 +127,8 @@ final class ShareController: ObservableObject {
     private let pause = PauseFlag()
     private var recordingWatch: AnyCancellable?
     private var versionObserver: NSObjectProtocol?
+    private var renderObserver: NSObjectProtocol?
+    private var renderTasks: [String: (Task<Void, Never>, TransferControl)] = [:]
     private var finishedObserver: NSObjectProtocol?
     private var libraryWatch: AnyCancellable?
     /// The person's own Pause on the Activity row (the recording's pause is `pause`).
@@ -137,6 +149,8 @@ final class ShareController: ObservableObject {
         let dir = FileShareStore.standardURL.deletingLastPathComponent()
         receivedURL = dir.appendingPathComponent("received.json")
         pendingURL = dir.appendingPathComponent("pending-versions.json")
+        rendersURL = dir.appendingPathComponent("pending-renders.json")
+        direct = DirectEditor(client: client, service: carrier)
         records = store.load()
         received = Self.loadReceived(receivedURL)
     }
@@ -148,6 +162,7 @@ final class ShareController: ObservableObject {
     static func resumeIfNeeded() {
         let c = ShareController.shared
         c.installVersionRelay()
+        c.installRenderRelay()
         c.installAutoSave()
         c.installReconcile()
         Task { @MainActor in
@@ -156,6 +171,7 @@ final class ShareController: ObservableObject {
             // The service's copy is the truth: read it first, correct this Mac's records, and only then carry on what is still wanted.
             await LibraryClient.shared.refresh()
             c.reconcile()
+            await c.resumeRenders()
             let rows = LibraryClient.shared.loaded ? LibraryClient.shared.rows.map(AccountRules.info) : nil
             let open = c.records.filter { ShareReconcileRules.needsResume($0, rows: rows) }
             guard !open.isEmpty else { return }
@@ -170,7 +186,11 @@ final class ShareController: ObservableObject {
     private func installReconcile() {
         guard libraryWatch == nil else { return }
         libraryWatch = LibraryClient.shared.$rows.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.reconcile() }
+            DispatchQueue.main.async {
+                self?.reconcile()
+                // A grant that became active lets what waited go.
+                Task { await self?.flushPendingVersions() }
+            }
         }
     }
 
@@ -206,7 +226,12 @@ final class ShareController: ObservableObject {
         do {
             let s = try await carrier.status()
             if !s.configured { connection = .notSetUp }
-            else if s.connected { connection = .connected(s.region); if problem?.needsSignIn == true { problem = nil } }
+            else if s.connected {
+                let was = isConnected
+                connection = .connected(s.region)
+                if problem?.needsSignIn == true { problem = nil }
+                if !was { Task { await flushPendingVersions() } }
+            }
             else if connection != .connecting { connection = .notConnected }
         } catch {
             let p = ShareProblemRules.map(error: error)
@@ -239,6 +264,8 @@ final class ShareController: ObservableObject {
                 if let s = try? await carrier.status(), s.connected {
                     connection = .connected(s.region)
                     CoordinatorController.sessionLog("WorkDrive: connected (\(s.region?.rawValue ?? "?")).")
+                    await flushPendingVersions()
+                    await resumeRenders()
                     return
                 }
             }
@@ -930,8 +957,9 @@ final class ShareController: ObservableObject {
         }
     }
 
-    /// The editor kept a version: when the session is shared (by this Mac, or with this Mac as an editor), the small version
-    /// file goes to the service so the others see "Meera saved a new version". Recordings are never uploaded again.
+    /// The editor kept a version: when the session is shared (by this Mac, or with this Mac as an editor), the version goes into the
+    /// owner's WorkDrive folder with this Mac's own token and is registered with the service (W168), so the others see
+    /// "Meera saved a new version". It is queued first, with the stage it reached, so a lost connection or a restart carries on.
     func versionSaved(take: URL, versionID: String) {
         let folder = take.deletingLastPathComponent()
         let path = CarrierRules.versionPath(takeFileName: take.lastPathComponent, versionID: versionID)
@@ -941,49 +969,225 @@ final class ShareController: ObservableObject {
               CarrierRules.shouldUploadSavedVersion(role: copy?.canEdit == true ? .editor : .viewer, ownsShare: own != nil),
               AccountStore.shared.isSignedIn else { return }
         var pending = Self.loadPending(pendingURL)
-        pending.append(PendingVersion(sessionID: sessionID, folder: folder.path, path: path))
+        let job = DirectVersionJob(sessionID: sessionID, folder: folder.path, path: path)
+        if !pending.contains(where: { $0.folder == job.folder && $0.path == job.path }) { pending.append(job) }
         Self.savePending(pending, to: pendingURL)
         Task { await flushPendingVersions() }
     }
 
-    struct PendingVersion: Codable, Equatable {
-        var sessionID: String
-        var folder: String
-        var path: String
-    }
-
     private var flushing = false
 
-    /// Sends every version that is waiting. One that cannot be read is dropped; one that fails for the network stays.
+    /// Sends every version that is waiting, from the stage each reached. One that cannot go for a reason that will pass (no network,
+    /// WorkDrive not connected, access not active yet, access changed) stays with a line saying why; one that cannot be read is dropped.
     func flushPendingVersions() async {
         guard !flushing, AccountStore.shared.isSignedIn else { return }
         flushing = true
         defer { flushing = false }
-        var left: [PendingVersion] = []
-        for p in Self.loadPending(pendingURL) {
-            let file = URL(fileURLWithPath: p.folder).appendingPathComponent(p.path)
-            guard CarrierRules.isVersionPath(p.path), let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { continue }
-            // A few kilobytes: runs at once beside a big upload and never speaks (JobNotificationRules).
+        let url = pendingURL
+        let byName = AccountStore.shared.profile?.name ?? AccountStore.shared.profile?.email ?? ""
+        for p in Self.loadPending(url) {
+            guard CarrierRules.isVersionPath(p.path), FileManager.default.fileExists(atPath: URL(fileURLWithPath: p.folder).appendingPathComponent(p.path).path) else {
+                Self.removePending(p, at: url); continue
+            }
+            // Small beside a big upload: runs at once and never speaks (JobNotificationRules).
             let jid = "version:\(p.folder)/\(p.path)"
             JobCenter.shared.add(JobItem(id: jid, kind: .versionUpload, title: (p.folder as NSString).lastPathComponent, state: .running,
                                          progress: 0), controls: JobCenter.Controls())
-            do { try await carrier.uploadVersion(sessionID: p.sessionID, path: p.path, content: text); JobCenter.shared.finish(jid) }
-            catch {
+            do {
+                _ = try await direct.sendVersion(p, byName: byName, save: { Self.updatePending($0, at: url) })
+                Self.removePending(p, at: url)
+                directNotes[p.folder] = nil
+                JobCenter.shared.finish(jid)
+                if let sid = Optional(p.sessionID) { Task { await self.refreshVersions(sessionID: sid) } }
+            } catch is CancellationError {
+                JobCenter.shared.remove(jid)
+            } catch let waiting as DirectNotActive {
+                JobCenter.shared.remove(jid)
+                let row = LibraryClient.shared.rows.first { $0.id == p.sessionID }
+                directNotes[p.folder] = waiting.grant.flatMap { DirectEditRules.grantLine($0, owner: row?.ownerName ?? "", person: "", forOwner: false) }
+                    ?? DirectEditRules.queuedLine
+            } catch {
                 JobCenter.shared.remove(jid)
                 let problem = ShareProblemRules.map(error: error)
-                if problem.isRetryable || problem == .signedOut { left.append(p) }
-                else { shareProblems[p.folder] = problem.message }
+                switch DirectEditRules.afterFailure(problem) {
+                case .keep(let note): directNotes[p.folder] = note
+                case .drop:
+                    Self.removePending(p, at: url)
+                    shareProblems[p.folder] = problem.message
+                }
             }
         }
-        Self.savePending(left, to: pendingURL)
     }
 
-    private static func loadPending(_ url: URL) -> [PendingVersion] {
+    /// The versions list of a session read again after this Mac registered one.
+    private func refreshVersions(sessionID: String) async {
+        guard let info = try? await carrier.packageInfo(sessionID: sessionID) else { return }
+        if records.contains(where: { $0.sessionID == sessionID }) { ownPackages[sessionID] = info } else { packageInfos[sessionID] = info }
+    }
+
+    nonisolated private static func loadPending(_ url: URL) -> [DirectVersionJob] {
         guard let d = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([PendingVersion].self, from: d)) ?? []
+        return (try? JSONDecoder().decode([DirectVersionJob].self, from: d)) ?? []
     }
 
-    private static func savePending(_ list: [PendingVersion], to url: URL) {
+    nonisolated private static let pendingLock = NSLock()
+
+    nonisolated private static func updatePending(_ job: DirectVersionJob, at url: URL) {
+        pendingLock.lock(); defer { pendingLock.unlock() }
+        var list = loadPending(url)
+        if let i = list.firstIndex(where: { $0.folder == job.folder && $0.path == job.path }) { list[i] = job }
+        savePending(list, to: url)
+    }
+
+    nonisolated private static func removePending(_ job: DirectVersionJob, at url: URL) {
+        pendingLock.lock(); defer { pendingLock.unlock() }
+        savePending(loadPending(url).filter { !($0.folder == job.folder && $0.path == job.path) }, to: url)
+    }
+
+    nonisolated private static func savePending(_ list: [DirectVersionJob], to url: URL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if list.isEmpty { try? FileManager.default.removeItem(at: url) } else if let d = try? JSONEncoder().encode(list) { try? d.write(to: url, options: .atomic) }
+    }
+
+    // MARK: renders sent to the session (W169)
+
+    /// What the Export sheet may offer for a session folder: the session it belongs to, when this account may send a render to it.
+    func renderOffer(forFolder path: String) -> (sessionID: String, title: String)? {
+        guard AccountStore.shared.isSignedIn, isConnected else { return nil }
+        let sid = records.first { $0.folderPath == path && $0.sessionID != nil }?.sessionID
+            ?? received.first { $0.localFolder == path && !$0.hidden }?.sessionID
+        guard let sid, let row = LibraryClient.shared.rows.first(where: { $0.id == sid }),
+              DirectEditRules.canSendRender(isOwner: row.mine, canEdit: row.canEdit, grant: row.edit, copyReady: row.cloud?.ready == true) else { return nil }
+        return (sid, row.title)
+    }
+
+    /// The person's own edit-access line for a session, when it is not active (nil otherwise).
+    func editLine(forSession id: String) -> String? {
+        guard let row = LibraryClient.shared.rows.first(where: { $0.id == id }), !row.mine, row.canEdit, let g = row.edit else { return nil }
+        return DirectEditRules.grantLine(g, owner: row.ownerName, person: "", forOwner: false)
+    }
+
+    func refreshRenders(sessionID: String) async {
+        if let list = try? await carrier.renders(sessionID: sessionID) { renderLists[sessionID] = list }
+    }
+
+    /// "Use for preview and YouTube" (owner or Can edit): the service remembers the choice for the web preview and YouTube.
+    func usePlay(sessionID: String, source: String) async {
+        do { try await carrier.setPlay(sessionID: sessionID, source: source) }
+        catch { problem = ShareProblemRules.map(error: error); return }
+        await refreshRenders(sessionID: sessionID)
+    }
+
+    private func installRenderRelay() {
+        guard renderObserver == nil else { return }
+        renderObserver = NotificationCenter.default.addObserver(forName: .renderFinished, object: nil, queue: .main) { [weak self] n in
+            guard let file = n.object as? URL, n.userInfo?["send"] as? Bool == true, let folder = n.userInfo?["folder"] as? String else { return }
+            let seconds = n.userInfo?["seconds"] as? Double
+            MainActor.assumeIsolated { self?.sendRender(file: file, folder: folder, lengthSeconds: seconds) }
+        }
+    }
+
+    /// Queues the exported video for the session's `renders/` folder as an Activity job; it survives a restart.
+    func sendRender(file: URL, folder: String, lengthSeconds: Double?) {
+        guard let offer = renderOffer(forFolder: folder),
+              let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber else { return }
+        let job = RenderUploadJob(sessionID: offer.sessionID, folder: folder, file: file.path, title: offer.title,
+                                  remoteName: DirectEditRules.renderFileName(localName: file.lastPathComponent, at: Date()),
+                                  size: size.int64Value, lengthSeconds: lengthSeconds)
+        Self.updateRender(job, at: rendersURL, insert: true)
+        startRender(job)
+    }
+
+    /// At launch and after WorkDrive connects: renders that were on their way carry on.
+    func resumeRenders() async {
+        let waiting = Self.loadRenders(rendersURL)
+        guard !waiting.isEmpty, AccountStore.shared.isSignedIn else { return }
+        if !isConnected { await refreshConnection() }
+        guard isConnected else { return }
+        for j in waiting where FileManager.default.fileExists(atPath: j.file) { startRender(j) }
+        for j in waiting where !FileManager.default.fileExists(atPath: j.file) { Self.removeRender(j, at: rendersURL) }
+    }
+
+    private func startRender(_ job: RenderUploadJob) {
+        let id = job.jobID
+        guard !JobCenter.shared.isActive(id) else { return }
+        var item = JobItem(id: id, kind: .renderUpload, title: job.title, state: .queued)
+        item.sessionPath = job.folder
+        item.outputPath = job.file
+        var controls = JobCenter.Controls()
+        controls.cancel = { [weak self] in self?.cancelRenderUpload(file: job.file) }
+        controls.retry = { [weak self] in
+            guard let self, let j = Self.loadRenders(self.rendersURL).first(where: { $0.file == job.file }) else { return }
+            self.startRender(j)
+        }
+        controls.start = { [weak self] in self?.runRender(file: job.file) }
+        JobCenter.shared.add(item, controls: controls)
+    }
+
+    private func runRender(file: String) {
+        let url = rendersURL
+        guard let job = Self.loadRenders(url).first(where: { $0.file == file }) else { JobCenter.shared.remove("render-up:" + file); return }
+        let id = job.jobID
+        let ctl = TransferControl()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer { renderTasks[id] = nil }
+            do {
+                _ = try await direct.sendRender(job, control: ctl, save: { Self.updateRender($0, at: url) },
+                                                progress: { done, total in
+                    Task { @MainActor in JobCenter.shared.update(id, progress: total > 0 ? Double(done) / Double(total) : 0, bytesDone: done, bytesTotal: total) }
+                })
+                Self.removeRender(job, at: url)
+                JobCenter.shared.finish(id, note: "People with the session can play it and publish it.")
+                await LibraryClient.shared.refresh()
+            } catch is CancellationError {
+                let latest = Self.loadRenders(url).first { $0.file == file } ?? job
+                await direct.cancelRender(latest)
+                Self.removeRender(job, at: url)
+                JobCenter.shared.remove(id)
+            } catch let waiting as DirectNotActive {
+                let row = LibraryClient.shared.rows.first { $0.id == job.sessionID }
+                let why = waiting.grant.flatMap { DirectEditRules.grantLine($0, owner: row?.ownerName ?? "", person: "", forOwner: false) } ?? DirectEditRules.queuedLine
+                JobCenter.shared.fail(id, reason: why)
+            } catch {
+                let problem = ShareProblemRules.map(error: error)
+                if DirectEditRules.afterFailure(problem) == .drop { Self.removeRender(job, at: url) }
+                JobCenter.shared.fail(id, reason: problem.message, network: problem == .noNetwork)
+            }
+        }
+        renderTasks[id] = (task, ctl)
+    }
+
+    /// Cancel from the Activity row: a running send stops (its task trashes the partial file); one that waits or failed is cleaned up now.
+    private func cancelRenderUpload(file: String) {
+        let id = "render-up:" + file
+        if let (task, ctl) = renderTasks[id] { ctl.cancel(); task.cancel(); return }
+        let url = rendersURL
+        guard let job = Self.loadRenders(url).first(where: { $0.file == file }) else { return }
+        Self.removeRender(job, at: url)
+        Task { await direct.cancelRender(job) }
+    }
+
+    nonisolated private static let rendersLock = NSLock()
+
+    nonisolated private static func loadRenders(_ url: URL) -> [RenderUploadJob] {
+        guard let d = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([RenderUploadJob].self, from: d)) ?? []
+    }
+
+    nonisolated private static func updateRender(_ job: RenderUploadJob, at url: URL, insert: Bool = false) {
+        rendersLock.lock(); defer { rendersLock.unlock() }
+        var list = loadRenders(url)
+        if let i = list.firstIndex(where: { $0.file == job.file }) { list[i] = job } else if insert { list.append(job) }
+        saveRenders(list, to: url)
+    }
+
+    nonisolated private static func removeRender(_ job: RenderUploadJob, at url: URL) {
+        rendersLock.lock(); defer { rendersLock.unlock() }
+        saveRenders(loadRenders(url).filter { $0.file != job.file }, to: url)
+    }
+
+    nonisolated private static func saveRenders(_ list: [RenderUploadJob], to url: URL) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if list.isEmpty { try? FileManager.default.removeItem(at: url) } else if let d = try? JSONEncoder().encode(list) { try? d.write(to: url, options: .atomic) }
     }

@@ -427,6 +427,7 @@ struct ExportOptionsSheet: View {
             choice: Binding(get: { vm.saveFor }, set: { vm.saveFor = $0 }),
             format: $vm.exportFormat, size: $vm.exportQuality,
             estimate: vm.estimatedSizeWord, byHand: $byHand,
+            sendOffer: vm.renderOfferTitle, sendToSession: $vm.sendRenderToSession,
             cancel: { vm.showExportOptions = false },
             save: {
                 vm.showExportOptions = false
@@ -444,6 +445,9 @@ struct ExportOptionsContent: View {
     @Binding var size: ExportQuality
     let estimate: String?
     @Binding var byHand: Bool
+    /// The session's name when "Send the render to the session" may be offered (owner, or an editor whose access is active); nil hides it.
+    var sendOffer: String? = nil
+    var sendToSession: Binding<Bool> = .constant(false)
     var cancel: () -> Void = {}
     var save: () -> Void = {}
 
@@ -478,6 +482,18 @@ struct ExportOptionsContent: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let offer = sendOffer {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(DirectEditRules.sendSwitchTitle, isOn: sendToSession)
+                        .toggleStyle(.switch)
+                        .tint(Brand.green)
+                    Text(DirectEditRules.sendSwitchLine(sessionTitle: offer))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             DisclosureGroup("Format and size", isExpanded: $byHand) {

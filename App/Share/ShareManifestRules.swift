@@ -260,6 +260,16 @@ enum SharePathRules {
         return "\(ShareSharedMedia.folder)/\(h)-\(clean)"
     }
 
+    /// Where a file an edit uses sits in the package when it is named by what it holds (a direct edit, W168):
+    /// `shared-media/<first 8 hex of its content hash>-<name>`. The same bytes make the same name on every Mac, so a second
+    /// editor using the same music finds it already there. `digest` is `ShareHash.digest` ("sha256:..." or "sample:...").
+    static func contentName(original: String, digest: String) -> String {
+        let hex = digest.split(separator: ":").last.map(String.init) ?? digest
+        let base = (original as NSString).lastPathComponent
+        let clean = String(base.map { $0 == "/" || $0 == ":" ? "-" : $0 })
+        return "\(ShareSharedMedia.folder)/\(String(hex.prefix(8)))-\(clean)"
+    }
+
     /// The part of `path` below `folder`, or nil when it is not inside it.
     static func inside(_ path: String, folder: URL) -> String? {
         let base = folder.standardizedFileURL.pathComponents
@@ -272,7 +282,9 @@ enum SharePathRules {
     /// `relativePath`). In the uploaded copy: files inside the session folder get that relative path; anything else
     /// (another folder, a sibling session, Music) becomes a `shared-media/` copy and is named in `copies`. The sharer's
     /// own path never leaves the Mac. Nil when `data` is not a JSON object. The original file is never touched.
-    static func rewrite(_ data: Data, sessionFolder: URL) -> Rewritten? {
+    /// `naming` says where a file outside the folder goes in the package (default: named by its path, `sharedName`; a direct edit
+    /// names it by its content, `contentName`).
+    static func rewrite(_ data: Data, sessionFolder: URL, naming: (String) -> String = SharePathRules.sharedName(for:)) -> Rewritten? {
         guard var root = try? JSONSerialization.jsonObject(with: data) else { return nil }
         guard root is [String: Any] || root is [Any] else { return nil }
         var copies: [MediaCopy] = []
@@ -284,7 +296,7 @@ enum SharePathRules {
                 dict["relativePath"] = rel
                 dict["path"] = rel
             } else {
-                let shared = sharedName(for: path)
+                let shared = naming(path)
                 if !copies.contains(where: { $0.original == path }) { copies.append(MediaCopy(original: path, shared: shared)) }
                 dict["relativePath"] = shared
                 dict["path"] = shared

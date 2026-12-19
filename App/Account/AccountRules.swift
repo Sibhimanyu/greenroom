@@ -125,6 +125,8 @@ enum AccountRules {
         var cloud: CloudInfo?
         /// People the owner shared it with (the owner's own rows only).
         var sharedCount = 0
+        /// Whether a Can edit person's WorkDrive access is active (docs/specs/workdrive-sharing.md W162, `edit` in the row). Nil: not said.
+        var edit: EditGrant?
     }
 
     static func cloudInfo(_ v: Any?) -> CloudInfo? {
@@ -153,7 +155,7 @@ enum AccountRules {
                        ownerName: ((r["owner"] as? [String: Any])?["name"] as? String) ?? "", mine: r["mine"] as? Bool ?? false,
                        youtubeID: r["youtubeId"] as? String ?? "", hasPackage: r["hasPackage"] as? Bool ?? false,
                        canEdit: r["canEdit"] as? Bool ?? false, cloud: cloudInfo(r["cloud"]),
-                       sharedCount: r["sharedCount"] as? Int ?? 0)
+                       sharedCount: r["sharedCount"] as? Int ?? 0, edit: CarrierRules.decodeEdit(r["edit"]))
         }
     }
 
@@ -225,6 +227,8 @@ enum AccountRules {
         var email: String
         /// owner, crew, invited (can view) or editor (can edit).
         var role: String
+        /// This person's WorkDrive edit access (Can edit people only; nil when the service does not say).
+        var edit: EditGrant?
         var canEdit: Bool { role == "editor" || role == "owner" }
         var isOwner: Bool { role == "owner" }
         var roleLine: String {
@@ -241,7 +245,7 @@ enum AccountRules {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let list = o["people"] as? [[String: Any]] else { return nil }
         return list.compactMap { p in
             guard let e = p["email"] as? String, !e.isEmpty else { return nil }
-            return Person(email: e, role: p["role"] as? String ?? "invited")
+            return Person(email: e, role: p["role"] as? String ?? "invited", edit: CarrierRules.decodeEdit(p["edit"]))
         }
     }
 

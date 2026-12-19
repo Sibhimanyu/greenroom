@@ -33,9 +33,13 @@ const R = require('./rules');
 const { SESSION_QUESTION_CAP } = require('./limits');
 const { findTeamSession } = require('./team');
 
+// A client id for a ledger event: short enough for its column.
+const evCid = (c) => (c.length <= 60 ? c : 'h:' + crypto.createHash('sha1').update(c).digest('hex').slice(0, 40));
 const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 
 const { sameHash } = require('./sealing');
+
+const { questionKindFor: ledgerKind } = require('./ledger-rules');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
@@ -111,7 +115,7 @@ function hostOk(session, headers, trusted = false) {
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null, onQuestion = null, actor = null, qcid = '' }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
   // POST /api/questions/<code>/react is the audience's short form of /session/<code>/react.
   if (parts.length === 2 && parts[1] === 'react' && /^[0-9]{6}$/.test(parts[0])) parts.unshift('session');
@@ -199,8 +203,11 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
         session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now,
       });
       if (cache) cache.addQuestion(session.code, { id, session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now, reply: '' });
-      if (trusted === true) rememberAuthor(store, id, cleanAuthor(body && body.author));
+      const author = trusted === true ? cleanAuthor(body && body.author) : null;
+      if (trusted === true) rememberAuthor(store, id, author);
       notify(session.code);
+      // The ledger records that it was asked (a failure there never fails the question): not waited for, the asker is not kept.
+      if (onQuestion) Promise.resolve(onQuestion({ session, store, now, kind: 'question', qid: id, text: v.text, name: v.name, by: author || { id: 'audience', name: v.name || '', role: 'audience' }, cid: 'qa:' + id })).catch(() => {});
       return out(201, { id });
     }
     if (c === 'stream' && method === 'GET') {
@@ -274,9 +281,16 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (!hostOk(session, headers, trusted)) return err(403, 'forbidden');
       const to = body && body.status;
       if (!R.nextStatusAllowed(q.status, to)) return err(400, 'bad status');
+      const was = q.status;   // read before the write: a cached or fake row is the same object the write changes
       await store.setStatus(q.id, to);
       if (cache) cache.patchQuestion(session.code, q.id, { status: to });
       notify(session.code);
+      // What changed goes on the ledger where it happened (the Mac and the crew both come through here). Nothing changed: nothing written.
+      const kind = onQuestion ? ledgerKind(was, to) : null;
+      if (kind) {
+        const by = actor || { id: 'host', name: 'Host', role: 'host' };
+        try { await onQuestion({ session, store, now, kind, qid: q.id, text: q.text, from: was, to, by, cid: evCid(qcid ? `${qcid}:${q.id}:${to}` : `qt:${q.id}:${was}>${to}:${now}`) }); } catch (_) { /* the ledger never fails the action */ }
+      }
       return out(200, { id: q.id, status: to });
     }
 

@@ -24,7 +24,8 @@ const { fromOurPage } = require('./auth');
 const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole } = require('./session-access');
 const TL = require('./timeline-rules');
 const { makeCloudCopies } = require('./cloud-copies');
-const { seqCmp } = require('./ledger-rules');   // a seq is a decimal string (a ROWID is past 2^53)
+const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = require('./ledger-rules');
+const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_CREW = 30;
 const GRACE_MS = 10 * 60 * 1000;
@@ -52,9 +53,13 @@ function youtubeId(v) {
   return YT_RE.test(id) ? id : '';
 }
 
-function summary(row, mine, role) {
+const OPEN_MAX_MS = 12 * 3600 * 1000;   // a session with no end that began longer ago than this ended unexpectedly (the Mac went away without saying)
+function summary(row, mine, role, now = 0) {
+  const open = num(row.ended) === 0 && num(row.started) > 0;
   return {
     id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended),
+    ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
+    ...(open ? (now && now - num(row.started) > OPEN_MAX_MS ? { endedUnexpectedly: true } : { open: true }) : {}),
     owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '',
     crewCount: parseCrew(row.crew).length, crew: parseCrew(row.crew).slice(0, 6).map((c) => ({ name: clean(c && c.name, 40), role: roleOf(c && c.role) })).filter((c) => c.name),
   };
@@ -62,45 +67,72 @@ function summary(row, mine, role) {
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
 function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publisher = null, grants = null, clock = Date.now }) {
+  // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
+  // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
+  // added later) comes as `{key, title, started, ended?}` with no code: it needs the signed-in person only (it makes their own row), keyed by the Mac's own
+  // key. The row's `session_key` (an optional column, written apart so a Data Store without it still saves) is the QSession's key for a room, `l:<key>` for none.
   async function save({ lib, access, me, body, headers, store, now }) {
-    const code = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
-    if (!/^[0-9]{6}$/.test(code)) return err(400, 'bad code');
-    const session = store && await store.getSession(code);
-    const key = headers['x-host-key'];
-    if (!session || typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
+    const codeIn = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
+    const roomless = !codeIn;
+    const code = codeIn;
+    let session = null, skey = '';
+    if (roomless) {
+      if (!isKey(body.key)) return err(400, 'bad code');
+      skey = 'l:' + body.key;
+    } else {
+      if (!/^[0-9]{6}$/.test(code)) return err(400, 'bad code');
+      session = store && await store.getSession(code);
+      const key = headers['x-host-key'];
+      if (!session || typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
+      skey = sessionKey(session);
+    }
     const started = Math.floor(num(body.started)), ended = Math.floor(num(body.ended));
-    if (!(started > 0) || !(ended >= started) || ended > now + 3600000) return err(400, 'bad times');
+    const open = !(ended > 0);   // no end yet: the session is still running (or the Mac never said)
+    if (!(started > 0) || started > now + 3600000 || (!open && (ended < started || ended > now + 3600000))) return err(400, 'bad times');
     const yt = body.youtubeId ? youtubeId(String(body.youtubeId)) : '';
     // Who was on the crew: the service's own list knows who signed in (and their email); the Mac adds the names it saw.
-    const known = crewFor(session.team_code || code, code) || [];
+    const known = roomless ? [] : crewFor(session.team_code || code, code) || [];
     const crew = known.slice(0, MAX_CREW).map((c) => ({ id: String(c.id || ''), name: clean(c.name, 40), role: roleOf(c.role), ...(c.email ? { email: normEmail(c.email), userId: String(c.userId || '') } : {}) }));
     for (const c of Array.isArray(body.crew) ? body.crew.slice(0, MAX_CREW) : []) {
       const name = clean(c && c.name, 40);
       if (name && crew.length < MAX_CREW && !crew.some((x) => x.name === name)) crew.push({ id: '', name, role: roleOf(c.role) });
     }
     const row = {
-      code, owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email) || '', title: clean(body.title, 80) || session.title || 'Untitled session',
-      started, ended, youtube_id: yt, crew: JSON.stringify(crew),
+      code, owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email) || '',
+      title: clean(body.title, 80) || (session && session.title) || 'Untitled session', started, ended: open ? 0 : ended, youtube_id: yt, crew: JSON.stringify(crew),
     };
-    const have = (await lib.select('LibSession', { code, owner_id: me.userId })).find((r) => num(r.started) === started);
+    // The same session again (End session after the start; a retry). A room's key is the QSession's, shared by every visit of that room, so a visit is its
+    // room code and start time; a session with no room is found by its own key (or, with no `session_key` column, by its start time).
+    const mineRows = await lib.select('LibSession', roomless ? { owner_id: me.userId } : { code, owner_id: me.userId });
+    const have = roomless
+      ? mineRows.find((r) => r.session_key === skey) || mineRows.find((r) => !r.session_key && !r.code && num(r.started) === started)
+      : mineRows.find((r) => num(r.started) === started);
     let id, stored = 'datastore';
-    if (have) { id = have.id; await lib.update('LibSession', id, { ...row, youtube_id: yt || have.youtube_id || '' }); } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
+    if (have) {
+      id = have.id;
+      // An ended row never goes back to open (a late start retry), and a title the person set stays when the Mac sends none.
+      const patch = { ...row, youtube_id: yt || have.youtube_id || '' };
+      if (open && num(have.ended) > 0) { delete patch.ended; delete patch.started; }
+      await lib.update('LibSession', id, patch);
+    } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
+    // The session key: a separate write, so a Data Store without the `session_key` column never stops the save above.
+    if (skey && (!have || have.session_key !== skey)) { try { await lib.update('LibSession', id, { session_key: skey }); } catch (e) { console.error('library session_key not saved', e && e.message ? e.message : String(e)); } }
     // Access: the owner and every signed-in crew member (session-access.js seedCrew).
     await access.seedCrew(id, row.owner_email, crew, me.userId);
     // The recording's clips and question spans (T3): a separate write, so a Data Store without the `timeline` column never stops the save above.
     const rec = TL.cleanRecording(body.recording);
     if (rec) { try { await lib.update('LibSession', id, { timeline: JSON.stringify(rec) }); } catch (e) { console.error('library timeline not saved', e && e.message ? e.message : String(e)); } }
-    return out(200, { id, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
+    return out(200, { id, open, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
   async function list({ lib, access, copies, me, store, now }) {
     const mine = await lib.select('LibSession', { owner_id: me.userId });
-    const rows = mine.map((r) => summary(r, true, 'owner'));
+    const rows = mine.map((r) => summary(r, true, 'owner', now));
     const raw = new Map(mine.map((r) => [String(r.id), r]));
     for (const g of await access.grantedTo(me)) {
       if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
       const r = (await lib.select('LibSession', { id: g.session }))[0];
-      if (r) { rows.push(summary(r, false, g.role)); raw.set(String(r.id), r); }
+      if (r) { rows.push(summary(r, false, g.role, now)); raw.set(String(r.id), r); }
     }
     for (const r of rows) {
       const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now, canEdit: canEditRole(r.role) });
@@ -115,7 +147,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     for (const r of rows.slice(0, COUNT_ROWS)) {
       const row = raw.get(String(r.id));
       if (!row || !row.code || !store) continue;
-      const from = num(row.started), to = num(row.ended) + GRACE_MS;
+      const from = num(row.started), to = (num(row.ended) || now) + GRACE_MS;
       try {
         if (typeof store.listQuestions === 'function') r.questionCount = (await store.listQuestions(row.code, null, from)).filter((q) => q.created <= to && q.status !== 'hidden').length;
         if (typeof store.listCrewRecords === 'function') r.noteCount = latest(await store.listCrewRecords(row.code)).filter((x) => x.kind === 'note' && !x.deleted && x.at >= from && x.at <= to).length;
@@ -131,9 +163,22 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     return [...byId.values()].sort((a, b) => a.at - b.at);
   }
 
+  // The question events of this session on the ledger (phase 2), or [] when there is no ledger for it (no room, no table, an older session).
+  // The ledger is keyed by the session, not the room code: the row's own `session_key` when it has one, else the key of the room it was saved from
+  // (a code is reused over time, so only events inside the session's own window count).
+  async function ledgerEvents({ store, row, from, to }) {
+    if (!store || typeof store.listSessionEvents !== 'function') return [];
+    try {
+      let key = row.session_key && isLedgerKey(row.session_key) ? row.session_key : '';
+      if (!key && row.code && typeof store.getSession === 'function') { const s = await store.getSession(row.code); key = s ? sessionKey(s) : ''; }
+      if (!key || !isLedgerKey(key)) return [];
+      return (await store.listSessionEvents(key)).filter((e) => LEDGER_QUESTION_KINDS.includes(e.kind) && e.at >= from - GRACE_MS && e.at <= to);
+    } catch (_) { return []; }
+  }
+
   async function detail({ lib, access, copies, me, row, grant, store, now }) {
     const role = grant.role;
-    const from = num(row.started), to = num(row.ended) + GRACE_MS, code = row.code;
+    const from = num(row.started), to = (num(row.ended) || now) + GRACE_MS, code = row.code;
     const crew = parseCrew(row.crew);
     const email = normEmail(me.email);
     // The chat ids the reader had: the host's is 'host'; a crew member's is the id the service gave them.
@@ -163,9 +208,9 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, publis
     }
     const canShare = grant.canShare;
     const body = {
-      session: { ...summary(row, role === 'owner', role), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
+      session: { ...summary(row, role === 'owner', role, now), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
       notes, questions, messages, reactions: { total, byEmoji: totals, buckets: series }, canShare,
-      recording: TL.parseRecording(row.timeline),
+      recording: TL.withLedgerQuestions(TL.parseRecording(row.timeline), noRoom ? [] : await ledgerEvents({ store, row, from, to }), num(row.started)),
     };
     const v = await copies.view(row, { mine: grant.isOwner, me, now, canEdit: grant.canEdit });
     body.session.hasPackage = v.hasPackage; body.session.canEdit = grant.canEdit;

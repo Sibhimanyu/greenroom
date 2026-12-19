@@ -1,6 +1,6 @@
 # The session ledger: one source of truth for everything on the timeline (owner, 2026-12-19)
 
-Status: spec written 2026-12-19; **phase 1 built locally** (branch `sibhimanyu/crew-v2-ledger`), not deployed. Phases 2 to 4 are planned, not built.
+Status: spec written 2026-12-19; **phase 1 built locally** (branch `sibhimanyu/crew-v2-ledger`), **phase 2 built locally** (branch `sibhimanyu/crew-v2-ledger2`, see "Phases"), neither deployed. Phases 3 and 4 are planned, not built.
 Replaces the "who owns what" split of `crew-catalyst-sync.md` K1 for everything that happens at a time in a session. K2 to K5 (calls, limits,
 roles, "is the Mac there") stay as written; where this spec and K4 disagree about storage, this one wins.
 
@@ -99,15 +99,22 @@ began before, `CrewNote` and `CrewMessage` (as version 1, 2 ... of each note in 
 copied or rewritten. `store.listCrewRecords` (used by the library, `library.js`) now answers legacy rows AND ledger notes/messages, in the old shape,
 so the library list and End-session save see both. The nightly cleanup deletes the new tables' rows too.
 
-## L10 Every session is in the library (planned, phase 2, not built)
+## L10 Every session is in the library (phase 2, built locally; see the notes at the end of this section)
 
 Today a `LibSession` row is only made at End session when the host is signed in AND the session had a room code (`LibraryClient.saveEnded` via
 `QuestionsService`), or when Save to cloud runs. New rule:
 - Any session started on a **signed-in** Mac, even a plain recording with no crew or questions room, creates its `LibSession` and its ledger at **start**.
   A crash then still leaves it listed, marked "ended unexpectedly" when no `rec.stop` ever arrives. End session only finalizes it.
 - Sessions recorded **signed out** are offered "Add to your account" once the person signs in: a list of the local sessions, opt-in.
+- Built: the record has no `ended` while the session runs (the row has `ended` 0 and the list says `open: true`; older than 12 h it says `endedUnexpectedly: true`); End session sends the same `code` + `started` and finishes the SAME row (a visit is a room code and a start time: a room's session key is shared by all its visits, so the key is stored but not used to match). A session with no room comes as `{key, title, started, ended?}` with no code and no host key (the signed-in person only; their own row); its `session_key` is `l:<key>` and the Mac's key is the folder name (`CarrierRules.packageKey`). The Sessions menu offers "Add to your account" for a local session no row of mine covers (`AccountRules.sessionsToAdd`: a row carries its key or cloud key, or the session started inside a row's span, 10 minutes of slack). Not built: the web's tag for open and unexpected sessions (the list answer carries them), a ledger for a roomless session (there is no QSession to key it; it has the row only), a "Save to cloud" line for sessions with no copy (that is the existing Save to cloud action).
 - The web shows the full timeline, notes, questions and chat for every listed session. The video plays only if the session has a cloud copy or a YouTube
   link; otherwise it says "Video is on the Mac that recorded it" with **Save to cloud** as the action.
+
+## Data Store changes the owner makes by hand (phase 2)
+
+Nothing below is created by the code. Without it the feature degrades as `tables.js`/`libstore.js` describe (a log line, memory only, nothing fails):
+- `LibSession`: add **`session_key`**, Varchar(90), nullable. Without it a session still saves and is found again by room code + start time (or, with no room, by start time); `sessionKey` is missing from the list.
+- (Phase 1, still needed) `SessionEvent` and `SessionState`, and `LibSession.timeline` (Long Text). Phase 2 adds no column to `SessionEvent`: question events use the existing ones (`data` holds `{qid, text, name?, from?, to?, removed?}`). The `cid` column must hold 64 characters (the Mac's cids may be 64; question cids are at most 60).
 
 ## Scale (owner, 2026-12-19: AppSail autoscales 1 to 5 instances, so nothing in one process's memory is the truth)
 
@@ -192,7 +199,7 @@ come back as strings (`'true'`). No transactions (insert-only versions, last-wri
    as K3), live state with the value in the push (`joinCard`, `question`, `recording`, `title`), the `live` event, `?after` catch-up with `state`,
    the crew page and the ask page applying payloads, the ping watchdog on both, the Mac pulling the ledger into `ledger.jsonl` and sending `rec.*`
    through an outbox. `POST /api/cohost/<code>/event` (host key) is the Mac's producer door.
-2. Questions (`question`, `.shown`, `.hidden`, `.answered`) become events, the Mac's `<take>.questions.json` becomes a mirror; clips; L10 (every session in the library); then L11 (live sessions and the owner's console).
+2. **Built locally (branch `sibhimanyu/crew-v2-ledger2`).** Questions are events: `question` (asked), `question.shown`, `question.hidden`, `question.answered`, written by the server where the action happens (`core.js` hook `onQuestion` -> `cohost.recordQuestionEvent`: the audience's POST, the Mac's `/question/<id>/status`, the crew's door), idempotent (cid; a status that already holds writes nothing), on any instance, take time from the `rec.*` events (`takeAt`) else a fresh Mac snapshot; the `Question` table behaves as before. The web session page reads question spans from the ledger when it has any (`withLedgerQuestions`), else the old snapshot. L10 as above. **Not done in phase 2:** the Mac's `<take>.questions.json` is still the Mac's own log (not yet a mirror of the ledger), clips are not events, the crew page still reads its question list from the question stream (it ignores non-note records), and L11 (live sessions, the owner's console) is still planned.
 3. Zoom chat and reactions (public only), audience reaction counts (`ReactionCount`), retire `QReaction`.
 4. The web timeline reads the ledger; ended sessions are archived to Stratus (S7); `LibSession.timeline` is retired; the old `CrewNote`/`CrewMessage` reads are dropped once no live session predates the ledger.
 

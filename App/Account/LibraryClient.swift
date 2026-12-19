@@ -52,6 +52,29 @@ final class LibraryClient: ObservableObject {
         return AccountRules.decodePeople(data)
     }
 
+    /// A session has just begun on a signed-in Mac: its row is made now (session-ledger.md L10), so a crash still leaves it listed. Quiet on failure: End
+    /// session sends the same `code` and `started` and makes the row then if this never got through. Returns whether the service took it.
+    @discardableResult
+    func saveStarted(code: String, hostKey: String, title: String, started: Date) async -> Bool {
+        guard isSignedIn(), let body = AccountRules.startBody(code: code, title: title, started: started) else { return false }
+        if case .ok = await service.call("/api/library/sessions", method: "POST", json: body, hostKey: hostKey) {
+            await refresh()
+            return true
+        }
+        return false
+    }
+
+    /// "Add to your account": a session on this Mac that has no row (made signed out, or a plain recording with no room) gets one now. One try; the person
+    /// can press it again. Returns whether it is in the account.
+    @discardableResult
+    func addLocal(_ s: AccountRules.LocalSession) async -> Bool {
+        guard isSignedIn(), let body = AccountRules.addLocalBody(key: s.id, title: s.title, started: s.started, ended: s.ended) else { return false }
+        switch await service.call("/api/library/sessions", method: "POST", json: body) {
+        case .ok: saveProblem = nil; await refresh(); return true
+        default: saveProblem = "That session was not added to your account."; return false
+        }
+    }
+
     /// End session on a signed-in Mac: the record goes to the account. One retry; a failure leaves a sentence for Settings.
     func saveEnded(code: String, hostKey: String, title: String, started: Date, ended: Date, crew: [AccountRules.CrewName], recording: [String: Any]? = nil, retryDelay: UInt64 = 2_000_000_000) async {
         guard isSignedIn(),

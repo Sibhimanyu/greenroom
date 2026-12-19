@@ -59,4 +59,46 @@ final class LibraryClientTests: XCTestCase {
         await make(t, signedIn: false).saveEnded(code: "ABC", hostKey: "HK", title: "T", started: Date(), ended: Date(), crew: [])
         XCTAssertTrue(t.requests.isEmpty)
     }
+
+    // L10: a session is listed from its start; the same call is made again, with the end, by End session.
+    func testSaveStartedSendsNoEndWithTheHostKeyAndRefreshesTheList() async {
+        let t = FakeServiceTransport(); t.script = [.reply(200, #"{"id":"s9","open":true}"#), .reply(200, list)]
+        let c = make(t)
+        let ok = await c.saveStarted(code: "123456", hostKey: "HK", title: "Optics", started: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertTrue(ok)
+        XCTAssertEqual(t.requests.count, 2)
+        XCTAssertEqual(t.requests[0].httpMethod, "POST")
+        XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"), "HK")
+        let body = (try? JSONSerialization.jsonObject(with: t.requests[0].httpBody ?? Data())) as? [String: Any]
+        XCTAssertNil(body?["ended"])
+        XCTAssertEqual(body?["started"] as? Int, 1_700_000_000_000)
+        XCTAssertEqual(c.rows.map(\.id), ["s1", "s2"])
+    }
+
+    func testSaveStartedIsQuietWhenItFailsAndNothingWhenSignedOut() async {
+        let t = FakeServiceTransport(); t.script = [.reply(503, "x")]
+        let c = make(t)
+        let ok = await c.saveStarted(code: "123456", hostKey: "HK", title: "T", started: Date())
+        XCTAssertFalse(ok)
+        XCTAssertNil(c.saveProblem, "End session makes the row if the start never got through")
+        let none = FakeServiceTransport()
+        let quiet = await make(none, signedIn: false).saveStarted(code: "1", hostKey: "HK", title: "T", started: Date())
+        XCTAssertFalse(quiet)
+        XCTAssertTrue(none.requests.isEmpty)
+    }
+
+    func testAddLocalSendsTheKeyWithNoHostKeyAndSaysSoWhenItFails() async {
+        let t = FakeServiceTransport(); t.script = [.reply(200, #"{"id":"s7"}"#), .reply(200, list), .reply(403, "x")]
+        let c = make(t)
+        let s = AccountRules.LocalSession(id: "2026-12-19-rehearsal", title: "Rehearsal", started: Date(timeIntervalSince1970: 1_700_000_000), ended: Date(timeIntervalSince1970: 1_700_000_600))
+        let ok = await c.addLocal(s)
+        XCTAssertTrue(ok)
+        XCTAssertNil(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"))
+        let body = (try? JSONSerialization.jsonObject(with: t.requests[0].httpBody ?? Data())) as? [String: Any]
+        XCTAssertEqual(body?["key"] as? String, "2026-12-19-rehearsal")
+        XCTAssertNil(body?["code"])
+        let again = await c.addLocal(s)
+        XCTAssertFalse(again)
+        XCTAssertEqual(c.saveProblem, "That session was not added to your account.")
+    }
 }

@@ -6,6 +6,7 @@
 const DATA_MAX = 10000;                 // SessionEvent.data and SessionState.value are text(10000)
 const PAGE_KINDS = ['note', 'message']; // what the crew page's record stream and records answers carry (it knows nothing else yet)
 const PRODUCER_KINDS = ['rec.start', 'rec.pause', 'rec.resume', 'rec.stop'];   // what the Mac may send through POST /event in phase 1
+const QUESTION_KINDS = ['question', 'question.shown', 'question.hidden', 'question.answered'];   // written by the server where the action happens (phase 2)
 const STATE_KEYS = ['joinCard', 'question', 'recording', 'title'];
 const MAX_EVENT_BODY_DATA = 2000;
 
@@ -144,6 +145,38 @@ function takeMsAt(events, wallMs) {
   return since !== null ? total + (wallMs - since) : total;
 }
 
+// The take the recording was in at `wallMs`, for stamping an event the Mac did not time: {take_ms, take_no} while a take runs (paused counts: the
+// clock stands still at what it was), null before the first rec.start and after a rec.stop (nothing was recording).
+function takeAt(events, wallMs) {
+  const recs = events.filter((e) => e.kind.startsWith('rec.') && e.at <= wallMs).sort((a, b) => (a.at - b.at) || seqCmp(a.seq, b.seq));
+  if (!recs.length || recs[recs.length - 1].kind === 'rec.stop') return null;
+  const t = takeMsAt(recs, wallMs);
+  if (t === null) return null;
+  const start = recs.slice().reverse().find((e) => e.kind === 'rec.start');
+  return { take_ms: t, take_no: start && start.take_no != null ? start.take_no : null };
+}
+
+// ---- questions on the ledger (phase 2). A question is `question` (asked, eid q<id>); every change of what is on screen or answered is its own
+// event with its own eid (insert-only, so a retry that finds the status already changed writes nothing). data: {qid, text, name?, from?, to?, removed?}.
+const cleanQText = (t) => (typeof t === 'string' ? t.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400) : '');
+function questionEvent(kind, { qid, text = '', name = '', from, to, eid, cid, by, at, take_ms = null, take_no = null }) {
+  const data = { qid: String(qid), text: cleanQText(text) };
+  if (kind === 'question' && name) data.name = String(name).slice(0, 40);
+  if (from) data.from = from;
+  if (to) data.to = to;
+  if (kind === 'question.hidden' && to === 'hidden') data.removed = true;
+  return { seq: '0', eid, kind, ver: 1, cid, by: { id: by.id, name: by.name || '', role: by.role || '' }, to: '', at, take_ms, end_ms: null, take_no, data, deleted: false };
+}
+// The kind a status change is on the ledger, or null when it says nothing a timeline needs (new <- answered, new <- hidden).
+function questionKindFor(from, to) {
+  if (from === to) return null;
+  if (to === 'shown') return 'question.shown';
+  if (to === 'answered') return 'question.answered';
+  if (to === 'hidden') return 'question.hidden';
+  if (to === 'new' && from === 'shown') return 'question.hidden';
+  return null;
+}
+
 // ---- live state (L7)
 // What a state value must look like. Returns the cleaned value or null.
 function cleanState(key, v) {
@@ -201,6 +234,6 @@ function validateProducerEvent(body) {
 const stateFrame = (key, value, seq, at) => ({ key, value, seq, at });
 
 module.exports = {
-  sessionKey, isKey, toSeq, isSeq, seqCmp, seqGt, seqMax, cursorOf, seqNext, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
-  takeMsAt, cleanState, publicState, recordingFromSnapshot, sameState, validateProducerEvent, stateFrame,
+  sessionKey, isKey, toSeq, isSeq, seqCmp, seqGt, seqMax, cursorOf, seqNext, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, QUESTION_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
+  takeMsAt, takeAt, questionEvent, questionKindFor, cleanQText, cleanState, publicState, recordingFromSnapshot, sameState, validateProducerEvent, stateFrame,
 };

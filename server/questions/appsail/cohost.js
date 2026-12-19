@@ -408,6 +408,29 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const reactionsEvent = (code, payload) => { const r = roomOfAudience(code); if (r) send(r, 'reactions', payload); };
   const reactionsNudge = (code) => { const r = roomOfAudience(code); if (r) hostNudge(r, 'reactions', {}, clock()); };
 
+  // ---- Questions on the ledger (session-ledger.md phase 2). core.js calls this where the action happens (the audience asking, the Mac or the crew changing a
+  // status), on any instance: the session is found by its row, the ledger is read from the store, and the take time is stamped from the recording clock (L4):
+  // the Mac's latest snapshot when it is fresh, else the rec.* events (the same on every instance). Never throws: a question is never lost to its history.
+  const SNAPSHOT_FRESH_MS = 30000;
+  async function recordQuestionEvent({ session, store, now = clock(), kind, qid, text = '', name = '', from, to, by, cid }) {
+    try {
+      const key = L.sessionKey(session);
+      if (!key || !L.isKey(key)) return null;
+      await ledger.refresh(key, store);   // loads on first use (old crew rows of the room code too), tops up what another instance wrote
+      const recTake = L.takeAt(ledger.recEvents(key), now);
+      let take_ms = null, take_no = null;
+      if (recTake) { take_ms = recTake.take_ms; take_no = recTake.take_no; }
+      else {
+        const room = roomByKey.get(key);
+        const sec = room && room.state && now - room.stateAt <= SNAPSHOT_FRESH_MS ? C.takeSeconds(room.state.state, room.stateAt, now) : null;
+        if (sec !== null) take_ms = sec * 1000;
+      }
+      const ev = L.questionEvent(kind, { qid, text, name, from, to, eid: kind === 'question' ? 'q' + qid : 'qe' + hex(8), cid, by, at: now, take_ms, take_no });
+      const done = await ledger.append(key, store, ev, session.team_code || session.code);
+      return done.event;
+    } catch (e) { console.error('ledger: question event not written (' + (e && e.message ? e.message : String(e)) + ')'); return null; }
+  }
+
   // ---- Question moderation by the crew, straight to the server (the Mac follows through the question stream). The same code as the
   // host's own calls (core.js) runs with `trusted`, after the role is checked here. A question must belong to this room's session.
   const questionCall = (room, me, body, store, now, cache, notify) => qserial(room, () => questionCallNow(room, me, body, store, now, cache, notify));
@@ -418,7 +441,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (!C.can(roleNow(me), C.questionCap(call.action))) return noOperator(me);
     if (!C.rateOk(me.rate.actions, now, C.RATE.actionsPerMinute)) return err(429, 'Slow down a little, then try again.');
     const aud = room.audienceCode;
-    const run = (method, path, b) => coreHandle({ method, path: '/api/questions' + path, body: b, store, now, cache, notify, trusted: true, headers: {}, limits: null, ip: 'crew' });
+    const run = (method, path, b) => coreHandle({ method, path: '/api/questions' + path, body: b, store, now, cache, notify, trusted: true, headers: {}, limits: null, ip: 'crew', onQuestion: recordQuestionEvent, actor: { id: me.id, name: me.name, role: me.role || 'host' }, qcid: call.cid ? me.id + '.' + call.cid : '' });
     const by = { id: me.id, name: me.name };
     const tell = (data) => send(room, 'question', { action: call.action, by, at: now, ...data });
     const fail = (r) => err(r.status, (r.body && r.body.error) || 'That did not go through.');
@@ -982,7 +1005,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // After a reconnect of the relay: read every room's ledger again from the Data Store (nothing is assumed about what was missed).
   async function refreshAll() { for (const r of [...rooms.values()]) { try { await ledger.refresh(r.key, r.store, { force: true }); } catch (_) { /* the next call tries again */ } } }
-  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, liveFor, refreshAll, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, liveFor, refreshAll, recordQuestionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

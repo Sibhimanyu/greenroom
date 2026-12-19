@@ -58,4 +58,42 @@ function parseRecording(text) {
   try { const o = JSON.parse(text); return o && o.v === 1 ? o : null; } catch (_) { return null; }
 }
 
-module.exports = { cleanRecording, parseRecording, MAX_CLIPS, MAX_QUESTIONS, MAX_JSON };
+// ---- the same facts from the session ledger (session-ledger.md phase 2): question events -> the `questions` of a recording.
+// An event is {seq, kind, at, take_ms, take_no, data:{qid}}. A question's `asked` is its `question` event's take time; each `question.shown` opens a stretch and
+// the next `question.hidden` or `question.answered` of that question closes it (a stretch still open is `[start, null]`: until the recording ended); `answered`
+// is the answered event's take time. Only the first take is told (as the Mac's snapshot did); an event with no take time (nothing was recording) has no place.
+function questionsFromEvents(events) {
+  const kinds = ['question', 'question.shown', 'question.hidden', 'question.answered'];
+  const qs = (events || []).filter((e) => e && kinds.includes(e.kind) && e.data && e.data.qid != null && ID_RE.test(String(e.data.qid)));
+  const takes = qs.map((e) => e.take_no).filter((n) => n != null);
+  const first = takes.length ? Math.min(...takes) : null;
+  const secOf = (e) => (e.take_ms == null || (first !== null && e.take_no != null && e.take_no !== first) ? null : sec(e.take_ms / 1000));
+  const sorted = qs.slice().sort((a, b) => (a.at - b.at) || (String(a.seq).length - String(b.seq).length) || (String(a.seq) < String(b.seq) ? -1 : String(a.seq) > String(b.seq) ? 1 : 0));
+  const by = new Map();
+  for (const e of sorted) {
+    const id = String(e.data.qid);
+    let q = by.get(id);
+    if (!q) { q = { id, asked: null, shows: [], answered: null, open: undefined }; by.set(id, q); }
+    const t = secOf(e);
+    if (e.kind === 'question') { if (q.asked === null) q.asked = t; continue; }
+    if (e.kind === 'question.shown') { if (q.open === undefined) q.open = t === null ? false : t; continue; }
+    if (q.open !== undefined) { if (q.open !== false) q.shows.push([q.open, t !== null && t >= q.open ? t : null]); q.open = undefined; }
+    if (e.kind === 'question.answered' && t !== null) q.answered = t;
+  }
+  const out = [];
+  for (const q of by.values()) {
+    if (q.open !== undefined && q.open !== false) q.shows.push([q.open, null]);
+    if (q.asked === null && !q.shows.length && q.answered === null) continue;
+    out.push({ id: q.id, asked: q.asked, shows: q.shows.slice(0, MAX_SHOWS), answered: q.answered });
+  }
+  return out.slice(0, MAX_QUESTIONS);
+}
+// The recording the session page gets: the stored snapshot, with its `questions` replaced by the ledger's when the ledger has any (the snapshot is the fallback).
+function withLedgerQuestions(recording, events, startedAtMs = null) {
+  const questions = questionsFromEvents(events);
+  if (!questions.length) return recording;
+  const base = recording || { v: 1, startedAt: ms(startedAtMs), length: null, clips: [] };
+  return { ...base, questions };
+}
+
+module.exports = { questionsFromEvents, withLedgerQuestions, cleanRecording, parseRecording, MAX_CLIPS, MAX_QUESTIONS, MAX_JSON };

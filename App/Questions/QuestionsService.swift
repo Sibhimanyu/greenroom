@@ -262,6 +262,13 @@ final class QuestionsService: ObservableObject {
         }
     }
 
+    /// The session is in the account from its start (session-ledger.md L10): a signed-in Mac makes the library row now. End session finishes the same row.
+    private func listFromStart(code: String, key: String) {
+        guard AccountStore.shared.isSignedIn, let started = openedAt else { return }
+        let name = title
+        Task { await LibraryClient.shared.saveStarted(code: code, hostKey: key, title: name, started: started) }
+    }
+
     private func reset() {
         generation += 1
         loop?.cancel(); loop = nil
@@ -313,6 +320,7 @@ final class QuestionsService: ObservableObject {
                 guard mine == generation else { return }
                 sessionStarted = true; problem = nil; openedAt = Date()
                 publishCards()
+                listFromStart(code: code, key: key)
             case .newRoom:
                 roomLost(generation: mine)
                 return

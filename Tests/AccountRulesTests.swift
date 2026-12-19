@@ -95,4 +95,69 @@ final class AccountRulesTests: XCTestCase {
         XCTAssertEqual(R.youtubeURL("dQw4w9WgXcQ")?.absoluteString, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         for bad in ["", "x", "a b c d e f", "x&y=https://evil.example", "dQw4w9WgXcQ/../x"] { XCTAssertNil(R.youtubeURL(bad), bad) }
     }
+
+    // MARK: Every session is in the library (session-ledger.md L10)
+
+    private func row(_ id: String, started: Double, ended: Double? = nil, mine: Bool = true, localKey: String? = nil, cloudKey: String? = nil, open: Bool = false) -> AccountRules.Row {
+        var r = AccountRules.Row(id: id, title: "T", started: Date(timeIntervalSince1970: started), ownerName: "Ada", mine: mine, youtubeID: "")
+        r.ended = ended.map { Date(timeIntervalSince1970: $0) }
+        r.localKey = localKey ?? ""
+        r.isOpen = open
+        if let cloudKey { r.cloud = CloudInfo(key: cloudKey, folderID: "F", ready: true, size: 0, lengthSeconds: nil, updated: nil, versions: 0, state: .ready, percent: nil, thumb: nil) }
+        return r
+    }
+    private func local(_ id: String, at t: Double) -> AccountRules.LocalSession { .init(id: id, title: id, started: Date(timeIntervalSince1970: t), ended: nil) }
+
+    func testTheStartRecordHasNoEndAndTheEndedRecordKeepsTheSameCodeAndStart() throws {
+        let started = Date(timeIntervalSince1970: 1_700_000_000)
+        let start = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(R.startBody(code: "123456", title: "Optics", started: started))) as? [String: Any])
+        XCTAssertNil(start["ended"], "no end yet: the service lists the session as open")
+        XCTAssertEqual(start["code"] as? String, "123456")
+        let end = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(R.saveBody(code: "123456", title: "Optics", started: started, ended: started.addingTimeInterval(60), youtubeID: nil, crew: []))) as? [String: Any])
+        XCTAssertEqual(end["started"] as? Int, start["started"] as? Int, "the same start finds the same row (no duplicate)")
+        XCTAssertEqual(end["code"] as? String, start["code"] as? String)
+        XCTAssertNotNil(end["ended"])
+    }
+
+    func testAnAddedSessionCarriesItsKeyAndNoCode() throws {
+        let t = Date(timeIntervalSince1970: 1_700_000_000)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(R.addLocalBody(key: "2026-12-19-rehearsal", title: "Rehearsal", started: t, ended: t.addingTimeInterval(600)))) as? [String: Any])
+        XCTAssertEqual(body["key"] as? String, "2026-12-19-rehearsal")
+        XCTAssertNil(body["code"])
+        XCTAssertEqual(body["ended"] as? Int, 1_700_000_600_000)
+        let open = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(R.addLocalBody(key: "k", title: "", started: t, ended: nil))) as? [String: Any])
+        XCTAssertNil(open["ended"])
+    }
+
+    func testTheListReadsOpenEndedAndTheLocalKey() throws {
+        let rows = try XCTUnwrap(R.decodeList(json(["sessions": [
+            ["id": "1", "title": "Live", "started": 5_000, "ended": 0, "open": true, "mine": true, "sessionKey": "abc"],
+            ["id": "2", "title": "Crashed", "started": 5_000, "ended": 0, "endedUnexpectedly": true, "mine": true],
+            ["id": "3", "title": "Added", "started": 5_000, "ended": 9_000, "mine": true, "sessionKey": "l:2026-rehearsal"],
+        ]])))
+        XCTAssertEqual(rows.map(\.isOpen), [true, false, false])
+        XCTAssertEqual(rows.map(\.endedUnexpectedly), [false, true, false])
+        XCTAssertEqual(rows.map { $0.ended != nil }, [false, false, true])
+        XCTAssertEqual(rows.map(\.localKey), ["", "", "2026-rehearsal"])
+    }
+
+    func testAddToYourAccountIsOfferedOnlyForSessionsTheAccountDoesNotHave() {
+        let now = Date(timeIntervalSince1970: 10_000_000)
+        let rows = [
+            row("a", started: 1_000_000, ended: 1_003_600),                    // a Stage session saved from its start
+            row("b", started: 2_000_000, localKey: "added-before"),            // added earlier
+            row("c", started: 3_000_000, cloudKey: "has-cloud-copy"),          // saved to the cloud (a package row)
+            row("d", started: 9_999_000, open: true),                                   // still open: runs to now
+            row("e", started: 5_000_000, ended: 5_001_000, mine: false),       // someone else's: never counts as mine
+        ]
+        let sessions = [
+            local("inside-a", at: 1_001_000), local("added-before", at: 7_000_000), local("has-cloud-copy", at: 8_000_000),
+            local("recorded-now", at: 9_999_500), local("fresh", at: 6_000_000), local("overlaps-theirs", at: 5_000_500),
+        ]
+        XCTAssertEqual(R.sessionsToAdd(sessions, rows: rows, now: now).map(\.id), ["fresh", "overlaps-theirs"])
+        XCTAssertEqual(R.sessionsToAdd(sessions, rows: [], now: now).count, sessions.count, "signed in with an empty list: everything can be added")
+        // Just outside the slack of a finished row is a different session.
+        XCTAssertEqual(R.sessionsToAdd([local("later", at: 1_003_600 + R.spanSlack + 5)], rows: [rows[0]], now: now).count, 1)
+        XCTAssertEqual(R.sessionsToAdd([local("close", at: 1_003_600 + R.spanSlack - 5)], rows: [rows[0]], now: now).count, 0)
+    }
 }

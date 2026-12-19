@@ -208,7 +208,7 @@ async function api(req, res, url) {
     }
     const result = await handle({
       method: req.method, path: url.pathname, headers: req.headers,
-      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions,
+      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent,
     });
     if (result.stream) {
       res.writeHead(200, {

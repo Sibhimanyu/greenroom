@@ -108,6 +108,45 @@ enum AccountRules {
         return try? JSONSerialization.data(withJSONObject: o)
     }
 
+    /// The record of a session that has just BEGUN (session-ledger.md L10): the same call as the ended one with no `ended`, so the account lists it from the
+    /// start. The service finds the same row again when End session sends the same `code` and `started`.
+    static func startBody(code: String, title: String, started: Date) -> Data? {
+        let o: [String: Any] = ["code": code, "title": String(title.prefix(80)), "started": Int(started.timeIntervalSince1970 * 1000)]
+        return try? JSONSerialization.data(withJSONObject: o)
+    }
+
+    /// A session on this Mac that has no room (a plain recording, or one made signed out), added to the account afterwards: no code, the Mac's own key.
+    static func addLocalBody(key: String, title: String, started: Date, ended: Date?) -> Data? {
+        var o: [String: Any] = ["key": key, "title": String(title.prefix(80)), "started": Int(started.timeIntervalSince1970 * 1000)]
+        if let ended, ended > started { o["ended"] = Int(ended.timeIntervalSince1970 * 1000) }
+        return try? JSONSerialization.data(withJSONObject: o)
+    }
+
+    /// A session folder on this Mac, as far as "Add to your account" needs it. `id` is the Mac's own key for it (`CarrierRules.packageKey`).
+    struct LocalSession: Equatable, Identifiable {
+        var id: String
+        var title: String
+        var started: Date
+        var ended: Date?
+    }
+
+    /// Slack around a library row's span when deciding a local recording belongs to it (the room opens a little before the first take).
+    static let spanSlack: TimeInterval = 10 * 60
+
+    /// Which local sessions the account does not have yet, so the Sessions page can offer "Add to your account" (opt-in, one by one). A session is in the
+    /// account when one of MY rows carries its key (an added one, or a cloud copy of it) or when it was recorded inside the time span of one of my rows
+    /// (a Stage session saved from its start: its takes sit inside the room's visit). Rows still open run to `now`.
+    static func sessionsToAdd(_ local: [LocalSession], rows: [Row], now: Date = Date()) -> [LocalSession] {
+        let mine = rows.filter(\.mine)
+        return local.filter { s in
+            !mine.contains { r in
+                if r.localKey == s.id || r.cloud?.key == s.id { return true }
+                let end = r.ended ?? (r.isOpen ? now : r.started)   // only an open row runs to now; one that ended unexpectedly has just its start
+                return r.started.timeIntervalSince1970 > 0 && s.started >= r.started.addingTimeInterval(-spanSlack) && s.started <= end.addingTimeInterval(spanSlack)
+            }
+        }
+    }
+
     // MARK: The library
 
     struct Row: Equatable, Identifiable {
@@ -127,6 +166,14 @@ enum AccountRules {
         var sharedCount = 0
         /// Whether a Can edit person's WorkDrive access is active (docs/specs/workdrive-sharing.md W162, `edit` in the row). Nil: not said.
         var edit: EditGrant?
+        /// When it ended; nil while the session is still open (or it ended unexpectedly: `endedUnexpectedly`).
+        var ended: Date?
+        /// The session was started on a signed-in Mac and has not been ended yet.
+        var isOpen = false
+        /// It never ended: the Mac went away without saying (the service marks an open session this old).
+        var endedUnexpectedly = false
+        /// The Mac's own key for a session added from this Mac without a room (the service's `l:` prefix removed); "" for the rest.
+        var localKey = ""
     }
 
     static func cloudInfo(_ v: Any?) -> CloudInfo? {
@@ -155,7 +202,10 @@ enum AccountRules {
                        ownerName: ((r["owner"] as? [String: Any])?["name"] as? String) ?? "", mine: r["mine"] as? Bool ?? false,
                        youtubeID: r["youtubeId"] as? String ?? "", hasPackage: r["hasPackage"] as? Bool ?? false,
                        canEdit: r["canEdit"] as? Bool ?? false, cloud: cloudInfo(r["cloud"]),
-                       sharedCount: r["sharedCount"] as? Int ?? 0, edit: CarrierRules.decodeEdit(r["edit"]))
+                       sharedCount: r["sharedCount"] as? Int ?? 0, edit: CarrierRules.decodeEdit(r["edit"]),
+                       ended: (r["ended"] as? Double ?? Double(r["ended"] as? Int ?? 0)) > 0 ? date(r["ended"]) : nil,
+                       isOpen: r["open"] as? Bool ?? false, endedUnexpectedly: r["endedUnexpectedly"] as? Bool ?? false,
+                       localKey: ((r["sessionKey"] as? String) ?? "").hasPrefix("l:") ? String(((r["sessionKey"] as? String) ?? "").dropFirst(2)) : "")
         }
     }
 

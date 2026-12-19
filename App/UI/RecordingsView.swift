@@ -683,8 +683,18 @@ struct RecordingsView: View {
         }
     }
 
+    /// This session as "Add to your account" knows it (session-ledger.md L10); nil for loose legacy files.
+    private func accountCandidate(_ session: Session) -> AccountRules.LocalSession? {
+        guard let folder = session.folder else { return nil }
+        let title = SessionsIndex.shared.title(for: session.id, fallback: session.displayTitle)
+        return AccountRules.LocalSession(id: CarrierRules.packageKey(folderName: folder.lastPathComponent), title: title, started: session.date, ended: session.recordings.map(\.date).max())
+    }
+
     /// Save to cloud, Update, Remove from this Mac and Delete everywhere in a session's menu, each off with its reason as the help.
     @ViewBuilder private func cloudMenu(_ card: SessionCardModel, _ session: Session) -> some View {
+        if cloudAccount.isSignedIn, library.loaded, let local = accountCandidate(session), !AccountRules.sessionsToAdd([local], rows: library.rows).isEmpty {
+            Button("Add to your account") { Task { await library.addLocal(local) } }
+        }
         let list = CloudRules.actions(for: card.cloud, context: share.cloudContext)
         ForEach(list.filter { $0.action != .share && $0.action != .download }) { a in
             Button(a.action.rawValue, role: a.action.isDestructive ? .destructive : nil) {

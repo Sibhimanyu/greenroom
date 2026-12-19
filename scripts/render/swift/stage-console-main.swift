@@ -168,7 +168,31 @@ func render<V: View>(_ view: V, size: NSSize, dark: Bool, _ name: String) {
     return PageStandIn(model: m, program: feed, draft: "")
 }
 
+/// STAGE_UI=1 (scripts/render/stage-ui.sh): only the left rail and the Questions card on their own, at real and stress widths.
+@MainActor func focused() {
+    var rail = baseModel()
+    rail.hopPlace = .presenterLaptop; rail.phase = .waiting
+    rail.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
+    var fresh = baseModel()
+    fresh.questions = []; fresh.shownQuestion = nil
+    for dark in [false, true] {
+        let tag = dark ? "dark" : "light"
+        for w in [280, 340, 230] {
+            render(StageConsoleSidebar(model: rail).frame(width: CGFloat(w)).background(Color(nsColor: .underPageBackgroundColor)).tint(Brand.green),
+                   size: NSSize(width: w, height: 1100), dark: dark, "rail-\(w)-\(tag)")
+        }
+        for (name, m) in [("empty", fresh), ("full", baseModel())] {
+            for w in [380, 300, 240] {
+                render(QuestionsCardView(model: m).padding(12).frame(width: CGFloat(w), height: 520, alignment: .top)
+                        .background(Color(nsColor: .windowBackgroundColor)).tint(Brand.green),
+                       size: NSSize(width: w, height: 520), dark: dark, "questions-\(name)-\(w)-\(tag)")
+            }
+        }
+    }
+}
+
 MainActor.assumeIsolated {
+    if ProcessInfo.processInfo.environment["STAGE_UI"] != nil { focused(); return }
     let size = NSSize(width: 1512, height: 945)
     for dark in [false, true] {
         let tag = dark ? "dark" : "light"

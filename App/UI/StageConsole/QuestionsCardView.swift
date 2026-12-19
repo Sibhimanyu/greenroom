@@ -102,28 +102,35 @@ struct QuestionsCardView: View {
 
     // MARK: The audience's code (stage-mode S9.14, moved here 2026-12-18)
 
-    /// One compact row under the header: "Audience 588 626", its QR, and the Join card switch. It wraps to two lines in a narrow panel.
+    /// One tidy box under the header: the code (left, copies on click) with its QR button at the right, a hairline, then the Join card
+    /// switch on its own line. Same fill as the question rows below, so the card reads as one column at any width.
     @ViewBuilder private var audienceRow: some View {
         if let code = model.code {
-            let code1 = CopyHoverButton(label: QuestionsRules.audienceLabel, labelFont: .system(size: 11, weight: .semibold), labelColor: nil, showsIcon: true,
-                                        choices: QuestionsRules.copyChoices(.audience, code: code),
-                                        accessibility: QuestionsRules.copyAccessibilityLabel(.audience),
-                                        help: QuestionsRules.audienceHelp + " " + QuestionsRules.copyHelp(.audience) + ".") {
-                Text(StageSignalRules.displayCode(code))
-                    .font(.system(size: 18, weight: .bold, design: .monospaced)).monospacedDigit().tracking(1).lineLimit(1)
-            }
-            let qr = Button(QuestionsRules.audienceQRButton) { audienceQR = true }.controlSize(.small).help(QuestionsRules.audienceQRHelp)
-            let join = HStack(spacing: 6) {
-                Text(StageConsoleRules.joinCardTitle).font(.system(size: 12))
-                ConsoleSwitch(title: StageConsoleRules.joinCardTitle, isOn: model.showJoinCard) { model.actions.setJoinCard($0) }
-            }.help(StageConsoleRules.joinCardHelp)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { code1; qr; Spacer(minLength: 4); join }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) { code1; qr }
-                    join
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    CopyHoverButton(label: QuestionsRules.audienceLabel, labelFont: .system(size: 11, weight: .semibold), labelColor: nil, showsIcon: true,
+                                    alignment: .leading,
+                                    choices: QuestionsRules.copyChoices(.audience, code: code),
+                                    accessibility: QuestionsRules.copyAccessibilityLabel(.audience),
+                                    help: QuestionsRules.audienceHelp + " " + QuestionsRules.copyHelp(.audience) + ".") {
+                        Text(StageSignalRules.displayCode(code))
+                            .font(.system(size: 20, weight: .bold, design: .monospaced)).monospacedDigit().tracking(1)
+                            .minimumScaleFactor(0.7).lineLimit(1)
+                    }
+                    Button(QuestionsRules.audienceQRButton) { audienceQR = true }
+                        .controlSize(.small).fixedSize().help(QuestionsRules.audienceQRHelp)
                 }
+                Divider().opacity(0.6)
+                HStack(spacing: 8) {
+                    Text(StageConsoleRules.joinCardTitle).font(.system(size: 12))
+                    Spacer(minLength: 4)
+                    ConsoleSwitch(title: StageConsoleRules.joinCardTitle, isOn: model.showJoinCard) { model.actions.setJoinCard($0) }
+                }
+                .help(StageConsoleRules.joinCardHelp)
             }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
             .sheet(isPresented: $audienceQR) {
                 AudienceJoinSheet(code: code) { audienceQR = false }
             }

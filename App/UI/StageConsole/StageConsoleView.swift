@@ -618,7 +618,9 @@ struct StageConsoleSidebar: View {
                     Picker(HopRules.pickerLabel, selection: Binding(get: { model.hopPlace }, set: { model.actions.setProjectorPlace($0) })) {
                         ForEach(HopRules.Place.allCases) { Text($0.title).tag($0) }
                     }
-                    .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                    // Three titles never fit one segmented row in a rail 280pt wide (they widened the whole column and clipped it): a list does.
+                    .pickerStyle(.radioGroup).labelsHidden().controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .help(model.hopPlace.help)
                     Text(model.hopPlace.help).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if let note {
@@ -1248,6 +1250,8 @@ struct CopyHoverButton<Content: View>: View {
     let labelFont: Font
     let labelColor: Color?
     let showsIcon: Bool
+    /// Where the words sit in the width the button is given: centred (the Team card) or at the leading edge (the Questions card).
+    var alignment: HorizontalAlignment = .center
     let choices: [QuestionsRules.CopyChoice]
     let accessibility: String
     let help: String
@@ -1258,11 +1262,11 @@ struct CopyHoverButton<Content: View>: View {
 
     var body: some View {
         Button { copy(choices.first) } label: {
-            VStack(spacing: 2) {
+            VStack(alignment: alignment, spacing: 2) {
                 labelView
                 content()
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1282,7 +1286,7 @@ struct CopyHoverButton<Content: View>: View {
     /// Both words are laid out (one hidden) so the width is the wider of the two; the icon sits outside the centred label.
     private var labelView: some View {
         ZStack {
-            Text(label).opacity(copied ? 0 : 1)
+            Text(label).lineLimit(1).truncationMode(.middle).opacity(copied ? 0 : 1)
             Text(QuestionsRules.copiedLabel).foregroundStyle(Brand.green).opacity(copied ? 1 : 0)
         }
         .font(labelFont)

@@ -3,7 +3,7 @@
 # the slides, made-up names and questions, never a real frame). 1512x945 light and dark: a take rolling, nothing recording, End asked.
 # Nothing is launched and no window is shown: an off-screen window only, no focus.
 # Usage: scripts/render/stage-console.sh [outdir]   (default $TMPDIR/greenroom-render/stage-console)
-NAME=stage-console; source "$(dirname "$0")/lib.sh"
+NAME=${NAME:-stage-console}; source "$(dirname "$0")/lib.sh"
 stage_layouts   # the meeting bar's cells (BarIconButton, EndConfirmStrip, ...) and everything they pull in; sets LAYOUT_FILES, writes Brand.swift
 # The real Unavailable.swift is compiled below, so the stub's copy of `unavailable` would be ambiguous.
 grep -v 'func unavailable(because' "$STAGE/PopStub.swift" > "$STAGE/PopStub.tmp" && mv "$STAGE/PopStub.tmp" "$STAGE/PopStub.swift"

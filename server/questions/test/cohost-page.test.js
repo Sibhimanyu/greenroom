@@ -925,3 +925,36 @@ test('the crew page and the server agree on roles: same capabilities per role, s
   // Every server action gate is a capability both sides know.
   for (const cap of new Set(Object.values(A.ACTION_CAP))) for (const role of ['host', 'operator', 'moderator']) assert.strictEqual(R.can(role, cap), A.can(role, cap), role + ' ' + cap);
 });
+
+// ---- Sections on the crew page (docs/specs/sections.md SC5 to SC8)
+test('section records: the highest version wins, a removal hides, a held one waits for the recording', () => {
+  const rec = (eid, ver, extra) => ({ kind: 'section', eid, ver, seq: String(ver + 100), data: { name: 'Opening' }, takeMs: 0, ...extra });
+  let s = R.recStore();
+  s = R.recIngest(s, rec('s1', 1)); s = R.recIngest(s, rec('s1', 2, { data: { name: 'Asha' }, takeMs: 5000 }));
+  assert.strictEqual(R.recIngest(s, rec('s1', 1)), s, 'an older version changes nothing');
+  assert.equal(R.sectionsList(s)[0].name, 'Asha');
+  assert.deepEqual(R.sectionNow(s, 4000, true), null, 'before the section starts: no section');
+  assert.deepEqual(R.sectionNow(s, 9000, true), { name: 'Asha', held: false });
+  assert.equal(R.sectionNow(s, 9000, false), null, 'not recording: nothing is "now"');
+  s = R.recIngest(s, rec('s2', 1, { takeMs: undefined, held: true, data: { name: 'Ben' } }));
+  assert.deepEqual(R.sectionNow(s, 0, false), { name: 'Ben', held: true });
+  assert.equal(R.SECTION_HELD, 'Starts when recording starts.');
+  s = R.recIngest(s, rec('s1', 3, { deleted: true }));
+  assert.equal(R.sectionsList(s).length, 1, 'a removed section is gone');
+  assert.equal(R.recStore().notes && Object.keys(R.recIngest(R.recStore(), rec('x', 1)).notes).length, 0, 'sections never land among the notes');
+});
+
+test('sections: only operators and the host start one; the key is S outside text and with no modifier; the body is named and capped', () => {
+  assert.equal(R.canSection('operator'), true); assert.equal(R.canSection('host'), true); assert.equal(R.canSection('moderator'), false);
+  assert.equal(R.canSection(undefined), false);
+  assert.equal(R.sectionKey('s', {}, false, 'operator'), true); assert.equal(R.sectionKey('S', {}, false, 'operator'), true);
+  assert.equal(R.sectionKey('s', {}, true, 'operator'), false, 'typing');
+  assert.equal(R.sectionKey('s', { meta: true }, false, 'operator'), false);
+  assert.equal(R.sectionKey('s', {}, false, 'moderator'), false);
+  const store = R.recStore();
+  assert.deepEqual(R.sectionCall('c1', '  ', 0, store), { cid: 'c1', name: 'Section 1' });
+  assert.deepEqual(R.sectionCall('c1', 'Q  &  A', 2, store), { cid: 'c1', name: 'Q & A', slot: 2 });
+  assert.equal(R.sectionCall('c1', 'x'.repeat(90), 9, store).name.length, 60); assert.equal(R.sectionCall('c1', 'x', 9, store).slot, undefined);
+  assert.deepEqual(R.sectionPresenters({ slideCards: [{ id: 'a', title: 'Asha screen', isPresenter: true, slot: 1 }, { id: 'b', title: 'Slide', isPresenter: false }] }), [{ name: 'Asha', slot: 1 }]);
+  assert.ok(!R.CAPS.operator.includes('section'), 'the server’s caps list is the one the page mirrors; sections have their own check');
+});

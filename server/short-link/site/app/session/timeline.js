@@ -2,11 +2,14 @@
 // model AppRules.buildModel makes; every decision (where an item sits, stacking, relations, zoom, stepping) is in rules.js, tested under node.
 // This file only draws and listens. It never talks to the player: the page gives it callbacks.
 //   const tl = GreenroomTimeline.create({ seek(sec), toggle(), playSection(start, end), onSelect(ref, mark), onUnplacedClick?, canSeek })
+//   Sections (docs/specs/sections.md): a first lane of named blocks. With cb.canEditSections the blocks have drag handles on both edges (cb.sectionMove(id, edge, sec)),
+//   a double click renames (cb.sectionAct("rename", item)) and the detail panel under the lanes carries cb.sectionActions(item) (Rename, Assign, Remove, Share).
+//   cb.barExtra() may return a node for the toolbar ("New section at the playhead").
 //   tl.el  tl.setModel(model, reactions)  tl.setTime(sec)  tl.select(ref, mark)  tl.selected()
 "use strict";
 (function () {
   const R = window.AppRules, el = window.GreenroomSignin.el;
-  const LANE_KIND = { clips: "clip", questions: "question", notes: "note" };
+  const LANE_KIND = { sections: "section", clips: "clip", questions: "question", notes: "note" };
 
   function create(cb) {
     let model = null, reactions = null, t = 0, sel = null, selMark = null, hidden = [], zoom = 1, dragging = false, hoverT = null, lastSeek = 0;
@@ -38,7 +41,8 @@
 
     // ---- the toolbar: lane switches, zoom, the time
     function drawBar() {
-      const sw = R.LANES.filter((l) => l.id === "reactions" ? reactions && reactions.top > 0 : true).map((l) => {
+      const hasSections = model.items.some((x) => x.kind === "section");
+      const sw = R.LANES.filter((l) => l.id === "reactions" ? reactions && reactions.top > 0 : l.id === "sections" ? hasSections : true).map((l) => {
         const count = l.id === "reactions" ? reactions.bins.reduce((a, b) => a + b.n, 0) : model.placed.filter((x) => x.kind === LANE_KIND[l.id]).length;
         const on = !hidden.includes(l.id);
         const b = el("button", { type: "button", class: "chip lane-" + l.id + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", title: (on ? "Hide " : "Show ") + l.label.toLowerCase() }, el("i", { class: "sw", "aria-hidden": "true" }), l.label, el("span", { class: "n" }, String(count)));
@@ -48,7 +52,8 @@
       const mk = (label, text, fn, disabled) => { const b = el("button", { type: "button", class: "zbtn", "aria-label": label, title: label, disabled: disabled ? true : null }, text); b.addEventListener("click", fn); return b; };
       const z = el("div", { class: "zoom", role: "group", "aria-label": "Zoom" },
         mk("Zoom out", "−", () => zoomBy(1 / 2), zoom <= 1), mk("Fit the whole video", "Fit", () => applyZoom(R.fitView(dur())), zoom <= 1), mk("Zoom in around the playhead", "+", () => zoomBy(2), dur() / zoom <= R.MIN_VIEW + 0.01));
-      bar.replaceChildren(el("div", { class: "lanes-on", role: "group", "aria-label": "Show lanes" }, ...sw), z, el("span", { class: "tl-time mono", "aria-hidden": "true" }, R.clock(t) + " / " + R.clock(dur())));
+      const extra = cb.barExtra ? cb.barExtra() : null;
+      bar.replaceChildren(el("div", { class: "lanes-on", role: "group", "aria-label": "Show lanes" }, ...sw), ...(extra ? [extra] : []), z, el("span", { class: "tl-time mono", "aria-hidden": "true" }, R.clock(t) + " / " + R.clock(dur())));
     }
 
     // ---- the ruler, the lanes, the playhead
@@ -87,10 +92,15 @@
         for (const m of mine) {
           const isRange = m.end !== null;
           const sec = isRange ? R.spanLabel(m.start, m.end) : R.clock(m.start);
-          const what = m.kind === "clip" ? m.text : (m.kind === "question" ? (m.part === "ask" ? "Question asked: " : "Question on screen: ") : isRange ? "Feedback section: " : "Feedback: ") + R.snip(m.text, 60);
+          const what = m.kind === "clip" ? m.text : m.kind === "section" ? "Section: " + m.text : (m.kind === "question" ? (m.part === "ask" ? "Question asked: " : "Question on screen: ") : isRange ? "Feedback section: " : "Feedback: ") + R.snip(m.text, 60);
           const b = el("button", { type: "button", class: "mk " + m.kind + " " + m.part + (m.ref === sel ? " sel" : "") + (active.has(m.ref) ? " act" : ""), "data-ref": m.ref,
             style: "left:" + pct(m.start) + "%;" + (isRange ? "width:" + (pct(m.end) - pct(m.start)) + "%;" : "") + "--r:" + pack.at.get(m.ref + "|" + m.start), title: what + " (" + sec + ")", "aria-label": what + ", " + sec, "aria-pressed": m.ref === sel ? "true" : "false" },
             isRange ? el("span", { class: "tx" }, m.kind === "question" ? R.snip(m.text, 40) : m.text) : null);
+          if (m.kind === "section") {
+            b.classList.add("tone" + (m.tone || 0));
+            if (cb.canEditSections && isRange) { for (const edge of ["start", "end"]) { const hd = el("span", { class: "h " + edge, "aria-hidden": "true", title: "Drag to move the " + edge }); hd.addEventListener("pointerdown", (e) => startEdge(e, m, edge, b, hd)); b.append(hd); } }
+            if (cb.canEditSections) b.addEventListener("dblclick", (e) => { e.stopPropagation(); const it = model.items.find((x) => x.ref === m.ref); if (it && cb.sectionAct) cb.sectionAct("rename", it); });
+          }
           b.addEventListener("click", (e) => { e.stopPropagation(); pick(m.ref, { start: m.start, end: m.end, part: m.part }); });
           // a pointer drag that starts on a bar still scrubs (pointerdown on the lane, not the mark, starts a scrub)
           row.append(b);
@@ -127,16 +137,17 @@
       const chips = R.relationChips(it.ref, model.relations, by);
       const m = selMark || (it.marks[0] || null);
       const sectionRange = m && m.end !== null ? { start: m.start, end: m.end } : R.sectionOf(it);
-      const kind = it.kind === "clip" ? "Clip" : it.kind === "question" ? (m && m.part === "show" ? "Question on screen" : "Question") : it.end !== null ? "Feedback section" : "Feedback";
-      const head = el("div", { class: "d-head" }, el("span", { class: "k" }, kind), el("b", { class: "d-title" }, it.kind === "clip" ? it.label : R.snip(it.text, 140)),
+      const kind = it.kind === "section" ? "Section" : it.kind === "clip" ? "Clip" : it.kind === "question" ? (m && m.part === "show" ? "Question on screen" : "Question") : it.end !== null ? "Feedback section" : "Feedback";
+      const head = el("div", { class: "d-head" }, el("span", { class: "k" }, kind), el("b", { class: "d-title" }, it.kind === "clip" || it.kind === "section" ? it.label : R.snip(it.text, 140)),
         m ? el("span", { class: "d-time mono" }, R.spanLabel(m.start, m.end)) : null);
-      const meta = it.kind === "clip" ? null : el("p", { class: "d-meta" }, [it.who ? it.who + (it.role ? " (" + it.role + ")" : "") : "", it.kind === "question" && it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean).join(" · "));
+      const meta = it.kind === "clip" ? null : it.kind === "section" ? el("p", { class: "d-meta" }, it.assignee ? "Assigned to " + (it.assignee.name || it.assignee.email) + (it.assignee.name && it.assignee.email ? " (" + it.assignee.email + ")" : "") : "Not assigned to anyone") : el("p", { class: "d-meta" }, [it.who ? it.who + (it.role ? " (" + it.role + ")" : "") : "", it.kind === "question" && it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean).join(" · "));
       const acts = el("div", { class: "d-acts" });
       if (sectionRange) {
         const p = el("button", { type: "button", class: "btn small primary", disabled: cb.canSeek ? null : true }, "Play this section");
         p.addEventListener("click", () => cb.playSection(sectionRange.start, sectionRange.end)); acts.append(p);
       }
       if (m) { const j = el("button", { type: "button", class: "btn small", disabled: cb.canSeek ? null : true }, "Jump to " + R.clock(m.start)); j.addEventListener("click", () => cb.seek(m.start)); acts.append(j); }
+      if (it.kind === "section" && cb.sectionActions) for (const n of cb.sectionActions(it) || []) acts.append(n);
       const x = el("button", { type: "button", class: "btn small ghost", "aria-label": "Clear the selection" }, "Clear"); x.addEventListener("click", () => { cb.onSelect(null, null); }); acts.append(x);
       const chipRow = el("div", { class: "d-chips" });
       for (const c of [].concat(chips.in, chips.overlaps, chips.has)) {
@@ -153,6 +164,23 @@
       if (m) cb.seek(m.start);
     }
     function go(sec) { cb.seek(sec); }
+    // Dragging a section's edge: the block follows the pointer (0.1 s steps); on release the page sends one change and the server's answer redraws.
+    function startEdge(e, m, edge, node, handle) {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+      let sec = edge === "start" ? m.start : m.end;
+      const show = () => { const a = edge === "start" ? sec : m.start, b = edge === "start" ? m.end : sec; if (b > a) { node.style.left = pct(a) + "%"; node.style.width = pct(b) - pct(a) + "%"; } const hv = track.querySelector(".tl-hover"); if (hv) { hv.hidden = false; hv.style.left = pct(sec) + "%"; hv.firstChild.textContent = R.clock(sec); } };
+      const move = (ev) => { sec = Math.round(timeFromEvent(ev) * 10) / 10; show(); };
+      const up = (ev) => {
+        handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up);
+        try { handle.releasePointerCapture(ev.pointerId); } catch (_) {}
+        const id = m.ref.slice("section:".length);
+        if (ev.type === "pointerup" && Math.abs(sec - (edge === "start" ? m.start : m.end)) >= 0.05 && cb.sectionMove) cb.sectionMove(id, edge, sec);
+        render();
+      };
+      handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
+    }
 
     // ---- scrubbing: press on the ruler or an empty stretch of a lane, drag, release
     scroller.addEventListener("pointerdown", (e) => {

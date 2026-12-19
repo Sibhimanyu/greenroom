@@ -498,6 +498,7 @@
   Rules.recStore = () => ({ notes: {}, messages: {}, last: "0", any: false });
   Rules.recIngest = (store, rec) => {
     const s = store || Rules.recStore();
+    if (rec && rec.kind === "section") return Rules.sectionIngest(s, rec);
     if (!rec || rec.id == null || (rec.kind !== "note" && rec.kind !== "message")) return s;
     const bucket = rec.kind === "note" ? "notes" : "messages", cur = s[bucket][rec.id];
     const last = Rules.isSeq(rec.seq) && Rules.seqGt(rec.seq, s.last) ? seqOf(rec.seq) : s.last;
@@ -864,6 +865,48 @@
 
   // The newest snapshot wins; each one is complete, so a gap or a rev that goes backwards just replaces it.
   Rules.takeState = (current, rev, state) => (!current || !Number.isInteger(rev) || rev !== current.rev ? { rev, state } : current);
+
+
+  // ---------- Sections (docs/specs/sections.md SC5 to SC8). A `section` record is one version of one section (`eid`): the highest `ver` wins and carries the full state.
+  // Shape read here: {kind:"section", eid|id, ver, seq, takeMs|take_ms|startMs, endMs?, data:{name, slot?, source}|name, deleted?, held?}. A held section (started while nothing
+  // recorded, SC8) has no time yet and starts at the next rec.start. Kept in store.sections, beside notes and messages; the store from recStore() gets the key lazily.
+  Rules.NEEDS_SECTION = "Moderators can’t start sections.";
+  Rules.canSection = (role) => role === "operator" || role === "host";
+  Rules.SECTION_HELD = "Starts when recording starts.";
+  Rules.SECTION_NAME_MAX = 60;
+  Rules.cleanSectionName = (t) => String(t == null ? "" : t).replace(/\s+/g, " ").trim().slice(0, Rules.SECTION_NAME_MAX);
+  const secNum = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  Rules.sectionOfRecord = (rec) => {
+    const data = rec && rec.data && typeof rec.data === "object" ? rec.data : rec || {};
+    const id = String((rec && (rec.eid || rec.id)) || "");
+    if (!id) return null;
+    const start = [rec.takeMs, rec.take_ms, rec.startMs].map(secNum).find((x) => x !== null);
+    return { id, ver: Number(rec.ver) || 1, name: Rules.cleanSectionName(data.name || rec.name) || "Section", slot: data.slot || null, source: data.source === "manual" ? "manual" : "auto",
+      startMs: start === undefined ? null : start, endMs: [rec.endMs, rec.end_ms].map(secNum).find((x) => x !== null) ?? null, takeNo: Number(rec.takeNo || rec.take_no) || 1, held: !!rec.held || start === undefined, deleted: !!(rec.deleted || data.deleted), seq: rec.seq };
+  };
+  Rules.sectionIngest = (store, rec) => {
+    const s = store || Rules.recStore(), x = Rules.sectionOfRecord(rec); if (!x) return s;
+    const cur = (s.sections || {})[x.id];
+    if (cur && cur.ver >= x.ver) return s;
+    const last = Rules.isSeq(rec.seq) && Rules.seqGt(rec.seq, s.last) ? seqOf(rec.seq) : s.last;
+    return Object.assign({}, s, { sections: Object.assign({}, s.sections || {}, { [x.id]: x }), last, any: true });
+  };
+  // The live sections in time order (held ones last).
+  Rules.sectionsList = (store) => Object.values((store && store.sections) || {}).filter((x) => !x.deleted).sort((a, b) => (a.held - b.held) || (a.startMs || 0) - (b.startMs || 0));
+  // "Now: <name>": the section the recording is in (the latest one started by `recMs`, not removed). Nothing recording: null. A held section reads as waiting.
+  Rules.sectionNow = (store, recMs, recording) => {
+    const list = Rules.sectionsList(store);
+    if (!recording) { const held = list.find((x) => x.held); return held ? { name: held.name, held: true } : null; }
+    let cur = null;
+    for (const x of list) if (!x.held && x.startMs <= recMs + 500) cur = x;
+    return cur ? { name: cur.name, held: false } : null;
+  };
+  // The presenters of the room, for the New section picker: [{name, slot?}] from the Screen row's presenter cards (a standby one counts).
+  Rules.sectionPresenters = (st) => ((st && st.slideCards) || []).filter((c) => c.isPresenter && String(c.title || "").trim()).map((c) => ({ name: Rules.cleanSectionName(String(c.title).replace(/\s+screen$/i, "")), slot: c.slot || null }));
+  Rules.sectionDefaultName = (store) => "Section " + (Rules.sectionsList(store).length + 1);
+  Rules.sectionCall = (cid, name, slot, store) => { const body = { cid, name: Rules.cleanSectionName(name) || Rules.sectionDefaultName(store) }; if (slot >= 1 && slot <= 4) body.slot = slot; return body; };
+  // Key S starts the New section sheet, outside text fields and with no modifier; moderators never.
+  Rules.sectionKey = (key, mods, typing, role) => !typing && Rules.canSection(role) && !(mods && (mods.meta || mods.ctrl || mods.alt)) && String(key).toLowerCase() === "s";
 
   Rules.who = (cohosts) => (cohosts || []).map((c) => c.label || c.name).join(", ");
 

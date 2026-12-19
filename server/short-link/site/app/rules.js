@@ -46,7 +46,9 @@
   R.roleLabel = (role) => R.ROLE_LABELS[role] || "Can view";
   // What the signed-in reader may do with a session (server rules, W150): the owner and anyone with Can edit invite (the server's canShare says so; this
   // page never decides it), only the owner removes people or changes a role.
-  R.sharePlan = (you, canShare) => ({ canInvite: !!canShare, canRemove: you === "owner", canChangeRole: you === "owner", canSetVideo: you === "owner" });
+  R.sharePlan = (you, canShare) => ({ canInvite: !!canShare, canRemove: you === "owner", canChangeRole: you === "owner", canSetVideo: you === "owner",
+    // Sections (SC14): the owner sets any scope; Can edit people set one only when inviting someone new, never on a person already there.
+    canScope: !!canShare, canChangeScope: you === "owner" });
 
   // ---- the actions of a session page (W151): the web page never edits; editing happens in the Mac app.
   // Zoho's web app host per data centre, for the owner's "Open in WorkDrive". The folder path /folder/<id> is the common WorkDrive link shape but is UNVERIFIED
@@ -258,7 +260,7 @@
     return rec.length > 0 && t > rec.length + 1 ? null : Math.round(t * 1000) / 1000;
   };
   R.snip = (text, n = 48) => { const t = String(text || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; };
-  R.LANES = [{ id: "clips", label: "Clips" }, { id: "questions", label: "Questions" }, { id: "notes", label: "Feedback" }, { id: "reactions", label: "Reactions" }];
+  R.LANES = [{ id: "sections", label: "Sections" }, { id: "clips", label: "Clips" }, { id: "questions", label: "Questions" }, { id: "notes", label: "Feedback" }, { id: "reactions", label: "Reactions" }];
   const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 
   // Every clip, question and note of a session as items placed (or not) on the video's clock.
@@ -303,11 +305,19 @@
       items.push({ ref: "note:" + n.id, kind: "note", id: n.id, label: "Feedback", text: n.text, who: n.by || "", role: n.role || "", at: n.at, reactions: n.reactions || {}, start: ok ? t0 : null, end: e,
         marks: ok ? [{ start: t0, end: e, part: e === null ? "point" : "range" }] : [], placed: ok, why: ok ? "" : t0 === null ? "Written when nothing was recording." : "This feedback is past the end of the video." });
     }
+    // Sections (docs/specs/sections.md SC1): ranges of the take on their own lane. They are not part of `relations` (a section would hold everything).
+    const secs = R.sectionList(d).filter((x) => fits(x.startMs / 1000));
+    secs.forEach((x, i) => {
+      const s0 = x.startMs / 1000, e0 = Math.min(x.endMs !== null ? x.endMs / 1000 : (real || len || s0), real || Infinity);
+      const e = e0 > s0 ? e0 : null;
+      items.push({ ref: "section:" + x.id, kind: "section", id: x.id, label: x.name, text: x.name, who: x.assignee ? x.assignee.name || x.assignee.email || "" : "", at: 0, start: s0, end: e, tone: i % 2,
+        assignee: x.assignee, source: x.source, slot: x.slot, takeNo: x.takeNo, marks: [{ start: s0, end: e, part: e === null ? "point" : "range" }], placed: true, why: "" });
+    });
     items.sort((a, b) => (a.start === null) - (b.start === null) || (a.start || 0) - (b.start || 0) || a.at - b.at);
     const maxEnd = Math.max(0, ...items.flatMap((x) => x.marks.map((m) => (m.end === null ? m.start : m.end))));
     const fallback = d && d.session && d.session.ended > d.session.started ? (d.session.ended - d.session.started) / 1000 : 0;
     const duration = Math.max(1, real || len || (maxEnd > 0 ? Math.ceil(maxEnd + Math.max(10, maxEnd * 0.05)) : fallback) || 60);
-    return { duration, real: real > 0, items, placed: items.filter((x) => x.placed), unplaced: items.filter((x) => !x.placed).sort((a, b) => a.at - b.at), relations: R.relations(items) };
+    return { duration, real: real > 0, items, placed: items.filter((x) => x.placed), unplaced: items.filter((x) => !x.placed).sort((a, b) => a.at - b.at), relations: R.relations(items.filter((x) => x.kind !== "section")) };
   };
 
   // How the placed items sit against each other, by ref: {in: [refs of ranges holding it], has: [refs it holds], overlaps: [refs partly over it]}.
@@ -358,8 +368,9 @@
     return { rows: Math.max(1, ends.length), at };
   };
   // The marks of the visible lanes, as the timeline draws them: [{ref, kind, lane, start, end|null, part, text}].
-  R.laneMarks = (model, hidden = []) => model.placed.filter((x) => !hidden.includes(x.kind === "clip" ? "clips" : x.kind === "question" ? "questions" : "notes"))
-    .flatMap((x) => x.marks.map((m) => ({ ref: x.ref, kind: x.kind, lane: x.kind === "clip" ? "clips" : x.kind === "question" ? "questions" : "notes", start: m.start, end: m.end, part: m.part, text: x.kind === "clip" ? x.label : x.text })));
+  R.LANE_OF = { section: "sections", clip: "clips", question: "questions", note: "notes" };
+  R.laneMarks = (model, hidden = []) => model.placed.filter((x) => !hidden.includes(R.LANE_OF[x.kind] || "notes"))
+    .flatMap((x) => x.marks.map((m) => ({ ref: x.ref, kind: x.kind, lane: R.LANE_OF[x.kind] || "notes", start: m.start, end: m.end, part: m.part, text: x.kind === "clip" ? x.label : x.text, tone: x.tone })));
   // Reaction heat from the buckets that know their take second: bins over the duration. Buckets with no take are counted apart (they cannot be placed).
   R.heat = (buckets, duration, bins = 60) => {
     const len = Math.max(1, Number(duration) || 1), n = Math.max(1, Math.min(bins, Math.ceil(len)));
@@ -408,6 +419,111 @@
   R.sectionOf = (item) => (item && item.placed && item.end !== null && item.end > item.start ? { start: item.start, end: item.end } : null);
   // The words for a mark's time: "1:05" or "1:05 to 2:10".
   R.spanLabel = (start, end) => (end === null || end === undefined ? R.clock(start) : R.clock(start) + " to " + R.clock(end));
+
+
+  // ---- Sections (docs/specs/sections.md SC1 to SC24). The server resolves the spans; this page only shapes, clips and words them.
+  // d.sections: [{id, name, takeNo, startMs, endMs|null, assignee?: {email, name}, source: "auto"|"manual", slot?}] (a scoped reader gets only theirs).
+  // d.scope (a scoped reader only): {mode: "part"|"whole", sections: [ids or {id,...}]}. No d.scope means the whole session (SC22).
+  const msOf = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+  R.sectionList = (d) => ((d && Array.isArray(d.sections) ? d.sections : []).map((x) => ({
+    id: String((x && x.id) || ""), name: String((x && x.name) || "").trim() || "Section", takeNo: Number(x && x.takeNo) || 1, startMs: msOf(x && x.startMs), endMs: msOf(x && x.endMs),
+    assignee: x && x.assignee && (x.assignee.email || x.assignee.name) ? { email: x.assignee.email || "", name: x.assignee.name || "" } : null, source: x && x.source === "manual" ? "manual" : "auto", slot: x && x.slot ? x.slot : null,
+  })).filter((x) => x.id && x.startMs !== null).sort((a, b) => a.takeNo - b.takeNo || a.startMs - b.startMs));
+  // The viewer's limit: null for the owner, crew and Can edit people (and every old session); else {mode, ids}.
+  R.viewerScope = (d) => {
+    const sc = d && d.scope; if (!sc || typeof sc !== "object") return null;
+    const ids = (Array.isArray(sc.sections) ? sc.sections : []).map((x) => String(x && typeof x === "object" ? x.id : x)).filter(Boolean);
+    const mode = sc.mode === "part" || sc.mode === "whole" ? sc.mode : sc.video === "part" ? "part" : sc.video === "whole" ? "whole" : null;
+    return mode ? { mode, ids } : null;
+  };
+  R.isPart = (d) => { const v = R.viewerScope(d); return !!v && v.mode === "part"; };
+  // The sections a part-mode viewer can pick between: their own, in time order.
+  R.partChoices = (d) => { const v = R.viewerScope(d); const all = R.sectionList(d); return v && v.ids.length ? all.filter((x) => v.ids.includes(x.id)) : all; };
+  // The start and end (ms) of a section as the clip serves it: the clip's own answer when it has one, else the section as listed.
+  R.partSpan = (section, preview) => {
+    const startMs = preview && msOf(preview.startMs) !== null ? preview.startMs : section.startMs;
+    const endMs = preview && msOf(preview.endMs) !== null ? preview.endMs : section.endMs;
+    const clipStartMs = preview && msOf(preview.clipStartMs) !== null ? preview.clipStartMs : startMs;
+    return { startMs, endMs, clipStartMs, lead: Math.max(0, (startMs - clipStartMs) / 1000), len: endMs !== null && endMs > startMs ? (endMs - startMs) / 1000 : 0 };
+  };
+  // The preview answer for a part viewer: ready | pending (404 clip_pending) | denied (403) | failed.
+  R.partState = (status, body) => (status === 200 && body && body.url ? "ready" : status === 404 && body && body.code === "clip_pending" ? "pending" : status === 403 ? "denied" : "failed");
+  // "Asha’s part is being prepared" (the assignee's first name), else the section's own name: "Opening is being prepared".
+  R.partPending = (section) => { const who = section && section.assignee && (section.assignee.name || section.assignee.email || "").split(/[\s@]/)[0]; return who ? who + "’s part is being prepared" : section && section.name ? section.name + " is being prepared" : "This part is being prepared"; };
+  R.PART_POLL_MS = 20000;
+  // The model of one section as its clip plays it: time 0 is the section's start (the clip may begin a little earlier, `lead`). Marks outside the section drop, the rest
+  // shift by -startMs, the duration is the section's length. `scope` (optional {ids}) hides other sections' own blocks.
+  R.clipModel = (model, scope, clip) => {
+    const s = clip.startMs / 1000, e = clip.endMs / 1000, len = Math.max(1, e - s), ids = scope && Array.isArray(scope.ids) && scope.ids.length ? scope.ids : null;
+    const items = [];
+    for (const x of model.items) {
+      if (x.kind === "section" && ids && !ids.includes(x.id)) continue;
+      const marks = x.marks.filter((m) => m.start >= s - 1e-6 && m.start < e - 1e-6).map((m) => ({ ...m, start: m.start - s, end: m.end === null ? null : Math.min(m.end, e) - s }));
+      if (!marks.length) continue;
+      const last = Math.max(...marks.map((m) => (m.end === null ? m.start : m.end)));
+      items.push({ ...x, marks, start: marks[0].start, end: x.kind === "question" ? (last > marks[0].start ? last : null) : marks[0].end, placed: true });
+    }
+    const only = items.filter((x) => x.kind !== "section" || x.id === (clip.id || x.id));
+    return { duration: len, real: true, items: only, placed: only, unplaced: [], relations: R.relations(only.filter((x) => x.kind !== "section")), part: { lead: clip.lead || 0, startMs: clip.startMs, endMs: clip.endMs } };
+  };
+  R.clipBuckets = (buckets, clip) => {
+    const s = clip.startMs / 1000, e = clip.endMs / 1000;
+    return (buckets || []).filter((b) => b.take !== null && b.take !== undefined && Number(b.take) >= s && Number(b.take) < e).map((b) => ({ ...b, take: Number(b.take) - s }));
+  };
+  // Playback inside a section: a time on the section's clock -> the file's time, kept inside the section; the end stops it.
+  R.partSeek = (sec, span) => Math.max(0, Math.min(span.len, Number(sec) || 0)) + span.lead;
+  R.partNow = (fileTime, span) => Number(fileTime) - span.lead;
+  R.partAtEnd = (fileTime, span) => span.len > 0 && R.partNow(fileTime, span) >= span.len - 0.05;
+  R.partBefore = (fileTime, span) => R.partNow(fileTime, span) < -0.05;
+  // A list item of a part viewer: only those inside the picked section show, and their times are the section's.
+  R.inPart = (takeSec, span) => takeSec !== null && takeSec !== undefined && takeSec * 1000 >= span.startMs && takeSec * 1000 < span.endMs;
+
+  // Who may edit sections on the page (SC10): the owner and Can edit people; they add, rename, move an edge, assign and remove. Sharing a section follows the share rule.
+  R.sectionEditPlan = (role, canShare) => {
+    const edit = role === "owner" || role === "editor";
+    return { canEdit: edit, canAdd: edit, canRename: edit, canMove: edit, canAssign: edit, canRemove: edit, canShare: edit && !!canShare };
+  };
+  R.MIN_SECTION_MS = 1000;
+  // Where a section sits among its take's others: {prev, next} by start.
+  const around = (list, id) => { const mine = list.find((x) => x.id === id); if (!mine) return null; const same = list.filter((x) => x.takeNo === mine.takeNo).sort((a, b) => a.startMs - b.startMs); const i = same.findIndex((x) => x.id === id); return { mine, prev: same[i - 1] || null, next: same[i + 1] || null }; };
+  // The call a drag of one edge makes (seconds on the take's clock). The start moves its own start; the end moves its own end, but a shared edge (the next section starts where
+  // this one ends) is the LATER section's start (SC10). Null when it would not change or would squeeze a section below one second.
+  R.sectionMoveCall = (list, id, edge, sec, limitMs) => {
+    const a = around(list, id); if (!a) return null;
+    const ms = Math.round(Number(sec) * 1000); if (!Number.isFinite(ms)) return null;
+    const endOf = (x, nxt) => (x.endMs !== null ? x.endMs : nxt ? nxt.startMs : limitMs || null);
+    if (edge === "start") {
+      const lo = a.prev ? a.prev.startMs + R.MIN_SECTION_MS : 0, end = endOf(a.mine, a.next), hi = end !== null ? end - R.MIN_SECTION_MS : Infinity;
+      const v = Math.max(lo, Math.min(hi, ms));
+      return v === a.mine.startMs ? null : { action: "move", id, startMs: v };
+    }
+    const shared = a.next && (a.mine.endMs === null || a.mine.endMs >= a.next.startMs);
+    if (shared) {
+      const lo = a.mine.startMs + R.MIN_SECTION_MS, nn = a.next, nEnd = endOf(nn, list.filter((x) => x.takeNo === nn.takeNo && x.startMs > nn.startMs).sort((p, q) => p.startMs - q.startMs)[0] || null), hi = nEnd !== null ? nEnd - R.MIN_SECTION_MS : Infinity;
+      const v = Math.max(lo, Math.min(hi, ms));
+      return v === nn.startMs ? null : { action: "move", id: nn.id, startMs: v };
+    }
+    const lo = a.mine.startMs + R.MIN_SECTION_MS, hi = a.next ? a.next.startMs : limitMs || Infinity, v = Math.max(lo, Math.min(hi, ms));
+    return v === a.mine.endMs ? null : { action: "move", id, endMs: v };
+  };
+  // "New section at the playhead": the body to send, named "Section N" when no name is typed.
+  R.sectionAddCall = (list, sec, name, takeNo) => ({ action: "add", name: R.cleanSectionName(name) || "Section " + (list.length + 1), startMs: Math.round(Math.max(0, Number(sec) || 0) * 1000), takeNo: takeNo || 1 });
+  R.cleanSectionName = (t) => String(t == null ? "" : t).replace(/\s+/g, " ").trim().slice(0, 60);
+  R.sectionLabel = (x) => (x.assignee && (x.assignee.name || x.assignee.email) ? x.name + " · " + (x.assignee.name || x.assignee.email) : x.name);
+  // Words for a Can view person's scope (SC24): "Shared: Asha’s talk · only their part". Empty for a whole share.
+  R.SCOPE_VIDEO = { part: "Only their part", whole: "Whole video, their feedback" };
+  R.personScope = (p) => { const sc = p && p.scope; const ids = sc && Array.isArray(sc.sections) ? sc.sections.map((x) => String(x && typeof x === "object" ? x.id : x)).filter(Boolean) : []; return ids.length ? { mode: "sections", ids, video: sc.video === "whole" ? "whole" : "part" } : { mode: "whole", ids: [], video: "part" }; };
+  R.scopeLine = (p, sections) => {
+    const sc = R.personScope(p); if (sc.mode === "whole") return "";
+    const names = sc.ids.map((id) => ((sections || []).find((x) => x.id === id) || {}).name).filter(Boolean);
+    const who = names.length === 0 ? R.plural(sc.ids.length, "section") : names.length <= 2 ? names.join(", ") : R.plural(names.length, "section");
+    return "Shared: " + who + " · " + (sc.video === "part" ? "only their part" : "whole video, their feedback");
+  };
+  // The share dialog's "What they see" choice: {mode: "whole"|"sections", ids, video}. A section scope needs at least one (SC12); only Can view takes one (SC21).
+  R.scopeDraft = (p) => R.personScope(p);
+  R.scopeError = (draft, role) => (role === "edit" ? "" : draft && draft.mode === "sections" && !(draft.ids || []).length ? "Pick at least one section." : "");
+  R.scopeBody = (draft, role) => (role === "edit" || !draft || draft.mode !== "sections" || !(draft.ids || []).length ? null : { sections: draft.ids.slice(), video: draft.video === "whole" ? "whole" : "part" });
+  R.scopeToggle = (draft, id) => ({ ...draft, ids: draft.ids.includes(id) ? draft.ids.filter((x) => x !== id) : draft.ids.concat(id) });
 
   // The tabs of the session page, with counts; Messages and Reactions only when there is something to show.
   R.tabs = (d) => {

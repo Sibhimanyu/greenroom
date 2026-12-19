@@ -120,7 +120,13 @@
     let ok = true, error = "", message = "";
     const p = st.presenter;
     switch (type) {
-      case "record": st.recording = true; st.paused = false; st.takeStartedAt = now(); st.pausedAt = null; st.pausedTotalMs = 0; break;
+      case "record":
+        st.recording = true; st.paused = false; st.takeStartedAt = now(); st.pausedAt = null; st.pausedTotalMs = 0;
+        // Sections: a held one starts now (SC8), and with auto start on the Mac opens one at rec.start (SC6) named after the on-air presenter, else "Opening".
+        { const held = records.filter((r) => r.kind === "section" && r.held && !r.deleted);
+          if (held.length) held.forEach((r) => emit(Object.assign({}, r, { ver: r.ver + 1, held: false, takeMs: 0 })));
+          else emit({ kind: "section", id: "s" + now().toString(36), eid: "s" + now().toString(36), ver: 1, data: { name: "Opening", source: "auto" }, takeMs: 0, at: now() }); }
+        break;
       case "setPaused":
         if (!!a.on === !!st.paused) break;   // already so: nothing to do
         a = {}; // falls through to the flip below
@@ -213,11 +219,22 @@
       if (typeof b.enabled === "boolean") aud.enabled = b.enabled;
       return done(200, { ok: true, enabled: aud.enabled, emoji: aud.emoji });
     }
+    if (method === "POST" && /\/section$/.test(path)) {
+      if (ROLE === "moderator") return done(403, { error: "That needs an operator." });
+      const b = body || {}, name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!name) return done(400, { error: "A section needs a name." });
+      if (b.cid && cids[b.cid]) return done(200, { record: cids[b.cid] });
+      const secs = records.filter((r) => r.kind === "section" && !r.deleted), id = "s" + now().toString(36) + (++seq);
+      const sec = st.recording ? { takeMs: (takeSec() || 0) * 1000 } : { held: true };
+      const rec = emit(Object.assign({ kind: "section", id, eid: id, ver: 1, data: { name, slot: b.slot || null, source: "manual" }, at: now(), n: secs.length + 1 }, sec), b.cid);
+      if (b.cid) cids[b.cid] = rec;
+      return done(200, { record: rec });
+    }
     if (method === "POST" && /\/question$/.test(path)) return questionCall(body || {});
     const m = /\/(?:note\/([^/?]+)\/(react)|note\/([^/?]+)|(note)|(message)|records)(?:\?after=(\d+))?$/.exec(path);
     body = body || {};
     if (!m) return done(404, { error: "Not found." });
-    if (method === "GET") { const after = +m[6] || 0; return done(200, { records: records.filter((r) => r.seq > after && (r.kind === "note" || r.from.id === ME.id || r.to === ME.id)), last: recSeq }); }
+    if (method === "GET") { const after = +m[6] || 0; return done(200, { records: records.filter((r) => r.seq > after && (r.kind === "note" || r.kind === "section" || (r.from && r.from.id === ME.id) || r.to === ME.id)), last: recSeq }); }
     if (body.cid && cids[body.cid]) return done(200, { record: cids[body.cid] });
     let rec;
     if (m[2]) {

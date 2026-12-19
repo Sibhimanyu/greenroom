@@ -44,9 +44,9 @@ test('role words and what each role may do with sharing', () => {
   assert.equal(R.roleLabel('editor'), 'Can edit');
   assert.equal(R.roleLabel('owner'), 'Owner');
   assert.equal(R.roleLabel('mystery'), 'Can view', 'unknown reads as the least');
-  assert.deepEqual(R.sharePlan('owner', true), { canInvite: true, canRemove: true, canChangeRole: true, canSetVideo: true });
-  assert.deepEqual(R.sharePlan('editor', true), { canInvite: true, canRemove: false, canChangeRole: false, canSetVideo: false }, 'Can edit invites onward, never removes or re-roles (W150)');
-  assert.deepEqual(R.sharePlan('invited', false), { canInvite: false, canRemove: false, canChangeRole: false, canSetVideo: false }, 'Can view cannot invite');
+  assert.deepEqual(R.sharePlan('owner', true), { canInvite: true, canRemove: true, canChangeRole: true, canSetVideo: true, canScope: true, canChangeScope: true });
+  assert.deepEqual(R.sharePlan('editor', true), { canInvite: true, canRemove: false, canChangeRole: false, canSetVideo: false, canScope: true, canChangeScope: false }, 'Can edit invites onward, never removes or re-roles (W150), and scopes only a new person (SC14)');
+  assert.deepEqual(R.sharePlan('invited', false), { canInvite: false, canRemove: false, canChangeRole: false, canSetVideo: false, canScope: false, canChangeScope: false }, 'Can view cannot invite');
 });
 
 test('dates and lengths read in plain words', () => {
@@ -475,4 +475,123 @@ test('videoChoices: ready renders, then the owner export, then the recording; on
   assert.equal(R.videoSourceToSend('render:1', 'render:1'), '', 'the default is not sent');
   assert.equal(R.videoSourceToSend('export', 'render:1'), 'export');
   assert.equal(R.videoSourceToSend('', 'export'), '');
+});
+
+test('L11 Live now: owner sessions in progress and the ones the person is crew on; ended, unexpected and view-only ones are not', () => {
+  const mk = (o) => ({ id: '1', title: 't', started: NOW - 3600000, ended: 0, mine: true, role: 'owner', ...o });
+  const list = [
+    mk({ id: 'a', open: true, canConsole: true, started: NOW - 600000 }),
+    mk({ id: 'b', open: true, started: NOW - 60000 }),                                              // owner, no room: live, no console
+    mk({ id: 'c', open: true, mine: false, role: 'crew', started: NOW - 1200000 }),                 // on the crew list
+    mk({ id: 'd', open: true, mine: false, role: 'editor' }),                                       // can edit: not a Live card
+    mk({ id: 'e', endedUnexpectedly: true }),
+    mk({ id: 'f', ended: NOW - 1000 }),
+  ];
+  assert.deepEqual(R.liveNow(list).map((s) => s.id), ['b', 'a', 'c'], 'newest first');
+  assert.equal(R.isLive(list[4]), false);
+  assert.deepEqual(R.liveAction(list[0]), { kind: 'console', label: 'Open console', href: '/cohost/#console=a' });
+  assert.equal(R.liveAction(list[1]), null, 'no room: nothing to open');
+  assert.deepEqual(R.liveAction(list[2]), { kind: 'join', label: 'Join as crew', href: '/cohost/' }, 'crew go through the normal flow: no code in the link');
+  assert.equal(R.liveAction(list[5]), null);
+  assert.equal(R.liveFor(list[0], NOW), 'Running for 10 min');
+  assert.equal(R.liveFor(mk({ started: NOW - 20000 }), NOW), 'Just started');
+  assert.equal(R.liveWhere(list[1]), 'Recording on your Mac');
+});
+
+// ---- Sections (docs/specs/sections.md)
+const SECS = [
+  { id: 's1', name: 'Opening', takeNo: 1, startMs: 0, endMs: 20000, source: 'auto' },
+  { id: 's2', name: 'Asha’s talk', takeNo: 1, startMs: 20000, endMs: 52000, assignee: { email: 'asha@x.org', name: 'Asha' }, source: 'auto' },
+  { id: 's3', name: 'Ben’s talk', takeNo: 1, startMs: 52000, endMs: null, source: 'manual' },
+];
+const SDETAIL = {
+  session: { started: 0, ended: 90000 }, sections: SECS,
+  recording: { startedAt: 1000, length: 90, pauses: [], clips: [{ id: 'c1', start: 8, end: 30 }], questions: [{ id: 'q1', asked: 30, shows: [[55, 70]], answered: null }] },
+  questions: [{ id: 'q1', text: 'Why?', name: 'Sam', votes: 1, status: 'new', at: 31000 }],
+  notes: [{ id: 'n1', by: 'Meera', text: 'Good', take: 25, at: 26000 }, { id: 'n2', by: 'Meera', text: 'Later', take: 60, at: 61000 }],
+};
+
+test('the sections lane comes first and the model carries the sections as ranges, outside the relations', () => {
+  assert.equal(R.LANES[0].id, 'sections');
+  const m = R.buildModel(SDETAIL, {});
+  const secs = m.items.filter((x) => x.kind === 'section');
+  assert.deepEqual(secs.map((x) => [x.id, x.start, x.end]), [['s1', 0, 20], ['s2', 20, 52], ['s3', 52, 90]], 'an open end runs to the length');
+  assert.equal(R.laneMarks(m, []).filter((x) => x.lane === 'sections').length, 3);
+  assert.ok(R.laneMarks(m, ['sections']).every((x) => x.lane !== 'sections'));
+  assert.ok(!m.relations.get('note:n1').in.some((r) => r.startsWith('section:')), 'a section does not hold things in the chips');
+  assert.equal(R.buildModel({ ...SDETAIL, sections: undefined }, {}).items.filter((x) => x.kind === 'section').length, 0, 'an old session has no lane (SC22)');
+});
+
+test('clipModel: a part viewer’s timeline is one section, shifted to zero, marks outside dropped', () => {
+  const full = R.buildModel(SDETAIL, {});
+  const span = R.partSpan(R.sectionList(SDETAIL)[1], { clipStartMs: 18800, startMs: 20000, endMs: 52000 });
+  assert.equal(span.len, 32); assert.ok(Math.abs(span.lead - 1.2) < 1e-9);
+  const m = R.clipModel(full, { ids: ['s2'] }, { id: 's2', startMs: 20000, endMs: 52000, lead: span.lead });
+  assert.equal(m.duration, 32);
+  assert.deepEqual(m.items.map((x) => x.ref).sort(), ['note:n1', 'question:q1', 'section:s2'], 'the clip started before the section and the other note is later');
+  assert.equal(m.items.find((x) => x.ref === 'note:n1').start, 5);
+  assert.equal(m.items.find((x) => x.ref === 'section:s2').start, 0);
+  assert.equal(m.items.find((x) => x.ref === 'section:s2').end, 32);
+  assert.deepEqual(R.clipBuckets([{ take: 19, n: 1 }, { take: 21, n: 2 }, { take: 60, n: 3 }, { take: null, n: 4 }], span), [{ take: 1, n: 2 }]);
+});
+
+test('part playback: the section’s clock maps to the file’s, clamps, and stops at the end', () => {
+  const span = { startMs: 20000, endMs: 52000, lead: 1.2, len: 32 };
+  assert.ok(Math.abs(R.partSeek(0, span) - 1.2) < 1e-9);
+  assert.ok(Math.abs(R.partSeek(99, span) - 33.2) < 1e-9, 'clamped to the end');
+  assert.equal(R.partSeek(-5, span), 1.2);
+  assert.equal(R.partAtEnd(33.2, span), true); assert.equal(R.partAtEnd(30, span), false);
+  assert.equal(R.partBefore(0.5, span), true); assert.equal(R.partBefore(1.2, span), false);
+  assert.equal(R.inPart(25, span), true); assert.equal(R.inPart(52, span), false); assert.equal(R.inPart(null, span), false);
+  assert.equal(R.partState(200, { url: 'u' }), 'ready'); assert.equal(R.partState(404, { code: 'clip_pending' }), 'pending');
+  assert.equal(R.partState(403, { code: 'section_only' }), 'denied'); assert.equal(R.partState(500, {}), 'failed');
+  assert.equal(R.partPending({ name: 'Asha’s talk', assignee: { name: 'Asha Rao' } }), 'Asha’s part is being prepared');
+  assert.equal(R.partPending({ name: 'Opening' }), 'Opening is being prepared');
+});
+
+test('viewerScope and partChoices: none for the owner, part or whole for a scoped reader', () => {
+  assert.equal(R.viewerScope(SDETAIL), null);
+  assert.equal(R.viewerScope({ scope: { mode: 'whole' } }), null, 'mode whole is no limit');
+  assert.deepEqual(R.viewerScope({ scope: { mode: 'sections', video: 'part', sections: ['s2'] } }), { mode: 'part', ids: ['s2'] });
+  assert.deepEqual(R.viewerScope({ scope: { mode: 'sections', video: 'whole', sections: ['s2', 's3'] } }), { mode: 'whole', ids: ['s2', 's3'] });
+  assert.equal(R.isPart({ scope: { mode: 'sections', video: 'part', sections: ['s1'] } }), true); assert.equal(R.isPart({ scope: { mode: 'sections', video: 'whole', sections: ['s1'] } }), false);
+  assert.deepEqual(R.partChoices({ ...SDETAIL, scope: { mode: 'sections', video: 'part', sections: ['s3', 's2'] } }).map((x) => x.id), ['s2', 's3']);
+});
+
+test('sectionEditPlan: the owner and Can edit people edit; Can view and crew do not; sharing follows the server’s say', () => {
+  assert.deepEqual(R.sectionEditPlan('owner', true), { canEdit: true, canAdd: true, canRename: true, canMove: true, canAssign: true, canRemove: true, canShare: true });
+  assert.equal(R.sectionEditPlan('editor', false).canShare, false);
+  for (const r of ['invited', 'crew', 'operator']) assert.equal(R.sectionEditPlan(r, true).canEdit, false);
+});
+
+test('sectionMoveCall: a start moves its own start; a shared end is the later section’s start; nothing under one second', () => {
+  const list = R.sectionList(SDETAIL);
+  assert.deepEqual(R.sectionMoveCall(list, 's2', 'start', 22.34, 90000), { action: 'move', id: 's2', startMs: 22340 });
+  assert.deepEqual(R.sectionMoveCall(list, 's2', 'end', 55, 90000), { action: 'move', id: 's3', startMs: 55000 }, 'the shared edge belongs to the next one');
+  assert.equal(R.sectionMoveCall(list, 's2', 'start', 20, 90000), null, 'unchanged');
+  assert.deepEqual(R.sectionMoveCall(list, 's2', 'start', 60, 90000), { action: 'move', id: 's2', startMs: 51000 }, 'never past the end minus a second');
+  assert.deepEqual(R.sectionMoveCall(list, 's2', 'start', 0.2, 90000), { action: 'move', id: 's2', startMs: 1000 }, 'not before the previous start plus a second');
+  const gap = [{ id: 'a', takeNo: 1, startMs: 0, endMs: 10000 }, { id: 'b', takeNo: 1, startMs: 30000, endMs: null }];
+  assert.deepEqual(R.sectionMoveCall(gap, 'a', 'end', 20, 90000), { action: 'move', id: 'a', endMs: 20000 }, 'a gap: its own end');
+  assert.deepEqual(R.sectionMoveCall(gap, 'a', 'end', 50, 90000), { action: 'move', id: 'a', endMs: 30000 }, 'but not over the next');
+  assert.deepEqual(R.sectionAddCall(list, 12.5, '', 1), { action: 'add', name: 'Section 4', startMs: 12500, takeNo: 1 });
+  assert.equal(R.sectionAddCall(list, 1, '  Q&A   time ', 2).name, 'Q&A time');
+});
+
+test('share scope: the line, the body, the error, and only Can view takes one', () => {
+  const p = { email: 'a@x.org', role: 'invited', scope: { mode: 'sections', sections: ['s2'], video: 'part' } };
+  assert.equal(R.scopeLine(p, R.sectionList(SDETAIL)), 'Shared: Asha’s talk · only their part');
+  assert.equal(R.scopeLine({ scope: { sections: ['s1', 's2'], video: 'whole' } }, R.sectionList(SDETAIL)), 'Shared: Opening, Asha’s talk · whole video, their feedback');
+  assert.equal(R.scopeLine({ scope: { sections: ['s1', 's2', 's3'], video: 'part' } }, R.sectionList(SDETAIL)), 'Shared: 3 sections · only their part');
+  assert.equal(R.scopeLine({ email: 'b@x.org' }, []), '', 'an old row is a whole share');
+  assert.equal(R.scopeLine({ scope: { mode: 'whole' } }, []), '');
+  const d = { mode: 'sections', ids: ['s2'], video: 'whole' };
+  assert.deepEqual(R.scopeBody(d, 'view'), { mode: 'sections', sections: ['s2'], video: 'whole' });
+  assert.deepEqual(R.scopeBody({ mode: 'whole', ids: [], video: 'part' }, 'view', true), { mode: 'whole' }, 'widening an existing person says so');
+  assert.equal(R.clipLine({ state: 'uploading', percent: 40 }), 'Part clip: preparing (40%)'); assert.equal(R.clipLine({ state: 'ready', stale: true }), 'Part clip: out of date, a new one is needed'); assert.equal(R.clipLine({ state: 'none' }), '');
+  assert.equal(R.scopeBody(d, 'edit'), null); assert.equal(R.scopeBody({ mode: 'whole', ids: [], video: 'part' }, 'view'), null);
+  assert.equal(R.scopeError({ mode: 'sections', ids: [], video: 'part' }, 'view'), 'Pick at least one section.');
+  assert.equal(R.scopeError({ mode: 'sections', ids: [], video: 'part' }, 'edit'), '');
+  assert.deepEqual(R.scopeToggle(d, 's3').ids, ['s2', 's3']); assert.deepEqual(R.scopeToggle(d, 's2').ids, []);
+  assert.deepEqual(R.scopeDraft(null), { mode: 'whole', ids: [], video: 'part' });
 });

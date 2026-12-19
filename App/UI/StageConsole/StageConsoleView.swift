@@ -83,6 +83,8 @@ struct StageConsoleActions {
     /// Allow as an operator (C10); `cohostAllow` makes a moderator. And promote or demote someone who is in: id, then the new role.
     var cohostAllowAsOperator: (String) -> Void = { _ in }
     var cohostSetRole: (String, String) -> Void = { _, _ in }
+    /// "Allow owner remote control" (L11).
+    var cohostSetOwnerControl: (Bool) -> Void = { _ in }
     /// "New code" on the team QR window (S9.14): a new TEAM code in the same session.
     var newTeamCode: () -> Void = {}
     /// Sections (SC7): New section with a name (empty: "Section N") and the presenter's slot when picked; the auto-start switch.
@@ -870,6 +872,7 @@ private struct CoHostCard: View {
                 Text(CoHostRules.nobodyText).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             ForEach(panel.people) { person in personRow(person) }
+            if panel.ready { ownerControlRow }
             if let problem = panel.problem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
             }
@@ -884,19 +887,30 @@ private struct CoHostCard: View {
                     ? (title: CoHostRules.makeOperatorTitle, action: { actions.cohostAllowAsOperator(request.id) }) : nil)
     }
 
+    /// L11: the owner may run this session's console from the web with no code. On by default.
+    private var ownerControlRow: some View {
+        HStack(spacing: 10) {
+            Text(CoHostRules.ownerControlTitle).font(.system(size: 12)).lineLimit(1)
+            Spacer(minLength: 4)
+            ConsoleSwitch(title: CoHostRules.ownerControlTitle, isOn: panel.ownerControl, set: { actions.cohostSetOwnerControl($0) })
+        }
+        .help(CoHostRules.ownerControlHelp)
+        .accessibilityElement(children: .combine)
+    }
+
     private func personRow(_ person: CoHostRules.Person) -> some View {
         HStack(spacing: 10) {
-            ConsoleGlyph(symbol: person.kind == "phone" ? "iphone" : "laptopcomputer")
+            ConsoleGlyph(symbol: person.isOwner ? "globe" : person.kind == "phone" ? "iphone" : "laptopcomputer")
             VStack(alignment: .leading, spacing: 1) {
-                Text(person.label).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(CoHostRules.roleTitle(person.role) + " \u{00B7} " + CoHostRules.personDetail(person)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(CoHostRules.personLabel(person)).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(CoHostRules.personRole(person) + " \u{00B7} " + CoHostRules.personDetail(person)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 2) {
                 if let change = CoHostRules.roleChange(of: person, among: panel.people) {
                     ConsoleLinkButton(title: change.title, help: "Changes what \(person.name) can do in the session.") { actions.cohostSetRole(person.id, change.role) }
                 }
-                ConsoleLinkButton(title: CoHostRules.removeTitle, help: CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
+                ConsoleLinkButton(title: CoHostRules.removeTitle, help: person.isOwner ? CoHostRules.ownerRemoveHelp(person.name) : CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
             }
         }
     }

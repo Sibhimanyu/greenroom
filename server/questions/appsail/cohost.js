@@ -9,6 +9,7 @@
 //   POST /api/cohost/<code>/admit         {id, allow, role?}       -> {ok, role}   (role operator|moderator, default moderator; operators <= 2, moderators <= 15: 409; C10)
 //   POST /api/cohost/<code>/role          {id, role}               -> {ok, role}   (promote or demote a crew member; same seat limits)
 //   POST /api/cohost/<code>/remove        {id}                     -> {ok}
+//   POST /api/cohost/<code>/owner-control {allow}                  -> {ok, allow}   (L11: "Allow owner remote control", default on; off removes the owner's web consoles and refuses new ones)
 //   POST /api/cohost/<code>/state         {rev, state}             -> {ok, watching}
 //   POST /api/cohost/<code>/levels        {levels}                 -> {ok, watching}
 //   POST /api/cohost/<code>/preview       raw JPEG <= 150 KB       -> {n, watching}
@@ -23,6 +24,7 @@
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
 //   POST /api/cohost/join                 {code, name, device?, cohostToken?} -> {code, id, knockId?, cohostToken}   (the code is the session code, digits; no invite link)
+//   the owner's console (L11): library.js POST /api/library/sessions/<id>/console -> ownerJoin() below: {code, id, cohostToken, role: operator, owner: true}; no knock, not counted in the cap
 //   GET  /api/cohost/<code>/knock         -> {state}
 //   GET  /api/cohost/<code>/stream        SSE: state, preview, cohosts, levels, ack, bye   |   GET .../poll?rev=&ack=
 //   GET  /api/cohost/<code>/preview       latest JPEG        |   GET .../thumb/<key>   (403 "Only operators see the live picture." for a moderator: no preview, thumbnail or levels for moderators; `watching` counts operators only)
@@ -49,6 +51,7 @@ const { findTeamSession } = require('./team');
 const S = require('./stage-rules');
 const { hashKey, sameHash, handle: coreHandle } = require('./core');
 const L = require('./ledger-rules');
+const SR = require('./section-rules');   // sections.md: section events on the ledger
 const { makeLedger } = require('./ledger');
 const { makeLocalFanout } = require('./fanout');
 
@@ -116,7 +119,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const userPart = (c, forHost) => ({ signedIn: !!c.user, needsSignIn: needsSignIn(c), ...(forHost && c.user ? { userId: c.user.id, email: c.user.email } : {}) });
   const publicList = (room, forHost = false) => {
     const on = connectedIds(room);
-    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id), role: c.role || C.DEFAULT_ROLE, ...userPart(c, forHost) }));
+    return allowed(room).map((c) => ({ id: c.id, name: c.name, kind: c.kind, label: c.label, joinedAt: c.joinedAt, connected: on.has(c.id), role: c.role || C.DEFAULT_ROLE, ...(c.owner ? { owner: true } : {}), ...userPart(c, forHost) }));
   };
   // Binds a crew session to the signed-in user, then tells everybody (the watching count can change) and the Mac.
   function bindUser(room, k, user, now) {
@@ -310,6 +313,44 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       return out(noteId ? 200 : 201, done.memory ? { record: made, stored: 'memory' } : { record: made });
     });
   }
+  // ---- Sections on the ledger (docs/specs/sections.md SC2, SC7, SC8). The crew's POST /section and the Mac's POST /event with a section.* kind end here:
+  // a new section is stamped from the recording clock, or HELD (take_ms null, data.held) while nothing records; an edit merges onto the latest version.
+  // v: {cid, kind, eid?, take_ms, take_no, end_ms (undefined = keep), deleted, data}. Returns {record, held?, duplicate?} or an error answer.
+  const MAX_SECTIONS = SR.MAX_SECTIONS;
+  function writeSection(room, store, actor, v, now) {
+    return serial(room, async () => {
+      try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { return err(503, SAVE_FAILED); }
+      const key = room.key;
+      const dupEv = ledger.duplicate(key, actor.id, v.cid);
+      if (dupEv) return { record: L.recordFromEvent(dupEv), duplicate: true };
+      const all = ledger.all(key), recs = ledger.recEvents(key);
+      const prevEv = v.eid ? ledger.latest(key, v.eid) : null;
+      let ev;
+      if (!v.eid || (v.kind === 'section.start' && !prevEv)) {
+        if (SR.foldSections(all).filter((e) => !e.deleted).length >= MAX_SECTIONS) return err(413, 'This session has reached ' + MAX_SECTIONS + ' sections.');
+        const stamp = v.take_ms != null && v.take_no != null ? { take_ms: v.take_ms, take_no: v.take_no } : SR.takeStamp(recs, now);
+        const take_ms = v.take_ms != null && stamp ? v.take_ms : (stamp ? stamp.take_ms : null);
+        const data = { ...v.data, name: v.data.name || SR.defaultName(SR.resolveSections(all, recs, null)), source: v.data.source || 'manual' };
+        if (take_ms === null) data.held = true;
+        ev = SR.newEvent({ eid: v.eid || 's' + hex(4), kind: 'section.start', cid: v.cid, by: whoOf(actor), at: now, take_ms, end_ms: v.end_ms === undefined ? null : v.end_ms, take_no: take_ms === null ? null : stamp.take_no, data });
+      } else {
+        if (!prevEv || prevEv.deleted || !SR.isSectionEvent(prevEv)) return err(404, 'section not found');
+        const resolved = SR.resolveSections(all, recs, null).find((x) => x.id === v.eid) || null;
+        const m = SR.mergeEdit(prevEv, resolved, v);
+        ev = SR.newEvent({ eid: v.eid, kind: v.kind === 'section.assign' ? 'section.assign' : 'section.edit', cid: v.cid, by: whoOf(actor), at: now, ...m });
+      }
+      let done;
+      try { done = await ledger.commit(key, store, ev); } catch (_) { return err(503, SAVE_FAILED); }
+      return { record: L.recordFromEvent(done.event), ...(done.event.data && done.event.data.held ? { held: true } : {}), ...(done.memory ? { memory: true } : {}) };
+    });
+  }
+  // The library's edit after the session (library-sections.js): the ledger of any saved session, by its key. {event, duplicate?, memory?}
+  async function appendSectionEvent({ key, store, ev, legacyCode = null }) {
+    if (!key || !L.isKey(key) || !SR.isSectionEvent(ev)) throw new Error('bad section event');
+    await ledger.load(key, store, legacyCode);
+    await ledger.refresh(key, store);
+    return ledger.append(key, store, ev, legacyCode);
+  }
   // The session is over (it expired): forget the memory copy. The rows stay in the Data Store (the web reads them after the session: L5;
   // the nightly cleanup removes them with the session, and phase 4 archives them first).
   function forgetRecords(room) { ledger.forget(room.key); }
@@ -319,7 +360,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // Who was on the crew when a room ended, kept a day so the Mac's library save (A4) can still ask after Stage closed the room.
   const ended = new Map();   // code -> {at, crew}
-  const crewList = (room) => allowed(room).map((c) => ({ id: c.id, name: c.name, role: c.role || C.DEFAULT_ROLE, ...(c.user ? { userId: c.user.id, email: c.user.email } : {}) }));
+  const crewList = (room) => allowed(room).filter((c) => !c.owner).map((c) => ({ id: c.id, name: c.name, role: c.role || C.DEFAULT_ROLE, ...(c.user ? { userId: c.user.id, email: c.user.email } : {}) }));
   function destroy(room, now, reason) {
     const crew = crewList(room);
     for (const c of ended.keys()) if (now - ended.get(c).at > 24 * 3600 * 1000) ended.delete(c);
@@ -388,7 +429,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const cohostByToken = (room, token) => {
     if (typeof token !== 'string' || !token) return null;
     const h = hashKey(token);
-    for (const c of room.cohosts.values()) if (sameHash(h, c.tokenHash)) return c;
+    for (const c of room.cohosts.values()) if (sameHash(h, c.tokenHash) || (c.moreHashes && c.moreHashes.some((x) => sameHash(h, x)))) return c;
     return null;
   };
   const authCohost = (room, headers, query) => {
@@ -583,7 +624,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
           recs: newRecs(), storeCode: code, key: L.sessionKey(session), audienceCode: session.code, qcids: new Map(), store, hostSeenAt: now, macOn: false, hostRate: [],
-          slot: { value: null, by: null, at: 0 }, joinCard: { value: false, by: null, at: 0 }, activity: [], presence: {}, qchain: Promise.resolve(), hostAct: { actions: [] },
+          slot: { value: null, by: null, at: 0 }, joinCard: { value: false, by: null, at: 0 }, activity: [], presence: {}, qchain: Promise.resolve(), hostAct: { actions: [] }, ownerControl: true,
         });
       } else { const had = rooms.get(code); extend(had, now); had.store = store; had.hostSeenAt = now; macCheck(had, now); return out(200, { ok: true, created: false }); }
       // The session's ledger is read once the room exists, so the first push after a restart already knows what was there.
@@ -622,6 +663,24 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (method !== 'POST') return err(404, 'not found');
         if (b === 'note' && rest.length > 1 && !(rest.length === 2 && rest[1] === 'react')) return err(404, 'not found');
         return writeRecord(room, store, actor, isHost ? room.hostRate : crew.rate.records, b === 'note' && rest[1] === 'react' ? 'react' : b, b === 'note' ? c : null, body, now);
+      }
+
+      // ================= a new section (sections.md SC7): the host or an operator. {cid, name?, slot?}
+      if (b === 'section' && parts.length === 2) {
+        if (method !== 'POST') return err(404, 'not found');
+        const isHost = hostOk(room, headers);
+        const crew = isHost ? null : authCohost(room, headers, query);
+        if (!isHost && !crew) return err(403, 'forbidden');
+        if (crew && roleNow(crew) === 'moderator') return noOperator(crew);
+        const bd = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+        if (typeof bd.cid !== 'string' || !SR.CID_RE.test(bd.cid)) return err(400, 'bad cid');
+        const cd = L.cleanSectionData({ ...(bd.name !== undefined && L.cleanSectionName(bd.name) ? { name: bd.name } : {}), ...(bd.slot !== undefined && bd.slot !== null ? { slot: bd.slot } : {}), source: 'manual' });
+        if (!cd.ok) return err(400, cd.error);
+        const rate = isHost ? room.hostRate : crew.rate.records;
+        if (!C.rateOk(rate, now, 20)) return err(429, 'Slow down a little, then try again.');
+        const w = await writeSection(room, store, isHost ? hostActor(room) : crewActor(crew), { cid: bd.cid, kind: 'section.start', take_ms: null, take_no: null, end_ms: undefined, deleted: false, data: cd.data }, now);
+        if (w.status) return w;
+        return out(w.duplicate ? 200 : 201, { section: w.record, ...(w.held ? { held: true } : {}), ...(w.duplicate ? { duplicate: true } : {}) });
       }
 
       // ================= audience reactions and the session's name: the host (X-Host-Key) or a crew member (token)
@@ -672,6 +731,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         room.hostSeenAt = now;
         const v = L.validateProducerEvent(body);
         if (!v.ok) return err(400, v.error);
+        if (L.SECTION_KINDS.includes(v.kind)) {
+          const w = await writeSection(room, store, { id: 'mac', name: whoOf(hostActor(room)).name, role: 'host' }, v, now);
+          if (w.status) return w;
+          return out(w.duplicate ? 200 : 201, { event: w.record, ...(w.duplicate ? { duplicate: true } : {}), ...(w.memory ? { stored: 'memory' } : {}) });
+        }
         try { await loadRecords(room, store); } catch (_) { return err(503, SAVE_FAILED); }
         const host = whoOf(hostActor(room));
         // The wall clock is the server's; the take time is what the Mac says, else what the server works out from the rec.* events so far (L4).
@@ -684,7 +748,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       }
 
       // ================= host calls
-      if (['reactions', 'role', 'records', 'cohosts', 'admit', 'remove', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
+      if (['reactions', 'role', 'records', 'cohosts', 'admit', 'remove', 'owner-control', 'state', 'levels', 'ack', 'host'].includes(b) || (b === 'preview' && method === 'POST') ||
           (b === 'thumb' && method === 'POST') || (b === 'upload' && method === 'GET') || (b === 'upload' && c && rest[1] === 'delete')) {
         if (!hostOk(room, headers)) return err(403, 'forbidden');
 
@@ -730,6 +794,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (seq === null) return err(400, 'bad seq');
           room.recs.doneSeq = L.seqMax(room.recs.doneSeq, seq);
           return out(200, { ok: true, done: room.recs.doneSeq });
+        }
+        if (b === 'owner-control' && method === 'POST') {
+          if (!body || typeof body.allow !== 'boolean') return err(400, 'Send allow as true or false.');
+          room.ownerControl = body.allow;
+          if (!body.allow) {
+            for (const k of [...room.cohosts.values()]) if (k.owner) { endCohostStreams(room, k.id, 'removed'); dropUploads(room, k.id); room.cohosts.delete(k.id); }
+            announce(room, now);
+          }
+          return out(200, { ok: true, allow: room.ownerControl });
         }
         if (b === 'remove' && method === 'POST') {
           const k = body && typeof body.id === 'string' ? room.cohosts.get(body.id) : null;
@@ -978,6 +1051,30 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return true;
   }
 
+  // L11: the session's owner opens the operator console from the web. library.js has already matched the signed-in user to the LibSession row of this
+  // session (key = the row's session_key); here the room is found by that key and the owner is let in with no code and no knock, as an operator that the
+  // 2-operator cap does not count (cohost-rules seatFree). One seat per person: every tab and browser of the owner is the same crew member (one id, one
+  // token per browser). The Mac may switch it off ("Allow owner remote control"); remove on the Mac kicks the console out, and the web can open it again.
+  // -> {ok:true, code, id, cohostToken, role} | {ok:false, status, error}
+  function ownerJoin({ key, user, now = clock() }) {
+    const room = roomByKey.get(key);
+    if (!room || room.expiresAt <= now) return { ok: false, status: 409, error: 'This session is not open on the web yet. Check that Greenroom is running it.' };
+    if (!user || !user.userId) return { ok: false, status: 401, error: 'Sign in first.' };
+    if (room.ownerControl === false) return { ok: false, status: 403, error: 'The Mac turned off control from the web for this session.' };
+    const token = hex(32);
+    let k = [...room.cohosts.values()].find((c) => c.owner && c.state === 'allowed' && c.user && c.user.id === user.userId);
+    if (k) {
+      k.moreHashes = [...(k.moreHashes || []), hashKey(token)].slice(-20);
+    } else {
+      const name = C.cleanName(user.name) || C.cleanName(user.email) || 'Owner';
+      k = { id: hex(8), name, kind: 'desktop', label: C.label(name, 'desktop'), tokenHash: hashKey(token), state: 'allowed', at: now, joinedAt: now, rate: newCohostRate(), role: 'operator', owner: true, user: { id: user.userId, email: user.email, name: user.name } };
+      room.cohosts.set(k.id, k);
+      hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: 'operator', owner: true, ...userPart(k, true) }, now);
+      announce(room, now);
+    }
+    return { ok: true, code: room.code, id: k.id, cohostToken: token, role: 'operator', owner: true };
+  }
+
   // The crew of a room, live or just ended: [{id, name, role, userId?, email?}] (only signed-in people carry an email).
   function crewOf(...codes) {
     for (const code of codes) {
@@ -1005,7 +1102,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // After a reconnect of the relay: read every room's ledger again from the Data Store (nothing is assumed about what was missed).
   async function refreshAll() { for (const r of [...rooms.values()]) { try { await ledger.refresh(r.key, r.store, { force: true }); } catch (_) { /* the next call tries again */ } } }
-  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, liveFor, refreshAll, recordQuestionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, ownerJoin, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

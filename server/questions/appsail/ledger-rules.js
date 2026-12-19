@@ -4,8 +4,11 @@
 // A RECORD is the page-facing view of the latest version of a note or a message (crew-catalyst-sync.md K2.2): same shapes as before.
 
 const DATA_MAX = 10000;                 // SessionEvent.data and SessionState.value are text(10000)
-const PAGE_KINDS = ['note', 'message']; // what the crew page's record stream and records answers carry (it knows nothing else yet)
-const PRODUCER_KINDS = ['rec.start', 'rec.pause', 'rec.resume', 'rec.stop'];   // what the Mac may send through POST /event in phase 1
+const SECTION_KINDS = ['section.start', 'section.edit', 'section.assign'];   // sections.md SC2: versions of one eid, each with the full state
+const PAGE_KINDS = ['note', 'message', ...SECTION_KINDS]; // what the crew page's record stream and records answers carry
+const PRODUCER_KINDS = ['rec.start', 'rec.pause', 'rec.resume', 'rec.stop', ...SECTION_KINDS];   // what the Mac may send through POST /event
+const SECTION_EID_RE = /^s[0-9a-f]{8}$/;
+const SECTION_NAME_MAX = 60;
 const QUESTION_KINDS = ['question', 'question.shown', 'question.hidden', 'question.answered'];   // written by the server where the action happens (phase 2)
 const STATE_KEYS = ['joinCard', 'question', 'recording', 'title'];
 const MAX_EVENT_BODY_DATA = 2000;
@@ -72,6 +75,13 @@ function recordFromEvent(ev) {
       kind: 'note', seq: ev.seq, id: ev.eid, by: { ...(d.author || ev.by) }, text: d.text || '', at: ev.at,
       take: ev.take_ms == null ? null : Math.floor(ev.take_ms / 1000), takeEnd: ev.end_ms == null ? null : Math.floor(ev.end_ms / 1000),
       editedAt: d.editedAt == null ? null : d.editedAt, deleted: ev.deleted === true, reactions: d.reactions || {}, cid: ev.cid || '',
+    };
+  }
+    if (SECTION_KINDS.includes(ev.kind)) {
+    return {
+      kind: 'section', seq: ev.seq, id: ev.eid, ver: ev.ver, cid: ev.cid || '', by: { ...ev.by }, at: ev.at, takeNo: ev.take_no == null ? null : ev.take_no,
+      startMs: ev.take_ms == null ? null : ev.take_ms, endMs: ev.end_ms == null ? null : ev.end_ms, name: d.name || '', source: d.source === 'manual' ? 'manual' : 'auto',
+      ...(d.slot ? { slot: d.slot } : {}), assignee: d.assignee || null, held: d.held === true, deleted: ev.deleted === true, via: ev.kind,
     };
   }
   // Any other kind: the generic form (host only in phase 1).
@@ -213,6 +223,28 @@ function sameState(key, a, b) {
   return strip(a) === strip(b);
 }
 
+// ---- sections (sections.md SC2): what a section's `data` may hold. Fields left out are left out (an edit merges onto the latest version).
+const cleanSectionName = (t) => (typeof t === 'string' ? t.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SECTION_NAME_MAX) : '');
+const SECTION_EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
+// {ok, data} | {ok:false, error}. `assignee: null` clears it.
+function cleanSectionData(d) {
+  if (d === undefined || d === null) return { ok: true, data: {} };
+  if (typeof d !== 'object' || Array.isArray(d)) return { ok: false, error: 'bad data' };
+  const out = {};
+  if (d.name !== undefined) { const n = cleanSectionName(d.name); if (!n) return { ok: false, error: 'bad name' }; out.name = n; }
+  if (d.source !== undefined) { if (d.source !== 'auto' && d.source !== 'manual') return { ok: false, error: 'bad source' }; out.source = d.source; }
+  if (d.slot !== undefined && d.slot !== null) { if (!Number.isInteger(d.slot) || d.slot < 1 || d.slot > 4) return { ok: false, error: 'bad slot' }; out.slot = d.slot; }
+  if (d.assignee !== undefined) {
+    if (d.assignee === null) out.assignee = null;
+    else {
+      const email = d.assignee && typeof d.assignee.email === 'string' ? d.assignee.email.trim().toLowerCase() : '';
+      if (!SECTION_EMAIL_RE.test(email)) return { ok: false, error: 'bad assignee' };
+      out.assignee = { email, name: cleanSectionName(d.assignee.name) || email.split('@')[0] };
+    }
+  }
+  return { ok: true, data: out };
+}
+
 // ---- POST /event (the Mac as a producer): {cid, kind, eid?, take_ms?, take_no?, data?}
 function validateProducerEvent(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'bad request' };
@@ -222,6 +254,19 @@ function validateProducerEvent(body) {
   if (take_ms === undefined) return { ok: false, error: 'bad take_ms' };
   const take_no = body.take_no === undefined || body.take_no === null ? null : (Number.isInteger(body.take_no) && body.take_no >= 1 && body.take_no < 1000 ? body.take_no : undefined);
   if (take_no === undefined) return { ok: false, error: 'bad take_no' };
+  const isSection = SECTION_KINDS.includes(body.kind);
+  let eid, end_ms, deleted = false;
+  if (isSection) {
+    if (body.eid !== undefined && (typeof body.eid !== 'string' || !SECTION_EID_RE.test(body.eid))) return { ok: false, error: 'bad eid' };
+    if (body.kind !== 'section.start' && body.eid === undefined) return { ok: false, error: 'bad eid' };
+    eid = body.eid;
+    if (body.end_ms !== undefined && body.end_ms !== null && !(Number.isFinite(body.end_ms) && body.end_ms >= 0)) return { ok: false, error: 'bad end_ms' };
+    end_ms = body.end_ms === undefined ? undefined : (body.end_ms === null ? null : Math.floor(body.end_ms));
+    deleted = body.deleted === true;
+    const cd = cleanSectionData(body.data);
+    if (!cd.ok) return { ok: false, error: cd.error };
+    return { ok: true, cid: body.cid, kind: body.kind, take_ms, take_no, data: cd.data, eid, end_ms, deleted };
+  }
   let data = {};
   if (body.data !== undefined) {
     if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data) || JSON.stringify(body.data).length > MAX_EVENT_BODY_DATA) return { ok: false, error: 'bad data' };
@@ -234,6 +279,6 @@ function validateProducerEvent(body) {
 const stateFrame = (key, value, seq, at) => ({ key, value, seq, at });
 
 module.exports = {
-  sessionKey, isKey, toSeq, isSeq, seqCmp, seqGt, seqMax, cursorOf, seqNext, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, QUESTION_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
+  sessionKey, isKey, SECTION_KINDS, SECTION_EID_RE, SECTION_NAME_MAX, cleanSectionName, cleanSectionData, toSeq, isSeq, seqCmp, seqGt, seqMax, cursorOf, seqNext, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, QUESTION_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
   takeMsAt, takeAt, questionEvent, questionKindFor, cleanQText, cleanState, publicState, recordingFromSnapshot, sameState, validateProducerEvent, stateFrame,
 };

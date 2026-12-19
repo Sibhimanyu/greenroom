@@ -251,6 +251,7 @@ final class StageConsoleFeed: ObservableObject {
         a.cohostRemove = { CoHostService.shared.remove($0) }
         a.cohostAllowAsOperator = { CoHostService.shared.admit($0, allow: true, makeOperator: true) }
         a.cohostSetRole = { CoHostService.shared.setRole($0, role: $1) }
+        a.cohostSetOwnerControl = { CoHostService.shared.setOwnerControl($0) }
         a.newTeamCode = { QuestionsService.shared.newCode() }
         a.newSection = { [weak self] name, slot in coordinator.newSection(named: name, slot: slot); self?.localChanges.send() }
         a.setAutoSection = { [weak self] in SectionSettings.autoStart = $0; self?.localChanges.send() }

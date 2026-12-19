@@ -549,3 +549,23 @@ details.own summary:focus-visible { outline: 3px solid var(--green-text); outlin
 .renders li { flex-wrap: wrap; }
 .renders li > .btn, .renders li > .badge { flex: none; }
 .rendersbox .hint .btn { margin-left: 6px; vertical-align: baseline; }
+
+/* ---- Live now (L11): the sessions in progress above the list. The Live tag is a green-text label with a lime pulsing dot (lime is a fill, never text). */
+.livetag { display: inline-flex; align-items: center; gap: 6px; min-height: 22px; padding: 0 9px 0 8px; margin-left: 8px; border-radius: 999px; background: var(--lime-tint); color: var(--green-text); font-size: 12px; font-weight: 800; letter-spacing: .02em; vertical-align: middle; }
+.livetag .pulse { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.livenow { margin-bottom: 22px; }
+.lc-h { font-size: 15px; font-weight: 800; margin: 0 0 10px; }
+.livelist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.livecard { display: flex; align-items: center; gap: 16px; padding: 14px 16px; background: var(--soft); border: 1.5px solid var(--green); border-radius: 14px; }
+.lc-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.lc-top { display: flex; align-items: center; gap: 10px; }
+.lc-top .livetag { margin-left: 0; }
+.lc-for { color: var(--body); font-size: 13px; }
+.lc-name { font-size: 16px; font-weight: 700; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-name:hover { text-decoration: underline; }
+.livecard .btn { flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .livetag .pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--green); animation: livepulse 1.6s ease-out infinite; }
+}
+@keyframes livepulse { from { transform: scale(1); opacity: .7; } to { transform: scale(2.6); opacity: 0; } }
+@media (max-width: 640px) { .livecard { flex-wrap: wrap; } .livecard .btn { width: 100%; } }

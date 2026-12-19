@@ -1139,3 +1139,13 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .activity time { font-variant-numeric: tabular-nums; color: var(--faint); }
 /* "Ends now" on a note: a small text button in the note's tools */
 #console .tools .ibtn.txt{width:auto;padding:0 10px;font-size:13px;font-weight:700;color:var(--green-text);white-space:nowrap}
+
+/* Sections (docs/specs/sections.md): the "Now:" chip, the New section button and its sheet. Tokens only. */
+#console .secnow { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--band); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
+#console .secnow .k { color: var(--faint); font-weight: 600; }
+#console .secnow b { overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+#console .secnow.held { border-style: dashed; }
+#console .prog-h [data-local="sectionopen"] { display: inline-flex; align-items: center; gap: 6px; }
+#sheet .secpick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+#sheet .secpick .b { min-height: 40px; }
+@media (max-width: 639px) { #console .secnow { display: none; } }

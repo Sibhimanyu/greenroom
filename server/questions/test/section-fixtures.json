@@ -1,0 +1,927 @@
+{
+  "note": "Shared by the server tests and the Mac tests (sections.md SC3, SC5). Times are milliseconds. A section view is {id, name, takeNo, startMs, endMs, source}.",
+  "resolve": [
+    {
+      "name": "a later start cuts the earlier section, the last one ends at the take end",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 101000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Opening",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000b",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "4",
+          "at": 31000,
+          "take_ms": 30000,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Asha",
+            "source": "auto"
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "Opening",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 30000,
+          "source": "auto"
+        },
+        {
+          "id": "s0000000b",
+          "name": "Asha",
+          "takeNo": 1,
+          "startMs": 30000,
+          "endMs": 100000,
+          "source": "auto"
+        }
+      ]
+    },
+    {
+      "name": "a manual end that is earlier wins; a later one does not",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 101000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": 10000,
+          "take_no": 1,
+          "data": {
+            "name": "One",
+            "source": "manual"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000b",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "4",
+          "at": 31000,
+          "take_ms": 30000,
+          "end_ms": 999999,
+          "take_no": 1,
+          "data": {
+            "name": "Two",
+            "source": "manual"
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "One",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 10000,
+          "source": "manual"
+        },
+        {
+          "id": "s0000000b",
+          "name": "Two",
+          "takeNo": 1,
+          "startMs": 30000,
+          "endMs": 100000,
+          "source": "manual"
+        }
+      ]
+    },
+    {
+      "name": "same start: manual beats auto, else the later version wins",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 51000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Auto",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000b",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "4",
+          "at": 1600,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Typed",
+            "source": "manual"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000c",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "5",
+          "at": 1700,
+          "take_ms": 20000,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Late",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000d",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "6",
+          "at": 1800,
+          "take_ms": 20000,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Later",
+            "source": "auto"
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000b",
+          "name": "Typed",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 20000,
+          "source": "manual"
+        },
+        {
+          "id": "s0000000d",
+          "name": "Later",
+          "takeNo": 1,
+          "startMs": 20000,
+          "endMs": 50000,
+          "source": "auto"
+        }
+      ]
+    },
+    {
+      "name": "the highest version of an eid wins; a removed one is gone",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 51000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Old name",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000a",
+          "kind": "section.edit",
+          "ver": 2,
+          "seq": "4",
+          "at": 1600,
+          "take_ms": 5000,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "New name",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000b",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "5",
+          "at": 1700,
+          "take_ms": 25000,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Gone",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000b",
+          "kind": "section.edit",
+          "ver": 2,
+          "seq": "6",
+          "at": 1800,
+          "take_ms": 25000,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Gone",
+            "source": "auto"
+          },
+          "deleted": true
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "New name",
+          "takeNo": 1,
+          "startMs": 5000,
+          "endMs": 50000,
+          "source": "auto"
+        }
+      ]
+    },
+    {
+      "name": "two takes: each take has its own sections and ends",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 21000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r3",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 60000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 2,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r4",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "4",
+          "at": 90000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "5",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "T1",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000b",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "6",
+          "at": 61000,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 2,
+          "data": {
+            "name": "T2",
+            "source": "auto"
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "T1",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 20000,
+          "source": "auto"
+        },
+        {
+          "id": "s0000000b",
+          "name": "T2",
+          "takeNo": 2,
+          "startMs": 0,
+          "endMs": 30000,
+          "source": "auto"
+        }
+      ]
+    },
+    {
+      "name": "a pause is not counted in the take clock",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.pause",
+          "ver": 1,
+          "seq": "2",
+          "at": 11000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r3",
+          "kind": "rec.resume",
+          "ver": 1,
+          "seq": "3",
+          "at": 31000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r4",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "4",
+          "at": 41000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "5",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "All",
+            "source": "auto"
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "All",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 20000,
+          "source": "auto"
+        }
+      ]
+    },
+    {
+      "name": "a held section starts at 0 of the first take that began after it",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 5000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 35000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 2000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {
+            "name": "Held",
+            "source": "manual",
+            "held": true
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "Held",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 30000,
+          "source": "manual"
+        }
+      ]
+    },
+    {
+      "name": "a held section with no take after it is not shown",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 5000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 9000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {
+            "name": "Held",
+            "source": "manual",
+            "held": true
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": []
+    },
+    {
+      "name": "a take with no stop ends at the recording length",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "2",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Open",
+            "source": "auto"
+          },
+          "deleted": false
+        }
+      ],
+      "length": 77000,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "Open",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 77000,
+          "source": "auto"
+        }
+      ]
+    },
+    {
+      "name": "a take with no stop and no length is open ended",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "2",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Open",
+            "source": "auto"
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "Open",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": null,
+          "source": "auto"
+        }
+      ]
+    },
+    {
+      "name": "a section past the end of the take is dropped",
+      "recEvents": [
+        {
+          "eid": "r1",
+          "kind": "rec.start",
+          "ver": 1,
+          "seq": "1",
+          "at": 1000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {},
+          "deleted": false
+        },
+        {
+          "eid": "r2",
+          "kind": "rec.stop",
+          "ver": 1,
+          "seq": "2",
+          "at": 11000,
+          "take_ms": null,
+          "end_ms": null,
+          "take_no": null,
+          "data": {},
+          "deleted": false
+        }
+      ],
+      "events": [
+        {
+          "eid": "s0000000a",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "3",
+          "at": 1500,
+          "take_ms": 0,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "In",
+            "source": "auto"
+          },
+          "deleted": false
+        },
+        {
+          "eid": "s0000000b",
+          "kind": "section.start",
+          "ver": 1,
+          "seq": "4",
+          "at": 1600,
+          "take_ms": 15000,
+          "end_ms": null,
+          "take_no": 1,
+          "data": {
+            "name": "Past",
+            "source": "auto"
+          },
+          "deleted": false
+        }
+      ],
+      "length": null,
+      "expect": [
+        {
+          "id": "s0000000a",
+          "name": "In",
+          "takeNo": 1,
+          "startMs": 0,
+          "endMs": 10000,
+          "source": "auto"
+        }
+      ]
+    }
+  ],
+  "autoAction": [
+    {
+      "name": "the first presenter while recording starts a section",
+      "in": {
+        "enabled": true,
+        "recording": true,
+        "next": "Asha",
+        "lastAutoAt": null,
+        "now": 100000
+      },
+      "expect": {
+        "kind": "start",
+        "name": "Asha"
+      }
+    },
+    {
+      "name": "nobody on air does nothing",
+      "in": {
+        "enabled": true,
+        "recording": true,
+        "next": null,
+        "lastAutoAt": null,
+        "now": 100000
+      },
+      "expect": {
+        "kind": "none"
+      }
+    },
+    {
+      "name": "nothing recording does nothing",
+      "in": {
+        "enabled": true,
+        "recording": false,
+        "next": "Asha",
+        "lastAutoAt": null,
+        "now": 100000
+      },
+      "expect": {
+        "kind": "none"
+      }
+    },
+    {
+      "name": "the switch turned off does nothing",
+      "in": {
+        "enabled": false,
+        "recording": true,
+        "next": "Asha",
+        "lastAutoAt": null,
+        "now": 100000
+      },
+      "expect": {
+        "kind": "none"
+      }
+    },
+    {
+      "name": "a switch within 8 s of an auto start renames",
+      "in": {
+        "enabled": true,
+        "recording": true,
+        "next": "Ben",
+        "lastAutoAt": 95000,
+        "now": 100000
+      },
+      "expect": {
+        "kind": "rename",
+        "name": "Ben"
+      }
+    },
+    {
+      "name": "exactly 8 s later starts a new one",
+      "in": {
+        "enabled": true,
+        "recording": true,
+        "next": "Ben",
+        "lastAutoAt": 92000,
+        "now": 100000
+      },
+      "expect": {
+        "kind": "start",
+        "name": "Ben"
+      }
+    },
+    {
+      "name": "a blank name does nothing",
+      "in": {
+        "enabled": true,
+        "recording": true,
+        "next": "   ",
+        "lastAutoAt": null,
+        "now": 100000
+      },
+      "expect": {
+        "kind": "none"
+      }
+    }
+  ]
+}

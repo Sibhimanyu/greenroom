@@ -148,6 +148,7 @@ select.field { padding-right: 28px; }
 .badge.cloud .icon { width: 14px; height: 14px; color: var(--green-text); }
 .cloudline { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
 .cloudline .num { color: var(--body); font-size: 13px; }
+.badge .sub { font-weight: 600; color: var(--body); white-space: pre; }
 .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
 
 .tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -164,9 +165,10 @@ select.field { padding-right: 28px; }
 .table tr:first-child td { border-top: 0; }
 .table tbody tr:hover td { background: var(--band); }
 .table .ttl { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.table .ttl .th { width: 72px; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--soft2); border: 1px solid var(--line); overflow: hidden; flex: none; position: relative; display: grid; place-items: center; color: var(--faint); }
+.table .ttl .th { width: 112px; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--soft2); border: 1px solid var(--line); overflow: hidden; flex: none; position: relative; display: grid; place-items: center; color: var(--faint); }
 .table .ttl .th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.table .ttl .th .icon { width: 18px; height: 18px; }
+.table .ttl .th .icon { width: 20px; height: 20px; }
+.table .ttl .th .len { position: absolute; right: 4px; bottom: 4px; background: rgba(16, 24, 40, .78); color: #fff; font: 600 11px var(--mono); padding: 0 5px; border-radius: 5px; line-height: 16px; }
 .table a.name { font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
 .table a.name:hover { text-decoration: underline; }
 .table a.name::after { content: ""; position: absolute; inset: 0; }

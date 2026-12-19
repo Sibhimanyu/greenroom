@@ -154,7 +154,8 @@ test('last used words', () => {
 
 test('cloud: cloudInfo labels, the cloud filter and count, the Mac link, sizes, cloud-only', () => {
   const mineShared = { mine: true, sharedCount: 2, owner: { name: 'Ada' }, cloud: { versions: 3 } };
-  assert.deepEqual(R.cloudInfo(mineShared), { label: 'In the cloud', versionsLabel: '3 versions', sharedLabel: 'Shared with 2 people', storedIn: 'Stored in your WorkDrive' });
+  const info = R.cloudInfo(mineShared);
+  assert.deepEqual([info.label, info.versionsLabel, info.sharedLabel, info.storedIn, info.ready], ['In the cloud', '3 versions', 'Shared with 2 people', 'Stored in your WorkDrive', true]);
   assert.equal(R.cloudInfo({ mine: true, sharedCount: 1, cloud: { versions: 1 } }).sharedLabel, 'Shared with 1 person');
   assert.equal(R.cloudInfo({ mine: true, sharedCount: 1, cloud: { versions: 1 } }).versionsLabel, '1 version');
   const other = R.cloudInfo({ mine: false, owner: { name: 'Meera Iyer' }, cloud: { versions: 0 } });
@@ -183,4 +184,45 @@ test('the session video: YouTube first, then the cloud copy, else none; browser 
   assert.equal(R.previewStale(NOW + 60000, NOW), true);
   assert.equal(R.previewStale(undefined, NOW), true);
   assert.match(R.UNPLAYABLE, /Open it in the Greenroom app/);
+});
+
+test('cloud state: the web only draws the server’s state; In the cloud means ready, nothing else', () => {
+  const c = (o) => R.cloudState({ cloud: o });
+  assert.equal(c({ ready: true, state: 'ready' }).label, 'In the cloud');
+  assert.equal(c({ ready: false, state: 'uploading', percent: 42 }).label, 'Uploading 42%');
+  assert.equal(c({ ready: false, state: 'canceled' }).label, 'Upload canceled');
+  assert.equal(c({ ready: false, state: 'failed' }).label, 'Upload didn’t finish');
+  assert.equal(c({ ready: false, state: 'stale' }).label, 'Upload didn’t finish');
+  assert.equal(c({ ready: false, state: 'stale' }).hint, 'Open the Mac app to try again.');
+  assert.equal(c({ ready: false, state: 'pending' }).ready, false);
+  // an update on a ready copy: still in the cloud, with a note; the previous version stays live
+  const upd = c({ ready: true, state: 'uploading', percent: 7 });
+  assert.deepEqual([upd.label, upd.note, upd.ready], ['In the cloud', 'Updating 7%', true]);
+  assert.equal(c({ ready: true, state: 'canceled' }).note, 'Update canceled');
+  assert.equal(c({ ready: true, state: 'failed' }).note, 'Update didn’t finish');
+  assert.equal(R.cloudState({}), null);
+  // the old servers' answers (no state): ready:false is waiting, otherwise in the cloud
+  assert.equal(c({ ready: false }).state, 'pending');
+  assert.equal(c({ versions: 1 }).label, 'In the cloud');
+  assert.equal(R.cloudInfo({ mine: true, cloud: { ready: false, state: 'canceled' } }).storedIn, 'Not in the cloud yet');
+});
+test('cloud filter and count include only ready copies; a first upload or a canceled one is not "In the cloud"', () => {
+  const L = [
+    { id: '1', mine: true, started: 3, cloud: { ready: true, state: 'ready' } },
+    { id: '2', mine: true, started: 2, cloud: { ready: false, state: 'uploading', percent: 10 } },
+    { id: '3', mine: true, started: 1, cloud: { ready: false, state: 'canceled' } },
+    { id: '4', mine: true, started: 0, cloud: { ready: true, state: 'canceled' } },
+  ];
+  assert.deepEqual(R.view(L, { cloud: true }).map((s) => s.id), ['1', '4']);
+  assert.equal(R.counts(L).cloud, 2);
+  assert.equal(R.videoSource({ youtubeId: '', cloud: { ready: false, state: 'uploading' } }), 'none');
+});
+test('thumbnails: YouTube first, then the cloud poster when ready; odd addresses are never used', () => {
+  const poster = '/api/library/sessions/12/thumb?t=abc.def_-';
+  assert.deepEqual(R.thumbSources({ youtubeId: 'M7lc1UVf-VE', cloud: { ready: true, state: 'ready', thumb: poster } }), ['https://i.ytimg.com/vi/M7lc1UVf-VE/mqdefault.jpg', poster]);
+  assert.deepEqual(R.thumbSources({ youtubeId: '', cloud: { ready: true, state: 'ready', thumb: poster } }), [poster]);
+  assert.deepEqual(R.thumbSources({ youtubeId: '', cloud: { ready: false, state: 'uploading', thumb: poster } }), [], 'no picture of a copy that is not there');
+  for (const bad of ['https://evil.example/x.jpg', '//evil.example/x', 'javascript:alert(1)', '/api/library/sessions/12/thumb?t=a b']) assert.deepEqual(R.thumbSources({ cloud: { ready: true, thumb: bad } }), [], bad);
+  assert.deepEqual(R.thumbSources({ cloud: { ready: true, thumb: '/app/demo-thumbs/studio.svg' } }), ['/app/demo-thumbs/studio.svg']);
+  assert.deepEqual(R.thumbSources({}), []);
 });

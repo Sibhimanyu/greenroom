@@ -168,9 +168,12 @@
     vid = null; cloudNote = "";
     if (R.videoSource(s) === "cloud") { mountCloud(box); return box; }
     if (cloudOnly() && !s.youtubeId) {
-      box.append(el("div", { class: "novideo mac" }, el("b", null, "A saved, editable session"),
-        el("p", { class: "muted" }, "Editing and downloading happen in the Greenroom Mac app."),
-        el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app")));
+      const st = R.cloudInfo(s);
+      box.append(st.ready
+        ? el("div", { class: "novideo mac" }, el("b", null, "A saved, editable session"),
+          el("p", { class: "muted" }, "Editing and downloading happen in the Greenroom Mac app."),
+          el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app"))
+        : el("div", { class: "novideo mac" }, el("b", null, st.label), el("p", { class: "muted" }, st.hint)));
       return box;
     }
     const editRow = (placeholder, label) => {
@@ -221,17 +224,25 @@
   function cloudPanel() {
     const s = d.session, c = s.cloud, info = R.cloudInfo(s), now = Date.now();
     const rows = [];
-    if (c.ready) { if (c.size) rows.push(["Size", R.sizeLabel(c.size)]); if (c.updated) rows.push(["Last updated", R.dateTime(c.updated, now)]); } else rows.push(["Status", "Waiting for the Mac app to finish uploading"]);
-    rows.push(["Versions", String(c.versions)]);
-    if (info.sharedLabel) rows.push(["Sharing", info.sharedLabel === "Not shared" ? "Only you" : info.sharedLabel]);
+    // The server's state is the only truth here: a copy that is not committed never reads as stored, and never offers "Open".
+    if (info.ready) {
+      if (c.size) rows.push(["Size", R.sizeLabel(c.size)]);
+      if (c.updated) rows.push(["Last updated", R.dateTime(c.updated, now)]);
+      if (info.note) rows.push(["Update", info.note]);
+    } else rows.push(["Status", info.label]);
+    if (info.ready) rows.push(["Versions", String(c.versions)]);
+    if (info.ready && info.sharedLabel) rows.push(["Sharing", info.sharedLabel === "Not shared" ? "Only you" : info.sharedLabel]);
     const dl = el("dl", null);
     for (const [k, v] of rows) dl.append(el("dt", null, k), el("dd", null, v));
-    const acts = el("div", { class: "acts" }, el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app"));
+    const acts = el("div", { class: "acts" });
+    if (info.ready) acts.append(el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open in the Mac app"));
+    else if (info.state !== "uploading") acts.append(el("a", { class: "btn primary", href: R.openInMacLink(s.id) }, "Open the Mac app to try again"));
     if (s.mine) {
       const del = el("button", { class: "btn danger", type: "button" }, cloudOnly() ? "Delete from the cloud" : "Delete the cloud copy");
       del.addEventListener("click", () => removeDialog(del)); acts.append(del);
     }
-    return el("section", { class: "panel cloudcard", "aria-label": "Cloud copy" }, el("h2", null, info.storedIn), dl, acts, el("p", { class: "hint" }, "Editing and downloading happen in the Greenroom Mac app."));
+    return el("section", { class: "panel cloudcard", "aria-label": "Cloud copy" }, el("h2", null, info.storedIn), dl, acts,
+      el("p", { class: "hint" }, info.ready ? "Editing and downloading happen in the Greenroom Mac app." : info.hint));
   }
   function versionsPanel() {
     const box = el("section", { class: "panel", "aria-label": "Versions" }, heading("Versions"));
@@ -319,7 +330,8 @@
     const c = ctx.content;
     document.title = d.session.title + " - Greenroom";
     const left = el("div", { class: "left" }, videoPanel());
-    if (d.session.cloud) left.append(cloudPanel(), versionsPanel());
+    if (d.session.cloud) left.append(cloudPanel());
+    if (d.session.cloud && R.isReady(d.session)) left.append(versionsPanel());
     c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));
   }
   async function reload() { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id)); if (r.status === 200) d = r.body; return r.status; }

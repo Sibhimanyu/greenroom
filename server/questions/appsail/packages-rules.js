@@ -8,6 +8,8 @@ const LINK_HOURS = 24;
 const crypto = require('node:crypto');
 const { deriveKey } = require('./workdrive-rules');
 const PREVIEW_TTL_MS = 60 * 60 * 1000;   // a preview address works for an hour
+const THUMB_BUCKET_MS = 60 * 60 * 1000;
+const THUMB_MAX_BYTES = 2 * 1024 * 1024;   // a poster is a ~640 px JPEG; anything bigger is not served as a thumbnail
 const CHUNK_BYTES = 32 * 1024 * 1024;     // one answer carries at most this much (the player asks again for the rest)
 
 const isKey = (k) => typeof k === 'string' && KEY_RE.test(k);
@@ -99,10 +101,13 @@ function pickPoster(files) {
   return (files || []).find((f) => f && imageType(f.path) && !f.path.includes('/') && /^(thumbnail|poster|cover|preview)\./i.test(f.path)) || null;
 }
 // The signed preview address: base64url(JSON{s session, f file id, k 'v'|'p', u user id, e email, x expiry}).hmac.
-function signPreview(claims, env, now) {
+// `bucket` (thumbnails): the expiry snaps to the next-but-one hour edge, so every list answer within that hour carries the SAME address
+// and the browser's cache keeps the picture (an address is valid for one to two hours).
+function signPreview(claims, env, now, bucket = false) {
   const key = deriveKey(env, 'preview-hmac');
   if (!key) return null;
-  const body = Buffer.from(JSON.stringify({ ...claims, x: now + PREVIEW_TTL_MS })).toString('base64url');
+  const x = bucket ? (Math.floor(now / THUMB_BUCKET_MS) + 2) * THUMB_BUCKET_MS : now + PREVIEW_TTL_MS;
+  const body = Buffer.from(JSON.stringify({ ...claims, x })).toString('base64url');
   return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url');
 }
 function verifyPreview(ticket, env, now) {
@@ -127,4 +132,4 @@ function previewRange(header) {
   return { start, end: Math.min(end, start + CHUNK_BYTES - 1) };
 }
 
-module.exports = { PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, accessRole, roleName, canEdit, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };
+module.exports = { THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, accessRole, roleName, canEdit, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };

@@ -183,12 +183,23 @@
   // A session card (Home) and the thumbnail it shows: the YouTube picture if there is a video, else a quiet placeholder.
   Shell.thumb = (s, cls) => {
     const box = el("div", { class: cls || "thumb" }, icon("film"));
-    const url = R.thumb(s.youtubeId);
-    if (url) { const img = el("img", { src: url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); img.addEventListener("error", () => img.remove()); box.append(img); }
+    const urls = R.thumbSources(s);
+    if (urls.length) {
+      const img = el("img", { alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+      let i = 0;
+      img.addEventListener("error", () => { if (++i < urls.length) img.src = urls[i]; else img.remove(); });   // a failed picture falls back to the next, then to the icon
+      img.src = urls[0]; box.append(img);
+    }
     return box;
   };
-  // The small "In the cloud" badge (icon and words, so colour is never the only signal); null for a session with no cloud copy.
-  Shell.cloudBadge = (s) => (s && s.cloud ? el("span", { class: "badge cloud" }, icon("cloud"), R.cloudInfo(s).label) : null);
+  // The small cloud badge: the server's state in words and an icon, so colour is never the only signal; null for a session with no cloud copy.
+  Shell.cloudBadge = (s) => {
+    const info = s && R.cloudInfo(s);
+    if (!info) return null;
+    const b = el("span", { class: "badge cloud" + (info.tone === "warn" ? " warn" : "") }, icon(info.tone === "warn" ? "clock" : "cloud"), info.label);
+    if (info.note) b.append(el("span", { class: "sub" }, " · " + info.note));
+    return b;
+  };
   Shell.card = (s, now) => {
     const thumb = Shell.thumb(s);
     const len = R.lengthLabel(s.started, s.ended);

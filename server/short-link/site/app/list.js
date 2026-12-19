@@ -56,14 +56,16 @@
         const act = el("div", { class: "cloudline" });
         if (view === "shared") act.append(el("span", { class: "badge" }, s.hasPackage ? (s.canEdit ? "Can edit" : "Can view") : R.roleLabel(s.role)));
         else if (live) act.append(el("span", { class: "num" }, live));
-        else if (only) act.append(el("span", { class: "num" }, "Saved from the Mac app"));
+        else if (only && info && info.ready) act.append(el("span", { class: "num" }, "Saved from the Mac app"));
         else act.append(el("span", { class: "num" }, s.youtubeId ? "Video added" : "No video yet"));
         if (info) {
           act.append(Sh.cloudBadge(s));
-          if (info.versionsLabel) act.append(el("span", { class: "num" }, info.versionsLabel));
-          if (view !== "shared") act.append(el("span", { class: "num" }, s.sharedCount > 0 ? "Shared with " + s.sharedCount : "Only you"));
+          if (info.ready && info.versionsLabel) act.append(el("span", { class: "num" }, info.versionsLabel));
+          if (info.ready && view !== "shared") act.append(el("span", { class: "num" }, s.sharedCount > 0 ? "Shared with " + s.sharedCount : "Only you"));
         }
         const th2 = Sh.thumb(s, "th");
+        const len = R.lengthLabel(s.started, s.ended);
+        if (len && s.ended) th2.append(el("span", { class: "len" }, len.replace(" min", "m").replace(" h ", "h ").replace(/ h$/, "h")));
         body.append(el("tr", null,
           el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), view === "shared" ? el("div", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null))),
           el("td", { class: "num" }, R.dayLabel(s.started, now), el("span", { class: "muted" }, " · " + R.timeOf(s.started))),

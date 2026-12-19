@@ -1,0 +1,173 @@
+//
+//  ConnectionsStore.swift
+//  Greenroom
+//
+//  Connections on this Mac (docs/specs/connections.md, phase 1). Two jobs:
+//   1. The list for Settings -> Account: Zoom, YouTube and WorkDrive as the Greenroom account holds them.
+//   2. The own-app credentials (Zoom's Meeting SDK and Server-to-Server apps, YouTube's Google app) follow the account. On sign-in
+//      the Mac pulls them and fills its own fields (Keychain through the coordinator, so every local flow works unchanged); when a
+//      field is edited while signed in, the Mac saves them to the account a moment later. If both sides have them and they
+//      differ, nothing is overwritten: the person is asked once (`conflicts`).
+//  The decisions are in ConnectionsRules. Secrets are never logged or shown here.
+//
+import Combine
+import Foundation
+
+@MainActor
+final class ConnectionsStore: ObservableObject {
+    static let shared = ConnectionsStore()
+
+    @Published private(set) var listing: ConnectionsRules.Listing?
+    /// Services whose copies differ and wait for the person's answer.
+    @Published private(set) var conflicts: [ConnectionsRules.Service] = []
+    @Published private(set) var problem: String?
+
+    private weak var coordinator: CoordinatorController?
+    private let session: URLSession
+    private var bag = Set<AnyCancellable>()
+    /// What the account holds, as last pulled or saved: a change is only saved when it differs.
+    private var synced: [ConnectionsRules.Service: ConnectionsRules.Fields] = [:]
+    private var serverCopy: [ConnectionsRules.Service: ConnectionsRules.Fields] = [:]
+    private var pushTask: Task<Void, Never>?
+    private var syncing = false
+
+    init() {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 15
+        session = URLSession(configuration: c)
+    }
+
+    /// Called once by the coordinator: follow its own-app fields and the account's sign-in.
+    func attach(_ coordinator: CoordinatorController) {
+        guard self.coordinator == nil else { return }
+        self.coordinator = coordinator
+        // The publishers fire before the property changes: read one hop later.
+        let changes: [AnyPublisher<Void, Never>] = [
+            coordinator.$sdkClientID.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$sdkClientSecret.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$s2sAccountID.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$s2sClientID.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$s2sClientSecret.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$youtubeClientID.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.$youtubeClientSecret.map { _ in () }.eraseToAnyPublisher(),
+        ]
+        Publishers.MergeMany(changes).dropFirst(changes.count)
+            .receive(on: DispatchQueue.main)
+            .debounce(for: .seconds(1.5), scheduler: DispatchQueue.main)
+            .sink { [weak self] in self?.pushChanges() }
+            .store(in: &bag)
+        AccountStore.shared.$state
+            .map { $0.isSignedInState }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] signedIn in
+                guard let self else { return }
+                if signedIn { Task { await self.sync() } } else { self.reset() }
+            }
+            .store(in: &bag)
+    }
+
+    // MARK: Local fields (the coordinator's, Keychain behind the secrets)
+
+    private func local(_ s: ConnectionsRules.Service) -> ConnectionsRules.Fields {
+        guard let c = coordinator else { return [:] }
+        c.loadSecretsIfNeeded()
+        switch s {
+        case .zoom: return ["sdkClientId": c.sdkClientID, "sdkClientSecret": c.sdkClientSecret, "s2sAccountId": c.s2sAccountID, "s2sClientId": c.s2sClientID, "s2sClientSecret": c.s2sClientSecret]
+        case .youtube: return ["clientId": c.youtubeClientID, "clientSecret": c.youtubeClientSecret]
+        case .workdrive: return [:]
+        }
+    }
+    /// Whether this Mac holds any of the service's own-app fields.
+    func localSet(_ s: ConnectionsRules.Service) -> Bool { !ConnectionsRules.normalized(local(s), s).isEmpty }
+
+    private func fill(_ s: ConnectionsRules.Service, _ f: ConnectionsRules.Fields) {
+        guard let c = coordinator else { return }
+        c.loadSecretsIfNeeded()
+        // Recorded first, so the change this causes is not sent back as an edit.
+        synced[s] = ConnectionsRules.normalized(f, s)
+        switch s {
+        case .zoom:
+            c.sdkClientID = f["sdkClientId"] ?? ""; c.sdkClientSecret = f["sdkClientSecret"] ?? ""
+            c.s2sAccountID = f["s2sAccountId"] ?? ""; c.s2sClientID = f["s2sClientId"] ?? ""; c.s2sClientSecret = f["s2sClientSecret"] ?? ""
+        case .youtube:
+            c.youtubeClientID = f["clientId"] ?? ""; c.youtubeClientSecret = f["clientSecret"] ?? ""
+        case .workdrive: break
+        }
+    }
+
+    // MARK: Network
+
+    private func call(_ path: String, method: String = "GET", json: Data? = nil) async -> (Data, Int)? {
+        guard let r = AccountStore.shared.request(path, method: method, json: json),
+              let (d, resp) = try? await session.data(for: r) else { return nil }
+        return (d, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// The list (Settings opens, or after a change).
+    func refresh() async {
+        guard AccountStore.shared.isSignedIn, let (d, st) = await call("/api/account/connections") else { return }
+        if let l = ConnectionsRules.decodeList(d, status: st) { listing = l }
+    }
+
+    /// Sign-in and launch: pull the account's own apps and decide per service.
+    func sync() async {
+        guard AccountStore.shared.isSignedIn, coordinator != nil, !syncing else { return }
+        syncing = true; defer { syncing = false }
+        await refresh()
+        guard let (d, st) = await call("/api/account/connections/own-app"), let pulled = ConnectionsRules.decodePull(d, status: st) else { return }
+        for (s, server) in pulled {
+            serverCopy[s] = server
+            switch ConnectionsRules.decide(local: local(s), server: server, s) {
+            case .nothing: synced[s] = server
+            case .fillLocal(let f): fill(s, f)
+            case .upload(let f): await save(s, f)
+            case .ask: synced[s] = nil; if !conflicts.contains(s) { conflicts.append(s) }
+            }
+        }
+    }
+
+    private func save(_ s: ConnectionsRules.Service, _ f: ConnectionsRules.Fields) async {
+        let n = ConnectionsRules.normalized(f, s)
+        guard let (_, st) = await call("/api/account/connections/\(s.rawValue)/own-app", method: "POST", json: ConnectionsRules.pushBody(n, s)) else {
+            problem = "Couldn\u{2019}t save your own \(s.title) app to your account. It will try again after your next change."
+            return
+        }
+        if st == 200 { synced[s] = n; problem = nil; await refresh() }
+        else { problem = st == 503 ? "Saving your own app to your account isn\u{2019}t set up on the server yet." : "Couldn\u{2019}t save your own \(s.title) app to your account." }
+    }
+
+    /// A field was edited: save what differs from the account's copy (never while a question is open, never before the first pull).
+    private func pushChanges() {
+        guard AccountStore.shared.isSignedIn, coordinator != nil else { return }
+        pushTask?.cancel()
+        pushTask = Task { [weak self] in
+            guard let self else { return }
+            for s in ConnectionsRules.Service.allCases where s.hasOwnApp {
+                guard !conflicts.contains(s), let have = synced[s] else { continue }
+                let now = ConnectionsRules.normalized(local(s), s)
+                if now != have { await save(s, now) }
+            }
+        }
+    }
+
+    // MARK: The answer to a conflict
+
+    func useAccount(_ s: ConnectionsRules.Service) {
+        if let f = serverCopy[s] { fill(s, f) }
+        conflicts.removeAll { $0 == s }
+    }
+    func keepThisMac(_ s: ConnectionsRules.Service) {
+        conflicts.removeAll { $0 == s }
+        let f = local(s)
+        Task { await save(s, f) }
+    }
+
+    private func reset() {
+        pushTask?.cancel(); synced = [:]; serverCopy = [:]; conflicts = []; listing = nil; problem = nil
+    }
+}
+
+private extension AccountStore.State {
+    var isSignedInState: Bool { if case .signedIn = self { return true }; return false }
+}

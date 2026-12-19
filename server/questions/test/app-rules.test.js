@@ -304,3 +304,14 @@ test('zoom and the ruler: fit, zoom keeps the point under the cursor, never past
   const t = R.rulerTicks({ start: 0, end: 600 }); assert.equal(t.step, 120); assert.deepEqual(t.ticks.map((x) => x.label), ['0:00', '2:00', '4:00', '6:00', '8:00', '10:00']);
   assert.equal(R.rulerTicks({ start: 3590, end: 3650 }).ticks[0].t % R.rulerTicks({ start: 3590, end: 3650 }).step, 0);
 });
+
+test('connections: status words, own-app progress and the patch from a form', () => {
+  const R = require('../../short-link/site/app/rules.js');
+  assert.deepEqual(R.connectionStatus({ id: 'workdrive', connected: true }), { tone: 'on', text: 'Connected' });
+  assert.equal(R.connectionStatus({ id: 'workdrive', connected: false, configured: false }).text, 'Not set up on the server');
+  assert.equal(R.connectionStatus({ id: 'zoom', ownApp: { set: false } }).text, 'Coming soon');
+  assert.equal(R.connectionStatus({ id: 'youtube', ownApp: { set: true } }).tone, 'on');
+  assert.equal(R.ownAppProgress({ fields: { a: { set: true }, b: { set: false }, c: { set: true } } }), '2 of 3 saved');
+  assert.equal(R.ownAppProgress({ fields: { a: { set: false } } }), '');
+  assert.deepEqual(R.ownAppPatch({ a: ' x ', b: '  ', c: 5 }, ['d']), { a: 'x', d: '' });
+});

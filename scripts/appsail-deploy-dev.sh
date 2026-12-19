@@ -6,7 +6,8 @@
 # REPLACES the variables set in the console (catalyst-appsail skill, appsail-deploy.md). The secrets must not be in git, so
 # they are read from a gitignored file, merged into app-config.json for the deploy only, and the committed file is put back
 # afterwards (also when the deploy fails). File: scripts/appsail-dev.env (gitignored), one NAME=value per line:
-#   ZOHO_CLIENT_ID=...   ZOHO_CLIENT_SECRET=...   WORKDRIVE_TOKEN_KEY=...   (optional: PUBLIC_ORIGIN=...)
+#   ZOHO_CLIENT_ID=...   ZOHO_CLIENT_SECRET=...   WORKDRIVE_TOKEN_KEY=...   CONNECTIONS_KEY=... (32 random bytes, base64:
+#   `openssl rand -base64 32`; encrypts the own-app credentials vault, docs/specs/connections.md)   (optional: PUBLIC_ORIGIN=...)
 # Without the file the deploy refuses, because it would wipe the variables the server needs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,7 +15,7 @@ ENV_FILE="${APPSAIL_DEV_ENV:-$ROOT/scripts/appsail-dev.env}"
 CONFIG="$ROOT/server/questions/appsail/app-config.json"
 if [ ! -s "$ENV_FILE" ]; then
   echo "error: $ENV_FILE is missing. A deploy replaces the console's environment variables, so put ZOHO_CLIENT_ID," >&2
-  echo "ZOHO_CLIENT_SECRET and WORKDRIVE_TOKEN_KEY there (one NAME=value per line; the file is gitignored)." >&2
+  echo "ZOHO_CLIENT_SECRET, WORKDRIVE_TOKEN_KEY and CONNECTIONS_KEY there (one NAME=value per line; the file is gitignored)." >&2
   exit 1
 fi
 "$ROOT/scripts/appsail-site.sh"

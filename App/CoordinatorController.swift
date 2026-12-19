@@ -1741,6 +1741,7 @@ final class CoordinatorController: ObservableObject {
             savedSettingSubscriptions = Self.boundSettings.map { $0.observe(self, defaults) }   // after every load above: loading is not a change
             preview.connect(self)
             Self.shared = self
+            ConnectionsStore.shared.attach(self)   // own-app credentials follow the Greenroom account (connections.md)
             installStopVideoHooks()
             observeDisplays()
             installProjectorTracking()

@@ -268,12 +268,12 @@ private struct RecordingControlBarView: View {
                     coordinator.toggleSelfView()
                 }
             }
-            // The notes bar: the same action and window as the menu bar's Show Notes.
+            // The feedback bar: the same action and window as the menu bar's Show Feedback.
             BarLabelledButton(
-                symbol: "note.text", title: "Notes", width: L.notes, on: SidePanelRules.notesOpen(barWanted: notes.effectiveEnabled, inPanel: notes.inPanel),
-                help: MeetingBarModel.help(notes.effectiveEnabled ? "Close the notes bar" : "Open the notes bar",
+                symbol: "note.text", title: "Feedback", width: L.notes, on: SidePanelRules.notesOpen(barWanted: notes.effectiveEnabled, inPanel: notes.inPanel),
+                help: MeetingBarModel.help(notes.effectiveEnabled ? "Close the feedback bar" : "Open the feedback bar",
                                            .toggleNotes, bindings),
-                spoken: notes.effectiveEnabled ? "Close the notes bar" : "Open the notes bar") {
+                spoken: notes.effectiveEnabled ? "Close the feedback bar" : "Open the feedback bar") {
                 notes.toggle()
             }
             .unavailable(because: notes.openBlockReason)

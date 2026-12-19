@@ -209,7 +209,7 @@
     const len = R.lengthLabel(s.started, s.ended);
     if (len && s.ended) thumb.append(el("span", { class: "len" }, len.replace(" min", "m").replace(" h ", "h ").replace(/ h$/, "h")));
     const chips = el("div", { class: "chips" });
-    if (s.noteCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.noteCount, "note") }, icon("note"), String(s.noteCount), el("span", { class: "sr" }, s.noteCount === 1 ? " note" : " notes")));
+    if (s.noteCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.noteCount, "piece of feedback", "pieces of feedback") }, icon("note"), String(s.noteCount), el("span", { class: "sr" }, s.noteCount === 1 ? " piece of feedback" : " pieces of feedback")));
     if (s.questionCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.questionCount, "question") }, icon("help"), String(s.questionCount), el("span", { class: "sr" }, s.questionCount === 1 ? " question" : " questions")));
     if (s.hasPackage) chips.append(el("span", { class: "badge" }, s.canEdit ? "Can edit" : "Can view"));
     if (s.cloud) chips.append(Shell.cloudBadge(s));

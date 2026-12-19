@@ -204,9 +204,9 @@ enum MeetingBarModel {
     /// Notes: lit while the notes bar is open.
     static func notesCell(open: Bool, _ bindings: ShortcutBindings) -> IconCell {
         IconCell(symbol: "note.text",
-                 help: help(open ? "Hide your notes bar" : "Show your notes bar: your plan and notes, only you see it",
+                 help: help(open ? "Hide your feedback bar" : "Show your feedback bar: your plan and feedback, only you see it",
                             .toggleNotes, bindings),
-                 spoken: open ? "Hide notes" : "Show notes", on: open)
+                 spoken: open ? "Hide feedback" : "Show feedback", on: open)
     }
 
     /// The one camera button (owner, 2026-11-25: the Zoom video button and the bubble cell merged).

@@ -187,7 +187,7 @@ enum MenuBarModel {
                                     state.videoStopped ? VisibilitySymbol.cameraOn.name : VisibilitySymbol.videoStopped.name,
                                     key(.toggleVideoStopped)))
             }
-            tools.append(action(.toggleNotes, state.notesShown ? "Hide Notes" : "Show Notes",
+            tools.append(action(.toggleNotes, state.notesShown ? "Hide Feedback" : "Show Feedback",
                                 "note.text", key(.toggleNotes)))
             if state.layoutToolsAvailable {
                 tools.append(action(.snapBack, "Snap Windows Back",

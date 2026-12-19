@@ -107,10 +107,10 @@ final class MeetingBarModelTests: XCTestCase {
         let closed = M.notesCell(open: false, none), open = M.notesCell(open: true, none)
         XCTAssertEqual(closed.symbol, "note.text")
         XCTAssertFalse(closed.on)
-        XCTAssertTrue(closed.help.hasPrefix("Show your notes bar"))
+        XCTAssertTrue(closed.help.hasPrefix("Show your feedback bar"))
         XCTAssertTrue(open.on)
-        XCTAssertEqual(open.help, "Hide your notes bar")
-        XCTAssertEqual(open.spoken, "Hide notes")
+        XCTAssertEqual(open.help, "Hide your feedback bar")
+        XCTAssertEqual(open.spoken, "Hide feedback")
     }
 
     func testIconCellsHelpNameTheBoundKey() {

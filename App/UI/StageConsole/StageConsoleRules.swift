@@ -245,7 +245,7 @@ enum StageConsoleRules {
 
     static let connectScreenReason = "Connect a second screen first."
     static let extendScreenReason = "Set the room display to extended (not mirrored) first."
-    static let noNoteReason = "Type a note first."
+    static let noNoteReason = "Type feedback first."
     static func noteReason(draft: String) -> String? {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noNoteReason : nil
     }

@@ -330,7 +330,7 @@
       }
     } else {
       box.append(el("div", { class: "novideo" }, el("b", null, "Video not uploaded yet"),
-        owner ? el("p", { class: "muted" }, "Upload the recording to YouTube (Unlisted works), then paste the link here. Notes with a take time will jump to that moment.") : el("p", { class: "muted" }, "The host has not added the video yet."),
+        owner ? el("p", { class: "muted" }, "Upload the recording to YouTube (Unlisted works), then paste the link here. Feedback with a take time will jump to that moment.") : el("p", { class: "muted" }, "The host has not added the video yet."),
         owner ? el("div", null, ...editRow("Paste a YouTube link", "Add a YouTube link")) : null));
     }
     return box;
@@ -435,7 +435,7 @@
     const time = placed ? R.clock(it.seek) : R.timeOf(it.at);
     const span = placed && it.end !== null && it.end !== undefined ? R.spanLabel(it.seek, it.end) : "";
     const extra = it.kind === "note" ? [R.emoji(it.reactions)].filter(Boolean) : it.kind === "question" ? [it.votes ? R.plural(it.votes, "vote") : "", it.answered ? "answered" : ""].filter(Boolean) : [];
-    const kindWord = it.kind === "note" ? (span ? "Note section" : "Note") : it.kind === "question" ? "Question" : "Clip";
+    const kindWord = it.kind === "note" ? (span ? "Feedback section" : "Feedback") : it.kind === "question" ? "Question" : "Clip";
     const kids = [el("span", { class: "tm", title: placed ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, kindWord + (span ? " · " + span : "")), el("span", { class: "x" }, it.text),
       el("span", { class: "m" }, (it.kind === "clip" ? [] : [it.who + (it.role ? " (" + it.role + ")" : "")]).concat(extra).filter(Boolean).join(" · "))];
     if (!placed && it.why) kids.push(el("span", { class: "why" }, "Not on the timeline: " + it.why));
@@ -466,7 +466,7 @@
     if (tab === "timeline" || tab === "questions" || tab === "notes" || tab === "clips") {
       const kind = { questions: "question", notes: "note", clips: "clip" }[tab];
       const all = R.timeline(d).filter((x) => tab === "timeline" || x.kind === kind);
-      if (!all.length) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No notes were saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No notes, questions or clips were saved for this session.");
+      if (!all.length) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
       for (const it of all) wrap.append(itemNode(it, canSeek));
       if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Select an item to jump the video to it. Items with a time of day have no place in the video."));
     } else if (tab === "messages") {
@@ -491,7 +491,7 @@
     return wrap;
   }
   function tabsPanel() {
-    if (cloudOnly()) return el("section", { class: "panel", "aria-label": "Session content" }, el("div", { class: "tabbody" }, el("p", { class: "none" }, "This session has no live-room notes or questions; it is a saved editable session.")));
+    if (cloudOnly()) return el("section", { class: "panel", "aria-label": "Session content" }, el("div", { class: "tabbody" }, el("p", { class: "none" }, "This session has no live-room feedback or questions; it is a saved editable session.")));
     const tabs = R.tabs(d);
     if (!tabs.some((t) => t.id === activeTab)) activeTab = "timeline";
     const bar = el("div", { class: "tabsbar", role: "tablist", "aria-label": "Session content" });

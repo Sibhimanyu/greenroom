@@ -202,7 +202,7 @@ struct CloudSessionPage: View {
                 remoteVersions
                 RendersSection(sessionID: row.id)
                 if let d = detail { notes(d) } else if failed {
-                    Label("Couldn\u{2019}t read the notes and questions. Check your connection and try again.", systemImage: "exclamationmark.triangle.fill")
+                    Label("Couldn\u{2019}t read the feedback and questions. Check your connection and try again.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(Brand.netText)
                 }
             }
@@ -290,9 +290,9 @@ struct CloudSessionPage: View {
         }
         if d.entries.isEmpty {
             if row.hasPackage {
-                Text("This is a saved editable session, so it has no live notes or questions.").foregroundStyle(.secondary)
+                Text("This is a saved editable session, so it has no live feedback or questions.").foregroundStyle(.secondary)
             } else {
-                Text("No notes or questions were saved for this session.").foregroundStyle(.secondary)
+                Text("No feedback or questions were saved for this session.").foregroundStyle(.secondary)
             }
         } else {
             VStack(alignment: .leading, spacing: 0) {

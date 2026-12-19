@@ -79,7 +79,7 @@ struct CrewNotesThread: View {
             Image(systemName: "face.smiling").font(.system(size: 11)).foregroundStyle(.secondary)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help("React to this note")
+        .help("React to this feedback")
     }
 
     private func toggle(_ line: NoteLine, _ key: String, on: Bool) {
@@ -219,7 +219,7 @@ struct CrewTabs: View {
     let unread: Int
     var body: some View {
         HStack(spacing: 10) {
-            tab("Notes", on: !showsMessages) { showsMessages = false }
+            tab("Feedback", on: !showsMessages) { showsMessages = false }
             tab("Messages", on: showsMessages, badge: CrewMessagesRules.badge(unread)) { showsMessages = true }
         }
     }

@@ -431,9 +431,9 @@ test('the Top / New switch and vote counts exist only while everyone sees all qu
 test('notes need an open take (rolling or paused)', () => {
   assert.strictEqual(R.notesBlock({ recording: true, paused: false, saving: false }), null);
   assert.strictEqual(R.notesBlock({ recording: true, paused: true, saving: false }), null);
-  assert.strictEqual(R.notesBlock({ recording: false }), 'Start recording to add notes.');
-  assert.strictEqual(R.notesBlock({ recording: false, saving: true }), 'Start recording to add notes.');
-  assert.strictEqual(R.notesBlock(null), 'Start recording to add notes.');
+  assert.strictEqual(R.notesBlock({ recording: false }), 'Start recording to add feedback.');
+  assert.strictEqual(R.notesBlock({ recording: false, saving: true }), 'Start recording to add feedback.');
+  assert.strictEqual(R.notesBlock(null), 'Start recording to add feedback.');
 });
 
 test('Clip: the tile says why it is off, a Mac without Clip says so, and the sheet offers 1, 2 and 5 minutes', () => {
@@ -754,7 +754,7 @@ test('K5.2 the Mac offline: nothing known counts as online; controls and tiles f
   assert.ok(needs.every((t) => !t.enabled && t.help === R.MAC_WAIT), 'every tile that needs the Mac is faded and says why');
   assert.strictEqual(tiles.find((t) => t.id === 'note').enabled, true, 'notes keep working');
   assert.ok(R.tiles(st, true).tiles.find((t) => t.id === 'joincard').enabled);
-  assert.match(R.MAC_OFFLINE, /Notes and messages still save/);
+  assert.match(R.MAC_OFFLINE, /Feedback and messages still save/);
 });
 
 test('K6.1 an action: busy until received, quiet until done; no received in 5 s is lost; 20 s after received is a timeout', () => {
@@ -804,6 +804,8 @@ test('two interfaces: nav, tabs, home and the picture per role', () => {
   const ids = (l) => l.map((i) => i.id);
   assert.deepStrictEqual(ids(R.navItems('operator')), ['stage', 'questions', 'notes', 'messages', 'crew']);
   assert.deepStrictEqual(ids(R.navItems('moderator')), ['overview', 'questions', 'notes', 'messages', 'crew']);
+  assert.strictEqual(R.navItems('operator').find((i) => i.id === 'notes').label, 'Feedback');
+  assert.strictEqual(R.tabItems('moderator').find((i) => i.id === 'notes').label, 'Feedback');
   assert.deepStrictEqual(ids(R.tabItems('operator')), ['stage', 'questions', 'notes', 'more']);
   assert.deepStrictEqual(ids(R.tabItems('moderator')), ['overview', 'questions', 'notes', 'messages', 'crew']);
   assert.strictEqual(R.homePage('operator'), 'stage'); assert.strictEqual(R.homePage('moderator'), 'overview');

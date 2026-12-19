@@ -138,8 +138,8 @@ struct ZoomPageContent: View {
             Section("During the meeting") {
                 Toggle("Copy the invite link when a meeting starts", isOn: $copyInviteOnStart)
                     .help("The link goes on the clipboard as the meeting goes live, ready to paste into a message.")
-                Toggle("Open notes when a session starts", isOn: $notesOnStart)
-                    .help("Notes are timed to the recording and saved with the session. You can still open or close them during a session.")
+                Toggle("Open feedback when a session starts", isOn: $notesOnStart)
+                    .help("Feedback is timed to the recording and saved with the session. You can still open or close them during a session.")
                 Toggle("Hide my own tile", isOn: $hideSelfView)
                     .help("Your own video is left out of the meeting you see. Everyone still sees you.")
             }

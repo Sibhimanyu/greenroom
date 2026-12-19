@@ -16,7 +16,7 @@ import Foundation
 
 enum NotesRules {
 
-    static let startRecordingReason = "Start recording to add notes."
+    static let startRecordingReason = "Start recording to add feedback."
 
     /// Why a note or marker cannot be taken now; nil when the take is open (rolling or paused).
     static func block(_ phase: RecordingPhase) -> String? {
@@ -34,5 +34,5 @@ enum NotesRules {
     }
 
     /// What the notes box says before anything is typed: where the note will land.
-    static func prompt(clock: String) -> String { "Type a note. It is saved with the recording at \(clock)." }
+    static func prompt(clock: String) -> String { "Type feedback. It is saved with the recording at \(clock)." }
 }

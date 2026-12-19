@@ -226,6 +226,8 @@ struct RecordingsView: View {
     /// The work in the rail's last card. Everything that happened in the take is one list: the Timeline (R63).
     enum Tab: String, CaseIterable {
         case timeline = "Timeline"
+        /// The written feedback and the crew's timed feedback in one section (owner, 2026-12-19).
+        case feedback = "Feedback"
         case transcript = "Transcript"
         /// Every video of the session in one list, each take's clips under it
         /// (docs/specs/editor-redesign.md R7). A click plays it.
@@ -237,7 +239,7 @@ struct RecordingsView: View {
 
         var isAvailable: Bool {
             switch self {
-            case .timeline: return true
+            case .timeline, .feedback: return true
             // Analyse writes analysis-transcript.txt, so this tab can be filled
             // even when Cues is held back.
             case .transcript, .takesAndClips, .voices: return true
@@ -1039,7 +1041,7 @@ struct RecordingsView: View {
                 Image(systemName: session.sessionKind.symbol)
                     .font(.system(size: 28, weight: .light))
                     .foregroundStyle(.tertiary)
-                Text("No recording here any more. The notes, transcript and report still are.")
+                Text("No recording here any more. The feedback, transcript and report still are.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -1085,6 +1087,8 @@ struct RecordingsView: View {
     /// The side card's content: Timeline, Transcript, Takes and clips, Voices, Links.
     @ViewBuilder private func work(for session: Session) -> some View {
         switch currentTab(for: session) {
+        case .feedback:
+            feedbackDetail(for: session)
         case .transcript where Tab.transcript.isAvailable:
             if let folder = session.folder {
                 if FileManager.default.fileExists(atPath: SessionSummary.transcriptURL(in: folder).path) {
@@ -1230,18 +1234,48 @@ struct RecordingsView: View {
     /// The Timeline tab (R63): clips, notes, chat, reactions and the take's scene, share and pause moments as one
     /// time-ordered list. Notes are Screenroom's, and belong to the take that was analysed; the rest are this take's own.
     private func timelineDetail(for session: Session) -> some View {
+        timelinePanel(for: session, feedbackOnly: false)
+    }
+
+    /// The Feedback tab (owner, 2026-12-19): the written feedback (Get feedback, its state, summary, report and
+    /// settings) over the crew's timed feedback, the Timeline's panel narrowed to feedback entries.
+    private func feedbackDetail(for session: Session) -> some View {
+        let model = inspectorModel(session)
+        let actions = inspectorActions(session)
+        let notesApply = session.folder != nil && review.selected?.folder == session.folder && !review.selectionMismatch
+        let writing: FeedbackWriting
+        switch model.analyse {
+        case .unavailable(let why): writing = .unavailable(why)
+        case .ready(let engine, _): writing = .ready(engine: engine)
+        case .running(let step, _, _): writing = .running(step: step)
+        case .busy: writing = .busy
+        case .analysed(let engine, let when, _): writing = .analysed(engine: engine, when: when)
+        }
+        return SessionFeedbackPanel(writing: writing, summary: model.summary, caveat: model.summaryCaveat,
+                                    crewCount: notesApply ? review.notes.count : 0,
+                                    onGet: actions.analyse,
+                                    onProgress: { review.toggleProgressFromToolbar() },
+                                    onOpenReport: actions.openReport,
+                                    onSettings: actions.openAnalysisSetup) {
+            timelinePanel(for: session, feedbackOnly: true)
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private func timelinePanel(for session: Session, feedbackOnly: Bool) -> some View {
         let clips = selection?.clips ?? []
         let notesApply = session.folder != nil && review.selected?.folder == session.folder
             && !review.selectionMismatch
         let notes = notesApply ? review.notes : []
         let entries = SessionTimelineRules.merge(
-            clips: clips.map {
+            clips: feedbackOnly ? [] : clips.map {
                 TimelineClipInput(id: "c-\($0.id.uuidString)", at: $0.startSeconds, label: $0.durationLabel)
             },
             notes: notes.map { TimelineNoteInput(id: "n-\($0.id.uuidString)", atMs: $0.atMs, text: NoteByline.words(of: $0),
                                                   by: NoteByline.line(for: $0, live: false).byline) },
-            chat: takeChat, reactions: takeReactions, layerEvents: takeLayerEvents(), edits: timelineEdits,
-            questions: QuestionTrack.read(takeContents?.questions ?? [], takeEnd: duration))
+            chat: feedbackOnly ? [] : takeChat, reactions: feedbackOnly ? [] : takeReactions,
+            layerEvents: feedbackOnly ? [] : takeLayerEvents(), edits: timelineEdits,
+            questions: feedbackOnly ? QuestionTrack() : QuestionTrack.read(takeContents?.questions ?? [], takeEnd: duration))
         let exported = Set(clips.filter { clip in selection.map { SessionClipExporter.isExported(clip, from: $0.url) } ?? false }
             .map { "c-\($0.id.uuidString)" })
         return SessionTimelinePanel(
@@ -1250,7 +1284,8 @@ struct RecordingsView: View {
             exporting: exporting,
             canAddNotes: notesApply,
             disabledReason: session.folder == nil ? "No session folder"
-                : review.selectionMismatch ? "Notes belong to another take" : "Add a note here",
+                : review.selectionMismatch ? "Feedback belongs to another take" : "Add feedback here",
+            emptyLine: feedbackOnly ? "No feedback yet. Add it below; it saves with the recording." : SessionTimelineRules.emptyLine,
             playhead: playhead,
             isPlaying: isPlaying,
             exportedClipIDs: exported,
@@ -1287,7 +1322,7 @@ struct RecordingsView: View {
             },
             onExportAll: { if let selection { exportAll(for: selection) } },
             overlaysBurnedIn: takeLayout?.overlaysBurnedIn ?? true,
-            exportNote: overlayBurn == nil ? nil : OverlayPlaybackRules.exportNote)
+            exportNote: feedbackOnly || overlayBurn == nil ? nil : OverlayPlaybackRules.exportNote)
     }
 
     /// The take's scene cuts, shares and pauses, when it kept its layers.

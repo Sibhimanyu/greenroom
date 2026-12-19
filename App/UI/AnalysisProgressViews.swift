@@ -154,7 +154,7 @@ struct AnalysisProgressPopover: View {
             }
 
             HStack {
-                Text("Stopping keeps the steps that finished. Your recording and notes are never touched.")
+                Text("Stopping keeps the steps that finished. Your recording and feedback are never touched.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

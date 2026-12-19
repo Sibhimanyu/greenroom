@@ -171,7 +171,7 @@ enum AccountRules {
     }
 
     struct Entry: Equatable, Identifiable {
-        enum Kind: String { case note = "Note", question = "Question" }
+        enum Kind: String { case note = "Feedback", question = "Question" }
         var id: String
         var kind: Kind
         var who: String

@@ -110,34 +110,34 @@ final class SessionDetailRulesTests: XCTestCase {
 
     // Spec: studio-recording R63.1
     func testOneTakeAndNoClipsKeepsTimelineAndTranscript() {
-        XCTAssertEqual(tabs(), ["Timeline", "Transcript"])
+        XCTAssertEqual(tabs(), ["Timeline", "Feedback", "Transcript"])
     }
 
     func testTwoTakesShowTheOneList() {
-        XCTAssertEqual(tabs(takes: 2), ["Timeline", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 2), ["Timeline", "Feedback", "Transcript", "Takes and clips"])
     }
 
     func testATakeAndAClipShowBothSoThereIsAWayBackToTheTake() {
-        XCTAssertEqual(tabs(takes: 1, clips: 1), ["Timeline", "Transcript", "Takes and clips"])
-        XCTAssertEqual(tabs(takes: 2, clips: 3), ["Timeline", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 1, clips: 1), ["Timeline", "Feedback", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 2, clips: 3), ["Timeline", "Feedback", "Transcript", "Takes and clips"])
     }
 
     func testClipsOnlyStillShowsTheOneList() {
-        XCTAssertEqual(tabs(takes: 0, clips: 2), ["Timeline", "Transcript", "Takes and clips"])
-        XCTAssertEqual(tabs(takes: 0, clips: 1), ["Timeline", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 0, clips: 2), ["Timeline", "Feedback", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 0, clips: 1), ["Timeline", "Feedback", "Transcript", "Takes and clips"])
     }
 
     // Spec: studio-recording R63.1
     func testTimelineReplacesNotesAndChatAndVoicesStaysAfterTheList() {
         let shown = SessionDetailRules.sideTabs(takeCount: 2, clipCount: 0, showsLinks: true, hasVoices: true)
-        XCTAssertEqual(shown.map(\.rawValue), ["Timeline", "Transcript", "Takes and clips", "Voices", "Links"])
+        XCTAssertEqual(shown.map(\.rawValue), ["Timeline", "Feedback", "Transcript", "Takes and clips", "Voices", "Links"])
         XCTAssertFalse(shown.map(\.rawValue).contains("Notes"))
         XCTAssertFalse(shown.map(\.rawValue).contains("Chat"))
     }
 
     func testLinksStaysLastWhenShown() {
-        XCTAssertEqual(tabs(takes: 1, clips: 1, links: true), ["Timeline", "Transcript", "Takes and clips", "Links"])
-        XCTAssertEqual(tabs(links: true), ["Timeline", "Transcript", "Links"])
+        XCTAssertEqual(tabs(takes: 1, clips: 1, links: true), ["Timeline", "Feedback", "Transcript", "Takes and clips", "Links"])
+        XCTAssertEqual(tabs(links: true), ["Timeline", "Feedback", "Transcript", "Links"])
     }
 
     func testAGoneTabFallsBackToTheFirst() {
@@ -255,5 +255,36 @@ final class SessionDetailRulesTests: XCTestCase {
         XCTAssertEqual(h(nil), 200, "double-click on the handle goes back to natural")
         XCTAssertNil(SessionDetailRules.storedManual(0))
         XCTAssertEqual(SessionDetailRules.storedManual(240), 240)
+    }
+}
+
+// Owner, 2026-12-19: crew Notes and the written analysis are one section, Feedback.
+final class SessionFeedbackRulesTests: XCTestCase {
+    func testFeedbackSitsRightAfterTheTimelineAndNotesIsGone() {
+        let shown = SessionDetailRules.sideTabs(takeCount: 1, clipCount: 0, showsLinks: false).map(\.rawValue)
+        XCTAssertEqual(shown.prefix(2), ["Timeline", "Feedback"])
+        XCTAssertFalse(shown.contains("Notes"))
+    }
+
+    func testTheCrewCountSaysPiecesOfFeedbackAndNeverNotes() {
+        XCTAssertEqual(SessionFeedbackRules.crewCount(0), "None yet")
+        XCTAssertEqual(SessionFeedbackRules.crewCount(1), "1 piece of feedback")
+        XCTAssertEqual(SessionFeedbackRules.crewCount(4), "4 pieces of feedback")
+    }
+
+    func testTheWrittenHalfSaysWhoWritesItOrWhyNobodyCan() {
+        XCTAssertEqual(SessionFeedbackRules.statusLine(.unavailable("Nothing to get feedback on")), "Nothing to get feedback on")
+        XCTAssertTrue(SessionFeedbackRules.statusLine(.ready(engine: "On this Mac")).hasPrefix("Not written yet. On this Mac writes it"))
+        XCTAssertEqual(SessionFeedbackRules.statusLine(.analysed(engine: "On this Mac", when: Date())), "Written by On this Mac")
+        XCTAssertEqual(SessionFeedbackRules.statusLine(.busy), SessionFeedbackRules.busyLine)
+    }
+
+    func testNoVisibleWordHereIsNotesOrAnEmDash() {
+        let words = [SessionFeedbackRules.writtenHeading, SessionFeedbackRules.crewHeading, SessionFeedbackRules.busyLine,
+                     SessionFeedbackRules.settingsButton, SessionFeedbackRules.statusLine(.ready(engine: "x"))]
+        for w in words {
+            XCTAssertFalse(w.lowercased().contains("note"), w)
+            XCTAssertFalse(w.contains("\u{2014}"), w)
+        }
     }
 }

@@ -60,7 +60,8 @@ test('saving: the owner, the title, the crew with emails from the service, acces
   assert.equal(row.title, 'Optics, week 3'); assert.equal(row.code, '123456');
   const crew = JSON.parse(row.crew);
   assert.deepEqual(crew.map((c) => [c.name, c.role, c.email || null]), [['Bo', 'operator', 'bo@x.org'], ['Cy', 'moderator', 'cy@x.org'], ['Guest', 'moderator', null], ['Walk-in', 'moderator', null]]);
-  assert.deepEqual(s.backend.tables.LibAccess.map((a) => [a.email, a.role]), [['ada@x.org', 'owner'], ['bo@x.org', 'crew'], ['cy@x.org', 'crew']]);
+  assert.deepEqual(s.backend.tables.LibAccess.map((a) => [a.email, a.role]), [['ada@x.org', 'owner'], ['bo@x.org', 'editor'], ['cy@x.org', 'crew']]);
+  assert.ok(s.backend.tables.LibAccess.every((a) => a.email !== 'bo@x.org' || a.role === 'editor'), 'an operator gets Can edit; a moderator stays Can view');
   // Saving again (the same visit) updates, never doubles, and keeps a video once known.
   await s.call(ADA, 'POST', `/api/library/sessions/${r.body.id}/video`, { headers: PAGE, body: { youtube: 'https://youtu.be/dQw4w9WgXcQ' } });
   const again = await s.save(ADA, { title: 'Renamed' });

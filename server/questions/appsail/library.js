@@ -102,9 +102,14 @@ function makeLibrary({ auth, libFor, crewFor = () => [], packages = null, clock 
     let id, stored = 'datastore';
     if (have) { id = have.id; await lib.update('LibSession', id, { ...row, youtube_id: yt || have.youtube_id || '' }); } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
     // Access: the owner and every signed-in crew member. Invited people stay; nobody is added twice.
-    const wanted = [[row.owner_email, 'owner'], ...crew.filter((c) => c.email).map((c) => [c.email, 'crew'])].filter(([e]) => e);
+    // Operators get Can edit (their Saves come back as versions); moderators can view. The host can still change either.
+    const wanted = [[row.owner_email, 'owner'], ...crew.filter((c) => c.email).map((c) => [c.email, c.role === 'operator' ? 'editor' : 'crew'])].filter(([e]) => e);
     const existing = await lib.select('LibAccess', { session: id });
-    for (const [email, role] of wanted) if (!existing.some((a) => a.email === email)) await lib.insert('LibAccess', { session: id, email, role, invited_by: me.userId });
+    for (const [email, role] of wanted) {
+      const was = existing.find((a) => a.email === email);
+      if (!was) await lib.insert('LibAccess', { session: id, email, role, invited_by: me.userId });
+      else if (was.role === 'crew' && role === 'editor' && was.id) await lib.update('LibAccess', was.id, { role });
+    }
     // The recording's clips and question spans (T3): a separate write, so a Data Store without the `timeline` column never stops the save above.
     const rec = TL.cleanRecording(body.recording);
     if (rec) { try { await lib.update('LibSession', id, { timeline: JSON.stringify(rec) }); } catch (e) { console.error('library timeline not saved', e && e.message ? e.message : String(e)); } }

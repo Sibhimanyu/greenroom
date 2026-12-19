@@ -237,7 +237,7 @@
     const box = el("section", { class: "panel", "aria-label": "Versions" }, heading("Versions"));
     const body = el("div", null, el("p", { class: "muted pad" }, "Loading…")); box.append(body);
     const draw = () => {
-      if (!versions || !versions.length) { body.replaceChildren(el("p", { class: "none muted" }, "No one has saved a version yet. When someone with Can edit saves in the Greenroom Mac app, it appears here.")); return; }
+      if (!versions || !versions.length) { body.replaceChildren(el("p", { class: "pad muted empty" }, "No one has saved a version yet. When someone with Can edit saves in the Greenroom Mac app, it appears here.")); return; }
       const ul = el("ul", { class: "list" });
       const now = Date.now();
       for (const v of versions) ul.append(el("li", null, Sh.avatar(v.by, ""), el("div", { class: "grow" }, el("b", null, v.name || "Saved version"), el("span", null, (v.by || "Someone") + " saved · " + R.dateTime(v.at, now)))));

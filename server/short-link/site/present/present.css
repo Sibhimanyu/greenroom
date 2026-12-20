@@ -410,3 +410,9 @@ html { background: var(--bg); }
 /* Invited as a presenter (crew-signin-only.md): a signed-in visitor joins without the code. */
 .invitebox { margin: 24px auto 0; padding-top: 20px; border-top: 1px solid var(--line); max-width: 360px; }
 .invitebox .lede { font-size: 15.5px; margin: 0 0 12px; }
+
+/* "App feedback": a quiet text button in the page flow (Heresay opens from data-heresay-open; no floating pill). */
+.fbkrow { margin: 20px 0 0; text-align: center; }
+.fbk { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--faint); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 10px; }
+.fbk:hover { color: var(--ink); }
+.fbk [data-heresay-mark] { display: inline-flex; flex: none; width: 18px; height: 18px; }

@@ -117,6 +117,7 @@
       menu.append(el("div", { class: "who" }, el("b", null, who), name && email ? el("span", null, email) : null),
         el("a", { href: "/app/account/" }, icon("user"), "Account"),
         el("a", { href: "/app/account/#macs" }, icon("laptop"), "Signed-in Macs"),
+        el("button", { type: "button", "data-heresay-open": "" }, el("span", { "data-heresay-mark": "currentColor" }), "App feedback"),
         el("div", { class: "sep", role: "separator" }));
       const out = el("button", { type: "button" }, icon("logout"), "Sign out");
       out.addEventListener("click", () => signOut(out));
@@ -134,7 +135,8 @@
         el("picture", { class: "full" }, el("source", { media: "(prefers-color-scheme: dark)", srcset: "/logo-dark.svg" }), el("img", { src: "/logo.svg", alt: "Greenroom", width: "120", height: "29" })),
         el("picture", { class: "rail" }, el("source", { media: "(prefers-color-scheme: dark)", srcset: "/mark-dark.svg" }), el("img", { src: "/mark.svg", alt: "", width: "33", height: "34" }))),
       el("nav", { class: "nav", "aria-label": "Main" }, ...R.NAV.map(navLink)),
-      el("span", { class: "grow" }));
+      el("span", { class: "grow" }),
+      el("button", { class: "sidefb", type: "button", "data-heresay-open": "", "aria-label": "App feedback" }, el("span", { "data-heresay-mark": "currentColor" }), el("span", { class: "t" }, "App feedback")));
     const meHost = el("div", { class: "me" }, sideBtn); side.append(meHost);
     menuFor(sideBtn, meHost, fillMenu);
 

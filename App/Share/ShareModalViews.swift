@@ -246,7 +246,8 @@ struct ShareModalView: View {
     /// A Can view person with a limit that was just changed to Can edit: asked before the limit is dropped.
     @State private var askDrop: String?
     @State private var copied = false
-    @FocusState private var fieldFocused: Bool
+    /// Only the render passes one (to show the list open); the app lets the field make its own.
+    var peopleModel: PeopleFieldModel?
 
     static let width: CGFloat = 540
 
@@ -296,7 +297,7 @@ struct ShareModalView: View {
                         ShareMissingPanel(readiness: input.readiness, signingIn: input.signingIn,
                                           action: input.readiness == .signedOut ? actions.signIn : actions.connect)
                     }
-                    people
+                    people.zIndex(1)   // the suggestion list opens over the note below
                     noteField
                     included
                     stored
@@ -309,7 +310,7 @@ struct ShareModalView: View {
         .frame(width: Self.width)
         .frame(minHeight: 360, maxHeight: 640)
         .background(ShareInk.surface)
-        .onAppear { fieldFocused = true; applyIncoming() }
+        .onAppear { applyIncoming() }
         .onChange(of: input.tickSection) { applyIncoming() }
         .onChange(of: input.existingScopes) { applyIncoming() }
         .accessibilityElement(children: .contain)
@@ -346,22 +347,17 @@ struct ShareModalView: View {
         VStack(alignment: .leading, spacing: 8) {
             ShareSectionLabel(text: "People")
             HStack(spacing: 8) {
-                TextField("Add an email address", text: $field)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .focused($fieldFocused)
-                    .onSubmit(add)
+                PeopleField(text: $field, exclude: rows.map(\.email), ownEmail: input.ownEmail,
+                            placeholder: "Add an email address", label: "Email address to share with", size: 14, radius: 8,
+                            fill: AnyShapeStyle(ShareInk.card), line: ShareInk.line, disabled: uploading, problem: message != nil,
+                            autofocus: true, onPick: { field = $0; add() }, onSubmit: add, model: peopleModel ?? PeopleFieldModel())
                     .onChange(of: field) { message = nil }
-                    .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ShareInk.card))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(message == nil ? ShareInk.line : Brand.netText, lineWidth: 1))
-                    .accessibilityLabel("Email address to share with")
-                    .allowsHitTesting(!uploading)
                 roleMenu(selection: $newRole)
                 Button("Add", action: add)
                     .unavailable(because: ShareModalRules.canAdd(field) ? nil : "Type an email address first.")
                     .controlSize(.large)
             }
+            .zIndex(1)   // the suggestion list opens over the people below
             if let message {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12)).foregroundStyle(Brand.netText)
@@ -600,7 +596,6 @@ struct ShareModalView: View {
         }
         field = r.leftover
         message = r.message
-        if !r.added.isEmpty { fieldFocused = true }
     }
 
     private func remove(_ row: SharePersonRow) {

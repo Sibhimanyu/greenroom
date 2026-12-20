@@ -95,23 +95,33 @@ struct CrewInviteComposer: View {
     var sendTitle = CrewInviteRules.sendTitle
     /// Shown on the box at once (the render).
     @State var text: String
+    /// The addresses already picked or typed in full (each is a chip in the box).
+    @State var chips: [String]
     @State var role: String = CrewInviteRules.roleModerator
+    var directory: PeopleDirectory?
+    var peopleModel: PeopleFieldModel?
     let send: (_ emails: [String], _ role: String) -> Void
 
     init(existing: [String] = [], busy: Bool = false, blockedReason: String? = nil, sendTitle: String = CrewInviteRules.sendTitle, text: String = "",
-         role: String = CrewInviteRules.roleModerator, send: @escaping ([String], String) -> Void) {
+         chips: [String] = [], role: String = CrewInviteRules.roleModerator, directory: PeopleDirectory? = nil, peopleModel: PeopleFieldModel? = nil,
+         send: @escaping ([String], String) -> Void) {
         self.existing = existing; self.busy = busy; self.blockedReason = blockedReason; self.sendTitle = sendTitle; self.send = send
-        _text = State(initialValue: text); _role = State(initialValue: role)
+        self.directory = directory; self.peopleModel = peopleModel
+        _text = State(initialValue: text); _chips = State(initialValue: chips); _role = State(initialValue: role)
     }
 
     var body: some View {
-        let parsed = CrewInviteRules.parseEmails(text, existing: existing)
+        let parsed = CrewInviteRules.parseEmails((chips + [text]).joined(separator: ", "), existing: existing)
+        // A piece still being typed is not a mistake until it looks like an address ("ravi@").
+        let typing = PeopleFieldRules.token(of: text, several: true)
+        let bad = parsed.bad.filter { $0 != typing || typing.contains("@") }
         VStack(alignment: .leading, spacing: 10) {
             Text(CrewInviteRules.emailsLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            TextField(CrewInviteRules.emailsPlaceholder, text: $text, axis: .vertical)
-                .textFieldStyle(.greenroom).lineLimit(2...4)
-                .accessibilityLabel(CrewInviteRules.emailsLabel)
-            if let bad = CrewInviteRules.badEmailsLine(parsed.bad) {
+            PeopleField(text: $text, chips: $chips, exclude: existing, placeholder: CrewInviteRules.emailsPlaceholder,
+                        label: CrewInviteRules.emailsLabel,
+                        onSubmit: { if parsed.good.count > 0, blockedReason == nil, !busy { send(parsed.good, role); chips = []; text = "" } },
+                        directory: directory, model: peopleModel ?? PeopleFieldModel())
+            if let bad = CrewInviteRules.badEmailsLine(bad) {
                 Text(bad).font(.system(size: 11)).foregroundStyle(Brand.netText)
             } else {
                 Text(CrewInviteRules.emailsHint).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -128,12 +138,12 @@ struct CrewInviteComposer: View {
             Text(CrewInviteRules.roleHelp(role)).font(.system(size: 11)).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button(sendTitle) { send(parsed.good, role); text = "" }
+                Button(sendTitle) { send(parsed.good, role); chips = []; text = "" }
                     .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
                     .unavailable(because: blockedReason ?? (busy ? "Sending\u{2026}" : parsed.good.isEmpty ? "Type an email address first." : nil))
-                    .keyboardShortcut(.defaultAction)
             }
         }
+        .zIndex(1)   // the suggestion list opens over what is below
     }
 }
 
@@ -173,6 +183,10 @@ struct CrewInviteSheet: View {
     var busy = false
     var copiedID: String?
     var composerText = ""
+    /// Only the render passes these (a fake directory, the list open); the app uses the account's.
+    var directory: PeopleDirectory?
+    var composerModel: PeopleFieldModel?
+    var composerChips: [String] = []
     let send: ([String], String) -> Void
     let copy: (CrewInvite) -> Void
     let resend: (CrewInvite) -> Void
@@ -186,7 +200,8 @@ struct CrewInviteSheet: View {
             if !signedIn {
                 CrewSignedOutView(signIn: signIn)
             } else {
-                CrewInviteComposer(existing: invites.map(\.email), busy: busy, text: composerText, send: send)
+                CrewInviteComposer(existing: invites.map(\.email), busy: busy, text: composerText, chips: composerChips, directory: directory,
+                                   peopleModel: composerModel, send: send)
                 if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
                 if invites.contains(where: CrewInviteRules.needsHandOver) {
@@ -226,6 +241,11 @@ struct PlanSessionSheet: View {
     @State var hostText: String
     @State var someoneElse: Bool
     var composerText = ""
+    /// Only the render passes these (a fake directory, the list open); the app uses the account's.
+    var directory: PeopleDirectory?
+    var hostModel: PeopleFieldModel?
+    var composerModel: PeopleFieldModel?
+    var composerChips: [String] = []
     let save: (_ title: String, _ date: Date, _ host: String?, _ emails: [String], _ role: String) -> Void
     let invite: ([String], String) -> Void
     let copy: (CrewInvite) -> Void
@@ -282,7 +302,8 @@ struct PlanSessionSheet: View {
                 Spacer(minLength: 0)
             }
             if someoneElse {
-                TextField(CrewInviteRules.hostPlaceholder, text: $hostText).textFieldStyle(.greenroom).accessibilityLabel(CrewInviteRules.hostLabel)
+                PeopleField(text: $hostText, placeholder: CrewInviteRules.hostPlaceholder, label: CrewInviteRules.hostLabel, directory: directory,
+                            model: hostModel ?? PeopleFieldModel())
                 Text(hostProblem && !hostText.isEmpty ? CrewInviteRules.hostBadLine : CrewInviteRules.hostHelp).font(.system(size: 11))
                     .foregroundStyle(hostProblem && !hostText.isEmpty ? AnyShapeStyle(Brand.netText) : AnyShapeStyle(.secondary))
             }
@@ -300,11 +321,12 @@ struct PlanSessionSheet: View {
                 DatePicker("", selection: $date).labelsHidden()
                 Spacer(minLength: 0)
             }
-            hostField
+            hostField.zIndex(2)   // its suggestion list opens over the invite box below
             Divider()
             CrewInviteComposer(busy: busy, blockedReason: title.trimmingCharacters(in: .whitespaces).isEmpty ? CrewInviteRules.planNeedsTitle
                                  : hostProblem ? CrewInviteRules.hostBadLine : nil,
-                               sendTitle: CrewInviteRules.savePlanTitle, text: composerText) { emails, role in
+                               sendTitle: CrewInviteRules.savePlanTitle, text: composerText, chips: composerChips, directory: directory,
+                               peopleModel: composerModel) { emails, role in
                 save(title, date, someoneElse ? hostText.trimmingCharacters(in: .whitespaces) : nil, emails, role)
             }
             if title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -357,7 +379,8 @@ struct PlanSessionSheet: View {
             if let cap = CrewInviteRules.capWords(plan.invites) { Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             ScrollView { CrewInviteList(invites: plan.invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke) }.frame(maxHeight: 200)
             Divider()
-            CrewInviteComposer(existing: plan.invites.map(\.email), busy: busy, text: composerText, send: invite)
+            CrewInviteComposer(existing: plan.invites.map(\.email), busy: busy, text: composerText, chips: composerChips, directory: directory,
+                               peopleModel: composerModel, send: invite)
         }
     }
 }

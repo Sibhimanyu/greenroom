@@ -207,6 +207,7 @@ struct ContentView: View {
             YouTubeUploadSheet(draft: draft)
                 .environmentObject(coordinator)
         }
+        .crewPlanning()   // crew invites: "Plan a session" and the Start offer
         // Control-Command-S, the system's own sidebar key, which the single
         // View menu item (SidebarCommands) no longer carries. Present but
         // invisible: the menu shows one item.
@@ -260,6 +261,7 @@ struct ContentView: View {
         // from an anchored top edge, so nothing above the divider moves - see
         // resizeWindow.
         .onChange(of: statusShown) { _, _ in resizeWindow(animated: true) }
+        .onReceive(CrewInviteClient.shared.$plans) { _ in resizeWindow(animated: true) }   // crew invites: the Upcoming card comes and goes
         // Edit grows about the middle, not down from the top (owner, 2026-11-16).
         .onChange(of: previewShown) { _, shown in previewChanged(shown) }
         // The picture's shape changed (the share target did): the card, and
@@ -353,6 +355,7 @@ struct ContentView: View {
                 // the leading side is empty. Sessions, Help and Settings are the
                 // places and utilities, trailing.
                 modeSwitcherItem
+                if coordinator.sessionMode == .stage { ToolbarItem(placement: .primaryAction) { CrewPlanButton() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         coordinator.mainPage = .sessions
@@ -644,6 +647,7 @@ struct ContentView: View {
         // the row's height: the preview's, or the column's if taller (HomeView.rowHeight).
         var height: CGFloat = HomeView.verticalMargin * 2 + HomeView.rowHeight
         if statusShown { height += HomeView.statusLogHeight + 12 }
+        height += CrewUpcomingLayout.extraHeight(stage: coordinator.meetingMode == .stage)   // crew invites: the Upcoming card
         return height
     }
 

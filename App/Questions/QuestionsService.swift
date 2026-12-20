@@ -321,6 +321,7 @@ final class QuestionsService: ObservableObject {
                 sessionStarted = true; problem = nil; openedAt = Date()
                 publishCards()
                 listFromStart(code: code, key: key)
+                Task { await CrewInviteClient.shared.bindChosen(code: code, hostKey: key) }   // crew invites: the plan chosen at Start
             case .newRoom:
                 roomLost(generation: mine)
                 return

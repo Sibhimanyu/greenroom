@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (docs/specs/crash-safe-recording.md R11). Off the main thread; does nothing when all is well.
         Task.detached(priority: .utility) { await CrashRecovery.run(log: { CoordinatorController.sessionLog($0) }) }
         MainActor.assumeIsolated {
+            CrewPlanWatch.shared.start()   // crew invites: plans read at launch and kept fresh; the 10-minute notice
             // The Sessions page opens on this, so its window can grow without
             // waiting on a walk of the recordings folder.
             RecordingsView.prewarm()

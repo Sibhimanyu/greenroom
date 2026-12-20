@@ -430,6 +430,7 @@ struct RecordingsView: View {
                 }
             },
             onBack: { coordinator.goBack() },
+            upcoming: CoordinatorController.shared.map { AnyView(UpcomingSessionsGroup(coordinator: $0)) },   // crew invites: planned sessions first
             cloudSignedIn: cloudAccount.isSignedIn, cloudConnected: share.isConnected,
             onSignIn: { cloudAccount.signIn() }, onConnect: { share.connectWorkDrive() })
     }

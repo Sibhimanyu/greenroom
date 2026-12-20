@@ -62,11 +62,11 @@
     }
     function assignDialog(it, opener) {
       Sh.dialog("Assign “" + it.label + "”", (body, close) => {
-        const email = el("input", { class: "field", type: "text", inputmode: "email", placeholder: "Email of the person", "aria-label": "Email", value: it.assignee ? it.assignee.email : "", autocomplete: "off", spellcheck: "false" });
+        const emailF = window.GreenroomPeopleField.create({ label: "Email", placeholder: "Email of the person", value: it.assignee ? it.assignee.email : "" }), email = emailF.input;   // people-picker.md P13
         const name = el("input", { class: "field", type: "text", placeholder: "Name (optional)", "aria-label": "Name", value: it.assignee ? it.assignee.name : "", autocomplete: "off" });
         const msg = el("p", { class: "msg", role: "status" });
         const save = el("button", { type: "submit", class: "btn primary" }, "Assign");
-        const form = el("form", { class: "stack", novalidate: true }, email, name, el("div", { class: "row" }, save));
+        const form = el("form", { class: "stack", novalidate: true }, emailF.root, name, el("div", { class: "row" }, save));
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
           const p = R.parseEmails(email.value);

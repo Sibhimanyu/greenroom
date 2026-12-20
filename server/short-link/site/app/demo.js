@@ -149,6 +149,9 @@
     { id: "j1", title: "Design critique: week 4", plannedAt: now - 75 * MIN, ownerName: "Meera Iyer", role: "operator", state: "live", inviteState: "pending" },
     { id: "j2", title: "Security briefing, Q1", plannedAt: now + 26 * H, ownerName: "Jon Ames", role: "moderator", state: "planned", inviteState: "pending" },
   ];
+  // People picker demo people (staged names, nobody real).
+  const DEMO_RECENT = [{ name: "Meera Iyer", email: "meera@example.org" }, { name: "Tomas Berg", email: "tomas@example.org" }, { name: "Ines Duarte", email: "ines@example.org" }, { name: "Asha Rao", email: "asha@example.org" }, { name: "Ben Okafor", email: "ben@example.org" }];
+  const DEMO_ORG = [{ name: "Maya Chen", email: "maya.chen@example.org", zuid: "60012345" }, { name: "Mateo Silva", email: "mateo@example.org" }, { name: "Priya Nair", email: "priya@example.org" }, { name: "Jon Ames", email: "jon@example.org" }, { name: "Lena Voss", email: "lena@example.org" }, { name: "Ravi Menon", email: "ravi@example.org" }, { name: "Ines Moreau", email: "ines.moreau@example.org" }];
   const ok = (body) => ({ status: 200, body });
   S.me = async () => ({ ...ME });
   S.signOut = async () => { location.href = "/app/signin/"; };
@@ -214,6 +217,18 @@
       if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return { status: 400, body: { error: "That does not look like an email address." } };
       const i = { id: "i" + Date.now(), email, role: data.role || "moderator", state: "pending", mail: "not_set_up" };
       x.invites.push(i); return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "a".repeat(64) } });
+    }
+    // People picker (people-picker.md): a few recent people, a pretend organisation, and its state. #demo&org=needs_connect shows the connect row.
+    if (p === "/api/directory/search" || p === "/api/directory/recent") {
+      const q = decodeURIComponent((/[?&]q=([^&]*)/.exec(path) || [, ""])[1]).trim().toLowerCase();
+      const word = (x) => x.name.toLowerCase().split(/[\s.]+/).some((w) => w.startsWith(q));
+      const hit = (x) => !q || x.name.toLowerCase().startsWith(q) || word(x) || x.email.includes(q);
+      const recent = DEMO_RECENT.filter(hit).slice(0, q.length < 2 ? 8 : 5).map((x) => ({ ...x, source: "recent" }));
+      if (p.endsWith("/recent")) return ok({ people: recent });
+      const orgState = (/[#&]org=(\w+)/.exec(location.hash) || [, ""])[1] || (wd.connected ? "ok" : "needs_connect");
+      const seen = new Set(recent.map((x) => x.email));
+      const org = orgState === "ok" && q.length >= 2 ? DEMO_ORG.filter((x) => hit(x) && !seen.has(x.email)).map((x) => ({ ...x, source: "org" })) : [];
+      return ok({ people: recent.concat(org).slice(0, 8), org: orgState });
     }
     if (p === "/api/account/devices") return ok({ devices: devices.map((d) => ({ ...d })) });
     m = /^\/api\/account\/devices\/(\w+)\/revoke$/.exec(p);

@@ -78,11 +78,11 @@
       const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
       const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
       const at = el("input", { class: "field", id: "pa", type: "datetime-local", value: R.toLocalInput(p && p.plannedAt ? p.plannedAt : day.getTime()) });
-      const host = el("input", { class: "field", id: "ph", type: "email", value: p && p.host ? p.host.email : "", placeholder: "You", autocomplete: "off", spellcheck: "false" });
+      const hostF = window.GreenroomPeopleField.create({ id: "ph", label: "Host", placeholder: "You", value: p && p.host ? p.host.email : "" }), host = hostF.input;   // people-picker.md P13
       const msg = el("p", { class: "msg", role: "status" });
       const go = el("button", { class: "btn primary", type: "submit" }, p ? "Save" : "Schedule");
       const form = el("form", { class: "pl-form", novalidate: true },
-        el("div", null, el("label", { class: "label", for: "pt" }, "Name"), title), el("div", null, el("label", { class: "label", for: "pa" }, "Date and time"), at), el("div", null, el("label", { class: "label", for: "ph" }, "Host"), host, el("p", { class: "pl-help" }, "Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.")), msg,
+        el("div", null, el("label", { class: "label", for: "pt" }, "Name"), title), el("div", null, el("label", { class: "label", for: "pa" }, "Date and time"), at), el("div", null, el("label", { class: "label", for: "ph" }, "Host"), hostF.root, el("p", { class: "pl-help" }, "Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.")), msg,
         el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "px" }, "Not now"), go));
       form.querySelector("#px").addEventListener("click", close);
       form.addEventListener("submit", async (e) => {
@@ -115,14 +115,14 @@
 
   function inviteDialog(p, opener) {
     Sh.dialog("Invite to " + p.title, (body, close) => {
-      const email = el("input", { class: "field", id: "ie", type: "email", placeholder: "name@example.com", autocomplete: "off", spellcheck: "false" });
+      const emailF = window.GreenroomPeopleField.create({ id: "ie", label: "Email", placeholder: "name@example.com" }), email = emailF.input;   // people-picker.md P13
       const role = el("select", { class: "field", id: "ir", "aria-label": "Role" }, el("option", { value: "operator" }, "Operator"), el("option", { value: "moderator" }, "Moderator"));
       const send = el("input", { type: "checkbox", id: "is", checked: true });
       const msg = el("p", { class: "msg", role: "status" });
       const go = el("button", { class: "btn primary", type: "submit" }, "Send invite");
       const help = el("p", { class: "pl-help" }, "An operator runs the show with you (two at most). A moderator looks after questions and notes. They sign in with this email and walk straight in.");
       const form = el("form", { class: "pl-form", novalidate: true },
-        el("div", { class: "row" }, el("div", { class: "grow" }, el("label", { class: "label", for: "ie" }, "Email"), email), el("div", null, el("label", { class: "label", for: "ir" }, "Role"), role)),
+        el("div", { class: "row" }, el("div", { class: "grow" }, el("label", { class: "label", for: "ie" }, "Email"), emailF.root), el("div", null, el("label", { class: "label", for: "ir" }, "Role"), role)),
         help, el("label", { class: "pl-check" }, send, "Email them the link"), msg, el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "ix" }, "Done"), go));
       form.querySelector("#ix").addEventListener("click", close);
       const result = el("div", { class: "pl-result", hidden: true });
@@ -137,7 +137,7 @@
         const line = i.mail === "sent" ? "Email sent to " + i.email + "." : i.mail === "failed" ? "The email did not go out. Copy the link and send it yourself." : send.checked ? "Email is not set up on this server yet. Copy the link and send it yourself." : "Not emailed. Copy the link and send it yourself.";
         const cp = el("button", { class: "btn small", type: "button" }, Sh.icon("link"), "Copy link"); cp.addEventListener("click", () => copy(i.link));
         result.hidden = false; result.replaceChildren(el("b", null, i.email + " · " + R.roleName(i.role)), el("span", { class: "muted" }, line), el("div", { class: "pl-linkrow" }, el("input", { class: "field mono", readonly: true, value: i.link, "aria-label": "Invite link" }), cp));
-        email.value = ""; email.focus(); await load();
+        emailF.setValue(""); email.focus(); await load();
       });
       body.append(form, result); setTimeout(() => email.focus(), 0);
     }, opener);

@@ -52,6 +52,20 @@ function rankRecent(list, q, max = RECENT_MAX) {
     .map((x) => ({ email: x.p.email, name: x.p.name || '', source: 'recent' }));
 }
 
+// P27: Cliq answers in its own order and only a page at a time, so we ask for ORG_FETCH and keep the best: an exact name or address
+// (before the @) first, then the P3 order; ties keep Cliq's order. "rajendran" finds rajendran@ even among 40 Rajendrans.
+const ORG_FETCH = 50;
+function rankOrg(list, q) {
+  const s = norm(q);
+  const score = (p) => {
+    const name = norm(p.name), local = norm(p.email).split('@')[0];
+    if (s && (name === s || local === s)) return -1;
+    const m = matchScore(p, q);
+    return m < 0 ? 5 : m;
+  };
+  return (list || []).map((p, i) => ({ p, i, s: score(p) })).sort((a, b) => a.s - b.s || a.i - b.i).map((x) => x.p);
+}
+
 // P5
 function merge(recent, org, meEmail, max = ALL_MAX) {
   const seen = new Set([norm(meEmail)]);
@@ -102,4 +116,4 @@ function parseEmails(v, max = LOOKUP_MAX) {
 // A cache entry {at, zuid}: a hit (zuid) is fresh for 24 h, a miss for 1 h.
 const entryFresh = (v, now) => !!v && now - v.at < (v.zuid ? HIT_MS : MISS_MS);
 
-module.exports = { contactsHost, zuidOf, parseEmails, entryFresh, LOOKUP_MAX, LOOKUP_NEW_MAX, LOOKUP_PARALLEL, HIT_MS, MISS_MS, RECENT_MAX, ALL_MAX, MIN_Q, norm, emailOk, cleanName, makePool, matchScore, rankRecent, merge, orgOfStatus, orgOfWorkDriveError };
+module.exports = { ORG_FETCH, rankOrg, contactsHost, zuidOf, parseEmails, entryFresh, LOOKUP_MAX, LOOKUP_NEW_MAX, LOOKUP_PARALLEL, HIT_MS, MISS_MS, RECENT_MAX, ALL_MAX, MIN_Q, norm, emailOk, cleanName, makePool, matchScore, rankRecent, merge, orgOfStatus, orgOfWorkDriveError };

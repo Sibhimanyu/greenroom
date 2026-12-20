@@ -107,7 +107,7 @@ test('P7 the Cliq call: the user search, the token, the data centre, 10 results'
   const { d } = await make({ fetchFn: f });
   await S(d, 'Ma Chen');
   assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].url, 'https://cliq.zoho.in/api/v2/users?search=Ma%20Chen&limit=10&status=active&ignore_guests=true&user_type=org_user');
+  assert.equal(f.calls[0].url, 'https://cliq.zoho.in/api/v2/users?search=Ma%20Chen&limit=50&status=active&ignore_guests=true&user_type=org_user');
   assert.equal(f.calls[0].init.headers.Authorization, 'Zoho-oauthtoken tok');
 });
 
@@ -356,4 +356,19 @@ test('P1 people: the cache is capped', async () => {
   assert.equal(D.entryFresh({ at: 0, zuid: '' }, D.MISS_MS - 1), true);
   assert.equal(D.entryFresh({ at: 0, zuid: '' }, D.MISS_MS), false);
   assert.equal(D.entryFresh({ at: 0, zuid: '5' }, D.HIT_MS - 1), true);
+});
+
+test('P27 rankOrg: an exact name or address comes first, then the usual order, ties keep Cliq order', () => {
+
+  const list = [
+    { name: 'Reneish Rajendran R', email: 'reneish.r@zohocorp.com' },
+    { name: 'Ranjani R', email: 'ranjani.rajendran@zohocorp.com' },
+    { name: 'Saranya Rajendran', email: 'saranya.rajendran@zohocorp.com' },
+    { name: 'Rajendran', email: 'rajendran@zohocorp.com' },
+    { name: 'Rajendran', email: 'rajendran.k@zohocorp.com' },
+  ];
+  const out = D.rankOrg(list, 'rajendran').map((p) => p.email);
+  assert.deepEqual(out.slice(0, 2), ['rajendran@zohocorp.com', 'rajendran.k@zohocorp.com']);
+  assert.equal(out.length, 5);
+  assert.equal(D.ORG_FETCH, 50);
 });

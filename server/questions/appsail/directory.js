@@ -82,7 +82,7 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     const photoHost = D.contactsHost(t.dc);
     if (!askCliq) return { org: 'ok', people: [], photoHost };
     const base = CLIQ[t.dc] || CLIQ.us;
-    const u = `${base}/api/v2/users?search=${encodeURIComponent(q)}&limit=10&status=active&ignore_guests=true&user_type=org_user`;
+    const u = `${base}/api/v2/users?search=${encodeURIComponent(q)}&limit=${D.ORG_FETCH}&status=active&ignore_guests=true&user_type=org_user`;
     let r, text;
     try {
       r = await fetchFn(u, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` } });
@@ -93,7 +93,7 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     const found = (j && Array.isArray(j.data) ? j.data : []).map((x) => ({ email: x && x.email_id, name: x && (x.display_name || x.name), zuid: x && x.zuid, source: 'org' }));
     const now = clock();
     for (const x of found) if (x.zuid) remember(t.dc, x.email, x.zuid, x.name, now);
-    return { org: 'ok', people: found, photoHost };
+    return { org: 'ok', people: D.rankOrg(found, q), photoHost };
   }
 
   async function search({ req, query }) {

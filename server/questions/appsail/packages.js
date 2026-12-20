@@ -34,6 +34,7 @@ const { makeSessionAccess, normEmail } = require('./session-access');
 const { makeCloudCopies } = require('./cloud-copies');
 const { WdError } = require('./workdrive');
 const RR = require('./renders-rules');
+const TM = require('./timemap-rules');
 const { makeRenders } = require('./renders');
 const SR = require('./section-rules');   // sections.md: scoped readers, section clips
 const { makeSectionClips } = require('./section-clips');
@@ -340,6 +341,17 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   const sectionsOf = async (req, row, now) => { if (!sectionsFor) throw new Error('no sections'); return await sectionsFor(req, row, now); };
   const previewUrl = (id, ticket) => `/api/library/sessions/${encodeURIComponent(id)}/preview/stream?t=${ticket}`;
   const rendersOf = async (lib, row, now) => (await lib.select('LibRender', { session: String(row.id) })).map((r) => ({ ...r, state: RR.derive(r, now) }));
+  // The time map of the video picked (docs/specs/time-maps.md TM11): a render's own (its row, else its sidecar in renders/), an export's
+  // sidecar beside it, the recording's identity. null when there is none: the page then decides by length (rules.js resolveMap).
+  async function mapOfPick(t, files, pick, pkg) {
+    try {
+      if (pick.kind === 'recording') return TM.identity(num(pkg.length_s));
+      if (pick.kind === 'render' && pick.render) { const m = RR.mapOf(pick.render); if (m) return m; }
+      const side = TM.findSidecar(files, pick.file.path);
+      if (!side || num(side.size) > 200000) return null;
+      return TM.clean(await downloadText(t, side.id));
+    } catch (_) { return null; }
+  }
   async function preview({ lib, me, row, grant, req, now, query = {} }) {
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
@@ -358,8 +370,9 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     if (!ticket) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
     const poster = R.pickPoster(files);
     const type = R.videoType(pick.file.path);
+    const timeMap = await mapOfPick(rd.t, files, pick, pkg);
     return out(200, {
-      kind: pick.kind, source: pick.source, name: pick.file.path.split('/').pop(), type, size: pick.file.size,
+      kind: pick.kind, source: pick.source, name: pick.file.path.split('/').pop(), type, size: pick.file.size, timeMap,
       url: previewUrl(row.id, ticket), ...(poster ? { poster: previewUrl(row.id, R.signPreview({ ...claims, f: poster.id, k: 'p' }, env, now)) } : {}),
       expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),
       ...(pick.render ? { render: { id: String(pick.render.id), by: pick.render.by_name || '', at: Number(pick.render.made) || 0 } } : {}),
@@ -388,6 +401,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     return out(200, {
       kind: 'section', source: SR.sectionSource(sid), name: file.path.split('/').pop(), type, size: file.size, url: previewUrl(row.id, ticket), expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),
       clipStartMs: num(clip.clip_start_ms), startMs: s.startMs, endMs: s.endMs, section: { id: s.id, name: s.name },
+      timeMap: TM.section(num(clip.clip_start_ms), s.endMs, s.takeNo),
     });
   }
   // One range request of the preview. Returns {status, headers, body (a Readable) | null, done()}; the caller pipes body to the response

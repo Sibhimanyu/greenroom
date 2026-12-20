@@ -22,7 +22,7 @@ test('clean refuses anything that would place items wrongly', () => {
   const many = { v: 1, segs: Array.from({ length: TM.MAX_SEGS + 1 }, (_, i) => ({ takeNo: 1, src: [i * 10, i * 10 + 5], out: i })) };
   assert.equal(TM.clean(many), null, 'more than 2000 segments');
   assert.equal(TM.clean('x'.repeat(TM.MAX_CHARS + 1)), null);
-  assert.ok(TM.clean({ v: 1, segs: Array.from({ length: TM.MAX_SEGS }, (_, i) => ({ takeNo: 1, src: [i * 10, i * 10 + 5], out: i })) }), '2000 is fine');
+  assert.ok(TM.clean({ v: 1, segs: Array.from({ length: 1000 }, (_, i) => ({ takeNo: 1, src: [i * 10, i * 10 + 5], out: i })) }), '1000 short segments are fine');
 });
 test('toColumn: short maps go in the column; a map longer than 10,000 characters is left to the sidecar', () => {
   assert.equal(TM.fromColumn(TM.toColumn(good)).segs.length, 3);

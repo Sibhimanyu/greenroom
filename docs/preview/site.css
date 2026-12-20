@@ -801,7 +801,7 @@ html{scroll-behavior:smooth}
 @media(min-width:1000px){
  .ff{display:block}
  .f1{left:auto;right:5%;top:9vh;width:300px;--r:6deg;--s:.7;--o:.55}
- .f2{right:-1%;top:30vh;width:200px;--r:-8deg;--s:.62;--o:.45;--bl:.6px}
+ .f2{right:-1%;top:30vh;width:200px;--r:-8deg;--s:.5;--o:.45;--bl:.6px}
  .f3{left:3%;top:56vh;width:260px;--r:-5deg;--s:.66;--o:.5}
  .f4{right:12%;top:52vh;width:290px;--r:3deg;--s:.62;--o:.5}
  .f5{left:7%;top:24vh;right:auto;width:290px;--r:-3deg;--s:.64;--o:.5}
@@ -864,7 +864,9 @@ html{scroll-behavior:smooth}
 .rh-phones .rv-w.ph{width:38%}
 .rh.phones .rh-ui{width:62%}
 @media(min-width:900px){
- .rh-ui{left:auto;right:3%;top:50%;width:54%;transform:translateY(-50%)}
+ .rh-ui{left:auto;right:3%;top:50%;width:50%;transform:translateY(-50%)}
+ .rh .copy{max-width:40%;z-index:3}
+ .rh .copy h1{font-size:min(6.4cqw,92px)}
  .rh.phones .rh-ui{width:44%}
 }
 .vis>.v .rv-w{width:100%}

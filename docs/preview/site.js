@@ -10,9 +10,6 @@
   // hero entrance
   const ui = document.querySelector('.stagef.anim');
   if (ui) { if (reduce) ui.classList.remove('pre'); else setTimeout(() => ui.classList.remove('pre'), 350); }
-  // home hero: fade in the floating pieces
-  const hh = document.querySelector('.hh');
-  if (hh) requestAnimationFrame(() => hh.classList.add('up'));
   // cycling note in the home hero
   const tt = document.getElementById('toast-t');
   if (tt && !reduce) { const m = ['Maya raised a hand', 'Arjun asked a question', '18 people joined']; let k = 0; setInterval(() => { k = (k + 1) % m.length; tt.textContent = m[k]; }, 4000); }
@@ -45,6 +42,27 @@
     if (reduce || !('IntersectionObserver' in window)) rv.forEach(e => e.classList.add('seen'));
     else { const o = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('seen'); o.unobserve(e.target); } }), { rootMargin: '0px 0px -12% 0px' }); rv.forEach(e => o.observe(e)); }
   }
+  // scroll-linked scenes: --p goes 0 to 1 as a pinned scene plays
+  const scenes = [...document.querySelectorAll('.scrub')];
+  if (scenes.length && !reduce) {
+    const wide = matchMedia('(min-width: 900px)');
+    let ticking = false;
+    const run = () => {
+      ticking = false;
+      const vh = innerHeight;
+      for (const el of scenes) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < -vh || r.top > vh * 2) continue;
+        let p;
+        if (el.classList.contains('hh')) p = -r.top / (r.height - vh);
+        else if (wide.matches) p = (vh * .55 - r.top) / (r.height - vh * .45);
+        else { const v = el.querySelector('.sp-vis').getBoundingClientRect(); p = (vh - v.top) / (vh * .7); }
+        el.style.setProperty('--p', Math.min(1, Math.max(0, p)).toFixed(4));
+      }
+    };
+    const ask = () => { if (!ticking) { ticking = true; requestAnimationFrame(run); } };
+    addEventListener('scroll', ask, { passive: true }); addEventListener('resize', ask); run();
+  } else scenes.forEach(el => el.style.setProperty('--p', 1));
   // story: timeline line fills as you scroll
   const tl = document.querySelector('.tl');
   if (tl) {

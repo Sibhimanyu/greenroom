@@ -42,16 +42,16 @@
 
 /* the sample slide, sized to its own box */
 .rs{position:absolute;inset:0;background:#fbfbf9;padding:7cqw 0 0 7cqw;font-size:1cqw;overflow:hidden;color:#1d1d1f}
-.rs-k{font-size:2.3em;font-weight:700;color:var(--sc);letter-spacing:.02em;text-transform:uppercase}
-.rs-h{font-size:7.2em;font-weight:700;letter-spacing:-.02em;margin-top:.25em}
-.rs ul{margin:2.4em 0 0;padding:0;list-style:none;display:grid;gap:1.55em;max-width:52%}
-.rs li{font-size:3.6em;position:relative;padding-left:1em;color:#2b2b2e;min-height:1em}
+.rs-k{font-size:1.7em;font-weight:700;color:var(--sc);letter-spacing:.02em;text-transform:uppercase}
+.rs-h{font-size:5.4em;font-weight:700;letter-spacing:-.02em;margin-top:.25em}
+.rs ul{margin:2.6em 0 0;padding:0;list-style:none;display:grid;gap:1.5em;max-width:54%}
+.rs li{font-size:2.5em;position:relative;padding-left:1em;color:#2b2b2e;min-height:1em}
 .rs li::before{content:"";position:absolute;left:0;top:.45em;width:.33em;height:.33em;border-radius:50%;background:var(--sc)}
 .rs-art{position:absolute;right:7cqw;top:34%;width:31%;aspect-ratio:1/.93;background:var(--st);border-radius:.6em}
 .rs-art .sun{position:absolute;left:30%;top:9%;width:40%;aspect-ratio:1;border-radius:50%;background:var(--sc);opacity:.85}
 .rs-art .l1,.rs-art .l2{position:absolute;bottom:14%;width:.6em;height:30%;background:#5d5d5d;border-radius:.3em;transform:rotate(16deg);left:22%}
 .rs-art .l2{left:40%;transform:none;height:22%;bottom:28%}
-.rs-pg{position:absolute;left:7cqw;bottom:6cqw;font-size:2em;color:#a1a1a6}
+.rs-pg{position:absolute;left:7cqw;bottom:6cqw;font-size:1.4em;color:#a1a1a6}
 .cam{position:absolute;right:-1.5cqw;bottom:2cqw;width:28cqw;aspect-ratio:1;border-radius:50%;overflow:hidden;background:#c9c2b6;box-shadow:0 0 0 .5cqw #fff,0 2cqw 4cqw -1cqw rgba(0,0,0,.3)}
 .cam .room{position:absolute;inset:0;background:radial-gradient(60% 55% at 30% 25%,#efe7d9,#c8bba6 60%,#9f8f78)}
 .cam .head{position:absolute;left:36%;top:22%;width:30%;height:36%;border-radius:48% 48% 44% 44%;background:radial-gradient(70% 70% at 40% 35%,#c99a7c,#8a5e45);filter:blur(.3cqw)}
@@ -62,8 +62,8 @@
 .rx-isl .rx-in{--u:calc(100cqw / 416);font-size:calc(16*var(--u))}
 .isl{display:flex;align-items:center;gap:calc(8*var(--u));background:#000;color:#e8e8ea;height:calc(68*var(--u));padding:calc(16*var(--u)) 0 0 calc(22*var(--u));margin:0 calc(26*var(--u));border-radius:0 0 calc(26*var(--u)) calc(26*var(--u));box-shadow:0 calc(18*var(--u)) calc(30*var(--u)) calc(-14*var(--u)) rgba(0,0,0,.45)}
 .isl .ear{position:absolute;top:0;width:calc(26*var(--u));height:calc(26*var(--u));background:radial-gradient(circle at 0 100%,transparent calc(25.5*var(--u)),#000 calc(26*var(--u)))}
-.isl .ear.l{left:0;background:radial-gradient(circle at 0 100%,transparent calc(25.5*var(--u)),#000 calc(26*var(--u)))}
-.isl .ear.r{right:0;background:radial-gradient(circle at 100% 100%,transparent calc(25.5*var(--u)),#000 calc(26*var(--u)))}
+.isl .ear.l{left:calc(-26*var(--u));background:radial-gradient(circle at 0 100%,transparent calc(25.5*var(--u)),#000 calc(26*var(--u)))}
+.isl .ear.r{right:calc(-26*var(--u));background:radial-gradient(circle at 100% 100%,transparent calc(25.5*var(--u)),#000 calc(26*var(--u)))}
 .isl .mark{width:calc(16*var(--u));--mark-a:#fff;--mark-b:#fff}
 .isl .dot{width:calc(8*var(--u));height:calc(8*var(--u));border-radius:50%;background:#62b33b;margin-left:calc(3*var(--u))}
 .isl b{font-size:calc(13*var(--u));font-weight:600}
@@ -213,6 +213,7 @@
 .bx{display:flex;gap:calc(6*var(--u))}
 .bx i{font:700 calc(22*var(--u))/1 ui-monospace,"SF Mono",Menlo,monospace;font-style:normal;width:calc(36*var(--u));height:calc(48*var(--u));display:grid;place-items:center;border:calc(1.2*var(--u)) solid #101828;border-radius:calc(9*var(--u));background:#fafaf7}
 .bx i:nth-child(3){margin-right:calc(7*var(--u))}
+.bx i.cur{border-color:#2f6118;box-shadow:0 0 0 calc(3*var(--u)) rgba(47,97,24,.22)}
 .nf{width:100%;text-align:left;margin-top:calc(18*var(--u));font-size:calc(11.5*var(--u));font-weight:600}
 .nf div{border:calc(1.2*var(--u)) solid #d0d5dd;border-radius:calc(9*var(--u));padding:calc(11*var(--u)) calc(10*var(--u));font-weight:400;font-size:calc(13*var(--u));margin-top:calc(5*var(--u));background:#fafaf7}
 .jb{width:100%;margin-top:calc(14*var(--u));background:#78c000;border-radius:calc(9*var(--u));padding:calc(12*var(--u));font-weight:700}
@@ -250,6 +251,110 @@
 .rp-i{display:grid;place-items:center;width:calc(26*var(--u));height:calc(26*var(--u));font-size:calc(14*var(--u));color:#1d1d1f}
 .rp-stop{margin-left:auto;display:flex;align-items:center;gap:calc(6*var(--u));background:#1d1d1f;color:#fff;border-radius:calc(99*var(--u));padding:0 calc(13*var(--u));height:calc(30*var(--u));font-size:calc(11.5*var(--u));font-weight:600}
 .rp-stop i{width:calc(8*var(--u));height:calc(8*var(--u));border-radius:calc(2*var(--u));background:#ff453a}
+
+/* ---------- call view ---------- */
+.rx-call .rx-in{--u:calc(100cqw / 600);font-size:calc(16*var(--u))}
+.zc{background:#1c1c1e;border-radius:calc(10*var(--u));overflow:hidden;box-shadow:0 0 0 calc(.5*var(--u)) rgba(0,0,0,.4),0 calc(22*var(--u)) calc(44*var(--u)) calc(-18*var(--u)) rgba(0,0,0,.5);color:#f2f2f7}
+.zc-top{display:flex;align-items:center;gap:calc(10*var(--u));height:calc(28*var(--u));padding:0 calc(10*var(--u));background:#2c2c2e;font-size:calc(9*var(--u))}
+.zc-top b{font-weight:600;color:#d1d1d6}
+.zc-sh{margin-left:auto;display:flex;align-items:center;gap:calc(5*var(--u));background:#28c840;color:#06260b;font-weight:600;border-radius:calc(4*var(--u));padding:calc(2*var(--u)) calc(7*var(--u));font-size:calc(8*var(--u))}
+.zc-sh i{width:calc(5*var(--u));height:calc(5*var(--u));border-radius:50%;background:#06260b}
+.zc-b{display:grid;grid-template-columns:1fr calc(112*var(--u));gap:calc(6*var(--u));padding:calc(6*var(--u))}
+.zc-share{background:#000;border-radius:calc(6*var(--u));display:grid;place-items:center;padding:calc(6*var(--u)) 0}
+.zc-shbox{position:relative;width:100%;aspect-ratio:16/10;container-type:inline-size}
+.zc-side{display:grid;gap:calc(6*var(--u))}
+.zt{position:relative;border-radius:calc(6*var(--u));overflow:hidden;background:#2c2c2e;aspect-ratio:16/10;display:grid;place-items:center}
+.zt small{position:absolute;left:calc(4*var(--u));bottom:calc(3*var(--u));font-size:calc(6.5*var(--u));background:rgba(0,0,0,.55);padding:calc(1*var(--u)) calc(4*var(--u));border-radius:calc(3*var(--u))}
+.zt .ini{width:calc(28*var(--u));height:calc(28*var(--u));border-radius:50%;display:grid;place-items:center;font-size:calc(10*var(--u));font-weight:600;color:#fff}
+.cam.flat{position:absolute;inset:0;width:auto;right:0;bottom:0;border-radius:0;box-shadow:none;aspect-ratio:auto}
+
+/* ---------- recorded layout ---------- */
+.rx-recv .rx-in{--u:calc(100cqw / 400);font-size:calc(16*var(--u))}
+.rv2{border-radius:calc(8*var(--u));overflow:hidden;box-shadow:0 0 0 calc(.5*var(--u)) rgba(0,0,0,.15),0 calc(18*var(--u)) calc(38*var(--u)) calc(-16*var(--u)) rgba(0,0,0,.4)}
+.rv2-box{position:relative;aspect-ratio:16/9;container-type:inline-size}
+.rv2-rec{position:absolute;left:calc(8*var(--u));top:calc(8*var(--u));display:flex;align-items:center;gap:calc(5*var(--u));background:rgba(0,0,0,.72);color:#fff;font:600 calc(8*var(--u))/1 ui-monospace,"SF Mono",Menlo,monospace;padding:calc(4*var(--u)) calc(7*var(--u));border-radius:calc(99*var(--u))}
+.rv2-rec i{width:calc(6*var(--u));height:calc(6*var(--u));border-radius:50%;background:#ff3b30}
+
+/* ---------- laptop + browser ---------- */
+.rx-lap .rx-in{--u:calc(100cqw / 420);font-size:calc(16*var(--u))}
+.lap-scr{position:relative;background:#111;border-radius:calc(14*var(--u)) calc(14*var(--u)) 0 0;padding:calc(10*var(--u)) calc(10*var(--u)) calc(12*var(--u));box-shadow:0 0 0 calc(1*var(--u)) #3a3a3c}
+.lap-notch{position:absolute;left:50%;top:0;transform:translateX(-50%);width:calc(50*var(--u));height:calc(7*var(--u));background:#111;border-radius:0 0 calc(5*var(--u)) calc(5*var(--u));z-index:2}
+.lap-in{border-radius:calc(3*var(--u));overflow:hidden;background:#f2f2f4}
+.lap-base{height:calc(9*var(--u));margin:0 calc(-24*var(--u));background:linear-gradient(#d8d8dc,#a9a9ae);border-radius:0 0 calc(12*var(--u)) calc(12*var(--u));position:relative}
+.lap-base::before{content:"";position:absolute;left:50%;top:0;transform:translateX(-50%);width:calc(60*var(--u));height:calc(4*var(--u));background:#9a9aa0;border-radius:0 0 calc(5*var(--u)) calc(5*var(--u))}
+.bw-top{display:flex;align-items:center;gap:calc(10*var(--u));height:calc(20*var(--u));padding:0 calc(8*var(--u));background:#e8e8ea;border-bottom:calc(.6*var(--u)) solid #d2d2d6}
+.bw-top .tl{gap:calc(5*var(--u))}.bw-top .tl i{width:calc(7*var(--u));height:calc(7*var(--u))}
+.bw-url{margin:0 auto;font-size:calc(7.5*var(--u));color:#6e6e73;background:#fff;border-radius:calc(5*var(--u));padding:calc(2*var(--u)) calc(30*var(--u))}
+.bw-b{padding:0}
+.bw-slide{position:relative;aspect-ratio:16/9;container-type:inline-size}
+.bw-bar{display:flex;align-items:center;gap:calc(6*var(--u));padding:calc(6*var(--u)) calc(8*var(--u));background:#fff;border-top:calc(.6*var(--u)) solid #e5e5ea;font-size:calc(8*var(--u))}
+.bw-bar .live{display:flex;align-items:center;gap:calc(5*var(--u));font-weight:600;color:#2f6118;margin-right:auto}
+.bw-bar .live i{width:calc(6*var(--u));height:calc(6*var(--u));border-radius:50%;background:#78c000}
+.bw-bar .nv{width:calc(18*var(--u));height:calc(18*var(--u));border-radius:calc(5*var(--u));border:calc(.6*var(--u)) solid #d0d5dd;display:grid;place-items:center;font-size:calc(11*var(--u));line-height:1}
+
+/* ---------- co-host remote ---------- */
+.wp-top .rm-live{margin-left:auto;font-style:normal;display:flex;align-items:center;gap:calc(5*var(--u));font-size:calc(11*var(--u));color:#b42318}
+.wp-top .rm-live i{width:calc(7*var(--u));height:calc(7*var(--u));border-radius:50%;background:#e00}
+.rm-prev{position:relative;aspect-ratio:16/10;border-radius:calc(9*var(--u));overflow:hidden;container-type:inline-size;box-shadow:0 0 0 calc(.8*var(--u)) #eaecf0}
+.rm-row{display:grid;grid-template-columns:1.6fr 1fr;gap:calc(7*var(--u));margin-top:calc(10*var(--u))}
+.rm-btn{display:flex;align-items:center;justify-content:center;gap:calc(6*var(--u));border:calc(1.2*var(--u)) solid #d0d5dd;border-radius:calc(9*var(--u));padding:calc(10*var(--u)) 0;font-weight:700;font-size:calc(12*var(--u));background:#fff}
+.rm-btn.rec{background:#fef3f2;border-color:#f1b3ac;color:#b42318}.rm-btn.rec i{width:calc(8*var(--u));height:calc(8*var(--u));border-radius:50%;background:#e00}
+.rm-g{margin-top:calc(12*var(--u))}
+.rm-k{display:block;font:600 calc(9*var(--u))/1.4 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:#667085;margin-bottom:calc(5*var(--u))}
+.rm-sl{display:flex;align-items:center;justify-content:space-between;border:calc(1.2*var(--u)) solid #d0d5dd;border-radius:calc(9*var(--u));background:#fff}
+.rm-sl span{width:calc(40*var(--u));text-align:center;font-size:calc(18*var(--u));padding:calc(4*var(--u)) 0}.rm-sl b{font-size:calc(12*var(--u))}
+.rm-seg{display:flex;background:#fff;border:calc(.8*var(--u)) solid #eaecf0;border-radius:calc(99*var(--u))}
+.rm-seg i{flex:1;text-align:center;font-style:normal;font-size:calc(12*var(--u));font-weight:600;color:#475467;padding:calc(8*var(--u)) 0;border-radius:calc(99*var(--u))}.rm-seg i.on{background:#78c000;color:#101828}
+.rm-q{display:flex;align-items:center;gap:calc(8*var(--u));border:calc(.8*var(--u)) solid #eaecf0;border-radius:calc(12*var(--u));padding:calc(10*var(--u));background:#fff}
+.rm-q p{margin:0;flex:1;font-size:calc(12.5*var(--u));line-height:1.3}
+.rm-q .show{background:#78c000;color:#101828;font-weight:700;border-radius:calc(9*var(--u));padding:calc(8*var(--u)) calc(12*var(--u));font-size:calc(12*var(--u))}
+
+/* ---------- present ---------- */
+.pp-opt{border:calc(1.2*var(--u)) solid #d0d5dd;border-radius:calc(12*var(--u));padding:calc(12*var(--u));margin-bottom:calc(9*var(--u));background:#fff;display:grid;gap:calc(3*var(--u))}
+.pp-opt.on{border-color:#2f6118;box-shadow:inset calc(3*var(--u)) 0 0 #78c000}
+.pp-opt b{font-size:calc(14*var(--u))}.pp-opt small{font-size:calc(11.5*var(--u));color:#475467}
+.pp-file{margin-top:calc(6*var(--u));font:500 calc(10.5*var(--u))/1.3 ui-monospace,"SF Mono",Menlo,monospace;color:#2f6118;background:#eef6dc;border-radius:calc(6*var(--u));padding:calc(5*var(--u)) calc(7*var(--u));width:max-content}
+.pp-next{display:flex;align-items:center;justify-content:space-between;margin-top:calc(16*var(--u));background:#78c000;border-radius:calc(12*var(--u));color:#101828}
+.pp-next span{font-size:calc(26*var(--u));width:calc(56*var(--u));text-align:center;padding:calc(6*var(--u)) 0}.pp-next b{font-size:calc(15*var(--u))}
+.pp-tip{text-align:center;font-size:calc(11*var(--u));color:#667085;margin:calc(8*var(--u)) 0 0}
+
+/* ---------- phone camera ---------- */
+.dark .scr{background:#000}
+.dark .sbar{color:#fff}.dark .sig i{background:#fff}.dark .hb{background:#fff}
+.pc{position:absolute;inset:0}
+.pc-view{position:absolute;inset:0}
+.pc-view .room{position:absolute;inset:0;background:radial-gradient(70% 50% at 40% 30%,#efe7d9,#c8bba6 60%,#7f705b)}
+.pc-view .head{position:absolute;left:36%;top:30%;width:30%;height:18%;border-radius:48% 48% 44% 44%;background:radial-gradient(70% 70% at 40% 35%,#c99a7c,#8a5e45);filter:blur(calc(2*var(--u)))}
+.pc-view .body{position:absolute;left:12%;top:47%;width:78%;height:60%;border-radius:50% 50% 0 0;background:radial-gradient(80% 60% at 50% 20%,#2f3a4d,#1c2433);filter:blur(calc(2*var(--u)))}
+.pc-top{position:absolute;top:calc(58*var(--u));left:0;right:0;display:grid;place-items:center}
+.pc-pill{display:flex;align-items:center;gap:calc(6*var(--u));background:rgba(0,0,0,.55);color:#fff;font-size:calc(11.5*var(--u));font-weight:600;border-radius:calc(99*var(--u));padding:calc(6*var(--u)) calc(12*var(--u));backdrop-filter:blur(calc(8*var(--u)))}
+.pc-pill i{width:calc(7*var(--u));height:calc(7*var(--u));border-radius:50%;background:#78c000}
+.pc-bot{position:absolute;left:calc(14*var(--u));right:calc(14*var(--u));bottom:calc(36*var(--u));background:rgba(0,0,0,.55);backdrop-filter:blur(calc(10*var(--u)));color:#fff;border-radius:calc(16*var(--u));padding:calc(12*var(--u)) calc(14*var(--u));display:grid;gap:calc(2*var(--u))}
+.pc-bot b{font-size:calc(14*var(--u))}.pc-bot small{font-size:calc(11.5*var(--u));color:#d1d1d6}
+
+/* ---------- editor layers ---------- */
+.rx-ed .rx-in{--u:calc(100cqw / 640);font-size:calc(16*var(--u))}
+.ed{background:#ececee;border-radius:calc(12*var(--u));overflow:hidden;box-shadow:0 0 0 calc(.5*var(--u)) rgba(0,0,0,.18),0 calc(22*var(--u)) calc(50*var(--u)) calc(-18*var(--u)) rgba(0,0,0,.35)}
+.ed-top{display:flex;align-items:center;gap:calc(14*var(--u));height:calc(34*var(--u));padding:0 calc(12*var(--u))}
+.ed-lk{margin-left:auto;display:flex;background:rgba(0,0,0,.05);border-radius:calc(99*var(--u));padding:calc(2*var(--u))}
+.ed-lk i{font-style:normal;font-size:calc(9*var(--u));font-weight:500;padding:calc(4*var(--u)) calc(10*var(--u));border-radius:calc(99*var(--u));color:#3a3a3c}.ed-lk i.on{background:#fff;font-weight:650;box-shadow:0 calc(1*var(--u)) calc(2*var(--u)) rgba(0,0,0,.12)}
+.ed-prev{display:grid;place-items:center;background:#1c1c1e;padding:calc(12*var(--u)) 0}
+.ed-box{position:relative;width:62%;aspect-ratio:16/9;container-type:inline-size;border-radius:calc(4*var(--u));overflow:hidden}
+.ed-lanes{position:relative;padding:calc(10*var(--u)) calc(12*var(--u)) calc(12*var(--u));display:grid;gap:calc(4*var(--u));background:#f6f6f7}
+.ln{display:grid;grid-template-columns:calc(52*var(--u)) 1fr;align-items:center;gap:calc(8*var(--u))}
+.ln b{font-size:calc(8.5*var(--u));font-weight:600;color:#3a3a3c}
+.lt2{position:relative;height:calc(13*var(--u));background:rgba(0,0,0,.04);border-radius:calc(3*var(--u))}
+.lt2 i{position:absolute;top:0;bottom:0;border-radius:calc(3*var(--u))}
+.scr .lt2 i{background:#cfd8e8}.camr .lt2 i{background:#d8cfe8}.v1 .lt2 i{background:#9bd06b}.v2 .lt2 i{background:#7fb0e6}.v3 .lt2 i{background:#e6a77f}.ch .lt2 i{background:#5d5d62;min-width:calc(2*var(--u))}
+.ph-line{position:absolute;top:calc(6*var(--u));bottom:calc(6*var(--u));width:calc(1.2*var(--u));background:#ff3b30;margin-left:calc(30*var(--u));z-index:2}
+
+/* ---------- mini report ---------- */
+.rx-mrep{width:min(100%,380px)}
+.rx-mrep .rx-in{--u:calc(100cqw / 340);font-size:calc(16*var(--u))}
+.mr{background:#e2e3e9;border-radius:calc(12*var(--u));padding:calc(12*var(--u)) calc(10*var(--u)) calc(6*var(--u));box-shadow:0 0 0 calc(.5*var(--u)) rgba(0,0,0,.14),0 calc(16*var(--u)) calc(36*var(--u)) calc(-14*var(--u)) rgba(0,0,0,.35)}
+.mr-h{display:flex;align-items:center;justify-content:space-between;margin:0 calc(2*var(--u)) calc(9*var(--u))}
+.mr-h b{font-size:calc(12*var(--u));font-weight:700}
+.mr-pv{display:flex;align-items:center;gap:calc(4*var(--u));font-size:calc(9*var(--u));font-weight:600;color:#2e6c18}.mr-pv svg.ic{font-size:calc(10*var(--u))}
 </style></head><body><div class="g">
 <section><h2>Main window</h2><div class="rx rx-main" aria-hidden="true"><div class="rx-in mw">
  <div class="mw-top"><span class="tl"><i></i><i></i><i></i></span><span class="mseg"><b class="on">New</b><b>Scheduled</b><b>Record</b></span><span class="mw-r"><span class="gb"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M5 8h14M5 16h14M8.5 3.5v4.5M15.5 3.5v4.5M8.5 16v4.5M15.5 16v4.5"/></svg></span><span class="gb two"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1.1.9-1.1 1.6v.4"/><circle cx="12" cy="16.6" r=".9" fill="currentColor" stroke="none"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.5 1.5M16.7 16.7l1.5 1.5M5.8 18.2l1.5-1.5M16.7 7.3l1.5-1.5"/><circle cx="12" cy="12" r="6.3"/></svg></span><span class="eye"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 4l16 16"/></svg></span></span></div>
@@ -303,7 +408,7 @@
 <div class="lh"><b>Questions</b><span class="sg"><i class="on">Top</i><i>New</i></span></div>
 <ul><li class="shown"><span class="vt on"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><b>12</b></span><div><p>Do leaves breathe at night?</p><small>Maya</small><em>On screen</em></div></li><li class=""><span class="vt"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><b>8</b></span><div><p>Why are most leaves green?</p><small>Arjun</small></div></li><li class=""><span class="vt"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><b>5</b></span><div><p>What does a chloroplast look like?</p><small>Anonymous</small></div></li></ul></div></div></div><span class="hb"></span></div></div></div><div><div class="rx rx-ph co" aria-hidden="true"><div class="rx-in ph"><span class="di"></span><div class="sbar"><b>9:41</b><span class="sig"><i></i><i></i><i></i><i></i></span></div><div class="scr"><div class="wp"><div class="wp-top"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></svg><span>Greenroom</span></div>
 <div class="wp-m cen"><div class="bigmark"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></svg></div><p class="eb">CO-HOST</p><h3>Join as co-host</h3><p class="ld">Type the six-digit code the host shared.</p>
-<div class="bx"><i class="">4</i><i class="">8</i><i class="">2</i><i class="g">9</i><i class="">1</i><i class="">3</i></div><div class="nf"><small>Your name</small><div>Priya</div></div><div class="jb">Join</div></div></div></div><span class="hb"></span></div></div></div><div><div class="rx rx-qc" aria-hidden="true"><div class="rx-in qc solo"><div class="qc-h"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></svg><span>QUESTION</span></div><p>Do leaves breathe at night?</p><small>Maya · 12 votes</small></div></div><br><div class="rx rx-recp" aria-hidden="true"><div class="rx-in rp"><span class="rp-dot"></span><b>Recording</b><span class="rp-t">12:08</span><i class="sep"></i><span class="rp-i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span><span class="rp-i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2.4" fill="currentColor"/><path d="M15 11l6-3.4v8.8L15 13Z" fill="currentColor"/></svg></span><span class="rp-stop"><i></i>Stop</span></div></div></div></section>
+<div class="bx"><i class="">4</i><i class="">8</i><i class="">2</i><i class="">9</i><i class="">1</i><i class="cur">3</i></div><div class="nf"><small>Your name</small><div>Priya</div></div><div class="jb">Join</div></div></div></div><span class="hb"></span></div></div></div><div><div class="rx rx-qc" aria-hidden="true"><div class="rx-in qc solo"><div class="qc-h"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></svg><span>QUESTION</span></div><p>Do leaves breathe at night?</p><small>Maya · 12 votes</small></div></div><br><div class="rx rx-recp" aria-hidden="true"><div class="rx-in rp"><span class="rp-dot"></span><b>Recording</b><span class="rp-t">12:08</span><i class="sep"></i><span class="rp-i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span><span class="rp-i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2.4" fill="currentColor"/><path d="M15 11l6-3.4v8.8L15 13Z" fill="currentColor"/></svg></span><span class="rp-stop"><i></i>Stop</span></div></div></div></section>
 <section><h2>Room screen</h2><div class="rx rx-room" aria-hidden="true"><div class="rx-in rm">
  <div class="rm-slide"><div class="rs" style="--sc:#3d8b2f;--st:#e6efe2"><div class="rs-k">Biology · Lesson 4</div><div class="rs-h">How leaves make food</div><ul><li>Light, water and carbon dioxide go in</li><li>Sugar and oxygen come out</li><li>It all happens in the chloroplast</li></ul>
 <div class="rs-art"><i class="sun"></i><i class="l1"></i><i class="l2"></i></div><div class="rs-pg">Page 3 of 12</div></div></div>

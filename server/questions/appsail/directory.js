@@ -43,6 +43,14 @@ function makeDirectory({ auth, workdrive, fetchFn = (...a) => fetch(...a) }) {
     let t; try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return { status: 409, type: 'application/json', body: Buffer.from('{"error":"connect"}') }; }
     const sfx = { us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' }[t.dc] || 'zoho.com';
     const urls = { 1: `https://profile.${sfx}/file?fs=thumb&ID=${zuid}`, 2: `https://contacts.${sfx}/file?fs=thumb&ID=${zuid}`, 3: `${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}/photo` };
+    if (query.try === 'all') {
+      const rep = {};
+      for (const k of ['1', '2', '3']) {
+        try { const r = await fetchFn(urls[k], { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` }, redirect: 'follow' }); const b = Buffer.from(await r.arrayBuffer()); rep[k] = { status: r.status, type: r.headers.get('content-type'), bytes: b.length, sha: require('node:crypto').createHash('sha1').update(b).digest('hex').slice(0, 10), host: new URL(r.url).host }; }
+        catch (e) { rep[k] = { error: String(e && e.message || e).slice(0, 80) }; }
+      }
+      return { status: 200, type: 'application/json', body: Buffer.from(JSON.stringify(rep)) };
+    }
     const u = urls[query.try] || urls[1];
     try {
       const r = await fetchFn(u, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` }, redirect: 'follow' });

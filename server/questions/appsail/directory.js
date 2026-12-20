@@ -136,7 +136,10 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
       }
       return { status: 200, type: 'application/json', body: Buffer.from(JSON.stringify(rep)) };
     }
-    const u = urls[query.try] || urls[1];
+    // Until a source is proven to give real photos (not Zoho's grey default), the plain route answers 404 so the initials stay.
+    const pick = query.try || process.env.DIRECTORY_PHOTO_TRY || '';
+    if (!urls[pick]) return { status: 404, type: 'application/json', body: Buffer.from('{"error":"no photo"}') };
+    const u = urls[pick];
     try {
       const r = await fetchFn(u, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` }, redirect: 'follow' });
       const buf = Buffer.from(await r.arrayBuffer());

@@ -746,8 +746,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         try { await loadRecords(room, store); } catch (_) { return err(503, SAVE_FAILED); }
         const host = whoOf(hostActor(room));
         // The wall clock is the server's; the take time is what the Mac says, else what the server works out from the rec.* events so far (L4).
-        const ev = { eid: 'e' + hex(8), kind: v.kind, cid: v.cid, by: { id: 'mac', name: host.name, role: 'host' }, to: '', at: now, take_ms: v.take_ms, end_ms: null, take_no: v.take_no, data: v.data, deleted: false };
-        if (ev.take_ms === null && v.kind !== 'rec.start') { const t = L.takeMsAt(ledger.recEvents(room.key), now); if (t !== null) ev.take_ms = t; }
+        const ev = { eid: v.eid || 'e' + hex(8), kind: v.kind, cid: v.cid, by: { id: 'mac', name: host.name, role: 'host' }, to: '', at: L.macAt(v, now), take_ms: v.take_ms, end_ms: v.end_ms == null ? null : v.end_ms, take_no: v.take_no, data: v.data, deleted: false };
+        if (L.MAC_KINDS.includes(v.kind) && ledger.count(room.key, v.kind) >= L.MAC_KIND_CAP[v.kind]) return err(429, 'Too many of those in one session.');
+        if (ev.take_ms === null && v.kind !== 'rec.start' && !L.MAC_KINDS.includes(v.kind)) { const t = L.takeMsAt(ledger.recEvents(room.key), now); if (t !== null) ev.take_ms = t; }
         if (v.kind === 'rec.start' && ev.take_ms === null) ev.take_ms = 0;
         let done;
         try { done = await ledger.append(room.key, store, ev, room.storeCode); } catch (_) { return err(503, SAVE_FAILED); }

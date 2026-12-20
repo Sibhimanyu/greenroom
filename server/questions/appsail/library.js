@@ -2,7 +2,9 @@
 // The session library (docs/specs/accounts.md A4 to A7, minimum): sessions a signed-in Mac saved when a Stage session ended, owned by
 // the account and shared with people by email. Everything needs a signed-in user (the web cookie or a Mac's device token, auth.js).
 //   POST   /api/library/sessions                     {code, title, started, ended, youtubeId?, crew?: [{name, role}], recording?: {...}}   (the Mac; proves the room with X-Host-Key; `recording` is the clips, question spans and start of the take, timeline-rules.js)
-//   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email
+//   POST   /api/library/sessions with {key, title, started, ended?, mode?: 'meeting'|'record'} and no code: a roomless session (Meeting or Record), key `l:<key>`, idempotent by key; the answer is the row id (L12)
+//   POST   /api/library/sessions/<id>/event          {cid, kind: chat|zreaction|clip, at?, take_ms?, take_no?, end_ms?, data}   the owner's Mac writes a ledger event of the session (L12; for a room session the same events also go through /api/cohost/<code>/event)
+//   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email (each with `mode`)
 //   GET    /api/library/sessions/<id>                -> {session, notes, questions, reactions, messages, people?}
 //   POST   /api/library/sessions/<id>/share          {email}   the host (owner) and the session's operators
 //   POST   /api/library/sessions/<id>/unshare        {email}   the host only (also DELETE /api/library/sessions/<id>/share/<email>)
@@ -28,11 +30,15 @@ const { fromOurPage } = require('./auth');
 const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole } = require('./session-access');
 const TL = require('./timeline-rules');
 const { makeCloudCopies } = require('./cloud-copies');
-const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = require('./ledger-rules');
-const { makeLibrarySections } = require('./library-sections');   // sections.md: scope cuts, the sections routes
+const LR = require('./ledger-rules');
+const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = LR;
+const { makeLibrarySections, ledgerKeyOf } = require('./library-sections');   // sections.md: scope cuts, the sections routes
 const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_CREW = 30;
+const MODES = ['meeting', 'stage', 'record'];   // LibSession.mode (one-truth.md Phase A)
+// A row's mode: the column, else what its shape says (a room is Stage; a Mac-only or package-only session is a plain recording).
+const modeOf = (row) => (MODES.includes(row.mode) ? row.mode : row.code ? 'stage' : 'record');
 const GRACE_MS = 10 * 60 * 1000;
 const COUNT_ROWS = 12;
 const ID_RE = /^m?[0-9]{1,24}$/;
@@ -62,7 +68,7 @@ const OPEN_MAX_MS = 12 * 3600 * 1000;   // a session with no end that began long
 function summary(row, mine, role, now = 0) {
   const open = num(row.ended) === 0 && num(row.started) > 0;
   return {
-    id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended),
+    id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row),
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
     ...(open ? (now && now - num(row.started) > OPEN_MAX_MS ? { endedUnexpectedly: true } : { open: true }) : {}),
     ...(open && !(now && now - num(row.started) > OPEN_MAX_MS) && mine && /^[0-9a-z]{1,13}$/.test(row.session_key || '') ? { canConsole: true } : {}),   // L11: a live room can be opened from the web (not a roomless session: its key is 'l:...')
@@ -72,7 +78,7 @@ function summary(row, mine, role, now = 0) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, clock = Date.now }) {
+function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, clock = Date.now }) {
   const sec = makeLibrarySections({ appendSection, packages });
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
@@ -104,6 +110,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
       const name = clean(c && c.name, 40);
       if (name && crew.length < MAX_CREW && !crew.some((x) => x.name === name)) crew.push({ id: '', name, role: roleOf(c.role) });
     }
+    const mode = MODES.includes(body.mode) ? body.mode : '';
     const row = {
       code, owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email) || '',
       title: clean(body.title, 80) || (session && session.title) || 'Untitled session', started, ended: open ? 0 : ended, youtube_id: yt, crew: JSON.stringify(crew),
@@ -122,6 +129,10 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
       if (open && num(have.ended) > 0) { delete patch.ended; delete patch.started; }
       await lib.update('LibSession', id, patch);
     } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
+    // The mode: a separate write too (a Data Store without the `mode` column never stops the save). A room is Stage unless the Mac says otherwise; a session
+    // with no room is Record unless it says Meeting. A mode set once is not taken back by a later save that says nothing.
+    const wantMode = mode || (have && MODES.includes(have.mode) ? have.mode : roomless ? 'record' : 'stage');
+    if (!have || have.mode !== wantMode) { try { await lib.update('LibSession', id, { mode: wantMode }); } catch (e) { console.error('library mode not saved', e && e.message ? e.message : String(e)); } }
     // End session ends the plan bound to this room (crew-invites.md I29): its invites' links then say the session has ended. Never stops the save.
     if (!open && onSessionEnded && skey) { try { await onSessionEnded({ lib, access, me, key: skey, sessionId: id, now }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     // The session key: a separate write, so a Data Store without the `session_key` column never stops the save above.
@@ -180,10 +191,10 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
   async function ledgerEvents({ store, row, from, to }) {
     if (!store || typeof store.listSessionEvents !== 'function') return [];
     try {
-      let key = row.session_key && isLedgerKey(row.session_key) ? row.session_key : '';
-      if (!key && row.code && typeof store.getSession === 'function') { const s = await store.getSession(row.code); key = s ? sessionKey(s) : ''; }
+      const key = await ledgerKeyOf({ store, row });   // the room's key, or x + the row id for a session with none (SC22: a Meeting or Record session)
       if (!key || !isLedgerKey(key)) return [];
-      return (await store.listSessionEvents(key)).filter((e) => LEDGER_QUESTION_KINDS.includes(e.kind) && e.at >= from - GRACE_MS && e.at <= to);
+      const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS];
+      return TL.latestVersions((await store.listSessionEvents(key)).filter((e) => kinds.includes(e.kind) && e.at >= from - GRACE_MS && e.at <= to));
     } catch (_) { return []; }
   }
 
@@ -198,6 +209,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
     const nameOf = (id) => (id === 'host' ? (row.owner_name || 'Host') : (crew.find((c) => c.id === id) || {}).name || 'Someone');
     const safe = async (fn, fallback) => { try { return await fn(); } catch (_) { return fallback; } };
     const noRoom = !code;   // a package-only session has no live room, so no questions, notes or reactions to look up
+    const events = await ledgerEvents({ store, row, from, to });   // a roomless session (Meeting, Record) keeps its chat, Zoom reactions and clips here too
     const questions = noRoom ? [] : (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden')
       .sort((a, b) => a.created - b.created).map((q) => ({ id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created }));
     const recs = noRoom ? [] : latest(typeof store.listCrewRecords === 'function' ? await safe(() => store.listCrewRecords(code), []) : []).filter((r) => r.at >= from && r.at <= to);
@@ -217,11 +229,19 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
       for (const [k, n] of Object.entries(b.counts || {})) { totals[k] = (totals[k] || 0) + num(n); total += num(n); here += num(n); }
       if (here > 0 && series.length < 600) series.push({ t: b.t, take: b.take == null ? null : b.take, n: here });
     }
+    const zr = TL.zoomReactionsFromEvents(events);
+    if (zr.total) {
+      total += zr.total;
+      for (const [k, n] of Object.entries(zr.byEmoji)) totals[k] = (totals[k] || 0) + n;
+      series.push(...zr.buckets); series.sort((a, b) => a.t - b.t); series.splice(600);
+    }
     const canShare = grant.canShare;
+    const takes = TL.takesFromEvents(events);
     const body = {
       session: { ...summary(row, role === 'owner', role, now), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
-      notes, questions, messages, reactions: { total, byEmoji: totals, buckets: series }, canShare,
-      recording: TL.withLedgerQuestions(TL.parseRecording(row.timeline), noRoom ? [] : await ledgerEvents({ store, row, from, to }), num(row.started)),
+      notes, questions, messages, chat: TL.chatFromEvents(events), reactions: { total, byEmoji: totals, buckets: series }, canShare,
+      recording: TL.withLedgerQuestions(TL.parseRecording(row.timeline), events, num(row.started)),
+      ...(takes.length ? { takes } : {}),
     };
     const v = await copies.view(row, { mine: grant.isOwner, me, now, canEdit: grant.canEdit });
     body.session.hasPackage = v.hasPackage; body.session.canEdit = grant.canEdit;
@@ -232,6 +252,25 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
     if (canShare) body.people = await access.people(row, me);
     if (grant.isOwner) { const gone = await access.pendingRemovals(row); if (gone.length) body.pendingRemovals = gone; }
     return out(200, await sec.decorateDetail({ lib, body, row, grant, store, now }));   // sections, and the cut for a section-scoped reader (SC15)
+  }
+
+  // L12: the owner's Mac writes one ledger event of its own session: public Zoom chat, Zoom reactions, a clip. Needs no room: the key is the row's `session_key`
+  // (the QSession's for a room; `x` + the row id in base 36 for a Meeting or Record session, SC22). Idempotent by cid; `at` is the Mac's clock when it is plausible.
+  async function macEvent({ me, row, grant, body, store, now }) {
+    if (!ledger) return err(404, 'not found');
+    if (!grant.isOwner || String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can add to the timeline.');
+    const key = await ledgerKeyOf({ store, row });
+    if (!key || !isLedgerKey(key)) return err(409, 'This session has no timeline key yet.');
+    const v = LR.validateProducerEvent(body);
+    if (!v.ok) return err(400, v.error);
+    if (!LR.MAC_KINDS.includes(v.kind)) return err(400, 'unknown kind');
+    try {
+      await ledger.load(key, store, null);
+      if (ledger.count(key, v.kind) >= LR.MAC_KIND_CAP[v.kind]) return err(429, 'Too many of those in one session.');
+      const ev = { eid: v.eid || 'e' + crypto.randomBytes(6).toString('hex'), kind: v.kind, cid: v.cid, by: { id: 'mac', name: clean(me.name, 40) || 'Mac', role: 'host' }, to: '', at: LR.macAt(v, now), take_ms: v.take_ms, end_ms: v.end_ms == null ? null : v.end_ms, take_no: v.take_no, data: v.data, deleted: false };
+      const done = await ledger.append(key, store, ev, null);
+      return out(done.duplicate ? 200 : 201, { event: LR.recordFromEvent(done.event), ...(done.duplicate ? { duplicate: true } : {}), ...(done.memory ? { stored: 'memory' } : {}) });
+    } catch (e) { console.error('ledger event not saved', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); }
   }
 
   // L11: only the account that owns the row, only while the session is open, and only the live room that row is tied to (its `session_key`).
@@ -294,6 +333,11 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
         const sc = await sec.prepareScope({ row, body: body || {}, store });
         if (sc.error) return sc.error;
         return await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
+      }
+      if (parts[1] === 'event' && parts.length === 2) {
+        if (method !== 'POST') return err(405, 'method not allowed');
+        const g = await writeGate(me, headers); if (g) return g;
+        return await macEvent({ me, row, grant, body: body || {}, store, now });
       }
       if (parts[1] === 'console' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');

@@ -6,7 +6,8 @@
 const DATA_MAX = 10000;                 // SessionEvent.data and SessionState.value are text(10000)
 const SECTION_KINDS = ['section.start', 'section.edit', 'section.assign'];   // sections.md SC2: versions of one eid, each with the full state
 const PAGE_KINDS = ['note', 'message', ...SECTION_KINDS]; // what the crew page's record stream and records answers carry
-const PRODUCER_KINDS = ['rec.start', 'rec.pause', 'rec.resume', 'rec.stop', ...SECTION_KINDS];   // what the Mac may send through POST /event
+const MAC_KINDS = ['chat', 'zreaction', 'clip'];   // Phase A (session-ledger.md L12): what the Mac sends beyond rec.*: public Zoom chat, Zoom reactions (counted per second), clips (every take)
+const PRODUCER_KINDS = ['rec.start', 'rec.pause', 'rec.resume', 'rec.stop', ...MAC_KINDS, ...SECTION_KINDS];   // what the Mac may send through POST /event
 const SECTION_EID_RE = /^s[0-9a-f]{8}$/;
 const SECTION_NAME_MAX = 60;
 const QUESTION_KINDS = ['question', 'question.shown', 'question.hidden', 'question.answered'];   // written by the server where the action happens (phase 2)
@@ -245,6 +246,42 @@ function cleanSectionData(d) {
   return { ok: true, data: out };
 }
 
+// ---- Phase A kinds (L12). chat: data {from, text} (public Zoom chat only; the Mac never sends a private chat). zreaction: one eid per second per emoji,
+// data {emoji, n, sec, source:'zoom'}, each send is a newer version carrying the count so far (counted, not one row per tap). clip: eid c<id>, take_ms..end_ms.
+// `at` is the Mac's own wall clock (an outbox replay would otherwise say "now"); the caller keeps it only when it is plausible.
+const cleanLine = (t, max) => (typeof t === 'string' ? t.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
+const EMOJI_RE = /^[^\u0000-\u001f\u007f\s]{1,16}$/u;
+function emojiKey(e) { return Array.from(e).map((c) => c.codePointAt(0).toString(16)).join('-').slice(0, 40); }
+function validateMacEvent(body, take_ms, take_no) {
+  const at = body.at === undefined || body.at === null ? null : (Number.isFinite(body.at) && body.at > 0 ? Math.floor(body.at) : undefined);
+  if (at === undefined) return { ok: false, error: 'bad at' };
+  const d = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : null;
+  if (!d) return { ok: false, error: 'bad data' };
+  const base = { ok: true, cid: body.cid, kind: body.kind, take_ms, take_no, at };
+  if (body.kind === 'chat') {
+    const text = cleanLine(d.text, 2000), from = cleanLine(d.from, 80);
+    if (!text) return { ok: false, error: 'bad text' };
+    return { ...base, data: { from: from || 'Someone', text } };
+  }
+  if (body.kind === 'zreaction') {
+    const emoji = typeof d.emoji === 'string' ? d.emoji.trim() : '';
+    const sec = Number.isFinite(d.sec) && d.sec > 0 ? Math.floor(d.sec) : 0;
+    const n = Number.isFinite(d.n) ? Math.floor(d.n) : 0;
+    if (!EMOJI_RE.test(emoji) || !sec || n < 1 || n > 100000) return { ok: false, error: 'bad reaction' };
+    return { ...base, eid: 'z' + sec + '.' + emojiKey(emoji), at: sec * 1000, data: { emoji, n, sec, source: 'zoom' } };
+  }
+  // clip
+  const id = typeof d.id === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(d.id) ? d.id : '';
+  const end_ms = Number.isFinite(body.end_ms) && body.end_ms >= 0 ? Math.floor(body.end_ms) : null;
+  if (!id || take_ms === null || end_ms === null || end_ms <= take_ms || take_no === null) return { ok: false, error: 'bad clip' };
+  const clipAt = Number.isFinite(d.at) && d.at > 0 ? Math.floor(d.at) : null;
+  return { ...base, eid: 'c' + id, end_ms, data: { id, ...(clipAt ? { at: clipAt } : {}) } };
+}
+
+// The wall time of a Mac event: its own `at` when it is plausible (not in the future, not older than a day: an outbox replay), else the server's now.
+const macAt = (v, now) => (v.at && v.at <= now + 60000 && v.at >= now - 86400000 * 2 ? v.at : now);
+const MAC_KIND_CAP = { chat: 5000, zreaction: 20000, clip: 500 };
+
 // ---- POST /event (the Mac as a producer): {cid, kind, eid?, take_ms?, take_no?, data?}
 function validateProducerEvent(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'bad request' };
@@ -254,6 +291,7 @@ function validateProducerEvent(body) {
   if (take_ms === undefined) return { ok: false, error: 'bad take_ms' };
   const take_no = body.take_no === undefined || body.take_no === null ? null : (Number.isInteger(body.take_no) && body.take_no >= 1 && body.take_no < 1000 ? body.take_no : undefined);
   if (take_no === undefined) return { ok: false, error: 'bad take_no' };
+  if (MAC_KINDS.includes(body.kind)) return validateMacEvent(body, take_ms, take_no);
   const isSection = SECTION_KINDS.includes(body.kind);
   let eid, end_ms, deleted = false;
   if (isSection) {
@@ -279,6 +317,6 @@ function validateProducerEvent(body) {
 const stateFrame = (key, value, seq, at) => ({ key, value, seq, at });
 
 module.exports = {
-  sessionKey, isKey, SECTION_KINDS, SECTION_EID_RE, SECTION_NAME_MAX, cleanSectionName, cleanSectionData, toSeq, isSeq, seqCmp, seqGt, seqMax, cursorOf, seqNext, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, QUESTION_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
+  sessionKey, isKey, MAC_KINDS, MAC_KIND_CAP, macAt, validateMacEvent, SECTION_KINDS, SECTION_EID_RE, SECTION_NAME_MAX, cleanSectionName, cleanSectionData, toSeq, isSeq, seqCmp, seqGt, seqMax, cursorOf, seqNext, DATA_MAX, PAGE_KINDS, PRODUCER_KINDS, QUESTION_KINDS, STATE_KEYS, eventFromRecord, recordFromEvent, visibleTo, isPageKind, fitData, parseJson, rowFromEvent, eventFromRow,
   takeMsAt, takeAt, questionEvent, questionKindFor, cleanQText, cleanState, publicState, recordingFromSnapshot, sameState, validateProducerEvent, stateFrame,
 };

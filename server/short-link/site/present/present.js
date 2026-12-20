@@ -892,7 +892,7 @@
     stillStop();
     const d = dv = { track, channel, source, stopped: false, step: Rules.startStep(targetFps()), st: { backedSince: 0, calmSince: 0 }, seq: 0, enc: null, cfg: null, size: null, srcSize: "", configuring: false,
       forceKey: true, lastKeyAt: 0, lastFeedAt: 0, lastConfig: null, last: null, lastAt: 0, sawFrame: false, reader: null, video: null, vfc: 0, canvas: null, ctx: null, timer: 0, houseTimer: 0, frames: 0, bytes: 0, backedNow: false, codec: "", announced: false, tries: 0, cfgAt: 0, silentTimer: 0 };
-    d.timer = setTimeout(() => { if (dv === d && !d.cfg) dvFail("no picture from the capture"); }, 4000);
+    d.timer = setTimeout(() => { if (dv === d && !d.cfg) dvFail("no picture from the capture"); }, 6000);
     d.houseTimer = setInterval(() => {
       if (dv !== d) return;
       // A still screen sends no frames: a key frame (asked for, or due) is made from the kept picture instead of waiting.
@@ -909,6 +909,42 @@
         (async () => { for (;;) { const r = await d.reader.read().catch(() => ({ done: true })); if (r.done || !r.value) break; if (d.stopped) { r.value.close(); break; } feedFrame(r.value); } })();
       } catch (_) { dvFail("no frames from the capture"); }
     } else {
+      // Safari: frames are read in a worker, straight off the capture (MediaStreamTrackProcessor exists there, not on the page), so
+      // nothing depends on this window being drawn. Covered or in the background, a page's <video> stops updating and the room
+      // screen froze on the last picture (2026-12-20). No worker support: the <video> path below.
+      dvWorkerFrames(d, track, feedFrame, () => dvVideoFrames(d, track, feedFrame));
+    }
+  }
+  function dvWorkerFrames(d, track, feed, fallback) {
+    let settled = false, w = null, t = null;
+    const give = () => { if (settled) return; settled = true; dvEndWorker(d); if (!d.stopped && dv === d) fallback(); };
+    try {
+      const src = "let r=null,tr=null;onmessage=async(e)=>{const m=e.data||{};" +
+        "if(m.stop){try{r&&r.cancel()}catch(_){}try{tr&&tr.stop()}catch(_){}return;}" +
+        "tr=m.track;if(typeof MediaStreamTrackProcessor==='undefined'||!tr){postMessage({no:1});return;}" +
+        "try{r=new MediaStreamTrackProcessor({track:tr}).readable.getReader();}catch(_){postMessage({no:1});return;}" +
+        "postMessage({ok:1});for(;;){const x=await r.read().catch(()=>({done:true}));if(x.done||!x.value)break;postMessage({frame:x.value},[x.value]);}};";
+      w = d.frameWorker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+      w.onmessage = (e) => {
+        const m = e.data || {};
+        if (m.frame) { if (d.stopped || dv !== d) { try { m.frame.close(); } catch (_) {} return; } settled = true; feed(m.frame); return; }
+        if (m.ok) { console.info("greenroom: frames from a worker"); return; }
+        if (m.no) give();
+      };
+      w.onerror = () => give();
+      t = track.clone();
+      w.postMessage({ track: t }, [t]);
+    } catch (_) { try { if (t) t.stop(); } catch (_) {} give(); return; }
+    // No frame within 1.5 s (a still screen still sends its first frame at once): the <video> path.
+    setTimeout(() => { if (!settled) give(); }, 1500);
+  }
+  function dvEndWorker(d) {
+    const w = d.frameWorker; if (!w) return; d.frameWorker = null;
+    try { w.postMessage({ stop: 1 }); } catch (_) {}
+    setTimeout(() => { try { w.terminate(); } catch (_) {} }, 100);
+  }
+  function dvVideoFrames(d, track, feedFrame) {
+    {
       const v = d.video = document.createElement("video");
       v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([track]);
       // Full-size and off screen, not 2 px: Safari may size the capture to the element that shows it (2026-12-16: 640x412 from a 1496x966 screen).
@@ -933,6 +969,7 @@
         w.onmessage = () => {
           if (d.stopped) { try { w.terminate(); } catch (_) {} return; }
           const gap = 1000 / Math.max(5, targetFps());
+          if (v.paused && !d.stopped) v.play().catch(() => {});   // Safari pauses a hidden video element
           if (performance.now() - d.lastPull > gap * 1.5) pull();
         };
         w.postMessage(Math.max(15, Math.round(1000 / Math.max(5, targetFps()))));
@@ -1067,7 +1104,7 @@
     d.frames++; d.bytes += data.byteLength;
   }
   function dvStop() {
-    const d = dv; if (!d) return; dv = null; d.stopped = true; if (d.ticker) { try { d.ticker.terminate(); } catch (_) {} d.ticker = null; }
+    const d = dv; if (!d) return; dv = null; d.stopped = true; dvEndWorker(d); if (d.ticker) { try { d.ticker.terminate(); } catch (_) {} d.ticker = null; }
     clearTimeout(d.timer); clearTimeout(d.silentTimer); clearInterval(d.houseTimer);
     try { if (d.reader) d.reader.cancel().catch(() => {}); } catch (_) {}
     if (d.video) { try { if (d.video.cancelVideoFrameCallback && d.vfc) d.video.cancelVideoFrameCallback(d.vfc); else cancelAnimationFrame(d.vfc); d.video.pause(); d.video.srcObject = null; d.video.remove(); } catch (_) {} }

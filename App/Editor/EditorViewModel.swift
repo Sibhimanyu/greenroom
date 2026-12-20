@@ -1587,7 +1587,9 @@ final class EditorViewModel: ObservableObject {
         // The draft is written first, so what is exported is what opens again.
         saveEditDocument()
         submitExport(take: take, output: outputURL) { [weak self] in
-            self?.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: self?.editedDuration)
+            // The saved version this video is the picture of: only when nothing in the draft is newer than it (time-maps.md TM9).
+            let version = self.flatMap { vm in VersionRules.hasUnsavedChanges(draft: vm.versionDraft(), latest: vm.versions.latestEdit) ? nil : vm.versions.latest?.id }
+            self?.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: self?.editedDuration, versionId: version)
         }
     }
 
@@ -1618,7 +1620,7 @@ final class EditorViewModel: ObservableObject {
                     JobCenter.shared.fail(Self.renderJobID(outputURL), reason: "Could not read this version's video to export it.")
                     return
                 }
-                self.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: entry.summary.lengthSeconds)
+                self.runExport(recipe: recipe, take: take, to: outputURL, lengthSeconds: entry.summary.lengthSeconds, versionId: entry.id)
             }
         }
     }
@@ -1642,7 +1644,7 @@ final class EditorViewModel: ObservableObject {
         JobCenter.shared.add(item, controls: controls)
     }
 
-    private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL, lengthSeconds: Double?) {
+    private func runExport(recipe: ExportRecipe, take originalURL: URL, to outputURL: URL, lengthSeconds: Double?, versionId: String? = nil) {
         // The switch is read once, here, and put back off; it only counts where the session may take a render.
         let sendToSession = sendRenderToSession && renderOfferTitle != nil
         sendRenderToSession = false
@@ -1669,6 +1671,9 @@ final class EditorViewModel: ObservableObject {
                         JobCenter.shared.update(jobID, progress: fraction)
                     }
                 }
+                // The time map of what was just made, beside it (time-maps.md TM5): the web places every item through it.
+                let timeMap = await TimeMapExport.map(for: recipe, take: originalURL)
+                TimeMapExport.writeSidecar(timeMap, forVideo: outputURL)
                 isExporting = false
                 exportOutput = nil
                 lastExportURL = outputURL
@@ -1676,7 +1681,8 @@ final class EditorViewModel: ObservableObject {
                 JobCenter.shared.finish(jobID, outputPath: outputURL.path)
                 // Told to everyone who cares; `ShareController` sends it to the session when asked (W169).
                 NotificationCenter.default.post(name: .renderFinished, object: outputURL, userInfo: [
-                    "folder": originalURL.deletingLastPathComponent().path, "seconds": lengthSeconds as Any, "send": sendToSession])
+                    "folder": originalURL.deletingLastPathComponent().path, "seconds": lengthSeconds as Any, "send": sendToSession,
+                    "versionId": versionId as Any])
             } catch is CancellationError {
                 isExporting = false
                 exportOutput = nil
@@ -1744,7 +1750,8 @@ final class EditorViewModel: ObservableObject {
             return nil
         }
         do {
-            let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take, parent: versions.latest?.id)
+            let version = try TakeVersionStore.save(edit: draft, lengthSeconds: editedDuration, take: take, parent: versions.latest?.id,
+                                                    timeMap: timeline.isEmpty ? nil : TimeMapExport.cachedMap(timeline: timeline, take: take))
             versions.refresh()
             objectWillChange.send()
             // People sharing this session are told (small file only; docs/specs/workdrive-sharing.md W90).

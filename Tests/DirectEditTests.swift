@@ -10,6 +10,7 @@ final class FakeDirectService: DirectService {
     private(set) var rechecks = 0
     private(set) var registered: [(file: String, name: String, size: Int64, media: [DirectFileRef])] = []
     private(set) var created: [String] = []
+    private(set) var createdExtras: [RenderExtras] = []
     private(set) var committed: [(rid: String, file: String, size: Int64)] = []
     private(set) var canceled: [String] = []
     private(set) var plays: [String] = []
@@ -32,11 +33,11 @@ final class FakeDirectService: DirectService {
         if let registerFailure { throw registerFailure }
         registered.append((fileID, name, size, media))
     }
-    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?) async throws -> RenderStart {
-        created.append(name); return RenderStart(id: "R\(created.count)", fileID: nil, existing: false)
+    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws -> RenderStart {
+        createdExtras.append(extras); created.append(name); return RenderStart(id: "R\(created.count)", fileID: nil, existing: false)
     }
     func renderProgress(sessionID: String, renderID: String, doneBytes: Int64, fileID: String?) async throws {}
-    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?) async throws { committed.append((renderID, fileID, size)) }
+    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws { committed.append((renderID, fileID, size)) }
     func cancelRender(sessionID: String, renderID: String, fileID: String?) async throws { canceled.append(renderID) }
     func renders(sessionID: String) async throws -> RenderList { RenderList(renders: [], play: nil) }
     func setPlay(sessionID: String, source: String) async throws { plays.append(source) }
@@ -262,9 +263,9 @@ private final class StaleDirect: DirectService {
     func registerVersion(sessionID: String, fileID: String, name: String, size: Int64, media: [DirectFileRef]) async throws {
         try await inner.registerVersion(sessionID: sessionID, fileID: fileID, name: name, size: size, media: media)
     }
-    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?) async throws -> RenderStart { try await inner.createRender(sessionID: sessionID, name: name, size: size, lengthSeconds: lengthSeconds) }
+    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws -> RenderStart { try await inner.createRender(sessionID: sessionID, name: name, size: size, lengthSeconds: lengthSeconds, extras: extras) }
     func renderProgress(sessionID: String, renderID: String, doneBytes: Int64, fileID: String?) async throws {}
-    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?) async throws {}
+    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws {}
     func cancelRender(sessionID: String, renderID: String, fileID: String?) async throws {}
     func renders(sessionID: String) async throws -> RenderList { RenderList(renders: [], play: nil) }
     func setPlay(sessionID: String, source: String) async throws {}
@@ -429,6 +430,17 @@ final class DirectContractTests: XCTestCase {
         let commit = obj(CarrierRules.renderCommitBody(fileID: "F", size: 5, lengthSeconds: 61.9))
         XCTAssertEqual(commit["fileId"] as? String, "F")
         XCTAssertEqual(commit["lengthSeconds"] as? Int, 61)
+        // The time map and the version ride along when the render has them (docs/specs/time-maps.md TM9).
+        let extras = RenderExtras(timeMap: TimeMapRules.identity(length: 5), versionId: "20261220T101500Z-ab12")
+        let withMap = obj(CarrierRules.renderCreateBody(name: "a.mp4", size: 5, lengthSeconds: 5, extras: extras))
+        XCTAssertEqual(withMap["versionId"] as? String, "20261220T101500Z-ab12")
+        XCTAssertEqual((withMap["timeMap"] as? [String: Any])?["v"] as? Int, 1)
+        XCTAssertNotNil(obj(CarrierRules.renderCommitBody(fileID: "F", size: 5, lengthSeconds: 5, extras: extras))["timeMap"])
+        XCTAssertNil(obj(CarrierRules.renderCreateBody(name: "a.mp4", size: 5, lengthSeconds: 5))["timeMap"], "no map, no field")
+        let tooMany = TimeMap(length: 1, segs: Array(repeating: TimeMap.Segment(takeNo: 1, take: nil, src: [0, 1000], media: nil, len: nil, out: 0, rate: 1), count: TimeMapRules.maxSegments + 1))
+        XCTAssertNil(RenderExtras(timeMap: tooMany, versionId: nil).fields["timeMap"], "a map the service cannot keep is left out, not cut")
+        let clipBody = obj(SectionClipRules.commitBody(fileID: "F", size: 9, clipStartMs: 18_800, lengthMs: 33_200, takeNo: 2))
+        XCTAssertEqual(((clipBody["timeMap"] as? [String: Any])?["segs"] as? [[String: Any]])?.first?["src"] as? [Int], [18_800, 52_000])
         XCTAssertEqual(obj(CarrierRules.renderProgressBody(doneBytes: 7, fileID: nil)).keys.sorted(), ["doneBytes"])
         XCTAssertEqual(obj(CarrierRules.renderCancelBody(fileID: "F"))["fileId"] as? String, "F")
         XCTAssertTrue(obj(CarrierRules.renderCancelBody(fileID: nil)).isEmpty)

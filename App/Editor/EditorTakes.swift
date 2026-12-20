@@ -116,6 +116,7 @@ extension EditorViewModel {
             marksByURL[url] = SessionClipStore.load(for: url).sorted { $0.startMs < $1.startMs }
         }
         for url in urls where questionEventsByURL[url] == nil { questionEventsByURL[url] = QuestionLogStore.load(for: url) }
+        Task { await TimeMapExport.prime(urls) }   // where each take's first picture sits, for the map a saved version keeps
     }
 
     /// What is known about a file: from this session's list, else other recordings, else the disk.

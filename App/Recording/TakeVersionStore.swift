@@ -41,7 +41,7 @@ enum TakeVersionStore {
 
     /// Keeps `edit` as the next version. Instant: one small file. `now` and `random` are for the tests.
     @discardableResult
-    static func save(edit: TakeEditDocument, lengthSeconds: Double?, take: URL, parent: String?,
+    static func save(edit: TakeEditDocument, lengthSeconds: Double?, take: URL, parent: String?, timeMap: TimeMap? = nil,
                      author: String = authorName(), now: Date = Date(),
                      random: UInt32 = UInt32.random(in: 0...UInt32.max)) throws -> TakeVersion {
         let id = VersionID.make(created: now, random: random)
@@ -49,7 +49,7 @@ enum TakeVersionStore {
         let created = VersionID.date(of: id) ?? now
         let version = TakeVersion(id: id, created: created, author: author, parent: parent,
                                   summary: VersionSummary.make(of: edit, lengthSeconds: lengthSeconds),
-                                  edit: VersionPaths.snapshot(edit, sessionFolder: sessionFolder(of: take)))
+                                  edit: VersionPaths.snapshot(edit, sessionFolder: sessionFolder(of: take)), timeMap: timeMap)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(version) else { throw SaveError.couldNotWrite }

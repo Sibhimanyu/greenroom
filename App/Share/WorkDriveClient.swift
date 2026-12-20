@@ -113,10 +113,10 @@ protocol DirectService: AnyObject {
     /// A version file and the media it names are in the package: the service checks them and lists the version.
     func registerVersion(sessionID: String, fileID: String, name: String, size: Int64, media: [DirectFileRef]) async throws
     /// A render is about to be uploaded to `renders/`. The same sender, name and size while uploading answers the same render.
-    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?) async throws -> RenderStart
+    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws -> RenderStart
     func renderProgress(sessionID: String, renderID: String, doneBytes: Int64, fileID: String?) async throws
     /// The file is in `renders/`: the service checks its size and folder and calls the render ready.
-    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?) async throws
+    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws
     /// The service trashes the partial file by `fileID`, else by name.
     func cancelRender(sessionID: String, renderID: String, fileID: String?) async throws
     func renders(sessionID: String) async throws -> RenderList

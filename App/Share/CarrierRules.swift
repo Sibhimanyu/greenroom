@@ -281,9 +281,10 @@ enum CarrierRules {
               "media": media.map { ["path": $0.path, "id": $0.id, "size": $0.size] as [String: Any] }])
     }
 
-    static func renderCreateBody(name: String, size: Int64, lengthSeconds: Double?) -> Data {
+    static func renderCreateBody(name: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras = RenderExtras()) -> Data {
         var o: [String: Any] = ["name": name, "size": size]
         if let l = lengthSeconds, l > 0 { o["lengthSeconds"] = Int(l) }
+        o.merge(extras.fields) { _, new in new }
         return json(o)
     }
 
@@ -293,9 +294,10 @@ enum CarrierRules {
         return json(o)
     }
 
-    static func renderCommitBody(fileID: String, size: Int64, lengthSeconds: Double?) -> Data {
+    static func renderCommitBody(fileID: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras = RenderExtras()) -> Data {
         var o: [String: Any] = ["fileId": fileID, "size": size]
         if let l = lengthSeconds, l > 0 { o["lengthSeconds"] = Int(l) }
+        o.merge(extras.fields) { _, new in new }
         return json(o)
     }
 
@@ -413,4 +415,19 @@ struct RenderList: Equatable {
     var renders: [CarrierRender]
     /// What plays on the web and goes to YouTube: "render:<id>", "export", "recording", or nil (automatic).
     var play: String?
+}
+
+/// What a render says about itself besides its file (docs/specs/time-maps.md TM9): the time map of the video and the saved version it
+/// was made from. Either may be missing (an old render, or a version that was not saved).
+struct RenderExtras: Equatable, Sendable {
+    var timeMap: TimeMap?
+    var versionId: String?
+
+    /// The fields of a request body. A map the server cannot keep (more than 2,000 stretches) is left out, not cut.
+    var fields: [String: Any] {
+        var o: [String: Any] = [:]
+        if let m = timeMap, m.segs.count <= TimeMapRules.maxSegments, let obj = TimeMapRules.jsonObject(m) { o["timeMap"] = obj }
+        if let v = versionId, !v.isEmpty { o["versionId"] = String(v.prefix(64)) }
+        return o
+    }
 }

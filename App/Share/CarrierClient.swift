@@ -186,8 +186,8 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
                            json: CarrierRules.registerBody(fileID: fileID, name: name, size: size, media: media))
     }
 
-    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?) async throws -> RenderStart {
-        let d = try await call(sessionPath(sessionID) + "/renders", method: "POST", json: CarrierRules.renderCreateBody(name: name, size: size, lengthSeconds: lengthSeconds))
+    func createRender(sessionID: String, name: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws -> RenderStart {
+        let d = try await call(sessionPath(sessionID) + "/renders", method: "POST", json: CarrierRules.renderCreateBody(name: name, size: size, lengthSeconds: lengthSeconds, extras: extras))
         guard let id = CarrierRules.decodeRenderCreated(d) else { throw ShareProblem.other("Greenroom sent an answer this version cannot read.") }
         return id
     }
@@ -197,9 +197,9 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
                            json: CarrierRules.renderProgressBody(doneBytes: doneBytes, fileID: fileID))
     }
 
-    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?) async throws {
+    func commitRender(sessionID: String, renderID: String, fileID: String, size: Int64, lengthSeconds: Double?, extras: RenderExtras) async throws {
         _ = try await call(sessionPath(sessionID) + "/renders/\(Self.segment(renderID))/commit", method: "POST",
-                           json: CarrierRules.renderCommitBody(fileID: fileID, size: size, lengthSeconds: lengthSeconds))
+                           json: CarrierRules.renderCommitBody(fileID: fileID, size: size, lengthSeconds: lengthSeconds, extras: extras))
     }
 
     func cancelRender(sessionID: String, renderID: String, fileID: String?) async throws {

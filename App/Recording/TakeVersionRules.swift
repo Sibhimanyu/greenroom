@@ -94,10 +94,12 @@ struct TakeVersion: Equatable, Identifiable {
     var summary: VersionSummary
     /// The frozen edit, with relative paths filled in (`VersionPaths.snapshot`).
     var edit: TakeEditDocument
+    /// How this version's video would line up with the take clock (docs/specs/time-maps.md TM6); nil for a version saved before maps.
+    var timeMap: TimeMap?
 }
 
 extension TakeVersion: Codable {
-    private enum Key: String, CodingKey { case format, id, created, author, parent, summary, edit }
+    private enum Key: String, CodingKey { case format, id, created, author, parent, summary, edit, timeMap }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -113,6 +115,7 @@ extension TakeVersion: Codable {
         parent = try c.decodeIfPresent(String.self, forKey: .parent)
         summary = try c.decodeIfPresent(VersionSummary.self, forKey: .summary) ?? VersionSummary()
         edit = try c.decode(TakeEditDocument.self, forKey: .edit)
+        timeMap = try c.decodeIfPresent(TimeMap.self, forKey: .timeMap)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -124,6 +127,7 @@ extension TakeVersion: Codable {
         try c.encodeIfPresent(parent, forKey: .parent)
         try c.encode(summary, forKey: .summary)
         try c.encode(edit, forKey: .edit)
+        try c.encodeIfPresent(timeMap, forKey: .timeMap)
     }
 }
 

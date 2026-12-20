@@ -88,7 +88,7 @@ final class SectionClipper {
             })
             try await service.commitClip(sessionID: sessionID, clipID: start.id,
                                          body: SectionClipRules.commitBody(fileID: item.id, size: size, clipStartMs: cut.clipStartMs,
-                                                                           lengthMs: cut.lengthMs))
+                                                                           lengthMs: cut.lengthMs, takeNo: want.takeNo))
             progress(size, size)
         } catch {
             if error is CancellationError || control.isCancelled {

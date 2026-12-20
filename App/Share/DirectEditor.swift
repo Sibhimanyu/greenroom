@@ -60,6 +60,8 @@ struct RenderUploadJob: Codable, Equatable {
     var renderID: String?
     var fileID: String?
     var stage: RenderStage = .start
+    /// The saved version this render was made from (docs/specs/time-maps.md TM9); nil for an older job or an unsaved draft.
+    var versionId: String?
 
     var jobID: String { "render-up:" + file }
 }
@@ -238,10 +240,13 @@ final class DirectEditor {
             throw ShareProblem.other("The exported video is not on this Mac any more, so it was not sent.")
         }
         job.size = size
+        // The time map sits beside the exported file (`<name>.timemap.json`). Without one the render still goes, with no map.
+        let map = Self.mapBeside(url)
+        let extras = RenderExtras(timeMap: map, versionId: job.versionId)
 
         if job.renderID == nil {
             do {
-                let start = try await service.createRender(sessionID: job.sessionID, name: job.remoteName, size: size, lengthSeconds: job.lengthSeconds)
+                let start = try await service.createRender(sessionID: job.sessionID, name: job.remoteName, size: size, lengthSeconds: job.lengthSeconds, extras: extras)
                 job.renderID = start.id
                 // A send the service already knew (same name and size) may have its file in `renders/` already.
                 if job.fileID == nil { job.fileID = start.fileID }
@@ -268,15 +273,27 @@ final class DirectEditor {
             job.fileID = item.id
             job.stage = .uploaded
             save(job)
+            // The map's own file goes beside the video, so a map too long for the service's column is still found (TM10). Best effort.
+            if let map, let body = TimeMapRules.encode(map) {
+                let side = TimeMapRules.sidecarURL(forVideo: URL(fileURLWithPath: job.remoteName)).lastPathComponent
+                _ = try? await put(name: side, size: Int64(body.count), parent: renders) { overwrite in
+                    try await client.upload(data: body, name: side, parentID: renders, overwrite: overwrite)
+                }
+            }
         }
         guard let fileID = job.fileID else { throw ShareProblem.other("The video did not reach WorkDrive.") }
         try await guarded(job.sessionID) {
-            try await service.commitRender(sessionID: job.sessionID, renderID: rid, fileID: fileID, size: size, lengthSeconds: job.lengthSeconds)
+            try await service.commitRender(sessionID: job.sessionID, renderID: rid, fileID: fileID, size: size, lengthSeconds: job.lengthSeconds, extras: extras)
         }
         progress(size, size)
         job.stage = .committed
         save(job)
         return job
+    }
+
+    /// The map beside an exported video, when there is one and it reads.
+    static func mapBeside(_ video: URL) -> TimeMap? {
+        (try? Data(contentsOf: TimeMapRules.sidecarURL(forVideo: video))).flatMap(TimeMapRules.decode)
     }
 
     /// The person canceled a render: the service forgets it and the partial file in `renders/` goes to the trash. Best effort on each

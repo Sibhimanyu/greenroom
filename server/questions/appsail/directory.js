@@ -29,11 +29,28 @@ function makeDirectory({ auth, workdrive, fetchFn = (...a) => fetch(...a) }) {
     let j = null; try { j = JSON.parse(text); } catch (_) { /* not json */ }
     if (!r.ok) return out(200, { people: [], error: 'Zoho refused the look-up.', status: r.status, zoho: j && (j.code || j.message) ? { code: j.code, message: j.message } : String(text).slice(0, 200) });
     const people = (j && Array.isArray(j.data) ? j.data : [])
-      .map((x) => ({ email: String(x.email_id || '').toLowerCase(), name: String(x.display_name || x.name || '') }))
+      .map((x) => ({ email: String(x.email_id || '').toLowerCase(), name: String(x.display_name || x.name || ''), zuid: String(x.zuid || '') }))
       .filter((x) => x.email && x.email !== String(me.email || '').toLowerCase());
     return out(200, { count: people.length, hasMore: !!(j && j.has_more), people, source: 'cliq' });
   }
-  return { search, SCOPE };
+  // TEST: a colleague's profile photo, proxied with the asker's Zoho token (GET /api/directory/photo?zuid=&try=1|2|3).
+  // try 1: profile.zoho.<dc>/file?fs=thumb&ID=, 2: contacts.zoho.<dc>/file?fs=thumb&ID=, 3: cliq <base>/api/v2/users/<zuid>/photo
+  async function photo({ req, query }) {
+    const me = await auth.userFor(req);
+    if (!me) return { status: 401, type: 'application/json', body: Buffer.from('{"error":"Sign in first."}') };
+    const zuid = String(query.zuid || '');
+    if (!/^[0-9]{3,24}$/.test(zuid)) return { status: 400, type: 'application/json', body: Buffer.from('{"error":"bad zuid"}') };
+    let t; try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return { status: 409, type: 'application/json', body: Buffer.from('{"error":"connect"}') }; }
+    const sfx = { us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' }[t.dc] || 'zoho.com';
+    const urls = { 1: `https://profile.${sfx}/file?fs=thumb&ID=${zuid}`, 2: `https://contacts.${sfx}/file?fs=thumb&ID=${zuid}`, 3: `${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}/photo` };
+    const u = urls[query.try] || urls[1];
+    try {
+      const r = await fetchFn(u, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` }, redirect: 'follow' });
+      const buf = Buffer.from(await r.arrayBuffer());
+      return { status: r.status, type: r.headers.get('content-type') || 'application/octet-stream', body: buf, finalUrl: r.url };
+    } catch (e) { return { status: 502, type: 'application/json', body: Buffer.from('{"error":"zoho did not answer"}') }; }
+  }
+  return { search, photo, SCOPE };
 }
 
 module.exports = { makeDirectory, CLIQ, SCOPE };

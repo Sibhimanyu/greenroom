@@ -141,6 +141,10 @@ async function api(req, res, url) {
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
   // Planned sessions and crew invites (plans.js): same-origin pages and the Mac (no origin), so no CORS headers either.
   // Colleague look-up for email boxes (directory.js; TEST on Development).
+  if (url.pathname === '/api/directory/photo') {
+    try { const r = await directory.photo({ req, query: Object.fromEntries(url.searchParams) }); res.writeHead(r.status, { 'Content-Type': r.type, 'Cache-Control': 'private, max-age=3600', 'X-Final-Url': String(r.finalUrl || '').slice(0, 200) }); return res.end(r.body); }
+    catch (e) { console.error('directory photo error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+  }
   if (url.pathname === '/api/directory/search') {
     try { const r = await directory.search({ req, query: Object.fromEntries(url.searchParams) }); return json(res, r.status, r.body); }
     catch (e) { console.error('directory error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }

@@ -794,7 +794,7 @@ html{scroll-behavior:smooth}
 .tour{color:var(--ink);font-weight:560;font-size:15.5px;text-decoration:none;border-bottom:1.5px solid currentColor;padding-bottom:2px}
 .hh-meta{display:block;margin-top:14px;color:var(--mute);font-size:13.5px}
 .hh-win{position:absolute;left:50%;top:50%;z-index:2;width:min(1080px,92vw);
- transform:translate(-50%,calc(-50% + (1 - var(--p)) * (37vh + 50%))) scale(calc(.9 + var(--p) * .1));will-change:transform}
+ transform:translate(-50%,calc(-50% + (1 - var(--p)) * (var(--peek,27vh) + 50%))) scale(calc(.9 + var(--p) * .1));will-change:transform}
 .hh-photo{position:absolute;inset:max(70px,9vh) 2vw 3vh;border-radius:28px;overflow:hidden;z-index:1;opacity:clamp(0,calc((var(--p) - .25) * 2.2),1);transform:scale(calc(.92 + var(--p) * .08));container-type:inline-size}
 .hh-photo .slot{position:absolute;inset:0}
 .hh-float{position:absolute;inset:0;z-index:2;pointer-events:none;max-width:1500px;margin:0 auto}
@@ -924,3 +924,8 @@ html{scroll-behavior:smooth}
 .hh-cta .main{font-size:15px;padding:12px 22px}
 .tour{font-size:14.5px}
 .hh-meta{font-size:12.5px;margin-top:12px}
+
+.hh-pin{--peek:31vh}
+@media(min-width:900px){.hh-pin{--peek:27vh}}
+@media(min-width:900px) and (max-height:760px){.hh-pin{--peek:32vh}}
+.hh-copy{top:44%}

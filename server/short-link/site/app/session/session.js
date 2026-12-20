@@ -686,7 +686,7 @@
     bar.append(...buttons);
     const select = (tid, focus) => {
       activeTab = tid;
-      tabs.forEach((t, i) => { buttons[i].setAttribute("aria-selected", t.id === tid ? "true" : "false"); buttons[i].tabIndex = t.id === tid ? 0 : -1; if (t.id === tid && focus) buttons[i].focus(); });
+      tabs.forEach((t, i) => { buttons[i].setAttribute("aria-selected", t.id === tid ? "true" : "false"); buttons[i].tabIndex = t.id === tid ? 0 : -1; if (t.id === tid && focus) buttons[i].focus(); if (t.id === tid && buttons[i].scrollIntoView) buttons[i].scrollIntoView({ block: "nearest", inline: "nearest" }); });
       panel.setAttribute("aria-labelledby", "tab-" + tid); panel.replaceChildren(tabBody(tid)); markNow();
     };
     tabSelect = select;

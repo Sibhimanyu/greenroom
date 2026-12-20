@@ -215,6 +215,9 @@ select.field { padding-right: 28px; }
 .panel > h2 { font-size: 15px; font-weight: 800; padding: 14px 16px 0; }
 .tabsbar { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .tabsbar::-webkit-scrollbar { display: none; }
+/* The row scrolls sideways when the column is narrow (a phone, or the half-width side column on a laptop); its right edge fades so a cut-off tab reads as "more", and the end padding lets the last tab clear the fade. */
+.tabsbar { scroll-snap-type: x proximity; scroll-padding: 0 28px; padding-right: 28px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.tabsbar button { scroll-snap-align: start; flex: none; }
 .tabsbar button { border: 0; background: none; padding: 10px 9px; min-height: 40px; font-weight: 700; color: var(--body); border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
 .tabsbar button:hover { color: var(--ink); }
 .tabsbar button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--green); }
@@ -388,7 +391,7 @@ dialog::backdrop { background: var(--scrim); }
   .side .menu { left: 8px; right: auto; bottom: 8px; margin-left: 56px; width: 240px; }
   .top { padding: 0 20px; }
   .page { padding: 20px; }
-  .split { grid-template-columns: 1fr; }
+  .split { grid-template-columns: minmax(0, 1fr); }
   .left { position: static; }
   .tabbody { max-height: none; }
   .gate { grid-template-columns: 1fr; }

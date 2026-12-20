@@ -418,3 +418,9 @@ html { background: var(--bg); }
 .fbk { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--faint); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 10px; }
 .fbk:hover { color: var(--ink); }
 .fbk [data-heresay-mark] { display: inline-flex; flex: none; width: 18px; height: 18px; }
+
+/* ---- live truth: the host's Mac stopped responding (the share keeps running), and the ended screen */
+.hostlost { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 20; margin: 0; max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 10px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); font-size: 15px; font-weight: 600; line-height: 1.45; text-align: left; box-shadow: 0 6px 24px rgba(16, 24, 40, .12); }
+.hostlost[hidden] { display: none; }
+body[data-scr="ended"] .bar { position: static; }

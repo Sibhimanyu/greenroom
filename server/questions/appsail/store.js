@@ -106,11 +106,15 @@ function makeStore(t) {
       return t.update('QSession', { ROWID: s.id, reaction_set: JSON.stringify(set), reactions_on: on }, { as: 'QSession.reaction_set' });
     },
     async insertReactionBucket(code, b) {
-      return !!(await t.insert('QReaction', { code, bucket_ms: b.t, take_s: b.take == null ? -1 : b.take, counts: JSON.stringify(b.counts) }));
+      return !!(await t.insert('QReaction', { code, bucket_ms: b.t, take_s: b.take == null ? -1 : Math.floor(b.take), counts: JSON.stringify(b.take_no != null ? { ...b.counts, '#n': b.take_no } : b.counts) }));
     },
     async listReactionBuckets(code, afterMs) {
       const rows = (await t.scan('QReaction', `code = '${code}' AND bucket_ms > ${Math.floor(num(afterMs))}`, { order: 'bucket_ms ASC', max: 600 })) || [];
-      return rows.map((x) => ({ t: num(x.bucket_ms), take: x.take_s == null || x.take_s === '' || num(x.take_s) < 0 ? null : num(x.take_s), counts: parseReactions(x.counts) }));
+      // take_no rides in the counts JSON under '#n' (no column for it: the Data Store is changed by hand).
+      return rows.map((x) => {
+        const { '#n': n, ...counts } = parseReactions(x.counts);
+        return { t: num(x.bucket_ms), take: x.take_s == null || x.take_s === '' || num(x.take_s) < 0 ? null : num(x.take_s), ...(Number.isInteger(n) && n > 0 ? { take_no: n } : {}), counts };
+      });
     },
     async extendSession(code, expiresAt) {
       const s = await this.getSession(code);

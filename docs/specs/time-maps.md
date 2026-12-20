@@ -69,7 +69,10 @@ Until `LibRender.timemap` and `.version_id` exist on the Data Store the render r
 
 ## TM20 Not built, and not verifiable without real recordings
 - The owner's Mac filling in maps for old renders from a matching local version (needs `version_id` on old rows: none have one).
-- Several recordings in one session in the web picker (phase D). A map with several takes works; the page just does not yet choose between them.
-- `ledger-rules.js:76` still rounds notes to whole seconds (`Math.floor(take_ms / 1000)`): a note can land up to a second early. Leave to phase A.
+- (Built, TM21.) Several recordings in one session in the web picker.
+- (Fixed, live-truth.md LT11.) Notes keep milliseconds.
 - How far take time 0 sits from the MP4's first frame, drift in server-stamped notes, crash-recovered and clip-buffer takes, variable frame rates and AAC priming at cut edges, keyframe snapping in section clips (the cut uses the take clock as file time), YouTube's seeking after its re-encode.
 - `EditorConfig.writeMetadata(forEditIn:)` (the edited-save session folder) is unused today; if it comes back, it must keep the sidecar next to its video.
+
+## TM21 One map per recording (live truth)
+A session with several takes has one map per recording: the page's picker (`Recording 1`, `Recording 2`) loads that take's video (`preview?take=N`, chosen by take number, never by size) with the identity map of its own take unless an edit or render supplies one. A take whose video is not in the cloud says "Recording N is only on the host's Mac". See `live-truth.md` LT17, LT18.

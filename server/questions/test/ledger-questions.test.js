@@ -161,15 +161,14 @@ test('any instance writes it: the audience lands on an instance with no room, th
   assert.strictEqual(pulled.body.records[2].take, 6, 'the generic record carries the take in seconds');
 });
 
-test('with no rec.* events the Mac\'s fresh snapshot gives the take time; a stale one does not', async () => {
+test('with no rec.* events the Mac\'s snapshot gives no take time (live-truth.md LT11: the ledger is the only clock)', async () => {
   const w = await world();
   const snap = (rev, now) => w.cohostCall(w.a, 'POST', `/${w.code}/state`, { headers: w.host, now, body: { rev, state: { recording: true, takeStartedAt: 1_000_000, macNow: 1_000_000 + (now - 100_000), pausedTotalMs: 0 } } });
   assert.strictEqual((await snap(1, 100_000)).status, 200);
-  const id = (await w.ask(w.a, 'Snap', 105_000)).body.id;
+  await w.ask(w.a, 'Snap', 105_000);
   await w.settle();
-  assert.strictEqual(w.events('question')[0].take_ms, 5000, 'floor to the second, as notes do');
-  await w.status(w.a, id, 'shown', 100_000 + 31_000);   // the snapshot is 31 s old: not trusted
-  assert.strictEqual(w.events('question.shown')[0].take_ms, null);
+  assert.strictEqual(w.events('question')[0].take_ms, null);
+  assert.strictEqual(w.events('question')[0].take_no, null);
 });
 
 test('a ledger that cannot be written never costs the question or the status change (tables.js convention: memory, a log line, no failure)', async () => {

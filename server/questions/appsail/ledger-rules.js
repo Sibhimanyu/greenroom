@@ -62,7 +62,7 @@ function eventFromRecord(rec, { ver = 1, cid = '', actor = null } = {}) {
   }
   return {
     seq: String(rec.seq || 0), eid: rec.id, kind: 'note', ver, cid, by: { ...(actor || rec.by) }, to: '', at: rec.at,
-    take_ms: rec.take == null ? null : rec.take * 1000, end_ms: rec.takeEnd == null ? null : rec.takeEnd * 1000, take_no: null,
+    take_ms: rec.take == null ? null : Math.round(rec.take * 1000), end_ms: rec.takeEnd == null ? null : Math.round(rec.takeEnd * 1000), take_no: rec.takeNo == null ? null : rec.takeNo,
     data: { author: { ...rec.by }, text: rec.text, editedAt: rec.editedAt == null ? null : rec.editedAt, reactions: rec.reactions || {} }, deleted: rec.deleted === true,
   };
 }
@@ -74,7 +74,7 @@ function recordFromEvent(ev) {
   if (ev.kind === 'note') {
     return {
       kind: 'note', seq: ev.seq, id: ev.eid, by: { ...(d.author || ev.by) }, text: d.text || '', at: ev.at,
-      take: ev.take_ms == null ? null : Math.floor(ev.take_ms / 1000), takeEnd: ev.end_ms == null ? null : Math.floor(ev.end_ms / 1000),
+      take: ev.take_ms == null ? null : ev.take_ms / 1000, takeEnd: ev.end_ms == null ? null : ev.end_ms / 1000, takeNo: ev.take_no == null ? null : ev.take_no,
       editedAt: d.editedAt == null ? null : d.editedAt, deleted: ev.deleted === true, reactions: d.reactions || {}, cid: ev.cid || '',
     };
   }
@@ -145,7 +145,7 @@ function eventFromRow(x) {
 // ---- recording time from the rec.* events (L4). `events` are any events; only rec.* count. Wall clock = the server's `at`.
 // Returns ms of recording at `wallMs` (running stretches only), or null when no take had started by then.
 function takeMsAt(events, wallMs) {
-  const recs = events.filter((e) => e.kind.startsWith('rec.') && e.at <= wallMs).sort((a, b) => seqCmp(a.seq, b.seq));
+  const recs = events.filter((e) => e.kind.startsWith('rec.') && e.at <= wallMs).sort((a, b) => (a.at - b.at) || seqCmp(a.seq, b.seq));
   let total = 0, since = null, started = false;
   for (const e of recs) {
     if (e.kind === 'rec.start') { started = true; total = 0; since = e.at; }
@@ -310,7 +310,9 @@ function validateProducerEvent(body) {
     if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data) || JSON.stringify(body.data).length > MAX_EVENT_BODY_DATA) return { ok: false, error: 'bad data' };
     data = body.data;
   }
-  return { ok: true, cid: body.cid, kind: body.kind, take_ms, take_no, data };
+  const at = body.at === undefined || body.at === null ? null : (Number.isFinite(body.at) && body.at > 0 ? Math.floor(body.at) : undefined);
+  if (at === undefined) return { ok: false, error: 'bad at' };
+  return { ok: true, cid: body.cid, kind: body.kind, take_ms, take_no, data, ...(at ? { at } : {}) };
 }
 
 // ---- SSE frames for state

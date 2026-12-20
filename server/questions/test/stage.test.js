@@ -485,8 +485,8 @@ test('stream: a keep-alive comment goes down every open stream on the heartbeat,
   const reg = await call('POST', '/session', { headers: host, body: { code: created.body.teamCode } });
   const res = fakeRes();
   stage.subscribe(res, (await call('GET', `/${reg.body.presenterCode}/stream`, { headers: host, query: { role: 'host' } })).stream);
-  const beat = ticks.find((t) => t.ms === 20000);
-  assert.ok(beat, 'a 20 s heartbeat is set for the stream');
+  const beat = ticks.find((t) => t.ms === 5000);
+  assert.ok(beat, 'a 5 s heartbeat is set for the stream');
   beat.fn();
   assert.match(res.text(), /: keep-alive\n\n/);
 });

@@ -25,7 +25,7 @@ const PER_CALL = 500;
 function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, log = console.error } = {}) {
   const sessions = new Map();      // audience code -> state
   const devices = new Map();       // code:device -> {tokens, at}
-  const hooks = { takeFor: () => null, crew: () => {}, mac: () => {} };
+  const hooks = { takeFor: () => null, gate: () => null, crew: () => {}, mac: () => {} };
   const unref = (t) => { if (t && t.unref) t.unref(); return t; };
 
   function stateOf(code, row) {
@@ -86,7 +86,7 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
     const b = s.cur;
     if (!b) return;
     clearTimer(s.curTimer); s.curTimer = null; s.cur = null;
-    const done = { t: b.t, take: b.take, counts: b.counts };
+    const done = { t: b.t, take: b.take, ...(b.take_no != null ? { take_no: b.take_no } : {}), counts: b.counts };
     s.closed.push(done);
     while (s.closed.length > KEEP_BUCKETS) s.closed.shift();
     const store = s.store;
@@ -98,11 +98,16 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
   }
   function bucketFor(s, now) {
     const t = Math.floor(now / BUCKET_MS) * BUCKET_MS;
-    if (s.cur && s.cur.t === t) return s.cur;
+    // The stamp of the tap: a take number and time from the ledger ({take_ms, take_no}), or just seconds from an older hook. A bucket never spans two takes.
+    let take = null, take_no = null;
+    try {
+      const x = hooks.takeFor(s.code, now);
+      if (x && typeof x === 'object') { take = Number.isFinite(x.take_ms) ? x.take_ms / 1000 : null; take_no = Number.isInteger(x.take_no) ? x.take_no : null; }
+      else take = Number.isFinite(x) ? x : null;
+    } catch (_) { take = null; }
+    if (s.cur && s.cur.t === t && (s.cur.take_no || null) === take_no) return s.cur;
     if (s.cur) closeBucket(s);
-    let take = null;
-    try { const x = hooks.takeFor(s.code, now); take = Number.isFinite(x) ? x : null; } catch (_) { take = null; }
-    s.cur = { t, take, counts: {} };
+    s.cur = { t, take, take_no, counts: {} };
     // Closes by itself when the bucket's time is up, so it is saved even if nobody taps again.
     s.curTimer = unref(setTimer(() => { if (s.cur && s.cur.t === t && clock() >= t + BUCKET_MS) closeBucket(s); }, t + BUCKET_MS - now + 20));
     return s.cur;
@@ -152,6 +157,10 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
     if (store) s.store = store;
     if (!session.is_open) return { status: 409, body: { error: 'This session is closed.' } };
     if (!s.enabled) return { status: 409, body: { error: 'Reactions are off.', reactions: configOf(s) } };
+    // LT10: audience reactions only while a take runs and the host is there.
+    let g = null;
+    try { g = hooks.gate(code, now); } catch (_) { g = null; }
+    if (g) return { status: 409, body: { error: 'not_recording', phase: g.phase } };
     const device = body && body.device;
     if (!R.isValidDeviceId(device)) return { status: 400, body: { error: 'bad device id' } };
     const emoji = R.singleEmoji(body.emoji);
@@ -168,13 +177,14 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
   async function closedAfter(store, code, after) {
     const s = sessions.get(code);
     const byT = new Map();
+    const keyOf = (b) => b.t + ':' + (b.take_no == null ? '' : b.take_no);
     if (store && typeof store.listReactionBuckets === 'function') {
-      try { for (const b of await store.listReactionBuckets(code, after)) byT.set(b.t, b); } catch (e) { log('reactions: could not read buckets (' + (e && e.message ? e.message : String(e)) + ')'); }
+      try { for (const b of await store.listReactionBuckets(code, after)) byT.set(keyOf(b), b); } catch (e) { log('reactions: could not read buckets (' + (e && e.message ? e.message : String(e)) + ')'); }
     }
-    if (s) for (const b of s.closed) if (b.t > after) byT.set(b.t, b);
-    const all = [...byT.values()].sort((x, y) => x.t - y.t);
+    if (s) for (const b of s.closed) if (b.t > after) byT.set(keyOf(b), b);
+    const all = [...byT.values()].sort((x, y) => (x.t - y.t) || ((x.take_no || 0) - (y.take_no || 0)));
     const buckets = all.slice(0, PER_CALL);
-    const open = s && s.cur && s.cur.t > after ? { t: s.cur.t, take: s.cur.take, counts: { ...s.cur.counts } } : null;
+    const open = s && s.cur && s.cur.t > after ? { t: s.cur.t, take: s.cur.take, ...(s.cur.take_no != null ? { take_no: s.cur.take_no } : {}), counts: { ...s.cur.counts } } : null;
     return { buckets, last: buckets.length ? buckets[buckets.length - 1].t : after, more: all.length > buckets.length, open };
   }
 

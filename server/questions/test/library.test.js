@@ -107,7 +107,7 @@ test('what a reader sees: notes with authors, questions without hidden ones or p
   assert.deepEqual(owner.questions.map((q) => [q.text, q.name, q.votes, q.status]), [['Why blue?', 'Sam', 3, 'answered']]);
   assert.ok(!JSON.stringify(owner).includes('private reply'));
   assert.deepEqual(owner.notes.map((n) => [n.by, n.text, n.take, n.reactions]), [['Bo', 'Good point on slide 4', 12, { '+1': 2 }]], 'latest version, no deleted note, none after the end');
-  assert.deepEqual(owner.reactions, { total: 7, byEmoji: { '👏': 6, '❤️': 1 }, buckets: [{ t: T0 + 20_000, take: 5, n: 5 }, { t: T0 + 30_000, take: 15, n: 2 }] });
+  assert.deepEqual(owner.reactions, { total: 7, byEmoji: { '👏': 6, '❤️': 1 }, buckets: [{ t: T0 + 20_000, take: 5, takeNo: null, n: 5 }, { t: T0 + 30_000, take: 15, takeNo: null, n: 2 }] });
   assert.deepEqual(owner.messages.map((m) => m.text), ['host to Bo', 'Bo to host'], 'the host sees the chats with the host, not Bo and Cy');
   assert.equal(owner.session.you.role, 'owner');
   assert.equal(owner.canShare, true);

@@ -261,3 +261,6 @@ Server: `appsail/ledger-rules.js` (pure), `appsail/ledger.js`, `appsail/store.js
 `listSessionState`, `deleteSessionLedger`, `withRetry`), `appsail/fanout.js`, `appsail/datastreams-channel.js`, `appsail/cohost.js` (notes/messages, `live`, `event`), `appsail/bus.js` (`push`, named `ping`), `functions/cleanup`.
 Pages: `site/cohost/cohost.js` + `rules.js`, `site/ask/page.js` + `qrparse.js` (pure: `streamStale`, `backoff`, `liveShown`). Mac: `App/CoHost/LedgerRules.swift`, `LedgerStore.swift`, `CoHostService.swift` (`crew.json` is still written by `CrewRules`/`CrewStore`).
 Tests: `server/questions/test/ledger.test.js`.
+
+## L26 Live truth (2026-12-20; see `docs/specs/live-truth.md`)
+Stamps come only from the ledger's rec events: `take_no` (the server's count of `rec.start`, returned to the Mac) and `take_ms` in milliseconds (no whole-second floor). A synthetic `rec.stop {synth:true}` is written at the last host call when the host is lost; a real stop for that take replaces it as a newer version of the same event. Questions, notes, reactions (per bucket) and chat are accepted only while a take is open (409 `not_recording`). The snapshot-time fallback of L4 and phase 2 is removed.

@@ -259,6 +259,42 @@
     const first = firstTake === null || firstTake === undefined ? 1 : firstTake;
     return { placed: !c.takeNo || c.takeNo === first, label: R.clock(c.take), note: c.takeNo && c.takeNo !== first ? "Recording " + c.takeNo : "" };
   };
+  // ---- takes (live-truth.md D). A session with two or more recordings shows one at a time: a picker, that take's video, that take's items.
+  // `d.takes` is [{no, clips, questions, lengthMs|null}]; an item with no takeNo belongs to take 1 (an old session).
+  R.takeNos = (d) => (d && Array.isArray(d.takes) ? d.takes.map((t) => Number(t.no)).filter((n) => Number.isInteger(n) && n >= 1) : []);
+  R.hasTakes = (d) => R.takeNos(d).length >= 2;
+  R.takeLabel = (n) => "Recording " + n;
+  R.takeOnMacOnly = (n) => "Recording " + n + " is only on the host’s Mac";
+  // The take to show: the asked one when the session has it, else the first.
+  R.pickTake = (d, asked) => { const nos = R.takeNos(d), n = Number(asked); return nos.includes(n) ? n : (nos[0] || 1); };
+  // Whether the picker applies to the video shown: not for an edit or export (their own map places every item) nor a section clip.
+  R.perTake = (d, p) => R.hasTakes(d) && !(p && (p.kind === "render" || p.kind === "export" || p.kind === "section"));
+  // The preview address for a take (and a source, when one was picked).
+  R.previewQuery = (take, source, partId) => {
+    if (partId) return "?source=" + encodeURIComponent("section:" + partId);
+    const q = [];
+    if (source) q.push("source=" + encodeURIComponent(source)); else if (take) q.push("take=" + Number(take));
+    return q.length ? "?" + q.join("&") : "";
+  };
+  // The detail cut down to one take: its notes, questions, chat, reaction buckets, sections and clips; times stay on that take's own clock.
+  R.forTake = (d, n) => {
+    if (!d || !R.hasTakes(d)) return d;
+    const mine = (x) => (Number(x && x.takeNo) || 1) === n;
+    const rec = d.recording && typeof d.recording === "object" ? d.recording : null;
+    const recQ = new Map(((rec && rec.questions) || []).map((q) => [String(q.id), q]));
+    const t = (d.takes || []).find((x) => Number(x.no) === n);
+    const out = { ...d };
+    out.notes = (d.notes || []).filter(mine);
+    out.questions = (d.questions || []).filter((q) => { const r = recQ.get(String(q.id)); return (Number(q.takeNo) || (r && Number(r.takeNo)) || 1) === n; });
+    out.chat = (d.chat || []).filter(mine);
+    out.sections = (d.sections || []).filter(mine);
+    out.reactions = d.reactions ? { ...d.reactions, buckets: (d.reactions.buckets || []).filter(mine) } : d.reactions;
+    if (rec) {
+      out.recording = { ...rec, clips: (rec.clips || []).filter(mine), questions: (rec.questions || []).filter((q) => (Number(q.takeNo) || 1) === n) };
+      if (t && Number(t.lengthMs) > 0) out.recording.length = Number(t.lengthMs) / 1000;
+    }
+    return out;
+  };
   // Which video the session page shows (W127): a YouTube id wins; else the cloud copy plays in the page; else nothing yet.
   R.videoSource = (s) => (s && s.youtubeId ? "youtube" : s && s.cloud && R.cloudState(s).ready && s.cloud.ready !== false ? "cloud" : "none");
   // Whether this browser can play a preview ({type: "video/mp4"}): canPlay is the <video>'s own canPlayType; "" means no.
@@ -409,9 +445,10 @@
     for (const q of (d && d.questions) || []) {
       const r = recQ.get(String(q.id));
       const marks = [];
-      const takeNo = Number(r && r.takeNo) || 1;
+      let takeNo = Number(r && r.takeNo) || 1;
       let asked = r && num(r.asked) !== null ? r.asked : null;
-      if (!r) asked = R.wallToVideo(q.at, rec);   // the Mac's own facts win; the wall clock is only for a question it did not log
+      if (!r && num(q.take) !== null) { asked = q.take; takeNo = Number(q.takeNo) || 1; }   // the server's own stamp (live-truth.md C)
+      else if (!r) asked = R.wallToVideo(q.at, rec);   // the Mac's own facts win; the wall clock is only for a question it did not log
       let cut = false;
       if (asked !== null) { const pl = place(takeNo, asked, null); cut = cut || pl.cut; for (const m of pl.marks) marks.push({ start: m.start, end: null, part: "ask" }); }
       for (const sh of (r && r.shows) || []) {

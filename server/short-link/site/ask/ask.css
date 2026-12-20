@@ -122,6 +122,13 @@ textarea::placeholder, .askbox input::placeholder, .namefield input::placeholder
 .askbox .msg { min-height: 0; margin: 0; }
 .askbox .msg:not(:empty) { margin-top: 8px; }
 body.closed .askbox { display: none; }
+/* Not recording (or the host's Mac is lost): the box stays so the typed words stay, but nothing can be sent. */
+body.gated .askbox textarea { opacity: .6; cursor: not-allowed; }
+body.gated .askbox .btn.primary { opacity: .5; cursor: not-allowed; }
+body.gated .rbtn { opacity: .45; pointer-events: none; }
+.waiting.gate .wdot { animation: none; background: var(--faint); }
+body.lost .waiting.gate { background: var(--warn-bg); border-color: transparent; }
+body.lost .waiting.gate .wtitle, body.lost .waiting.gate .wbody { color: var(--warn-text); }
 .namefield { display: grid; gap: 6px; width: 100%; max-width: 360px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); }
 .namefield em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: 4px; }
 .namefield input { min-height: 48px; font-weight: 400; }

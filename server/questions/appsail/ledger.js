@@ -166,7 +166,8 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
   }
   const last = (key) => { const s = sessions.get(key); return s ? s.pub : '0'; };
   const all = (key) => { const s = sessions.get(key); return s ? [...s.byEid.values()].filter((e) => !s.dups.has(e.eid)).sort(bySeq) : []; };
-  const recEvents = (key) => { const s = sessions.get(key); return s ? s.rec.slice() : []; };
+  // The latest version of each rec.* event (a real stop replaces a synthetic one under the same eid).
+  const recEvents = (key) => { const s = sessions.get(key); return s ? [...s.byEid.values()].filter((e) => e.kind.startsWith('rec.') && !s.dups.has(e.eid)) : []; };
 
   // A message another instance published (through the fan-out): into memory, nothing re-published. Ignored for a session this process has not loaded
   // (its first use reads the store, which has it).

@@ -37,7 +37,7 @@
     return "desktop";
   };
   // Demo mode (cohost/demo.js) is for looking at the page on this computer only: localhost or 127.0.0.1, address /cohost/#demo.
-  Rules.demoMode = (hostname, hash) => (hostname === "localhost" || hostname === "127.0.0.1") && hash === "#demo";
+  Rules.demoMode = (hostname, hash) => (hostname === "localhost" || hostname === "127.0.0.1") && /^#demo(&[A-Za-z0-9=_&-]*)?$/.test(hash || "");
 
   // ---------- the session code (the same six digits the audience and presenters use; owner, 2026-12-15) and the name
   Rules.cleanCode = (s) => String(s == null ? "" : s).replace(/[^0-9]/g, "").slice(0, 6);
@@ -81,7 +81,7 @@
   };
 
   // ---------- a stream that went quiet: the server pings every 20 s, so no event of any kind for 45 s means it is dead (an SSE comment never reaches the page)
-  Rules.PING_MS = 20000; Rules.STALE_MS = 45000; Rules.WAKE_JUMP_MS = 30000; Rules.ACK_WAIT_MS = 5000;
+  Rules.PING_MS = 5000; Rules.STALE_MS = 12000; Rules.WAKE_JUMP_MS = 30000; Rules.ACK_WAIT_MS = 5000;
   Rules.streamStale = (lastEventAt, now, limit) => !lastEventAt || now - lastEventAt > (limit || Rules.STALE_MS);
   // A timer meant to tick every few seconds that suddenly reports a long gap: the device slept (or the tab was frozen).
   Rules.wakeJump = (lastTick, now, every) => !!lastTick && now - lastTick > Math.max(Rules.WAKE_JUMP_MS, 2 * (every || 0));
@@ -102,7 +102,7 @@
   Rules.vanishGraceMs = 90000;
   Rules.vanishRetryMs = 3000;
   Rules.vanishedStillWaiting = (until, now) => until > 0 && now < until;
-  Rules.failKind =(status) => (status === 404 ? "ended" : status === 403 ? "gone" : "retry");
+  Rules.failKind =(status) => (status === 410 ? "over" : status === 404 ? "ended" : status === 403 ? "gone" : "retry");
 
   // ---------- the clock: the Mac's, via an offset taken when each snapshot arrives
   Rules.clockOffset = (macNow, localNow) => (Number.isFinite(macNow) ? macNow - localNow : 0);
@@ -593,6 +593,8 @@
     if (status === 0) return { act: "keep", item: Object.assign({}, item, { state: "sending" }) };
     // Someone changed the note while it was being edited: stop and let the person choose (Keep theirs / Use mine).
     if (status === 409 && res.conflict && res.current) return { act: "keep", item: Object.assign({}, item, { state: "conflict", error: "", theirs: res.current }) };
+    // The recording is not running (live-truth.md C): the words go back to the box, nothing is kept to send later.
+    if (status === 409 && res && res.error === "not_recording") return { act: "gated", phase: res.phase || null };
     if (status === 429 || status >= 500) {
       const tries = (item.tries || 0) + 1;
       return { act: "keep", item: Object.assign({}, item, { tries, state: tries >= Rules.OUTBOX_TRIES ? "failed" : "sending", error: tries >= Rules.OUTBOX_TRIES ? Rules.failText(status, res.error) : "" }) };
@@ -944,6 +946,45 @@
   Rules.sectionCall = (cid, name, slot, store) => { const body = { cid, name: Rules.cleanSectionName(name) || Rules.sectionDefaultName(store) }; if (slot >= 1 && slot <= 4) body.slot = slot; return body; };
   // Key S starts the New section sheet, outside text fields and with no modifier; moderators never.
   Rules.sectionKey = (key, mods, typing, role) => !typing && Rules.canSection(role) && !(mods && (mods.meta || mods.ctrl || mods.alt)) && String(key).toLowerCase() === "s";
+
+  // ---------- Live truth (docs/specs/live-truth.md A to C): the room state the server pushes {host, ended, endedBy?, recording, takeNo, takes, pausedTotalMs, startedAt, pausedAt, now}.
+  Rules.HOST_LOST_TEXT = "The host\u2019s Mac stopped responding. Anything recorded is safe on that Mac. Waiting for it to come back.";
+  Rules.SESSIONS_LINK = "/app/sessions/";
+  Rules.roomNorm = (m, localNow) => {
+    if (!m || typeof m !== "object") return null;
+    const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return {
+      host: m.host === "lost" ? "lost" : "live", ended: m.ended === true, endedBy: typeof m.endedBy === "string" ? m.endedBy : "",
+      recording: m.recording === "on" || m.recording === "paused" ? m.recording : "off", takeNo: Number.isInteger(m.takeNo) ? m.takeNo : null,
+      takes: Number.isInteger(m.takes) && m.takes >= 0 ? m.takes : (Number.isInteger(m.takeNo) ? m.takeNo : 0), pausedTotalMs: n(m.pausedTotalMs) || 0,
+      startedAt: n(m.startedAt), pausedAt: n(m.pausedAt), skew: n(m.now) === null ? 0 : n(m.now) - (n(localNow) === null ? Date.now() : localNow),
+    };
+  };
+  // Take time in ms from the room state: the server's clock (this browser's plus the skew taken at receipt). Frozen at pausedAt while paused; null with no open take.
+  Rules.roomClockMs = (room, localNow) => {
+    if (!room || room.recording === "off" || room.startedAt == null) return null;
+    const at = room.recording === "paused" && room.pausedAt != null ? room.pausedAt : localNow + (room.skew || 0);
+    return Math.max(0, at - room.startedAt - (room.pausedTotalMs || 0));
+  };
+  // Why notes and questions are shut: null when open (or no room state yet: an older server), else "lost" | "before" | "between".
+  Rules.gatePhase = (room) => {
+    if (!room) return null;
+    if (room.host === "lost") return "lost";
+    if (room.recording !== "off") return null;
+    return room.takes > 0 ? "between" : "before";
+  };
+  Rules.GATE_TEXT = {
+    note: { lost: "Notes are paused", before: "Notes open when the recording starts.", between: "Notes open again when recording restarts." },
+    question: { lost: "Questions are paused", before: "Questions open when the recording starts.", between: "Questions open again when recording restarts." },
+  };
+  Rules.gateText = (phase, what) => (phase && Rules.GATE_TEXT[what] && Rules.GATE_TEXT[what][phase]) || "";
+  // A new section only while a take runs and the host is there.
+  Rules.canStartSection = (room, fallbackOn) => (room ? room.host !== "lost" && room.recording !== "off" : !!fallbackOn);
+  // The ended screen: "Session ended", who ended it, and where to find it now.
+  Rules.endedView = (body) => {
+    const by = body && typeof body.endedBy === "string" && body.endedBy.trim() ? body.endedBy.trim().slice(0, 60) : "the host";
+    return { title: "Session ended", text: by === "the host" ? "The host ended this session." : by + " ended this session.", link: Rules.SESSIONS_LINK, linkText: "Open in Sessions" };
+  };
 
   Rules.who = (cohosts) => (cohosts || []).map((c) => c.label || c.name).join(", ");
 

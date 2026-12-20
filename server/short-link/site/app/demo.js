@@ -121,7 +121,19 @@
     }
     const total = buckets.reduce((a, b) => a + b.n, 0);
     const you = s.mine ? "owner" : s.role;
+    // Session 302 is also a two-take demo (live-truth.md D): the second half of its items is a second recording, on its own clock.
+    let takes;
+    if (s.id === "302" && !scope) {
+      const cut = 45;
+      takes = [{ no: 1, clips: 2, questions: 2, lengthMs: cut * 1000 }, { no: 2, clips: 1, questions: 2, lengthMs: (recording.length - cut) * 1000 }];
+      for (const n of notes) { n.takeNo = n.take !== null && n.take >= cut ? 2 : 1; if (n.takeNo === 2) { n.take -= cut; if (n.takeEnd) n.takeEnd -= cut; } }
+      recording = { ...recording, clips: recording.clips.map((c) => (c.start >= cut ? { ...c, takeNo: 2, start: c.start - cut, end: c.end - cut } : { ...c, takeNo: 1, end: Math.min(c.end, cut) })),
+        questions: recording.questions.map((q) => (q.asked !== null && q.asked >= cut ? { ...q, takeNo: 2, asked: q.asked - cut, answered: q.answered === null ? null : q.answered - cut, shows: q.shows.map((x) => [x[0] - cut, x[1] === null ? null : x[1] - cut]) } : { ...q, takeNo: 1 })) };
+      for (const q of questions) { const r = recording.questions.find((x) => x.id === q.id); q.takeNo = r ? r.takeNo : 1; q.take = r && r.asked !== null ? r.asked : null; }
+      for (const b of buckets) { if (b.take !== null && b.take >= cut) { b.takeNo = 2; b.take -= cut; } else b.takeNo = 1; }
+    }
     return {
+      ...(takes ? { takes } : {}),
       sections: shownSecs ? shownSecs.map((x) => clipView({ ...x }, s.id)) : undefined, scope: scope || { mode: "whole" },
       recording,
       session: { ...s, crew: s.crew, you: { role: you } }, notes, questions, canShare: s.mine || s.id === "201",
@@ -209,6 +221,8 @@
         if (s.id === "503") return { status: 404, body: { error: "That part is being prepared.", code: "clip_pending" } };
         return ok({ kind: "section", source: "section:" + x.id, name: x.id + "-1.mp4", type: "video/mp4", size: 150156, url: "/app/demo-clip.mp4", expiresAt: Date.now() + 3600000, maybeUnplayable: false, clipStartMs: Math.max(0, x.startMs - 1200), startMs: x.startMs, endMs: x.endMs, section: { id: x.id, name: x.name } });
       }
+      if (m[2] === "preview" && s.id === "302" && /[?&]take=2/.test(path) && /novideo/.test(location.search)) return { status: 404, body: { error: "no", code: "no_take_video", takes: [{ no: 1, inCloud: true }, { no: 2, inCloud: false }] } };
+      if (m[2] === "preview" && s.id === "302" && /[?&]take=\d/.test(path)) { const tn = Number((/take=(\d+)/.exec(path) || [])[1]) || 1; return ok({ kind: "recording", takeNo: tn, takes: [{ no: 1, inCloud: true }, { no: 2, inCloud: !/novideo/.test(location.search) }], name: "Demo clip.mp4", type: "video/mp4", size: 150156, url: "/app/demo-clip.mp4", expiresAt: Date.now() + 3600000, maybeUnplayable: false, timeMap: null }); }
       if (m[2] === "preview") return s.cloud && s.cloud.ready ? ok({ kind: "recording", name: "Demo clip.mp4", type: "video/mp4", size: 150156, url: "/app/demo-clip.mp4", expiresAt: Date.now() + 3600000, maybeUnplayable: false }) : { status: 404, body: { error: "no", code: "no_package" } };
       if (m[2] === "package") return ok({ package: s.cloud ? { title: s.title, ready: s.cloud.ready, state: s.cloud.state, canEdit: s.canEdit } : null, versions: s.cloud ? versions.slice(0, s.cloud.versions || (s.id === "101" ? 3 : 0)) : [] });
       if (m[2] === "share") {

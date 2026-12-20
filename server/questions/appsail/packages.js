@@ -58,8 +58,9 @@ const STALL_MS = 30000;            // and must not go quiet for longer than this
 
 class PkgError extends Error { constructor(res) { super('pkg'); this.res = res; } }
 
+// takesFor(req, row) -> [{no, lengthMs|null}]: the takes the ledger knows (live-truth.md LT17), so the preview can say which take has no video in the cloud.
 // sectionsFor(req, row, now) -> the resolved sections of a session (library-sections.js loadSectionData; app.js supplies it with the request's store).
-function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsFor = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
+function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsFor = null, takesFor = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
   const trees = new Map();       // folderId -> {until, files}
   const versionDirs = new Map(); // folderId -> versions folder id
   const rates = new Map();       // userId -> [ms]
@@ -363,9 +364,10 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   const rendersOf = async (lib, row, now) => (await lib.select('LibRender', { session: String(row.id) })).map((r) => ({ ...r, state: RR.derive(r, now) }));
   // The time map of the video picked (docs/specs/time-maps.md TM11): a render's own (its row, else its sidecar in renders/), an export's
   // sidecar beside it, the recording's identity. null when there is none: the page then decides by length (rules.js resolveMap).
-  async function mapOfPick(t, files, pick, pkg) {
+  async function mapOfPick(t, files, pick, pkg, takeNo = 1, takeLen = null) {
     try {
-      if (pick.kind === 'recording') return TM.identity(num(pkg.length_s));
+      // The recording of one take: an identity map on that take's own clock (its length from the ledger when known; take 1 may use the package's length).
+      if (pick.kind === 'recording') return takeLen ? TM.identity(takeLen / 1000, takeNo) : (takeNo === 1 ? TM.identity(num(pkg.length_s)) : null);
       if (pick.kind === 'render' && pick.render) { const m = RR.mapOf(pick.render); if (m) return m; }
       const side = TM.findSidecar(files, pick.file.path);
       if (!side || num(side.size) > 200000) return null;
@@ -383,15 +385,35 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const rd = await reader(lib, row, { me, grant }, req);
     const files = await tree(rd.t, pkg.folder_id);
     const renders = await rendersOf(lib, row, now);
-    const pick = asked ? R.resolveSource(asked, files, renders) : R.pickPlay({ files, renders, play: row.play || '' });
+    let pick = asked ? R.resolveSource(asked, files, renders) : R.pickPlay({ files, renders, play: row.play || '' });
+    // LT17: a recording is chosen by its take number, never by size. `take` names it (default: take 1).
+    const wantTake = /^[0-9]{1,3}$/.test(String(query.take)) ? Number(query.take) : 0;
+    let takeNo = 1, tv = [], ledgerTakes = [];
+    if (takesFor) { try { ledgerTakes = await takesFor(req, row); } catch (_) { ledgerTakes = []; } }
+    if ((!asked && (!pick || pick.kind === 'recording' || wantTake)) || (asked && pick && pick.kind === 'recording')) {
+      let meta = null;
+      const sj = (files || []).find((f) => f && f.path === 'session.json' && num(f.size) < 200000);
+      if (sj) { try { const j = JSON.parse(await downloadText(rd.t, sj.id)); meta = Array.isArray(j.takes) ? j.takes : null; } catch (_) { meta = null; } }
+      tv = R.takeVideos(files, meta);
+      const lists = [...new Set([...tv.map((x) => x.takeNo), ...ledgerTakes.map((x) => x.no)])].sort((a, b) => a - b);
+      const want = wantTake || (tv.length ? tv[0].takeNo : 1);
+      const hit = tv.find((x) => x.takeNo === want);
+      const takes = lists.map((no) => ({ no, inCloud: tv.some((x) => x.takeNo === no) }));
+      if (wantTake && !asked && !hit) return { status: 404, body: { error: 'Recording ' + wantTake + ' is only on the host\'s Mac.', code: 'no_take_video', takes } };
+      if (hit && (!pick || pick.kind === 'recording' || wantTake)) { pick = { file: hit.file, kind: 'recording', source: 'recording' }; takeNo = hit.takeNo; }
+      else if (pick && pick.kind === 'recording' && tv.length) { /* no number found: the picked file stays */ }
+      pick = pick && { ...pick, takes };
+    }
     if (!pick) return asked ? err(404, 'That video is not in this cloud copy.', 'no_source') : err(404, 'This cloud copy has no video to play.', 'no_video');
     const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email), ...(rd.as ? { o: 'self' } : {}) };
     const ticket = R.signPreview({ ...claims, f: pick.file.id, k: 'v' }, env, now);
     if (!ticket) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
     const poster = R.pickPoster(files);
     const type = R.videoType(pick.file.path);
-    const timeMap = await mapOfPick(rd.t, files, pick, pkg);
+    const tl = (ledgerTakes.find((x) => x.no === takeNo) || {}).lengthMs || null;
+    const timeMap = await mapOfPick(rd.t, files, pick, pkg, takeNo, tl);
     return out(200, {
+      ...(pick.kind === 'recording' ? { takeNo, takes: pick.takes || [{ no: 1, inCloud: true }] } : {}),
       kind: pick.kind, source: pick.source, name: pick.file.path.split('/').pop(), type, size: pick.file.size, timeMap,
       url: previewUrl(row.id, ticket), ...(poster ? { poster: previewUrl(row.id, R.signPreview({ ...claims, f: poster.id, k: 'p' }, env, now)) } : {}),
       expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),

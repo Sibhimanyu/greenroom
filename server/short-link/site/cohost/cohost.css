@@ -240,6 +240,10 @@ html { background: var(--bg); }
 }
 
 /* Shows the page once this file has loaded (shell.html hides #app until then, so the bare markup never flashes). */
+/* Live truth: the ended screen's link to the saved session; the host-lost banner reads as a warning like the Mac-offline one. */
+.screen a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.screen a.btn[hidden] { display: none; }
+.macb.hostb { font-weight: 600; }
 #app { visibility: visible !important; }
 
 /* narrow columns: nothing may push the column wider than its share */

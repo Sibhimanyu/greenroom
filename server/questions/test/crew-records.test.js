@@ -328,24 +328,29 @@ test('a store that fails: the writer gets 503, nothing is published, and seq doe
   assert.strictEqual(ok.body.record.seq, S(1));
 });
 
-test('take: the note carries the take time from the latest snapshot; null when not recording', async () => {
+const recEv = (c, body, now) => c.call('POST', `/${c.code}/event`, { headers: c.host, body, now });
+test('take: the note carries the take number and time (ms) from the ledger rec events; no snapshot, no stamp', async () => {
   const c = await setup();
   const a = await joined(c, 'Ana');
   assert.strictEqual((await note(c, a, 't0', 'no state yet')).body.record.take, null);
-  const publish = (rev, state, now) => c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev, state }, now });
-  await publish(1, { recording: false, takeStartedAt: null, macNow: 1000000 }, 10000);
-  assert.strictEqual((await note(c, a, 't1', 'idle', { now: 11000 })).body.record.take, null);
-  // recording since 100 s before the snapshot; the note is written 5 s after it was received
-  await publish(2, { recording: true, takeStartedAt: 1000000 - 100000, pausedAt: null, pausedTotalMs: 0, macNow: 1000000 }, 20000);
-  assert.strictEqual((await note(c, a, 't2', 'rolling', { now: 25000 })).body.record.take, 105);
-  // paused: the clock stops at pausedAt
-  await publish(3, { recording: true, takeStartedAt: 1000000 - 100000, pausedAt: 1000000 - 40000, pausedTotalMs: 0, macNow: 1000000 }, 30000);
-  assert.strictEqual((await note(c, a, 't3', 'paused', { now: 90000 })).body.record.take, 60);
+  // a snapshot that says recording gives no stamp any more
+  await c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev: 1, state: { recording: true, takeStartedAt: 900000, macNow: 1000000 } }, now: 20000 });
+  assert.strictEqual((await note(c, a, 't1', 'snapshot only', { now: 21000 })).body.record.take, null);
+  const st = await recEv(c, { cid: 'r1', kind: 'rec.start' }, 30000);
+  assert.strictEqual(st.body.takeNo, 1);
+  const n1 = (await note(c, a, 't2', 'rolling', { now: 35250 })).body.record;
+  assert.strictEqual(n1.take, 5.25, 'milliseconds, no whole-second floor');
+  assert.strictEqual(n1.takeNo, 1);
+  // paused: the clock stands still at the pause point
+  await recEv(c, { cid: 'r2', kind: 'rec.pause' }, 40000);
+  assert.strictEqual((await note(c, a, 't3', 'paused', { now: 90000 })).body.record.take, 10);
+  await recEv(c, { cid: 'r3', kind: 'rec.stop' }, 95000);
+  assert.strictEqual((await note(c, a, 't4', 'between', { now: 96000 })).body.record.take, null);
+  const st2 = await recEv(c, { cid: 'r4', kind: 'rec.start' }, 100000);
+  assert.strictEqual(st2.body.takeNo, 2, 'the server counts rec.start');
+  assert.strictEqual((await note(c, a, 't5', 'second', { now: 101000 })).body.record.takeNo, 2);
   assert.strictEqual(C.takeSeconds({ recording: true, takeStartedAt: 0, macNow: 100000, pausedTotalMs: 10000 }, 0, 0), 90);
-  assert.strictEqual(C.takeSeconds({ takeStartedAt: 5000, macNow: 1000 }, 0, 0), 0, 'never negative');
-  assert.strictEqual(C.takeSeconds(null, 0, 0), null);
-  // an edit keeps the take
-  const id = (await note(c, a, 't4', 'x', { now: 31000 })).body.record;
+  const id = (await note(c, a, 't6', 'x', { now: 102000 })).body.record;
   assert.strictEqual((await change(c, a, id.id, { cid: 'tt', text: 'y' })).body.record.take, id.take);
 });
 
@@ -544,12 +549,10 @@ test('mac: online while the host stream is open or a host call came within 8 s; 
   assert.deepStrictEqual(macFrames(s1).map((m) => m.online), [false, true, false, true]);
   c.cohost.sweep(T + 90000);
   assert.strictEqual(macFrames(s1).length, 4);
-  // closed: still online for 8 s after it closed, then offline
+  // closed: a closed socket is not a host call (live-truth.md LT1): offline once the last call is 8 s old
   T = T + 90000;
   hs.end();
   c.cohost.sweep(T + 5000);
-  assert.strictEqual(macFrames(s1).length, 4);
-  c.cohost.sweep(T + 8001);
   assert.deepStrictEqual(macFrames(s1).map((m) => m.online), [false, true, false, true, false]);
   // the poll fallback says it too
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q, now: T + 9000 })).body.mac.online, false);
@@ -688,25 +691,24 @@ test('sections: "end" makes a note end now on the take clock; only while recordi
   const idle = (await note(c, a, 's0', 'before the take')).body.record;
   assert.strictEqual(idle.take, null); assert.strictEqual(idle.takeEnd, null);
   assert.strictEqual((await change(c, a, idle.id, { cid: 'se0', end: true })).status, 409);
-  await publish(1, { recording: true, takeStartedAt: 1000000 - 100000, pausedAt: null, pausedTotalMs: 0, macNow: 1000000 }, 20000);
+  await recEv(c, { cid: 'sr1', kind: 'rec.start' }, 20000);
   const n = (await note(c, a, 's1', 'Demo starts', { now: 25000 })).body.record;
-  assert.strictEqual(n.take, 105);
+  assert.strictEqual(n.take, 5);
   // someone else's note cannot be changed by Ben
   assert.strictEqual((await change(c, b, n.id, { cid: 'se1', end: true })).status, 403);
-  // 30 s later (server clock) the author ends it: 135 s into the take
-  await publish(2, { recording: true, takeStartedAt: 1000000 - 100000, pausedAt: null, pausedTotalMs: 0, macNow: 1000000 }, 20000);
+  // 30 s later (server clock) the author ends it: 35 s into the take
   const ended = await c.call('POST', `/${c.code}/note/${n.id}`, { query: a.q, body: { cid: 'se2', end: true }, now: 55000 });
   assert.strictEqual(ended.status, 200);
-  assert.strictEqual(ended.body.record.takeEnd, 135);
-  assert.strictEqual(ended.body.record.take, 105);
+  assert.strictEqual(ended.body.record.takeEnd, 35);
+  assert.strictEqual(ended.body.record.take, 5);
   assert.strictEqual(ended.body.record.text, 'Demo starts');
   assert.strictEqual(ended.body.record.editedAt, null, 'ending a section is not an edit');
   // it persists in the store as a version with the end
-  assert.strictEqual(c.store.rows[c.store.rows.length - 1].item.record.takeEnd, 135);
+  assert.strictEqual(c.store.rows[c.store.rows.length - 1].item.record.takeEnd, 35);
   // an edit keeps the end
-  assert.strictEqual((await change(c, a, n.id, { cid: 'se3', text: 'Demo runs' })).body.record.takeEnd, 135);
+  assert.strictEqual((await change(c, a, n.id, { cid: 'se3', text: 'Demo runs' })).body.record.takeEnd, 35);
   // not recording any more: cannot end again, but can take the end back
-  await publish(3, { recording: false, takeStartedAt: null, macNow: 1000000 }, 60000);
+  await recEv(c, { cid: 'sr2', kind: 'rec.stop' }, 60000);
   assert.strictEqual((await change(c, a, n.id, { cid: 'se4', end: true })).status, 409);
   const back = await change(c, a, n.id, { cid: 'se5', end: false });
   assert.strictEqual(back.body.record.takeEnd, null);

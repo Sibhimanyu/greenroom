@@ -31,6 +31,7 @@ const { makeAuth } = require('./auth');
 const { makeLib, makeMemory } = require('./libstore');
 const { makeLibrary } = require('./library');
 const { loadSectionData } = require('./library-sections');
+const SR = require('./section-rules');
 const { makeWorkDrive } = require('./workdrive');
 const { makeDirectory } = require('./directory');
 const { makeConnections } = require('./connections');
@@ -46,9 +47,10 @@ const cache = makeViewCache();
 const reactions = makeReactions();
 // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
 // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
-const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code) }) });
+const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: cohost.roomPublicFor(code) }) });
 const limits = makeLimits();
-const stage = makeStage();
+// The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
+const stage = makeStage({ roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now) });
 // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
 const libMemory = makeMemory();
 const libFor = (req) => makeLib({ backend: storeFor(req).lib, memory: libMemory });
@@ -70,20 +72,32 @@ const fanout = dsEnv
     onResync: () => cohost.refreshAll(),
   })
   : makeLocalFanout();
-const cohost = makeCohost({ requireSignIn: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }) });
+const cohost = makeCohost({ requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
+  onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
+  // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
+  onEnded: async ({ audienceCode, at, key, code }) => {
+    stage.closeRoom(code, Date.now(), 'closed');
+    const store = storeFor(lastReq);
+    try { await store.closeSession(audienceCode); await store.endSession(audienceCode, Date.now()); } catch (e) { console.error('session not closed', e && e.message ? e.message : String(e)); }
+    cache.drop(audienceCode); bus.notify(audienceCode);
+    await library.endedByServer({ key, at, lib: libFor(lastReq) });
+  } });
 if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) => console.error('data streams not started: ' + (e && e.message ? e.message : String(e)))); }, 3000).unref();
 // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
 const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
 const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
 const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
 const connections = makeConnections({ auth, libFor });
-const packages = makePackages({ libFor, workdrive, grants, auth, sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections });
+const packages = makePackages({
+  libFor, workdrive, grants, auth, sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
+  takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
+});
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
 const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
 const plans = makePlans({ auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
 const library = makeLibrary({ ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
-reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
+reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
 // Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
@@ -234,7 +248,7 @@ async function api(req, res, url) {
     }
     const result = await handle({
       method: req.method, path: url.pathname, headers: req.headers,
-      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent,
+      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, gate: cohost.questionGate, roomOf: (c) => cohost.roomPublicFor(c),
     });
     if (result.stream) {
       res.writeHead(200, {
@@ -251,7 +265,8 @@ async function api(req, res, url) {
       const why = body && body.reason === 'rotated' ? 'rotated' : 'closed';
       // The stage and co-host rooms are keyed by the TEAM code, which the close answer carries.
       const team = result.body && result.body.teamCode;
-      if (team) { stage.closeRoom(team, Date.now(), why); cohost.closeRoom(team, Date.now(), why); }
+      // The co-host room goes first: it tells every side the room ended (and by whom) before the stage room says `bye`.
+      if (team) { cohost.closeRoom(team, Date.now(), why, { endedBy: body && typeof body.endedBy === 'string' ? body.endedBy.slice(0, 80) : '' }); stage.closeRoom(team, Date.now(), why); }
     }
     // New code: the rooms keep everyone who is in and learn the new way in (core.js answers {teamCode, previous}).
     if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/team-code\/?$/.test(url.pathname) && result.body && result.body.previous) {

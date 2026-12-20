@@ -288,8 +288,13 @@
   function start(h) {
     hooks = h; st = seed(); if (/[?&]presenters=3/.test(location.search)) threePresenters(st);
     if (STALL) setTimeout(stallNow, 5000);
-    setInterval(() => { if (hooks && hooks.onPing) hooks.onPing(); }, 20000);
+    setInterval(() => { if (hooks && hooks.onPing) hooks.onPing(); }, 5000);
     hooks.onCohosts([OWNER ? { id: "me", name: "Meera S", label: "Meera S", role: "operator", owner: true, signedIn: true } : { id: "me", name: "Ravi K", label: "Ravi K", role: ROLE, signedIn: true }, { id: "c2", name: "Arjun P", label: "Arjun P", role: "operator" }, { id: "c3", name: "Divya N", label: "Divya N", role: "moderator" }]);
+    // ?state= (or #demo&state=): ended, lost, before, between. Default: recording take 1 (live-truth.md).
+    { const w = (/[?&#]state=([a-z]+)/.exec(location.search + location.hash) || [])[1] || "";
+      const base = { host: "live", ended: false, recording: "on", takeNo: 1, takes: 1, pausedTotalMs: 0, startedAt: now() - 252000, pausedAt: null, now: now() };
+      const rooms = { ended: { ended: true, endedBy: "Meera S" }, lost: { host: "lost" }, before: { recording: "off", takeNo: null, takes: 0, startedAt: null }, between: { recording: "off", takeNo: null, takes: 1, startedAt: null } };
+      hooks.onRoom(Object.assign(base, rooms[w] || {})); }
     push(); nudge(); hooks.onMac({ online: macOnline, seenAt: now() });
     // The records the server already holds: the earlier notes.
     seedNotes().forEach((n) => { n.kind = "note"; n.deleted = false; n.seq = ++recSeq; records.push(n); hooks.onRecord(n, true); });

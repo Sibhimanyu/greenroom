@@ -547,7 +547,7 @@ test('restart: open says created, a room made after a restart starts its numbers
   const c = await setup();
   assert.strictEqual(c.inv.body.created, true);
   const again = await c.call('POST', `/${c.code}/open`, { headers: c.host, body: {} });
-  assert.deepStrictEqual(again.body, { ok: true, created: false });
+  assert.strictEqual(again.body.created, false);
   const a = await joined(c, 'A');
   const before = (await hostEvents(c)).map((e) => e.seq);
   assert.ok(before.length > 0);
@@ -556,7 +556,7 @@ test('restart: open says created, a room made after a restart starts its numbers
   assert.strictEqual((await call2('GET', `/${c.code}/knock`, { query: a.q })).status, 404);                       // the room is gone
   assert.strictEqual((await call2('POST', '/join', { body: { code: c.code, name: 'A', cohostToken: a.token } })).status, 404);
   const opened = await call2('POST', `/${c.code}/open`, { headers: c.host, body: {} });
-  assert.deepStrictEqual(opened.body, { ok: true, created: true });
+  assert.strictEqual(opened.body.created, true);
   const k = await call2('POST', '/join', { body: { code: c.code, name: 'A', cohostToken: a.token } });   // the old token is unknown: a fresh knock
   assert.ok(k.body.knockId);
   const ev = (await call2('GET', `/${c.code}/host/actions`, { headers: c.host, query: { after: String(Math.max(...before)) } })).body.events;

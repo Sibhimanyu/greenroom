@@ -87,6 +87,31 @@
     return { rejoin: false, message: "Greenroom ended the presentation." };
   };
 
+  // ---------- Live truth (docs/specs/stage-webrtc.md, live-truth plan A, B, E): what the Mac's room state means for this page.
+  Rules.HOST_LOST_LINE = "The host\u2019s Mac stopped responding. Anything recorded is safe on that Mac. Waiting for it to come back.";
+  Rules.ENDED_LINE = "Session ended. Thank you.";
+  Rules.STALE_LINE = "That session has ended. Enter the new code from the host.";
+  Rules.STREAM_DEAD_MS = 12000;   // the server pings every 5 s: 12 s of silence and the stream is dead
+  Rules.streamDead = function (lastAt, now) { return lastAt > 0 && now - lastAt >= Rules.STREAM_DEAD_MS; };
+  // The `room` event / GET .../state object -> the cleaned view, or null when it is not one.
+  Rules.roomView = function (r) {
+    if (!r || typeof r !== "object") return null;
+    const rec = r.recording === "on" || r.recording === "paused" ? r.recording : "off";
+    return { host: r.host === "lost" ? "lost" : "live", ended: r.ended === true, endedBy: typeof r.endedBy === "string" ? r.endedBy : "", recording: rec, takeNo: Number.isInteger(r.takeNo) ? r.takeNo : null };
+  };
+  // What the page does about a room view: "end" (stop the share, show Session ended), "lost" (banner, share keeps running), "ok".
+  Rules.roomAction = function (view) { return !view ? "ok" : view.ended ? "end" : view.host === "lost" ? "lost" : "ok"; };
+  // A bye reason that is the end of the session itself (the others keep their own words and flow).
+  Rules.byeIsEnd = function (data) { return !!(data && data.reason === "closed"); };
+  // A remembered code is checked with GET .../mode before it is shown: 404 means the room is gone ("gone"); a network failure or any other answer
+  // keeps the code ("keep": we cannot tell, and the join will say).
+  Rules.codeCheck = function (status) { return status === 404 ? "gone" : "keep"; };
+  // Which remembered codes to check, first wins: the link (#code or ?c=), then the stored one. Never more than one, never an invalid one.
+  Rules.rememberedCode = function (hash, query, saved) {
+    const list = [hash, query, saved].map((x) => Rules.cleanCode(x)).filter((x) => Rules.isCode(x));
+    return list[0] || "";
+  };
+
   // Splits `size` bytes into [start, end) chunks of at most `max` bytes (the still channel's 16 KB).
   Rules.chunks = function (size, max) {
     const out = [];
@@ -1016,7 +1041,7 @@
   Rules.controlsMessage = function (m) {
     if (!m || typeof m !== "object") return null;
     if (m.t === "state") return Rules.controlsState(m);
-    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye" || m.t === "controls" || m.t === "focus" || m.t === "focused" || m.t === "unfocused") return { t: m.t };
+    if (m.t === "beat" || m.t === "stop" || m.t === "back" || m.t === "hello" || m.t === "bye" || m.t === "controls" || m.t === "focus" || m.t === "focused" || m.t === "unfocused" || m.t === "ended") return { t: m.t };
     return null;
   };
   // The window has not heard the tab since `lastSeen` (ms): closed after CTL.closedMs.

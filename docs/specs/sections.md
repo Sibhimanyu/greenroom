@@ -174,3 +174,5 @@ Other scoped answers: `GET .../renders` in part mode `{renders:[],play:""}`; `PO
 - Held sections are found by wall-clock order: a held section made before the next `rec.start` lands in that take.
 - Stale clips stay in WorkDrive until the package is deleted.
 - A passthrough clip begins at a keyframe, so up to about 2 s before the start can show.
+
+- **SC25 Only while recording (live truth).** "New section" works only while a take runs (409 `not_recording` otherwise); the held path of SC8 is gone for new sections (old held ones still resolve). Every `rec.start` makes an auto section (the on-air presenter's name, else "Part N"); the Mac's own opening within 8 s renames it (deduped by `take_no`). The server closes the take's open section at `rec.stop`, real or synthetic. See `live-truth.md` LT13, LT14.

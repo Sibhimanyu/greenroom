@@ -14,7 +14,7 @@ const MAX_PER_SESSION = 400;
 const MAX_TOTAL = 2000;
 
 // `payload(code)` is what each change event carries (core's view version); it defaults to nothing.
-function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout, payload = () => ({}) } = {}) {
+function makeBus({ coalesceMs = 150, heartbeatMs = 5000, setTimer = setTimeout, payload = () => ({}) } = {}) {
   const listeners = new Map(); // code -> Set<entry>, in connection order
   const perIp = new Map();     // ip -> audience count
   const pending = new Set();
@@ -60,7 +60,7 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout,
     if (!host) { total++; perIp.set(ip, (perIp.get(ip) || 0) + 1); }
     res.on('close', entry.drop);
     // The live values at once, so a page that connects (or comes back) starts right.
-    if (!host) { const live = payload(code) || {}; if (live.live) for (const k of Object.keys(live.live)) res.write('event: live\ndata: ' + JSON.stringify({ key: k, ...live.live[k] }) + '\n\n'); }
+    if (!host) { const live = payload(code) || {}; if (live.room) res.write('event: room\ndata: ' + JSON.stringify(live.room) + '\n\n'); if (live.live) for (const k of Object.keys(live.live)) res.write('event: live\ndata: ' + JSON.stringify({ key: k, ...live.live[k] }) + '\n\n'); }
     return true;
   }
   return { notify, push, subscribe, count: () => total };

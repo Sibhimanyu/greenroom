@@ -856,17 +856,17 @@ test('audience reactions: one emoji per slot, five distinct, swap on a duplicate
   assert.strictEqual(chips.length, 5); assert.deepStrictEqual([chips[1].recent, chips[1].total], [2, 5]);
 });
 
-test('watchdog: a stream with no event (ping included) for 45 s is stale; a long timer gap means the device woke', () => {
-  assert.strictEqual(R.PING_MS, 20000); assert.strictEqual(R.STALE_MS, 45000);
-  assert.strictEqual(R.streamStale(1000, 1000 + 45000), false);
-  assert.strictEqual(R.streamStale(1000, 1000 + 45001), true);
+test('watchdog: a stream with no event (ping included) for 12 s is stale; a long timer gap means the device woke', () => {
+  assert.strictEqual(R.PING_MS, 5000); assert.strictEqual(R.STALE_MS, 12000);
+  assert.strictEqual(R.streamStale(1000, 1000 + 12000), false);
+  assert.strictEqual(R.streamStale(1000, 1000 + 12001), true);
   assert.strictEqual(R.streamStale(0, 5), true);
   assert.strictEqual(R.streamStale(1000, 1000 + 26000, 25000), true);
   assert.strictEqual(R.wakeJump(1000, 1000 + 5200, 5000), false);
   assert.strictEqual(R.wakeJump(1000, 1000 + 31000, 5000), true);
   assert.strictEqual(R.wakeJump(0, 99999, 5000), false);
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000 }), 'ok');
-  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 60000 }), 'reopen');
+  assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 20000 }), 'reopen');
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, woke: true }), 'reopen');
   assert.strictEqual(R.liveness({ lastEventAt: 1000, now: 2000, force: true }), 'reopen');
 });

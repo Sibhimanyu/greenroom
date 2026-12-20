@@ -116,6 +116,28 @@ function resolveSource(source, files, renders) {
   const pool = p.kind === 'export' ? exports : vids.filter((f) => !isExport(f.path));
   return pool.length ? { file: bestOf(pool), kind: p.kind, source: p.kind } : null;
 }
+// ---- takes (live-truth.md LT17): which video is which take. The recording videos of a package, each with the take it is: the number the Mac wrote into
+// session.json (`takes: [{file, takeNo}]`, `file` a name or path), else a number in the name ("Take 2.mp4"), else the order of the paths (1, 2, ...).
+// Never the biggest file. Two videos of one take: the browser-friendly, shallowest, biggest of them (bestOf). Returns [{takeNo, file}] by take number.
+const takeInName = (path) => { const m = /(?:^|[^a-z0-9])take[ _-]?0*([0-9]{1,3})(?![0-9])/i.exec(String(path).split('/').pop()); return m ? Number(m[1]) : null; };
+function takeVideos(files, meta = null) {
+  const vids = videosOf(files).filter((f) => !isExport(f.path));
+  const listed = new Map();
+  for (const t of Array.isArray(meta) ? meta : []) {
+    const no = t && Number.isInteger(t.takeNo) && t.takeNo >= 1 && t.takeNo < 1000 ? t.takeNo : 0;
+    const name = t && typeof t.file === 'string' ? t.file.split('/').pop().toLowerCase() : '';
+    if (no && name) listed.set(name, no);
+  }
+  const sorted = [...vids].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const byNo = new Map();
+  sorted.forEach((f, i) => {
+    const no = listed.get(f.path.split('/').pop().toLowerCase()) || takeInName(f.path) || (listed.size ? 0 : i + 1);
+    if (!no) return;
+    byNo.set(no, [...(byNo.get(no) || []), f]);
+  });
+  return [...byNo.entries()].sort((a, b) => a[0] - b[0]).map(([takeNo, list]) => ({ takeNo, file: bestOf(list) }));
+}
+
 // What plays when nobody asks for a particular one: the session's `play` choice, else the latest ready render, else the owner's export, else the recording.
 function pickPlay({ files, renders, play }) {
   const hit = play && resolveSource(play, files, renders);
@@ -152,4 +174,4 @@ function previewRange(header) {
   return { start, end: Math.min(end, start + CHUNK_BYTES - 1) };
 }
 
-module.exports = { RENDERS_DIR, SECTIONS_DIR, isSectionPath, isRenderPath, parseSource, resolveSource, pickPlay, THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };
+module.exports = { RENDERS_DIR, SECTIONS_DIR, isSectionPath, isRenderPath, parseSource, resolveSource, pickPlay, THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, takeVideos, takeInName, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };

@@ -38,6 +38,7 @@ const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole }
 const TL = require('./timeline-rules');
 const { makeCloudCopies } = require('./cloud-copies');
 const LR = require('./ledger-rules');
+const SR = require('./section-rules');
 const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = LR;
 const { makeLibrarySections, ledgerKeyOf } = require('./library-sections');   // sections.md: scope cuts, the sections routes
 const LS = require('./library-sync-rules');   // L13 to L24: rev, trash, purge, merge plan, cid cache
@@ -79,7 +80,7 @@ function summary(row, mine, role, now = 0) {
     id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row), rev: LS.revOf(row),
     ...(mine && LS.isTrashed(row) ? LS.trashedView(row) : {}),
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
-    ...(open ? (now && now - num(row.started) > OPEN_MAX_MS ? { endedUnexpectedly: true } : { open: true }) : {}),
+    ...(open ? (now && now - num(row.started) > OPEN_MAX_MS ? { endedUnexpectedly: true } : { open: true }) : (row.ended_by === 'lost' ? { endedUnexpectedly: true } : {})),
     ...(open && !(now && now - num(row.started) > OPEN_MAX_MS) && mine && /^[0-9a-z]{1,13}$/.test(row.session_key || '') ? { canConsole: true } : {}),   // L11: a live room can be opened from the web (not a roomless session: its key is 'l:...')
     owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '',
     crewCount: parseCrew(row.crew).length, crew: parseCrew(row.crew).slice(0, 6).map((c) => ({ name: clean(c && c.name, 40), role: roleOf(c && c.role) })).filter((c) => c.name),
@@ -155,6 +156,20 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
     return out(200, { id, open, rev: have ? LS.revOf(have) : 0, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
+  // The host's Mac went silent for 10 minutes (live-truth.md LT2): the open row of this session ends at the host's last call and says why.
+  // `ended_by` ('lost') is an optional column (made by hand): without it the row still ends, only the flag is missing.
+  async function endedByServer({ key, at, lib }) {
+    if (!key || !lib) return 0;
+    let n = 0;
+    for (const r of await lib.select('LibSession', { session_key: key })) {
+      if (num(r.ended) > 0) continue;
+      await lib.update('LibSession', r.id, { ended: Math.max(Math.floor(num(at)), num(r.started) + 1) });
+      try { await lib.update('LibSession', r.id, { ended_by: 'lost' }); } catch (e) { console.error('library ended_by not saved', e && e.message ? e.message : String(e)); }
+      n++;
+    }
+    return n;
+  }
+
   async function list({ lib, access, copies, me, store, now }) {
     const mine = (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => !LS.isTrashed(r));
     const rows = mine.map((r) => summary(r, true, 'owner', now));
@@ -203,9 +218,17 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
     try {
       const key = await ledgerKeyOf({ store, row });   // the room's key, or x + the row id for a session with none (SC22: a Meeting or Record session)
       if (!key || !isLedgerKey(key)) return [];
-      const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS];
+      const kinds = [...LEDGER_QUESTION_KINDS, ...LR.MAC_KINDS, 'rec.start', 'rec.pause', 'rec.resume', 'rec.stop'];
       return TL.latestVersions((await store.listSessionEvents(key)).filter((e) => kinds.includes(e.kind) && e.at >= from - GRACE_MS && e.at <= to));
     } catch (_) { return []; }
+  }
+
+  // Every take the ledger knows (live-truth.md LT17): those with clips or questions, plus those the rec.* events say began, with their length (ms; null while unknown).
+  function withLengths(takes, events) {
+    const table = SR.takeTable((events || []).filter((e) => e.kind.startsWith('rec.')));
+    const by = new Map((takes || []).map((t) => [t.no, { ...t, lengthMs: null }]));
+    for (const t of table) by.set(t.no, { clips: 0, questions: 0, ...(by.get(t.no) || {}), no: t.no, lengthMs: t.lengthMs });
+    return [...by.values()].sort((a, b) => a.no - b.no);
   }
 
   async function detail({ lib, access, copies, me, row, grant, store, now }) {
@@ -220,11 +243,12 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
     const safe = async (fn, fallback) => { try { return await fn(); } catch (_) { return fallback; } };
     const noRoom = !code;   // a package-only session has no live room, so no questions, notes or reactions to look up
     const events = await ledgerEvents({ store, row, from, to });   // a roomless session (Meeting, Record) keeps its chat, Zoom reactions and clips here too
+    const qEvent = new Map(events.filter((e) => e.kind === 'question' && e.data && e.data.qid != null).map((e) => [String(e.data.qid), e]));   // LT11: where in which take a question was asked
     const questions = noRoom ? [] : (await safe(() => store.listQuestions(code, null, from), [])).filter((q) => q.created <= to && q.status !== 'hidden')
-      .sort((a, b) => a.created - b.created).map((q) => ({ id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created }));
+      .sort((a, b) => a.created - b.created).map((q) => { const e = qEvent.get(String(q.id)); return { id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, at: q.created, takeNo: e && e.take_no != null ? e.take_no : null, take: e && e.take_ms != null ? e.take_ms / 1000 : null }; });
     const recs = noRoom ? [] : latest(typeof store.listCrewRecords === 'function' ? await safe(() => store.listCrewRecords(code), []) : []).filter((r) => r.at >= from && r.at <= to);
     const notes = recs.filter((r) => r.kind === 'note' && !r.deleted).map((r) => ({
-      id: r.id, by: r.by && r.by.name || '', role: r.by && r.by.role || '', text: r.text, at: r.at, take: r.take == null ? null : r.take, takeEnd: r.takeEnd == null ? null : r.takeEnd,
+      id: r.id, by: r.by && r.by.name || '', role: r.by && r.by.role || '', text: r.text, at: r.at, take: r.take == null ? null : r.take, takeNo: r.takeNo == null ? null : r.takeNo, takeEnd: r.takeEnd == null ? null : r.takeEnd,
       reactions: Object.fromEntries(Object.entries(r.reactions || {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]).filter(([, n]) => n > 0)),
     }));
     const messages = recs.filter((r) => r.kind === 'message' && ((r.from && mine.has(r.from.id)) || mine.has(r.to)))
@@ -237,7 +261,7 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
       if (b.t > to) continue;
       let here = 0;
       for (const [k, n] of Object.entries(b.counts || {})) { totals[k] = (totals[k] || 0) + num(n); total += num(n); here += num(n); }
-      if (here > 0 && series.length < 600) series.push({ t: b.t, take: b.take == null ? null : b.take, n: here });
+      if (here > 0 && series.length < 600) series.push({ t: b.t, take: b.take == null ? null : b.take, takeNo: b.take_no == null ? null : b.take_no, n: here });
     }
     const zr = TL.zoomReactionsFromEvents(events);
     if (zr.total) {
@@ -246,7 +270,7 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
       series.push(...zr.buckets); series.sort((a, b) => a.t - b.t); series.splice(600);
     }
     const canShare = grant.canShare;
-    const takes = TL.takesFromEvents(events);
+    const takes = withLengths(TL.takesFromEvents(events), events);
     const body = {
       session: { ...summary(row, role === 'owner', role, now), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
       notes, questions, messages, chat: TL.chatFromEvents(events), reactions: { total, byEmoji: totals, buckets: series }, canShare,
@@ -535,7 +559,7 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
       return err(503, 'That did not work. Try again.');
     }
   }
-  return { handle, sweep };
+  return { handle, sweep, endedByServer };
 }
 
 module.exports = { makeLibrary, youtubeId, normEmail, EMAIL_RE };

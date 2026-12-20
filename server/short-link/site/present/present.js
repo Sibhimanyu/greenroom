@@ -29,8 +29,8 @@
   const CONNECT_TIMEOUT = 20000;
   const el = {
     chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"),
-    screens: { code: $("codeScreen"), start: $("start"), trouble: $("trouble"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
-    heads: { start: $("startTitle"), trouble: $("troubleTitle"), knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
+    screens: { ended: $("endedScreen"), code: $("codeScreen"), start: $("start"), trouble: $("trouble"), knock: $("knock"), connect: $("connect"), ownwin: $("ownwin"), ready: $("ready") },
+    heads: { ended: $("endedTitle"), start: $("startTitle"), trouble: $("troubleTitle"), knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
     ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinCtl: $("ownwinCtl"), ownwinBack: $("ownwinBack"), ownwinConn: $("ownwinConn"), ownwinConnText: $("ownwinConnText"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
     exitBar: $("exitBar"), exitStop: $("exitStop"), exitFs: $("exitFs"), exitCtl: $("exitCtl"),
     startLine: $("startLine"), startName: $("startName"), startNameMsg: $("startNameMsg"), pnameMsg: $("pnameMsg"), startBtn: $("startBtn"), startOther: $("startOther"), troubleLine: $("troubleLine"), troubleAgain: $("troubleAgain"), troubleOther: $("troubleOther"),
@@ -41,6 +41,7 @@
     pill: $("pill"), pillText: $("pillText"), ctlBtn: $("ctlBtn"), allowHelp: $("allowHelp"), foot: document.querySelector("#ready .foot"), ctlNote: $("ctlNote"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
     ovJoin: $("ovJoin"), ovScrim: $("ovScrim"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
+    hostLost: $("hostLost"),
     error: $("error"), errorAgain: $("errorAgain"),
     roomVideo: $("roomVideo"), roomFrame: $("roomFrame"),
     hsStage: $("hsStage"), hsInline: $("hsInline"), hsInlineBox: $("hsInlineBox"), hsCaption: $("hsCaption"),
@@ -117,6 +118,7 @@
     try { own.ch = new BroadcastChannel(Rules.ownChannel(c)); } catch (_) { return; }
     own.ch.onmessage = (e) => {
       const m = Rules.controlsMessage(e.data); if (!m) return;
+      if (m.t === "ended") { try { if (ownWin && !ownWin.closed) ownWin.close(); } catch (_) {} sessionEnd(); return; }
       if (m.t === "bye") own.last = -Infinity;
       else if (m.t === "state" || m.t === "beat") { own.last = Date.now(); if (m.t === "state") { if (own.st && own.st.live && !m.live) own.stoppedAt = Date.now(); if (m.live) own.stoppedAt = 0; own.st = m; if (m.live) own.seenLive = true; } }
       else if (m.t === "hello") { try { own.ch.postMessage({ t: "beat" }); } catch (_) {} }   // the own window asks "is the tab there?" before Go
@@ -287,7 +289,22 @@
   });
   // Setting #pcode from outside (a script, autofill) fills the boxes.
   el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); setCodeValue(c); codeMsg(""); });
-  { const saved = store.get("gr.pcode") || ""; const fromLink = (location.hash || "").replace(/^#/, ""); setCodeValue(Rules.isCode(fromLink) ? fromLink : Rules.isCode(saved) ? saved : ""); }   // /present/#CODE comes from the home page or the team QR
+  // A remembered code is never shown, pre-filled or resumed before it has been checked with GET .../mode (404 = the session is gone). The link code
+  // (#code or ?c=) and the stored one are checked the same way; `checked` is what the rest of the page waits for.
+  function forgetCode() {
+    store.del("gr.pcode"); store.del("gr.ptoken"); setCodeValue("");
+    try { history.replaceState(null, "", location.pathname + location.search.replace(/([?&])c=[^&]*&?/, "$1").replace(/[?&]$/, "")); } catch (_) {}
+  }
+  function staleShow() { forgetCode(); screen("code"); codeMsg(Rules.STALE_LINE, true); }
+  const checked = (async () => {
+    const c = Rules.rememberedCode((location.hash || "").replace(/^#/, ""), new URLSearchParams(location.search).get("c"), store.get("gr.pcode"));
+    if (!c || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^#demo/.test(location.hash)) return "";
+    let status = 0;
+    try { const o = await Api.originFor(c); useOrigin(o); status = (await fetch(STAGE + "/" + c + "/mode", { cache: "no-store", signal: timeoutSignal(8000) })).status; } catch (_) { status = 0; }
+    if (Rules.codeCheck(status) === "gone") { staleShow(); return ""; }
+    setCodeValue(c);   // /present/#CODE comes from the home page or the team QR
+    return c;
+  })();
   function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); el.boxes.classList.toggle("bad", !!bad); }
   // The name is required: an empty one is not sent. The field is focused and the reason sits under it (aria-invalid + aria-describedby).
   function nameCheck(input, msg) {
@@ -421,12 +438,13 @@
     if (!hereNow()) { store.del("gr.ptoken"); return; }   // the tab that opened the window never reconnects
     try { kept = JSON.parse(store.get("gr.ptoken") || "null"); } catch (_) {}
     if (!kept || !Rules.isCode(kept.code) || typeof kept.token !== "string" || !kept.token) { store.del("gr.ptoken"); return; }
-    setCodeValue(kept.code); busy(el.codeBtn, true, "Reconnecting…");
+    busy(el.codeBtn, true, "Reconnecting…");
     Api.originFor(kept.code).then((o) => { useOrigin(o); return fetch(STAGE + "/" + kept.code + "/knock?t=" + encodeURIComponent(kept.token), { cache: "no-store", signal: timeoutSignal(10000) }); })
       .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
       .then((r) => {
         busy(el.codeBtn, false);
-        if (r.status === 200 && r.body && r.body.state === "allowed") { token = kept.token; begin(kept.code); }
+        if (r.status === 200 && r.body && r.body.state === "allowed") { setCodeValue(kept.code); token = kept.token; begin(kept.code); }
+        else if (r.status === 404) staleShow();
         else store.del("gr.ptoken");
       }).catch(() => { busy(el.codeBtn, false); });
   })();
@@ -450,17 +468,53 @@
     closeSignals();
     lastSeq = 0; pendingIce = []; haveRemote = false;
     if (typeof EventSource !== "undefined") {
-      es = new EventSource(STAGE + "/" + code + "/stream?role=presenter&t=" + encodeURIComponent(token));
-      es.onopen = () => { esOpen = true; };
-      es.onerror = () => { esOpen = false; };
-      es.addEventListener("signal", (ev) => { if (gen !== connGen) return; let m; try { m = JSON.parse(ev.data); } catch (_) { return; } onSignal(m); });
+      openEs(gen);
     }
     // The polling fallback: runs whenever the stream is not open (and as a safety net it asks anyway every few seconds).
     let ticks = 0;
     pollTimer = setInterval(() => { if (gen !== connGen) return; if (!esOpen || ++ticks % 5 === 0) poll(gen); }, 1500);
+    clearInterval(deadTimer);
+    deadTimer = setInterval(() => { if (gen === connGen && es && Rules.streamDead(streamAt, Date.now())) { openEs(gen); } }, 3000);   // the server pings every 5 s: 12 s of silence = a dead stream
   }
-  function closeSignals() { if (es) { es.onerror = es.onopen = null; es.close(); es = null; } esOpen = false; clearInterval(pollTimer); pollTimer = 0; }
+  // The stream, with the room state (`room`) and the keep-alive (`ping`) it carries. Opened again when it goes quiet.
+  let streamAt = 0, deadTimer = 0;
+  function openEs(gen) {
+    if (es) { es.onerror = es.onopen = null; try { es.close(); } catch (_) {} }
+    streamAt = Date.now();
+    es = new EventSource(STAGE + "/" + code + "/stream?role=presenter&t=" + encodeURIComponent(token));
+    es.onopen = () => { esOpen = true; streamAt = Date.now(); };
+    es.onerror = () => { esOpen = false; };
+    es.addEventListener("signal", (ev) => { streamAt = Date.now(); if (gen !== connGen) return; let m; try { m = JSON.parse(ev.data); } catch (_) { return; } onSignal(m); });
+    es.addEventListener("ping", () => { streamAt = Date.now(); });
+    es.addEventListener("room", (ev) => { streamAt = Date.now(); if (gen !== connGen) return; let m; try { m = JSON.parse(ev.data); } catch (_) { return; } roomState(m); });
+  }
+  // The Mac's room state: ended stops the share at once; host lost shows the banner and the share keeps running.
+  function roomState(raw) {
+    const act = Rules.roomAction(Rules.roomView(raw));
+    if (act === "end") sessionEnd();
+    else hostLostShow(act === "lost");
+  }
+  function hostLostShow(on) { el.hostLost.textContent = on ? Rules.HOST_LOST_LINE : ""; el.hostLost.hidden = !on; }
+  // The session is over (End session, or ten minutes without the host): stop everything the page holds and say so. No way back from here.
+  let sessionOver = false;
+  function sessionEnd() {
+    if (sessionOver) return;
+    sessionOver = true; ended = true; connGen++; knockGen++; clearTimeout(retryTimer); clearTimeout(knockTimer); clearInterval(deadTimer); firstJoin = null;
+    hostLostShow(false);
+    try { if (pc) pc.getSenders().forEach((x) => { try { if (x.track) x.track.stop(); } catch (_) {} }); } catch (_) {}
+    try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    try { resetPresenting(); } catch (_) {}   // clearStage: stops the capture, leaves full screen, clears the cards
+    teardownPeer();                             // the peer, its channels and the stream
+    token = ""; store.del("gr.ptoken"); store.del("gr.pcode"); store.del("gr.intab");
+    try { ctlPost({ t: "ended" }); } catch (_) {}
+    try { if (ctl.win && !ctl.win.closed) ctl.win.close(); } catch (_) {}
+    try { if (ownWin && !ownWin.closed) ownWin.close(); } catch (_) {}
+    el.chip.hidden = true; showError(""); busy(el.codeBtn, false);
+    screen("ended"); document.title = "Session ended \u00b7 Greenroom";
+  }
+  function closeSignals() { clearInterval(deadTimer); if (es) { es.onerror = es.onopen = null; es.close(); es = null; } esOpen = false; clearInterval(pollTimer); pollTimer = 0; }
   function poll(gen) {
+    fetch(STAGE + "/" + code + "/state", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && gen === connGen) roomState(j); }).catch(() => {});
     fetch(STAGE + "/" + code + "/signals?role=presenter&after=" + lastSeq + "&t=" + encodeURIComponent(token), { cache: "no-store" })
       .then((r) => { if (gen !== connGen) return null; if (r.status === 403) { endSession("Another presenter took over, or this code was replaced. Type the code again."); return null; } if (r.status === 404) { roomVanished(gen); return null; } return r.ok ? r.json() : null; })
       .then((j) => { if (j && gen === connGen) j.signals.forEach(onSignal); }).catch(() => {});
@@ -481,7 +535,7 @@
     if (!m || typeof m.seq !== "number") return;
     // A bye is final whatever its number: the service's own bye reuses the last number the page already has, and a seq check dropped it,
     // so an ended session fell into "the room vanished" and showed the setup steps for 90 s (S12.5).
-    if (m.type === "bye") { endSession(Rules.byeAction(m.data).message, true); return; }
+    if (m.type === "bye") { if (Rules.byeIsEnd(m.data)) sessionEnd(); else endSession(Rules.byeAction(m.data).message, true); return; }
     if (m.seq <= lastSeq) return;
     lastSeq = m.seq;
     if (m.type === "answer" && pc && m.data && m.data.sdp) {
@@ -505,7 +559,7 @@
     apiPost("/join", join).then((r) => {
       if (gen !== connGen || ended) return;
       if (r.status === 404 && Rules.vanishedStillWaiting(vanishedUntil, Date.now())) { clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (!ended) connect(); }, Rules.vanishRetryMs); return; }   // the Mac is making the room again
-      if (r.status === 404) { vanishedUntil = 0; const f = firstJoin; if (f) f(false, "That code is not valid, or the host is not in Stage right now."); else endSession("That code no longer works. Ask the host for the code."); return; }
+      if (r.status === 404) { vanishedUntil = 0; const f = firstJoin; if (f) { forgetCode(); code = ""; f(false, Rules.STALE_LINE); } else endSession("That code no longer works. Ask the host for the code."); return; }
       if (r.status === 200 && r.body && r.body.knockId && r.body.presenterToken) {
         tMark("knock"); vanishedUntil = 0;
         if (firstJoin) { token = ""; waitForHost(gen, r.body.presenterToken); }
@@ -1774,14 +1828,14 @@
         backToCode(bad);
       }).catch(() => { backToCode("Can\u2019t reach Greenroom. Check your connection."); });
   }
-  { const given = Rules.startCode((location.hash || "").replace(/^#/, ""), store.get("gr.pcode"));
-    if (window.RTCPeerConnection && given) {
+  checked.then((given) => {
+    if (window.RTCPeerConnection && given && !sessionOver) {
       store.del("gr.ptoken"); setCodeValue(given);
       const which = Rules.startScreen({ inOwnWindow: hereNow(), hasValidCode: true, typedByUser: false, lastError: "" });
       if (browserBlocks(given)) { /* code, then the browser check: no knock from a browser that cannot present */ }
       else if (which === "start") showStart(given);
       else knockOwn(given);
-    } }
+    } });
   function backToCodeDemo(msg) { troubleCodeNow = "397773"; el.troubleLine.textContent = Rules.troubleLine(msg || "That code is not valid, or the host is not in Stage right now."); screen("trouble"); }
   // Localhost preview of the crop (/present/?step=live&fake=letterbox#demo-setup): the room view is fed a canvas stream that draws a
   // 1512 x 982 "laptop screen" and cycles every 4 s through a 16:9 slide letterboxed in black, a 4:3 slide pillarboxed, and a
@@ -1832,6 +1886,14 @@
     sync(); document.body.appendChild(b);
   }
 
+  // Live truth states, for screenshots (localhost only, no network): /present/#demo-ended | #demo-lost | #demo-stale
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^#demo-(ended|lost|stale)$/.test(location.hash)) {
+    const w = location.hash.slice(6);
+    if (w === "ended") sessionEnd();
+    else if (w === "lost") { el.chip.hidden = true; screen("ready"); hostLostShow(true); }
+    else { el.pname.value = "Priya"; staleShow(); }
+    return;
+  }
   // Preview of the set-up steps (localhost only, no network): /present/?step=<name>#demo-setup. Never active on a real address.
   { const q = new URLSearchParams(location.search);
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.hash === "#demo-setup") {

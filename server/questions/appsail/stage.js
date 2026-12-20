@@ -9,6 +9,8 @@
 //                                      kind 'hop' is the hop device (docs/specs/stage-hop.md): its own token slot, ONE per room (a newer one replaces it),
 //                                      its signals reach the host marked from:'hop', and the host's reach it as to:'hop'.
 //   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired, mode: 'share'|'room'|null}
+//   GET  /api/stage/<pc>/state                                         -> the room state {host, ended, endedBy?, recording, takeNo, takes, pausedTotalMs, startedAt, pausedAt, now} (live-truth.md; 404 for a code never known; ended:true for a day after the end)
+//   (presenter and hop streams also carry SSE event `room` with that object, on connect and on every change, and a named `ping` every 5 s)
 //   GET  /api/stage/<pc>/mode                                          -> {mode: 'share'|'room'|null}   (no token: the present page asks before its first click)
 //   POST /api/stage/<pc>/mode          X-Host-Key {mode:'share'|'room'} -> {ok}   (S29: the Mac's Room screen mode; the knock answer carries it so the page knows
 //                                      which flow to guide before it shows any step. Also taken by session {mode} and admit {mode}. Unknown/missing = null)
@@ -35,7 +37,9 @@ const { sessionKey } = require('./ledger-rules');
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
 
-function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now() } = {}) {
+// roomState(code) -> the live-truth room state of that room (cohost.js owns it); onHostCall(code, now) hears a call with the host key (the Mac is there).
+function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 5000, startSeq = Date.now(), roomState = () => null, onHostCall = null } = {}) {
+  const endedStates = new Map();   // code -> {at, state}: a room that ended, so GET /state still says so for a day
   const sessions = new Map();     // the one code (questions code = presenter code) -> state
   const byToken = new Map();      // sha256(presenterToken) -> state
   // S12: one code per Mac, so a stage room can be made again under the same code. Its signal numbers carry on from
@@ -125,6 +129,18 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     st.codes.add(newCode); st.presenterCode = newCode; sessions.set(newCode, st);
   }
 
+  // The room state goes to the presenter and hop streams at once (SSE event `room`); an ended one is remembered for a day.
+  const roomFrame = (st) => 'event: room\ndata: ' + JSON.stringify(st) + '\n\n';
+  function pushRoom(code, st) {
+    const c = R.normalizeCode(code);
+    const state = c && sessions.get(c);
+    if (st && st.ended) {
+      endedStates.set(c, { at: Date.now(), state: st });
+      for (const k of endedStates.keys()) { if (Date.now() - endedStates.get(k).at > 24 * 3600 * 1000) endedStates.delete(k); }
+    }
+    if (!state) return;
+    for (const e of state.streams) if (e.role !== 'host') { try { e.res.write(roomFrame(st)); } catch (_) { /* gone */ } }
+  }
   function push(state, item, now) {
     const it = S.pushSignal(state.box, item, now);
     for (const e of state.streams) if (e.role === item.to) { try { e.res.write(frame(it)); } catch (_) { /* gone */ } }
@@ -135,6 +151,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     const c = R.normalizeCode(code);
     const st = c && sessions.get(c);
     if (!st) return null;
+    if (hostKey !== undefined && hostOk(st, hostKey) && onHostCall) { try { onHostCall(c, now); } catch (_) { /* never fails a call */ } }
     if (hostConnected(st) || (hostKey !== undefined && hostOk(st, hostKey))) extend(st, now);
     if (st.expiresAt <= now) { destroy(st, now); return null; }
     sweepKnocks(st, now);
@@ -199,6 +216,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         key: sessionKey(session), codes: new Set([code]), slots: Object.fromEntries(S.PRESENTER_ROLES.map((r) => [r, null])), hopHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(), roomMode: mode0,
       };
       sessions.set(code, state);
+      endedStates.delete(code);
       return out(200, { presenterCode: code, existed: false });
     }
 
@@ -239,7 +257,16 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       const hk = headers['x-host-key'];
       const st = live(a, now, hk);
       if (guessed(limits, ip, now, st, hk)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
+      if (!st && b === 'state' && method === 'GET') {
+        const e = endedStates.get(R.normalizeCode(a));
+        if (e) return out(200, e.state);
+      }
       if (!st) { if (!(await known(store, a))) missed(limits, ip, now); return err(404, 'not found'); }
+
+      if (b === 'state' && method === 'GET') {
+        if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
+        return out(200, roomState(R.normalizeCode(a)) || { host: 'live', ended: false, recording: 'off', takeNo: null, takes: 0, pausedTotalMs: 0, startedAt: null, pausedAt: null, now });
+      }
 
       if (b === 'knock' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
@@ -354,7 +381,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     const same = [...state.streams].filter((e) => e.role === role);
     while (same.length >= S.STREAMS_PER_ROLE) { const o = same.shift(); o.drop(); try { o.res.end(); } catch (_) { /* gone */ } }
     const entry = { res, role, ip, drop: null };
-    const beat = setIv(() => { try { res.write(': keep-alive\n\n'); } catch (_) { /* gone */ } }, sseHeartbeatMs);
+    // A comment for every stream; a browser's EventSource never sees one, so the presenter and hop pages also get a named `ping` they watch.
+    const beat = setIv(() => { try { res.write(role === 'host' ? ': keep-alive\n\n' : ': keep-alive\n\nevent: ping\ndata: ' + JSON.stringify({ t: Date.now() }) + '\n\n'); } catch (_) { /* gone */ } }, sseHeartbeatMs);
     if (beat.unref) beat.unref();
     entry.drop = () => {
       clearInterval(beat);
@@ -364,6 +392,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     state.streams.add(entry); streamTotal++; perIp.set(ip, (perIp.get(ip) || 0) + 1);
     res.on('close', entry.drop);
     // What this side has not seen yet.
+    if (role !== 'host') { const rs = roomState(state.sessionCode); if (rs) res.write(roomFrame(rs)); }
     for (const it of S.signalsAfter(state.box, role, after, now)) res.write(frame(it));
     return true;
   }
@@ -396,7 +425,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
 
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  return { handle, subscribe, sweep, closeRoom, rotate, admitInvited, codeOfKey, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, pushRoom, admitInvited, codeOfKey, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
 }
 
 module.exports = { makeStage };

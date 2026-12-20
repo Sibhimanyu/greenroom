@@ -3,13 +3,18 @@
 // with textContent, never as HTML.
 (function () {
   // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
-  if (window.GreenroomApi) return main();
-  var s = document.createElement("script"); s.src = "/shared/api.js?t=" + Date.now(); s.onload = main;
-  s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
-  document.body.appendChild(s);
+  function need(src, have, next) {
+    if (have()) return next();
+    var s = document.createElement("script"); s.src = src + "?t=" + Date.now(); s.onload = next;
+    s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
+    document.body.appendChild(s);
+  }
+  // shared/api.js (which server a code lives on) and rules.js (the live-truth rules), each with a fresh ?t=.
+  need("/shared/api.js", function () { return window.GreenroomApi; }, function () { need("/ask/rules.js", function () { return window.AskRules; }, main); });
+  return;
   function main() {
   var $ = function (id) { return document.getElementById(id); };
-  var G = window.GRCode, body = document.body, root = document.documentElement;
+  var G = window.GRCode, AR = window.AskRules, body = document.body, root = document.documentElement;
   var store = {
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -153,6 +158,7 @@
   var code = null, timer = null, live = null, sseOpen = false, voted = {}, busy = false, everyone = false;
   var seenV = null;   // the view version of the last list read (events carry the same number)
   var lastEvt = 0, wd = null, reopen = null, attempt = 0, wasDown = false;   // the stream's watchdog
+  var room = null, gate = { kind: 'open', closed: false }, demo = false;   // room: the live truth of the session (host, recording, ended)
   var last = [], order = 'top', ul = $('list'), items = {};
 
   // Stop everything that belongs to the current session: poll, stream, pending list.
@@ -160,7 +166,7 @@
     clearTimeout(timer); timer = null;
     if (live) { live.close(); live = null; }
     clearInterval(wd); wd = null; clearTimeout(reopen); reopen = null; attempt = 0; wasDown = false;
-    sseOpen = false; code = null; busy = false; seenV = null;
+    sseOpen = false; code = null; busy = false; seenV = null; room = null; gate = { kind: 'open', closed: false };
     if (typeof inviteCard !== 'undefined' && inviteCard) inviteCard.hidden = true;
     applyReactions(null); closeSheet(true);
     last = []; Object.keys(items).forEach(function (id) { items[id].li.remove(); delete items[id]; });
@@ -180,7 +186,7 @@
       if (!r) return;
       if (joining !== c) return;
       if (r.status === 429) return showEnter('Too many tries. Wait a minute.', true);
-      if (r.status === 404 && r.body && r.body.ended) return showEnter('This session has ended.', true);
+      if (r.status === 404 && r.body && r.body.ended) return showEnter(AR.ENDED, true);
       if (r.status !== 200) return showEnter("We can't find that code. Check it and try again.", true);
       code = c;
       history.replaceState(null, '', '/ask/#' + c);
@@ -191,6 +197,7 @@
       applyReactions(r.body.reactions);
       renderAsker();
       setClosed(!r.body.open);
+      if (r.body.room) applyRoom(r.body.room);
       refresh(); schedule(); openStream();   // openStream does nothing while closed
     }).catch(function () { showEnter('No connection. Try again.', true); });
   }
@@ -200,8 +207,8 @@
   function setClosed(closed) {
     var was = body.classList.contains('closed');
     $('closed').hidden = !closed;
-    $('send').disabled = closed; $('text').disabled = closed;
     body.classList.toggle('closed', closed);
+    applyInputs();
     if (closed && !was) {
       last = []; render();
       if (live) { live.close(); live = null; sseOpen = false; }
@@ -210,6 +217,33 @@
       last = []; render(); voted = {}; saveVotes();
       openStream(); schedule();
     }
+  }
+
+  // ---- the room's live truth (live-truth.md C): questions and reactions open only while a take runs and the host is heard from.
+  function applyInputs() {
+    var shut = body.classList.contains('closed') || gate.closed;
+    $('send').disabled = shut; $('text').disabled = shut;
+  }
+  function endedScreen() {
+    if (demo) { clearTimeout(timer); }
+    teardown(); joining = null;
+    $('room').hidden = true; $('ask-form').hidden = true; $('enter').hidden = false;
+    body.classList.remove('in-room', 'closed', 'gated');
+    setCode(''); say(AR.ENDED);
+    document.title = 'Ask a question';
+  }
+  function applyRoom(r) {
+    if (!r || typeof r !== 'object') return;
+    room = r;
+    var g = AR.gate(r);
+    if (g.kind === 'ended') return endedScreen();
+    gate = g;
+    body.classList.toggle('gated', g.closed);
+    body.classList.toggle('lost', g.kind === 'lost');
+    $('gate').hidden = !g.closed;
+    $('gate-title').textContent = g.title; $('gate-line').textContent = g.line;
+    $('text').placeholder = g.closed ? g.line : 'Type your question for the speaker';
+    applyInputs();
   }
 
   /* ---------- the session's name, live ---------- */
@@ -283,13 +317,15 @@
     f.addEventListener('animationend', gone); setTimeout(gone, 1400);
   }
   function sendReaction(emoji, btn) {
-    if (!code || !reactOn || (btn && btn.classList.contains('cool'))) return;
+    if (!code || !reactOn || gate.closed || (btn && btn.classList.contains('cool'))) return;
     cool(btn, 900);
     fly(emoji, btn);
     reactSay('Sent ' + emoji);
     var asked = code;
     api('POST', '/questions/' + asked + '/react', { emoji: emoji, device: DEVICE }).then(function (r) {
       if (code !== asked) return;
+      if (r.status === 404 && r.body && r.body.ended) { endedScreen(); return; }
+      if (r.status === 409 && AR.roomFromRefusal(r.body)) { applyRoom(AR.roomFromRefusal(r.body)); reactSay(''); return; }
       if (r.status === 409) { if (r.body && r.body.error === 'Reactions are off.') applyReactions(null); else refresh(); return; }
       if (r.status === 429) { cool(btn, 1500); reactSay('Easy now, a moment.'); return; }
       if (r.status === 400 && r.body && r.body.error === 'Pick one emoji.') { reactSay('That is not an emoji.'); return; }
@@ -339,6 +375,7 @@
     clearTimeout(timer); timer = null;
     // Closed: look again every 15 s. Open: polling is the fallback, quick when the live stream is down, a slow safety net (2 min) when it is up.
     var wait = body.classList.contains('closed') ? 15000 : sseOpen ? 120000 : 4000;
+    if (demo) wait = 3600000;
     timer = setTimeout(function () { refresh(); schedule(); }, wait);
   }
 
@@ -357,6 +394,11 @@
       if (wasDown) { wasDown = false; setOffline(false); refresh(); }
     };
     live.addEventListener('ping', heard);
+    live.addEventListener('room', function (ev) {
+      if (live !== mine) return;
+      heard();
+      try { applyRoom(JSON.parse(ev.data)); } catch (e) {}
+    });
     // A live value comes WITH its value: apply it, fetch nothing (session-ledger.md L7).
     live.addEventListener('live', function (ev) {
       if (live !== mine) return;
@@ -371,6 +413,7 @@
       var v = null, d = {}; try { d = JSON.parse(ev.data) || {}; v = d.v; } catch (e) {}
       // The reactions and the session's name ride on the event, and apply at once (they do not move the list's version).
       if (d.reactions) applyReactions(d.reactions);
+      if (d.room) applyRoom(d.room);
       if (typeof d.title === 'string') applyTitle(d.title);
       if (typeof v === 'number' && v === seenV) return;
       refresh();
@@ -391,10 +434,10 @@
   }
   function watchdog() {
     if (!live || body.classList.contains('closed')) return;
-    if (G.streamStale(lastEvt, Date.now())) restartStream();   // 45 s of silence: the server pings every 20 s, so this one is dead
+    if (G.streamStale(lastEvt, Date.now(), AR.STALE_MS)) restartStream();   // 12 s of silence: the server pings every 5 s, so this one is dead
   }
-  window.addEventListener('online', function () { if (live && G.streamStale(lastEvt, Date.now(), 25000)) restartStream(); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && live && G.streamStale(lastEvt, Date.now(), 25000)) restartStream(); });
+  window.addEventListener('online', function () { if (live && G.streamStale(lastEvt, Date.now(), AR.STALE_MS)) restartStream(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && live && G.streamStale(lastEvt, Date.now(), AR.STALE_MS)) restartStream(); });
 
   // What the server pushed as a live value: the question on screen (with its words), the session's name. Others are not shown on this page.
   function applyLive(key, v) {
@@ -411,21 +454,19 @@
     if (!code || busy) return;
     busy = true;
     var asked = code;
+    if (demo) { busy = false; return; }
     api('GET', '/questions/session/' + asked + '/public?deviceId=' + encodeURIComponent(DEVICE)).then(function (r) {
       if (code !== asked) return; // left or switched meanwhile
       busy = false;
       if (r.status === 404) {
         // Gone for good: stop polling and close the stream, say so once, no focus change.
-        teardown(); joining = null;
-        $('room').hidden = true; $('ask-form').hidden = true; $('enter').hidden = false;
-        body.classList.remove('in-room', 'closed');
-        setCode(''); say('This session has ended.');
-        document.title = 'Ask a question';
+        endedScreen();
         return;
       }
       if (r.status !== 200) return setOffline(true);   // includes 429: the page keeps what it has and tries again on its next poll
       setOffline(false);
       setClosed(!r.body.open);
+      if (r.body.room) applyRoom(r.body.room);
       if (typeof r.body.title === 'string') applyTitle(r.body.title);
       applyReactions(r.body.reactions);
       everyone = r.body.everyoneSees === true;
@@ -587,10 +628,14 @@
         send.textContent = 'Sent';
         clearTimeout(sendTimer);
         sendTimer = setTimeout(function () { send.textContent = 'Send'; askMsg(''); }, 2500);
-        send.disabled = closed;
+        send.disabled = closed || gate.closed;
         refresh();
+      } else if (r.status === 404 && r.body && r.body.ended) {
+        endedScreen();
+      } else if (r.status === 409 && AR.roomFromRefusal(r.body)) {
+        send.textContent = 'Send'; applyRoom(AR.roomFromRefusal(r.body)); askMsg('');   // the typed words stay
       } else {
-        send.textContent = 'Send'; send.disabled = closed;
+        send.textContent = 'Send'; send.disabled = closed || gate.closed;
         askMsg((r.body && r.body.error) || 'That did not send. Try again.', true);
       }
     }).catch(function () { send.textContent = 'Send'; send.disabled = false; askMsg('No connection. Try again.', true); });
@@ -689,6 +734,20 @@
   window.addEventListener('pagehide', function () { if (!sheet.hidden) closeScanner(); });
 
   track();
+  // #demo=open|before|between|lost|ended draws the room in that state with no network (for looking at the page; never runs for a real code).
+  var dm = /^#demo=(\w+)$/.exec(location.hash);
+  if (dm && AR.DEMOS[dm[1]]) {
+    demo = true; code = '000000';
+    $('enter').hidden = true; $('room').hidden = false; $('ask-form').hidden = false; body.classList.add('in-room');
+    applyTitle('Q&A with the product team'); renderAsker();
+    last = [
+      { id: '1', text: 'Will the recording be shared afterwards?', name: 'Mira', votes: 3, status: 'new', created: new Date(Date.now() - 60000).toISOString(), mine: true },
+      { id: '2', text: 'How long is the delay on the audience screen?', name: '', votes: 1, status: 'shown', created: new Date(Date.now() - 120000).toISOString(), mine: false },
+    ];
+    everyone = true; render();
+    applyRoom(AR.DEMOS[dm[1]]);
+    return;
+  }
   var start = codeFromUrl();
   if (start.length === 6) join(start); else showEnter();
   }

@@ -115,7 +115,7 @@ function hostOk(session, headers, trusted = false) {
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null, onQuestion = null, actor = null, qcid = '' }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null, onQuestion = null, actor = null, qcid = '', gate = null, roomOf = null }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
   // POST /api/questions/<code>/react is the audience's short form of /session/<code>/react.
   if (parts.length === 2 && parts[1] === 'react' && /^[0-9]{6}$/.test(parts[0])) parts.unshift('session');
@@ -189,10 +189,12 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       // Private by default (S9.11): without the setting a device sees only its own questions. A reply is only ever sent to its asker.
       const rows = R.publicView(qs, device, everyone).sort((x, y) => R.publicOrder(x.q, y.q))
         .map(({ q, mine }) => ({ ...shape(q), mine, ...(mine && q.reply ? { reply: q.reply } : {}) }));
-      return out(200, { open: !!session.is_open, everyoneSees: everyone, title: session.title || '', ...(reactions ? { reactions: reactions.config(session.code, session) } : {}), ...(cache ? { v: cache.version(session.code) } : {}), questions: rows });
+      return out(200, { open: !!session.is_open, everyoneSees: everyone, title: session.title || '', ...(reactions ? { reactions: reactions.config(session.code, session) } : {}), ...(roomOf ? { room: roomOf(session.code) } : {}), ...(cache ? { v: cache.version(session.code) } : {}), questions: rows });
     }
     if (c === 'question' && method === 'POST') {
       if (!session.is_open) return err(409, 'This session is closed.');
+      // Live truth (LT10): a question only while a take runs and the host is there. `gate` answers null (open) or {phase}.
+      if (gate) { const g = await gate({ session, store, now }); if (g) return out(409, { error: 'not_recording', phase: g.phase }); }
       const v = R.validateQuestion(body);
       if (!v.ok) return err(400, v.error);
       const recent = await store.countRecentQuestions(v.deviceId, now - R.LIMITS.windowMs);

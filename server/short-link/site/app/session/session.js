@@ -4,11 +4,26 @@
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const id = new URLSearchParams(location.search).get("id") || "";
-  let ctx = null, d = null, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
+  let ctx = null, d = null, full = null, take = 1, vid = null, player = null, playerReady = false, tickTimer = 0, nowItems = [], activeTab = "timeline", versions = null;
   // Sections (docs/specs/sections.md): `sec` is the section helper (sections.js); `partId` the section a part-mode viewer is watching; `span` its start, end and the clip's lead.
   let sec = null, partId = "", span = null, partTimer = 0, shareOpen = null;
   const partOn = () => R.isPart(d);
   const partStartSec = () => (partOn() && span ? span.startMs / 1000 : 0);
+  // Takes (live-truth.md D): `full` is the whole detail, `d` what the page shows (one take's items when the session has several recordings and a recording plays).
+  const applyTake = () => { d = full && R.perTake(full, preview) ? R.forTake(full, take) : full; };
+  let pickerBox = null;
+  function drawPicker() {
+    if (!pickerBox) return;
+    pickerBox.replaceChildren();
+    if (!full || !R.perTake(full, preview) || viewSource) return;
+    const seg = el("div", { class: "seg takepick", role: "group", "aria-label": "Recording" });
+    for (const n of R.takeNos(full)) {
+      const b = el("button", { type: "button", "aria-pressed": n === take ? "true" : "false" }, R.takeLabel(n));
+      b.addEventListener("click", () => { if (n === take) return; take = n; selected = null; try { const u = new URL(location.href); u.searchParams.set("take", String(n)); history.replaceState(null, "", u); } catch (_) {} applyTake(); render(); });
+      seg.append(b);
+    }
+    pickerBox.append(el("div", { class: "tools" }, seg));
+  }
   const canSeekNow = () => partOn() || R.videoSource(d.session) !== "none";
   let preview = null, viewSource = "", mapState = { map: null, mode: "identity" }, noticeBox = null, wdConnected, tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
 
@@ -50,13 +65,13 @@
     const macBtn = () => editButton("btn primary");
     const unplayable = () => { vid = null; stopTick(); cloudNote = R.UNPLAYABLE; say("This recording can’t play in the browser", canEditInApp() ? "Open it in Greenroom." : "Ask " + hostName() + " for edit access to open it in Greenroom.", macBtn()); };
     say("Loading the video…", "");
-    const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview" + (partOn() && partId ? "?source=" + encodeURIComponent("section:" + partId) : viewSource ? "?source=" + encodeURIComponent(viewSource) : ""));
+    const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview" + R.previewQuery(R.hasTakes(full) && !partOn() ? take : 0, viewSource, partOn() ? partId : ""));
     const attach = (p) => {
       if (!R.canPlayHere(p.type, (t) => document.createElement("video").canPlayType(t))) { unplayable(); return; }
       const v = el("video", { controls: true, playsinline: true, preload: "metadata", "aria-label": "Session video" });
       if (p.poster) v.poster = p.poster;
       let expires = p.expiresAt, retried = false;
-      preview = p; lastDur = -1;   // the map of THIS video places the items (time-maps.md TM16)
+      preview = p; lastDur = -1; { const before = d; applyTake(); if (d !== before) { drawPicker(); refreshModel(true); } }   // the map of THIS video places the items (time-maps.md TM16)
       if (partOn()) { const x = R.partChoices(d).find((c) => c.id === partId); span = x ? R.partSpan(x, p) : null; v.addEventListener("loadedmetadata", () => { if (span && span.lead > 0 && v.currentTime < span.lead) v.currentTime = span.lead; }, { once: true }); }
       v.src = p.url;
       v.addEventListener("loadedmetadata", refreshModel); v.addEventListener("durationchange", refreshModel); v.addEventListener("play", startTick); v.addEventListener("pause", stopTick); v.addEventListener("ended", stopTick); v.addEventListener("seeked", markNow);
@@ -81,6 +96,7 @@
         if (st === "pending") { clearTimeout(partTimer); partTimer = setTimeout(() => { if (frame.isConnected) { span = null; mountCloudAgain(); } }, R.PART_POLL_MS); }
         return;
       }
+      if (r.body && r.body.code === "no_take_video") { preview = null; applyTake(); drawPicker(); cloudNote = R.takeOnMacOnly(take); say(R.takeOnMacOnly(take), "Its feedback and questions are listed here. Open the session in Greenroom to watch it.", d.session.cloud && d.session.cloud.ready ? macBtn() : null); refreshModel(true); return; }
       cloudNote = "There is no video to play yet.";
       const why = r.body && r.body.code === "owner_not_connected" ? r.body.error : r.body && r.body.code === "no_video" ? "This cloud copy has no video the browser can play." : "Couldn’t load the video. Reload to try again.";
       say("Video not available", why, d.session.cloud && d.session.cloud.ready ? macBtn() : null);
@@ -411,7 +427,7 @@
       const host = el("div"); box.append(host); partHost = host; span = null; mountCloud(host);
       return box;
     }
-    if (R.videoSource(s) === "cloud") { partHost = box; mountCloud(box); return box; }
+    if (R.videoSource(s) === "cloud") { pickerBox = el("div", { class: "takes" }); box.append(pickerBox); drawPicker(); const vh = el("div"); box.append(vh); partHost = vh; mountCloud(vh); return box; }
     if (cloudOnly() && !s.youtubeId) {
       const st = R.cloudInfo(s);
       box.append(st.ready
@@ -610,7 +626,7 @@
   }
   // Public Zoom chat of a Meeting: placed in the video when it was sent during a recording, else the time of day and "Not recorded".
   function chatNode(c, canSeek) {
-    const p = R.chatPlace(c, d.takes && d.takes[0] ? d.takes[0].no : 1), ps = partStartSec();
+    const p = R.chatPlace(c, full && R.perTake(full, preview) ? take : (d.takes && d.takes[0] ? d.takes[0].no : 1)), ps = partStartSec();
     const seekAt = p.placed ? c.take - ps : null;
     const main = el("button", { class: "main", type: "button", title: seekAt !== null && canSeek ? "Jump to " + p.label + " in the video" : p.note || "Select" },
       el("span", { class: "tm", title: p.placed ? "In the video" : "Time of day" }, p.label), el("span", { class: "k" }, "Chat · " + c.from + (p.note ? " · " + p.note : "")), el("span", { class: "x" }, c.text));
@@ -701,7 +717,7 @@
     if (d.session.cloud && R.isReady(d.session) && !R.viewerScope(d)) left.append(rendersPanel(), versionsPanel());
     c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));
   }
-  async function reload() { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id)); if (r.status === 200) d = r.body; return r.status; }
+  async function reload() { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id)); if (r.status === 200) { full = r.body; preview = null; applyTake(); } return r.status; }
 
   async function start() {
     ctx = await Sh.boot({ page: "session", titled: true, title: "Session" });
@@ -712,7 +728,7 @@
     if (r.status === 401) { location.replace(S.signinUrl("/app/session/?id=" + encodeURIComponent(id))); return; }
     if (r.status === 404) { c.replaceChildren(Sh.empty("people", "That session isn’t shared with this account", "Ask the host to share it with " + (ctx.me.email || "your email address") + ", or sign in with the address they used.", el("a", { class: "btn primary", href: "/app/sessions/" }, "Go to Sessions"))); return; }
     if (r.status !== 200) { c.replaceChildren(Sh.empty("clock", "Couldn’t load the session", "Check your connection and reload.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
-    d = r.body;
+    full = r.body; take = R.pickTake(full, new URLSearchParams(location.search).get("take")); applyTake();
     // Whether this account has WorkDrive connected (a boolean from the server; no token ever reaches the page). A Can edit person needs it.
     if (d.session.you.role === "editor") { const w = await S.api("/api/workdrive/status"); if (w.status === 200) wdConnected = !!(w.body && w.body.connected); }
     render();

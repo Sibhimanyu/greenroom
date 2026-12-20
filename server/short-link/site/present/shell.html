@@ -11,6 +11,8 @@
   <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="sr">Connecting</span></p>
 </header>
 
+<p id="hostLost" class="hostlost" role="status" hidden></p>
+
 <main id="main">
   <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
     <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
@@ -94,6 +96,11 @@
       <button id="ownwinHere" class="textbtn" type="button">Present from this tab instead</button>
       <p id="ownwinNote" class="quiet ownnote">Go will then move this whole window, with its tabs, to the big screen.</p>
     </div>
+  </section>
+
+  <section id="endedScreen" class="screen" hidden aria-labelledby="endedTitle">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="endedTitle" tabindex="-1" role="status">Session ended. Thank you.</h1>
   </section>
 
   <section id="ready" class="screen" hidden aria-labelledby="readyTitle">

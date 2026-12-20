@@ -43,7 +43,11 @@
   // Crew data (docs/specs/crew-catalyst-sync.md): records from the server, the outbox of unsent notes/messages, and whether the Mac is there.
   let recs = R.recStore(), outbox = [], macState = null, lastCatch = 0, liveVals = {};
   const inflight = new Set();
+  // Room state from the server (live-truth.md): host live or lost, recording off/on/paused, how many takes. null until the first `room` event (an older server never sends one).
+  let room = null;
   const macUp = () => R.macOnline(macState);
+  const rolling = () => R.canStartSection(room, R.recordWords(state).on && macUp());
+  const recMsNow = () => { const x = room ? R.roomClockMs(room, Date.now()) : null; return x !== null ? x : R.recordMs(state, offset, Date.now()); };
   const macDown = () => !macUp();
   let toastTimer = 0;
 
@@ -65,10 +69,19 @@
     const t = $("toast"); t.textContent = text; t.className = "toast" + (isErr ? " err" : ""); t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, isErr ? 7000 : 2500);
   }
-  function endScreen(title, text, retry) {
+  function endScreen(title, text, retry, link) {
     dead = true; stopAll();
     $("endHead").textContent = title; $("endText").textContent = text; $("endAgain").hidden = !retry;
+    { const l = $("endLink"); if (l) { l.hidden = !link; if (link) { l.href = link.href; l.textContent = link.text; } } }
     shownConsole = false; screen("endScreen");
+  }
+
+  // The session is over (a `room` with ended, a 410 on any call): the ended screen at once, who ended it, a way to the saved session. Nothing reconnects after it.
+  function sessionOver(body) {
+    const es0 = $("endScreen"); if (dead && es0 && !es0.hidden) return;
+    const v = R.endedView(body);
+    forget(); room = null;
+    endScreen(v.title, v.text, false, { href: v.link, text: v.linkText });
   }
 
   // ---------- talking to the server
@@ -100,7 +113,7 @@
       demo = window.CohostDemo; joinRole = demo.role; code = "205236"; token = "demo"; myId = "me"; dead = false; shownConsole = false; state = null; rev = 0;
       setConn("live");
       outboxLoad(); recs = R.recStore(); macState = null;
-      const hk = { onPing() {}, onState, onCohosts, onLevels, onPreview, onAck, onDm, onRecord, onMac, onReactions, toast };
+      const hk = { onPing() {}, onRoom, onState, onCohosts, onLevels, onPreview, onAck, onDm, onRecord, onMac, onReactions, toast };
       for (const k of Object.keys(hk)) { if (k === "toast") continue; const f = hk[k]; hk[k] = (...a) => { lastEvt = Date.now(); return f(...a); }; }
       lastEvt = Date.now(); watchdogStart();
       demo.start(hk);
@@ -242,6 +255,7 @@
       const r = await call("GET", "/" + code + "/knock");
       if (gen !== knockGen) return;
       // Resuming a saved place whose session is gone: start over at the join screen (with the link's code, if any), not a dead end.
+      if (r.status === 410 && r.body && r.body.ended) return sessionOver(r.body);
       if (r.status === 404 && resume && ownerOpen) { forget(); return endScreen("The session ended", "This session is not live any more. Open the console again from your Sessions list if it is.", false); }
       if (r.status === 404 && resume) { forget(); return restart(); }
       if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false);
@@ -300,7 +314,7 @@
         reopenTimer = setTimeout(() => { if (gen === streamGen && !dead) openStream(); }, R.backoff(attempt++, Math.random()));
       };
       const on = (name, fn) => es.addEventListener(name, (ev) => { if (gen !== streamGen) return; lastEvt = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } fn(m); });
-      on("ping", () => {}); on("state", (m) => onState(m.rev, m.state)); on("preview", (m) => onPreview(m.n)); on("cohosts", (m) => onCohosts(m.cohosts));
+      on("ping", () => {}); on("room", onRoom); on("state", (m) => onState(m.rev, m.state)); on("preview", (m) => onPreview(m.n)); on("cohosts", (m) => onCohosts(m.cohosts));
       on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("live", (m) => m && onLive(m.key, m.value, m.at)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason, ownerMe()); endScreen(b.title, b.text, false); });
     }
     clearInterval(pollTimer);
@@ -338,12 +352,14 @@
     const r = await call("GET", "/" + code + "/poll?rev=" + rev + "&ack=" + lastAck);
     if (gen !== streamGen || dead) return;
     const k = r.status === 0 ? "retry" : R.failKind(r.status);
+    if (k === "over") return sessionOver(r.body);
     if (k === "ended") return roomVanished();
     if (k === "gone") { const mine = ownerMe(); forget(); const b = R.byeMessage("removed", mine); return mine ? endScreen(b.title, b.text, false) : endScreen("You are no longer on the crew", "The host removed you. Ask them to invite you again.", false); }
     if (!r.ok || !r.body) { if (r.status !== 429) setConn("problem"); return; }
     setConn("live", "Connected (slow link)");
     if (Date.now() - lastCatch > 2500) { catchUp(); flushOutbox(); }
     const j = r.body;
+    if (j.room) onRoom(j.room);
     if (j.mac) onMac(j.mac);
     if (j.state && Number.isInteger(j.rev)) onState(j.rev, j.state);
     if (j.you && typeof j.you.signedIn === "boolean") knownSigned = j.you.signedIn;
@@ -356,8 +372,15 @@
   }
 
   // ---------- what arrives
+  function onRoom(m) {
+    const r = R.roomNorm(m, Date.now());
+    if (!r) return;
+    if (r.ended) return sessionOver({ endedBy: r.endedBy });
+    room = r;
+    if (shownConsole) update(true);
+  }
   function onState(r, st) {
-    if (!st || !r) return;
+    if (!st || !r || dead) return;
     if (r === rev && state) return;
     rev = r; state = st; offset = R.clockOffset(st.macNow, Date.now());
     if (titleLocal != null && st.sessionName === titleLocal) titleLocal = null;
@@ -517,6 +540,10 @@
     const c = outboxCall(it), r = await api("POST", c.path, c.body);
     inflight.delete(it.cid);
     const cur = outbox.find((x) => x.cid === it.cid); if (!cur) return r.status;   // taken out meanwhile
+    if (r.status === 409 && r.body && r.body.error === "not_recording") {
+      outboxDrop(it.cid); if (it.kind === "note") giveBack({ type: "note", args: { text: it.text } });
+      toast(R.gateText(R.gatePhase(room) || r.body.phase || "before", "note"), true); update(true); return r.status;
+    }
     const res = R.outboxAfter(cur, { ok: r.ok, status: r.status, error: r.body && r.body.error, conflict: !!(r.body && r.body.conflict), current: r.body && r.body.current });
     if (res.act === "drop") { outboxDrop(it.cid); if (r.body && r.body.record) onRecord(r.body.record); else update(); }
     else if (res.item.kind === "noteReact" && res.item.state === "failed") { outboxDrop(it.cid); toast(res.item.error || "That reaction did not go through.", true); update(true); }   // the optimistic reaction goes back
@@ -583,17 +610,19 @@
   let secDraft = "", secSlot = 0;
   function openSection() {
     if (!R.canSection(myRole()) || !state || sheet) return;
+    if (!rolling()) return toast(R.SECTION_NEEDS_REC, true);
     secDraft = ""; secSlot = 0; recMenu = false; openSheet({ kind: "section" });
   }
   async function startSection() {
-    const b = $("secBox"), name = R.cleanSectionName(b && b.value), slot = secSlot, held = !(R.recordWords(state).on && macUp());
+    const b = $("secBox"), name = R.cleanSectionName(b && b.value), slot = secSlot;
     const r = await api("POST", "/" + code + "/section", R.sectionCall(uid(), name, slot, recs));
     if (!r.ok) {
+      if (r.status === 409 && r.body && r.body.error === "not_recording") { closeSheet(); return toast(R.SECTION_NEEDS_REC, true); }
       if (R.isSigninRefusal(r.status, r.body)) { knownSigned = false; closeSheet(); showSignin(false); return; }
       return toast((r.status === 403 ? R.NEEDS_SECTION : r.body && r.body.error) || "That did not go through.", true);
     }
     if (r.body && r.body.section) onRecord(r.body.section);
-    closeSheet(); toast(held || (r.body && r.body.held) ? R.SECTION_HELD : "Section started.");
+    closeSheet(); toast("Section started.");
   }
   const grow = (t) => { if (!t) return; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 132) + "px"; };
   async function send(type, args) {
@@ -1027,14 +1056,14 @@
     },
     // Sections (docs/specs/sections.md SC7, SC8): "Now: <name>", or the held name until the recording starts.
     secnow(st) {
-      const rw = R.recordWords(st), n = R.sectionNow(recs, R.recordMs(st, offset, Date.now()), rw.on && macUp());
+      const rw = R.recordWords(st), n = R.sectionNow(recs, recMsNow(), rolling());
       if (!n) return "";
       return '<span class="secnow' + (n.held ? " held" : "") + '" role="status" title="' + esc(n.held ? R.SECTION_HELD : "The section the recording is in") + '"><span class="k">' + (n.held ? "Next" : "Now") + ':</span> <b>' + esc(n.name) + "</b></span>";
     },
     // The Sections block in the Program card: heading, one plain line, the button (live only while recording), and where the recording is now.
     secbtn(st) {
       if (!R.canSection(myRole())) return "";
-      const rw = R.recordWords(st), on = rw.on && macUp(), p = R.sectionPanel(recs, R.recordMs(st, offset, Date.now()), on);
+      const rw = R.recordWords(st), on = rw.on && macUp(), p = R.sectionPanel(recs, recMsNow(), rolling());
       const off = macDown() || !p.enabled, why = macDown() ? R.MAC_WAIT : p.enabled ? "Start a new section (S)" : R.SECTION_NEEDS_REC;
       return '<div class="secblock"><b class="sech">' + R.SECTIONS_TITLE + '</b><p class="secintro">' + esc(R.SECTIONS_INTRO) + '</p><div class="secrow"><button type="button" class="b sm" data-local="sectionopen" title="' + esc(why) + '"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>" + R.SECTION_BUTTON + '</span></button><span class="secline" role="status">' + esc(p.line) + "</span></div></div>";
     },
@@ -1348,6 +1377,8 @@
       if (state === guess) state = before;
       if (action === "remove") qUndo = null;
       if (r.status === 409 && r.body && r.body.conflict) { questionClash(action, args, r.body); update(true); return false; }
+      if (r.status === 410 && r.body && r.body.ended) return sessionOver(r.body);
+      if (r.status === 409 && r.body && r.body.error === "not_recording") { toast(R.gateText(R.gatePhase(room) || r.body.phase || "before", "question"), true); update(true); return false; }
       if (r.status === 404 && r.body && /ended|session/i.test(String(r.body.error || ""))) return endScreen("The session ended", "The host closed this session.", false);
       toast((r.body && r.body.error) || (r.status === 0 ? "Couldn’t reach the server. Try again." : "That did not go through."), true); update(true); return false;
     }
@@ -1393,6 +1424,7 @@
   function submitNote() {
     const b = $("noteBox"), t = ((b && b.value) || "").trim();
     if (!t) return;
+    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), "note"), true);
     if (!R.noteOk(t)) return toast("Keep it under " + R.NOTE_MAX + " characters.", true);
     noteDraft = ""; b.value = ""; grow(b); stickNext = true;
     queueOut("note", { text: t });
@@ -1400,6 +1432,7 @@
   function submitQuick() {
     const b = $("quickNote"), t = ((b && b.value) || "").trim();
     if (!t) return b && b.focus();
+    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), "note"), true);
     if (!R.noteOk(t)) return toast("Keep it under " + R.NOTE_MAX + " characters.", true);
     qnDraft = ""; b.value = ""; queueOut("note", { text: t }); toast("Feedback added");
   }
@@ -1432,7 +1465,8 @@
     if (!state || !layout) return;
     claimSlides(); hcLive();
     dmMarkRead();
-    { const mb = $("macBanner"), up = macUp(); if (mb) { if (mb.hidden !== up) mb.hidden = up; if (!up && mb.textContent !== R.MAC_OFFLINE) mb.textContent = R.MAC_OFFLINE; }
+    { const hb = $("hostBanner"), lost = !!(room && room.host === "lost"); if (hb) { if (hb.hidden === lost) hb.hidden = !lost; if (lost && hb.textContent !== R.HOST_LOST_TEXT) hb.textContent = R.HOST_LOST_TEXT; } }
+    { const mb = $("macBanner"), up = macUp() || !!(room && room.host === "lost"); if (mb) { if (mb.hidden !== up) mb.hidden = up; if (!up && mb.textContent !== R.MAC_OFFLINE) mb.textContent = R.MAC_OFFLINE; }
       const sn = $("sentNote"); if (sn) sn.hidden = ![...pending.values()].some((p) => p.ack && R.ackQuiet(p.ack)); }
     if (page === "questions" && layout !== "phone") ensureSel();
     const root = $("console");
@@ -1455,12 +1489,25 @@
     if (sheet) renderSheet(false);
     if (apOpen) apStatus();
     applyLevels(); dmSync(); stickNext = false;
+    paintGate();
     paintLive();
+  }
+  // Notes and questions open only while a take runs (live-truth.md C): the boxes are shut, with the words why, outside it.
+  function paintGate() {
+    const ph = R.gatePhase(room);
+    const shut = (el, what, ask) => {
+      if (!el) return;
+      const text = R.gateText(ph, what);
+      el.disabled = !!ph; el.title = text; el.placeholder = ph ? text : ask;
+      const btn = el.parentElement && el.parentElement.querySelector("button"); if (btn) { btn.disabled = !!ph; btn.title = text; }
+      const box = el.closest(".cbox"); if (box) box.classList.toggle("dis", !!ph);
+    };
+    shut($("noteBox"), "note", "Write feedback for the crew"); shut($("qAddBox"), "question", "Add a question"); shut($("quickNote"), "note", "Add feedback for the crew");
   }
   // The live bits kept out of the sections' HTML: the program picture and the record clock.
   function paintLive() {
     if (previewSrc) document.querySelectorAll("img[data-prog]").forEach((i) => { if (i.getAttribute("src") !== previewSrc) i.src = previewSrc; if (i.hidden) i.hidden = false; });
-    if (state) { const t = R.formatClock(R.recordMs(state, offset, Date.now())); document.querySelectorAll("[data-clock]").forEach((e) => { if (e.textContent !== t) e.textContent = t; }); }
+    if (state) { const t = R.formatClock(recMsNow()); document.querySelectorAll("[data-clock]").forEach((e) => { if (e.textContent !== t) e.textContent = t; }); }
   }
   // Brings the chosen chip of a scrolling row into view (by scrolling the row itself, never the page).
   function centreOn(row) {
@@ -1484,7 +1531,7 @@
     if (!sheet || !state) return null;
     if (sheet.kind === "rec") {
       const c = R.controls(state, macUp()), rw = R.recordWords(state);
-      const clock = rw.on ? '<p class="recbig' + (rw.paused ? " paused" : "") + '"><i></i><span data-clock>' + R.formatClock(R.recordMs(state, offset, Date.now())) + "</span>" + (rw.paused ? "<small>Paused</small>" : "") + "</p>" : "";
+      const clock = rw.on ? '<p class="recbig' + (rw.paused ? " paused" : "") + '"><i></i><span data-clock>' + R.formatClock(recMsNow()) + "</span>" + (rw.paused ? "<small>Paused</small>" : "") + "</p>" : "";
       let h = clock;
       if (c.mode === "idle") h += B("Start recording", { act: "record", cls: "pri big wide recbtn", disabled: !c.recordEnabled }) + (c.recordHelp ? '<p class="small">' + esc(c.recordHelp) + "</p>" : "");
       else if (c.mode === "recording") h += B(c.pauseLabel, { act: "setPaused", args: R.pauseAction(st).args, cls: "big wide", disabled: !c.pauseEnabled }) + H("Stop recording\u2026", "stop", { disabled: !c.stopEnabled }) + '<p class="small">You will be asked to hold a button for one second.</p>';
@@ -1502,9 +1549,9 @@
     }
     if (sheet.kind === "emoji") return { title: "Pick a reaction", html: '<p class="small">Slot ' + ((slotPick || 0) + 1) + " of 5. If you pick one that is already there, the two swap.</p>" + '<div class="egrid">' + R.AUDIENCE_PICKS.map((e) => '<button type="button" class="eb' + (e === rx.emoji[slotPick] ? " on" : "") + '" data-local="emojiuse" data-val="' + esc(e) + '" aria-label="' + esc(e) + '">' + e + "</button>").join("") + '</div><input id="emojiBox" class="note" type="text" autocomplete="off" placeholder="Or type any emoji" aria-label="Type any emoji" style="margin-top:12px"><p id="emojiMsg" class="small err-t" role="status"></p><button type="button" class="b pri big wide" data-local="emojitype">Use it</button>' };
     if (sheet.kind === "section") {
-      const rolling = R.recordWords(state).on && macUp(), pr = R.sectionPresenters(state);
+      const rolling0 = rolling(), pr = R.sectionPresenters(state);
       const chips = pr.length ? '<p class="small">Name it after a presenter, or type a name.</p><div class="secpick">' + pr.map((x) => '<button type="button" class="b" data-local="sectionpick" data-val="' + esc(x.name) + '" data-slot="' + (x.slot || "") + '">' + esc(x.name) + "</button>").join("") + "</div>" : "";
-      return { title: R.SECTION_BUTTON, html: '<p class="small">' + esc(rolling ? "It starts now, at " + R.formatClock(R.recordMs(state, offset, Date.now())) + " in the recording." : R.SECTION_HELD) + "</p>" + chips +
+      return { title: R.SECTION_BUTTON, html: '<p class="small">' + esc(rolling0 ? "It starts now, at " + R.formatClock(recMsNow()) + " in the recording." : R.SECTION_NEEDS_REC) + "</p>" + chips +
         '<input id="secBox" class="note" type="text" maxlength="' + R.SECTION_NAME_MAX + '" autocomplete="off" enterkeyhint="done" placeholder="' + esc(R.sectionDefaultName(recs)) + '" aria-label="Section name" value="' + esc(secDraft) + '">' +
         '<button class="b pri big wide" data-local="sectionstart">Start section</button>' };
     }
@@ -1897,6 +1944,7 @@
   function submitAdd() {
     const i = $("qAddBox"), t = ((i && i.value) || "").trim();
     if (!t) return;
+    if (R.gatePhase(room)) return toast(R.gateText(R.gatePhase(room), "question"), true);
     if (!R.questionOk(t)) return toast("Keep it under " + R.QUESTION_MAX + " characters.", true);
     questionAct("add", { text: t });   // the box stays open for the next one
   }

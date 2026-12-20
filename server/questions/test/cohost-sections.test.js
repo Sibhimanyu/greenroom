@@ -148,18 +148,14 @@ test('SC7: a moderator cannot, nobody unknown can, a bad body is refused, a retr
   assert.strictEqual(stored(c).filter((e) => e.kind === 'section.start').length, 1);
 });
 
-test('SC8: a section started while nothing records is held and starts with the next take', async () => {
+test('SC8 (live-truth.md LT13): a section starts only while recording; nothing is held any more (409 not_recording)', async () => {
   const c = await setup();
   const op = await joined(c, 'Ana');
-  const held = await section(c, op, { cid: 's1', name: 'Warm up' }, { now: 5000 });
-  assert.strictEqual(held.status, 201);
-  assert.strictEqual(held.body.held, true);
-  assert.strictEqual(held.body.section.held, true);
-  assert.strictEqual(held.body.section.startMs, null);
-  assert.deepStrictEqual(resolved(c), [], 'no take yet: nothing to show');
-  await macEvent(c, { cid: 'r1', kind: 'rec.start', take_no: 1 }, { now: 9000 });
-  await macEvent(c, { cid: 'r2', kind: 'rec.stop' }, { now: 39000 });
-  assert.deepStrictEqual(resolved(c).map((s) => [s.name, s.takeNo, s.startMs, s.endMs]), [['Warm up', 1, 0, 30000]]);
+  const r = await section(c, op, { cid: 's1', name: 'Warm up' }, { now: 5000 });
+  assert.strictEqual(r.status, 409);
+  assert.strictEqual(r.body.error, 'not_recording');
+  assert.deepStrictEqual(resolved(c), []);
+  assert.strictEqual(stored(c).filter((e) => e.kind.startsWith('section')).length, 0, 'nothing written');
 });
 
 test('SC2: the Mac sends section.start, edit and assign; fields left out keep their value; a bad one is refused', async () => {

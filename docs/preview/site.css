@@ -680,6 +680,13 @@ footer a{text-decoration:none}footer a:hover{text-decoration:underline}
 .rcam img,.pc-view .pc-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .rcam img{filter:saturate(.85);opacity:.92}
 .pc-view .pc-img{filter:blur(1.2px) saturate(.9)}
+/* macOS vibrancy: translucent window material with a soft blur behind */
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+.mw,.ed{background:rgba(238,238,236,.7);-webkit-backdrop-filter:blur(calc(28*var(--u))) saturate(1.7);backdrop-filter:blur(calc(28*var(--u))) saturate(1.7)}
+.mr,.lkp{background:rgba(226,228,233,.72);-webkit-backdrop-filter:blur(calc(24*var(--u))) saturate(1.6);backdrop-filter:blur(calc(24*var(--u))) saturate(1.6)}
+.mw-field{background:rgba(255,255,255,.4)}
+.mw-tools{background:rgba(255,255,255,.18)}
+}
 
 /* current page in nav */
 .links a[aria-current=page]{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06)}

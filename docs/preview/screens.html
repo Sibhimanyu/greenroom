@@ -469,6 +469,13 @@
 .rcam img,.pc-view .pc-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .rcam img{filter:saturate(.85);opacity:.92}
 .pc-view .pc-img{filter:blur(1.2px) saturate(.9)}
+/* macOS vibrancy: translucent window material with a soft blur behind */
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+.mw,.ed{background:rgba(238,238,236,.7);-webkit-backdrop-filter:blur(calc(28*var(--u))) saturate(1.7);backdrop-filter:blur(calc(28*var(--u))) saturate(1.7)}
+.mr,.lkp{background:rgba(226,228,233,.72);-webkit-backdrop-filter:blur(calc(24*var(--u))) saturate(1.6);backdrop-filter:blur(calc(24*var(--u))) saturate(1.6)}
+.mw-field{background:rgba(255,255,255,.4)}
+.mw-tools{background:rgba(255,255,255,.18)}
+}
 </style></head><body><div class="g">
 <section><h2>Main window</h2><div class="rx rx-main" aria-hidden="true"><div class="rx-in mw">
  <div class="mw-top"><span class="rtl"><i></i><i></i><i></i></span><span class="mseg"><b class="on">New</b><b>Scheduled</b><b>Record</b></span><span class="mw-r"><span class="gb"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M5 8h14M5 16h14M8.5 3.5v4.5M15.5 3.5v4.5M8.5 16v4.5M15.5 16v4.5"/></svg></span><span class="gb two"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1.1.9-1.1 1.6v.4"/><circle cx="12" cy="16.6" r=".9" fill="currentColor" stroke="none"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.5 1.5M16.7 16.7l1.5 1.5M5.8 18.2l1.5-1.5M16.7 7.3l1.5-1.5"/><circle cx="12" cy="12" r="6.3"/></svg></span><span class="eye"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 4l16 16"/></svg></span></span></div>

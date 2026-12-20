@@ -17,7 +17,7 @@ enum CrewInviteRules {
     struct Invite: Equatable, Identifiable {
         var id: String
         var email: String
-        /// `operator` or `moderator`.
+        /// `operator`, `moderator` or `presenter` (a presenter is not crew: they walk into the presenter page).
         var role: String
         /// `pending`, `joined`, `revoked` or `expired`.
         var state: String
@@ -70,6 +70,14 @@ enum CrewInviteRules {
     static let stateLive = "live"
     static let roleOperator = "operator"
     static let roleModerator = "moderator"
+    static let rolePresenter = "presenter"
+    /// The roles the pickers offer, in order.
+    static let roles = [roleModerator, roleOperator, rolePresenter]
+
+    /// An unknown or missing word reads as a moderator (the least a person can do); `presenter` is kept.
+    static func normalizedRole(_ s: String?) -> String { s == roleOperator || s == rolePresenter ? s! : roleModerator }
+    /// Crew (operator, moderator) sign in and join only by invite; a presenter is not crew.
+    static func isCrew(_ role: String) -> Bool { role != rolePresenter }
 
     // MARK: Reading the service
 
@@ -109,16 +117,16 @@ enum CrewInviteRules {
         // `invitedTo` as an object ({role, ownerName}) or a flag beside `role` and `ownerName`/`owner`.
         let ownerName: (([String: Any]) -> String) = { string($0["ownerName"] ?? $0["owner_name"] ?? $0["owner"]) ?? "" }
         if let i = o["invitedTo"] as? [String: Any] {
-            plan.invitedTo = InvitedTo(role: string(i["role"]) == roleOperator ? roleOperator : roleModerator, ownerName: ownerName(i))
+            plan.invitedTo = InvitedTo(role: normalizedRole(string(i["role"])), ownerName: ownerName(i))
         } else if (o["invitedTo"] as? Bool) == true {
-            plan.invitedTo = InvitedTo(role: string(o["role"]) == roleOperator ? roleOperator : roleModerator, ownerName: ownerName(o))
+            plan.invitedTo = InvitedTo(role: normalizedRole(string(o["role"])), ownerName: ownerName(o))
         }
         return plan
     }
 
     static func invite(from o: [String: Any]) -> Invite? {
         guard let id = string(o["id"]), let email = string(o["email"]) else { return nil }
-        let role = string(o["role"]) == roleOperator ? roleOperator : roleModerator
+        let role = normalizedRole(string(o["role"]))
         return Invite(id: id, email: email, role: role, state: string(o["state"]) ?? "pending",
                       mail: string(o["mail"] ?? o["mailState"] ?? o["mail_state"]), link: string(o["link"]), name: string(o["name"]), mailFrom: string(o["mailFrom"]))
     }
@@ -133,7 +141,7 @@ enum CrewInviteRules {
 
     static func invitedPlan(from o: [String: Any]) -> Plan? {
         guard var p = plan(from: o) else { return nil }
-        p.invitedTo = InvitedTo(role: string(o["role"]) == roleOperator ? roleOperator : roleModerator,
+        p.invitedTo = InvitedTo(role: normalizedRole(string(o["role"])),
                                 ownerName: string(o["ownerName"] ?? o["owner_name"]) ?? "", inviteState: string(o["inviteState"]) ?? "pending")
         return p
     }
@@ -261,7 +269,7 @@ enum CrewInviteRules {
     // MARK: Words
 
     static let inviteTitle = "Invite"
-    static let inviteHelp = "Email someone a link to run this session with you. They sign in with that email and walk straight in."
+    static let inviteHelp = "Email someone a link to join this session. They sign in with that email and walk straight in: crew only join this way."
     static let sheetTitle = "Invite people"
     static let emailsLabel = "Emails"
     static let emailsPlaceholder = "meera@zoho.com, ravi@zoho.com"
@@ -282,9 +290,15 @@ enum CrewInviteRules {
     static let didNotGoThrough = "That didn\u{2019}t go through. Try again."
     static let mailNotSetUpBanner = "Email isn\u{2019}t set up on this service yet. Copy each link and send it yourself."
 
-    static func roleTitle(_ role: String) -> String { role == roleOperator ? "Operator" : "Moderator" }
+    static func roleTitle(_ role: String) -> String {
+        switch role { case roleOperator: return "Operator"; case rolePresenter: return "Presenter"; default: return "Moderator" }
+    }
     static func roleHelp(_ role: String) -> String {
-        role == roleOperator ? "Runs the console with you: layouts, slides, questions." : "Helps with questions, notes and messages."
+        switch role {
+        case roleOperator: return "Runs the console with you: layouts, slides, questions. Signs in to join."
+        case rolePresenter: return "Presents their screen. Not crew: they open the presenter page and you do not have to let them in."
+        default: return "Helps with questions, notes and messages. Signs in to join."
+        }
     }
 
     /// The word under a person: what happened to their invite.
@@ -415,7 +429,7 @@ enum CrewInviteRules {
     static func renameBody(title: String, at: Date) -> Data? { createPlanBody(title: title, at: at) }
     /// The live-console invite: create the plan and bind it to this room in one call (the host key goes in the header).
     static func livePlanBody(title: String, code: String) -> Data? { json(["title": title, "live": ["code": code]]) }
-    static func inviteBody(email: String, role: String) -> Data? { json(["email": email, "role": role == roleOperator ? roleOperator : roleModerator, "send": true]) }
+    static func inviteBody(email: String, role: String) -> Data? { json(["email": email, "role": normalizedRole(role), "send": true]) }
     static func startBody(code: String) -> Data? { json(["code": code]) }
 
     static let plansPath = "/api/plans"

@@ -133,7 +133,7 @@ final class HopRulesTests: XCTestCase {
 
     func testTheHopRoleHasItsOwnLink() {
         XCTAssertEqual(QuestionsRules.TeamLinkRole.hop.link(teamCode: "123456"), HopRules.link(origin: QuestionsRules.serviceOrigin, teamCode: "123456"))
-        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter, .cohost], "the code banner keeps its two buttons")
+        XCTAssertEqual(QuestionsRules.TeamLinkRole.allCases, [.presenter], "the code banner has the one button")
     }
 
     func testThePlaceIsRememberedAndTheDefaultIsThePresentersLaptop() {

@@ -273,24 +273,22 @@ enum QuestionsRules {
 
     // MARK: The team code (S9.14)
 
-    /// What the console's Team QR carries, one link per role: each goes straight in (the person still knocks).
+    /// What the console's Presenter QR carries: straight into presenting (the person still knocks, unless invited by email).
     static func presentLink(teamCode: String) -> String { serviceOrigin + "/present/#" + teamCode }
-    static func cohostLink(teamCode: String) -> String { serviceOrigin + "/cohost/#" + teamCode }
 
-    /// Who a team link is for: one button each under the team code, each opening its own QR sheet.
+    /// Who a code link is for. The crew no longer joins with a code (crew-signin-only): only the presenter and the hop device do.
     enum TeamLinkRole: String, CaseIterable, Identifiable {
-        case presenter = "Presenter", cohost = "Co-host"
+        case presenter = "Presenter"
         /// The hop device (docs/specs/stage-hop.md): opened from the Projector card, not from the code banner.
         case hop = "Hop device"
-        /// The two the code banner shows a button for (the hop device's QR is opened from the Projector card).
-        static var allCases: [TeamLinkRole] { [.presenter, .cohost] }
+        /// The one the code banner shows a button for (the hop device's QR is opened from the Projector card).
+        static var allCases: [TeamLinkRole] { [.presenter] }
         var id: String { rawValue }
         /// The console button that opens this role's QR.
         var qrButton: String { rawValue + " QR" }
         var qrHelp: String {
             switch self {
             case .presenter: return "Show a QR that opens straight into presenting."
-            case .cohost: return "Show a QR that joins as co-host."
             case .hop: return HopRules.showQRHelp
             }
         }
@@ -298,21 +296,18 @@ enum QuestionsRules {
         var sheetTitle: String {
             switch self {
             case .presenter: return "Invite a presenter"
-            case .cohost: return "Invite a co-host"
             case .hop: return HopRules.sheetTitle
             }
         }
         var scanLine: String {
             switch self {
             case .presenter: return "Opens straight into presenting."
-            case .cohost: return "Asks for their name, then joins as co-host."
             case .hop: return HopRules.sheetScanLine
             }
         }
         func link(teamCode: String) -> String {
             switch self {
             case .presenter: return QuestionsRules.presentLink(teamCode: teamCode)
-            case .cohost: return QuestionsRules.cohostLink(teamCode: teamCode)
             case .hop: return HopRules.link(origin: serviceOrigin, teamCode: teamCode)
             }
         }
@@ -324,7 +319,7 @@ enum QuestionsRules {
     static let audienceSheetTitle = "Audience questions"
     static let audienceScanLine = "Anyone can scan this to ask a question."
     static let audienceSheetHelp = "Opens the questions page with the code already in it."
-    static let teamLabel = "Team"
+    static let teamLabel = "Presenter code"
     static let oneCodeLabel = "Code"
     /// The team code to show beside the audience's, or nil when the service gave only one code (it does both jobs):
     /// the same number is never shown twice as if it were two.
@@ -341,8 +336,8 @@ enum QuestionsRules {
 
     /// The code as typed: digits only, no grouping space.
     static func copyText(code: String) -> String { code.filter(\.isNumber) }
-    static func copyAccessibilityLabel(_ kind: CodeKind) -> String { kind == .audience ? "Copy audience code" : "Copy team code" }
-    static func copyHelp(_ kind: CodeKind) -> String { kind == .audience ? "Copy the audience code" : "Copy the team code" }
+    static func copyAccessibilityLabel(_ kind: CodeKind) -> String { kind == .audience ? "Copy audience code" : "Copy presenter code" }
+    static func copyHelp(_ kind: CodeKind) -> String { kind == .audience ? "Copy the audience code" : "Copy the presenter code" }
     /// A click copies the first choice; the right-click menu lists them all.
     static func copyChoices(_ kind: CodeKind, code: String) -> [CopyChoice] {
         let digits = copyText(code: code)
@@ -351,14 +346,13 @@ enum QuestionsRules {
             return [CopyChoice(title: "Copy code", text: digits), CopyChoice(title: "Copy link", text: joinLink(code: digits))]
         case .team:
             return [CopyChoice(title: "Copy code", text: digits),
-                    CopyChoice(title: "Copy presenter link", text: presentLink(teamCode: digits)),
-                    CopyChoice(title: "Copy co-host link", text: cohostLink(teamCode: digits))]
+                    CopyChoice(title: "Copy presenter link", text: presentLink(teamCode: digits))]
         }
     }
     static let copyAddressChoice = CopyChoice(title: "Copy address", text: serviceOrigin)
     static let copyAddressHelp = "Copy the site address"
     static let teamQRStatus = "You will be asked to let them in."
-    static let teamHelp = "For presenters and co-hosts only. It is never on the room screen or in the recording."
+    static let teamHelp = "For presenters only. The crew joins by invite, not with a code. It is never on the room screen or in the recording."
 
     // MARK: Private questions and replies (S9.11)
 

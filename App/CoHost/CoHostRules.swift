@@ -1000,17 +1000,17 @@ enum CoHostRules {
     /// The list once the Mac switched remote control off: every web console of the owner is gone (the service removes them too).
     static func withoutOwner(_ people: [Person]) -> [Person] { people.filter { !$0.isOwner } }
 
-    static let sectionTitle = "Co-hosts"
+    static let sectionTitle = "Crew"
     static let startingText = "Getting ready\u{2026}"
-    static let nobodyText = "Nobody has joined yet."
-    static let serviceHelp = "Co-hosts connect through a hosted service, so they can be on any network."
+    static let nobodyText = "Nobody has joined yet. Invite them by email: the crew joins by invite, signed in."
+    static let serviceHelp = "The crew connects through a hosted service, so they can be on any network."
     static let removeTitle = "Remove"
     static let unreachable = "Can\u{2019}t reach the co-host service. Trying again."
     static let didNotGoThrough = "That didn\u{2019}t go through. Check the connection."
     static let newCodeNote = "New code keeps co-hosts who are in."
 
     static func knockLine(_ label: String) -> String { "\(label) wants to co-host" }
-    static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can ask to join again with the code." }
+    static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can join again from their invite." }
     static func personDetail(_ p: Person) -> String { p.connected ? "Here now" : "Not connected" }
 
     /// "Three co-hosts are already in" is the server's own sentence; anything else is the generic one.

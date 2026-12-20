@@ -283,7 +283,21 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     return n;
   }
 
-  return { handle, endBound };
+  // I33: the host removed a signed-in crew member from the room. Their invite (on a plan bound to that room, same email) becomes `revoked` and marked removed,
+  // so neither the link nor the invited-join door lets them back. The host can invite again: that makes a new invite.
+  async function onRemoved({ lib, key, user, now = clock() }) {
+    const email = R.normEmail(user && user.email);
+    if (!key || !email || !lib) return 0;
+    let n = 0;
+    for (const p of await lib.select('CrewPlan', { session_key: key })) {
+      for (const i of await invitesOf(lib, p)) {
+        if (i.email === email && i.state === 'joined') { await lib.update('CrewInvite', i.id, { state: 'revoked', mail_state: 'removed' }); n++; }
+      }
+    }
+    return n;
+  }
+
+  return { handle, endBound, onRemoved };
 }
 
 module.exports = { makePlans };

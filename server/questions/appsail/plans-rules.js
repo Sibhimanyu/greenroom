@@ -64,8 +64,12 @@ const canStart = (plan, now) => !!plan && plan.state === 'planned' && now <= exp
 const canCancel = (plan) => !!plan && plan.state === 'planned';                                    // I4
 
 const out = (status, body) => ({ ok: false, status, body });
+// I33: the host removed this person from the room. The invite is `revoked` and carries this mark (no new column: `mail_state` is spent once it has joined).
+const REMOVED = 'The host removed you from this session.';
+const wasRemoved = (i) => !!i && i.state === 'revoked' && i.mail_state === 'removed';
 // I17 to I19: may this account come in, as this invite? (The seat is the room's to give: cohost.joinInvited.)
 function joinDecision({ plan, invite, user, now, knockCode = '' }) {
+  if (wasRemoved(invite)) return out(403, { error: REMOVED, code: 'removed' });   // I33
   const state = stateFor(plan, invite, now);
   if (state !== 'live') return out(409, { state, error: state === 'planned' ? 'This session has not started yet.' : state === 'ended' ? 'This session has ended.' : 'This invite no longer works.' });
   const mine = normEmail(user && user.email), theirs = normEmail(invite.email);
@@ -157,5 +161,5 @@ function mailFor({ ownerName, title, plannedAt, role, link }) {
 module.exports = {
   DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_PLANS, MAX_INVITES, ROLES, PLAN_STATES, ID_RE, EMAIL_RE,
   cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, expiresAt, stateFor, canStart, canCancel,
-  joinDecision, countdown, publicInvite, publicPlan, mailFor, whenText,
+  joinDecision, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText,
 };

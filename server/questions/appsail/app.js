@@ -68,7 +68,7 @@ const fanout = dsEnv
     onResync: () => cohost.refreshAll(),
   })
   : makeLocalFanout();
-const cohost = makeCohost({ requireSignIn: true, fanout, onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }) });
+const cohost = makeCohost({ requireSignIn: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }) });
 if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) => console.error('data streams not started: ' + (e && e.message ? e.message : String(e)))); }, 3000).unref();
 // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
 const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });

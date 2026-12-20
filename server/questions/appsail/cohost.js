@@ -77,7 +77,7 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, ledger: injected = null, refreshMs } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, ledger: injected = null, refreshMs } = {}) {
   const rooms = new Map();      // questions code -> room
   const roomByKey = new Map();  // session key -> room (the ledger and the fan-out speak in session keys)
   const ledger = injected || makeLedger({
@@ -810,6 +810,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           endCohostStreams(room, k.id, 'removed');
           dropUploads(room, k.id);
           room.cohosts.delete(k.id);
+          // crew-invites.md I33: a signed-in person the host removes cannot come back through their invite (plans.js marks it).
+          if (onRemoved && k.user && !k.owner) Promise.resolve().then(() => onRemoved({ key: room.key, user: k.user, now })).catch((e) => console.error('invite not closed', e && e.message ? e.message : String(e)));
           announce(room, now);
           return out(200, { ok: true });
         }

@@ -46,7 +46,8 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false } = {}) 
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
   store.sessions[aud].is_open = true; store.sessions[aud].everyone_sees = false;
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true, clock: () => ROOM_NOW });
+  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true, clock: () => ROOM_NOW, onRemoved: (o) => removed(o) });
+  let removed = async () => 0;
   const call = (method, path, o = {}) => cohost.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: null, store, now: ROOM_NOW, ip: '1.1.1.1', limits: null, cache, notify: () => {}, user: o.user || (async () => null) });
   const host = { 'x-host-key': hostKey };
   await call('POST', `/${code}/open`, { headers: host, body: {} });
@@ -55,6 +56,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false } = {}) 
   const mails = [];
   const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
   const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), codeOfKey: (k) => cohost.codeOfKey(k), mail, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
+  removed = (o) => plans.onRemoved({ ...o, lib });
   const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o) });
   const T = Date.now();
   const pcall = (user, method, path, body = {}, o = {}) => plans.handle({ method, path, req: { user, headers: {} }, headers: o.headers || PAGE, query: o.query || {}, body, store, ip: o.ip || '9.9.9.9', limits: o.limits || null, now: o.now || T });
@@ -405,4 +407,30 @@ test('I32 invitedTo: the plans someone else made that I am invited to, and my ow
   await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'x', started: c.T - 5000, ended: c.T }, { ...PAGE, ...c.mac });
   assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo, []);
   assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans', {}, { now: c.T })).body.invitedTo, []);
+});
+
+test('I33 a person the host removed cannot come back through their invite; a new invite can', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  const other = await c.invite(room.id, 'raj@zoho.com', 'moderator');
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 200);
+  const rm = await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: j.body.id } });
+  assert.equal(rm.status, 200);
+  await new Promise((r) => setImmediate(r));
+  const again = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(again.status, 403); assert.equal(again.body.error, 'The host removed you from this session.');
+  const byId = await c.pcall(MAYA, 'POST', `/api/plans/invited/${inv.id}/join`);
+  assert.equal(byId.status, 403); assert.equal(byId.body.error, 'The host removed you from this session.');
+  assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'revoked');
+  assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body.cohosts.length, 0);
+  assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo, []);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 409);
+  // the other invitee is untouched
+  assert.equal((await join(c, RAJ, c.tokenOf(other.link))).status, 200);
+  // the host invites Maya again: a new invite, a new link, and she is in
+  const fresh = await c.invite(room.id, 'maya@zoho.com', 'moderator');
+  assert.notEqual(fresh.id, inv.id);
+  assert.equal((await join(c, MAYA, c.tokenOf(fresh.link))).status, 200);
 });

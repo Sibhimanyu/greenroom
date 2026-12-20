@@ -1440,7 +1440,7 @@ h1,h2,h3{text-wrap:balance}
  .edit-v{overflow:hidden;border-radius:14px}
  .edit-v>*{width:155%}
  /* inner pages: each feature shows its screen cropped and readable */
- .item .vis{aspect-ratio:auto;height:auto;padding:22px 18px}
+ .item .vis{aspect-ratio:auto;height:auto;min-height:0;padding:22px 18px}
  .item .vis>.v{position:relative;inset:auto;padding:0;display:block;opacity:1;transform:none}
  .item .vis>.v.off{display:none}
  .item .vis>.v .rv-w{width:100%;margin:0 auto}

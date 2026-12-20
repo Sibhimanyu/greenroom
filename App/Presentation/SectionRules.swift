@@ -199,8 +199,8 @@ enum SectionRules {
         return t.isEmpty ? defaultName(existing: existing) : t
     }
 
-    /// The first section of a take when nobody is on air.
-    static let openingName = "Opening"
+    /// The first section of a take when nobody is on air: "Part 2" for the second take.
+    static func partName(_ n: Int) -> String { "Part \(max(1, n))" }
 
     /// A fresh `eid`: `s` and eight hex digits. `random` is injected so the tests are exact.
     static func newEid(random: () -> UInt32 = { UInt32.random(in: 0...UInt32.max) }) -> String {
@@ -211,12 +211,10 @@ enum SectionRules {
         s.count == 9 && s.first == "s" && s.dropFirst().allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 
-    // MARK: Held until recording (SC8)
+    // MARK: Only while recording (live truth D)
 
-    /// A new section while nothing records waits for the next `rec.start` and begins at 0.
-    static func heldUntilRecording(recording: Bool) -> Bool { !recording }
-
-    static let heldLine = "Starts when recording starts."
+    /// A section starts only inside a take. Nothing is held for the next one: the next take opens its own (`openingAction`).
+    static func startsNow(recording: Bool) -> Bool { recording }
 
     /// "Now: Asha's talk" for the console and the crew page; nil before the first section.
     /// "12:04", or "1:02:09" past the hour: the recording clock a section began at.
@@ -268,11 +266,11 @@ enum SectionRules {
         return .start(name: name, slot: next.slot)
     }
 
-    /// At `rec.start`: a section named after whoever is on air, or "Opening".
-    static func openingAction(onAir: Presenter?, enabled: Bool) -> AutoAction {
-        guard enabled else { return .none }
+    /// At every `rec.start`: a section named after whoever is on air, else "Part N" (N the take's number). Always: no stretch of a take sits
+    /// outside a section.
+    static func openingAction(onAir: Presenter?, part: Int) -> AutoAction {
         if let onAir { return .start(name: presenterName(onAir), slot: onAir.slot) }
-        return .start(name: openingName, slot: 0)
+        return .start(name: partName(part), slot: 0)
     }
 
     // MARK: The editor's edits (SC10)

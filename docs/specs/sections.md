@@ -30,7 +30,7 @@ Words come from `GLOSSARY.md` (Section, Take, Session). No em dashes in anything
   - Host: Stage console button, key N while the console has focus, and the global ⌃⌥⌘N shortcut (`newSection`).
   - Operator: crew page button, key S. Moderators can't (403).
   - Name: typed, picked from the room's presenters, or the default "Section N".
-- **SC8 Held.** A section started while not recording is held and starts at the next `rec.start` (take 1 or the next take, start 0). The server stores it as an event with `take_ms` null and `held: true`; `resolveSections` places it at the start of the first take that began after it was made. The crew page says "Starts when recording starts."
+- **SC8 Held (replaced on the Mac by live truth, session-ledger.md L31: a section starts only while recording, the next take opens its own).** A section started while not recording is held and starts at the next `rec.start` (take 1 or the next take, start 0). The server stores it as an event with `take_ms` null and `held: true`; `resolveSections` places it at the start of the first take that began after it was made. The crew page says "Starts when recording starts."
 
 ### What belongs to a section, and editing
 

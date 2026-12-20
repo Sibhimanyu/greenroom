@@ -82,23 +82,22 @@ final class SectionRulesTests: XCTestCase {
         XCTAssertEqual(SectionRules.autoAction(prev: ravi, next: asha, lastAutoAt: 100, now: 108.5, recording: true), .start(name: "Asha", slot: 1))
     }
 
-    func testOpeningSectionNamedAfterWhoIsOnAirElseOpening() {
-        XCTAssertEqual(SectionRules.openingAction(onAir: asha, enabled: true), .start(name: "Asha", slot: 1))
-        XCTAssertEqual(SectionRules.openingAction(onAir: nil, enabled: true), .start(name: "Opening", slot: 0))
-        XCTAssertEqual(SectionRules.openingAction(onAir: asha, enabled: false), .none)
+    func testOpeningSectionNamedAfterWhoIsOnAirElsePartN() {
+        XCTAssertEqual(SectionRules.openingAction(onAir: asha, part: 3), .start(name: "Asha", slot: 1))
+        XCTAssertEqual(SectionRules.openingAction(onAir: nil, part: 2), .start(name: "Part 2", slot: 0))
+        XCTAssertEqual(SectionRules.openingAction(onAir: nil, part: 0), .start(name: "Part 1", slot: 0))
     }
 
-    func testHeldUntilRecordingAndTheLines() {
-        XCTAssertTrue(SectionRules.heldUntilRecording(recording: false))
-        XCTAssertFalse(SectionRules.heldUntilRecording(recording: true))
-        XCTAssertEqual(SectionRules.heldLine, "Starts when recording starts.")
+    func testSectionsStartOnlyWhileRecordingAndTheLines() {
+        XCTAssertFalse(SectionRules.startsNow(recording: false))
+        XCTAssertTrue(SectionRules.startsNow(recording: true))
         XCTAssertEqual(SectionRules.nowLine("Asha"), "Now: Asha")
         XCTAssertNil(SectionRules.nowLine(nil))
         XCTAssertEqual(SectionRules.nowLine("Section 2", since: "12:04"), "Now: Section 2 \u{00B7} from 12:04")
         XCTAssertEqual(SectionRules.clock(ms: 724_000), "12:04")
         XCTAssertEqual(SectionRules.clock(ms: 3_729_000), "1:02:09")
         XCTAssertEqual(SectionSettings.title, "New section when the presenter changes")
-        XCTAssertFalse((SectionRules.heldLine + SectionRules.laneTitle).contains("\u{2014}"), "no em dashes (SC24)")
+        XCTAssertFalse(SectionRules.laneTitle.contains("\u{2014}"), "no em dashes (SC24)")
     }
 
     // MARK: SC10, the editor's edits

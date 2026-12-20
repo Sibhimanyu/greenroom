@@ -148,15 +148,17 @@ final class SessionNotes: ObservableObject {
     /// every action here reads it.
     @Published private(set) var blockReason: String? = NotesRules.startRecordingReason
     private var lastPhase = RecordingPhase.idle
+    /// A take has run in this session, so a shut box says "restarts" rather than "starts".
+    private var tookBefore = false
 
     /// The take's state now, for the one rule.
     private var takePhase: RecordingPhase { coordinator?.recordingPhase ?? .idle }
 
     /// The same rule read right now (not the published copy), for an action that arrives from outside.
-    var noteBlockNow: String? { NotesRules.block(takePhase) }
+    var noteBlockNow: String? { NotesRules.block(takePhase, tookBefore: tookBefore) }
 
     /// Why a button that opens notes cannot (nil: it may; closing is always fine).
-    var openBlockReason: String? { NotesRules.openBlock(takePhase, isOpen: SidePanelRules.notesOpen(barWanted: effectiveEnabled, inPanel: inPanel)) }
+    var openBlockReason: String? { NotesRules.openBlock(takePhase, isOpen: SidePanelRules.notesOpen(barWanted: effectiveEnabled, inPanel: inPanel), tookBefore: tookBefore) }
 
     /// A button, key or menu item that opens notes: runs `toggle` when it may, else says why (a toast), so a shortcut
     /// and a menu item are as plain about it as the faded buttons are.
@@ -170,7 +172,8 @@ final class SessionNotes: ObservableObject {
         let phase = takePhase
         if NotesRules.keepsUnsent(was: lastPhase, now: phase, draft: draft) { saveUnsent() }
         lastPhase = phase
-        let reason = NotesRules.block(phase)
+        if phase.isRecording { tookBefore = true }
+        let reason = NotesRules.block(phase, tookBefore: tookBefore)
         if reason != blockReason { blockReason = reason }
         let live = liveFolder
         if live == nil {
@@ -178,6 +181,7 @@ final class SessionNotes: ObservableObject {
             // close() below has written the draft (side-panels R8).
             if wasLive {
                 wasLive = false
+                tookBefore = false
                 manualOverride = nil
                 inPanel = false
                 PoppedPanels.shared.close(.notes)
@@ -236,6 +240,7 @@ final class SessionNotes: ObservableObject {
         let at = position
         var note = ScreenroomNote(atMs: at.ms, text: text, markedAt: Date())
         note.timedFrom = at.timedFrom
+        note.takeNo = CoHostService.shared.currentTakeNo
         note.by = NoteAuthor(id: "", name: author, role: CoHostRules.roleOperator)
         guard ScreenroomNotesFile.append(note, in: folder) else { return false }
         if folder == self.folder { notes.append(note) }
@@ -267,6 +272,7 @@ final class SessionNotes: ObservableObject {
         var note = ScreenroomNote(atMs: draftAtMs ?? at.ms, text: text,
                                   markedAt: draftStartedAt ?? Date())
         note.timedFrom = draftAtMs == nil ? at.timedFrom : draftTimedFrom
+        note.takeNo = CoHostService.shared.currentTakeNo
         if CoHostService.shared.canPostNotes {
             // The crew is in the room: the note goes to the service too, so everyone sees it, and comes back through the pull
             // (K7). If the service does not take it, it is saved here as before; the host's note is never lost.

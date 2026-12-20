@@ -62,7 +62,6 @@ final class StageConsoleFeed: ObservableObject {
         // The presenter card's live picture redraws the console when a new one is made (about every 3 s).
         PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         CoHostService.shared.$sectionNow.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
-        CoHostService.shared.$sectionHeld.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         PresenterTiles.shared.$images.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         // The cameras list is the Record list: a paired phone that appears, connects, drops or is removed, and a camera that is
         // plugged in or unplugged, redraw it (the list was only read when the page opened, so a new phone never showed).
@@ -130,7 +129,7 @@ final class StageConsoleFeed: ObservableObject {
         m.slideThumbnails = slides.thumbnails
         m.presenterThumbnail = PresenterThumbnail.shared.image
         m.cameraShape = coordinator.recordingCameraShape
-        m.sections = SectionConsoleState(now: CoHostService.shared.sectionNow, since: CoHostService.shared.sectionStartMs, held: CoHostService.shared.sectionHeld,
+        m.sections = SectionConsoleState(now: CoHostService.shared.sectionNow, since: CoHostService.shared.sectionStartMs,
                                          presenters: presenterLink.presenters.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }, recording: coordinator.isRecording,
                                          autoStart: SectionSettings.autoStart)
 
@@ -150,7 +149,7 @@ final class StageConsoleFeed: ObservableObject {
 
         m.noteStamp = notes.stampLabel
         m.notesSaved = notes.notes.count
-        m.notesBlock = NotesRules.block(coordinator.recordingPhase)
+        m.notesBlock = NotesRules.block(coordinator.recordingPhase, tookBefore: CoHostService.shared.takesSoFar > 0)
         m.noteLines = notes.notes.sorted { $0.markedAt < $1.markedAt }.suffix(60).map { NoteByline.line(for: $0, live: true) }
         CrewLink.shared.use(folder: coordinator.sessionFolder)
         m.messages = CrewLink.shared.state(people: CoHostService.shared.panel.people, peopleKnown: CoHostService.shared.panel.ready)

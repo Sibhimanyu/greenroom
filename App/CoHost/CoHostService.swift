@@ -31,12 +31,10 @@ final class CoHostService: ObservableObject {
 
     /// What the console's Co-hosts section shows.
     @Published private(set) var panel = CoHostRules.Panel()
-    /// The section running now ("Now: Asha's talk") and one waiting for the next take (sections.md SC8); the console and the crew page say them.
+    /// The section running now ("Now: Asha's talk"); the console and the crew page say it. Sections run only inside a take and reset at its stop.
     @Published private(set) var sectionNow: String?
-    @Published private(set) var sectionHeld: String?
     /// The recording clock (ms) the running section began at, for "from 12:04".
     @Published private(set) var sectionStartMs: Int?
-    private var heldSection: (eid: String, name: String, slot: Int?, source: SectionRules.Source)?
     private var lastAutoSectionAt: TimeInterval?
     private var lastAutoSection: (eid: String, slot: Int?, startMs: Int?, takeNo: Int)?
     private var sectionCount = 0
@@ -97,6 +95,13 @@ final class CoHostService: ObservableObject {
     /// The session ledger's files: the mirror of what the service holds and the outbox of what this Mac makes (session-ledger.md L2, L3).
     private let ledger = LedgerStore()
     private var recSeen: LedgerRules.RecState?
+    /// Pauses that ended, for the snapshot's `pausedTotalMs` (the page clock stops on pause).
+    private var pauseClock = LiveTruthRules.PauseClock()
+    /// The recording clock last seen, ms: a `rec.stop` is sent after the recorder has gone, when the clock reads nothing.
+    private var lastElapsedMs: Int64?
+    private var pingTask: Task<Void, Never>?
+    /// The end sequence has begun: the take is over for the ledger, whatever the console still draws while its file closes.
+    private var ending = false
     private var outboxFlushing = false
     private var pullChain: Task<Void, Never>?
     private var pullWaiting = false
@@ -135,7 +140,11 @@ final class CoHostService: ObservableObject {
     func attach(feed: StageConsoleFeed) {
         guard self.feed == nil else { return }
         self.feed = feed
-        feed.changes.sink { [weak self] in self?.changed() }.store(in: &bag)
+        feed.changes.sink { [weak self] in
+            // Recording start / stop / pause / resume go out at once, one event per transition, not behind the publish debounce (live-truth B).
+            self?.noteRecStateNow()
+            self?.changed()
+        }.store(in: &bag)
         // A new presenter thumbnail (about every 3 s while the picture moves) goes out with the next snapshot.
         PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.changed() }.store(in: &bag)
         changed()
@@ -206,11 +215,13 @@ final class CoHostService: ObservableObject {
         enter(.openingRoom)
         loop = Task { [weak self] in await self?.run(generation: mine, code: code, key: key) }
         housekeeping = Task { [weak self] in await self?.keepHouse(generation: mine) }
+        pingTask = Task { [weak self] in await self?.pingLoop(generation: mine) }
     }
 
     private func stop() {
         guard running else { return }
         housekeeping?.cancel(); housekeeping = nil
+        pingTask?.cancel(); pingTask = nil
         thumbTask?.cancel(); thumbTask = nil
         pullChain = nil; pullWaiting = false
         running = false
@@ -221,10 +232,10 @@ final class CoHostService: ObservableObject {
         actionChain?.cancel(); actionChain = nil
         roomReady = false
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
-        sectionNow = nil; sectionStartMs = nil; sectionHeld = nil; heldSection = nil; lastAutoSectionAt = nil; lastAutoSection = nil; sectionCount = 0
+        resetSections(); pauseClock.reset(); lastElapsedMs = nil
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
-        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil
+        requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil; ledger.room = nil; ending = false
         setWatching(0)
         runCode = nil; runKey = nil
     }
@@ -732,13 +743,14 @@ final class CoHostService: ObservableObject {
     /// One snapshot, sent. Nil: done (or nothing to send); a number: try again after that many seconds.
     private func publishOnce(force: Bool, generation mine: Int) async -> TimeInterval? {
         guard let code = runCode, let key = runKey, let (input, elapsed) = currentInput() else { return nil }
-        noteRecState(input, elapsedMs: elapsed)
+        noteRecState(recording: input.recording, paused: input.paused, elapsedMs: elapsed)
         // K6.3: the snapshot goes first with the thumbnails already up there; new ones are uploaded beside it afterwards, and a second
         // snapshot names them. Recording, pause and layout state never wait behind an upload.
         startThumbs(input, code: code, key: key, generation: mine)
         let nowMs = Self.nowMs
-        let nextClock = CoHostRules.takeClock(previous: clock, nowMs: nowMs, elapsedMs: elapsed, paused: input.paused)
-        let snapshot = CoHostRules.snapshot(input, clock: nextClock, nowMs: nowMs, thumbs: thumbRevs)
+        let nextClock = CoHostRules.takeClock(previous: clock, nowMs: nowMs, elapsedMs: elapsed, paused: input.paused,
+                                              pausedTotalMs: pauseClock.total, pausedAtHint: pauseClock.pausedAt)
+        let snapshot = CoHostRules.snapshot(input, clock: nextClock, nowMs: nowMs, thumbs: thumbRevs, pausedTotalMs: pauseClock.total)
         if !force, let last = lastPublished, snapshot.sameAs(last) { return nil }
         guard let body = CoHostRules.encode(snapshot, rev: rev + 1) else {
             problem = CoHostRules.didNotGoThrough; updatePanel()
@@ -1118,33 +1130,58 @@ final class CoHostService: ObservableObject {
 
     // MARK: The Mac as a producer (session-ledger.md L2, L4)
 
-    /// Recording state changes become rec.start / rec.pause / rec.resume / rec.stop in the outbox, then go to the service in order.
-    /// The same client id on a retry makes the same event, so a flaky link never duplicates one.
-    private func noteRecState(_ input: CoHostRules.Input, elapsedMs: Int64?) {
-        let now = LedgerRules.recState(recording: input.recording, paused: input.paused)
+    /// The recorder's own state, read now (no model, no debounce).
+    private func noteRecStateNow() {
+        guard running, let c = feed?.coordinator else { return }
+        let elapsed = c.recordingElapsed().map { Int64(($0 * 1000).rounded()) }
+        noteRecState(recording: c.isRecording, paused: c.isRecordingPaused, elapsedMs: elapsed)
+    }
+
+    /// Recording state changes become rec.start / rec.pause / rec.resume / rec.stop in the outbox, then go to the service in order, each
+    /// the moment it happens and each as its own event (a stop and a start close together are two events). The same client id on a retry
+    /// makes the same event, so a flaky link never duplicates one.
+    private func noteRecState(recording: Bool, paused: Bool, elapsedMs: Int64?) {
+        guard !ending else { return }
+        let now = LedgerRules.recState(recording: recording, paused: paused)
+        if let e = elapsedMs { lastElapsedMs = e }
         let kinds = LedgerRules.transitions(from: recSeen, to: now)
         recSeen = now
         guard !kinds.isEmpty else { return }
+        enqueueRec(kinds, now: now, elapsedMs: elapsedMs ?? (now == .off ? lastElapsedMs : nil))
+    }
+
+    private func enqueueRec(_ kinds: [String], now: LedgerRules.RecState, elapsedMs: Int64?) {
+        let at = Self.nowMs
+        if kinds.contains("rec.start") { pauseClock.reset() }
+        pauseClock.advance(to: now, nowMs: at)
         ledger.use(folder: feed?.coordinator.sessionFolder)
+        if let code = runCode, let key = runKey { ledger.room = LiveTruthRules.Room(code: code, hostKey: key) }
         let takeNo = kinds.contains("rec.start") ? ledger.takes + 1 : max(1, ledger.takes)
-        ledger.enqueue(LedgerRules.items(for: kinds, takeMs: elapsedMs.map { Int($0) }, takeNo: takeNo, macAt: Self.nowMs) { UUID().uuidString })
+        let file = feed?.coordinator.recorder?.recordingURL?.lastPathComponent
+        ledger.enqueue(LedgerRules.items(for: kinds, takeMs: elapsedMs.map { Int($0) }, takeNo: takeNo, macAt: at, file: file) { UUID().uuidString })
         if kinds.contains("rec.start") { startTakeSection(takeNo: takeNo) }
+        if kinds.contains("rec.stop") { resetSections() }
         flushLedgerOutbox()
     }
 
-    // MARK: Sections (sections.md SC5 to SC8)
+    /// The take number the notes of this moment belong to: the open take's, nil with nothing recording.
+    var currentTakeNo: Int? { recSeen == .running || recSeen == .paused ? max(1, ledger.takes) : nil }
 
-    /// A take began: the held section starts at 0, else (with the setting on) the opening section named after whoever is on air.
+    /// Takes begun so far this session (the console's notes box says "restarts" once there has been one).
+    var takesSoFar: Int { ledger.takes }
+
+    // MARK: Sections (sections.md SC5 to SC8; live-truth D)
+
+    /// A take ended: no section carries over (a section never spans takes).
+    private func resetSections() {
+        sectionNow = nil; sectionStartMs = nil; lastAutoSectionAt = nil; lastAutoSection = nil; sectionCount = 0
+    }
+
+    /// A take began: its opening section starts at 0, named after whoever is on air, else "Part N". Every take has one.
     private func startTakeSection(takeNo: Int) {
-        sectionHeld = nil
-        if let h = heldSection {
-            heldSection = nil
-            enqueueSection(eid: h.eid, name: h.name, slot: h.slot, source: h.source, takeMs: 0, takeNo: takeNo)
-            return
-        }
         let on = PresenterRTC.shared.onAirSlot.flatMap { slot in PresenterRTC.shared.presenters.first { $0.slot == slot } }
         let who = on.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }
-        if case .start(let name, let slot) = SectionRules.openingAction(onAir: who, enabled: SectionSettings.autoStart) {
+        if case .start(let name, let slot) = SectionRules.openingAction(onAir: who, part: takeNo) {
             enqueueSection(eid: SectionRules.newEid(), name: name, slot: slot == 0 ? nil : slot, source: .auto, takeMs: 0, takeNo: takeNo)
             lastAutoSectionAt = ProcessInfo.processInfo.systemUptime
         }
@@ -1161,17 +1198,13 @@ final class CoHostService: ObservableObject {
         flushLedgerOutbox()
     }
 
-    /// Starts a section now (the host's button, key N, ⌃⌥⌘N, an operator's call), or holds it until recording starts (SC8).
-    /// `name` empty: the default "Section N". Answers the name used.
+    /// Starts a section now (the host's button, key N, ⌃⌥⌘N, an operator's call). Only while recording: with nothing recording nothing is
+    /// held for later (the next take opens its own section). `name` empty: the default "Section N". Answers the name used, empty when it did not start.
     @discardableResult
     func startSection(name: String, slot: Int? = nil, source: SectionRules.Source = .manual) -> String {
-        let used = SectionRules.name(typed: name, existing: sectionCount)
         let recording = recSeen == .running || recSeen == .paused
-        if SectionRules.heldUntilRecording(recording: recording) {
-            heldSection = (SectionRules.newEid(), used, slot, source)
-            sectionHeld = used
-            return used
-        }
+        guard SectionRules.startsNow(recording: recording) else { return "" }
+        let used = SectionRules.name(typed: name, existing: sectionCount)
         let takeNo = max(1, ledger.takes)
         let elapsed = feed.map { $0.model().elapsed(Date()) }.flatMap { $0 }.map { Int(($0 * 1000).rounded()) }
         enqueueSection(eid: SectionRules.newEid(), name: used, slot: slot, source: source, takeMs: elapsed, takeNo: takeNo)
@@ -1205,19 +1238,65 @@ final class CoHostService: ObservableObject {
 
     /// Sends what is waiting, oldest first; the first one that does not get through stops the line (the next call tries it again).
     private func flushLedgerOutbox() {
-        guard running, roomReady, !outboxFlushing, !ledger.outbox.isEmpty, let code = runCode, let key = runKey else { return }
-        outboxFlushing = true
+        guard running, roomReady, !outboxFlushing, !ledger.outbox.isEmpty else { return }
         let mine = generation
-        Task { [weak self] in
-            guard let self else { return }
-            defer { self.outboxFlushing = false }
-            while mine == self.generation, let item = self.ledger.outbox.first {
-                guard let body = LedgerRules.eventBody(item),
-                      let (_, status) = await self.call(code: code, key: key, path: ["event"], json: body),
-                      LedgerRules.settles(status: status) else { return }
-                self.ledger.settle(cid: item.cid)
-            }
+        Task { [weak self] in await self?.flushOutbox(generation: mine) }
+    }
+
+    private func flushOutbox(generation mine: Int) async {
+        guard running, roomReady, !outboxFlushing, let code = runCode, let key = runKey else { return }
+        outboxFlushing = true
+        defer { outboxFlushing = false }
+        while mine == generation, let item = ledger.outbox.first {
+            guard let body = LedgerRules.eventBody(item),
+                  let (data, status) = await call(code: code, key: key, path: ["event"], json: body),
+                  LedgerRules.settles(status: status) else { return }
+            if item.kind == "rec.start", (200..<300).contains(status) { keepTakeNo(from: data, for: item) }
+            ledger.settle(cid: item.cid)
         }
+    }
+
+    /// The service numbered the take it just stored (`take_no`): kept against the take's file in `session.json`, and the count follows it.
+    private func keepTakeNo(from data: Data, for item: LedgerRules.OutboxItem) {
+        guard let n = LiveTruthRules.takeNo(inAnswer: data) else { return }
+        ledger.adoptTakeNo(n)
+        guard let folder = ledger.folder, let file = item.file ?? feed?.coordinator.recorder?.recordingURL?.lastPathComponent else { return }
+        var meta = SessionMetadata.load(in: folder)
+        meta.takes = LiveTruthRules.setting(meta.takes ?? [], file: file, takeNo: n)
+        meta.save(in: folder)
+    }
+
+    // MARK: The heartbeat (live-truth A)
+
+    /// `POST .../ping` every 5 s while the room runs: the service judges the host by the last call it heard.
+    private func pingLoop(generation mine: Int) async {
+        while !Task.isCancelled, mine == generation {
+            try? await Task.sleep(nanoseconds: UInt64(LiveTruthRules.pingInterval * 1e9))
+            guard !Task.isCancelled, mine == generation else { return }
+            guard roomReady, let code = runCode, let key = runKey else { continue }
+            _ = await call(code: code, key: key, path: LiveTruthRules.pingPath, json: LiveTruthRules.pingBody, timeout: 4)
+        }
+    }
+
+    // MARK: The end of a session (End session and quit; live-truth A)
+
+    /// Final snapshot, `rec.stop` if a take was open (the take itself is finished by the caller first), the outbox flushed. The room is closed
+    /// by the caller AFTER this returns. Every step is one call; quit bounds the whole thing (`LiveTruthRules.quitWait`).
+    func finishForEnd() async {
+        guard running, roomReady else { return }
+        let mine = generation
+        ending = true
+        // A take the console still says is rolling is stopped here: the stop must reach the service before the room closes.
+        if recSeen == .running || recSeen == .paused {
+            let kinds = LiveTruthRules.forcedStop(from: recSeen)
+            recSeen = .off
+            enqueueRec(kinds, now: .off, elapsedMs: lastElapsedMs)
+        }
+        await publishTask?.value
+        guard mine == generation else { return }
+        _ = await publishOnce(force: true, generation: mine)
+        while outboxFlushing, mine == generation { try? await Task.sleep(nanoseconds: 40_000_000) }
+        await flushOutbox(generation: mine)
     }
 
     // MARK: Audience reactions (K9.3, K9.4)

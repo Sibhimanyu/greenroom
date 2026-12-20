@@ -51,7 +51,9 @@ extension CoordinatorController: RecordSessionHost {
         closeStageConsole()
         clearEveryShare()
         Task { @MainActor in
-            // The crew's notes and messages are pulled to this Mac before the room is closed (crew-catalyst-sync K7.3).
+            // Final snapshot, rec.stop and the ledger outbox reach the service first, then the crew's notes and messages are pulled to
+            // this Mac (crew-catalyst-sync K7.3), and only then is the room closed (live-truth A).
+            await CoHostService.shared.finishForEnd()
             await CoHostService.shared.finishCrewRecords()
             QuestionsService.shared.recordingFacts = self.recordingFactsForLibrary()
             await QuestionsService.shared.closeSession()

@@ -36,11 +36,14 @@
     const c = Rules.cleanCode(input);
     return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c;
   };
-  // The optional "Your name" the host sees when you knock: control characters out, spaces collapsed, at most 40 characters.
+  // The "Your name" the host sees when you knock: control characters out, spaces collapsed, at most 40 characters.
   Rules.NAME_MAX = 40;
   Rules.cleanName = function (input) {
     return String(input == null ? "" : input).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, Rules.NAME_MAX).trim();
   };
+  // The name is required (owner, 2026-12-20): "" when it is fine, else the plain words to show under the field. Same words for the server's name_required.
+  Rules.NAME_MSG = "Enter your name so the host knows who is knocking.";
+  Rules.nameProblem = function (input) { return Rules.cleanName(input) ? "" : Rules.NAME_MSG; };
   // What the page shows for each answer to a knock (S12.3). `again` says whether Try again is offered.
   Rules.KNOCK_WAIT_MS = 130000;   // the server expires a knock at 2 minutes; this is the page's own backstop
   Rules.knockView = function (state) {

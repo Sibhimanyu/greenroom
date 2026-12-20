@@ -36,7 +36,7 @@ async function setup() {
 }
 // Knock and let in (slot omitted = old behaviour).
 async function enter(c, slot) {
-  const j = await c.call('POST', '/join', { body: { presenterCode: c.code } });
+  const j = await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Pat' } });
   const body = { id: j.body.knockId, allow: true };
   if (slot !== undefined) body.slot = slot;
   const a = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body });
@@ -174,7 +174,7 @@ test('no slot given behaves as before: a new presenter replaces slot 1 with bye 
 
 test('invalid slot is 400 and leaves the knock pending', async () => {
   const c = await setup();
-  const j = await c.call('POST', '/join', { body: { presenterCode: c.code } });
+  const j = await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Pat' } });
   for (const slot of [0, 5, 2.5, '2', null, -1]) {
     const r = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: true, slot } });
     assert.strictEqual(r.status, 400, String(slot));
@@ -233,7 +233,7 @@ test('resume join with slot 2 token: clears only that slot mail and says joined 
   await fromHost(c, 'presenter2', 'offer', { sdp: 'for2' });
   await toHost(c, p1, 'ice', { x: 1 });
   await toHost(c, p2, 'ice', { x: 2 });
-  const r = await c.call('POST', '/join', { body: { presenterCode: c.code, presenterToken: p2.token } });
+  const r = await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Pat', presenterToken: p2.token } });
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.body.presenterToken, p2.token);
   const mine2 = (await c.call('GET', `/${c.code}/signals`, { headers: p2.hdr, query: { role: 'presenter' } })).body.signals;

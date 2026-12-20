@@ -218,6 +218,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         push(st, { to: 'host', type: 'joined', data: {}, from: resumeRole }, now);
         return out(200, { presenterToken: had, mode: st.roomMode || null });
       }
+      // A presenter must say who they are (S12.11a); the hop device is a screen, not a person, and may knock without one.
+      if (kind === 'presenter' && !S.cleanName(body && body.name)) return err(400, 'name_required');
       // Anyone else knocks: the token is pending and opens nothing until the host allows it (S12.11).
       if (pendingCount(st) >= S.MAX_PENDING_KNOCKS) return err(429, 'The host already has people waiting. Try again in a minute.');
       const token = randomBytes(32).toString('hex');

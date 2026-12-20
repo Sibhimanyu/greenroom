@@ -41,7 +41,7 @@ async function knockHop(c, o = {}) {
 async function admit(c, id, allow = true) { return c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id, allow } }); }
 async function hopIn(c) { const k = await knockHop(c); await admit(c, k.id); return k; }
 async function presenterIn(c) {
-  const j = await c.call('POST', '/join', { body: { presenterCode: c.code } });
+  const j = await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Pat' } });
   await admit(c, j.body.knockId);
   return { token: j.body.presenterToken, hdr: { 'x-presenter-token': j.body.presenterToken } };
 }
@@ -77,7 +77,7 @@ test('a hop knock reaches the Mac marked kind hop; nothing opens until the host 
 
 test('a presenter knock is not a hop knock: it carries no kind and its token cannot open the hop stream', async () => {
   const c = await setup();
-  const j = await c.call('POST', '/join', { body: { presenterCode: c.code } });
+  const j = await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Pat' } });
   assert.strictEqual((await hostSignals(c)).find((s) => s.type === 'knock').data.kind, undefined, 'a presenter knock is shaped as before');
   await admit(c, j.body.knockId);
   const p = { token: j.body.presenterToken };
@@ -145,7 +145,7 @@ test('a hop device that reloads with its token comes back without knocking; the 
   const joinedSig = (await hostSignals(c, last)).find((s) => s.type === 'joined');
   assert.strictEqual(joinedSig.from, 'hop');
   // The same token claimed as a presenter's is a knock, not a resume.
-  const wrong = await c.call('POST', '/join', { body: { presenterCode: c.code, presenterToken: h.token } });
+  const wrong = await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Pat', presenterToken: h.token } });
   assert.ok(wrong.body.knockId);
 });
 

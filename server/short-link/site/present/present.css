@@ -63,7 +63,9 @@ h1:focus { outline: none; }
 .boxes.bad input { border-color: var(--danger); }
 @media (max-width: 359px) { .boxes { gap: 6px; } .boxes input:nth-child(3) { margin-right: 6px; } .boxes input { width: 42px; height: 54px; font-size: 24px; } }
 .namefield { display: grid; gap: 6px; width: 100%; max-width: 360px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); }
-.namefield em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: 4px; }
+.fieldmsg { min-height: 0; font-size: 14px; font-weight: 600; color: var(--danger); }
+.fieldmsg:empty { display: none; }
+.namefield input[aria-invalid="true"] { border-color: var(--danger); }
 input.text, .namefield input { width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 10px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); font: inherit; font-size: 16px; font-weight: 400; }
 input.text:focus, .namefield input:focus { outline: none; border-color: var(--green-text); background: var(--focus-bg); }
 input::placeholder { color: var(--faint); }

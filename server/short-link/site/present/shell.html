@@ -19,8 +19,9 @@
     <form id="codeForm" class="form" autocomplete="off" novalidate>
       <div id="boxes" class="boxes" role="group" aria-label="Code, six digits"></div>
       <input id="pcode" type="hidden">
-      <label class="namefield" for="pname"><span>Your name <em>optional</em></span>
-        <input id="pname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
+      <label class="namefield" for="pname"><span>Your name</span>
+        <input id="pname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows who is knocking" enterkeyhint="go" required aria-required="true">
+        <span id="pnameMsg" class="fieldmsg" role="alert"></span></label>
       <button id="codeBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to present</span></button>
     </form>
     <p id="codeMsg" class="msg" role="status"></p>
@@ -36,8 +37,9 @@
     <h1 id="startTitle" tabindex="-1">Present on the big screen</h1>
     <p id="startLine" class="lede startcode"></p>
     <div class="form">
-      <label class="namefield" for="startName"><span>Your name <em>optional</em></span>
-        <input id="startName" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
+      <label class="namefield" for="startName"><span>Your name</span>
+        <input id="startName" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows who is knocking" enterkeyhint="go" required aria-required="true">
+        <span id="startNameMsg" class="fieldmsg" role="alert"></span></label>
       <button id="startBtn" class="btn primary wide" type="button">Start</button>
       <button id="startOther" class="textbtn" type="button">Use a different code</button>
     </div>

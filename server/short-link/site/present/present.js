@@ -33,7 +33,7 @@
     heads: { start: $("startTitle"), trouble: $("troubleTitle"), knock: $("knockHead"), connect: $("connectTitle"), ownwin: $("ownwinTitle"), ready: $("readyTitle") },
     ownwinShow: $("ownwinShow"), ownwinHere: $("ownwinHere"), goWarn: $("goWarn"), ownwinStop: $("ownwinStop"), ownwinCtl: $("ownwinCtl"), ownwinBack: $("ownwinBack"), ownwinConn: $("ownwinConn"), ownwinConnText: $("ownwinConnText"), ownwinTitle: $("ownwinTitle"), ownwinLine: $("ownwinLine"), ownwinNote: $("ownwinNote"),
     exitBar: $("exitBar"), exitStop: $("exitStop"), exitFs: $("exitFs"), exitCtl: $("exitCtl"),
-    startLine: $("startLine"), startName: $("startName"), startBtn: $("startBtn"), startOther: $("startOther"), troubleLine: $("troubleLine"), troubleAgain: $("troubleAgain"), troubleOther: $("troubleOther"),
+    startLine: $("startLine"), startName: $("startName"), startNameMsg: $("startNameMsg"), pnameMsg: $("pnameMsg"), startBtn: $("startBtn"), startOther: $("startOther"), troubleLine: $("troubleLine"), troubleAgain: $("troubleAgain"), troubleOther: $("troubleOther"),
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
     knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
     connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
@@ -288,6 +288,15 @@
   el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); setCodeValue(c); codeMsg(""); });
   { const saved = store.get("gr.pcode") || ""; const fromLink = (location.hash || "").replace(/^#/, ""); setCodeValue(Rules.isCode(fromLink) ? fromLink : Rules.isCode(saved) ? saved : ""); }   // /present/#CODE comes from the home page or the team QR
   function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); el.boxes.classList.toggle("bad", !!bad); }
+  // The name is required: an empty one is not sent. The field is focused and the reason sits under it (aria-invalid + aria-describedby).
+  function nameCheck(input, msg) {
+    const bad = Rules.nameProblem(input.value);
+    msg.textContent = bad;
+    if (bad) { input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", msg.id); try { input.focus(); } catch (_) {} }
+    else { input.removeAttribute("aria-invalid"); input.removeAttribute("aria-describedby"); }
+    return !bad;
+  }
+  for (const [i, m] of [[el.pname, el.pnameMsg], [el.startName, el.startNameMsg]]) i.addEventListener("input", () => { if (Rules.cleanName(i.value)) { m.textContent = ""; i.removeAttribute("aria-invalid"); i.removeAttribute("aria-describedby"); } });
   el.pname.value = store.get("gr.pname") || ""; el.startName.value = el.pname.value;
   // The own window was pointed at a code after it loaded (a window left open from an earlier try, reused by name): restart it cleanly,
   // or leave it alone when it is already on that very session.
@@ -302,6 +311,7 @@
     e.preventDefault();
     const c = Rules.cleanCode(getCode());
     if (!Rules.isCode(c)) { codeMsg("The code has six digits.", true); boxes[Math.min(c.length, 5)].focus(); return; }
+    if (!nameCheck(el.pname, el.pnameMsg)) return;
     ask(c);
   });
   // The first click of a tab (Ask to present on the code form, or Start on the ready screen): browser check, then the own window, which knocks.
@@ -325,14 +335,20 @@
     screen("code"); codeMsg(""); boxes[0].focus();
   }
   // An error in a window that carries on itself never lands on the code form (it has a valid code): the message and Try again.
+  let nameNeeded = false;   // the server wanted a name (this window had none): back to a field, never to "Try again"
   function backToCode(message) {
     const c = Rules.cleanCode(code || getCode()), line = Rules.troubleLine(message);
     busy(el.codeBtn, false);
+    if (nameNeeded) {
+      nameNeeded = false;
+      if (Rules.isCode(c)) { showStart(c); el.startName.value = ""; nameCheck(el.startName, el.startNameMsg); return; }
+      screen("code"); el.pname.value = ""; nameCheck(el.pname, el.pnameMsg); return;
+    }
     const which = Rules.startScreen({ inOwnWindow: hereNow(), hasValidCode: Rules.isCode(c), typedByUser: formChosen, lastError: line });
     if (which === "trouble") { troubleCodeNow = c; el.troubleLine.textContent = line; screen("trouble"); return; }
     screen("code"); codeMsg(message || "", !!message);
   }
-  el.startBtn.addEventListener("click", () => { el.pname.value = el.startName.value; ask(startCodeNow); });
+  el.startBtn.addEventListener("click", () => { if (!nameCheck(el.startName, el.startNameMsg)) return; el.pname.value = el.startName.value; ask(startCodeNow); });
   el.startName.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.startBtn.click(); } });
   el.startOther.addEventListener("click", chooseOtherCode);
   el.troubleOther.addEventListener("click", chooseOtherCode);
@@ -348,7 +364,7 @@
   function beginOn(c) {
     code = c; ended = false; retryN = 0; busy(el.codeBtn, true, "Contacting Greenroom…"); codeMsg("");
     T.t0 = performance.now(); T.marks = {}; T.sent = false; T.pair = ""; tMark("entered");
-    el.knockCode.textContent = Rules.groupCode(c); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
+    el.knockCode.textContent = Rules.groupCode(c); el.knockName.textContent = Rules.cleanName(el.pname.value);
     firstJoin = (ok, message) => {
       firstJoin = null; busy(el.codeBtn, false);
       if (!ok) { ended = true; backToCode(message); return; }
@@ -483,7 +499,7 @@
     if (firstJoin === null) setConn("connecting", retryN ? "Reconnecting…" : "Connecting");
     const join = { presenterCode: code };
     if (token) join.presenterToken = token;                // a reconnect or reload with the allowed token does not knock again
-    const nm = Rules.cleanName(el.pname.value); if (nm) join.name = nm;
+    join.name = Rules.cleanName(el.pname.value);   // required: the server answers name_required without one
     if (BROWSER) join.browser = BROWSER; join.canPresent = CAN_PRESENT;   // the room flow works here; the share flow works in any browser that can knock
     apiPost("/join", join).then((r) => {
       if (gen !== connGen || ended) return;
@@ -495,6 +511,7 @@
         else endSession("The host needs to let you in again. Enter the code to ask again.");
         return;
       }
+      if (r.status === 400 && r.body && r.body.error === "name_required" && firstJoin) { nameNeeded = true; firstJoin(false, Rules.NAME_MSG); return; }
       if (r.status !== 200 || !r.body || !r.body.presenterToken) {
         if (firstJoin && r.status === 429) { firstJoin(false, (r.body && r.body.error) || "Too many tries. Wait a minute, then try again."); return; }
         retryLater(gen); return;
@@ -1681,7 +1698,7 @@
     screen("knock");
     el.knockHead.textContent = "Checking the code\u2026"; el.knockAgain.hidden = true; el.knockCancel.hidden = true;
     el.knockMark.classList.add("pulse"); el.knockMark.classList.remove("still");
-    el.knockCode.textContent = Rules.groupCode(given); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
+    el.knockCode.textContent = Rules.groupCode(given); el.knockName.textContent = Rules.cleanName(el.pname.value);
     Api.find(given)
       .then((r) => {
         if (r.status === 200) useOrigin(r.origin);
@@ -1754,7 +1771,7 @@
       // ?step=<name> shows one screen with fixed words; no step (or ?step=auto) walks the REAL steps with this browser's real state
       // (screens, permission, window share, full screen), with no code, no network and nothing sent to a Mac.
       const st = q.get("step") || "auto";
-      if (st === "start") { setCodeValue("397773"); el.chip.hidden = true; showStart("397773"); return; }   // the tab with a valid code (localhost only; screenshots in .context/codeagain/)
+      if (st === "start") { setCodeValue("397773"); el.chip.hidden = true; showStart("397773"); if (q.get("noname") === "1") { el.startName.value = ""; el.startBtn.click(); } return; }   // the tab with a valid code (localhost only; screenshots in .context/codeagain/)
       if (st === "trouble") { code = "397773"; el.chip.hidden = true; backToCodeDemo(q.get("msg")); return; }
       if (st === "ownwindow") {   // the original tab's screen, for screenshots (localhost only); &live=1 shows it while the own window is live
         el.chip.hidden = true; screen("ownwin");

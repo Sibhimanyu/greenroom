@@ -35,6 +35,9 @@ test('rules: browsers, codes, bye, chunks, scale', () => {
   assert.strictEqual(Rules.cleanName('  Priya \n  Raman '), 'Priya Raman');
   assert.strictEqual(Rules.cleanName('x'.repeat(60)), 'x'.repeat(40));
   assert.strictEqual(Rules.cleanName(null), '');
+  assert.strictEqual(Rules.nameProblem('Priya'), '');
+  for (const bad of ['', '   ', null, undefined, '\n\u0000\t']) assert.strictEqual(Rules.nameProblem(bad), Rules.NAME_MSG);
+  assert.ok(!/optional/i.test(Rules.NAME_MSG));
   assert.strictEqual(Rules.knockView('pending').again, false);
   assert.match(Rules.knockView('pending').title, /Waiting for the host to let you in/);
   assert.deepStrictEqual(Rules.knockView('declined'), { title: 'The host didn\u2019t let you in.', again: true });

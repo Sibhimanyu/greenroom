@@ -209,9 +209,15 @@ in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
 - S12.10 `POST /api/stage/session` (X-Host-Key) `{code}` → `{presenterCode: code}`: the presenter code IS the
   questions code. Calling it again resets the stage state for that code (drops the presenter with `bye` `rotated`,
   clears knocks) as before.
-- S12.11 `POST /api/stage/join` `{presenterCode, name?, browser?, canPresent?}` → `{knockId, presenterToken}` with the token **pending**.
+- S12.11 `POST /api/stage/join` `{presenterCode, name, browser?, canPresent?}` → `{knockId, presenterToken}` with the token **pending**.
   It never drops an allowed presenter. Pushes `{to: host, type: "knock", data: {id, label, browser, canPresent}}`, where `label` is the
-  cleaned name (≤ 40 chars) or, without one, a browser-and-system phrase from the User-Agent ("Chrome on Windows").
+  cleaned name (≤ 40 chars).
+- S12.11a The presenter's name is **required** (owner, 2026-12-20). A `join` of kind presenter (the default) whose name is empty after cleaning
+  (missing, blank, control characters only) is `400 {error: "name_required"}` and makes no knock. A resume with the allowed token and a
+  `kind: "hop"` join need none; an invited presenter (S12 invite path, `admitInvited`) uses the account's name. The page never sends an empty
+  name: on Ask to present (code form) and Start (start screen) an empty name stays on the page, focuses the field and says "Enter your name
+  so the host knows who is knocking." under it (`aria-invalid`, `aria-describedby`); the same words show if the server answers `name_required`.
+  The field says "Your name", never "optional". `Rules.nameProblem` is the one check.
   At most 5 pending per code (the 6th: 429 "The host already has people waiting. Try again in a minute.").
   Pending knocks expire after 2 minutes (the host gets `{type: "knock-gone", data: {id}}`).
 - S12.12 `GET /api/stage/<code>/knock?t=<token>` → `{state: "pending"|"allowed"|"declined"|"expired"}`. The pending

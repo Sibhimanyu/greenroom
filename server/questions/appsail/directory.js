@@ -3,6 +3,7 @@
 //   GET /api/directory/search?q=<text> -> {people:[{email,name,source:'recent'|'org'}], org:'ok'|'needs_connect'|'needs_reconnect'|'refused'|'unavailable'}
 //   (a person also has `zuid` when it is known: the Zoho user id, for the photo)
 //   GET /api/directory/people?emails=a@x.org,b@y.org -> {photoHost?, people:{<email>:{zuid,name}}}   email -> Zoho user id, for photos (shared cache)
+//   GET /api/directory/photo/<zuid>    -> the picture bytes (image/*), 404 when none; fetched with the asker's Cliq token, kept 24 h
 //   GET /api/directory/recent          -> {people:[{email,name,source:'recent'}]}   up to 8
 // Recent people come from the Data Store (sessions, access, invites, plans); the organisation is searched through Zoho Cliq's Users API
 // (GET /api/v2/users?search=, scope ZohoCliq.Users.READ) with the token of the account's WorkDrive connection (workdrive.js tokenFor).
@@ -176,7 +177,42 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     return out(200, { ...(host ? { photoHost: host } : {}), people: found });
   }
 
-  return { search, recent, lookup, SCOPE };
+  // Photos P2: the picture itself, through us. Safari (ITP) and Chrome withhold the Zoho cookies from a third-party image load, so the
+  // browser cannot fetch it from contacts.zoho.*. We fetch it with the asker's own Cliq token (ZohoCliq.Users.READ, already granted for
+  // the search): GET <cliq>/api/v2/users/<zuid>/photo. Cliq answers only for people in the asker's organisation. Kept 24 h in memory (a
+  // miss 1 h), keyed dc + zuid. -> {status:200, raw, type} | {status:404} | 401 | 429
+  const photos = new Map(), photoHits = new Map();
+  const PHOTO_RATE = 240, PHOTO_MAX = 500;
+  async function photo({ req, zuid }) {
+    const z = D.zuidOf(zuid);
+    if (!z) return out(404, { error: 'No photo.' });
+    const me = await auth.userFor(req);
+    if (!me) return out(401, { error: 'Sign in first.' });
+    const now = clock();
+    const arr = (photoHits.get(String(me.userId)) || []).filter((t) => now - t < RATE_MS);
+    if (arr.length >= PHOTO_RATE) return out(429, { error: 'Slow down a little, then try again.' });
+    arr.push(now); photoHits.set(String(me.userId), arr);
+    let t = null;
+    try { t = await workdrive.tokenFor(me.userId, req); } catch (_) { t = null; }
+    if (!t || (t.scopes && !String(t.scopes).split(',').includes(SCOPE))) return out(404, { error: 'No photo.' });
+    const key = t.dc + '\n' + z;
+    const hit = photos.get(key);
+    if (hit && now - hit.at < (hit.raw ? 24 * 3600 * 1000 : 3600 * 1000)) return hit.raw ? { status: 200, raw: hit.raw, type: hit.type } : out(404, { error: 'No photo.' });
+    let entry = { at: now, raw: null, type: '' };
+    try {
+      const r = await fetchFn(`${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${z}/photo`, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` } });
+      const type = D.imageType(r.headers && r.headers.get ? r.headers.get('content-type') : '');
+      if (r.ok && type) {
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length > 100 && buf.length <= D.PHOTO_MAX_BYTES) entry = { at: now, raw: buf, type };
+      } else if (!r.ok && r.status !== 404 && r.status !== 204) return out(404, { error: 'No photo.' });   // a hiccup: not remembered
+    } catch (_) { return out(404, { error: 'No photo.' }); }
+    photos.set(key, entry);
+    if (photos.size > PHOTO_MAX) photos.delete(photos.keys().next().value);
+    return entry.raw ? { status: 200, raw: entry.raw, type: entry.type } : out(404, { error: 'No photo.' });
+  }
+
+  return { search, recent, lookup, photo, SCOPE };
 }
 
 module.exports = { makeDirectory, CLIQ, SCOPE };

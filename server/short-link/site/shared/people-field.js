@@ -1,4 +1,5 @@
 // The people picker's email box (docs/specs/people-picker.md P13 to P20): type a name or an address, pick someone from the drop-down.
+// (Never a login look: type search, autocomplete off, role combobox, a name with no mail/user/login word, no "email" in the placeholder or label, the 1Password/LastPass/Bitwarden ignore flags.)
 //   const f = GreenroomPeopleField.create({ id, label, placeholder, multi, value, orgHref });
 //   f.root   the element to put in the page     f.input   the text box     f.value()  "a@x.org, b@y.org" (chips, then the text left in the box)
 //   f.clear()   f.focus()   f.setValue(text)   f.chips() [{email, name}]   o.onChange() runs when the chips or the typed text change
@@ -17,7 +18,7 @@
     const chips = [];            // [{email, name}]
     let people = [], org = "ok", rows = [], active = -1, open = false, focused = false, timer = 0, ask = 0, fetchedFor = null;
 
-    const input = el("input", { class: multi ? "pf-input" : "field pf-input", id: o.id || null, type: "search", name: uid + "-q", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": uid + "-list", "aria-label": o.label || null, placeholder: o.placeholder || P.PLACEHOLDER, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "data-1p-ignore": "true", "data-lpignore": "true", "data-form-type": "other" });
+    const input = el("input", { class: multi ? "pf-input" : "field pf-input", id: o.id || null, type: "search", name: uid + "-q", role: "combobox", "aria-autocomplete": "list", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": uid + "-list", "aria-label": o.label ? P.plainText(o.label, "Person") : null, placeholder: P.plainText(o.placeholder || P.PLACEHOLDER, P.PLACEHOLDER), autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "data-1p-ignore": "true", "data-lpignore": "true", "data-bwignore": "true", "data-form-type": "other" });   // plain search combobox: no login look (see plainText)
     const list = el("ul", { class: "pf-list", id: uid + "-list", role: "listbox", "aria-label": "People", hidden: true });
     const box = multi ? el("div", { class: "pf-box" }, input) : input;
     const root = el("div", { class: "pf" + (multi ? " multi" : "") }, box, list);

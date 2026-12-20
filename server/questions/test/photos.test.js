@@ -7,14 +7,11 @@ const path = require('node:path');
 const SITE = path.join(__dirname, '..', '..', 'short-link', 'site');
 const P = require(path.join(SITE, 'shared/photos.js'));
 
-test('P3 the photo address: only a digits-only zuid on a Zoho contacts host', () => {
-  assert.equal(P.photoUrl('60012345', 'contacts.zoho.in'), 'https://contacts.zoho.in/file?t=user&ID=60012345&fs=thumb&nps=404');
-  assert.equal(P.photoUrl('60012345', 'contacts.zohocloud.ca'), 'https://contacts.zohocloud.ca/file?t=user&ID=60012345&fs=thumb&nps=404');
-  assert.equal(P.photoUrl('60012345', 'evil.example.com'), '');
-  assert.equal(P.photoUrl('60012345', 'contacts.zoho.in.evil.com'), '');
-  assert.equal(P.photoUrl('60012345', ''), '');
-  assert.equal(P.photoUrl('../x', 'contacts.zoho.in'), '');
-  assert.equal(P.photoUrl('', 'contacts.zoho.in'), '');
+test('P3 the photo address: our own server, only for a digits-only zuid', () => {
+  assert.equal(P.photoUrl('60012345'), '/api/directory/photo/60012345');
+  assert.equal(P.photoUrl('../x'), '');
+  assert.equal(P.photoUrl('60012345/../../x'), '');
+  assert.equal(P.photoUrl(''), '');
 });
 
 test('P3 batches: valid, lower-cased, each once, not known yet, at most 50 each', () => {

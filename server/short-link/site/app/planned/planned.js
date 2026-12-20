@@ -115,14 +115,14 @@
 
   function inviteDialog(p, opener) {
     Sh.dialog("Invite to " + p.title, (body, close) => {
-      const emailF = window.GreenroomPeopleField.create({ id: "ie", label: "Email", placeholder: "Add people by name or email" }), email = emailF.input;   // people-picker.md P13
+      const emailF = window.GreenroomPeopleField.create({ id: "ie", label: "Person", placeholder: "Add people by name or email" }), email = emailF.input;   // people-picker.md P13
       const role = el("select", { class: "field", id: "ir", "aria-label": "Role" }, el("option", { value: "operator" }, "Operator"), el("option", { value: "moderator" }, "Moderator"), el("option", { value: "presenter" }, "Presenter"));
       const send = el("input", { type: "checkbox", id: "is", checked: true });
       const msg = el("p", { class: "msg", role: "status" });
       const go = el("button", { class: "btn primary", type: "submit" }, "Send invite");
       const help = el("p", { class: "pl-help" }, "An operator runs the show with you (two at most). A moderator looks after questions and notes. A presenter shows their screen and is not part of the crew. They sign in with this email and walk straight in.");
       const form = el("form", { class: "pl-form", novalidate: true },
-        el("div", { class: "row" }, el("div", { class: "grow" }, el("label", { class: "label", for: "ie" }, "Email"), emailF.root), el("div", null, el("label", { class: "label", for: "ir" }, "Role"), role)),
+        el("div", { class: "row" }, el("div", { class: "grow" }, el("label", { class: "label", for: "ie" }, "Person"), emailF.root), el("div", null, el("label", { class: "label", for: "ir" }, "Role"), role)),
         help, el("label", { class: "pl-check" }, send, "Email them the link"), msg, el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "ix" }, "Done"), go));
       form.querySelector("#ix").addEventListener("click", close);
       const result = el("div", { class: "pl-result", hidden: true });

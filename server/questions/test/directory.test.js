@@ -372,3 +372,32 @@ test('P27 rankOrg: an exact name or address comes first, then the usual order, t
   assert.equal(out.length, 5);
   assert.equal(D.ORG_FETCH, 50);
 });
+
+// Photos P28: the picture goes through our server (Safari and Chrome withhold third-party Zoho cookies from an <img>).
+test('P28 imageType: only real pictures', () => {
+  assert.equal(D.imageType('image/jpeg'), 'image/jpeg');
+  assert.equal(D.imageType('IMAGE/PNG; charset=x'), 'image/png');
+  for (const bad of ['image/svg+xml', 'text/html', 'application/json', '', undefined]) assert.equal(D.imageType(bad), '');
+});
+
+const picFetch = (o = {}) => { const calls = []; const fn = async (url, init) => { calls.push({ url, init }); const body = o.body || Buffer.alloc(500, 1); return { ok: o.ok !== false, status: o.status || 200, headers: { get: () => (o.type === undefined ? 'image/jpeg' : o.type) }, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.length) }; }; fn.calls = calls; return fn; };
+
+test('P28 photo: fetched from Cliq with the asker token, then served from memory', async () => {
+  const f = picFetch();
+  const { d } = await make({ fetchFn: f });
+  const r = await d.photo({ req: {}, zuid: '60001' });
+  assert.equal(r.status, 200); assert.equal(r.type, 'image/jpeg'); assert.equal(r.raw.length, 500);
+  assert.equal(f.calls[0].url, 'https://cliq.zoho.in/api/v2/users/60001/photo');
+  assert.equal(f.calls[0].init.headers.Authorization, 'Zoho-oauthtoken tok');
+  await d.photo({ req: {}, zuid: '60001' });
+  assert.equal(f.calls.length, 1);
+});
+
+test('P28 photo: 404 for a bad id, no photo, a non-image answer or a missing Cliq scope; 401 signed out', async () => {
+  const { d } = await make({ fetchFn: picFetch() });
+  assert.equal((await d.photo({ req: {}, zuid: '../x' })).status, 404);
+  assert.equal((await (await make({ fetchFn: picFetch({ status: 404, ok: false }) })).d.photo({ req: {}, zuid: '5551' })).status, 404);
+  assert.equal((await (await make({ fetchFn: picFetch({ type: 'application/json' }) })).d.photo({ req: {}, zuid: '5552' })).status, 404);
+  assert.equal((await (await make({ w: wd({ scopes: 'WorkDrive.files.ALL' }), fetchFn: picFetch() })).d.photo({ req: {}, zuid: '5553' })).status, 404);
+  assert.equal((await (await make({ me: null, fetchFn: picFetch() })).d.photo({ req: {}, zuid: '5554' })).status, 401);
+});

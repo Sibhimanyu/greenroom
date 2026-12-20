@@ -150,7 +150,7 @@ test('P21 the box hands photos to GreenroomPhotos (no photo code of its own)', (
 test('P22 an empty focused box with nobody recent shows one hint row that no key can pick', () => {
   const rows = P.rowsFor({ text: '', people: [], chips: [], org: 'ok' });
   assert.deepEqual(rows, [{ kind: 'hint' }]);
-  assert.equal(P.rowLabel(rows[0]), 'Type a name to find someone in your organisation');
+  assert.equal(P.rowLabel(rows[0]), 'Type a name to find someone in your organisation, or paste an email address');
   assert.equal(P.pickableCount(rows), 0);
   // the keys see no pickable row: arrows do nothing, Enter and Tab keep their jobs
   const st = { open: true, active: -1, count: P.pickableCount(rows), text: '', chips: 0, multi: true };
@@ -173,7 +173,13 @@ test('P22 the box is a search field with no AutoFill hooks, and every field says
   assert.ok(/name: uid \+ "-q"/.test(code), 'a name without "email" in it');
   const css = fs.readFileSync(path.join(SITE, 'shared/people-field.css'), 'utf8');
   assert.ok(/search-cancel-button/.test(css));
-  assert.equal(P.PLACEHOLDER, 'Add people by name or email');
+  assert.equal(P.PLACEHOLDER, 'Add people by name');
+  assert.ok(code.includes('data-bwignore') && code.includes('"aria-haspopup": "listbox"'));
+  assert.equal(P.plainText('Add people by name or email', 'x'), 'Add people by name');
+  assert.equal(P.plainText('Email', 'Person'), 'Person');
+  assert.equal(P.plainText('Email address', 'Person'), 'Person');
+  assert.equal(P.plainText('You, or type a name', 'x'), 'You, or type a name');
+  assert.ok(!/e-?mail/i.test(P.PLACEHOLDER) && /email/.test(P.HINT_TEXT), 'the hint row says emails work too');
   for (const f of ['app/session/session.js', 'app/session/sections.js', 'app/planned/planned.js']) {
     const src = fs.readFileSync(path.join(SITE, f), 'utf8');
     const calls = src.match(/GreenroomPeopleField\.create\(\{[^}]*\}/g) || [];

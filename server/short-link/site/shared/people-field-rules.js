@@ -45,10 +45,10 @@
     if (!typed && !rows.length) rows.push({ kind: "hint" });
     return rows;
   }
-  const PLACEHOLDER = "Add people by name or email";
+  const PLACEHOLDER = "Add people by name";
   const CONNECT_TEXT = "Connect WorkDrive to search your organisation";
   const RECONNECT_TEXT = "Reconnect WorkDrive to search your organisation";
-  const HINT_TEXT = "Type a name to find someone in your organisation";
+  const HINT_TEXT = "Type a name to find someone in your organisation, or paste an email address";
   // The rows a key can land on: a hint row is only text (P22). Hints always come last, so row numbers below this count are the pickable ones.
   const pickableCount = (rows) => (rows || []).filter((r) => r.kind !== "hint").length;
   const rowLabel = (row) => (row.kind === "hint" ? HINT_TEXT : row.kind === "add" ? "Add " + row.email : row.kind === "connect" ? (row.reconnect ? RECONNECT_TEXT : CONNECT_TEXT) : (row.name ? row.name + ", " : "") + row.email + (row.recent ? ", recent" : ""));
@@ -80,7 +80,10 @@
   // The call for a text (P1, P6): the same route for recent (short text) and search.
   const searchPath = (text) => "/api/directory/search?q=" + encodeURIComponent(String(text || "").trim().slice(0, 60));
 
-  const api = { DEBOUNCE_MS, isEmail, norm, initials, tone, chipsFromText, rowsFor, rowLabel, keyAction, valueOf, searchPath, pickableCount, HINT_TEXT, PLACEHOLDER, CONNECT_TEXT, RECONNECT_TEXT };
+  // Safari, Chrome and the password managers read the placeholder, the label and the name for words like "email" and then offer saved
+  // logins in the box. The words a caller passes are cleaned of them: "Add people by name or email" -> "Add people by name", "Email" -> "Person".
+  const plainText = (t, fallback) => { const s = String(t == null ? "" : t).replace(/\s*\b(?:or\s+)?e-?mail(?:\s+address(?:es)?)?\b/gi, "").replace(/\s+/g, " ").trim(); return s || fallback; };
+  const api = { plainText, DEBOUNCE_MS, isEmail, norm, initials, tone, chipsFromText, rowsFor, rowLabel, keyAction, valueOf, searchPath, pickableCount, HINT_TEXT, PLACEHOLDER, CONNECT_TEXT, RECONNECT_TEXT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PeopleFieldRules = api;
 })(typeof window !== "undefined" ? window : globalThis);

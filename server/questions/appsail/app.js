@@ -159,6 +159,15 @@ async function api(req, res, url) {
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
   // Planned sessions and crew invites (plans.js): same-origin pages and the Mac (no origin), so no CORS headers either.
   // Live email suggestions for every email box (directory.js, docs/specs/people-picker.md).
+  const dph = /^\/api\/directory\/photo\/([0-9]{3,24})\/?$/.exec(url.pathname);
+  if (dph && (req.method === 'GET' || req.method === 'HEAD')) {
+    try {
+      const r = await directory.photo({ req, zuid: dph[1] });
+      if (r.status !== 200) return json(res, r.status, r.body);
+      res.writeHead(200, { 'Content-Type': r.type, 'Content-Length': r.raw.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : r.raw);
+    } catch (e) { console.error('directory photo error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+  }
   if (url.pathname === '/api/directory/search' || url.pathname === '/api/directory/recent' || url.pathname === '/api/directory/people') {
     try { const q = Object.fromEntries(url.searchParams); const r = url.pathname.endsWith('/recent') ? await directory.recent({ req }) : url.pathname.endsWith('/people') ? await directory.lookup({ req, query: q }) : await directory.search({ req, query: q }); return json(res, r.status, r.body); }
     catch (e) { console.error('directory error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }

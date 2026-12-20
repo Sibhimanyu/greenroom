@@ -84,7 +84,7 @@ function channelFromList(json) {
   const sn = it.snippet || {};
   const thumbs = sn.thumbnails || {};
   const avatar = (thumbs.default || thumbs.medium || thumbs.high || {}).url || '';
-  return { id: it.id, name: String(sn.title || it.id).slice(0, 100), avatar: /^https:\/\//.test(avatar) ? String(avatar).slice(0, 300) : '' };
+  return { id: it.id, name: String(sn.title || it.id).slice(0, 100), avatar: /^https:\/\//.test(avatar) ? String(avatar).slice(0, 255) : '' };
 }
 // A Google API error body -> {reason, message}
 function apiError(json) {

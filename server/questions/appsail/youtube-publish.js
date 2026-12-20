@@ -145,7 +145,7 @@ function makePublisher({
       if (!row) return;
       const total = Number(row.total);
       const sessionRow = (await lib.select('LibSession', { id: String(row.session) }))[0];
-      const fail = async (message, code) => { const now = clock(); await lib.update('YouTubeJob', jobId, { state: 'failed', error: message, error_code: code || '', upload_url: '', lease_until: 0, updated: now }); };
+      const fail = async (message, code) => { const now = clock(); await lib.update('YouTubeJob', jobId, { state: 'failed', error: String(message || '').slice(0, 250), error_code: code || '', upload_url: '', lease_until: 0, updated: now }); };
       if (!sessionRow) return await fail('The session is gone.', 'gone');
       const url = row.upload_url ? R.openUploadUrl(row.upload_url, row.user_id, row.session, env) : null;
       if (!url) return await fail('The upload was not started. Start it again.', 'upload_expired');

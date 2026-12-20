@@ -26,6 +26,7 @@ debug.*	unset	excluded(reason: "DEBUG-build switches; a Release build never read
 editorBlockHeight	unset	excluded(reason: "View state of this Mac\'s window.")	
 extraMicUIDs	derived("[]")	excluded(reason: "Ids of microphones on this Mac; they mean nothing on another Mac.")	
 greenroom.allowOwnerRemoteControl	bool(true)	excluded(reason: "Whether the owner may open this Mac’s live session from the web; a security choice each Mac makes for itself.")	
+greenroom.photoHost	unset	excluded(reason: "Which Zoho data centre’s photo host this Mac last heard from the service; the Zoho photo sign-in lives on this Mac only.")	
 greenroomDeviceToken	unset	excluded(reason: "A token: each Mac signs in to its own Greenroom account.")	
 hasCompletedOnboarding	bool(false)	excluded(reason: "A new Mac runs onboarding.")	
 hideSelfView	bool(false)	travels(transferKey: "hideSelfView")	

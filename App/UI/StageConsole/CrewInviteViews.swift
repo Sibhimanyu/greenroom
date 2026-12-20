@@ -53,6 +53,7 @@ struct CrewInviteList: View {
     private func row(_ i: CrewInvite) -> some View {
         let hasLink = !(links[i.id] ?? i.link ?? "").isEmpty
         return HStack(alignment: .top, spacing: 10) {
+            PersonAvatar(name: i.name, email: i.email, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(i.email).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 4) {

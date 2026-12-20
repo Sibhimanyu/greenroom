@@ -6,7 +6,8 @@
 //  the Share modal, OnwardShareView, the Invite sheet, the Schedule sheet (Host and invites), and a section's "who it is for".
 //  Under the box: a list of people (people I worked with first, tagged "Recent", then my organisation's), picked with ↑ ↓ Return
 //  or Tab, closed with Esc, or clicked. A whole address nobody suggested still works ("Add <email>"). When the organisation cannot
-//  be searched yet, the last row says so and connects WorkDrive. Signed out, or with no answer, it is a plain field.
+//  be searched yet, the last row says so and connects WorkDrive. Focused with nothing typed and nobody recent, one line of help
+//  (a hint row: never picked by a key or a click). Every person row and chip carries a PersonAvatar (their photo when known). Signed out, or with no answer, it is a plain field.
 //
 //  Three shapes: several emails as chips (`chips:`), one email in the text (`single`, the default), and `onPick:` (the Share modal:
 //  a pick or Return hands the address over and the box empties). The rules are pure, in PeopleFieldRules; the calls are DirectoryClient.
@@ -182,6 +183,7 @@ struct PeopleField: View {
 
     private func chip(_ email: String) -> some View {
         HStack(spacing: 4) {
+            PersonAvatar(email: email, size: 16)
             Text(email).font(.system(size: size - 1)).lineLimit(1).truncationMode(.middle)
             Button { chips?.wrappedValue.removeAll { $0 == email } } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 14, height: 14).contentShape(Rectangle())
@@ -189,7 +191,7 @@ struct PeopleField: View {
             .buttonStyle(.plain).foregroundStyle(.secondary)
             .help("Remove \(email)").accessibilityLabel("Remove \(email)")
         }
-        .padding(.leading, 8).padding(.trailing, 3).padding(.vertical, 2)
+        .padding(.leading, 3).padding(.trailing, 3).padding(.vertical, 2)
         .background(Capsule().fill(Color.primary.opacity(0.09)))
     }
 
@@ -202,11 +204,11 @@ struct PeopleField: View {
                 if case .connect = row, i > 0 { Divider() }
                 PeopleRowView(row: row, highlighted: model.highlight == i, size: size)
                     .contentShape(Rectangle())
-                    .onHover { inside in if inside { model.highlight = i } }
-                    .onTapGesture { activate(row) }
+                    .onHover { inside in if inside, row.isPickable { model.highlight = i } }
+                    .onTapGesture { if row.isPickable { activate(row) } }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(PeopleFieldRules.spoken(row))
-                    .accessibilityAddTraits(model.highlight == i ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAddTraits(!row.isPickable ? [] : model.highlight == i ? [.isButton, .isSelected] : .isButton)
             }
         }
         .padding(4)
@@ -273,7 +275,7 @@ struct PeopleField: View {
     private func arrow(_ step: Int) -> KeyPress.Result {
         guard !disabled else { return .ignored }
         if !showList { model.refresh(token: token, directory: source); return .handled }
-        model.highlight = PeopleFieldRules.moved(model.highlight, by: step, count: rows.count)
+        model.highlight = PeopleFieldRules.moved(model.highlight, by: step, rows: rows)
         return .handled
     }
 
@@ -301,6 +303,7 @@ struct PeopleField: View {
         switch row {
         case .person(let p): choose(p.email)
         case .add(let e): choose(e)
+        case .hint: return
         case .connect:
             model.close(); model.pointerOnList = false
             (connect ?? PeopleFieldHooks.connect)()
@@ -336,7 +339,7 @@ private struct PeopleRowView: View {
         HStack(spacing: 10) {
             switch row {
             case .person(let p):
-                avatar(PeopleFieldRules.initials(name: p.name, email: p.email))
+                PersonAvatar(name: p.name, email: p.email, zuid: p.zuid, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     if let name = p.name {
                         Text(name).font(.system(size: size, weight: .medium)).lineLimit(1)
@@ -355,6 +358,10 @@ private struct PeopleRowView: View {
                 glyph("plus")
                 Text(PeopleFieldRules.addRow(e)).font(.system(size: size, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
+            case .hint(let text):
+                glyph("magnifyingglass")
+                Text(text).font(.system(size: size - 1)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             case .connect:
                 glyph("link")
                 Text(PeopleFieldRules.connectRow).font(.system(size: size - 1, weight: .medium)).foregroundStyle(Brand.link)
@@ -365,11 +372,6 @@ private struct PeopleRowView: View {
         .padding(.horizontal, 8).padding(.vertical, 5)
         .frame(minHeight: 36)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(highlighted ? Brand.green.opacity(0.16) : Color.clear))
-    }
-
-    private func avatar(_ letters: String) -> some View {
-        Text(letters).font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary.opacity(0.75))
-            .frame(width: 26, height: 26).background(Circle().fill(Color.primary.opacity(0.09)))
     }
 
     private func glyph(_ name: String) -> some View {

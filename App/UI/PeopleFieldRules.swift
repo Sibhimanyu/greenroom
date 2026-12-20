@@ -47,12 +47,18 @@ enum PeopleFieldRules {
         case add(String)
         /// "Connect WorkDrive to search your organisation".
         case connect
+        /// "Type a name to find someone in your organisation": a line of help, never picked by Return, Tab or the arrow keys.
+        case hint(String)
+
+        /// Whether a click, Return or Tab can take this row.
+        var isPickable: Bool { if case .hint = self { return false }; return true }
 
         var id: String {
             switch self {
             case .person(let p): return "p:" + p.id
             case .add(let e): return "a:" + e.lowercased()
             case .connect: return "connect"
+            case .hint: return "hint"
             }
         }
     }
@@ -72,6 +78,8 @@ enum PeopleFieldRules {
         let typed = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if isEmail(typed), !skip.contains(typed), !seen.contains(typed) { out.append(.add(typed)) }
         if answer.org?.needsConnect == true { out.append(.connect) }
+        // Focused with nothing typed, nobody recent, and the organisation searchable: say what the box can do.
+        if out.isEmpty, answer.org == .ok, lookup(token: token) == .recent { out.append(.hint(typeANameHint)) }
         return out
     }
 
@@ -79,6 +87,15 @@ enum PeopleFieldRules {
     static func shows(rows: [Row], focused: Bool) -> Bool { focused && !rows.isEmpty }
 
     // MARK: Keys
+
+    /// ↑ ↓ over a list that may hold a hint: only pickable rows count. Returns an index into `rows`, nil when nothing can be picked.
+    static func moved(_ index: Int?, by step: Int, rows: [Row]) -> Int? {
+        let pickable = rows.indices.filter { rows[$0].isPickable }
+        guard !pickable.isEmpty else { return nil }
+        let at = index.flatMap { pickable.firstIndex(of: $0) }
+        guard let next = moved(at, by: step, count: pickable.count) else { return nil }
+        return pickable[next]
+    }
 
     /// ↑ ↓: from nothing, ↓ goes to the first row and ↑ to the last; they wrap.
     static func moved(_ index: Int?, by step: Int, count: Int) -> Int? {
@@ -104,7 +121,7 @@ enum PeopleFieldRules {
     }
 
     static func activation(key: Key, rows: [Row], highlighted: Int?) -> Activation {
-        if let h = highlighted, rows.indices.contains(h) { return .pick(rows[h]) }
+        if let h = highlighted, rows.indices.contains(h), rows[h].isPickable { return .pick(rows[h]) }
         return key == .returnKey ? .takeTyped : .passThrough
     }
 
@@ -182,6 +199,7 @@ enum PeopleFieldRules {
 
     static let recentTag = "Recent"
     static let connectRow = "Connect WorkDrive to search your organisation"
+    static let typeANameHint = "Type a name to find someone in your organisation"
     static let listLabel = "People suggestions"
     static func addRow(_ email: String) -> String { "Add \(email)" }
 
@@ -202,6 +220,7 @@ enum PeopleFieldRules {
         case .person(let p): return [p.name, p.email, p.recent ? recentTag : nil].compactMap { $0 }.joined(separator: ", ")
         case .add(let e): return addRow(e)
         case .connect: return connectRow
+        case .hint(let t): return t
         }
     }
 }

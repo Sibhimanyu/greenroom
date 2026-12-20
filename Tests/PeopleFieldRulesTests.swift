@@ -63,6 +63,36 @@ final class PeopleFieldRulesTests: XCTestCase {
         }
     }
 
+    func testAHintShowsWhenFocusedEmptyWithNobodyRecentAndTheOrgSearchable() {
+        let hint = PeopleFieldRules.Row.hint(PeopleFieldRules.typeANameHint)
+        XCTAssertEqual(PeopleFieldRules.rows(answer: DirectoryAnswer(people: [], org: .ok), token: "", exclude: [], own: nil), [hint])
+        XCTAssertEqual(PeopleFieldRules.rows(answer: DirectoryAnswer(people: [], org: .ok), token: "m", exclude: [], own: nil), [hint])
+        // Not when someone is recent, the connect row says it instead, the org is unreachable, nothing was answered, or text is typed.
+        XCTAssertFalse(PeopleFieldRules.rows(answer: DirectoryAnswer(people: [p("a@z.com", recent: true)], org: .ok), token: "", exclude: [], own: nil).contains(hint))
+        XCTAssertEqual(PeopleFieldRules.rows(answer: DirectoryAnswer(people: [], org: .needsConnect), token: "", exclude: [], own: nil), [.connect])
+        XCTAssertEqual(PeopleFieldRules.rows(answer: DirectoryAnswer(people: [], org: .unavailable), token: "", exclude: [], own: nil), [])
+        XCTAssertEqual(PeopleFieldRules.rows(answer: .empty, token: "", exclude: [], own: nil), [])
+        XCTAssertEqual(PeopleFieldRules.rows(answer: DirectoryAnswer(people: [], org: .ok), token: "mee", exclude: [], own: nil), [])
+        // The only person is you: nobody to show, so the hint.
+        XCTAssertEqual(PeopleFieldRules.rows(answer: DirectoryAnswer(people: [p("me@z.com", recent: true)], org: .ok), token: "", exclude: [], own: "me@z.com"), [hint])
+        XCTAssertTrue(PeopleFieldRules.shows(rows: [hint], focused: true))
+    }
+
+    func testAHintIsNeverPickedByAKey() {
+        let hint = PeopleFieldRules.Row.hint("help")
+        XCTAssertFalse(hint.isPickable)
+        XCTAssertNil(PeopleFieldRules.moved(nil, by: 1, rows: [hint]))
+        XCTAssertNil(PeopleFieldRules.moved(0, by: -1, rows: [hint]))
+        XCTAssertEqual(PeopleFieldRules.activation(key: .returnKey, rows: [hint], highlighted: 0), .takeTyped)
+        XCTAssertEqual(PeopleFieldRules.activation(key: .tab, rows: [hint], highlighted: 0), .passThrough)
+        // Arrows skip a hint among real rows.
+        let rows: [PeopleFieldRules.Row] = [hint, .person(p("a@z.com")), .add("b@z.com")]
+        XCTAssertEqual(PeopleFieldRules.moved(nil, by: 1, rows: rows), 1)
+        XCTAssertEqual(PeopleFieldRules.moved(nil, by: -1, rows: rows), 2)
+        XCTAssertEqual(PeopleFieldRules.moved(2, by: 1, rows: rows), 1)
+        XCTAssertEqual(PeopleFieldRules.spoken(hint), "help")
+    }
+
     func testTheListShowsOnlyFocusedWithRows() {
         XCTAssertTrue(PeopleFieldRules.shows(rows: [.connect], focused: true))
         XCTAssertFalse(PeopleFieldRules.shows(rows: [.connect], focused: false))
@@ -197,6 +227,32 @@ final class DirectoryClientTests: XCTestCase {
         let off = FakeServiceTransport()
         let r4 = await make(off, signedIn: false).search("me")
         XCTAssertEqual(r4, .empty); XCTAssertTrue(off.requests.isEmpty)
+    }
+
+    func testPeopleLookupAsksWithEncodedAddressesAndReadsZuidsAndPhotoHost() async {
+        let t = FakeServiceTransport()
+        t.script = [.reply(200, #"{"photoHost":"contacts.zoho.in","people":{"A@z.com":{"zuid":"123","name":"Asha Rao"},"b@z.com":{"zuid":456},"c@z.com":{"name":"No id"}}}"#)]
+        let a = await make(t).people(emails: ["a@z.com", "b+x@z.com"])
+        XCTAssertEqual(t.requests[0].url?.absoluteString, "https://svc.example/api/directory/people?emails=a@z.com,b%2Bx@z.com")
+        XCTAssertEqual(a?.photoHost, "contacts.zoho.in")
+        XCTAssertEqual(a?.people, ["a@z.com": .init(zuid: "123", name: "Asha Rao"), "b@z.com": .init(zuid: "456", name: nil)])
+    }
+
+    func testPeopleLookupIsNilWhenSignedOutEmptyOrFailing() async {
+        let t = FakeServiceTransport(); t.script = [.reply(500, "x"), .reply(200, "not json")]
+        let c = make(t)
+        let r1 = await c.people(emails: ["a@z.com"]), r2 = await c.people(emails: ["a@z.com"]), r3 = await c.people(emails: [])
+        XCTAssertNil(r1); XCTAssertNil(r2); XCTAssertNil(r3)
+        let off = FakeServiceTransport()
+        let r4 = await make(off, signedIn: false).people(emails: ["a@z.com"])
+        XCTAssertNil(r4); XCTAssertTrue(off.requests.isEmpty)
+    }
+
+    func testSearchAnswersCarryZuidAndPhotoHost() {
+        let a = DirectoryRules.decode(Data(#"{"photoHost":"contacts.zoho.in","people":[{"email":"a@z.com","zuid":"99"},{"email":"b@z.com","zuid":77},{"email":"c@z.com"}],"org":"ok"}"#.utf8))
+        XCTAssertEqual(a.people.map(\.zuid), ["99", "77", nil])
+        XCTAssertEqual(a.photoHost, "contacts.zoho.in")
+        XCTAssertNil(DirectoryRules.decode(Data(#"{"photoHost":"evil.com/x","people":[]}"#.utf8)).photoHost)
     }
 
     func testAServerWithoutSearchFallsBackToRecent() async {

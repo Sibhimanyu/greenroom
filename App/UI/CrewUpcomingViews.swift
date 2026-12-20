@@ -32,9 +32,7 @@ struct InviteeAvatars: View {
         HStack(spacing: -1) {
             ForEach(shown.prefix(5)) { i in
                 let initial = String((i.name ?? i.email).first.map { String($0) }?.uppercased() ?? "?")
-                Text(initial).font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(.quaternary))
+                PersonAvatar(name: i.name, email: i.email, size: 22, letters: initial)
                     .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
                     .overlay(alignment: .bottomTrailing) {
                         Circle().fill(dot(i)).frame(width: 7, height: 7)

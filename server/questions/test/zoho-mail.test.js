@@ -77,6 +77,6 @@ test('rules: Mail scopes are detected, authUrl takes only the Mail extra, the st
   assert.equal(q(R.authUrl({ clientId: 'c', origin: 'https://o.x', state: 's' })), R.SCOPES);
   assert.equal(q(R.authUrl({ clientId: 'c', origin: 'https://o.x', state: 's', extra: R.MAIL_SCOPES })), R.SCOPES + ',' + R.MAIL_SCOPES);
   assert.throws(() => R.authUrl({ clientId: 'c', origin: 'https://o.x', state: 's', extra: 'ZohoMail.ALL' }));
-  assert.deepEqual(R.stateId('12'), { userId: '12', mail: false }); assert.deepEqual(R.stateId('12' + R.MAIL_MARK), { userId: '12', mail: true });
+  assert.deepEqual(R.stateId('12'), { userId: '12', mail: false, blocked: false }); assert.deepEqual(R.stateId('12' + R.MAIL_MARK), { userId: '12', mail: true, blocked: false });
   assert.equal(R.stateId(null).userId, '');
 });

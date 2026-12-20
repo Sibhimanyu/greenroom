@@ -330,6 +330,7 @@
 
   // The Share dialog (owner, 2026-12-20: it must say whether the invitation went). One line under the title, the people field across the full width, the access
   // choice and Share under it, the people with a status line each (how the invite email went, or when they were invited), Copy link and Done at the foot.
+  let mailState = "";   // the sender\u2019s own Zoho Mail, once the share form has asked ("on" = invites can leave from their address)
   const known = {};   // email -> name, from what the people field knew when someone was picked
   function shareDialog(opener, pre) {
     const dlg = Sh.dialog("Share “" + d.session.title + "”", (body, close) => {
@@ -347,10 +348,10 @@
       const statusFor = (p) => {
         const dv = fresh[p.email];
         if (dv) {
-          const l = R.deliveryLine(dv);
+          const l = R.deliveryLine(dv, mailState);
           const line = el("span", { class: "dline " + l.tone }, l.tone === "ok" ? Sh.icon("check") : null, el("span", null, l.text));
           if (l.action) {
-            const b = el("button", { class: "linkbtn", type: "button" }, l.action === "copy" ? "Copy link" : "Try again");
+            const b = el("button", { class: "linkbtn", type: "button" }, l.action === "copy" ? "Copy link" : l.action === "resend" ? "Resend from my address" : "Try again");
             b.addEventListener("click", () => (l.action === "copy" ? copyLink() : resend(p, b)));
             line.append(b);
           }
@@ -414,7 +415,8 @@
           seeBox.append(window.GreenroomSections.scopeEditor({ sections: secList, draft, role: mode, onChange: (nd) => { draft = nd; } }));
         };
         drawSee();
-        const form = el("form", { class: "shareform", novalidate: true }, emails.root, el("div", { class: "shareact" }, access.host, add));
+        const mailNote = Sh.mailNote((m) => { mailState = m; drawPeople(); }).node;   // I12
+        const form = el("form", { class: "shareform", novalidate: true }, emails.root, el("div", { class: "shareact" }, access.host, add), mailNote);
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
           const p = R.parseEmails(emails.value());

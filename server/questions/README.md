@@ -112,7 +112,7 @@ Spec: `docs/specs/workdrive-sharing.md`. WorkDrive is the hidden carrier for a F
 
 | Who | Call | Answer |
 |---|---|---|
-| signed in | `GET /api/workdrive/status` | `{configured, connected, dc?, since?, needsReconnect?}`; `needsReconnect` when the link predates the sharing scopes |
+| signed in | `GET /api/workdrive/status` | `{configured, connected, dc?, since?, mail?, mailState? (on|off|blocked), needsReconnect?, mailFrom?}`; `needsReconnect` when the link predates the sharing scopes |
 | signed in (page: header `X-Greenroom: 1`) | `POST /api/workdrive/connect` | `{url}`: `<origin>/api/workdrive/connect?t=<10-minute signed ticket>`; the Mac opens it in the browser |
 | browser | `GET /api/workdrive/connect?t=` (or a web sign-in, else 302 to `/app/signin/`) | 302 to Zoho's consent page (`access_type=offline`, `prompt=consent`, the WorkDrive scopes, now including `WorkDrive.files.sharing.CREATE/READ/DELETE`) |
 | Zoho | `GET /api/workdrive/callback` | a small page; exchanges the code at the callback's own accounts host (only known Zoho hosts), stores the refresh token encrypted |

@@ -3,6 +3,7 @@
 "use strict";
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, U = window.GreenroomUpcoming, el = S.el;
+  let mailState = "";   // the sender\u2019s own Zoho Mail: "on" once allowed (a resend then goes from their address)
   const links = new Map();   // invite id -> the link, from this page's own create or resend answers
   let plans = [], box = null, ctx = null;
 
@@ -27,7 +28,7 @@
     const acts = el("div", { class: "pl-acts" });
     if (link) { const b = el("button", { class: "btn small", type: "button" }, Sh.icon("link"), "Copy link"); b.addEventListener("click", () => copy(link)); acts.append(b); }
     if (i.state === "pending") {
-      const again = el("button", { class: "btn small ghost", type: "button" }, link ? "New link" : line.copy ? "Get a new link" : "Resend");
+      const again = el("button", { class: "btn small ghost", type: "button" }, R.resendLabel(mailState, link ? "New link" : line.copy ? "Get a new link" : "Resend"));
       again.addEventListener("click", async () => {
         again.disabled = true;
         const r = await S.api("/api/plans/" + p.id + "/invites/" + i.id + "/resend", "POST", {});
@@ -125,6 +126,8 @@
         el("div", { class: "row" }, el("div", { class: "grow" }, el("label", { class: "label", for: "ie" }, "Person"), emailF.root), el("div", null, el("label", { class: "label", for: "ir" }, "Role"), role)),
         help, el("label", { class: "pl-check" }, send, "Email them the link"), msg, el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "ix" }, "Done"), go));
       form.querySelector("#ix").addEventListener("click", close);
+      // Where the invite will come from: one small line when the sender has no Mail permission (I12).
+      const mn = Sh.mailNote((m) => { mailState = m; }); form.insertBefore(mn.node, msg);
       const result = el("div", { class: "pl-result", hidden: true });
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -136,8 +139,7 @@
         const i = r.body.invite; links.set(String(i.id), i.link);
         const res = R.mailResult(i, send.checked);
         const cp = el("button", { class: "btn small", type: "button" }, Sh.icon("link"), "Copy link"); cp.addEventListener("click", () => copy(i.link));
-        const allow = res.allow ? el("a", { class: "btn small", href: R.MAIL_ALLOW_PATH, target: "_blank", rel: "noopener" }, "Allow Zoho Mail") : null;
-        result.hidden = false; result.replaceChildren(el("b", null, i.email + " · " + R.roleName(i.role)), el("span", { class: "muted" }, res.text), el("div", { class: "pl-linkrow" }, el("input", { class: "field mono", readonly: true, value: i.link, "aria-label": "Invite link" }), cp, allow));
+        result.hidden = false; result.replaceChildren(el("b", null, i.email + " · " + R.roleName(i.role)), el("span", { class: "muted" }, res.text), el("div", { class: "pl-linkrow" }, el("input", { class: "field mono", readonly: true, value: i.link, "aria-label": "Invite link" }), cp));
         emailF.setValue(""); email.focus(); await load();
       });
       body.append(form, result); setTimeout(() => email.focus(), 0);

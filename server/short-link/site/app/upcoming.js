@@ -23,7 +23,7 @@
     return el("li", { class: "up" + (p.state === "live" ? " live" : ""), "data-plan": p.id },
       el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), U.when(p.plannedAt, p.state)), el("a", { class: "name up-name", href: "/app/scheduled/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites) + (R.hostLine(p) ? " · " + R.hostLine(p) : ""))),
       people,
-      p.invites.some((i) => i.mail === "needs_mail" && i.state === "pending") ? el("p", { class: "up-note" }, "Some invites were not emailed. ", el("a", { href: R.MAIL_ALLOW_PATH, target: "_blank", rel: "noopener" }, "Allow Greenroom to send from your Zoho Mail")) : null);
+      p.invites.some((i) => i.mail === "needs_mail" && i.state === "pending") ? el("p", { class: "up-note" }, "Some invites were not emailed. " + R.MAIL_ASK_LINE + " ", el("a", { href: R.MAIL_ALLOW_PATH, target: "_blank", rel: "noopener" }, R.MAIL_ALLOW_LABEL)) : null);
   };
 
   // A plan someone else made that names me as its Host: I start it from the Mac; here I see who is coming.

@@ -68,3 +68,35 @@ test('config, origin and the Zoho address', () => {
   assert.equal(u.searchParams.get('response_type'), 'code'); assert.equal(u.searchParams.get('state'), 'S');
   assert.ok(R.looksLikeAdminBlock('Access restricted by your administrator')); assert.ok(!R.looksLikeAdminBlock('invalid_code'));
 });
+
+// Owner decision 2026-12-20: Mail rides with WorkDrive; a refusal because of the Mail scopes retries without them.
+test('mail scope set, blocked marker and the link state', () => {
+  const R = require('../appsail/workdrive-rules');
+  assert.equal(R.scopesFor(true), R.SCOPES + ',' + R.MAIL_SCOPES);
+  assert.equal(R.scopesFor(false), R.SCOPES);
+  assert.equal(R.scopesFor(false, true), R.SCOPES + ',' + R.MAIL_BLOCKED);
+  assert.equal(R.mailStateOf(R.scopesFor(true)), 'on');
+  assert.equal(R.mailStateOf(R.scopesFor(false, true)), 'blocked');
+  assert.equal(R.mailStateOf(R.SCOPES), 'off');
+  assert.equal(R.hasMailScopes(R.scopesFor(false, true)), false);
+  assert.equal(R.connectMark({ scopes: R.scopesFor(false, true) }), R.NOMAIL_MARK);
+  assert.equal(R.connectMark({ scopes: R.SCOPES }), '');
+  assert.equal(R.connectMark(null), '');
+  assert.equal(R.connectMark(null, true), R.MAIL_MARK);
+  assert.equal(R.connectMark({ scopes: R.scopesFor(true) }), R.MAIL_MARK);
+});
+test('refused-scope detection and the single retry', () => {
+  const R = require('../appsail/workdrive-rules');
+  assert.equal(R.mailRefused('access_denied', 'user said no'), false);
+  assert.equal(R.mailRefused('', ''), false);
+  assert.equal(R.mailRefused('invalid_scope', ''), true);
+  assert.equal(R.mailRefused('unauthorized_scope', ''), true);
+  assert.equal(R.mailRefused('access_denied_by_admin', 'Your administrator has restricted this'), true);
+  assert.equal(R.mailRefused('server_error', 'try later'), false);
+  assert.equal(R.shouldRetryWithoutMail({ mail: true }, 'invalid_scope'), true);
+  assert.equal(R.shouldRetryWithoutMail({ mail: false, blocked: true }, 'invalid_scope'), false, 'the retry itself is never retried');
+  assert.equal(R.shouldRetryWithoutMail({ mail: true }, 'access_denied'), false);
+  assert.deepEqual(R.stateId('7~x'), { userId: '7', mail: false, blocked: true });
+  assert.deepEqual(R.stateId('7~m'), { userId: '7', mail: true, blocked: false });
+  assert.deepEqual(R.stateId('7'), { userId: '7', mail: false, blocked: false });
+});

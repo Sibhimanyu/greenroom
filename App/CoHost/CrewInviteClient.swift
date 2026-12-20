@@ -127,12 +127,6 @@ final class CrewInviteClient: ObservableObject {
         return out
     }
 
-    /// The address that asks Zoho for permission to send from this person's own Zoho Mail (opened in the browser), or nil when the service would not make one.
-    func allowMailURL() async -> URL? {
-        guard case .ok(let data) = await service.call(CrewInviteRules.allowMailPath, method: "POST", json: Data("{}".utf8)) else { return nil }
-        return CarrierRules.decodeConnectURL(data)
-    }
-
     /// A new link (the old one stops working).
     func resend(planID: String, inviteID: String) async -> Invite? {
         guard case .ok(let data) = await service.call(CrewInviteRules.invitePath(planID, inviteID, "resend"), method: "POST", json: Data("{}".utf8)),

@@ -204,7 +204,7 @@ struct CrewInviteSheet: View {
                                    peopleModel: composerModel, send: send)
                 if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
-                CrewMailBanner(invites: invites)
+                CrewMailBanner(invites: invites, resend: resend)
                 if let cap = CrewInviteRules.capWords(invites) {
                     Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -371,7 +371,7 @@ struct PlanSessionSheet: View {
             if let host = plan.host { Text("Host: \(host.shown)").font(.system(size: 12)).foregroundStyle(.secondary) }
             if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
-            CrewMailBanner(invites: plan.invites)
+            CrewMailBanner(invites: plan.invites, resend: resend)
             if let cap = CrewInviteRules.capWords(plan.invites) { Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             ScrollView { CrewInviteList(invites: plan.invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke) }.frame(maxHeight: 200)
             Divider()
@@ -485,26 +485,36 @@ func crewCopyToPasteboard(_ s: String) {
 }
 
 
-/// What to say under the invites that did not go out: "Email isn't set up" for a service with no sender, or (I12) copy the link, or allow
-/// Greenroom to send from the person's own Zoho Mail, with the button that opens that permission in the browser.
+/// Under the invite form (I12): when the sender has no Mail permission, "Send from your own address?" with "Allow Zoho Mail" (or the plain
+/// organisation line); once it is allowed, "Resend from my address" sends the invites that went another way again; and for invites that did
+/// not go out, to copy the link.
 struct CrewMailBanner: View {
     let invites: [CrewInvite]
-    @State private var problem: String?
+    let resend: (CrewInvite) -> Void
+    @ObservedObject private var share = ShareController.shared
 
     var body: some View {
-        if invites.contains(where: CrewInviteRules.canAllowMail) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(CrewInviteRules.allowMailBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
-                InviteTextButton(title: CrewInviteRules.allowMailTitle, help: "Opens Zoho in your browser to let Greenroom send invites from your own Zoho Mail.") {
-                    Task {
-                        if let url = await CrewInviteClient.shared.allowMailURL() { NSWorkspace.shared.open(url); problem = nil }
-                        else { problem = CrewInviteRules.couldNotOpenAllowMail }
+        VStack(alignment: .leading, spacing: 4) {
+            if let notice = MailNotice.of(share.carrierStatus) {
+                switch notice {
+                case .ask:
+                    HStack(spacing: 6) {
+                        Text(notice.text).font(.system(size: 11)).foregroundStyle(.secondary)
+                        InviteTextButton(title: MailNotice.allowTitle, help: "Opens Zoho in your browser to let Greenroom send invites from your own Zoho Mail.") { share.allowZohoMail() }
                     }
+                case .blocked:
+                    Text(notice.text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                if let problem { Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText) }
+            } else if MailNotice.isOn(share.carrierStatus), !CrewInviteRules.resendFromMine(invites).isEmpty {
+                InviteTextButton(title: MailNotice.resendTitle, help: "Sends the invites that did not leave from your address again, with a new link each.") {
+                    for i in CrewInviteRules.resendFromMine(invites) { resend(i) }
+                }
             }
-        } else if invites.contains(where: CrewInviteRules.needsHandOver) {
-            Text(CrewInviteRules.mailNotSetUpBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+            if invites.contains(where: CrewInviteRules.needsHandOver) {
+                Text(invites.contains(where: { $0.state == "pending" && $0.mail == "needs_mail" }) ? CrewInviteRules.copyLinkBanner : CrewInviteRules.mailNotSetUpBanner)
+                    .font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .task { await share.refreshConnection() }
     }
 }

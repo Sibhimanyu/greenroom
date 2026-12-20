@@ -16,6 +16,18 @@ final class CarrierRulesTests: XCTestCase {
                        "This session is shared with the most people it can be (50).")
     }
 
+    func testMailNoticeAsksWhenNeededAndSaysNoWhenTheOrganisationRefused() {
+        let off = CarrierRules.decodeStatus(d(#"{"configured":true,"connected":true,"dc":"in","mail":false,"mailState":"off","mailFrom":"inv@gr.org"}"#))
+        let on = CarrierRules.decodeStatus(d(#"{"configured":true,"connected":true,"dc":"in","mail":true,"mailState":"on"}"#))
+        let blocked = CarrierRules.decodeStatus(d(#"{"configured":true,"connected":true,"dc":"in","mail":false,"mailState":"blocked","mailFrom":"inv@gr.org"}"#))
+        XCTAssertNil(MailNotice.of(nil)); XCTAssertNil(MailNotice.of(on))
+        XCTAssertEqual(MailNotice.of(off), .ask); XCTAssertEqual(MailNotice.of(CarrierStatus(configured: true, connected: false)), .ask)
+        XCTAssertEqual(MailNotice.of(off)?.text, "Send from your own address?")
+        XCTAssertEqual(MailNotice.of(blocked)?.text, "Your organization doesn\u{2019}t allow Greenroom to send from your mail, so invites come from inv@gr.org.")
+        XCTAssertNil(MailNotice.of(CarrierStatus(configured: false, connected: false)))
+        XCTAssertTrue(MailNotice.isOn(on)); XCTAssertFalse(MailNotice.isOn(off)); XCTAssertFalse(MailNotice.isOn(blocked))
+    }
+
     func testStatusAndTokenAnswers() {
         let s = CarrierRules.decodeStatus(d(#"{"configured":true,"connected":true,"dc":"in"}"#))
         XCTAssertEqual(s, CarrierStatus(configured: true, connected: true, region: .in))

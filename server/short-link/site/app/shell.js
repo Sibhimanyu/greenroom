@@ -329,5 +329,25 @@
       el("div", { class: "sbody" }, el("div", { class: "stitle" }, s.title), el("div", { class: "facts" }, R.facts(s, now)), el("div", { class: "chips" }, Shell.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", ")), chips)));
   };
 
+  // I12: the small line under an invite or share form when the sender has no Mail permission: "Send from your own address?" + "Allow Zoho Mail"
+  // (opens the Mail consent; WorkDrive too when it is not connected), or the organisation's "doesn't allow" line. It asks the status again when the
+  // person comes back to this tab, and tells onChange(state) whether invites now leave from their own address (state "on") so a resend can say so.
+  Shell.mailNote = (onChange) => {
+    const node = el("p", { class: "muted small mail-note", hidden: true });
+    let last = "";
+    async function refresh() {
+      const x = await S.api("/api/workdrive/status");
+      const st = x.status === 200 ? x.body : null, n = R.mailNotice(st), now = st && st.connected && st.mailState ? st.mailState : "";
+      node.hidden = !n; node.replaceChildren();
+      if (n) {
+        node.append(n.text);
+        if (n.action) { const a = el("a", { class: "btn small", href: n.href, target: "_blank", rel: "noopener" }, n.action); node.append(" ", a); }
+      }
+      if (now !== last) { last = now; if (onChange) onChange(now); }
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
+    return { node, refresh };
+  };
   window.GreenroomShell = Shell;
 })();

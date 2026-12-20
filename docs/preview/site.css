@@ -1101,3 +1101,6 @@ html{scroll-behavior:smooth}
 .room-big .callout{z-index:3}
 @media(max-width:899px){.pbg{inset:-4% -2%;border-radius:20px}}
 .wipe>.wtag{top:14px;z-index:4}.wipe>.wtag.l{left:20px;opacity:calc(1 - var(--a))}.wipe>.wtag.r{right:20px;left:auto;opacity:var(--a)}
+.steps-aside{text-align:center;color:var(--mute);font-size:15px;margin-top:clamp(18px,3vh,30px)}
+.steps-aside::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--lime);margin-right:8px;vertical-align:1px}
+@media(max-width:899px){.steps-aside{text-align:left;font-size:14px}}

@@ -1162,3 +1162,13 @@ html{scroll-behavior:smooth}
  .cam-steps{grid-template-columns:1fr;gap:12px;margin-top:30px}
  .cam-steps li{font-size:15px}
 }
+/* wipe: photo card with even padding, labels in their own row above the screens */
+.wipe{margin-top:clamp(28px,4.5vh,48px)}
+.wipe-card{position:relative;isolation:isolate;padding:0 clamp(16px,3.5%,40px) clamp(16px,3.5%,40px);border-radius:28px}
+.wipe-card .pbg{inset:0}
+.wipe-tags{position:relative;display:flex;justify-content:space-between;align-items:center;height:clamp(40px,6vh,52px)}
+.wipe-tags .wtag{position:static;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.35)}
+.wipe-tags .wtag.l{opacity:calc(1 - var(--a) * .6)}.wipe-tags .wtag.r{opacity:calc(.4 + var(--a) * .6)}
+.wipe-in{position:relative}
+.wipe>.wtag{display:none}
+@media(max-width:899px){.wipe-card{border-radius:20px;padding:0 12px 12px}.wipe-tags{height:38px}.wipe-tags .wtag{font-size:12px}}

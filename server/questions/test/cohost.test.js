@@ -27,7 +27,7 @@ const JPEG = (len = 100) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0])
 
 async function setup() {
   const store = fakeStore();
-  const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers, startSeq: 0 });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: rnd, setInterval: noTimers, startSeq: 0 });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
   void audienceCode;
@@ -551,7 +551,7 @@ test('restart: open says created, a room made after a restart starts its numbers
   const a = await joined(c, 'A');
   const before = (await hostEvents(c)).map((e) => e.seq);
   assert.ok(before.length > 0);
-  const cohost2 = makeCohost({ randomBytes: rnd, setInterval: noTimers, startSeq: 7000000 });
+  const cohost2 = makeCohost({ legacyKnock: true, randomBytes: rnd, setInterval: noTimers, startSeq: 7000000 });
   const call2 = (method, path, o = {}) => cohost2.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store: c.store, now: 9000, ip: '1.1.1.1' });
   assert.strictEqual((await call2('GET', `/${c.code}/knock`, { query: a.q })).status, 404);                       // the room is gone
   assert.strictEqual((await call2('POST', '/join', { body: { code: c.code, name: 'A', cohostToken: a.token } })).status, 404);

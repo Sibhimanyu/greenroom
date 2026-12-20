@@ -17,7 +17,7 @@ const MAX_AHEAD_MS = 2 * 365 * DAY;        // I2
 const TITLE_MAX = 120;
 const MAX_OPEN_PLANS = 50;                 // I3
 const MAX_INVITES = 30;                    // I3
-const ROLES = ['operator', 'moderator'];
+const ROLES = ['operator', 'moderator', 'presenter'];   // crew-signin-only.md: a presenter invite is not crew (no seat, no console), it walks into /present/
 const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 const ID_RE = /^m?[0-9]{1,24}$/;
@@ -68,6 +68,8 @@ const out = (status, body) => ({ ok: false, status, body });
 const REMOVED = 'The host removed you from this session.';
 const wasRemoved = (i) => !!i && i.state === 'revoked' && i.mail_state === 'removed';
 // I17 to I19: may this account come in, as this invite? (The seat is the room's to give: cohost.joinInvited.)
+// The wrong-email answer offers a knock only for a presenter invite, and only while the room is open (`knockCode` given): the presenter code + the host's Allow.
+// Crew invites never offer one (the crew joins by invite alone).
 function joinDecision({ plan, invite, user, now, knockCode = '' }) {
   if (wasRemoved(invite)) return out(403, { error: REMOVED, code: 'removed' });   // I33
   const state = stateFor(plan, invite, now);
@@ -75,7 +77,8 @@ function joinDecision({ plan, invite, user, now, knockCode = '' }) {
   const mine = normEmail(user && user.email), theirs = normEmail(invite.email);
   if (!mine || mine !== theirs) {
     const hint = emailHint(theirs);
-    return out(403, { error: 'This invite is for ' + hint + '. Sign in with that email, or knock to join.', code: 'wrong_email', emailHint: hint, ...(knockCode ? { knockCode } : {}) });
+    const knock = invite.role === 'presenter' && knockCode;
+    return out(403, { error: 'This invite is for ' + hint + '. Sign in with that email' + (knock ? ', or knock to join.' : '.'), code: 'wrong_email', emailHint: hint, ...(knock ? { knockCode, knockPath: '/present/' } : {}) });
   }
   return { ok: true };
 }
@@ -143,7 +146,7 @@ function publicPlan(plan, invites = [], links = {}) {
 }
 
 // I12: plain words, no em dashes.
-const ROLE_WORDS = { operator: 'Operator. You run the show with the host: layouts, questions and what is on screen.', moderator: 'Moderator. You look after the questions and notes while the host presents.' };
+const ROLE_WORDS = { presenter: 'Presenter. You show your screen on the big screen. No code to type.', operator: 'Operator. You run the show with the host: layouts, questions and what is on screen.', moderator: 'Moderator. You look after the questions and notes while the host presents.' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -154,9 +157,9 @@ function whenText(ms) {
 }
 function mailFor({ ownerName, title, plannedAt, role, link }) {
   const owner = (ownerName || 'Someone').replace(/[\r\n]+/g, ' ').slice(0, 80);
-  const subject = owner + ' invited you to run ' + title.replace(/[\r\n]+/g, ' ') + ' on Greenroom';
+  const subject = owner + (role === 'presenter' ? ' invited you to present in ' : ' invited you to run ') + title.replace(/[\r\n]+/g, ' ') + ' on Greenroom';
   const lines = [
-    owner + ' invited you to help run a session on Greenroom.',
+    owner + (role === 'presenter' ? ' invited you to present in a session on Greenroom.' : ' invited you to help run a session on Greenroom.'),
     '',
     'Session: ' + title,
     'Scheduled for: ' + whenText(plannedAt),

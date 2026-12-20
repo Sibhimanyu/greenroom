@@ -44,7 +44,7 @@ function sharedStore() {
 let n = 0;
 const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251);
 let T = 1_000_000;
-const newCohost = () => makeCohost({ randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => T, refreshMs: 0 });
+const newCohost = () => makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => T, refreshMs: 0 });
 
 // Two instances over ONE store: `a` owns the room (the Mac's host calls), `b` has no room (an audience request may land on it).
 async function world() {

@@ -13,10 +13,12 @@
 //   POST /api/plans/invited/<inviteId>/join   (signed in; the invited account only)  -> the same answer as the link's join (I32)
 //   Anyone with the link:
 //   GET  /api/invite/<token>                                   -> {state, title, plannedAt, ownerName, role, emailHint}   no sign-in (I14)
-//   POST /api/invite/<token>/join   (signed in)                -> {code, id, cohostToken, role, signedIn, needsSignIn, notice?}  | 403 wrong_email | 409 {state}   (I17 to I24)
+//   POST /api/invite/<token>/join   (signed in)                -> crew: {code, id, cohostToken, role, signedIn, needsSignIn, notice?}  |  presenter: {code, presenterCode, presenterToken, mode, slot, role:'presenter', path:'/present/', signedIn, needsSignIn}
+//                                                                 | 403 wrong_email {emailHint, knockCode?, knockPath?: '/present/' (presenter invites only, room open)} | 409 {state}   (I17 to I24; crew-signin-only.md)
 //   endBound({lib, me, key, now})   End session: the live plans bound to that room end (I29); library.js calls it.
 // makePlans({ auth, libFor, joinInvited, codeOfKey, mail, mailFrom, origin, clock, randomBytes })
 //   joinInvited({key, user, role, now})  cohost.joinInvited;   codeOfKey(key) cohost.codeOfKey
+//   joinPresenter({key, user, now})  stage.admitInvited (role presenter);   presenterCodeOfKey(key) stage.codeOfKey
 //   mail({req, from, to, subject, text, html}) throws when it could not send (Catalyst Mail by default);   mailFrom() -> the sender address or ''
 const crypto = require('node:crypto');
 const R = require('./plans-rules');
@@ -47,7 +49,7 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
-function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
+function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
   const live = (p) => p.state === 'live';
 
   // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
@@ -150,8 +152,16 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
   async function admit({ lib, row, plan, me, headers, now }) {
     if (!(me.deviceId || fromOurPage(headers))) return err(403, 'forbidden');
     const state = R.stateFor(plan, row, now);
-    const d = R.joinDecision({ plan, invite: row, user: me, now, knockCode: state === 'live' ? codeOfKey(plan.session_key) : '' });
+    // The knock offer in a wrong-email answer is for presenter invites only, and only while the presenter room is open (crew-signin-only.md).
+    const d = R.joinDecision({ plan, invite: row, user: me, now, knockCode: state === 'live' && row.role === 'presenter' ? presenterCodeOfKey(plan.session_key) : '' });
     if (!d.ok) return out(d.status, d.body);
+    if (row.role === 'presenter') {   // not crew: into the stage's presenter room like an allowed knock, no seat in the crew room
+      if (!joinPresenter) return err(404, 'not found');
+      const p = joinPresenter({ key: plan.session_key, user: me, now });
+      if (!p.ok) return err(p.status, p.error, { state: 'live' });
+      if (row.state !== 'joined') await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now });   // I23
+      return out(200, { code: p.code, presenterCode: p.presenterCode, presenterToken: p.presenterToken, mode: p.mode, slot: p.slot, role: 'presenter', path: '/present/', signedIn: true, needsSignIn: false });
+    }
     if (!joinInvited) return err(404, 'not found');
     const r = joinInvited({ key: plan.session_key, user: me, role: row.role, now });
     if (!r.ok) return err(r.status, r.error, { state: 'live' });

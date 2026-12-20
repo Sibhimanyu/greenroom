@@ -239,7 +239,7 @@ async function setup() {
   store.sessions[aud].is_open = true;
   let clock = 1_700_000_005_000;
   const rx = makeReactions();
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0 });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0 });
   rx.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
   const notified = [];
   const call = (method, path, o = {}) => cohost.handle({

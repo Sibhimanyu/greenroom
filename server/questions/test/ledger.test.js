@@ -177,7 +177,7 @@ async function room(extra = {}) {
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251) });
   const { teamCode: code, hostKey } = created.body;
   const lives = [];
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => T, onLive: (aud, key, value, at) => lives.push({ aud, key, value, at }), ...(extra.cohost || {}) });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => T, onLive: (aud, key, value, at) => lives.push({ aud, key, value, at }), ...(extra.cohost || {}) });
   let clock = 2000;
   const call = (method, path, o = {}) => cohost.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: o.now || (clock += 10), ip: '1.1.1.1', limits: null });
   const host = { 'x-host-key': hostKey };
@@ -326,7 +326,7 @@ test('relay into a room: an event made on another instance reaches this instance
   let n = 0;
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251) });
   const { teamCode: code, hostKey } = created.body;
-  const mk = (fanout) => makeCohost({ randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => T, fanout, refreshMs: 0 });
+  const mk = (fanout) => makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => T, fanout, refreshMs: 0 });
   const A = mk(fanA), B = mk(fanB);
   let clock = 2000;
   const at = (ch) => (m, p, o = {}) => ch.handle({ method: m, path: '/api/cohost' + p, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: o.now || (clock += 10), ip: '1.1.1.1', limits: null });

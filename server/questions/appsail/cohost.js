@@ -23,7 +23,7 @@
 //   host stream also nudges (seq 0, no SSE id): {type:"reactions"} at most every 5 s, {type:"reactionSet", data:{enabled, emoji}}, {type:"title", data:{title, by}}
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
-//   POST /api/cohost/join                 {code, name, device?, cohostToken?} -> {code, id, knockId?, cohostToken}   (the code is the session code, digits; no invite link)
+//   POST /api/cohost/join                 {code, cohostToken} -> {code, id, cohostToken, role}   (REJOIN only, with a token allowed before the sign-in-only change; anything else is 410 {code:'invite_only'}: the crew joins through an invite, joinInvited() below)
 //   the owner's console (L11): library.js POST /api/library/sessions/<id>/console -> ownerJoin() below: {code, id, cohostToken, role: operator, owner: true}; no knock, not counted in the cap
 //   GET  /api/cohost/<code>/knock         -> {state}
 //   GET  /api/cohost/<code>/stream        SSE: state, preview, cohosts, levels, ack, bye   |   GET .../poll?rev=&ack=
@@ -58,7 +58,8 @@ const { makeLocalFanout } = require('./fanout');
 // ?records=<seq> on a stream asks for the records after seq to be replayed (absent: none, the page pulls GET /records).
 const recordsAfterOf = (q) => (q && q.records !== undefined && /^\d+$/.test(String(q.records)) ? L.cursorOf(q.records) : null);   // a digit string
 const out = (status, body) => ({ status, body });
-const err = (status, error) => out(status, { error });
+const err = (status, error, extra = {}) => out(status, { error, ...extra });
+const INVITE_ONLY = 'The crew joins by invite now. Ask the host to add your email.';
 
 // How big a body app.js should read for a request: {raw: bytes} for binary routes, else {json: chars}.
 function limitsFor(method, path) {
@@ -77,7 +78,9 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, ledger: injected = null, refreshMs } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, ledger: injected = null, refreshMs, legacyKnock = false } = {}) {
+  // legacyKnock (crew-signin-only.md): off in production. The crew joins by invite only; a code takes no new knock (410 invite_only), and only a token
+  // that was already allowed before this change rejoins. Tests that exercise the admit side (seats, roles, records) switch it on to make crew quickly.
   const rooms = new Map();      // questions code -> room
   const roomByKey = new Map();  // session key -> room (the ledger and the fan-out speak in session keys)
   const ledger = injected || makeLedger({
@@ -587,10 +590,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     // ---- the browser joins with the session code (the same digits the audience and presenters use)
     if (a === 'join' && parts.length === 1 && method === 'POST') {
       if (limits && !limits.allow('join', ip, now)) return err(429, 'Slow down a little, then try again.');
+      // The crew joins by invite (crew-signin-only.md): no token, no knock, whatever the code (so the answer is no oracle for codes either).
+      const tokenGiven = !!(body && typeof body.cohostToken === 'string' && body.cohostToken);
+      if (!legacyKnock && !tokenGiven) return err(410, INVITE_ONLY, { code: 'invite_only' });
       if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       const room = live(body && body.code, now);
       if (!room) { if (limits && !(await known(store, body && body.code))) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       const had = cohostByToken(room, body.cohostToken);
+      if (!legacyKnock && !(had && had.state === 'allowed')) return err(410, INVITE_ONLY, { code: 'invite_only' });   // an old pending knock gets no further either
       // A replaced code (New code) still lets back in whoever was already let in, but takes no new knock.
       if (!(had && had.state === 'allowed') && room.code !== R.normalizeCode(body.code)) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       if (had && had.state === 'allowed') {

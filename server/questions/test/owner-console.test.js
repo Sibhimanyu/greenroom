@@ -56,7 +56,7 @@ async function setup() {
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
   store.sessions[aud].is_open = true; store.sessions[aud].everyone_sees = false;
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true });
   let clock = 2000;
   const call = (method, path, o = {}) => cohost.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: null, store, now: o.now || (clock += 10), ip: '1.1.1.1', limits: null, cache, notify: () => {}, user: o.user || (async () => null) });
   const host = { 'x-host-key': hostKey };

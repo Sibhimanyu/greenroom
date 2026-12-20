@@ -57,7 +57,7 @@ async function setup(store = fakeStore(), { reuse = null, cache = makeViewCache(
     ({ code: aud, teamCode: code, hostKey } = made.body);
     store.sessions[aud].is_open = true; store.sessions[aud].everyone_sees = false;
   }
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0 });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0 });
   const events = [];
   let clock = 2000;
   const call = (method, path, o = {}) => cohost.handle({

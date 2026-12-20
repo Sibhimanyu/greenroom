@@ -70,7 +70,7 @@ async function world({ files = true, missing = [] } = {}) {
   };
   const workdrive = { async tokenFor() { return { accessToken: 'OWNER-TOKEN', dc: 'in', api: 'https://www.zohoapis.in', upload: 'https://upload.zoho.in', download: 'https://download.zoho.in' }; } };
   const packages = makePackages({ libFor: () => lib, workdrive, fetch, clock: () => now.v, env: ENV, sectionsFor: async (req, row) => (await loadSectionData({ store, row })).sections });
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => now.v });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: () => ({ unref() {} }), startSeq: 0, clock: () => now.v });
   const library = makeLibrary({ auth, libFor: () => lib, packages, crewFor: () => [], appendSection: (a) => cohost.appendSectionEvent(a) });
   const call = (user, method, path, body, query) => library.handle({ method, path, req: { user, headers: PAGE }, headers: PAGE, body: body || {}, query: query || {}, store, now: now.v });
   const c = await call(ADA, 'POST', '/api/library/packages', { key: 'k1', title: 'Launch', lengthSeconds: 100 });

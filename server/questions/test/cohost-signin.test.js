@@ -23,7 +23,7 @@ function fakeRes() {
 
 async function setup({ requireSignIn = true } = {}) {
   const store = fakeStore();
-  const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers, startSeq: 0, requireSignIn });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: rnd, setInterval: noTimers, startSeq: 0, requireSignIn });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { teamCode: code, hostKey } = created.body;
   let clock = 2000;

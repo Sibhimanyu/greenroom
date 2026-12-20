@@ -63,7 +63,7 @@ async function setup(store = fakeStore(), { reuse = null } = {}) {
     const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
     ({ teamCode: code, hostKey } = created.body);
   }
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, clock: () => T });
+  const cohost = makeCohost({ legacyKnock: true, randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, clock: () => T });
   let clock = 2000;
   const call = (method, path, o = {}) => cohost.handle({
     method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: o.raw || null,

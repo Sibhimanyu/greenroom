@@ -312,7 +312,7 @@ test('S9.14 each code opens only its own role: the audience code finds no stage 
   assert.equal((await call('GET', `/api/questions/session/${teamCode}`)).status, 404, 'a team code never asks or reads questions');
   assert.equal((await call('POST', `/api/questions/session/${teamCode}/question`, { body: { text: 'x', deviceId: 'device-aaaa1111' } })).status, 404);
   assert.deepEqual((await call('GET', `/api/questions/code/${code}`)).body, { kind: 'audience' });
-  assert.deepEqual((await call('GET', `/api/questions/code/${teamCode}`)).body, { kind: 'team' });
+  assert.deepEqual((await call('GET', `/api/questions/code/${teamCode}`)).body, { kind: 'presenter' });
   assert.equal((await call('GET', `/api/questions/code/111111`)).status, 404);
   assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: { 'x-host-key': hostKey } })).body.teamCode, teamCode);
 });

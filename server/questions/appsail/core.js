@@ -7,7 +7,7 @@
 //
 // Routes (all under /api/questions; the prefix is optional here):
 //   POST /session                          {title?}              -> {code, hostKey, teamCode}
-//   GET  /code/:code                                             -> {kind: 'audience'|'team'}  (what a typed code is for)
+//   GET  /code/:code                                             -> {kind: 'audience'|'presenter'}  (what a typed code is for; the team code is now the PRESENTER code: crew-signin-only.md. Clients still accept 'team' for one release)
 //   GET  /session/:code                                          -> {title, open}
 //   POST /session/:code/question           {text, name?, deviceId}
 //   GET  /session/:code/public                                   -> {questions}
@@ -146,14 +146,14 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     return out(201, { code, hostKey, teamCode });
   }
 
-  // What a typed code is for (the home page routes by it): the audience's opens Ask, the team's opens Present or Co-host.
+  // What a typed code is for (the home page routes by it): the audience's opens Ask, the presenter's (the old team code) opens Present.
   if (a === 'code' && b && parts.length === 2 && method === 'GET') {
     if (limits && limits.blocked(ip, now)) return err(429, TOO_MANY);
     const typed = R.normalizeCode(b);
     const asked = typed ? await findSession(store, typed, now) : { session: null, ended: false };
     if (asked.session) return out(200, { kind: 'audience' });
     const team = typed && await findTeamSession(store, typed);
-    if (team && !R.isExpired(team, now)) return out(200, { kind: 'team' });
+    if (team && !R.isExpired(team, now)) return out(200, { kind: 'presenter' });
     if (asked.ended || team) return gone(true);
     if (limits) limits.miss(ip, now);
     return err(404, 'not found');

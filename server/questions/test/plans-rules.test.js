@@ -72,8 +72,13 @@ test('I17 to I19 the join decision', () => {
   const wrong = R.joinDecision({ plan: live, invite: inv(), user: { email: 'raj@zoho.com' }, now: 5, knockCode: '123456' });
   assert.equal(wrong.status, 403);
   assert.equal(wrong.body.code, 'wrong_email');
-  assert.equal(wrong.body.error, 'This invite is for m***@zoho.com. Sign in with that email, or knock to join.');
-  assert.equal(wrong.body.knockCode, '123456');
+  assert.equal(wrong.body.error, 'This invite is for m***@zoho.com. Sign in with that email.');   // a crew invite never offers a knock (crew-signin-only.md)
+  assert.ok(!('knockCode' in wrong.body));
+  const pw = R.joinDecision({ plan: live, invite: inv({ role: 'presenter' }), user: { email: 'raj@zoho.com' }, now: 5, knockCode: '123456' });   // a presenter invite does, while the room is open
+  assert.equal(pw.body.error, 'This invite is for m***@zoho.com. Sign in with that email, or knock to join.');
+  assert.equal(pw.body.knockCode, '123456'); assert.equal(pw.body.knockPath, '/present/');
+  assert.ok(!('knockCode' in R.joinDecision({ plan: live, invite: inv({ role: 'presenter' }), user: { email: 'raj@zoho.com' }, now: 5 }).body));
+  assert.ok(R.isRole('presenter') && R.isRole('operator') && R.isRole('moderator') && !R.isRole('owner'));
   assert.ok(!JSON.stringify(wrong.body).includes('maya@'));
   assert.equal(R.joinDecision({ plan: live, invite: inv(), user: { email: '' }, now: 5 }).status, 403);
   assert.ok(!('knockCode' in R.joinDecision({ plan: live, invite: inv(), user: { email: 'x@y.org' }, now: 5 }).body));

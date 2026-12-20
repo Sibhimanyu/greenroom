@@ -19,6 +19,7 @@
 //   POST /api/stage/<pc>/signal        {to,type,data}  X-Host-Key | X-Presenter-Token (browsers: ?t=)   -> {seq}
 //   GET  /api/stage/<pc>/stream?role=host|presenter|hop[&t=<token>][&after=<seq>]   SSE, event "signal"
 //   GET  /api/stage/<pc>/signals?role=...&after=<seq>                            polling fallback
+//   (an invited presenter is let in by plans.js through admitInvited() below: no knock; the token it returns works with join, knock and the streams like an allowed knock's)
 //   POST /api/stage/link               410 {error:'gone'}: presenting links were removed (2026-12-16)
 //
 // handle() returns { status, body } or { stream: {...} } (app.js hands that to subscribe()).
@@ -28,6 +29,7 @@ const R = require('./rules');
 const S = require('./stage-rules');
 const { hashKey, sameHash } = require('./core');
 const { findTeamSession } = require('./team');
+const { sessionKey } = require('./ledger-rules');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
@@ -66,6 +68,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     if (tellPresenter) endStreams(state, role, { say: frame(byeItem(state, now, reason, role)) });
     if (state.slots[role]) byToken.delete(state.slots[role]);
     state.slots[role] = null;
+    if (state.slotUser) delete state.slotUser[role];
   }
   // The hop device (one per room): same shape as the presenter's slot, its own token.
   function dropHop(state, now, { tell = true, reason = 'replaced' } = {}) {
@@ -192,7 +195,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
       const state = {
         sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        codes: new Set([code]), slots: Object.fromEntries(S.PRESENTER_ROLES.map((r) => [r, null])), hopHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(), roomMode: mode0,
+        key: sessionKey(session), codes: new Set([code]), slots: Object.fromEntries(S.PRESENTER_ROLES.map((r) => [r, null])), hopHash: null, box: { ...S.newMailbox(), seq: seqFor(code) }, streams: new Set(), knocks: new Map(), roomMode: mode0,
       };
       sessions.set(code, state);
       return out(200, { presenterCode: code, existed: false });
@@ -356,9 +359,35 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     return true;
   }
 
+  // A signed-in presenter whose email is on a presenter invite (crew-signin-only.md; plans.js has matched the account to the invite on a live plan bound to
+  // this room, key = the session key). They are let in the way an allowed knock is: a slot, a token, and a knock record already `allowed`, so the page's
+  // reload (GET .../knock?t=) and rejoin (POST /join with the token) work exactly as after Allow. The host hears `joined` from that slot. No code, no knock.
+  // The same account again takes over its own slot (the older device hears `bye` `replaced`, as when a second presenter takes a slot); with every slot held by
+  // other people it is a 409. -> {ok:true, code, presenterCode, presenterToken, mode, slot, role:'presenter'} | {ok:false, status, error}
+  function admitInvited({ key, user, now = Date.now() }) {
+    const st = key ? [...sessions.values()].find((s) => s.key === key) : null;
+    if (!st || !live(st.sessionCode, now)) return { ok: false, status: 409, error: 'This session is not open for presenters yet. Check that Greenroom is running it.' };
+    if (!user || !user.userId) return { ok: false, status: 401, error: 'Sign in first.' };
+    let role = S.PRESENTER_ROLES.find((r) => st.slots[r] && st.slotUser && st.slotUser[r] === user.userId) || null;
+    if (!role) role = S.PRESENTER_ROLES.find((r) => !st.slots[r]) || null;
+    if (!role) return { ok: false, status: 409, error: 'The stage already has ' + S.MAX_PRESENTERS + ' presenters.' };
+    if (st.slots[role]) dropPresenter(st, now, { role });
+    const token = randomBytes(32).toString('hex');
+    const id = randomBytes(8).toString('hex');
+    const tokenHash = hashKey(token);
+    st.slots[role] = tokenHash; byToken.set(tokenHash, st);
+    (st.slotUser || (st.slotUser = {}))[role] = user.userId;
+    st.knocks.set(id, { id, label: S.knockLabel(user.name || user.email, ''), browser: '', canPresent: false, kind: 'presenter', tokenHash, at: now, state: 'allowed', role, invited: true });
+    clearMailbox(st, role);
+    push(st, { to: 'host', type: 'joined', data: {}, from: role }, now);
+    return { ok: true, code: st.presenterCode, presenterCode: st.presenterCode, presenterToken: token, mode: st.roomMode || null, slot: S.slotNumber(role), role: 'presenter' };
+  }
+  // The code of the room with this session key, when it is open here ('' when not): the wrong-email answer offers a knock with it (presenter invites only).
+  function codeOfKey(key, now = Date.now()) { const st = key ? [...sessions.values()].find((s) => s.key === key) : null; return st && st.expiresAt > now ? st.presenterCode : ''; }
+
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  return { handle, subscribe, sweep, closeRoom, rotate, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, admitInvited, codeOfKey, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
 }
 
 module.exports = { makeStage };

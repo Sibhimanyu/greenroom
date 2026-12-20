@@ -1383,3 +1383,66 @@ footer.gfoot{border-top:0;padding:clamp(48px,8vh,90px) 0 0;background:linear-gra
  .crs-head h2{font-size:34px}
 }
 .crs-head .eyebrow{justify-content:center}
+
+/* ================= phone layout (desktop untouched) ================= */
+.hh-stage{display:contents}
+.hh-photo{z-index:0}
+/* tight palette: green, lime, and earthy accents only */
+:root{--amber:var(--clay);--olive:var(--deep)}
+.crs-card.k1,.crs-card.k3,.crs-card.k5{background:#efe6d6}
+.crs-card.k2,.crs-card.k4{background:#e4ebd2}
+h1,h2,h3{text-wrap:balance}
+@media(max-width:640px){
+ /* header: solid, no crowding */
+ .nav{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 1px 0 var(--line)}
+ .nav .in{height:58px;gap:12px}
+ .nav .dl{display:none}
+ .crumb{margin-left:0;font-size:14.5px;white-space:nowrap}
+ .sheet{inset:58px 0 auto 0}
+ /* type */
+ main h2,.scn h2,.sec h2{font-size:clamp(32px,9.4vw,40px);line-height:1.04;letter-spacing:-.04em}
+ .eyebrow,.eb{font-size:12px}
+ /* hero: no pin, copy then a photo card with the app window cropped inside it */
+ .hh{height:auto;--p:1 !important}
+ .hh-pin{position:relative;height:auto;overflow:visible;padding:44px 0 10px;display:block}
+ .hh-float{display:none}
+ .hh-copy{position:relative;top:auto;left:auto;right:auto;opacity:1 !important;transform:none !important;padding:0 22px;justify-items:start;text-align:left}
+ .hh h1{font-size:clamp(52px,15vw,64px)}
+ .hh-copy>p.hh-sub{font-size:21px;margin-top:14px}
+ .hh-pts{margin:20px 0 0;align-items:flex-start}
+ .hh-pts li{font-size:15px}
+ .hh-cta{justify-content:flex-start;margin-top:24px;gap:10px 18px}
+ .hh-meta{margin-top:12px}
+ .hh-stage{display:block;position:relative;margin:34px 12px 0;height:128vw;max-height:560px;border-radius:22px;overflow:hidden;isolation:isolate}
+ .hh-photo{position:absolute;inset:0;border-radius:0;opacity:1 !important;transform:none !important}
+ .hh-photo .slot img{object-position:70% 50%}
+ .hh-win{position:absolute;left:20px;top:58px;width:172vw;max-width:780px;transform:none !important}
+ /* sections: even rhythm */
+ .scn,.sec{padding-top:64px}
+ /* stage: words first, room card with even padding, callouts in the flow */
+ .room-wrap{gap:16px}
+ .room-copy{order:-1}
+ .room-big{padding:16px 12px;border-radius:20px;overflow:hidden}
+ .room-big .pbg{inset:0}
+ .callout{position:relative;left:auto !important;right:auto !important;top:auto !important;bottom:auto !important;display:inline-flex;margin-top:10px;font-size:12.5px;padding:6px 11px}
+ .room-lap{padding:0 8%}
+ /* phone section: smaller phone, chips in two columns */
+ .orbit-phone{width:46vw;max-width:190px}
+ /* studio: QR and phone side by side, the Mac window cropped below */
+ .pcam-stage{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:end;padding:0}
+ .pcam-mac{grid-column:1/-1;order:2;width:auto;margin:6px 0 0;overflow:hidden;border-radius:14px;container-type:inline-size}
+ .pcam-mac>*{width:165%}
+ .pcam-qr,.pcam-ph{position:relative;left:auto;right:auto;bottom:auto;width:auto;opacity:1;transform:none}
+ .pcam-ph{max-width:150px;justify-self:center}
+ /* editor: smaller looks line, window cropped so it can be read */
+ .looks-run{font-size:24px}
+ .edit-v{overflow:hidden;border-radius:14px}
+ .edit-v>*{width:155%}
+ /* inner pages: each feature shows its screen cropped and readable */
+ .item .vis{aspect-ratio:auto;height:78vw;max-height:340px}
+ .item .vis>.v{place-items:start;padding:18px 0 0 18px}
+ .item .vis>.v>*{width:165%;max-width:none}
+ .rh-ui{transform:none}
+ /* footer */
+ .gfoot{padding-top:48px}
+}

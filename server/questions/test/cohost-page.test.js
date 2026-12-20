@@ -997,3 +997,20 @@ test('crew gate (crew-signin-only.md): live crew invites first, then the ones to
   assert.strictEqual(R.crewInvites([{ role: 'presenter', state: 'planned' }]).presenter, false);
   assert.deepStrictEqual([R.roleName('operator'), R.roleName('moderator'), R.roleName('presenter')], ['Operator', 'Moderator', 'Presenter']);
 });
+
+test('site standard: no page has the floating Heresay pill, and each has its own "App feedback" opener', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const site = path.join(__dirname, '../../short-link/site');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+  const files = walk(site);
+  const pages = files.filter((f) => f.endsWith('.html') && /<script[^>]*heresay[^>]*sdk/.test(fs.readFileSync(f, 'utf8')));
+  assert.ok(pages.length >= 14, 'found ' + pages.length);
+  for (const f of pages) {
+    const tag = fs.readFileSync(f, 'utf8').match(/<script[^>]*heresay[^>]*sdk[^>]*>/)[0];
+    assert.ok(/data-position="none"/.test(tag), f + ': ' + tag);
+    assert.ok(!/data-panel=/.test(tag), f + ': the panel stays centred');
+    const dir = path.dirname(f);
+    const own = files.filter((g) => path.dirname(g) === dir && /\.(html|js)$/.test(g)).concat(files.filter((g) => /[\\/](app[\\/]shell\.js|home[\\/]shell\.html)$/.test(g) && (dir === path.join(site, 'app') || dir.startsWith(path.join(site, 'app')) || dir === site)));
+    assert.ok(own.some((g) => fs.readFileSync(g, 'utf8').includes('data-heresay-open')), f + ' needs a data-heresay-open item');
+  }
+});

@@ -315,6 +315,8 @@ test('connections: status words, own-app progress and the patch from a form', ()
   assert.equal(R.connectionStatus({ id: 'workdrive', connected: false, configured: false }).text, 'Not set up on the server');
   assert.equal(R.connectionStatus({ id: 'zoom', ownApp: { set: false } }).text, 'Coming soon');
   assert.equal(R.connectionStatus({ id: 'youtube', ownApp: { set: true } }).tone, 'on');
+  assert.deepEqual(R.connectionStatus({ id: 'youtube', channelCount: 1 }), { tone: 'on', text: 'Connected' });
+  assert.equal(R.connectionStatus({ id: 'youtube', channelCount: 0 }).text, 'Not connected');
   assert.equal(R.ownAppProgress({ fields: { a: { set: true }, b: { set: false }, c: { set: true } } }), '2 of 3 saved');
   assert.equal(R.ownAppProgress({ fields: { a: { set: false } } }), '');
   assert.deepEqual(R.ownAppPatch({ a: ' x ', b: '  ', c: 5 }, ['d']), { a: 'x', d: '' });

@@ -6,7 +6,7 @@
   const ICON = { zoom: "video", youtube: "film", workdrive: "cloud" };
   const BLURB = {
     zoom: "Greenroom’s own Zoom sign-in is waiting for Zoom’s review. Until then, Greenroom uses your own Zoom app.",
-    youtube: "Coming soon: connect from the Mac app for now. Uploads use the YouTube sign-in on your Mac.",
+    youtube: "Connect your YouTube channel once, then upload any session from the web or your Mac.",
     workdrive: "Sessions you share with Can edit are kept in your own WorkDrive, and only the people you share with can get to them.",
   };
 
@@ -83,6 +83,35 @@
         });
         c.append(el("div", { class: "pad" }, on));
       }
+      return c;
+    }
+    if (svc.id === "youtube") {
+      // The server holds the YouTube sign-in (youtube.js): connect opens Google's consent page in a new tab, the card polls until the channel shows.
+      const box = el("div", { class: "pad" }, el("p", { class: "muted small" }, "Checking…"));
+      c.append(box);
+      (async () => {
+        const r = await S.api("/api/connections/youtube/channels");
+        const chans = (r.status === 200 && r.body.channels) || [];
+        const configured = r.status === 200 && r.body.configured !== false;
+        const badge = c.querySelector(".chead .status"); if (badge && r.status === 200) { const st2 = R.connectionStatus(Object.assign({}, svc, { channelCount: chans.length })); badge.className = "status " + st2.tone; badge.textContent = st2.text; }
+        const connect = el("button", { class: chans.length ? "btn small" : "btn small primary", type: "button" }, chans.length ? "Connect another channel" : "Connect YouTube");
+        connect.disabled = !configured;
+        connect.addEventListener("click", async () => {
+          connect.disabled = true;
+          const x = await S.api("/api/connections/youtube/connect", "POST", {});
+          if (x.status !== 200 || !x.body.url) { connect.disabled = false; Sh.toast((x.body && x.body.error) || "Couldn’t start. Try again.", true); return; }
+          window.open(x.body.url, "_blank", "noopener");
+          let n = 0;
+          const poll = setInterval(async () => { const y = await S.api("/api/connections/youtube/channels"); if ((y.status === 200 && (y.body.channels || []).length > chans.length) || ++n > 100) { clearInterval(poll); redraw(); } }, 3000);
+          connect.disabled = false;
+        });
+        const rows = chans.map((ch) => {
+          const off = el("button", { class: "btn small ghost", type: "button" }, "Disconnect");
+          off.addEventListener("click", async () => { off.disabled = true; const d = await S.api("/api/connections/youtube/disconnect", "POST", { channelId: ch.id }); if (d.status !== 200) { off.disabled = false; Sh.toast("Couldn’t disconnect. Try again.", true); return; } redraw(); });
+          return el("div", { class: "soonrow" }, el("b", null, ch.name || ch.id), off);
+        });
+        box.replaceChildren(...rows, el("div", { class: "soonrow" }, connect, configured ? null : el("span", { class: "muted small" }, "YouTube isn’t set up on the server yet.")));
+      })();
       return c;
     }
     const soon = el("button", { class: "btn small", type: "button", disabled: true }, svc.id === "zoom" ? "Sign in with Zoom" : "Connect YouTube");

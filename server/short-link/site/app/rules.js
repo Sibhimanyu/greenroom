@@ -784,6 +784,7 @@
   R.connectionStatus = (svc) => {
     if (!svc) return { tone: "off", text: "Unknown" };
     if (svc.id === "workdrive") return svc.connected ? { tone: "on", text: "Connected" } : { tone: "off", text: svc.configured === false ? "Not set up on the server" : "Not connected" };
+    if (svc.id === "youtube" && svc.channelCount != null) return svc.channelCount > 0 ? { tone: "on", text: "Connected" } : { tone: "off", text: "Not connected" };
     const own = svc.ownApp || {};
     if (own.set) return { tone: "on", text: "Your own app is saved" };
     return { tone: "soon", text: "Coming soon" };

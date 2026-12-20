@@ -305,13 +305,13 @@
         if (!list.children.length) list.append(el("li", null, el("span", { class: "muted" }, "Only you so far.")));
       };
       if (plan.canInvite) {
-        const emails = el("input", { class: "field", type: "text", inputmode: "email", placeholder: "Add emails, separated by commas", "aria-label": "Email addresses to share with", autocomplete: "off", spellcheck: "false" });
+        const emails = window.GreenroomPeopleField.create({ label: "Email addresses to share with", placeholder: "Add emails, separated by commas", multi: true });   // people-picker.md P13: suggestions and chips
         const role = el("select", { class: "field", "aria-label": "Access" }, el("option", { value: "view" }, "Can view"), el("option", { value: "edit" }, "Can edit"));
         const add = el("button", { class: "btn primary", type: "submit" }, "Share");
         const secList = R.sectionList(d);
         let draft = R.scopeDraft(null);
         if (pre && pre.section) draft = { mode: "sections", ids: [pre.section], video: "part" };
-        if (pre && pre.email) emails.value = pre.email;
+        if (pre && pre.email) emails.setValue(pre.email);
         const seeBox = el("div", { class: "seebox" });
         const drawSee = () => {
           seeBox.replaceChildren();
@@ -320,10 +320,10 @@
           seeBox.append(window.GreenroomSections.scopeEditor({ sections: secList, draft, role: role.value, onChange: (nd) => { draft = nd; } }));
         };
         role.addEventListener("change", drawSee); drawSee();
-        const form = el("form", { class: "row", novalidate: true }, emails, role, add);
+        const form = el("form", { class: "row", novalidate: true }, emails.root, role, add);
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
-          const p = R.parseEmails(emails.value);
+          const p = R.parseEmails(emails.value());
           if (!p.valid.length) { msg.textContent = p.invalid.length ? p.invalid[0] + " is not an email address." : "Type an email address."; msg.className = "msg err"; return; }
           const bad = R.scopeError(draft, role.value);
           if (bad && plan.canScope && secList.length) { msg.textContent = bad; msg.className = "msg err"; return; }
@@ -333,7 +333,7 @@
           add.disabled = false;
           await reload(); drawPeople();
           if (failed.length) { msg.textContent = failed[0]; msg.className = "msg err"; }
-          else { emails.value = ""; msg.textContent = (p.invalid.length ? "Skipped " + p.invalid.join(", ") + ". " : "") + "Shared with " + R.plural(p.valid.length, "person", "people") + "."; msg.className = "msg"; }
+          else { emails.clear(); msg.textContent = (p.invalid.length ? "Skipped " + p.invalid.join(", ") + ". " : "") + "Shared with " + R.plural(p.valid.length, "person", "people") + "."; msg.className = "msg"; }
         });
         body.append(form, seeBox);
         setTimeout(() => emails.focus(), 0);

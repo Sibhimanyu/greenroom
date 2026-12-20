@@ -73,7 +73,7 @@ const cohost = makeCohost({ requireSignIn: true, fanout, onRemoved: (o) => plans
 if (fanout.start) setTimeout(() => { Promise.resolve(fanout.start()).catch((e) => console.error('data streams not started: ' + (e && e.message ? e.message : String(e)))); }, 3000).unref();
 // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
 const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
-const directory = makeDirectory({ auth, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
+const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
 const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
 const connections = makeConnections({ auth, libFor });
 const packages = makePackages({ libFor, workdrive, grants, auth, sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections });
@@ -140,9 +140,9 @@ async function api(req, res, url) {
   // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
   // Planned sessions and crew invites (plans.js): same-origin pages and the Mac (no origin), so no CORS headers either.
-  // Colleague look-up for email boxes (directory.js; TEST on Development).
-  if (url.pathname === '/api/directory/search') {
-    try { const r = await directory.search({ req, query: Object.fromEntries(url.searchParams) }); return json(res, r.status, r.body); }
+  // Live email suggestions for every email box (directory.js, docs/specs/people-picker.md).
+  if (url.pathname === '/api/directory/search' || url.pathname === '/api/directory/recent') {
+    try { const r = url.pathname.endsWith('/recent') ? await directory.recent({ req }) : await directory.search({ req, query: Object.fromEntries(url.searchParams) }); return json(res, r.status, r.body); }
     catch (e) { console.error('directory error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
   }
   if (url.pathname === '/api/plans' || url.pathname.startsWith('/api/plans/') || url.pathname.startsWith('/api/invite/')) {

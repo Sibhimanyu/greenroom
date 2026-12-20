@@ -873,6 +873,7 @@ private struct CoHostCard: View {
             }
             ForEach(panel.people) { person in personRow(person) }
             if panel.ready { ownerControlRow }
+            if panel.ready { CrewInviteSection() }   // crew invites: the Invite button, the sheet, who is invited
             if let problem = panel.problem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
             }

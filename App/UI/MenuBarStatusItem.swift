@@ -237,7 +237,8 @@ final class MenuBarStatusItem: NSObject {
 
     private func menuEntries() -> [MenuEntry] {
         let rows = MenuBarModel.items(state: state(), problems: problems(),
-                                      lastSession: lastSession, shortcuts: shortcuts.shownBindings)
+                                      lastSession: lastSession, shortcuts: shortcuts.shownBindings,
+                                      nextPlan: CrewInviteClient.shared.signedIn ? CrewUpcomingRules.menuLine(CrewInviteClient.shared.plans, now: Date(), me: CrewInviteClient.shared.me) : nil)
             .map(entry(for:))
         // Activity first, while anything runs or finished lately (JobViews).
         let jobs = JobCenter.shared
@@ -307,6 +308,7 @@ final class MenuBarStatusItem: NSObject {
         // Never starts silently: Home's Record mode, where its button gets ready.
         case .record: home(.record)
         case .stage: home(.stage)
+        case .startPlan(let id): CrewPlanningState.shared.startPlan(id, coordinator: coordinator); showMain()
         case .sessions:
             coordinator.mainPage = .sessions
             showMain()

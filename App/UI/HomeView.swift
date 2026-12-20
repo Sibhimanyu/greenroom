@@ -125,6 +125,7 @@ struct HomeView: View {
                 if statusShown {
                     statusLog.frame(maxWidth: .infinity).padding(.top, 12)
                 }
+                if mode == .stage { UpcomingHomeCard(coordinator: coordinator).padding(.top, 12) }   // crew invites: planned sessions
             }
             // Side margins come from ContentView (one value, sideMargin).
             Spacer(minLength: 0)

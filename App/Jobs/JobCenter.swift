@@ -313,6 +313,7 @@ final class JobNotifier: NSObject, UNUserNotificationCenterDelegate {
                                    actions: [action(.open, "Open"), action(.reveal, "Show in Finder")],
                                    intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.failedCategory, actions: [action(.retry, "Try again")], intentIdentifiers: []),
+            PlanNotice.categoryDefinition,   // crew invites: "<title> starts in 10 minutes" with Start
         ])
     }
 
@@ -345,6 +346,11 @@ final class JobNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if let plan = info["plan"] as? String {
+            let action = response.actionIdentifier
+            await MainActor.run { PlanNotice.received(plan: plan, action: action) }
+            return
+        }
         let id = info["job"] as? String ?? ""
         let session = (info["session"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let output = (info["output"] as? String).flatMap { $0.isEmpty ? nil : $0 }

@@ -144,7 +144,7 @@ extension HomeView {
     var primaryButton: some View {
         HStack(spacing: 0) {
             Button {
-                coordinator.start()
+                CrewPlanningState.shared.start(isStage: mode == .stage) { coordinator.start() }   // crew invites: today's plans are offered first
             } label: {
                 HStack(spacing: 6) {
                     primaryGlyph

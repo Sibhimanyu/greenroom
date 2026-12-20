@@ -75,6 +75,8 @@ struct SessionsLayout<CardMenu: View>: View {
     var isActive = true
     /// The window subtitle to hold while another page is up.
     var subtitleOverride: String?
+    /// Planned sessions at the top (crew invites): drawn above the day groups, not while searching. Nil where the grid is drawn on its own.
+    var upcoming: AnyView?
 
     @FocusState private var focusedID: String?
     @ObservedObject private var index = SessionsIndex.shared
@@ -154,6 +156,8 @@ struct SessionsLayout<CardMenu: View>: View {
                     .background(RoundedRectangle(cornerRadius: 10).fill(spaceWarning.color.opacity(0.12)))
                     .padding(.bottom, 12)
                 }
+
+                if let upcoming, !q.isSearching { upcoming.padding(.bottom, 16) }
 
                 if groups.isEmpty {
                     empty(q)

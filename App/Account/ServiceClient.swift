@@ -76,7 +76,7 @@ final class ServiceClient: Sendable {
         self.onSignedOut = onSignedOut
     }
 
-    func call(_ path: String, method: String = "GET", json: Data? = nil, hostKey: String? = nil, as auth: ServiceAuth = .account) async -> ServiceAnswer {
+    func call(_ path: String, method: String = "GET", json: Data? = nil, hostKey: String? = nil, headers: [String: String] = [:], as auth: ServiceAuth = .account) async -> ServiceAnswer {
         guard let url = URL(string: origin + path) else { return .unreachable(URLError(.badURL)) }
         var r = URLRequest(url: url)
         r.httpMethod = method
@@ -89,6 +89,7 @@ final class ServiceClient: Sendable {
         case .token(let t): r.setValue("Bearer " + t, forHTTPHeaderField: "Authorization")
         }
         if let hostKey { r.setValue(hostKey, forHTTPHeaderField: "X-Host-Key") }
+        for (name, value) in headers { r.setValue(value, forHTTPHeaderField: name) }
         if let json { r.httpBody = json; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         do {
             let (data, http) = try await transport.send(r)

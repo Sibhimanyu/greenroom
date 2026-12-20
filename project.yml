@@ -527,6 +527,9 @@ targets:
       - path: App/CoHost/CoHostRules.swift
       - path: App/CoHost/CoHostConcurrencyRules.swift
       - path: App/CoHost/CrewRules.swift
+      - path: App/CoHost/CrewInviteRules.swift
+      - path: App/CoHost/CrewInviteClient.swift
+      - path: App/CoHost/PlanCountdown.swift
       - path: App/CoHost/LedgerRules.swift
       - path: App/CoHost/ReactionsRules.swift
       - path: App/Screenroom/NoteByline.swift

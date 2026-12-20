@@ -1,0 +1,182 @@
+import XCTest
+
+/// Crew invites on the Mac (.context/plans/crew-invites.md): reading the service forgivingly, today's plans, emails, state and cap words.
+@MainActor
+final class CrewInviteRulesTests: XCTestCase {
+    private typealias R = CrewInviteRules
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func plan(_ id: String, at hours: Double, state: String = "planned") -> R.Plan {
+        R.Plan(id: id, title: id, plannedAt: now.addingTimeInterval(hours * 3600), state: state, sessionCode: nil)
+    }
+
+    // MARK: Today's plans
+
+    func testTodayPlansTakesMinus12HoursToPlus24() {
+        let plans = [plan("late", at: 23.9), plan("old", at: -11.9), plan("tooOld", at: -12.1), plan("tooFar", at: 24.1), plan("now", at: 0)]
+        XCTAssertEqual(R.todayPlans(plans, now: now).map(\.id), ["old", "now", "late"])
+    }
+
+    func testTodayPlansIgnoresPlansThatAreNotPlanned() {
+        let plans = [plan("a", at: 1, state: "live"), plan("b", at: 1, state: "canceled"), plan("c", at: 1, state: "ended"), plan("d", at: 1)]
+        XCTAssertEqual(R.todayPlans(plans, now: now).map(\.id), ["d"])
+    }
+
+    func testOnePlanIsPreselectedSeveralAreNot() {
+        XCTAssertEqual(R.preselected([plan("a", at: 1)]), "a")
+        XCTAssertNil(R.preselected([plan("a", at: 1), plan("b", at: 2)]))
+        XCTAssertNil(R.preselected([]))
+    }
+
+    func testLivePlanIsFoundByItsRoomCode() {
+        var p = plan("a", at: 0, state: "live"); p.sessionCode = "ABC"
+        XCTAssertEqual(R.livePlan([p], code: "ABC")?.id, "a")
+        XCTAssertNil(R.livePlan([p], code: "XYZ"))
+        XCTAssertNil(R.livePlan([p], code: nil))
+    }
+
+    // MARK: Emails
+
+    func testEmailsSplitOnCommasSpacesAndNewLines() {
+        let r = R.parseEmails("Meera@Zoho.com, ravi@zoho.com\nasha@zoho.com;  lee@zoho.com")
+        XCTAssertEqual(r.good, ["meera@zoho.com", "ravi@zoho.com", "asha@zoho.com", "lee@zoho.com"])
+        XCTAssertTrue(r.bad.isEmpty)
+    }
+
+    func testBadAddressesAreNamedAndTheRestKept() {
+        let r = R.parseEmails("meera@zoho.com ravi@ nobody asha@zoho")
+        XCTAssertEqual(r.good, ["meera@zoho.com"])
+        XCTAssertEqual(r.bad, ["ravi@", "nobody", "asha@zoho"])
+        XCTAssertEqual(R.badEmailsLine(["ravi@"]), "ravi@ is not an email address.")
+        XCTAssertEqual(R.badEmailsLine(["a", "b", "c", "d", "e"]), "a, b, c and 2 more are not email addresses.")
+        XCTAssertNil(R.badEmailsLine([]))
+    }
+
+    func testDuplicatesAndAlreadyInvitedAreListedOnce() {
+        let r = R.parseEmails("a@x.com A@X.com b@x.com", existing: ["B@x.com"])
+        XCTAssertEqual(r.good, ["a@x.com"])
+    }
+
+    func testANamedAddressIsReadAsItsAddress() {
+        let r = R.parseEmails("Meera Rao <meera@zoho.com>")
+        XCTAssertEqual(r.good, ["meera@zoho.com"])
+        XCTAssertTrue(r.bad.isEmpty)
+    }
+
+    func testEmptyTextIsNothing() {
+        XCTAssertEqual(R.parseEmails("  \n , "), R.ParsedEmails())
+        XCTAssertFalse(R.isEmail("a@@b.com")); XCTAssertFalse(R.isEmail("a@b..com")); XCTAssertFalse(R.isEmail("@b.com"))
+    }
+
+    // MARK: Words
+
+    func testInviteStateWords() {
+        func i(_ state: String, mail: String? = nil) -> R.Invite { R.Invite(id: "1", email: "a@x.com", role: "moderator", state: state, mail: mail) }
+        XCTAssertEqual(R.stateWords(i("pending", mail: "sent")), "Sent")
+        XCTAssertEqual(R.stateWords(i("pending", mail: "not_set_up")), "Email not set up")
+        XCTAssertEqual(R.stateWords(i("pending", mail: "failed")), "Email did not send")
+        XCTAssertEqual(R.stateWords(i("pending")), "Invited")
+        XCTAssertEqual(R.stateWords(i("joined", mail: "sent")), "Joined")
+        XCTAssertEqual(R.stateWords(i("revoked")), "Revoked")
+        XCTAssertEqual(R.stateWords(i("expired")), "Expired")
+        XCTAssertTrue(R.needsHandOver(i("pending", mail: "not_set_up")))
+        XCTAssertFalse(R.needsHandOver(i("joined", mail: "not_set_up")))
+    }
+
+    func testWhichButtonsEachStateGets() {
+        var i = R.Invite(id: "1", email: "a@x.com", role: "operator", state: "pending", mail: "sent", link: "https://g/join/#i=t")
+        XCTAssertTrue(R.canCopyLink(i)); XCTAssertTrue(R.canResend(i)); XCTAssertTrue(R.canRevoke(i))
+        i.link = nil; XCTAssertFalse(R.canCopyLink(i))
+        i.state = "joined"; XCTAssertFalse(R.canResend(i)); XCTAssertTrue(R.canRevoke(i))
+        i.state = "revoked"; XCTAssertFalse(R.canRevoke(i)); XCTAssertFalse(R.canResend(i))
+        i.state = "expired"; XCTAssertTrue(R.canResend(i))
+    }
+
+    func testConsoleLineNamesThePersonAndTheState() {
+        XCTAssertEqual(R.consoleLine(R.Invite(id: "1", email: "ravi@zoho.com", role: "moderator", state: "joined", mail: "sent", name: "Ravi")), "Ravi \u{00B7} joined")
+        XCTAssertEqual(R.consoleLine(R.Invite(id: "1", email: "meera@zoho.com", role: "moderator", state: "pending", mail: "sent")), "meera \u{00B7} sent")
+    }
+
+    func testCapWordsOnlyWhenMoreThanTwoOperatorsAreInvited() {
+        func op(_ n: Int, _ state: String = "pending") -> R.Invite { R.Invite(id: "\(n)", email: "\(n)@x.com", role: "operator", state: state) }
+        XCTAssertNil(R.capWords([op(1), op(2)]))
+        XCTAssertNotNil(R.capWords([op(1), op(2), op(3)]))
+        XCTAssertNil(R.capWords([op(1), op(2), op(3, "revoked")]))
+        XCTAssertTrue(R.capWords([op(1), op(2), op(3)])!.contains("2 operators"))
+        XCTAssertEqual(R.seatsFullLine, "Operator seats are full. They join as a moderator.")
+    }
+
+    func testSentSummary() {
+        XCTAssertEqual(R.sentSummary(sent: 2, handOver: 1, failed: 0), "2 invites sent. 1 needs its link copied.")
+        XCTAssertEqual(R.sentSummary(sent: 1, handOver: 0, failed: 2), "1 invite sent. 2 did not go through.")
+    }
+
+    func testLiveTitleFallsBack() {
+        XCTAssertEqual(R.livePlanTitle(sessionName: "  Friday  "), "Friday")
+        XCTAssertEqual(R.livePlanTitle(sessionName: ""), "Live session")
+        XCTAssertEqual(R.livePlanTitle(sessionName: nil), "Live session")
+    }
+
+    func testDateLineSaysTodayAndTomorrow() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let loc = Locale(identifier: "en_US")
+        let noon = Date(timeIntervalSince1970: Double(1_800_000_000 - 1_800_000_000 % 86400 + 12 * 3600))
+        XCTAssertEqual(R.dateLine(noon, now: noon, calendar: cal, locale: loc).prefix(6), "Today,")
+        XCTAssertEqual(R.dateLine(noon.addingTimeInterval(86400), now: noon, calendar: cal, locale: loc).prefix(9), "Tomorrow,")
+        XCTAssertTrue(R.dateLine(noon.addingTimeInterval(5 * 86400), now: noon, calendar: cal, locale: loc).contains(","))
+    }
+
+    // MARK: Reading the service
+
+    func testPlansAreReadForgivingly() {
+        let json = #"""
+        {"plans":[{"id":"p1","title":"Review","plannedAt":1800000000000,"state":"planned","invites":[
+          {"id":"i1","email":"a@x.com","role":"operator","state":"joined","mail":"sent","name":"Asha"},
+          {"id":2,"email":"b@x.com","role":"weird","mail_state":"not_set_up","link":"https://g/join/#i=t"},
+          {"email":"no-id@x.com"}]},
+         {"title":"no id"},
+         {"id":"p2","plannedAt":"2027-01-15T09:00:00Z","session_code":"ABC","state":"live"}]}
+        """#
+        let plans = R.decodePlans(Data(json.utf8))!
+        XCTAssertEqual(plans.map(\.id), ["p1", "p2"])
+        XCTAssertEqual(plans[0].plannedAt, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(plans[0].invites.count, 2)
+        XCTAssertEqual(plans[0].invites[0].name, "Asha")
+        XCTAssertEqual(plans[0].invites[1].id, "2")
+        XCTAssertEqual(plans[0].invites[1].role, "moderator")
+        XCTAssertEqual(plans[0].invites[1].mail, "not_set_up")
+        XCTAssertEqual(plans[0].invites[1].link, "https://g/join/#i=t")
+        XCTAssertEqual(plans[1].sessionCode, "ABC")
+        XCTAssertEqual(plans[1].plannedAt, ISO8601DateFormatter().date(from: "2027-01-15T09:00:00Z"))
+    }
+
+    func testSecondsAndBareArraysAndNotJSON() {
+        XCTAssertEqual(R.date(NSNumber(value: 1_800_000_000)), Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(R.decodePlans(Data(#"[{"id":"x","plannedAt":1800000000}]"#.utf8))?.count, 1)
+        XCTAssertEqual(R.decodePlans(Data("{}".utf8))?.count, 0)
+        XCTAssertNil(R.decodePlans(Data("nope".utf8)))
+    }
+
+    func testOnePlanAndOneInviteAreReadWrappedOrBare() {
+        XCTAssertEqual(R.decodePlan(Data(#"{"plan":{"id":"p"}}"#.utf8))?.id, "p")
+        XCTAssertEqual(R.decodePlan(Data(#"{"id":"p"}"#.utf8))?.id, "p")
+        XCTAssertEqual(R.decodeInvite(Data(#"{"invite":{"id":"i","email":"a@x.com","role":"operator","mail":"sent","link":"L"}}"#.utf8))?.link, "L")
+        XCTAssertNil(R.decodeInvite(Data(#"{"invite":{"id":"i"}}"#.utf8)))
+    }
+
+    // MARK: What is sent
+
+    private func object(_ d: Data?) -> [String: Any] { (try! JSONSerialization.jsonObject(with: d!)) as! [String: Any] }
+
+    func testBodies() {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(object(R.createPlanBody(title: "  Review ", at: at))["plannedAt"] as? Int, 1_800_000_000_000)
+        XCTAssertEqual(object(R.createPlanBody(title: "  Review ", at: at))["title"] as? String, "Review")
+        let live = object(R.livePlanBody(title: "T", code: "ABC"))
+        XCTAssertEqual((live["live"] as? [String: String])?["code"], "ABC")
+        let inv = object(R.inviteBody(email: "a@x.com", role: "operator"))
+        XCTAssertEqual(inv["role"] as? String, "operator"); XCTAssertEqual(inv["send"] as? Bool, true)
+        XCTAssertEqual(object(R.inviteBody(email: "a@x.com", role: "anything"))["role"] as? String, "moderator")
+        XCTAssertEqual(object(R.startBody(code: "ABC"))["code"] as? String, "ABC")
+        XCTAssertEqual(R.invitePath("p 1", "i1", "resend"), "/api/plans/p%201/invites/i1/resend")
+    }
+}

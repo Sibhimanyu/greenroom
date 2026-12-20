@@ -1,0 +1,466 @@
+//
+//  CrewInviteViews.swift
+//  Greenroom
+//
+//  The invite sheet, the plan sheet and the Start offer (contract: .context/plans/crew-invites.md, Mac). Plain values in,
+//  closures out, so the off-screen render draws the real thing (scripts/render/crew-invites.sh); the live side is
+//  CrewInviteLive.swift. Words are `CrewInviteRules`. Tokens only: green text is `Brand.link`, amber `Brand.netText`, fills `Brand.buttonFill`.
+//
+import AppKit
+import SwiftUI
+
+typealias CrewInvite = CrewInviteRules.Invite
+typealias CrewPlan = CrewInviteRules.Plan
+
+// MARK: - Pieces
+
+private struct InviteTextButton: View {
+    let title: String
+    var quiet = false
+    var help: String?
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: quiet ? .regular : .semibold))
+                .foregroundStyle(quiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.link))
+        }
+        .buttonStyle(.plain)
+        .help(help ?? title)
+    }
+}
+
+/// Who is invited, one row each: the address, the role and what happened, and the words that act.
+struct CrewInviteList: View {
+    let invites: [CrewInvite]
+    let links: [String: String]
+    var copiedID: String?
+    let copy: (CrewInvite) -> Void
+    let resend: (CrewInvite) -> Void
+    let revoke: (CrewInvite) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if invites.isEmpty {
+                Text(CrewInviteRules.nobodyInvited).font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 6)
+            }
+            ForEach(Array(invites.enumerated()), id: \.element.id) { n, invite in
+                if n > 0 { Divider().opacity(0.5) }
+                row(invite).padding(.vertical, 8)
+            }
+        }
+    }
+
+    private func row(_ i: CrewInvite) -> some View {
+        let hasLink = !(links[i.id] ?? i.link ?? "").isEmpty
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(i.email).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(CrewInviteRules.roleTitle(i.role)).foregroundStyle(.secondary)
+                    Text("\u{00B7}").foregroundStyle(.secondary)
+                    Text(CrewInviteRules.stateWords(i))
+                        .foregroundStyle(CrewInviteRules.needsHandOver(i) ? AnyShapeStyle(Brand.netText) : i.state == "joined" ? AnyShapeStyle(Brand.link) : AnyShapeStyle(.secondary))
+                }
+                .font(.system(size: 11))
+                if CrewInviteRules.needsHandOver(i) && !hasLink {
+                    Text(CrewInviteRules.linkGoneLine).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
+            HStack(spacing: 12) {
+                if CrewInviteRules.canCopyLink(CrewInvite(id: i.id, email: i.email, role: i.role, state: i.state, mail: i.mail, link: links[i.id] ?? i.link, name: i.name)) {
+                    InviteTextButton(title: copiedID == i.id ? CrewInviteRules.copiedTitle : CrewInviteRules.copyLinkTitle,
+                                     help: "Copies this person\u{2019}s link, to send it yourself.") { copy(i) }
+                }
+                if CrewInviteRules.canResend(i) {
+                    InviteTextButton(title: CrewInviteRules.resendTitle, quiet: true,
+                                     help: "Sends a new link. The old one stops working.") { resend(i) }
+                }
+                if CrewInviteRules.canRevoke(i) {
+                    InviteTextButton(title: CrewInviteRules.revokeTitle, quiet: true,
+                                     help: "Ends this invite. The link stops working.") { revoke(i) }
+                }
+            }
+        }
+    }
+}
+
+/// The emails box, the role and Send, with the bad addresses named under the box.
+struct CrewInviteComposer: View {
+    /// Addresses already invited (not added twice).
+    var existing: [String] = []
+    var busy = false
+    /// Why Send cannot be pressed for a reason outside the box (the plan has no title yet).
+    var blockedReason: String?
+    var sendTitle = CrewInviteRules.sendTitle
+    /// Shown on the box at once (the render).
+    @State var text: String
+    @State var role: String = CrewInviteRules.roleModerator
+    let send: (_ emails: [String], _ role: String) -> Void
+
+    init(existing: [String] = [], busy: Bool = false, blockedReason: String? = nil, sendTitle: String = CrewInviteRules.sendTitle, text: String = "",
+         role: String = CrewInviteRules.roleModerator, send: @escaping ([String], String) -> Void) {
+        self.existing = existing; self.busy = busy; self.blockedReason = blockedReason; self.sendTitle = sendTitle; self.send = send
+        _text = State(initialValue: text); _role = State(initialValue: role)
+    }
+
+    var body: some View {
+        let parsed = CrewInviteRules.parseEmails(text, existing: existing)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(CrewInviteRules.emailsLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            TextField(CrewInviteRules.emailsPlaceholder, text: $text, axis: .vertical)
+                .textFieldStyle(.greenroom).lineLimit(2...4)
+                .accessibilityLabel(CrewInviteRules.emailsLabel)
+            if let bad = CrewInviteRules.badEmailsLine(parsed.bad) {
+                Text(bad).font(.system(size: 11)).foregroundStyle(Brand.netText)
+            } else {
+                Text(CrewInviteRules.emailsHint).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 10) {
+                Text(CrewInviteRules.roleLabel).font(.system(size: 12))
+                Picker("", selection: $role) {
+                    Text(CrewInviteRules.roleTitle(CrewInviteRules.roleModerator)).tag(CrewInviteRules.roleModerator)
+                    Text(CrewInviteRules.roleTitle(CrewInviteRules.roleOperator)).tag(CrewInviteRules.roleOperator)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                Spacer(minLength: 0)
+            }
+            Text(CrewInviteRules.roleHelp(role)).font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button(sendTitle) { send(parsed.good, role); text = "" }
+                    .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                    .unavailable(because: blockedReason ?? (busy ? "Sending\u{2026}" : parsed.good.isEmpty ? "Type an email address first." : nil))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+}
+
+/// "Sign in to invite people", with the one button.
+struct CrewSignedOutView: View {
+    let signIn: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CrewInviteRules.signedOutLine).font(.system(size: 13, weight: .semibold))
+            Text(CrewInviteRules.signedOutHelp).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button(CrewInviteRules.signInTitle, action: signIn).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+        }
+    }
+}
+
+private struct SheetHeader: View {
+    let title: String
+    var subtitle: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 17, weight: .semibold))
+            if let subtitle { Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+// MARK: - The invite sheet (Stage console)
+
+struct CrewInviteSheet: View {
+    /// The plan's name under the title; nil for a session with no plan yet.
+    var subtitle: String?
+    let signedIn: Bool
+    let invites: [CrewInvite]
+    var links: [String: String] = [:]
+    var problem: String?
+    var notice: String?
+    var busy = false
+    var copiedID: String?
+    var composerText = ""
+    let send: ([String], String) -> Void
+    let copy: (CrewInvite) -> Void
+    let resend: (CrewInvite) -> Void
+    let revoke: (CrewInvite) -> Void
+    let signIn: () -> Void
+    let done: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeader(title: CrewInviteRules.sheetTitle, subtitle: subtitle)
+            if !signedIn {
+                CrewSignedOutView(signIn: signIn)
+            } else {
+                CrewInviteComposer(existing: invites.map(\.email), busy: busy, text: composerText, send: send)
+                if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
+                if invites.contains(where: CrewInviteRules.needsHandOver) {
+                    Text(CrewInviteRules.mailNotSetUpBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                }
+                if let cap = CrewInviteRules.capWords(invites) {
+                    Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Divider()
+                ScrollView { CrewInviteList(invites: invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke) }
+                    .frame(maxHeight: 220)
+            }
+            HStack { Spacer(); Button(CrewInviteRules.doneTitle, action: done).keyboardShortcut(.cancelAction) }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+}
+
+// MARK: - The plan sheet
+
+struct PlanSessionSheet: View {
+    /// Set once the plan is saved: the sheet then shows who is invited.
+    var saved: CrewPlan?
+    let signedIn: Bool
+    var links: [String: String] = [:]
+    var problem: String?
+    var notice: String?
+    var busy = false
+    var copiedID: String?
+    /// Plans already made, newest first, with Cancel.
+    var upcoming: [CrewPlan] = []
+    var now = Date()
+    @State var title: String
+    @State var date: Date
+    /// "You" hosts (blank), or the address of another person.
+    @State var hostText: String
+    @State var someoneElse: Bool
+    var composerText = ""
+    let save: (_ title: String, _ date: Date, _ host: String?, _ emails: [String], _ role: String) -> Void
+    let invite: ([String], String) -> Void
+    let copy: (CrewInvite) -> Void
+    let resend: (CrewInvite) -> Void
+    let revoke: (CrewInvite) -> Void
+    let rename: (_ title: String, _ date: Date) -> Void
+    let cancelPlan: (CrewPlan) -> Void
+    let signIn: () -> Void
+    let done: () -> Void
+
+    init(saved: CrewPlan? = nil, signedIn: Bool, links: [String: String] = [:], problem: String? = nil, notice: String? = nil, busy: Bool = false,
+         copiedID: String? = nil, upcoming: [CrewPlan] = [], now: Date = Date(), title: String = "", date: Date? = nil, host: String = "", composerText: String = "",
+         save: @escaping (String, Date, String?, [String], String) -> Void, invite: @escaping ([String], String) -> Void,
+         copy: @escaping (CrewInvite) -> Void, resend: @escaping (CrewInvite) -> Void, revoke: @escaping (CrewInvite) -> Void,
+         rename: @escaping (String, Date) -> Void = { _, _ in },
+         cancelPlan: @escaping (CrewPlan) -> Void, signIn: @escaping () -> Void, done: @escaping () -> Void) {
+        self.saved = saved; self.signedIn = signedIn; self.links = links; self.problem = problem; self.notice = notice; self.busy = busy
+        self.copiedID = copiedID; self.upcoming = upcoming; self.now = now; self.composerText = composerText
+        _title = State(initialValue: saved?.title ?? title); _date = State(initialValue: saved?.plannedAt ?? date ?? now.addingTimeInterval(24 * 3600))
+        self.rename = rename
+        _hostText = State(initialValue: host); _someoneElse = State(initialValue: !host.isEmpty)
+        self.save = save; self.invite = invite; self.copy = copy; self.resend = resend; self.revoke = revoke
+        self.cancelPlan = cancelPlan; self.signIn = signIn; self.done = done
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeader(title: CrewInviteRules.planTitle, subtitle: saved == nil ? CrewInviteRules.planHelp : nil)
+            if !signedIn {
+                CrewSignedOutView(signIn: signIn)
+            } else if let saved {
+                savedBody(saved)
+            } else {
+                newBody
+            }
+            HStack { Spacer(); Button(saved == nil ? "Cancel" : CrewInviteRules.doneTitle, action: done).keyboardShortcut(.cancelAction) }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    private var hostProblem: Bool { someoneElse && !CrewInviteRules.isEmail(hostText.trimmingCharacters(in: .whitespaces)) }
+
+    /// Host: You (default), or another person by email.
+    private var hostField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text(CrewInviteRules.hostLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Picker("", selection: $someoneElse) {
+                    Text(CrewInviteRules.hostYou).tag(false)
+                    Text(CrewInviteRules.hostSomeone).tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                Spacer(minLength: 0)
+            }
+            if someoneElse {
+                TextField(CrewInviteRules.hostPlaceholder, text: $hostText).textFieldStyle(.greenroom).accessibilityLabel(CrewInviteRules.hostLabel)
+                Text(hostProblem && !hostText.isEmpty ? CrewInviteRules.hostBadLine : CrewInviteRules.hostHelp).font(.system(size: 11))
+                    .foregroundStyle(hostProblem && !hostText.isEmpty ? AnyShapeStyle(Brand.netText) : AnyShapeStyle(.secondary))
+            }
+        }
+    }
+
+    private var newBody: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(CrewInviteRules.titleLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                TextField(CrewInviteRules.titlePlaceholder, text: $title).textFieldStyle(.greenroom).accessibilityLabel(CrewInviteRules.titleLabel)
+            }
+            HStack(spacing: 10) {
+                Text(CrewInviteRules.whenLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                DatePicker("", selection: $date).labelsHidden()
+                Spacer(minLength: 0)
+            }
+            hostField
+            Divider()
+            CrewInviteComposer(busy: busy, blockedReason: title.trimmingCharacters(in: .whitespaces).isEmpty ? CrewInviteRules.planNeedsTitle
+                                 : hostProblem ? CrewInviteRules.hostBadLine : nil,
+                               sendTitle: CrewInviteRules.savePlanTitle, text: composerText) { emails, role in
+                save(title, date, someoneElse ? hostText.trimmingCharacters(in: .whitespaces) : nil, emails, role)
+            }
+            if title.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text(CrewInviteRules.planNeedsTitle).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
+            if !upcoming.isEmpty {
+                Divider()
+                Text(CrewInviteRules.plannedHeader.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8).foregroundStyle(.secondary)
+                ForEach(upcoming.prefix(4)) { plan in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(plan.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            Text(CrewInviteRules.dateLine(plan.plannedAt, now: now) + " \u{00B7} " + CrewInviteRules.invitedCount(plan)).font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 6)
+                        InviteTextButton(title: CrewInviteRules.cancelPlanTitle, quiet: true) { cancelPlan(plan) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func savedBody(_ plan: CrewPlan) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if CrewInviteRules.canEdit(plan) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField(CrewInviteRules.titlePlaceholder, text: $title).textFieldStyle(.greenroom).accessibilityLabel(CrewInviteRules.titleLabel)
+                    HStack(spacing: 10) {
+                        DatePicker("", selection: $date).labelsHidden()
+                        Spacer(minLength: 0)
+                        if title != plan.title || date != plan.plannedAt {
+                            InviteTextButton(title: "Save changes") { rename(title, date) }
+                        }
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(plan.title).font(.system(size: 14, weight: .semibold))
+                    Text(CrewInviteRules.dateLine(plan.plannedAt, now: now)).font(.system(size: 12)).foregroundStyle(.secondary)
+                    if let line = CrewInviteRules.hostingLine(plan) { Text(line).font(.system(size: 11)).foregroundStyle(.secondary) }
+                }
+            }
+            if let host = plan.host { Text("Host: \(host.shown)").font(.system(size: 12)).foregroundStyle(.secondary) }
+            if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
+            if plan.invites.contains(where: CrewInviteRules.needsHandOver) {
+                Text(CrewInviteRules.mailNotSetUpBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+            }
+            if let cap = CrewInviteRules.capWords(plan.invites) { Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            ScrollView { CrewInviteList(invites: plan.invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke) }.frame(maxHeight: 200)
+            Divider()
+            CrewInviteComposer(existing: plan.invites.map(\.email), busy: busy, text: composerText, send: invite)
+        }
+    }
+}
+
+// MARK: - The Start offer
+
+/// At Start: today's plans as "Start <title>", and "Without a plan". With one plan its row is the default.
+struct CrewStartOffer: View {
+    let plans: [CrewPlan]
+    var now = Date()
+    let choose: (CrewPlan?) -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        let only = CrewInviteRules.preselected(plans)
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeader(title: CrewInviteRules.offerTitle)
+            VStack(spacing: 8) {
+                ForEach(plans) { plan in
+                    OfferRow(title: CrewInviteRules.startPlanTitle(plan),
+                             detail: CrewInviteRules.dateLine(plan.plannedAt, now: now) + " \u{00B7} " + (CrewInviteRules.hostingLine(plan) ?? CrewInviteRules.invitedCount(plan)),
+                             help: CrewInviteRules.startPlanHelp, primary: plan.id == only) { choose(plan) }
+                }
+                OfferRow(title: CrewInviteRules.withoutPlanTitle, detail: nil, help: CrewInviteRules.withoutPlanHelp, primary: false) { choose(nil) }
+            }
+            HStack { Spacer(); Button("Cancel", action: cancel).keyboardShortcut(.cancelAction) }
+        }
+        .padding(20)
+        .frame(width: 400)
+    }
+
+    private struct OfferRow: View {
+        let title: String
+        let detail: String?
+        let help: String
+        let primary: Bool
+        let action: () -> Void
+        var body: some View {
+            Button(action: action) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(primary ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).lineLimit(1)
+                        if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(primary ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary)) }
+                    }
+                    Spacer(minLength: 0)
+                    if primary { Image(systemName: "return").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.85)) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(primary ? AnyShapeStyle(Brand.buttonFill) : AnyShapeStyle(.quinary)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(primary ? 0 : 0.6), lineWidth: 0.5))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .modifier(DefaultKey(on: primary))
+            .help(help)
+        }
+    }
+
+    private struct DefaultKey: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View { if on { content.keyboardShortcut(.defaultAction) } else { content } }
+    }
+}
+
+// MARK: - The console card's lines
+
+/// Under the Invite button: who is invited to this live session, "Ravi · joined". At most four, then "and 2 more".
+struct CrewInviteeLines: View {
+    let invites: [CrewInvite]
+    var body: some View {
+        let shown = CrewInviteRules.active(invites)
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(shown.prefix(4)) { i in
+                Text(CrewInviteRules.consoleLine(i)).font(.system(size: 11))
+                    .foregroundStyle(i.state == "joined" ? AnyShapeStyle(Brand.link) : AnyShapeStyle(.secondary)).lineLimit(1)
+            }
+            if shown.count > 4 { Text("and \(shown.count - 4) more").font(.system(size: 11)).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+/// The Invite button row of the Co-hosts card, and the signed-out line.
+struct CrewInviteButtonRow: View {
+    let signedIn: Bool
+    let invite: () -> Void
+    let signIn: () -> Void
+    var body: some View {
+        HStack(spacing: 10) {
+            if signedIn {
+                Button(action: invite) { Label(CrewInviteRules.inviteTitle, systemImage: "person.badge.plus") }
+                    .controlSize(.small).help(CrewInviteRules.inviteHelp)
+            } else {
+                Text(CrewInviteRules.signedOutLine).font(.system(size: 12)).foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                InviteTextButton(title: CrewInviteRules.signInTitle, help: CrewInviteRules.signedOutHelp, action: signIn)
+            }
+            if signedIn { Spacer(minLength: 0) }
+        }
+    }
+}
+
+func crewCopyToPasteboard(_ s: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(s, forType: .string)
+}

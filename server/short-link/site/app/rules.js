@@ -299,13 +299,13 @@
   // ---- the session page
   // Notes and questions as one list in time order. `seek` is the second of the video a click jumps to (a note's take second; a question's
   // place from the recording facts, T3); null when there is no reliable video time. `end` is where a section ends (null for a point).
-  R.timeline = (d) => {
-    const m = R.buildModel(d || {}, {});
+  R.timeline = (d, opts) => {
+    const m = R.buildModel(d || {}, opts || {});
     const by = new Map(m.items.map((x) => [x.ref, x]));
-    const notes = ((d && d.notes) || []).map((n) => { const x = by.get("note:" + n.id); return { kind: "note", id: n.id, ref: "note:" + n.id, at: n.at, text: n.text, who: n.by || "", role: n.role || "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", reactions: n.reactions || {} }; });
-    const qs = ((d && d.questions) || []).map((q) => { const x = by.get("question:" + q.id); return { kind: "question", id: q.id, ref: "question:" + q.id, at: q.at, text: q.text, who: q.name || "Audience", role: "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", votes: q.votes || 0, answered: q.status === "answered" }; });
+    const notes = ((d && d.notes) || []).map((n) => { const x = by.get("note:" + n.id); return { kind: "note", id: n.id, ref: "note:" + n.id, at: n.at, text: n.text, who: n.by || "", role: n.role || "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", cut: !!(x && x.cut), faded: !!(x && x.faded), reactions: n.reactions || {} }; });
+    const qs = ((d && d.questions) || []).map((q) => { const x = by.get("question:" + q.id); return { kind: "question", id: q.id, ref: "question:" + q.id, at: q.at, text: q.text, who: q.name || "Audience", role: "", seek: x && x.start !== null ? x.start : null, end: x ? x.end : null, why: x ? x.why : "", cut: !!(x && x.cut), faded: !!(x && x.faded), votes: q.votes || 0, answered: q.status === "answered" }; });
     const rec = d && d.recording;
-    const cl = m.items.filter((x) => x.kind === "clip").map((x) => ({ kind: "clip", id: x.id, ref: x.ref, at: x.at || (rec && rec.startedAt ? rec.startedAt + x.start * 1000 : 0) || (x.start || 0), text: x.label, who: "", role: "", seek: x.start, end: x.end, why: x.why }));
+    const cl = m.items.filter((x) => x.kind === "clip").map((x) => ({ kind: "clip", id: x.id, ref: x.ref, at: x.at || (rec && rec.startedAt ? rec.startedAt + x.start * 1000 : 0) || (x.start || 0), text: x.label, who: "", role: "", seek: x.start, end: x.end, why: x.why, cut: !!x.cut, faded: !!x.faded }));
     return notes.concat(qs, cl).sort((a, b) => a.at - b.at);
   };
 
@@ -324,6 +324,59 @@
   R.LANES = [{ id: "sections", label: "Sections" }, { id: "clips", label: "Clips" }, { id: "questions", label: "Questions" }, { id: "notes", label: "Feedback" }, { id: "reactions", label: "Reactions" }];
   const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 
+
+  // ---- time maps (docs/specs/time-maps.md TM13 to TM20). Items keep their take time (take number + seconds on that take's clock); a video
+  // carries a map from the take clock to its own. Placing an item is a lookup in the map of the video shown, never a guess.
+  //   map: {v:1, length, segs:[{takeNo, src:[ms,ms], out, rate} | {media, out, len}]}   (out in seconds of the video)
+  const isMap = (m) => !!m && typeof m === "object" && m.v === 1 && Array.isArray(m.segs) && m.segs.length > 0;
+  R.isTimeMap = isMap;
+  const takeSegs = (map, takeNo) => map.segs.filter((g) => g.media === undefined && Number(g.takeNo) === Number(takeNo)).slice().sort((a, b) => a.out - b.out);
+  const toOut = (g, ms) => g.out + (ms - g.src[0]) / 1000 / (g.rate || 1);
+  // The video second of `ms` on take `takeNo`'s clock; null when that moment is not in this video (cut, or another take).
+  R.takeToOut = (map, takeNo, ms) => {
+    if (!isMap(map) || !(Number(ms) >= 0)) return null;
+    const segs = takeSegs(map, takeNo);
+    const g = segs.find((x) => ms >= x.src[0] && ms < x.src[1]) || segs.find((x) => ms === x.src[1]);
+    return g ? toOut(g, ms) : null;
+  };
+  // The other way: {takeNo, ms} of a video second; null inside inserted media, in a gap, or past the end.
+  R.outToTake = (map, sec) => {
+    if (!isMap(map) || !(Number(sec) >= 0)) return null;
+    const t = Number(sec);
+    const g = map.segs.find((x) => { const e = x.media !== undefined ? x.out + x.len : x.out + (x.src[1] - x.src[0]) / 1000 / (x.rate || 1); return t >= x.out && t < e; });
+    if (!g || g.media !== undefined) return null;
+    return { takeNo: Number(g.takeNo), ms: Math.round(g.src[0] + (t - g.out) * (g.rate || 1) * 1000) };
+  };
+  // A range of a take (seconds on its clock; `e` null for a pin) as the pieces of it that this video keeps: [{start, end|null}] in video seconds.
+  // A cut in the middle splits the range; a range that is wholly cut gives [].
+  R.mapSpan = (map, takeNo, s, e) => {
+    if (e === null || e === undefined) { const t = R.takeToOut(map, takeNo, s * 1000); return t === null ? [] : [{ start: t, end: null }]; }
+    const out = [];
+    for (const g of takeSegs(map, takeNo)) {
+      const lo = Math.max(s * 1000, g.src[0]), hi = Math.min(e * 1000, g.src[1]);
+      if (hi - lo < 1) continue;
+      const a = toOut(g, lo), b = toOut(g, hi), last = out[out.length - 1];
+      if (last && Math.abs(last.end - a) < 1e-6) last.end = b; else out.push({ start: a, end: b });
+    }
+    return out;
+  };
+  // Reaction buckets ({take, takeNo?, n}) through a map: a bucket in a cut stretch loses its place.
+  R.mapBuckets = (buckets, map) => (!isMap(map) ? buckets : (buckets || []).map((b) => { if (b.take === null || b.take === undefined || !(Number(b.take) >= 0)) return b; const t = R.takeToOut(map, b.takeNo || 1, Number(b.take) * 1000); return { ...b, take: t }; }));
+  R.UNKNOWN_MAP = "This version was edited before Greenroom kept edit maps; times may be off.";
+  R.CUT_WORD = "Cut from this version.";
+  // Which map to place items with, for the video shown. `p`: the preview answer ({kind, source, timeMap}) or null (YouTube, nothing yet);
+  // `real`: the video's length once known (0 before); `recLength`: the recording's length in seconds (0 unknown).
+  // -> {map|null, mode}: "map" (the video's own), "identity" (the recording, or an uncut copy of it), "unknown" (an old edit with no map: items shown faded).
+  R.resolveMap = (p, real, recLength) => {
+    if (p && isMap(p.timeMap)) return { map: p.timeMap, mode: "map" };
+    if (!p || p.kind === "recording" || p.kind === "section") return { map: null, mode: "identity" };
+    if (!(real > 0)) return { map: null, mode: "identity" };   // the length is not known yet: look again when it is
+    if (recLength > 0 && Math.abs(real - recLength) <= 0.5) return { map: null, mode: "identity" };
+    return { map: null, mode: "unknown" };
+  };
+  // The map of a section's clip, with time 0 at the section's start (the clip's own lead is the player's business, `partSpan`).
+  R.sectionMap = (startMs, endMs, takeNo) => ({ v: 1, length: Math.max(0, (endMs - startMs) / 1000), segs: [{ takeNo: Number(takeNo) || 1, src: [startMs, endMs], out: 0, rate: 1 }] });
+
   // Every clip, question and note of a session as items placed (or not) on the video's clock.
   //   items: [{ref, kind: clip|question|note, id, label, text, who, at, start, end, marks: [{start, end|null, part}], placed, why}]
   //   `start`/`end` are the item's whole extent (a question: its first mark to its last); `marks` are what the timeline draws:
@@ -331,54 +384,78 @@
   //   `duration` is the real video's length when `opts.duration` is given (marks past it are unplaced), else the recording's, else the last thing placed.
   R.buildModel = (d, opts = {}) => {
     const rec = d && d.recording && typeof d.recording === "object" ? d.recording : null;
+    const map = isMap(opts.map) ? opts.map : null;   // the time map of the video shown; none = the recording's own clock
     const real = Number(opts.duration) > 0 ? Number(opts.duration) : 0;
-    const len = real || (rec && Number(rec.length) > 0 ? Number(rec.length) : 0);
+    const len = real || (map && Number(map.length) > 0 ? Number(map.length) : 0) || (rec && Number(rec.length) > 0 ? Number(rec.length) : 0);
+    const recLen = rec && Number(rec.length) > 0 ? Number(rec.length) : Infinity;   // the take's own length, for a range that was still open
     const fits = (t) => !real || t <= real + 1;
+    // Where a stretch of a take falls in the video: {marks: [{start, end|null}], cut} (cut: it is in this recording but the video does not keep it).
+    const place = (takeNo, s, e) => {
+      const pieces = map ? R.mapSpan(map, takeNo, s, e) : [{ start: s, end: e }];
+      const marks = pieces.filter((m) => fits(m.start)).map((m) => ({ start: m.start, end: m.end === null ? null : Math.min(m.end, real || m.end) }));
+      return { marks, cut: !!map && pieces.length === 0 };
+    };
+    const cutWhy = () => R.CUT_WORD;
     const items = [];
     const clips = (rec && Array.isArray(rec.clips) ? rec.clips : []).filter((c) => num(c.start) !== null && num(c.end) !== null && c.end > c.start).slice().sort((a, b) => a.start - b.start);
     clips.forEach((c, i) => {
-      const ok = fits(c.start);
-      items.push({ ref: "clip:" + c.id, kind: "clip", id: c.id, label: "Clip " + (i + 1), text: "Clip " + (i + 1), who: "", at: Number(c.at) || 0, start: ok ? c.start : null, end: ok ? Math.min(c.end, real || c.end) : null,
-        marks: ok ? [{ start: c.start, end: Math.min(c.end, real || c.end), part: "range" }] : [], placed: ok, why: ok ? "" : "This clip is past the end of the video." });
+      const pl = place(Number(c.takeNo) || 1, c.start, c.end);
+      const ok = pl.marks.length > 0;
+      items.push({ ref: "clip:" + c.id, kind: "clip", id: c.id, label: "Clip " + (i + 1), text: "Clip " + (i + 1), who: "", at: Number(c.at) || 0, start: ok ? pl.marks[0].start : null, end: ok ? pl.marks[pl.marks.length - 1].end : null,
+        marks: pl.marks.map((m) => ({ ...m, part: "range" })), placed: ok, cut: pl.cut, why: ok ? "" : pl.cut ? cutWhy() : "This clip is past the end of the video." });
     });
     const recQ = new Map((rec && Array.isArray(rec.questions) ? rec.questions : []).map((q) => [String(q.id), q]));
     const qEnd = (ms) => { if (!ms.length) return null; const e = Math.max(...ms.map((m) => (m.end === null ? m.start : m.end))); return e > ms[0].start ? e : null; };
     for (const q of (d && d.questions) || []) {
       const r = recQ.get(String(q.id));
       const marks = [];
+      const takeNo = Number(r && r.takeNo) || 1;
       let asked = r && num(r.asked) !== null ? r.asked : null;
       if (!r) asked = R.wallToVideo(q.at, rec);   // the Mac's own facts win; the wall clock is only for a question it did not log
-      if (asked !== null && fits(asked)) marks.push({ start: asked, end: null, part: "ask" });
+      let cut = false;
+      if (asked !== null) { const pl = place(takeNo, asked, null); cut = cut || pl.cut; for (const m of pl.marks) marks.push({ start: m.start, end: null, part: "ask" }); }
       for (const sh of (r && r.shows) || []) {
-        if (num(sh[0]) === null || !fits(sh[0])) continue;
-        const e = num(sh[1]) !== null ? sh[1] : (len || (num(r.answered) !== null ? r.answered : sh[0]));
-        marks.push({ start: sh[0], end: Math.min(Math.max(e, sh[0]), real || e), part: "show" });
+        if (num(sh[0]) === null) continue;
+        const e = num(sh[1]) !== null ? sh[1] : (map ? (num(r.answered) !== null ? r.answered : recLen) : (len || (num(r.answered) !== null ? r.answered : sh[0])));
+        const pl = place(takeNo, sh[0], Math.max(e, sh[0]));
+        cut = cut || pl.cut;
+        for (const m of pl.marks) marks.push({ start: m.start, end: m.end === null ? m.start : m.end, part: "show" });
       }
       marks.sort((a, b) => a.start - b.start);
-      const why = marks.length ? "" : !rec ? "This session was saved without the recording’s timing." : asked === null && r && r.asked === null ? "Asked before the recording began." : "Asked outside the recording.";
+      const why = marks.length ? "" : cut ? cutWhy() : !rec ? "This session was saved without the recording’s timing." : asked === null && r && r.asked === null ? "Asked before the recording began." : "Asked outside the recording.";
       items.push({ ref: "question:" + q.id, kind: "question", id: q.id, label: "Question", text: q.text, who: q.name || "Audience", at: q.at, votes: q.votes || 0, answered: q.status === "answered",
-        start: marks.length ? marks[0].start : null, end: qEnd(marks), marks, placed: marks.length > 0, why });
+        start: marks.length ? marks[0].start : null, end: qEnd(marks), marks, placed: marks.length > 0, cut: !marks.length && cut, why });
     }
     for (const n of (d && d.notes) || []) {
       const t0 = num(n.take) !== null ? n.take : null;   // a note with no take was written when nothing was recording: never mapped from the wall clock
-      const ok = t0 !== null && fits(t0);
-      const e = ok && num(n.takeEnd) !== null && n.takeEnd > t0 ? Math.min(n.takeEnd, real || n.takeEnd) : null;
-      items.push({ ref: "note:" + n.id, kind: "note", id: n.id, label: "Feedback", text: n.text, who: n.by || "", role: n.role || "", at: n.at, reactions: n.reactions || {}, start: ok ? t0 : null, end: e,
-        marks: ok ? [{ start: t0, end: e, part: e === null ? "point" : "range" }] : [], placed: ok, why: ok ? "" : t0 === null ? "Written when nothing was recording." : "This feedback is past the end of the video." });
+      const takeNo = Number(n.takeNo) || 1;
+      const hasEnd = t0 !== null && num(n.takeEnd) !== null && n.takeEnd > t0;
+      const pl = t0 !== null ? place(takeNo, t0, hasEnd ? n.takeEnd : null) : { marks: [], cut: false };
+      const ok = pl.marks.length > 0;
+      const e = ok && hasEnd ? pl.marks[pl.marks.length - 1].end : null;
+      items.push({ ref: "note:" + n.id, kind: "note", id: n.id, label: "Feedback", text: n.text, who: n.by || "", role: n.role || "", at: n.at, reactions: n.reactions || {}, start: ok ? pl.marks[0].start : null, end: e,
+        marks: pl.marks.map((m) => ({ start: m.start, end: m.end, part: m.end === null ? "point" : "range" })), placed: ok, cut: pl.cut,
+        why: ok ? "" : t0 === null ? "Written when nothing was recording." : pl.cut ? cutWhy() : "This feedback is past the end of the video." });
     }
     // Sections (docs/specs/sections.md SC1): ranges of the take on their own lane. They are not part of `relations` (a section would hold everything).
-    const secs = R.sectionList(d).filter((x) => fits(x.startMs / 1000));
-    secs.forEach((x, i) => {
-      const s0 = x.startMs / 1000, e0 = Math.min(x.endMs !== null ? x.endMs / 1000 : (real || len || s0), real || Infinity);
-      const e = e0 > s0 ? e0 : null;
-      items.push({ ref: "section:" + x.id, kind: "section", id: x.id, label: x.name, text: x.name, who: x.assignee ? x.assignee.name || x.assignee.email || "" : "", at: 0, start: s0, end: e, tone: i % 2,
-        assignee: x.assignee, source: x.source, slot: x.slot, takeNo: x.takeNo, clip: x.clip, marks: [{ start: s0, end: e, part: e === null ? "point" : "range" }], placed: true, why: "" });
+    R.sectionList(d).forEach((x, i) => {
+      const s0 = x.startMs / 1000, open = x.endMs === null, e0 = open ? null : x.endMs / 1000;
+      let marks;
+      if (map) marks = place(x.takeNo, s0, open ? recLen : e0 > s0 ? e0 : null).marks;
+      else { if (!fits(s0)) return; const end = Math.min(open ? (real || len || s0) : e0, real || Infinity); marks = [{ start: s0, end: end > s0 ? end : null }]; }
+      if (!marks.length) return;
+      const e = marks[marks.length - 1].end;
+      items.push({ ref: "section:" + x.id, kind: "section", id: x.id, label: x.name, text: x.name, who: x.assignee ? x.assignee.name || x.assignee.email || "" : "", at: 0, start: marks[0].start, end: e, tone: i % 2,
+        assignee: x.assignee, source: x.source, slot: x.slot, takeNo: x.takeNo, clip: x.clip, marks: marks.map((m) => ({ ...m, part: m.end === null ? "point" : "range" })), placed: true, why: "" });
     });
     items.sort((a, b) => (a.start === null) - (b.start === null) || (a.start || 0) - (b.start || 0) || a.at - b.at);
+    if (opts.unknown) for (const x of items) x.faded = true;   // an old edit with no map: shown, but not to be trusted (TM18)
     const maxEnd = Math.max(0, ...items.flatMap((x) => x.marks.map((m) => (m.end === null ? m.start : m.end))));
     const fallback = d && d.session && d.session.ended > d.session.started ? (d.session.ended - d.session.started) / 1000 : 0;
     const duration = Math.max(1, real || len || (maxEnd > 0 ? Math.ceil(maxEnd + Math.max(10, maxEnd * 0.05)) : fallback) || 60);
-    return { duration, real: real > 0, items, placed: items.filter((x) => x.placed), unplaced: items.filter((x) => !x.placed).sort((a, b) => a.at - b.at), relations: R.relations(items.filter((x) => x.kind !== "section")) };
+    const unplaced = items.filter((x) => !x.placed).sort((a, b) => a.at - b.at);
+    return { duration, real: real > 0, items, placed: items.filter((x) => x.placed), unplaced, relations: R.relations(items.filter((x) => x.kind !== "section")),
+      mapped: !!map, warning: opts.unknown ? R.UNKNOWN_MAP : "", cutCount: unplaced.filter((x) => x.cut).length };
   };
 
   // How the placed items sit against each other, by ref: {in: [refs of ranges holding it], has: [refs it holds], overlaps: [refs partly over it]}.
@@ -431,7 +508,7 @@
   // The marks of the visible lanes, as the timeline draws them: [{ref, kind, lane, start, end|null, part, text}].
   R.LANE_OF = { section: "sections", clip: "clips", question: "questions", note: "notes" };
   R.laneMarks = (model, hidden = []) => model.placed.filter((x) => !hidden.includes(R.LANE_OF[x.kind] || "notes"))
-    .flatMap((x) => x.marks.map((m) => ({ ref: x.ref, kind: x.kind, lane: R.LANE_OF[x.kind] || "notes", start: m.start, end: m.end, part: m.part, text: x.kind === "clip" ? x.label : x.text, tone: x.tone })));
+    .flatMap((x) => x.marks.map((m) => ({ ref: x.ref, kind: x.kind, lane: R.LANE_OF[x.kind] || "notes", start: m.start, end: m.end, part: m.part, text: x.kind === "clip" ? x.label : x.text, tone: x.tone, faded: !!x.faded })));
   // Reaction heat from the buckets that know their take second: bins over the duration. Buckets with no take are counted apart (they cannot be placed).
   R.heat = (buckets, duration, bins = 60) => {
     const len = Math.max(1, Number(duration) || 1), n = Math.max(1, Math.min(bins, Math.ceil(len)));
@@ -506,7 +583,8 @@
   R.partSpan = (section, preview) => {
     const startMs = preview && msOf(preview.startMs) !== null ? preview.startMs : section.startMs;
     const endMs = preview && msOf(preview.endMs) !== null ? preview.endMs : section.endMs;
-    const clipStartMs = preview && msOf(preview.clipStartMs) !== null ? preview.clipStartMs : startMs;
+    const seg0 = preview && isMap(preview.timeMap) && preview.timeMap.segs[0] && preview.timeMap.segs[0].src ? preview.timeMap.segs[0].src[0] : null;   // the clip's own map says where the file begins
+    const clipStartMs = preview && msOf(preview.clipStartMs) !== null ? preview.clipStartMs : msOf(seg0) !== null ? seg0 : startMs;
     return { startMs, endMs, clipStartMs, lead: Math.max(0, (startMs - clipStartMs) / 1000), len: endMs !== null && endMs > startMs ? (endMs - startMs) / 1000 : 0 };
   };
   // The preview answer for a part viewer: ready | pending (404 clip_pending) | denied (403) | failed.
@@ -516,18 +594,12 @@
   R.PART_POLL_MS = 20000;
   // The model of one section as its clip plays it: time 0 is the section's start (the clip may begin a little earlier, `lead`). Marks outside the section drop, the rest
   // shift by -startMs, the duration is the section's length. `scope` (optional {ids}) hides other sections' own blocks.
-  R.clipModel = (model, scope, clip) => {
-    const s = clip.startMs / 1000, e = clip.endMs / 1000, len = Math.max(1, e - s), ids = scope && Array.isArray(scope.ids) && scope.ids.length ? scope.ids : null;
-    const items = [];
-    for (const x of model.items) {
-      if (x.kind === "section" && ids && !ids.includes(x.id)) continue;
-      const marks = x.marks.filter((m) => m.start >= s - 1e-6 && m.start < e - 1e-6).map((m) => ({ ...m, start: m.start - s, end: m.end === null ? null : Math.min(m.end, e) - s }));
-      if (!marks.length) continue;
-      const last = Math.max(...marks.map((m) => (m.end === null ? m.start : m.end)));
-      items.push({ ...x, marks, start: marks[0].start, end: x.kind === "question" ? (last > marks[0].start ? last : null) : marks[0].end, placed: true });
-    }
-    const only = items.filter((x) => x.kind !== "section" || x.id === (clip.id || x.id));
-    return { duration: len, real: true, items: only, placed: only, unplaced: [], relations: R.relations(only.filter((x) => x.kind !== "section")), part: { lead: clip.lead || 0, startMs: clip.startMs, endMs: clip.endMs } };
+  R.clipModel = (d, scope, clip) => {
+    const len = Math.max(1, (clip.endMs - clip.startMs) / 1000), ids = scope && Array.isArray(scope.ids) && scope.ids.length ? scope.ids : null;
+    // The same path as any video: the section's clip is a one-segment time map (time 0 = the section's start), so items outside it drop.
+    const m = R.buildModel(d, { map: R.sectionMap(clip.startMs, clip.endMs, clip.takeNo), duration: len });
+    const only = m.items.filter((x) => x.placed && (x.kind !== "section" || ((!ids || ids.includes(x.id)) && x.id === (clip.id || x.id))));
+    return { duration: len, real: true, items: only, placed: only, unplaced: [], relations: R.relations(only.filter((x) => x.kind !== "section")), mapped: true, warning: "", cutCount: 0, part: { lead: clip.lead || 0, startMs: clip.startMs, endMs: clip.endMs } };
   };
   R.clipBuckets = (buckets, clip) => {
     const s = clip.startMs / 1000, e = clip.endMs / 1000;

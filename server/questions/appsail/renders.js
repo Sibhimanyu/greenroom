@@ -2,7 +2,7 @@
 // Renders (docs/specs/workdrive-sharing.md W169): a finished video the owner or an active editor sends into the package's `renders/`
 // folder, straight to WorkDrive with their own token. This module keeps the LibRender rows and the checks; the WorkDrive calls it needs
 // come in through `ops` (packages.js owns every WorkDrive call). Pure decisions are in renders-rules.js.
-//   POST .../renders                 {name, size, lengthSeconds?}              (owner, active editor) -> {id, existing, state, folderId, fileId?, upDone}
+//   POST .../renders                 {name, size, lengthSeconds?, timeMap?, versionId?}              (owner, active editor) -> {id, existing, state, folderId, fileId?, upDone}
 //   POST .../renders/<id>/progress   {doneBytes, fileId?}                      (the uploader)         -> {ok, state, percent}
 //   POST .../renders/<id>/commit     {fileId, size?, lengthSeconds?}           (the uploader)         -> {ok, state, id, source}   only after WorkDrive holds that file, in renders/, with the declared size
 //   POST .../renders/<id>/cancel     {fileId?}                                 (the uploader, the owner) -> {ok, state}   the partial file is trashed
@@ -11,6 +11,7 @@
 // ops: {rendersFolder(ctx) -> id|'', listFolder(ctx, folderId) -> [{id,name,isFolder,size}] (the caller's own token), trash(ctx, fileId) -> void (best effort), changed(pkg)}
 const RR = require('./renders-rules');
 const P = require('./packages-rules');
+const TM = require('./timemap-rules');
 const { makeSessionAccess, normEmail } = require('./session-access');
 
 const out = (status, body) => ({ status, body });
@@ -40,6 +41,16 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     return (await fresh(lib, row, now)).filter((r) => RR.visible(r, now, { meId: me.userId, isOwner: grant.isOwner })).sort((a, b) => Number(b.made) - Number(a.made)).map((r) => RR.view(r, now, me.userId));
   }
 
+  // The time map and the version it came from (TM9). Written apart from the row: while the columns do not exist the update is a quiet
+  // no-op (libstore), so a render still works, only without a map; a map too long for the column is left to its sidecar.
+  async function keepMap(lib, id, p) {
+    const patch = {};
+    if (p.timeMap) { const text = TM.toColumn(p.timeMap); if (text) patch.timemap = text; }
+    if (p.versionId) patch.version_id = p.versionId.slice(0, 64);
+    if (!Object.keys(patch).length) return;
+    try { await lib.update('LibRender', id, patch); } catch (_) { /* the render is fine without its map */ }
+  }
+
   async function create(ctx) {
     const { lib, me, row, body, headers, now } = ctx;
     const g = writeGate(me, headers); if (g) return g;
@@ -54,6 +65,7 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     if (same) return out(200, { id: same.id, existing: true, state: 'uploading', folderId: await folderOf(), fileId: same.file_id || '', upDone: Number(same.up_done) || 0 });
     const made = await lib.insert('LibRender', { session: String(row.id), file_id: '', name: p.name, size: p.size, length_s: p.lengthSeconds, by_id: String(me.userId), by_name: clean(me.name, 80), by_email: normEmail(me.email), made: now, state: 'uploading', up_done: 0, up_at: now });
     if (made.stored === 'memory') { await lib.remove('LibRender', made.id); return NOT_READY; }
+    await keepMap(lib, made.id, p);
     return out(200, { id: made.id, existing: false, state: 'uploading', folderId: await folderOf(), fileId: '', upDone: 0 });
   }
 
@@ -103,6 +115,7 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
       if (target) { try { await ops.trash(ctx, target); } catch (_) { /* best effort: the partial file may stay in WorkDrive */ } }
     }
     if (Object.keys(patch.patch).length) await lib.update('LibRender', r.id, patch.patch);
+    if (ev === 'commit') await keepMap(lib, r.id, RR.parseCreate({ name: r.name || 'x.mp4', size: 1, timeMap: b.timeMap, versionId: b.versionId }));
     if (ev === 'commit') {
       const pkg = await copiesOf(lib).of(row.id);
       if (pkg) { await lib.update('LibPackage', pkg.id, { updated: now }); ops.changed(pkg); }

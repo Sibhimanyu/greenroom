@@ -426,6 +426,7 @@ targets:
       - path: App/Audio/WhisperLoops.swift
       - path: App/Editor/TimelineClipMap.swift
       - path: App/Editor/EditSequence.swift
+      - path: App/Editor/TimeMapRules.swift
       - path: App/Editor/EditComposition.swift
       - path: App/Editor/VoiceTracksRules.swift
       - path: App/Editor/EditUndoRules.swift

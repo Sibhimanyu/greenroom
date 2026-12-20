@@ -93,7 +93,7 @@
           const isRange = m.end !== null;
           const sec = isRange ? R.spanLabel(m.start, m.end) : R.clock(m.start);
           const what = m.kind === "clip" ? m.text : m.kind === "section" ? "Section: " + m.text : (m.kind === "question" ? (m.part === "ask" ? "Question asked: " : "Question on screen: ") : isRange ? "Feedback section: " : "Feedback: ") + R.snip(m.text, 60);
-          const b = el("button", { type: "button", class: "mk " + m.kind + " " + m.part + (m.ref === sel ? " sel" : "") + (active.has(m.ref) ? " act" : ""), "data-ref": m.ref,
+          const b = el("button", { type: "button", class: "mk " + m.kind + " " + m.part + (m.faded ? " faded" : "") + (m.ref === sel ? " sel" : "") + (active.has(m.ref) ? " act" : ""), "data-ref": m.ref,
             style: "left:" + pct(m.start) + "%;" + (isRange ? "width:" + (pct(m.end) - pct(m.start)) + "%;" : "") + "--r:" + pack.at.get(m.ref + "|" + m.start), title: what + " (" + sec + ")", "aria-label": what + ", " + sec, "aria-pressed": m.ref === sel ? "true" : "false" },
             isRange ? el("span", { class: "tx" }, m.kind === "question" ? R.snip(m.text, 40) : m.text) : null);
           if (m.kind === "section") {

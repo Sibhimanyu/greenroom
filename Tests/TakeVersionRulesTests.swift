@@ -61,6 +61,18 @@ final class TakeVersionRulesTests: XCTestCase {
         XCTAssertEqual(names.sorted(), [VersionID.versionFile(one.id), VersionID.versionFile(two.id)].sorted())
     }
 
+    /// docs/specs/time-maps.md TM6: a version keeps its time map; an older version file reads without one.
+    func testAVersionKeepsItsTimeMapAndAnOldOneHasNone() throws {
+        let map = TimeMapRules.identity(length: 90)
+        let v = try TakeVersionStore.save(edit: edit(), lengthSeconds: 90, take: take, parent: nil, timeMap: map,
+                                          author: "A", now: date("2026-12-20T10:00:00Z"), random: 7)
+        XCTAssertEqual(TakeVersionStore.scan(take: take).first?.version?.timeMap, map)
+        XCTAssertEqual(v.timeMap, map)
+        let old = try save(at: "2026-12-20T11:00:00Z", random: 8)
+        XCTAssertNil(old.timeMap)
+        XCTAssertNil(TakeVersionStore.scan(take: take).last?.version?.timeMap)
+    }
+
     func testTwoWritersAtTheSameMomentNeverCollide() throws {
         let when = date("2026-12-18T10:00:00Z")
         let folder = TakeVersionStore.folder(for: take)

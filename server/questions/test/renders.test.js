@@ -69,7 +69,7 @@ test('render rules: parse, stale after 30 minutes, transitions, visibility', () 
 function world({ missing = [], files = {} } = {}) {
   const { lib, backend } = fakeLib({ missing });
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
-  const st = { ownerUp: true, calls: [], trashed: [], now: T0 + 60_000, uploads: 0 };
+  const st = { texts: {}, ownerUp: true, calls: [], trashed: [], now: T0 + 60_000, uploads: 0 };
   const dir = (id, name) => ({ id, name, folder: true });
   const tree = {
     PKGFOLDER1: [{ id: 'MANIF1', name: 'greenroom-share.json', size: 50 }, dir('VERS01', 'versions'), dir('MED001', 'shared-media'), dir('REN001', 'renders'), dir('LAY001', 'Take 1 layers'),
@@ -86,6 +86,7 @@ function world({ missing = [], files = {} } = {}) {
     if (o.method === 'GET' && (m = /\/files\/([^/?]+)\/files\?/.exec(url))) return jres({ data: kids(m[1]) });
     if (o.method === 'GET' && (m = /\/files\/([^/?]+)$/.exec(url))) return tree[m[1]] ? jres({ data: { id: m[1] } }) : jres({}, 404);
     if (o.method === 'PATCH' && (m = /\/files\/([^/?]+)$/.exec(url))) { st.trashed.push({ id: m[1], auth: a }); return jres({ data: {} }); }
+    if (o.method === 'GET' && (m = /\/v1\/workdrive\/download\/([^/?]+)$/.exec(url)) && st.texts[m[1]] !== undefined && !(o.headers && o.headers.Range)) { const b = Buffer.from(st.texts[m[1]]); return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
     if (o.method === 'GET' && /\/v1\/workdrive\/download\//.test(url)) { const r = /bytes=(\d+)-(\d+)/.exec(o.headers.Range); return { ok: true, status: 206, headers: new Map([['content-range', `bytes ${r[1]}-${Math.min(Number(r[2]), 4999)}/5000`]]), body: Readable.from([bytes.subarray(Number(r[1]), Math.min(Number(r[2]), 4999) + 1)]) }; }
     return jres({}, 404);
   };
@@ -351,4 +352,42 @@ test('videoFor: source order, strict sources, the editor\'s own token only when 
   assert.deepEqual([job.as, job.authorization], ['2', 'Zoho-oauthtoken MEERA-TOKEN']);
   w.st.ownerUp = true;
   assert.equal((await vf({ source: '', me: me(MEERA), grant: await grantOf(MEERA) })).as, '', 'the owner\'s token again once it works');
+});
+
+// ---- time maps (docs/specs/time-maps.md TM9 to TM12)
+const MAP = { v: 1, length: 10, segs: [{ takeNo: 1, src: [2000, 12000], out: 0, rate: 1 }] };
+async function sendRender(w, id, extra) {
+  const c = await w.call(MEERA, 'POST', S(id) + '/renders', { name: 'Cut.mp4', size: 5000, lengthSeconds: 10, ...extra });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  w.tree.REN001.push({ id: 'RFILE01', name: 'Cut.mp4', size: 5000 });
+  const done = await w.call(MEERA, 'POST', S(id) + '/renders/' + c.body.id + '/commit', { fileId: 'RFILE01', size: 5000 });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  return c.body.id;
+}
+test('time maps: a render sent with its map and version answers with them, in the list and in the preview', async () => {
+  const w = world(); const id = await published(w);
+  const rid = await sendRender(w, id, { timeMap: MAP, versionId: 'V-20261220' });
+  const list = await w.call(VIC, 'GET', S(id) + '/renders');
+  assert.deepEqual([list.body.renders[0].timeMap, list.body.renders[0].versionId], [MAP, 'V-20261220']);
+  const p = await w.call(VIC, 'GET', S(id) + '/preview');
+  assert.deepEqual([p.status, p.body.source, p.body.timeMap], [200, 'render:' + rid, MAP]);
+});
+test('time maps: a map too long for the column is read from the sidecar in renders/, and a broken sidecar is no map', async () => {
+  const w = world(); const id = await published(w);
+  await sendRender(w, id, {});
+  w.tree.REN001.push({ id: 'SIDE001', name: 'Cut.timemap.json', size: 200 });
+  w.st.texts.SIDE001 = JSON.stringify(MAP);
+  assert.deepEqual((await w.call(VIC, 'GET', S(id) + '/preview')).body.timeMap, MAP);
+  w.st.texts.SIDE001 = '{broken';
+  assert.equal((await w.call(VIC, 'GET', S(id) + '/preview')).body.timeMap, null);
+});
+test('time maps: the export reads the sidecar beside it; the recording is the identity; neither is guessed when absent', async () => {
+  const none = world(); const nid = await published(none);
+  assert.equal((await none.call(VIC, 'GET', S(nid) + '/preview', null, { source: 'export' })).body.timeMap, null, 'an export with no map');
+  const w = world(); const id = await published(w);
+  w.tree.PKGFOLDER1.push({ id: 'EXPSIDE', name: 'Edited.timemap.json', size: 100 });
+  w.st.texts.EXPSIDE = JSON.stringify(MAP);
+  assert.deepEqual((await w.call(VIC, 'GET', S(id) + '/preview', null, { source: 'export' })).body.timeMap, MAP);
+  const rec = await w.call(VIC, 'GET', S(id) + '/preview', null, { source: 'recording' });
+  assert.deepEqual(rec.body.timeMap, { v: 1, length: 60, segs: [{ takeNo: 1, src: [0, 60000], out: 0, rate: 1 }] });
 });

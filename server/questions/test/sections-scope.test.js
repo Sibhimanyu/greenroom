@@ -85,7 +85,7 @@ test('read path: the preview of a part-mode reader is only their section clip (S
   }
   const ok = await asked({ source: 'section:' + A });
   assert.equal(ok.status, 200);
-  assert.deepEqual({ ...ok.body, url: '', expiresAt: 0 }, { kind: 'section', source: 'section:' + A, name: 's0000000a-1.mp4', type: 'video/mp4', size: 100000, url: '', expiresAt: 0, maybeUnplayable: false, clipStartMs: 0, startMs: 0, endMs: 30000, section: { id: A, name: 'Asha' } });
+  assert.deepEqual({ ...ok.body, url: '', expiresAt: 0 }, { kind: 'section', source: 'section:' + A, name: 's0000000a-1.mp4', type: 'video/mp4', size: 100000, url: '', expiresAt: 0, maybeUnplayable: false, clipStartMs: 0, startMs: 0, endMs: 30000, section: { id: A, name: 'Asha' }, timeMap: { v: 1, length: 30, segs: [{ takeNo: 1, src: [0, 30000], out: 0, rate: 1 }] } });
   assert.equal(ok.body.poster, undefined);
   const r = await w.packages.stream({ sessionId: w.id, ticket: ticketOf(ok.body.url), range: 'bytes=0-99', req: {} });
   assert.equal(r.status, 206); assert.equal((await drain(r)).length, 100); assert.equal(w.st.lastDownload, 'clipA1');

@@ -94,8 +94,13 @@ enum SectionClipRules {
         if let fileID { o["fileId"] = fileID }
         return json(o)
     }
-    static func commitBody(fileID: String, size: Int64, clipStartMs: Int, lengthMs: Int) -> Data {
-        json(["fileId": fileID, "size": size, "clipStartMs": clipStartMs, "lengthMs": lengthMs])
+    /// `takeNo` adds the clip's one-segment time map (docs/specs/time-maps.md TM8): the file is `[clipStartMs, clipStartMs + lengthMs]` of
+    /// that take's clock, starting at 0. The service builds the same map from `clipStartMs` itself; this says it in the map's own words.
+    static func commitBody(fileID: String, size: Int64, clipStartMs: Int, lengthMs: Int, takeNo: Int? = nil) -> Data {
+        var o: [String: Any] = ["fileId": fileID, "size": size, "clipStartMs": clipStartMs, "lengthMs": lengthMs]
+        if let takeNo, let map = TimeMapRules.section(clipStartMs: clipStartMs, endMs: clipStartMs + lengthMs, takeNo: takeNo),
+           let obj = TimeMapRules.jsonObject(map) { o["timeMap"] = obj }
+        return json(o)
     }
     static func cancelBody(fileID: String?) -> Data { json(fileID.map { ["fileId": $0] } ?? [:]) }
 

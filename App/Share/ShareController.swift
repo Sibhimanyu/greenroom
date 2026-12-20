@@ -1129,17 +1129,18 @@ final class ShareController: ObservableObject {
         renderObserver = NotificationCenter.default.addObserver(forName: .renderFinished, object: nil, queue: .main) { [weak self] n in
             guard let file = n.object as? URL, n.userInfo?["send"] as? Bool == true, let folder = n.userInfo?["folder"] as? String else { return }
             let seconds = n.userInfo?["seconds"] as? Double
-            MainActor.assumeIsolated { self?.sendRender(file: file, folder: folder, lengthSeconds: seconds) }
+            let version = n.userInfo?["versionId"] as? String
+            MainActor.assumeIsolated { self?.sendRender(file: file, folder: folder, lengthSeconds: seconds, versionId: version) }
         }
     }
 
     /// Queues the exported video for the session's `renders/` folder as an Activity job; it survives a restart.
-    func sendRender(file: URL, folder: String, lengthSeconds: Double?) {
+    func sendRender(file: URL, folder: String, lengthSeconds: Double?, versionId: String? = nil) {
         guard let offer = renderOffer(forFolder: folder),
               let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber else { return }
         let job = RenderUploadJob(sessionID: offer.sessionID, folder: folder, file: file.path, title: offer.title,
                                   remoteName: DirectEditRules.renderFileName(localName: file.lastPathComponent, at: Date()),
-                                  size: size.int64Value, lengthSeconds: lengthSeconds)
+                                  size: size.int64Value, lengthSeconds: lengthSeconds, versionId: versionId)
         Self.updateRender(job, at: rendersURL, insert: true)
         startRender(job)
     }

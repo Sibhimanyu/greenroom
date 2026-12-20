@@ -654,6 +654,7 @@ footer a{text-decoration:none}footer a:hover{text-decoration:underline}
 .rs>*:not(.rcam){filter:blur(.32cqw)}
 .rs>.ds-l,.rs>.ds-g,.rs>.ds-big{opacity:.8}
 .rs::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.16);pointer-events:none}
+.dt.ph{background-size:cover !important;background-position:center !important;background-color:#1f4a17}
 
 /* current page in nav */
 .links a[aria-current=page]{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06)}
@@ -1085,3 +1086,17 @@ html{scroll-behavior:smooth}
 .scn-pin>*{width:100%;box-sizing:border-box}
 .wipe-foot{margin-left:auto;margin-right:auto}
 .wtag{white-space:nowrap}
+/* stock stand-in photos: blurred so people read as atmosphere behind the sharp Greenroom UI */
+.slot:has(img){background:#cfd6cb}
+.slot:has(img)::before,.slot:has(img)::after{display:none}
+.slot img{filter:blur(18px) saturate(.85) brightness(1.04);transform:scale(1.15)}
+.slot:has(img)::marker{display:none}
+/* blurred real-world photo panels behind a scene's screens */
+.wipe,.room-big,.orbit-stage{isolation:isolate}
+.pbg{position:absolute;z-index:-1;border-radius:28px;overflow:hidden;inset:-7% -5%;opacity:calc(.35 + var(--p,1) * .65)}
+.pbg .slot{position:absolute;inset:0;z-index:0}
+.room-big .pbg{inset:-9% -6% -12%}
+.orbit-stage .pbg{inset:4% 6%}
+.wipe .wtag{color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.35)}.wipe .wtag.r{color:#fff}
+.room-big .callout{z-index:3}
+@media(max-width:899px){.pbg{inset:-4% -2%;border-radius:20px}}

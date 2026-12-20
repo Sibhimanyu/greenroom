@@ -66,6 +66,10 @@ extension PackageService {
 }
 
 extension WorkDriveClient {
+    /// Stays nil on purpose (checked 2026-12-20 against the WorkDrive v1 docs, "Get team info"): the team answer has `storage_info.storage_used_in_bytes`
+    /// (used) and `license_obj.allowed_space_bytes` (allowed), but the docs never say what the allowed figure means (their sample is 0, which could be
+    /// "no limit") and no field gives free space. Guessing free = allowed - used could block every upload, so it is not done until a live answer from
+    /// a real account proves the meaning. The auto-upload check then relies on the upload failing with `ShareProblem` (storage full) instead.
     func freeBytes() async throws -> Int64? { nil }
 }
 

@@ -84,6 +84,8 @@ enum OwnSlideRules {
         var slot: Int? = nil
         /// A presenter who is connected but not the one feeding the recording and the room (its card says "Standby · not in the recording").
         var standby: Bool = false
+        /// The presenter's own name (a person), for the crew snapshot; nil on slides and when the presenter has none yet.
+        var person: String? = nil
     }
 
     /// The screen row: the presenter's screen first, then the host's own slides. Exactly one is `onAir`.
@@ -100,10 +102,11 @@ enum OwnSlideRules {
             Card(id: item.id, title: displayTitle(item.name, position: index + 1), onAir: live?.id == item.id)
         }
         guard presenters.count >= 2 else {
-            return [Card(id: presenterID, title: presenterTitle, onAir: live == nil, isPresenter: true)] + own
+            let who = presenters.first.map(\.title).flatMap { $0.isEmpty ? nil : $0 }
+            return [Card(id: presenterID, title: presenterTitle, onAir: live == nil, isPresenter: true, person: who)] + own
         }
         let cards = presenters.map { t in
-            Card(id: HotSwitchRules.role(slot: t.slot), title: t.title, onAir: live == nil && t.onAir, isPresenter: true, slot: t.slot, standby: !t.onAir)
+            Card(id: HotSwitchRules.role(slot: t.slot), title: t.title, onAir: live == nil && t.onAir, isPresenter: true, slot: t.slot, standby: !t.onAir, person: t.title)
         }
         return cards + own
     }

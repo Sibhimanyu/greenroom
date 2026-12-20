@@ -83,6 +83,15 @@ test('LT5: a synthetic stop at the last host call time, only with a take open; a
 
 const sec = (eid, take_no, take_ms, o = {}) => ({ seq: String(++q), eid, kind: 'section.start', ver: 1, cid: 'c' + q, by: { id: 'mac' }, at: 0, take_ms, end_ms: o.end_ms ?? null, take_no, data: o.data || { name: 'x' }, deleted: false });
 
+test('LT13: the auto section is named by the on-air presenter card of the Mac snapshot (slideCards), never by a generic title', () => {
+  const card = (o) => ({ id: 'presenter', title: 'Presenter\u2019s screen', onAir: true, isPresenter: true, ...o });
+  assert.strictEqual(LV.onAirName({ slideCards: [card({ name: 'Asha' })] }), 'Asha');
+  assert.strictEqual(LV.onAirName({ slideCards: [card({})] }), '', 'no person name: Part N');
+  assert.strictEqual(LV.onAirName({ slideCards: [card({ name: 'Asha', onAir: false, standby: true }), card({ id: 'presenter2', name: 'Ben' })] }), 'Ben');
+  assert.strictEqual(LV.onAirName({ slideCards: [{ id: 's1', title: 'Slide 1', onAir: true, isPresenter: false }] }), '');
+  assert.strictEqual(LV.onAirName(null), '');
+});
+
 test('LT13: an auto section opens each take (presenter name, else Part N), once per take; the Mac\'s own opening renames it', () => {
   assert.deepStrictEqual(LV.autoSectionFor({ events: [], takeNo: 2, name: '' }), { take_no: 2, take_ms: 0, name: 'Part 2', cid: 'auto-take-2' });
   assert.strictEqual(LV.autoSectionFor({ events: [], takeNo: 1, name: 'Asha' }).name, 'Asha');

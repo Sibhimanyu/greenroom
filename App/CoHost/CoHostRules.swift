@@ -722,9 +722,12 @@ enum CoHostRules {
         var thumbRev: Int
         /// Hot switch (stage-webrtc S28): a presenter who is connected but not the one on air; only present (true) then.
         var standby: Bool? = nil
+        /// The presenter's own name (the server names an auto section after the on-air presenter); only on presenter cards that have one.
+        var name: String? = nil
 
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(name, forKey: .name)
             try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(onAir, forKey: .onAir)
             try c.encode(isPresenter, forKey: .isPresenter); try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
             try c.encodeIfPresent(standby, forKey: .standby)
@@ -910,7 +913,8 @@ enum CoHostRules {
             let none = card.standby
             return SlideCard(id: card.id, title: card.title, onAir: card.onAir, isPresenter: card.isPresenter,
                              thumb: none || thumbs[key] == nil ? nil : key, thumbRev: none ? 0 : thumbs[key] ?? 0,
-                             standby: card.isPresenter && card.standby ? true : nil)
+                             standby: card.isPresenter && card.standby ? true : nil,
+                             name: card.isPresenter ? card.person : nil)
         }
         // Newest first, at most 100: a long list must still fit one snapshot.
         let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {

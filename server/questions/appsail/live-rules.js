@@ -120,11 +120,12 @@ function replaceableStop(events, takeNo) {
 }
 
 // ---- sections (LT13, LT14)
-// The on-air presenter's name from the Mac's snapshot (cards with onAir and isPresenter), or ''.
+// The on-air presenter's name from the Mac's snapshot (`slideCards`: the card with onAir and isPresenter), or ''.
+// Only the card's `name` (the person) counts: a presenter card's `title` may be the generic "Presenter's screen".
 function onAirName(state) {
-  const cards = state && Array.isArray(state.cards) ? state.cards : [];
+  const cards = state && Array.isArray(state.slideCards) ? state.slideCards : [];
   const c = cards.find((x) => x && x.onAir === true && x.isPresenter === true);
-  const n = c ? (typeof c.title === 'string' && c.title) || (typeof c.name === 'string' && c.name) || '' : '';
+  const n = c && typeof c.name === 'string' ? c.name : '';
   return SR_clean(n);
 }
 const SR_clean = (n) => L.cleanSectionName(n);

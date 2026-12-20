@@ -311,4 +311,17 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertNil(without.slideCards.first { $0.isPresenter }?.thumb)
         XCTAssertFalse(with.sameAs(R.snapshot(i, clock: nil, nowMs: 5, thumbs: [key: 5])), "a new revision is a new snapshot")
     }
+
+    func testPresenterCardCarriesThePersonsNameAndOnAirForTheServer() throws {
+        var i = input()
+        i.slideCards = [.init(id: "presenter", title: "Presenter\u{2019}s screen", onAir: true, isPresenter: true, person: "Asha"),
+                        .init(id: "s1", title: "Slide 1", onAir: false)]
+        let snap = R.snapshot(i, clock: nil, nowMs: 5, thumbs: [:])
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snap)) as? [String: Any]
+        let cards = try XCTUnwrap(json?["slideCards"] as? [[String: Any]])
+        XCTAssertEqual(cards[0]["name"] as? String, "Asha")
+        XCTAssertEqual(cards[0]["onAir"] as? Bool, true)
+        XCTAssertEqual(cards[0]["isPresenter"] as? Bool, true)
+        XCTAssertNil(cards[1]["name"], "a slide has no person")
+    }
 }

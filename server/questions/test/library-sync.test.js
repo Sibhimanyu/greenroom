@@ -155,6 +155,26 @@ test('DELETE: owner only, only from Recently deleted, removes WorkDrive then eve
   assert.deepEqual(s.notesGone, ['123456']);
 });
 
+test('DELETE: the session\'s section clips go too (rows and their own WorkDrive files); a failing WorkDrive keeps them', async () => {
+  const s = setup();
+  const id = await full(s);
+  s.backend.tables.LibSectionClip = [
+    { id: '801', session: id, file_id: 'CLIPF1', folder_id: 'SECF', state: 'ready' }, { id: '802', session: id, file_id: '', state: 'failed' },
+    { id: '803', session: 'other', file_id: 'CLIPF9', state: 'ready' },
+  ];
+  await s.call(ADA, 'POST', S(id, '/trash'));
+  assert.equal((await s.call(ADA, 'DELETE', S(id))).status, 200);
+  assert.ok(s.calls.some((c) => c.method === 'PATCH' && c.url.includes('CLIPF1')), 'the clip file was trashed in WorkDrive');
+  assert.ok(!s.calls.some((c) => c.url.includes('CLIPF9')), 'another session\'s clip is not touched');
+  assert.deepEqual(s.backend.tables.LibSectionClip.map((r) => r.id), ['803']);
+  const d = setup({ wdDown: true });
+  const id2 = await full(d);
+  d.backend.tables.LibSectionClip = [{ id: '811', session: id2, file_id: 'CLIPF2', state: 'ready' }];
+  await d.call(ADA, 'POST', S(id2, '/trash'));
+  assert.equal((await d.call(ADA, 'DELETE', S(id2))).status, 503);
+  assert.equal(d.backend.tables.LibSectionClip.length, 1, 'kept until WorkDrive says yes');
+});
+
 test('DELETE: WorkDrive unreachable keeps everything and says so; a room shared with another row keeps its ledger', async () => {
   const s = setup({ wdDown: true });
   const id = await full(s);

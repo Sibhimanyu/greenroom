@@ -384,7 +384,7 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
   // L17: everything of a session, for good. WorkDrive first (it can fail: then nothing else is touched and the purge is tried again).
   async function purgeRow({ lib, row, store, req }) {
     if (packages && packages.purgeCopy) { const bad = await packages.purgeCopy({ lib, row, req }); if (bad) return bad; }
-    else for (const t of ['LibVersion', 'LibRender', 'LibPackage']) for (const r of await lib.select(t, { session: String(row.id) })) await lib.remove(t, r.id);
+    else for (const t of ['LibVersion', 'LibRender', 'LibPackage', 'LibSectionClip']) for (const r of await lib.select(t, { session: String(row.id) })) await lib.remove(t, r.id);
     for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
     for (const g of await lib.select('LibGrant', { session: String(row.id) })) await lib.remove('LibGrant', g.id);
     // The ledger and the notes belong to the room, and a room's key is shared by every visit of it: they go only when no other session row uses them.

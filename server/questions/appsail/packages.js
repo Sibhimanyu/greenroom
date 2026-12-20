@@ -714,6 +714,18 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   // Throws when WorkDrive cannot be reached, so the session is kept and the purge tried again.
   async function purgeCopy({ lib, row, req }) {
     const pkg = await copiesOf(lib).of(row.id);
+    // Section clips (sections.md): each ready clip is a file of its own in the package's `sections/` folder. They are trashed one by one first, so a clip
+    // outside the package folder (or a session whose package row is gone) leaves nothing behind in WorkDrive; the rows go after the WorkDrive calls succeed.
+    const clips = await lib.select('LibSectionClip', { session: String(row.id) }).catch(() => []);
+    const withFile = clips.filter((c) => c.file_id);
+    if (withFile.length) {
+      const t = await owner(row, req);
+      for (const c of withFile) {
+        try { await wdJson(t, 'PATCH', `files/${c.file_id}`, { data: { attributes: { status: '51' }, type: 'files' } }); } catch (e) {
+          if (!(e instanceof PkgError && e.res.status === 404)) throw e;
+        }
+      }
+    }
     if (pkg && pkg.folder_id) {
       const t = await owner(row, req);
       try { await wdJson(t, 'PATCH', `files/${pkg.folder_id}`, { data: { attributes: { status: '51' }, type: 'files' } }); } catch (e) {
@@ -721,6 +733,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       }
       trees.delete(pkg.folder_id); versionDirs.delete(pkg.folder_id);
     }
+    for (const c of clips) await lib.remove('LibSectionClip', c.id);
     for (const v of await lib.select('LibVersion', { session: String(row.id) })) await lib.remove('LibVersion', v.id);
     for (const r of await lib.select('LibRender', { session: String(row.id) })) await lib.remove('LibRender', r.id);
     for (const p of await lib.select('LibPackage', { session: String(row.id) })) await lib.remove('LibPackage', p.id);

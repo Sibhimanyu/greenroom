@@ -1,0 +1,21 @@
+/* /join/: the crew invite page. Built on app.css (.signin-page card); tokens only (DESIGN.md). */
+.join-page .box { text-align: center; }
+.join-page .box h1 { font-size: 24px; letter-spacing: -.02em; line-height: 1.2; }
+.join-page .box h1:focus { outline: none; }
+.join-page .skeleton-line { color: var(--faint); }
+.join-page .what { margin: 18px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft2); text-align: left; display: grid; gap: 4px; }
+.join-page .what b { font-size: 16px; overflow-wrap: anywhere; }
+.join-page .what span { color: var(--body); font-size: 14px; }
+.join-page .role { display: inline-flex; align-items: center; justify-self: start; min-height: 22px; padding: 0 9px; border-radius: 999px; background: var(--lime-tint); color: var(--ink); font-size: 12.5px; font-weight: 700; margin-top: 4px; }
+.join-page .status { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 18px auto 0; font-weight: 700; color: var(--body); }
+.join-page .status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
+.join-page .status.closed::before { background: var(--faint); }
+@media (prefers-reduced-motion: no-preference) { .join-page .status.wait::before { animation: joinpulse 1.6s ease-in-out infinite; } }
+@keyframes joinpulse { 50% { opacity: .35; } }
+.join-page .note { margin-top: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-weight: 700; font-size: 14px; text-align: left; }
+.join-page .acts { display: grid; gap: 10px; margin-top: 20px; }
+.join-page .acts .btn { width: 100%; min-height: 48px; border-radius: 12px; margin: 0; }
+.join-page .acts .btn.link { border-color: transparent; background: transparent; color: var(--green-text); }
+.join-page .acts .btn.link:hover:not(:disabled) { background: var(--soft2); border-color: transparent; }
+.join-page .hint { font-weight: 400; }
+.join-page .what .cd { color: var(--green-text); font-weight: 800; }

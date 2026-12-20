@@ -8,6 +8,7 @@
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
 //   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
 //   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
+//   /api/plans/..., /api/invite/...   planned sessions and crew invites: the owner's routes and the invitee's link page and join (plans.js; crew-invites.md)
 //   /api/account/connections/... Connections: WorkDrive's state and the encrypted own-app credentials (connections.js)
 //   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
 //   /health      health check
@@ -36,6 +37,7 @@ const { makePackages } = require('./packages');
 const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
+const { makePlans } = require('./plans');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
@@ -75,7 +77,8 @@ const connections = makeConnections({ auth, libFor });
 const packages = makePackages({ libFor, workdrive, grants, auth, sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections });
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
-const library = makeLibrary({ auth, libFor, packages, publisher, grants, appendSection: (a) => cohost.appendSectionEvent(a), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
+const plans = makePlans({ auth, libFor, joinInvited: (o) => cohost.joinInvited(o), codeOfKey: (k) => cohost.codeOfKey(k) });
+const library = makeLibrary({ auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -134,6 +137,18 @@ async function api(req, res, url) {
   if (th) return thumbStream(req, res, url, th[1]);
   // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
   // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
+  // Planned sessions and crew invites (plans.js): same-origin pages and the Mac (no origin), so no CORS headers either.
+  if (url.pathname === '/api/plans' || url.pathname.startsWith('/api/plans/') || url.pathname.startsWith('/api/invite/')) {
+    const body = req.method === 'POST' ? await readBody(req, 10000) : {};
+    if (body === null) return json(res, 400, { error: 'bad request' });
+    try {
+      const r = await plans.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, store: storeFor(req), ip: clientIp(req), limits });
+      return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
+    } catch (e) {
+      console.error('api error', e && e.message ? e.message : String(e));
+      return json(res, 500, { error: 'internal error' });
+    }
+  }
   if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/') || url.pathname.startsWith('/api/connections/youtube/')) {
     // A saved edit version is the one big body (up to 2,000,000 characters of JSON text).
     const big = /^\/api\/library\/sessions\/[0-9m]+\/package\/versions\/?$/.test(url.pathname);

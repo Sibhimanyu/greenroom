@@ -130,6 +130,21 @@
   }
   const versions = [{ id: "v3", name: "Trim intro, fix camera two", by: "Meera Iyer", at: now - 40 * 60000, size: 5200 }, { id: "v2", name: "Captions added", by: "Tomas Berg", at: now - 1 * H - 20 * 60000, size: 4800 }, { id: "v1", name: "First cut", by: "Ada Lovelace", at: now - 90 * 60000, size: 4100 }];
 
+  const MIN = 60000;
+  const demoPlans = [
+    { id: "p1", title: "Studio session: launch Q&A", plannedAt: now - 42 * MIN, state: "live", sessionCode: "205236", invites: [{ id: "i1", email: "meera@example.org", role: "operator", state: "joined", mail: "sent" }, { id: "i2", email: "tomas@example.org", role: "moderator", state: "pending", mail: "sent" }] },
+    { id: "p2", title: "Optics, week 3", plannedAt: now + 25 * MIN, state: "planned", invites: [{ id: "i3", email: "maya@zoho.com", role: "operator", state: "pending", mail: "sent" }, { id: "i4", email: "raj@example.org", role: "moderator", state: "pending", mail: "not_set_up" }, { id: "i5", email: "ines@example.org", role: "moderator", state: "pending", mail: "failed" }] },
+    { id: "p6", title: "Staff briefing", plannedAt: now + 3 * H, state: "planned", invites: [{ id: "i8", email: "priya@example.org", role: "operator", state: "pending", mail: "sent" }] },
+    { id: "p3", title: "Design critique with the Lisbon team", plannedAt: now + 26 * H, state: "planned", invites: [] },
+    { id: "p7", title: "Workshop: week 5", plannedAt: now + 4 * D, state: "planned", invites: [{ id: "i9", email: "jon@example.org", role: "moderator", state: "pending", mail: "sent" }] },
+    { id: "p8", title: "Rehearsal that did not start", plannedAt: now - 20 * MIN, state: "planned", invites: [{ id: "i10", email: "meera@example.org", role: "operator", state: "pending", mail: "sent" }] },
+    { id: "p4", title: "Customer panel: retail", plannedAt: now - 30 * H, state: "planned", expired: true, invites: [{ id: "i6", email: "priya@example.org", role: "moderator", state: "expired", mail: "sent" }] },
+    { id: "p5", title: "All-hands, December", plannedAt: now - 6 * D, state: "ended", invites: [{ id: "i7", email: "meera@example.org", role: "operator", state: "joined", mail: "sent" }] },
+  ];
+  const demoInvitedTo = [
+    { id: "j1", title: "Design critique: week 4", plannedAt: now - 75 * MIN, ownerName: "Meera Iyer", role: "operator", state: "live", inviteState: "pending" },
+    { id: "j2", title: "Security briefing, Q1", plannedAt: now + 26 * H, ownerName: "Jon Ames", role: "moderator", state: "planned", inviteState: "pending" },
+  ];
   const ok = (body) => ({ status: 200, body });
   S.me = async () => ({ ...ME });
   S.signOut = async () => { location.href = "/app/signin/"; };
@@ -179,6 +194,22 @@
       }
       if (m[2] === "unshare") { people[s.id] = (people[s.id] || []).filter((x) => x.email !== data.email); return ok({ ok: true }); }
       if (m[2] === "video") { s.youtubeId = data.youtube ? VIDEO : ""; return ok({ ok: true, youtubeId: s.youtubeId }); }
+    }
+    // Planned sessions (crew-invites.md): a live plan with a joined person, a plan for tomorrow with a sent invite and one whose mail is not set up, an old one, an ended one.
+    if (p === "/api/plans" && (method || "GET") === "GET") { const up = /upcoming=1/.test(path); return ok({ plans: demoPlans.filter((x) => !up || x.state === "live" || (x.state === "planned" && !x.expired)).map((x) => ({ ...x, invites: x.invites.map((i) => ({ ...i })) })), invitedTo: demoInvitedTo.map((x) => ({ ...x })) }); }
+    if (/^\/api\/plans\/invited\/\w+\/join$/.test(p)) return { status: 200, body: { code: "205236", id: "x", cohostToken: "t", role: "operator" } };
+    if (p === "/api/plans" && method === "POST") { const x = { id: "p" + (demoPlans.length + 10), title: (data.title || "Untitled session").trim(), plannedAt: data.plannedAt || now, state: "planned", invites: [] }; demoPlans.push(x); return ok({ plan: x }); }
+    m = /^\/api\/plans\/(\w+)\/(cancel|rename|invites)(?:\/(\w+)\/(resend|revoke))?$/.exec(p);
+    if (m) {
+      const x = demoPlans.find((y) => y.id === m[1]); if (!x) return { status: 404, body: { error: "not found" } };
+      if (m[2] === "cancel") { x.state = "canceled"; return ok({ ok: true }); }
+      if (m[2] === "rename") { x.title = data.title || x.title; x.plannedAt = data.plannedAt || x.plannedAt; return ok({ plan: x }); }
+      if (m[4] === "revoke") { x.invites = x.invites.filter((i) => i.id !== m[3]); return ok({ ok: true }); }
+      if (m[4] === "resend") { const i = x.invites.find((y) => y.id === m[3]); i.mail = "not_set_up"; return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "e".repeat(64) } }); }
+      const email = String(data.email || "").trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return { status: 400, body: { error: "That does not look like an email address." } };
+      const i = { id: "i" + Date.now(), email, role: data.role || "moderator", state: "pending", mail: "not_set_up" };
+      x.invites.push(i); return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "a".repeat(64) } });
     }
     if (p === "/api/account/devices") return ok({ devices: devices.map((d) => ({ ...d })) });
     m = /^\/api\/account\/devices\/(\w+)\/revoke$/.exec(p);

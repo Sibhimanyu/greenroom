@@ -20,7 +20,9 @@
     const out = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading sessions" }));
     const liveBox = el("section", { class: "livenow", "aria-labelledby": "livenow-h" });
     liveBox.hidden = true;
-    c.append(liveBox, tools, out); c.focus({ preventScroll: true });
+    const upBox = el("div", { class: "upbox" });
+    c.append(liveBox, upBox, tools, out); c.focus({ preventScroll: true });
+    if (view === "mine") window.GreenroomUpcoming.load().then((d) => { const sec = window.GreenroomUpcoming.section(d); if (sec) upBox.replaceChildren(sec); });   // Upcoming sits under Live now, above the past sessions
     tools.hidden = true;
 
     // L11 "Live now": the sessions in progress at the top, a pulsing Live tag, and one button (Open console for the owner, Join as crew for crew).

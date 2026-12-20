@@ -64,17 +64,21 @@
     c.append(body);
     c.focus({ preventScroll: true });
 
-    const r = await S.api("/api/library/sessions");
+    const U = window.GreenroomUpcoming;
+    const [r, plansData] = await Promise.all([S.api("/api/library/sessions"), U.load()]);
+    const upcoming = U.section(plansData);
     if (r.status !== 200) { body.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     const list = r.body.sessions || [];
     const mine = R.recent(list, "mine", 6), shared = R.recent(list, "shared", 3), n = R.counts(list);
     body.replaceChildren();
     if (!list.length) {
+      if (upcoming) body.append(upcoming);
       body.append(section("Getting started"), el("div", { class: "card dashed" }, Sh.empty("film", "Your sessions will appear here",
         "Run a session in the Greenroom Mac app while you are signed in, and when it ends it shows up here with its video link, notes, questions and reactions.",
         el("a", { class: "btn primary", href: RELEASES, target: "_blank", rel: "noopener" }, "Download Greenroom for Mac"))));
       return;
     }
+    if (upcoming) body.append(upcoming);
     body.append(section("Recent sessions", n.mine ? "/app/sessions/" : null, "See all " + n.mine));
     body.append(mine.length ? el("div", { class: "grid" }, ...mine.map((s) => Sh.card(s, now))) : el("div", { class: "card dashed" }, Sh.empty("film", "Nothing of yours yet", "A session you run in the Mac app while signed in appears here.")));
     if (shared.length) { body.append(section("Shared with me", "/app/shared/", "See all " + n.shared), el("div", { class: "grid" }, ...shared.map((s) => Sh.card(s, now)))); }

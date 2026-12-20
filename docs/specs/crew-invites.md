@@ -1,4 +1,4 @@
-# Crew invites and planned sessions (I1 to I30)
+# Crew invites and planned sessions (I1 to I32)
 
 Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server and web built on branch `sibhimanyu/crew-v2-inv-server` (this file's I-numbers are what the tests cite). Mac side is a separate branch. Not deployed, not tried against the real Data Store or Catalyst Mail.
 
@@ -47,6 +47,10 @@ Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server
 - **I29** End session (the library save with `ended`) ends every live plan bound to that room code and key: state `ended`, `ended` time set. Every invite's link then says "This session has ended". A plan whose session ends unexpectedly is ended by the same save when the Mac sends it later; there is no timer.
 - **I30** One session per plan. Starting never rebinds a plan that has ended.
 
+## Countdown and what an invitee sees
+- **I31** Countdown words, one pure function `countdown(plannedAt, now, state, tzOffsetMin?)` in `plans-rules.js` (the browser's copy is `site/shared/countdown.js`; the Mac mirrors `test/plan-countdown-fixtures.json`, and the server's and the browser's functions both run that file). Calendar days are in the reader's zone. In order: `live` "Live now"; `ended` "Ended"; `canceled` "Cancelled"; already past: up to 12 hours "Due 20 min ago" or "Due 3 hours ago" (under a minute "Due now"), longer "Missed"; 10 minutes or less ahead "Starting soon"; under an hour "In 25 min"; the same calendar day "In 3 hours"; the next calendar day "Tomorrow, 4:00 PM"; later "In N days" (calendar days). The absolute date and time are shown next to it, and pages tick every 30 seconds.
+- **I32** `GET /api/plans` also answers `invitedTo`: `[{id, title, plannedAt, ownerName, role, state: 'planned'|'live', inviteState: 'pending'|'joined'}]` for plans other people made whose live invite has the signed-in account's email, still to come or live (not revoked, ended, cancelled or expired), earliest first. `id` is the invite's. `POST /api/plans/invited/<id>/join` (signed in, the invited account only; anyone else 404) is that person's own way in once it is live, with the same answer as the link's join (I17 to I23). The link's token is not needed, since the server does not keep it.
+
 ## Data Store (Development, made 2026-12-20)
 - `CrewPlan`: owner_id, owner_email, owner_name, title(120), planned_at bigint, state, session_code, session_key(90), started, ended, created, updated.
 - `CrewInvite`: plan(32), email(120), role, token_hash(64), state (pending, joined, revoked, expired), invited_by, mail_state, sent_at, joined_at, created.
@@ -54,7 +58,8 @@ Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server
 
 ## Web
 - `/join/` (`server/short-link/site/join/`): reads `#i=<token>`, shows the state and waits while `planned` (polls every 15 s, opens itself when live). Signed out: the Greenroom sign-in, then back to the same link. Joining stores `gr.cohost` in sessionStorage exactly as the crew page does and goes to `/cohost/`.
-- `/app/` gets a **Planned** page (`/app/planned/`): the owner's plans with invites, New plan, Invite, Copy link, Resend, Revoke, Cancel.
+- `/app/` gets a **Planned** page (`/app/planned/`): the owner's plans with invites, New plan, Edit (title, date and time), Invite, Copy link, Resend, Revoke, Cancel. The same plans the Mac starts: one `CrewPlan`.
+- **Upcoming** (Home and Sessions, under Live now, above the past sessions): cards with the title, date and time, the countdown, the people invited and where each is (Sent, Joined, Email not set up). A person invited to someone else's plan sees it there too: "You're invited as Operator", and Open once it is live. `/join/` shows the same countdown.
 
 ## Not covered
 Mail deliverability and sender verification (Catalyst console), a notification when someone joins, recurring plans, the Mac's sheets.

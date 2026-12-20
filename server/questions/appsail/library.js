@@ -72,7 +72,7 @@ function summary(row, mine, role, now = 0) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, clock = Date.now }) {
+function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, clock = Date.now }) {
   const sec = makeLibrarySections({ appendSection, packages });
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
@@ -122,6 +122,8 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
       if (open && num(have.ended) > 0) { delete patch.ended; delete patch.started; }
       await lib.update('LibSession', id, patch);
     } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
+    // End session ends the plan bound to this room (crew-invites.md I29): its invites' links then say the session has ended. Never stops the save.
+    if (!open && onSessionEnded && skey) { try { await onSessionEnded({ lib, me, key: skey, now }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     // The session key: a separate write, so a Data Store without the `session_key` column never stops the save above.
     if (skey && (!have || have.session_key !== skey)) { try { await lib.update('LibSession', id, { session_key: skey }); } catch (e) { console.error('library session_key not saved', e && e.message ? e.message : String(e)); } }
     // Access: the owner and every signed-in crew member (session-access.js seedCrew).

@@ -1,0 +1,189 @@
+{
+ "about": "crew-invites.md I31: countdown(plannedAt, now, state, tzOffsetMin). tzOffsetMin is Date.getTimezoneOffset() (minutes behind UTC). The Mac mirrors these cases.",
+ "cases": [
+  {
+   "name": "live",
+   "now": 1797760800000,
+   "plannedAt": 1797760500000,
+   "state": "live",
+   "tzOffsetMin": 0,
+   "expect": "Live now"
+  },
+  {
+   "name": "ended",
+   "now": 1797760800000,
+   "plannedAt": 1797757200000,
+   "state": "ended",
+   "tzOffsetMin": 0,
+   "expect": "Ended"
+  },
+  {
+   "name": "cancelled",
+   "now": 1797760800000,
+   "plannedAt": 1797764400000,
+   "state": "canceled",
+   "tzOffsetMin": 0,
+   "expect": "Cancelled"
+  },
+  {
+   "name": "49 hours ahead is two calendar days",
+   "now": 1797760800000,
+   "plannedAt": 1797937200000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "In 2 days"
+  },
+  {
+   "name": "three days",
+   "now": 1797760800000,
+   "plannedAt": 1798020000000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "In 3 days"
+  },
+  {
+   "name": "tomorrow afternoon",
+   "now": 1797760800000,
+   "plannedAt": 1797868800000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Tomorrow, 4:00 PM"
+  },
+  {
+   "name": "tomorrow just after midnight",
+   "now": 1797760800000,
+   "plannedAt": 1797811500000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Tomorrow, 12:05 AM"
+  },
+  {
+   "name": "tomorrow at noon",
+   "now": 1797760800000,
+   "plannedAt": 1797854400000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Tomorrow, 12:00 PM"
+  },
+  {
+   "name": "same day three hours",
+   "now": 1797760800000,
+   "plannedAt": 1797771600000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "In 3 hours"
+  },
+  {
+   "name": "same day one hour",
+   "now": 1797760800000,
+   "plannedAt": 1797764400000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "In 1 hour"
+  },
+  {
+   "name": "under an hour",
+   "now": 1797760800000,
+   "plannedAt": 1797762300000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "In 25 min"
+  },
+  {
+   "name": "eleven minutes",
+   "now": 1797760800000,
+   "plannedAt": 1797761460000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "In 11 min"
+  },
+  {
+   "name": "ten minutes or less",
+   "now": 1797760800000,
+   "plannedAt": 1797761400000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Starting soon"
+  },
+  {
+   "name": "right now",
+   "now": 1797760800000,
+   "plannedAt": 1797760800000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Starting soon"
+  },
+  {
+   "name": "due 20 minutes ago",
+   "now": 1797760800000,
+   "plannedAt": 1797759600000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Due 20 min ago"
+  },
+  {
+   "name": "due just now",
+   "now": 1797760800000,
+   "plannedAt": 1797760780000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Due now"
+  },
+  {
+   "name": "due 3 hours ago",
+   "now": 1797760800000,
+   "plannedAt": 1797750000000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Due 3 hours ago"
+  },
+  {
+   "name": "due 12 hours ago",
+   "now": 1797760800000,
+   "plannedAt": 1797717600000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Due 12 hours ago"
+  },
+  {
+   "name": "missed after 12 hours",
+   "now": 1797760800000,
+   "plannedAt": 1797717540000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Missed"
+  },
+  {
+   "name": "missed yesterday",
+   "now": 1797760800000,
+   "plannedAt": 1797652800000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Missed"
+  },
+  {
+   "name": "calendar days in India (UTC+5:30): next local day is tomorrow",
+   "now": 1797760800000,
+   "plannedAt": 1797849000000,
+   "state": "planned",
+   "tzOffsetMin": -330,
+   "expect": "Tomorrow, 4:00 PM"
+  },
+  {
+   "name": "calendar days in India: late evening to early morning is tomorrow",
+   "now": 1797786000000,
+   "plannedAt": 1797804000000,
+   "state": "planned",
+   "tzOffsetMin": -330,
+   "expect": "Tomorrow, 3:30 AM"
+  },
+  {
+   "name": "Los Angeles (UTC-8) morning",
+   "now": 1797760800000,
+   "plannedAt": 1797872400000,
+   "state": "planned",
+   "tzOffsetMin": 480,
+   "expect": "Tomorrow, 9:00 AM"
+  }
+ ]
+}

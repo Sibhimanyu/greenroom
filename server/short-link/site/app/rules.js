@@ -10,12 +10,42 @@
   R.NAV = [
     { id: "home", label: "Home", href: "/app/", icon: "home" },
     { id: "sessions", label: "Sessions", href: "/app/sessions/", icon: "film" },
+    { id: "planned", label: "Planned", href: "/app/planned/", icon: "calendar" },
     { id: "shared", label: "Shared with me", href: "/app/shared/", icon: "people" },
   ];
   R.ACCOUNT = { id: "account", label: "Account", href: "/app/account/", icon: "gear" };
-  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", session: "Session", account: "Account" };
+  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", planned: "Planned sessions", session: "Session", account: "Account" };
   // Which nav item is lit for a page; a session you own sits under Sessions, one shared with you under Shared with me.
   R.activeNav = (page, mine) => (page === "session" ? (mine === false ? "shared" : "sessions") : page);
+
+  // ---- planned sessions and crew invites (docs/specs/crew-invites.md I1 to I30)
+  // The tag on a plan: planned (waiting for its date or for the host to start), live, ended, cancelled; a planned one past its seven days says so.
+  R.planTag = (p) => (p.state === "live" ? { label: "Live", tone: "live" } : p.state === "ended" ? { label: "Ended", tone: "quiet" } : p.state === "canceled" ? { label: "Cancelled", tone: "quiet" } : p.expired ? { label: "Expired", tone: "warn" } : { label: "Planned", tone: "plain" });
+  R.roleName = (role) => (role === "operator" ? "Operator" : "Moderator");
+  // One invite, in words: what happened to it, whether the owner needs to copy the link, and the tone for the badge.
+  R.inviteLine = (i) => {
+    if (i.state === "joined") return { label: "Joined", tone: "ok", copy: false };
+    if (i.state === "expired") return { label: "Expired", tone: "warn", copy: false };
+    if (i.mail === "sent") return { label: "Sent", tone: "plain", copy: false };
+    if (i.mail === "failed") return { label: "Email did not send", tone: "warn", copy: true };
+    return { label: "Email not set up", tone: "warn", copy: true };
+  };
+  // "2 invited, 1 joined" for a plan's people; "Nobody invited yet" for none.
+  R.inviteSummary = (invites) => {
+    const list = (invites || []).filter((i) => i.state !== "revoked"), joined = list.filter((i) => i.state === "joined").length;
+    if (!list.length) return "Nobody invited yet";
+    return list.length + " invited" + (joined ? ", " + joined + " joined" : "");
+  };
+  // What a plan's actions are: a planned one can be invited to, renamed and cancelled; a live one only invited to; an ended or cancelled one nothing.
+  R.planActions = (p) => ({ invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: p.state === "planned", edit: p.state === "planned" });
+  // Plans in the order the page shows them: live first, then the ones still to come soonest first, then the rest newest first.
+  R.planOrder = (plans) => {
+    const rank = (p) => (p.state === "live" ? 0 : p.state === "planned" && !p.expired ? 1 : 2);
+    return plans.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? a.plannedAt - b.plannedAt : b.plannedAt - a.plannedAt));
+  };
+  // The value of a <input type="datetime-local"> for a time, and back (both in the browser's own zone).
+  R.toLocalInput = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()); };
+  R.fromLocalInput = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(v || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : null; };
 
   // ---- the demo (localhost only, like the crew page's #demo)
   R.isLocal = (hostname) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(String(hostname || ""));

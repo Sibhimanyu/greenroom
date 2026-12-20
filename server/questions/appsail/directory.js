@@ -127,7 +127,7 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     if (!/^[0-9]{3,24}$/.test(zuid)) return { status: 400, type: 'application/json', body: Buffer.from('{"error":"bad zuid"}') };
     let t; try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return { status: 409, type: 'application/json', body: Buffer.from('{"error":"connect"}') }; }
     const sfx = { us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' }[t.dc] || 'zoho.com';
-    const urls = { 1: `https://profile.${sfx}/file?fs=thumb&ID=${zuid}`, 2: `https://contacts.${sfx}/file?fs=thumb&ID=${zuid}`, 3: `${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}/photo` };
+    const urls = { 1: `https://profile.${sfx}/file?fs=thumb&ID=${zuid}`, 2: `https://contacts.${sfx}/file?fs=thumb&ID=${zuid}`, 3: `${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}/photo`, 4: `https://profile.${sfx}/api/v1/user/${zuid}/photo`, 5: `https://contacts.${sfx}/file?fs=original&ID=${zuid}` };
     if (query.try === 'keys') {
       // Which fields does Cliq give for one person? Names of the keys only, plus the values of any photo-like key (no phone numbers).
       const r = await fetchFn(`${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}?fields=all`, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` } });
@@ -138,7 +138,7 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     }
     if (query.try === 'all') {
       const rep = {};
-      for (const k of ['1', '2', '3']) {
+      for (const k of ['1', '2', '3', '4', '5']) {
         try { const r = await fetchFn(urls[k], { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` }, redirect: 'follow' }); const b = Buffer.from(await r.arrayBuffer()); rep[k] = { status: r.status, type: r.headers.get('content-type'), bytes: b.length, sha: require('node:crypto').createHash('sha1').update(b).digest('hex').slice(0, 10), host: new URL(r.url).host }; }
         catch (e) { rep[k] = { error: String(e && e.message || e).slice(0, 80) }; }
       }

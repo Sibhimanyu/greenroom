@@ -37,7 +37,7 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
       if (id === 'workdrive') {
         const link = (await lib.select('WorkDriveLink', { user_id: me.userId }))[0] || null;
         const dc = link && link.dc ? String(link.dc).toUpperCase() : '';
-        services.push({ id, name: R.NAMES[id], connected: !!link, configured: WD.readConfig(env).configured, label: link ? (dc ? 'Zoho WorkDrive · ' + dc : 'Zoho WorkDrive') : '', since: link ? Number(link.created) || 0 : 0, lastUsed: 0, comingSoon: false, ownApp: null });
+        services.push({ id, name: R.NAMES[id], connected: !!link, mail: !!link && WD.hasMailScopes(link.scopes), configured: WD.readConfig(env).configured, label: link ? (dc ? 'Zoho WorkDrive · ' + dc : 'Zoho WorkDrive') : '', since: link ? Number(link.created) || 0 : 0, lastUsed: 0, comingSoon: false, ownApp: null });
       } else {
         services.push({ id, name: R.NAMES[id], connected: false, configured: true, label: '', since: 0, lastUsed: 0, comingSoon: true, ownApp: ownAppView(id, open(await rowOf(lib, me.userId, id), me.userId, id)) });
       }

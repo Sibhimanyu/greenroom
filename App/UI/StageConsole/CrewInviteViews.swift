@@ -205,9 +205,7 @@ struct CrewInviteSheet: View {
                                    peopleModel: composerModel, send: send)
                 if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
-                if invites.contains(where: CrewInviteRules.needsHandOver) {
-                    Text(CrewInviteRules.mailNotSetUpBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
-                }
+                CrewMailBanner(invites: invites)
                 if let cap = CrewInviteRules.capWords(invites) {
                     Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -374,9 +372,7 @@ struct PlanSessionSheet: View {
             if let host = plan.host { Text("Host: \(host.shown)").font(.system(size: 12)).foregroundStyle(.secondary) }
             if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
-            if plan.invites.contains(where: CrewInviteRules.needsHandOver) {
-                Text(CrewInviteRules.mailNotSetUpBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
-            }
+            CrewMailBanner(invites: plan.invites)
             if let cap = CrewInviteRules.capWords(plan.invites) { Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             ScrollView { CrewInviteList(invites: plan.invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke) }.frame(maxHeight: 200)
             Divider()
@@ -487,4 +483,29 @@ struct CrewInviteButtonRow: View {
 func crewCopyToPasteboard(_ s: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(s, forType: .string)
+}
+
+
+/// What to say under the invites that did not go out: "Email isn't set up" for a service with no sender, or (I12) copy the link, or allow
+/// Greenroom to send from the person's own Zoho Mail, with the button that opens that permission in the browser.
+struct CrewMailBanner: View {
+    let invites: [CrewInvite]
+    @State private var problem: String?
+
+    var body: some View {
+        if invites.contains(where: CrewInviteRules.canAllowMail) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(CrewInviteRules.allowMailBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                InviteTextButton(title: CrewInviteRules.allowMailTitle, help: "Opens Zoho in your browser to let Greenroom send invites from your own Zoho Mail.") {
+                    Task {
+                        if let url = await CrewInviteClient.shared.allowMailURL() { NSWorkspace.shared.open(url); problem = nil }
+                        else { problem = CrewInviteRules.couldNotOpenAllowMail }
+                    }
+                }
+                if let problem { Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText) }
+            }
+        } else if invites.contains(where: CrewInviteRules.needsHandOver) {
+            Text(CrewInviteRules.mailNotSetUpBanner).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 }

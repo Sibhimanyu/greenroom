@@ -47,7 +47,7 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
-function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mail = catalystMail, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
+function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
   const live = (p) => p.state === 'live';
 
   // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
@@ -103,8 +103,8 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     if (!host) return err(400, 'That does not look like an email address for the host.');
     const plan = { ...base, planned_at: at, state: 'planned', host_email: host.email, host_name: host.name, started_by: '' };
     const r = await lib.insert('CrewPlan', plan);
-    const hostMail = host.email ? await sendHostMail({ req, plan, me, host }) : undefined;
-    return out(200, { plan: view({ ...plan, id: r.id }, [], now), ...(hostMail ? { hostMail } : {}) });
+    const hm = host.email ? await sendHostMail({ req, plan, me, host }) : undefined;
+    return out(200, { plan: view({ ...plan, id: r.id }, [], now), ...hostMailOf(hm) });
   }
 
   async function list({ lib, me, query, now }) {
@@ -160,26 +160,33 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     return out(200, answer);
   }
 
+  // I12 / I35: who the mail comes from. 1. the inviter's own Zoho Mail (their token has the Mail scopes): 'sent' + the address.
+  // 2. Catalyst Mail from MAIL_FROM (the fixed sender) when 1 is not possible or failed. 3. nothing: 'needs_mail' (no Mail scopes; the person can allow
+  // it) or 'failed' (Zoho Mail was tried and failed and there is no fixed sender). Never logs tokens or bodies.
+  async function deliver({ req, me, to, content, what }) {
+    let own = { status: 'no_scope' };
+    if (inviterMail) { try { own = await inviterMail({ req, me, to, subject: content.subject, html: content.html }); } catch (_) { own = { status: 'failed' }; } }
+    if (own.status === 'sent') return { mail: 'sent', mailFrom: own.from || '' };
+    const from = mailFrom();
+    if (from) {
+      try { await mail({ req, from, to, ...content }); return { mail: 'sent' }; }
+      catch (e) { console.error(what + ' mail not sent', e && e.message ? e.message : String(e)); return { mail: 'failed' }; }
+    }
+    return { mail: own.status === 'failed' ? 'failed' : 'needs_mail' };
+  }
+
   async function send({ req, plan, row, token, sendMail, me }) {
     const o = origin(req);
     const link = R.linkFor(o, token);
     if (!sendMail) return { link, mail: 'not_set_up' };
-    const from = mailFrom();
-    if (!from) return { link, mail: 'not_set_up' };   // I12
-    try {
-      await mail({ req, from, to: row.email, ...R.mailFor({ ownerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), role: row.role, link }) });
-      return { link, mail: 'sent' };
-    } catch (e) { console.error('invite mail not sent', e && e.message ? e.message : String(e)); return { link, mail: 'failed' }; }
+    const r = await deliver({ req, me, to: row.email, what: 'invite', content: R.mailFor({ ownerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), role: row.role, link }) });
+    return { link, ...r };
   }
 
-  // I35: the host is told. Soft like the invite mail: 'sent' | 'not_set_up' | 'failed'.
+  const hostMailOf = (hm) => (hm ? { hostMail: hm.mail, ...(hm.mailFrom ? { hostMailFrom: hm.mailFrom } : {}) } : {});
+  // I35: the host is told. Soft like the invite mail: 'sent' | 'needs_mail' | 'failed' (+ hostMailFrom when it left from the planner's own Zoho Mail).
   async function sendHostMail({ req, plan, me, host }) {
-    const from = mailFrom();
-    if (!from) return 'not_set_up';
-    try {
-      await mail({ req, from, to: host.email, ...R.hostMailFor({ plannerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), link: origin(req).replace(/\/+$/, '') + '/app/scheduled/' }) });
-      return 'sent';
-    } catch (e) { console.error('host mail not sent', e && e.message ? e.message : String(e)); return 'failed'; }
+    return deliver({ req, me, to: host.email, what: 'host', content: R.hostMailFor({ plannerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), link: origin(req).replace(/\/+$/, '') + '/app/scheduled/' }) });
   }
 
   async function invite({ lib, me, plan, body, req, now }) {
@@ -201,7 +208,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       row = { plan: String(plan.id), email, ...patch, state: 'pending', invited_by: String(me.userId), sent_at: sent.mail === 'sent' ? now : 0, joined_at: 0, created: now };
       row.id = (await lib.insert('CrewInvite', row)).id;
     }
-    return out(200, { invite: R.publicInvite(row, { link: sent.link }) });
+    return out(200, { invite: R.publicInvite(row, { link: sent.link, mailFrom: sent.mailFrom }) });
   }
 
   async function resend({ lib, me, plan, row, req, now }) {
@@ -212,7 +219,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     const sent = await send({ req, plan, row, token, sendMail: true, me });
     const patch = { token_hash: R.hashToken(token), mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}), ...(row.state === 'expired' ? { state: 'pending' } : {}) };
     await lib.update('CrewInvite', row.id, patch);
-    return out(200, { invite: R.publicInvite({ ...row, ...patch }, { link: sent.link }) });
+    return out(200, { invite: R.publicInvite({ ...row, ...patch }, { link: sent.link, mailFrom: sent.mailFrom }) });
   }
 
   async function ownerRoutes({ method, parts, req, headers, query, body, store, now }) {
@@ -258,8 +265,8 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       }
       await lib.update('CrewPlan', plan.id, patch);
       const next = { ...plan, ...patch };
-      const hostMail = host && host.email && host.email !== R.normEmail(plan.host_email) ? await sendHostMail({ req, plan: next, me, host }) : undefined;   // told when it is a new host
-      return out(200, { plan: view(next, await invitesOf(lib, plan), now), ...(hostMail ? { hostMail } : {}) });
+      const hm = host && host.email && host.email !== R.normEmail(plan.host_email) ? await sendHostMail({ req, plan: next, me, host }) : undefined;   // told when it is a new host
+      return out(200, { plan: view(next, await invitesOf(lib, plan), now), ...hostMailOf(hm) });
     }
     if (sub === 'start' && parts.length === 2) {
       const room = await roomFor({ store, code: body.code, headers });

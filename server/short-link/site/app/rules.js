@@ -28,7 +28,16 @@
     if (i.state === "expired") return { label: "Expired", tone: "warn", copy: false };
     if (i.mail === "sent") return { label: "Sent", tone: "plain", copy: false };
     if (i.mail === "failed") return { label: "Email did not send", tone: "warn", copy: true };
+    if (i.mail === "needs_mail") return { label: "Email not sent", tone: "warn", copy: true };
     return { label: "Email not set up", tone: "warn", copy: true };
+  };
+  // I12: what to tell the person who just invited, and whether to offer "Allow Greenroom to send from your Zoho Mail" (needs_mail only).
+  R.MAIL_ALLOW_PATH = "/api/workdrive/connect?mail=1";
+  R.mailResult = (i, wanted) => {
+    if (i.mail === "sent") return { text: i.mailFrom ? "Sent from " + i.mailFrom + " to " + i.email + "." : "Email sent to " + i.email + ".", allow: false };
+    if (i.mail === "failed") return { text: "The email did not go out. Copy the link and send it yourself.", allow: false };
+    if (i.mail === "needs_mail") return { text: "Copy the link and send it yourself, or allow Greenroom to send invites from your Zoho Mail.", allow: true };
+    return { text: wanted ? "Email is not set up on this server yet. Copy the link and send it yourself." : "Not emailed. Copy the link and send it yourself.", allow: false };
   };
   // "2 invited, 1 joined" for a plan's people; "Nobody invited yet" for none.
   R.inviteSummary = (invites) => {

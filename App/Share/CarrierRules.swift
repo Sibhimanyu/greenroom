@@ -15,6 +15,8 @@ struct CarrierStatus: Equatable {
     var connected: Bool
     /// The Zoho data centre ("in", "us"...), once connected.
     var region: ZohoRegion?
+    /// The account allowed Greenroom to send from its own Zoho Mail (crew invites, I12).
+    var mail: Bool = false
 }
 
 /// A short-lived WorkDrive access token for this Mac (`GET /api/workdrive/token`). It is for the Mac's OWN WorkDrive.
@@ -101,7 +103,7 @@ enum CarrierRules {
     static func decodeStatus(_ data: Data) -> CarrierStatus? {
         guard let o = object(data), let configured = o["configured"] as? Bool else { return nil }
         return CarrierStatus(configured: configured, connected: o["connected"] as? Bool ?? false,
-                             region: (o["dc"] as? String).flatMap { ZohoRegion(location: $0) })
+                             region: (o["dc"] as? String).flatMap { ZohoRegion(location: $0) }, mail: o["mail"] as? Bool ?? false)
     }
 
     static func decodeToken(_ data: Data, now: Date) -> CarrierToken? {

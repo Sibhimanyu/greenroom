@@ -43,6 +43,10 @@ test('list: three services, workdrive state, zoom and youtube coming soon', asyn
   r = await s.web(ADA, 'GET', P);
   assert.equal(wd().connected, true); assert.equal(wd().since, 5); assert.match(wd().label, /IN/);
   assert.ok(!JSON.stringify(r.body).includes('RT-SECRET'));
+  assert.equal(wd().mail, false);
+  await s.lib.update('WorkDriveLink', (await s.lib.select('WorkDriveLink', {}))[0].id, { scopes: 'WorkDrive.files.ALL,ZohoMail.accounts.READ,ZohoMail.messages.CREATE' });
+  r = await s.web(ADA, 'GET', P);
+  assert.equal(wd().mail, true);
   r = await s.web(BOB, 'GET', P);
   assert.equal(r.body.services[2].connected, false);
 });

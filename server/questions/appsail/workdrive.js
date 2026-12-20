@@ -152,7 +152,8 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     const c = cfg();
     if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
     const q = query || {};
-    const userId = R.verifyTicket(q.state, env, clock());
+    const st = R.stateId(R.verifyTicket(q.state, env, clock()));
+    const userId = st.userId;
     if (!userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
     if (q.error) {
       const text = `${q.error} ${q.error_description || ''}`;
@@ -177,7 +178,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     try {
       const lib = libFor(req);
       const have = await linkOf(lib, userId);
-      const row = { user_id: String(userId), dc: dcFinal, refresh_token: blob, scopes: R.SCOPES, updated: now };
+      const row = { user_id: String(userId), dc: dcFinal, refresh_token: blob, scopes: R.scopesFor(st.mail), updated: now };
       if (have) await lib.update('WorkDriveLink', have.id, row); else await lib.insert('WorkDriveLink', { ...row, created: now });
       // Who they are: the Greenroom email (this browser's sign-in when it is theirs, else the Mac's device record) and the Zoho identity.
       let mine = '';
@@ -188,7 +189,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
       await connectedNow(lib, userId, (got && got.email) || mine, req);
     } catch (e) { console.error('workdrive store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false); }
     cache.delete(String(userId));
-    return page('WorkDrive is connected', 'Greenroom can now save and share your sessions through your WorkDrive.', true);
+    return page('WorkDrive is connected', st.mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.', true);
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {} }) {
@@ -202,14 +203,18 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
         let userId = query.t ? R.verifyTicket(query.t, env, clock()) : null;
         if (query.t && !userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
+        const askMail = query.mail === '1';
         if (!userId) {
           const me = await auth.userFor(req);
-          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/workdrive/connect') };
+          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/workdrive/connect' + (askMail ? '?mail=1' : '')) };
           userId = me.userId;
         }
+        // A reconnect never silently drops Mail: someone who already allowed it keeps being asked for it.
+        let mail = askMail;
+        if (!mail) { try { const have = await linkOf(libFor(req), userId); mail = !!(have && R.hasMailScopes(have.scopes)); } catch (_) { /* plain connect */ } }
         const origin = R.originOf(headers, env);
-        const state = R.signTicket(userId, env, clock());
-        return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state }) };
+        const state = R.signTicket(String(userId) + (mail ? R.MAIL_MARK : ''), env, clock());
+        return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state, extra: mail ? R.MAIL_SCOPES : '' }) };
       }
       const me = await auth.userFor(req);
       if (!me) return err(401, 'Sign in first.');
@@ -217,14 +222,14 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         const lib = libFor(req);
         const link = await linkOf(lib, me.userId);
         if (link) await fillLater(lib, me, link, req);
-        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0 } : {}), ...(link && link.scopes !== undefined && !require('./grant-rules').hasSharingScopes(link.scopes) ? { needsReconnect: true } : {}) });
+        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0, mail: R.hasMailScopes(link.scopes) } : {}), ...(link && link.scopes !== undefined && !require('./grant-rules').hasSharingScopes(link.scopes) ? { needsReconnect: true } : {}) });
       }
       if (route === 'connect' && method === 'POST') {
         if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden');
         if (!c.configured) return err(503, NOT_SET_UP, 'not_configured');
         const origin = R.originOf(headers, env);
         if (!origin) return err(400, 'bad request');
-        return out(200, { url: origin + '/api/workdrive/connect?t=' + R.signTicket(me.userId, env, clock()) });
+        return out(200, { url: origin + '/api/workdrive/connect?t=' + R.signTicket(me.userId, env, clock()) + (query.mail === '1' ? '&mail=1' : '') });
       }
       if (route === 'token' && method === 'GET') {
         if (!me.deviceId) return err(403, 'forbidden');   // a Mac's device token only (W167): a web cookie never reads a WorkDrive token

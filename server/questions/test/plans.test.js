@@ -41,7 +41,7 @@ const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251
 const noTimers = () => ({ unref() {} });
 
 // A live room, Ada's open LibSession row for it, the cohost module, the library with the plans hook, and the plans routes with a mail stub.
-async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false } = {}) {
+async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = null } = {}) {
   const store = fakeStore(), cache = makeViewCache();
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
@@ -55,7 +55,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false } = {}) 
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   const mails = [];
   const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
-  const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), codeOfKey: (k) => cohost.codeOfKey(k), mail, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
+  const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), codeOfKey: (k) => cohost.codeOfKey(k), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
   removed = (o) => plans.onRemoved({ ...o, lib });
   const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o) });
   const T = Date.now();
@@ -137,11 +137,11 @@ test('I8 I9 I12 an invite: link in the answer once, only a hash stored, mail sen
   assert.equal((await c.lib.select('CrewInvite', {})).length, 1);
 });
 
-test('mail not set up: MAIL_FROM unset gives not_set_up, and the invite still works by link', async () => {
+test('mail not set up: MAIL_FROM unset and no Zoho Mail scopes gives needs_mail, and the invite still works by link', async () => {
   const c = await setup({ mailFrom: '' });
   const room = await c.startRoom();
   const inv = await c.invite(room.id, 'maya@zoho.com');
-  assert.equal(inv.mail, 'not_set_up');
+  assert.equal(inv.mail, 'needs_mail');
   assert.equal(c.mails.length, 0);
   const j = await join(c, MAYA, c.tokenOf(inv.link));
   assert.equal(j.status, 200); assert.equal(j.body.role, 'operator');
@@ -456,7 +456,7 @@ test('I34 I35 a plan has a Host: default the planner, set by email, the host is 
   assert.ok(!/\u2014/.test(m.text + m.subject));
   // soft: no sender set up
   const d = await setup({ mailFrom: '' });
-  assert.equal((await withHost(d)).hostMail, 'not_set_up');
+  assert.equal((await withHost(d)).hostMail, 'needs_mail');
   const e = await setup({ mailThrows: true });
   const soft = await withHost(e);
   assert.equal(soft.hostMail, 'failed'); assert.equal(soft.plan.host.email, 'meera@zoho.com');
@@ -556,4 +556,43 @@ test('I37 a planner who starts their own session gets no extra row', async () =>
   assert.equal(rows.filter((a) => a.email === 'ada@x.org').length, 1);
   assert.equal(rows.find((a) => a.email === 'ada@x.org').role, 'owner');
   assert.equal((await c.lib.select('CrewPlan', { id: room.id }))[0].state, 'ended');
+});
+
+// I12 / I35: from the inviter's own Zoho Mail, then the fixed sender, then needs_mail.
+const ownMail = (answer) => ({ calls: [], answer });
+test('I12 an invite goes out from the inviter\'s own Zoho Mail when their token has the Mail scopes', async () => {
+  const own = ownMail(() => ({ status: 'sent', from: 'ada@x.org' }));
+  const c = await setup({ own });
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  assert.equal(inv.mail, 'sent'); assert.equal(inv.mailFrom, 'ada@x.org');
+  assert.equal(c.mails.length, 0, 'the fixed sender was not used');
+  assert.equal(own.calls[0].to, 'maya@zoho.com'); assert.equal(own.calls[0].me.email, 'ada@x.org');
+  assert.ok(own.calls[0].html.includes(inv.link.replace(/&/g, '&amp;')) || own.calls[0].html.includes(inv.link));
+  assert.equal((await c.pcall(ADA, 'GET', '/api/plans')).body.plans.find((p) => p.id === room.id).invites[0].mail, 'sent');
+});
+test('I12 their own mail failing falls back to the fixed sender, else failed', async () => {
+  const c = await setup({ own: ownMail(() => ({ status: 'failed' })) });
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  assert.equal(inv.mail, 'sent'); assert.ok(!('mailFrom' in inv)); assert.equal(c.mails.length, 1);
+  const d = await setup({ mailFrom: '', own: ownMail(() => ({ status: 'failed' })) });
+  assert.equal((await d.invite((await d.startRoom()).id, 'maya@zoho.com')).mail, 'failed');
+  const t = await setup({ mailFrom: '', own: ownMail(() => { throw new Error('boom'); }) });
+  assert.equal((await t.invite((await t.startRoom()).id, 'maya@zoho.com')).mail, 'failed');
+});
+test('I12 no Mail scopes: the fixed sender when set, else needs_mail; send:false stays not_set_up', async () => {
+  const a = await setup({ own: ownMail(() => ({ status: 'no_scope' })) });
+  assert.equal((await a.invite((await a.startRoom()).id, 'maya@zoho.com')).mail, 'sent'); assert.equal(a.mails.length, 1);
+  const b = await setup({ mailFrom: '', own: ownMail(() => ({ status: 'no_scope' })) });
+  const room = await b.startRoom();
+  assert.equal((await b.invite(room.id, 'maya@zoho.com')).mail, 'needs_mail');
+  assert.equal((await b.pcall(ADA, 'POST', `/api/plans/${room.id}/invites`, { email: 'raj@zoho.com', send: false })).body.invite.mail, 'not_set_up');
+});
+test('I35 the host mail goes from the planner\'s own Zoho Mail too', async () => {
+  const own = ownMail(() => ({ status: 'sent', from: 'ada@x.org' }));
+  const c = await setup({ mailFrom: '', own });
+  const made = await withHost(c);
+  assert.equal(made.hostMail, 'sent'); assert.equal(made.hostMailFrom, 'ada@x.org');
+  assert.equal(own.calls[0].to, 'meera@zoho.com');
 });

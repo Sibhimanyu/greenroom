@@ -19,6 +19,13 @@ const ENTRY_ACCOUNTS = 'https://accounts.zoho.com';
 // The sharing scopes (grants.js shares a session folder to Can edit people, lists and removes those permissions) joined in 2026-12-19: a link
 // made before has no `scopes` containing them, so its owner connects again (grant-rules.js hasSharingScopes).
 const SCOPES = 'WorkDrive.users.READ,WorkDrive.team.READ,WorkDrive.files.ALL,WorkDrive.files.sharing.CREATE,WorkDrive.files.sharing.READ,WorkDrive.files.sharing.DELETE,ZohoFiles.files.ALL,ZohoCliq.Users.READ';
+// Opt-in (crew-invites.md I12): send invites from the person's own Zoho Mail. Asked for only with connect?mail=1, so an org that blocks Mail never breaks WorkDrive.
+const MAIL_SCOPES = 'ZohoMail.accounts.READ,ZohoMail.messages.CREATE';
+const hasMailScopes = (scopes) => { const have = String(scopes || '').split(/[\s,]+/); return MAIL_SCOPES.split(',').every((x) => have.includes(x)); };
+const scopesFor = (mail) => (mail ? SCOPES + ',' + MAIL_SCOPES : SCOPES);
+// The sign-in state carries the mail wish: '<userId>' or '<userId>~m'.
+const MAIL_MARK = '~m';
+const stateId = (v) => { const s = String(v || ''); return s.endsWith(MAIL_MARK) ? { userId: s.slice(0, -MAIL_MARK.length), mail: true } : { userId: s, mail: false }; };
 const TICKET_TTL_MS = 10 * 60 * 1000;
 
 // The data centre named by an accounts-server / api_domain URL or host, '' when it is none we know. Longest suffix wins (zoho.com.au before zoho.com).
@@ -70,10 +77,11 @@ function originOf(headers, env) {
   return (proto === 'http' || proto === 'https' ? (local ? proto : 'https') : local ? 'http' : 'https') + '://' + host;
 }
 const redirectUri = (origin) => origin + '/api/workdrive/callback';
-function authUrl({ clientId, origin, state }) {
-  const q = new URLSearchParams({ scope: SCOPES, client_id: clientId, response_type: 'code', redirect_uri: redirectUri(origin), access_type: 'offline', prompt: 'consent', state });
+function authUrl({ clientId, origin, state, extra = '' }) {
+  if (extra && extra !== MAIL_SCOPES) throw new Error('unknown extra scopes');
+  const q = new URLSearchParams({ scope: extra ? SCOPES + ',' + extra : SCOPES, client_id: clientId, response_type: 'code', redirect_uri: redirectUri(origin), access_type: 'offline', prompt: 'consent', state });
   return ENTRY_ACCOUNTS + '/oauth/v2/auth?' + q.toString();
 }
 const looksLikeAdminBlock = (t) => /restricted|administrator|admin has|not allowed by|blocked by/i.test(String(t || ''));
 
-module.exports = { deriveKey, DCS, ENTRY_ACCOUNTS, SCOPES, TICKET_TTL_MS, dcFromHost, resolveDc, hostsFor, encryptToken, decryptToken, signTicket, verifyTicket, readConfig, originOf, redirectUri, authUrl, looksLikeAdminBlock };
+module.exports = { deriveKey, DCS, ENTRY_ACCOUNTS, SCOPES, MAIL_SCOPES, hasMailScopes, scopesFor, stateId, MAIL_MARK, TICKET_TTL_MS, dcFromHost, resolveDc, hostsFor, encryptToken, decryptToken, signTicket, verifyTicket, readConfig, originOf, redirectUri, authUrl, looksLikeAdminBlock };

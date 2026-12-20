@@ -20,6 +20,8 @@ final class CarrierRulesTests: XCTestCase {
         let s = CarrierRules.decodeStatus(d(#"{"configured":true,"connected":true,"dc":"in"}"#))
         XCTAssertEqual(s, CarrierStatus(configured: true, connected: true, region: .in))
         XCTAssertEqual(CarrierRules.decodeStatus(d(#"{"configured":false,"connected":false}"#))?.region, nil)
+        XCTAssertEqual(CarrierRules.decodeStatus(d(#"{"configured":true,"connected":true,"dc":"in","mail":true}"#))?.mail, true)
+        XCTAssertEqual(s?.mail, false)
         XCTAssertNil(CarrierRules.decodeStatus(d("[]")))
         let now = Date(timeIntervalSince1970: 100)
         let t = CarrierRules.decodeToken(d(#"{"accessToken":"A","expiresIn":3600,"dc":"eu"}"#), now: now)

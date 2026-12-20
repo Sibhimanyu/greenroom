@@ -225,10 +225,14 @@ final class ShareController: ObservableObject {
     }
 
     /// Asks the service whether this account has connected WorkDrive. Signed out of Greenroom reads as not connected.
+    /// Whether the account allowed sending invites from its own Zoho Mail (read with the status).
+    @Published private(set) var mailAllowed = false
+
     func refreshConnection() async {
         guard AccountStore.shared.isSignedIn else { connection = .unknown; return }
         do {
             let s = try await carrier.status()
+            mailAllowed = s.connected && s.mail
             if !s.configured { connection = .notSetUp }
             else if s.connected {
                 let was = isConnected
@@ -244,7 +248,10 @@ final class ShareController: ObservableObject {
     }
 
     /// "Connect WorkDrive": opens Zoho's consent page in the browser (through the service) and waits for it to finish.
-    func connectWorkDrive() {
+    /// "Allow" under "Send invites from my Zoho Mail": the same connect page, asking for the Mail permission too.
+    func allowZohoMail() { connectWorkDrive(mail: true) }
+
+    func connectWorkDrive(mail: Bool = false) {
         guard connectTask == nil, AccountStore.shared.isSignedIn else { return }
         problem = nil
         connection = .connecting
@@ -252,7 +259,7 @@ final class ShareController: ObservableObject {
             guard let self else { return }
             defer { connectTask = nil }
             do {
-                let url = try await carrier.connectURL()
+                let url = try await carrier.connectURL(mail: mail)
                 NSWorkspace.shared.open(url)
             } catch {
                 let p = ShareProblemRules.map(error: error)
@@ -265,8 +272,9 @@ final class ShareController: ObservableObject {
             while !Task.isCancelled, Date() < deadline {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 if Task.isCancelled { return }
-                if let s = try? await carrier.status(), s.connected {
+                if let s = try? await carrier.status(), s.connected, !mail || s.mail {
                     connection = .connected(s.region)
+                    mailAllowed = s.mail
                     CoordinatorController.sessionLog("WorkDrive: connected (\(s.region?.rawValue ?? "?")).")
                     await flushPendingVersions()
                     await resumeRenders()

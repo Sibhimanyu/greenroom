@@ -122,13 +122,14 @@ function cleanHost(v, plannerEmail) {
 const isHost = (plan, user) => !!plan && !!plan.host_email && normEmail(plan.host_email) === normEmail(user && user.email);
 const isPlanner = (plan, user) => !!plan && String(plan.owner_id) === String(user && user.userId);
 
-const mailState = (v) => (v === 'sent' || v === 'failed' ? v : 'not_set_up');
+const mailState = (v) => (v === 'sent' || v === 'failed' || v === 'needs_mail' ? v : 'not_set_up');
 // What a route says about one invite. `live` (a plan that is running) adds the state words the Mac shows ("joined").
-function publicInvite(row, { link = null } = {}) {
+function publicInvite(row, { link = null, mailFrom = '' } = {}) {
   return {
     id: String(row.id), email: row.email, role: row.role,
     state: row.state === 'joined' || row.state === 'revoked' || row.state === 'expired' ? row.state : 'pending',
     mail: mailState(row.mail_state),
+    ...(mailFrom && row.mail_state === 'sent' ? { mailFrom } : {}),
     ...(link ? { link } : {}),
   };
 }

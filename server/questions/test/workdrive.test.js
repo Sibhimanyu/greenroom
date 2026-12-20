@@ -88,7 +88,7 @@ test('callback: exchanges the code with the secret, stores the refresh token ENC
   // Connecting again updates the one row.
   await connected(s);
   assert.equal(s.backend.tables.WorkDriveLink.length, 1);
-  assert.deepEqual((await s.call(ADA, 'GET', '/api/workdrive/status')).body, { configured: true, connected: true, dc: 'in', since: s.backend.tables.WorkDriveLink[0].created });
+  assert.deepEqual((await s.call(ADA, 'GET', '/api/workdrive/status')).body, { configured: true, connected: true, dc: 'in', since: s.backend.tables.WorkDriveLink[0].created, mail: false });
 });
 
 test('callback failures are plain: bad or old state, a host we do not know, admin block, cancel, refused code, not configured', async () => {
@@ -158,4 +158,36 @@ test('tokenFor gives the server-side hosts and refuses with a WdError when not c
   await connected(s);
   const t = await s.wd.tokenFor('1', { headers: {} });
   assert.equal(t.accessToken, 'AT1'); assert.equal(t.api, 'https://www.zohoapis.in'); assert.equal(t.upload, 'https://upload.zoho.in'); assert.equal(t.download, 'https://download.zoho.in');
+});
+
+// crew-invites.md I12: Mail is opt-in and a reconnect never drops it.
+const scopeOf = (redirect) => new URL(redirect).searchParams.get('scope');
+const stateOf = (redirect) => R.stateId(R.verifyTicket(new URL(redirect).searchParams.get('state'), ENV, 1_700_000_000_000));
+test('connect?mail=1 asks for the Mail scopes too; plain connect does not; the state carries the wish', async () => {
+  const s = setup({ fetchImpl: tokenAnswer() });
+  const plain = await s.call(ADA, 'GET', '/api/workdrive/connect');
+  assert.equal(scopeOf(plain.redirect), R.SCOPES); assert.deepEqual(stateOf(plain.redirect), { userId: '1', mail: false });
+  const mail = await s.call(ADA, 'GET', '/api/workdrive/connect', { query: { mail: '1' } });
+  assert.equal(scopeOf(mail.redirect), R.SCOPES + ',' + R.MAIL_SCOPES); assert.deepEqual(stateOf(mail.redirect), { userId: '1', mail: true });
+  const out = await s.call(null, 'GET', '/api/workdrive/connect', { query: { mail: '1' } });
+  assert.equal(decodeURIComponent(out.redirect), '/app/signin/?next=/api/workdrive/connect?mail=1');
+  const post = await s.call(ADA, 'POST', '/api/workdrive/connect', { headers: PAGE, query: { mail: '1' } });
+  const u = new URL(post.body.url); assert.equal(u.searchParams.get('mail'), '1');
+  const go = await s.call(null, 'GET', '/api/workdrive/connect', { query: { t: u.searchParams.get('t'), mail: '1' } });
+  assert.equal(scopeOf(go.redirect), R.SCOPES + ',' + R.MAIL_SCOPES);
+});
+test('the callback stores the Mail scopes only when asked; status and connections say so; a plain reconnect keeps Mail', async () => {
+  const s = setup({ fetchImpl: tokenAnswer() });
+  await connected(s);
+  assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.SCOPES);
+  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/status')).body.mail, false);
+  const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
+  const r = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C2', state: t, 'accounts-server': 'https://accounts.zoho.in' } });
+  assert.match(r.html, /Zoho Mail/);
+  assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.scopesFor(true)); assert.equal(s.backend.tables.WorkDriveLink.length, 1);
+  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/status')).body.mail, true);
+  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/connect')).status, 302);
+  const again = await s.call(ADA, 'GET', '/api/workdrive/connect');
+  assert.equal(scopeOf(again.redirect), R.SCOPES + ',' + R.MAIL_SCOPES, 'a reconnect without mail=1 keeps asking for Mail');
+  assert.deepEqual(stateOf(again.redirect), { userId: '1', mail: true });
 });

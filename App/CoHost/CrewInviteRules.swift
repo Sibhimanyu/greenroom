@@ -21,12 +21,14 @@ enum CrewInviteRules {
         var role: String
         /// `pending`, `joined`, `revoked` or `expired`.
         var state: String
-        /// `sent`, `not_set_up` or `failed`; nil when the service said nothing.
+        /// `sent`, `not_set_up`, `needs_mail` or `failed`; nil when the service said nothing.
         var mail: String?
         /// The link, which the service shows only right after creating or resending an invite.
         var link: String?
         /// A name, when the person has joined and the service knows it.
         var name: String?
+        /// The address the email left from, when it went out from the inviter's own Zoho Mail (shown only in the answer to the invite).
+        var mailFrom: String? = nil
     }
 
     struct Plan: Equatable, Identifiable {
@@ -118,7 +120,7 @@ enum CrewInviteRules {
         guard let id = string(o["id"]), let email = string(o["email"]) else { return nil }
         let role = string(o["role"]) == roleOperator ? roleOperator : roleModerator
         return Invite(id: id, email: email, role: role, state: string(o["state"]) ?? "pending",
-                      mail: string(o["mail"] ?? o["mailState"] ?? o["mail_state"]), link: string(o["link"]), name: string(o["name"]))
+                      mail: string(o["mail"] ?? o["mailState"] ?? o["mail_state"]), link: string(o["link"]), name: string(o["name"]), mailFrom: string(o["mailFrom"]))
     }
 
     /// A plan the account hosts but did not plan: `{id, title, plannedAt, state, ownerName, invites, canStart}`.
@@ -295,6 +297,7 @@ enum CrewInviteRules {
             switch i.mail {
             case "sent": return "Sent"
             case "not_set_up": return "Email not set up"
+            case "needs_mail": return "Email not sent"
             case "failed": return "Email did not send"
             default: return "Invited"
             }
@@ -302,7 +305,18 @@ enum CrewInviteRules {
     }
 
     /// Whether the state asks the host to hand the link over themselves.
-    static func needsHandOver(_ i: Invite) -> Bool { i.state == "pending" && (i.mail == "not_set_up" || i.mail == "failed") }
+    static func needsHandOver(_ i: Invite) -> Bool { i.state == "pending" && (i.mail == "not_set_up" || i.mail == "failed" || i.mail == "needs_mail") }
+    /// The invite could go out from the inviter's own Zoho Mail if they allowed it (I12).
+    static func canAllowMail(_ i: Invite) -> Bool { i.state == "pending" && i.mail == "needs_mail" }
+    static let allowMailPath = "/api/workdrive/connect?mail=1"
+    static let allowMailBanner = "Copy the link and send it yourself, or allow Greenroom to send invites from your Zoho Mail."
+    static let allowMailTitle = "Allow Zoho Mail"
+    static let couldNotOpenAllowMail = "Could not open the page to allow Zoho Mail. Try again."
+    /// "Sent from ada@x.org" for the mail that left from the inviter's own address; nil otherwise.
+    static func sentFromLine(_ invites: [Invite]) -> String? {
+        let from = Array(Set(invites.filter { $0.mail == "sent" }.compactMap { ($0.mailFrom ?? "").isEmpty ? nil : $0.mailFrom })).sorted()
+        return from.isEmpty ? nil : "Sent from \(from.joined(separator: ", "))"
+    }
     static func canCopyLink(_ i: Invite) -> Bool { i.state == "pending" && !(i.link ?? "").isEmpty }
     static func canResend(_ i: Invite) -> Bool { i.state == "pending" || i.state == "expired" }
     static func canRevoke(_ i: Invite) -> Bool { i.state == "pending" || i.state == "joined" }
@@ -327,9 +341,10 @@ enum CrewInviteRules {
     static let seatsFullLine = "Operator seats are full. They join as a moderator."
 
     /// After Send: what went where, in one line.
-    static func sentSummary(sent: Int, handOver: Int, failed: Int) -> String {
+    static func sentSummary(sent: Int, handOver: Int, failed: Int, from: String? = nil) -> String {
         var parts: [String] = []
         if sent > 0 { parts.append(sent == 1 ? "1 invite sent." : "\(sent) invites sent.") }
+        if sent > 0, let from, !from.isEmpty { parts.append("\(from).") }
         if handOver > 0 { parts.append(handOver == 1 ? "1 needs its link copied." : "\(handOver) need their links copied.") }
         if failed > 0 { parts.append(failed == 1 ? "1 did not go through." : "\(failed) did not go through.") }
         return parts.joined(separator: " ")

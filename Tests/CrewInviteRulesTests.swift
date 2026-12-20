@@ -74,6 +74,7 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertEqual(R.stateWords(i("pending", mail: "sent")), "Sent")
         XCTAssertEqual(R.stateWords(i("pending", mail: "not_set_up")), "Email not set up")
         XCTAssertEqual(R.stateWords(i("pending", mail: "failed")), "Email did not send")
+        XCTAssertEqual(R.stateWords(i("pending", mail: "needs_mail")), "Email not sent")
         XCTAssertEqual(R.stateWords(i("pending")), "Invited")
         XCTAssertEqual(R.stateWords(i("joined", mail: "sent")), "Joined")
         XCTAssertEqual(R.stateWords(i("revoked")), "Revoked")
@@ -108,6 +109,20 @@ final class CrewInviteRulesTests: XCTestCase {
     func testSentSummary() {
         XCTAssertEqual(R.sentSummary(sent: 2, handOver: 1, failed: 0), "2 invites sent. 1 needs its link copied.")
         XCTAssertEqual(R.sentSummary(sent: 1, handOver: 0, failed: 2), "1 invite sent. 2 did not go through.")
+    }
+
+    func testNeedsMailOffersAllowAndSentFromNamesTheAddress() {
+        func i(_ state: String, mail: String?, from: String? = nil) -> R.Invite { R.Invite(id: "1", email: "a@x.com", role: "moderator", state: state, mail: mail, mailFrom: from) }
+        XCTAssertTrue(R.needsHandOver(i("pending", mail: "needs_mail")))
+        XCTAssertTrue(R.canAllowMail(i("pending", mail: "needs_mail")))
+        XCTAssertFalse(R.canAllowMail(i("pending", mail: "failed")))
+        XCTAssertFalse(R.canAllowMail(i("joined", mail: "needs_mail")))
+        XCTAssertEqual(R.allowMailPath, "/api/workdrive/connect?mail=1")
+        XCTAssertEqual(R.sentFromLine([i("pending", mail: "sent", from: "ada@x.org"), i("pending", mail: "sent", from: "ada@x.org")]), "Sent from ada@x.org")
+        XCTAssertNil(R.sentFromLine([i("pending", mail: "sent"), i("pending", mail: "needs_mail", from: "ada@x.org")]))
+        XCTAssertEqual(R.sentSummary(sent: 1, handOver: 0, failed: 0, from: "Sent from ada@x.org"), "1 invite sent. Sent from ada@x.org.")
+        let data = Data(#"{"invite":{"id":"9","email":"m@z.com","role":"operator","state":"pending","mail":"sent","mailFrom":"ada@x.org"}}"#.utf8)
+        XCTAssertEqual(R.decodeInvite(data)?.mailFrom, "ada@x.org")
     }
 
     func testLiveTitleFallsBack() {

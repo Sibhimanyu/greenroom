@@ -634,3 +634,14 @@ test('crew invites: the host line and what a hosting plan can do', () => {
   assert.deepEqual(R.planActions({ state: 'planned', hostingFor: true }), { invite: true, cancel: false, edit: false });
   assert.deepEqual(R.planActions({ state: 'live', hostingFor: true }), { invite: true, cancel: false, edit: false });
 });
+
+test('I12 the words for an invite that left from the inviter, or could not (needs_mail offers the Allow action)', () => {
+  assert.deepEqual(R.inviteLine({ state: 'pending', mail: 'needs_mail' }), { label: 'Email not sent', tone: 'warn', copy: true });
+  assert.equal(R.MAIL_ALLOW_PATH, '/api/workdrive/connect?mail=1');
+  assert.deepEqual(R.mailResult({ email: 'm@z.com', mail: 'sent', mailFrom: 'ada@x.org' }, true), { text: 'Sent from ada@x.org to m@z.com.', allow: false });
+  assert.deepEqual(R.mailResult({ email: 'm@z.com', mail: 'sent' }, true), { text: 'Email sent to m@z.com.', allow: false });
+  const n = R.mailResult({ email: 'm@z.com', mail: 'needs_mail' }, true);
+  assert.equal(n.allow, true); assert.match(n.text, /allow Greenroom to send invites from your Zoho Mail/);
+  assert.equal(R.mailResult({ email: 'm@z.com', mail: 'failed' }, true).allow, false);
+  assert.match(R.mailResult({ email: 'm@z.com', mail: 'not_set_up' }, false).text, /Not emailed/);
+});

@@ -39,6 +39,7 @@ const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
 const { makePlans } = require('./plans');
+const { makeZohoMail } = require('./zoho-mail');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const cache = makeViewCache();
@@ -79,7 +80,8 @@ const connections = makeConnections({ auth, libFor });
 const packages = makePackages({ libFor, workdrive, grants, auth, sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections });
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
-const plans = makePlans({ auth, libFor, joinInvited: (o) => cohost.joinInvited(o), codeOfKey: (k) => cohost.codeOfKey(k) });
+const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
+const plans = makePlans({ auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), codeOfKey: (k) => cohost.codeOfKey(k) });
 const library = makeLibrary({ auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
 reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other

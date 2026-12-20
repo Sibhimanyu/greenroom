@@ -134,9 +134,10 @@
         go.disabled = false;
         if (r.status !== 200) { msg.textContent = (r.body && r.body.error) || "Couldn’t invite. Try again."; msg.className = "msg err"; return; }
         const i = r.body.invite; links.set(String(i.id), i.link);
-        const line = i.mail === "sent" ? "Email sent to " + i.email + "." : i.mail === "failed" ? "The email did not go out. Copy the link and send it yourself." : send.checked ? "Email is not set up on this server yet. Copy the link and send it yourself." : "Not emailed. Copy the link and send it yourself.";
+        const res = R.mailResult(i, send.checked);
         const cp = el("button", { class: "btn small", type: "button" }, Sh.icon("link"), "Copy link"); cp.addEventListener("click", () => copy(i.link));
-        result.hidden = false; result.replaceChildren(el("b", null, i.email + " · " + R.roleName(i.role)), el("span", { class: "muted" }, line), el("div", { class: "pl-linkrow" }, el("input", { class: "field mono", readonly: true, value: i.link, "aria-label": "Invite link" }), cp));
+        const allow = res.allow ? el("a", { class: "btn small", href: R.MAIL_ALLOW_PATH, target: "_blank", rel: "noopener" }, "Allow Zoho Mail") : null;
+        result.hidden = false; result.replaceChildren(el("b", null, i.email + " · " + R.roleName(i.role)), el("span", { class: "muted" }, res.text), el("div", { class: "pl-linkrow" }, el("input", { class: "field mono", readonly: true, value: i.link, "aria-label": "Invite link" }), cp, allow));
         emailF.setValue(""); email.focus(); await load();
       });
       body.append(form, result); setTimeout(() => email.focus(), 0);

@@ -155,10 +155,12 @@ struct WorkDriveContent: View {
     let header: AnyView
     var problem: String? = nil
     var extra: AnyView? = nil
+    var mailRow: AnyView? = nil
 
     var body: some View {
         Form {
             Section { header }
+            if let mailRow { Section("Email") { mailRow } }
             Section("Cloud sessions") {
                 Text("Sessions you save to the cloud or share are stored in your own Zoho WorkDrive, so recordings go straight there and never through Greenroom\u{2019}s servers. Connect it once. The people you share with only need a Greenroom sign-in.")
                     .font(.callout).foregroundStyle(.secondary)

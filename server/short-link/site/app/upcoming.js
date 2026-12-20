@@ -22,7 +22,8 @@
     const people = p.invites.length ? el("div", { class: "up-people" }, ...p.invites.slice(0, 4).map(personChip), p.invites.length > 4 ? el("span", { class: "muted" }, "+" + (p.invites.length - 4)) : null) : null;
     return el("li", { class: "up" + (p.state === "live" ? " live" : ""), "data-plan": p.id },
       el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), U.when(p.plannedAt, p.state)), el("a", { class: "name up-name", href: "/app/scheduled/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites) + (R.hostLine(p) ? " · " + R.hostLine(p) : ""))),
-      people);
+      people,
+      p.invites.some((i) => i.mail === "needs_mail" && i.state === "pending") ? el("p", { class: "up-note" }, "Some invites were not emailed. ", el("a", { href: R.MAIL_ALLOW_PATH, target: "_blank", rel: "noopener" }, "Allow Greenroom to send from your Zoho Mail")) : null);
   };
 
   // A plan someone else made that names me as its Host: I start it from the Mac; here I see who is coming.

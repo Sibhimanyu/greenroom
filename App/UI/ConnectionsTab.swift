@@ -163,8 +163,26 @@ struct WorkDriveConnectorPage: View {
     }
 
     var body: some View {
-        WorkDriveContent(header: header, problem: share.problem?.message, extra: extra)
+        WorkDriveContent(header: header, problem: share.problem?.message, extra: extra, mailRow: mailRow)
     }
+
+    /// "Send invites from my Zoho Mail": an optional permission, so a Zoho org that blocks Mail never breaks WorkDrive.
+    private var mailRow: AnyView? {
+        guard share.isConnected else { return nil }
+        return AnyView(HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(WorkDriveConnectorPage.mailTitle)
+                Text(share.mailAllowed ? WorkDriveConnectorPage.mailOnLine : WorkDriveConnectorPage.mailOffLine).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if share.mailAllowed { Text("On").foregroundStyle(.secondary) }
+            else { Button("Allow") { share.allowZohoMail() } }
+        })
+    }
+
+    static let mailTitle = "Send invites from my Zoho Mail"
+    static let mailOnLine = "Crew invites and host emails go out from your own address."
+    static let mailOffLine = "Crew invites and host emails would go out from your own address, not a Greenroom one."
 
     private var extra: AnyView? {
         #if DEBUG

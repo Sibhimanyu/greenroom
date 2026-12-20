@@ -60,7 +60,7 @@ final class CarrierClientTests: XCTestCase {
 
     func testTheCallsGoWhereTheServerExpectsThem() async throws {
         let t = ScriptedTransport()
-        t.answers = [(200, #"{"id":"S9"}"#), (200, "{}"), (200, "{}"), (200, "{}"), (200, "{}"), (200, #"{"url":"https://svc.example/api/workdrive/connect?t=x"}"#), (200, "{}")]
+        t.answers = [(200, #"{"id":"S9"}"#), (200, "{}"), (200, "{}"), (200, "{}"), (200, "{}"), (200, #"{"url":"https://svc.example/api/workdrive/connect?t=x"}"#), (200, #"{"url":"https://svc.example/api/workdrive/connect?t=x&mail=1"}"#), (200, "{}")]
         let c = make(t)
         let id = try await c.createPackage(key: "k", title: "T", lengthSeconds: nil)
         XCTAssertEqual(id, "S9")
@@ -69,10 +69,12 @@ final class CarrierClientTests: XCTestCase {
         try await c.unshare(sessionID: "S9", email: "a@x.com")
         try await c.removePackage(sessionID: "S9", deleteCopy: true)
         _ = try await c.connectURL()
+        let mailURL = try await c.connectURL(mail: true)
+        XCTAssertEqual(mailURL.query, "t=x&mail=1")
         try await c.uploadVersion(sessionID: "S9", path: "T.versions/20261218T101500Z-a1b2c3d4.version.json", content: "{}")
         XCTAssertEqual(t.requests.map { "\($0.httpMethod ?? "") \($0.url!.path)" }, [
             "POST /api/library/packages", "POST /api/library/sessions/S9/package/commit", "POST /api/library/sessions/S9/share",
-            "POST /api/library/sessions/S9/unshare", "POST /api/library/sessions/S9/package/remove", "POST /api/workdrive/connect",
+            "POST /api/library/sessions/S9/unshare", "POST /api/library/sessions/S9/package/remove", "POST /api/workdrive/connect", "POST /api/workdrive/connect",
             "POST /api/library/sessions/S9/package/versions"])
     }
 

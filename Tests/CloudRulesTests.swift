@@ -110,8 +110,8 @@ final class CloudRulesTests: XCTestCase {
     }
 
     func testDeleteEverywhereWords() {
-        XCTAssertTrue(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: 0).contains("not touched"))
-        XCTAssertTrue(CloudRules.deleteEverywhereMessage(onThisMac: false, sharedWith: 0).contains("cannot be brought back"))
+        XCTAssertEqual(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: 0), LibrarySyncRules.deleteMessage)
+        XCTAssertEqual(CloudRules.deleteEverywhereMessage(onThisMac: false, sharedWith: 0), LibrarySyncRules.deleteMessage)
         XCTAssertTrue(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: 2).contains("2 people lose access"))
         XCTAssertTrue(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: 1).contains("1 person loses access"))
     }

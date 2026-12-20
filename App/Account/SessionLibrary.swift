@@ -196,7 +196,8 @@ final class SessionLibrary: ObservableObject {
     /// After sign-in and at launch: leftovers go out, and the sheet is offered when sessions wait.
     func accountReady() {
         Task {
-            await LibraryClient.shared.refresh()
+            LibrarySync.shared.start()
+            await LibrarySync.shared.sync()   // outbox, both lists, the one-time migration (folders get their ids before the sheet counts them)
             for id in discards { if await LibraryClient.shared.discardRow(id: id) { discards.removeAll { $0 == id } } }
             // Queued sessions whose folder is gone leave the queue; one that already has a row (made meanwhile) too.
             pending = pending.filter { FileManager.default.fileExists(atPath: $0.path) && SessionMetadata.load(in: URL(fileURLWithPath: $0.path)).library == nil

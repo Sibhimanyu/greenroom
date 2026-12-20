@@ -268,7 +268,11 @@ final class ShareEngine {
         if let id = record.sessionID { return id }
         let key = CarrierRules.packageKey(folderName: (record.folderPath as NSString).lastPathComponent)
         let id: String
-        do { id = try await service.createPackage(key: key, title: record.title, lengthSeconds: length) }
+        // The folder's library id, read straight from session.json (`library.id`), so the cloud copy attaches to that row.
+        let libraryID = (try? Data(contentsOf: URL(fileURLWithPath: record.folderPath).appendingPathComponent("session.json")))
+            .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }.flatMap { ($0["library"] as? [String: Any])?["id"] as? String }
+        let started = (try? URL(fileURLWithPath: record.folderPath).resourceValues(forKeys: [.creationDateKey]))?.creationDate
+        do { id = try await service.createPackage(key: key, title: record.title, lengthSeconds: length, sessionID: libraryID, started: started) }
         catch { throw ShareProblemRules.map(error: error) }
         record.sessionID = id
         store.save(record)

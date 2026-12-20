@@ -159,8 +159,11 @@ enum CarrierRules {
         return String(mapped.prefix(80))
     }
 
-    static func createBody(key: String, title: String, lengthSeconds: Double?) -> Data {
+    /// `sessionID` (the folder's library id) makes the package attach to that row instead of a new one; `started` dates the row.
+    static func createBody(key: String, title: String, lengthSeconds: Double?, sessionID: String? = nil, started: Date? = nil) -> Data {
         var o: [String: Any] = ["key": key, "title": String(title.prefix(80))]
+        if let sessionID, !sessionID.isEmpty { o["sessionId"] = sessionID }
+        if let started { o["started"] = Int(started.timeIntervalSince1970 * 1000) }
         if let lengthSeconds, lengthSeconds > 0 { o["lengthSeconds"] = Int(lengthSeconds) }
         return json(o)
     }

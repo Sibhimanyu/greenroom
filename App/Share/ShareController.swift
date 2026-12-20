@@ -103,6 +103,8 @@ final class ShareController: ObservableObject {
     let carrier: CarrierClient
     /// The sharer's own WorkDrive (token from the service).
     let client: WorkDriveClient
+    /// Sessions whose automatic upload is waiting (power, Wi-Fi, a recording): their card line is the reason, and clears when it starts.
+    private var autoWaiting = Set<String>()
     private let store: ShareRecordStore
     private let receiver: ShareReceiver
     private var entries: [SharedEntry] = []
@@ -665,8 +667,8 @@ final class ShareController: ObservableObject {
         return job?.progress.fraction ?? 0
     }
 
-    /// The setting "Save new sessions to the cloud automatically" (off by default).
-    var autoSaveEnabled: Bool { UserDefaults.standard.bool(forKey: CloudRules.autoSaveKey) }
+    /// The setting "Save new sessions to the cloud automatically" (on unless turned off).
+    var autoSaveEnabled: Bool { LibrarySyncRules.autoUploadOn(stored: UserDefaults.standard.object(forKey: CloudRules.autoSaveKey) as? Bool) }
 
     private func installAutoSave() {
         guard finishedObserver == nil else { return }
@@ -676,20 +678,53 @@ final class ShareController: ObservableObject {
         }
     }
 
-    /// A session just ended: when the setting is on and the account is ready, it goes up on its own, a few seconds later so the
-    /// recorder has closed its files.
+    /// A session just ended: when the setting is on and the account is ready, it goes up on its own (`LibrarySyncRules.autoUpload`): never while a
+    /// recording runs, only on power and Wi-Fi (else it waits and asks again each minute), after a look at WorkDrive's free space. A few seconds
+    /// first, so the recorder has closed its files. Progress is the Activity centre's, like any upload.
     private func autoSave(_ folder: URL) {
         guard autoSaveEnabled, AccountStore.shared.isSignedIn else { return }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             await refreshConnection()
-            guard CloudRules.shouldAutoSave(setting: autoSaveEnabled, context: cloudContext,
-                                            alreadyInCloud: record(for: folder.path)?.lastUpdated != nil, isOwnSession: true),
-                  FileManager.default.fileExists(atPath: folder.path) else { return }
-            let title = SessionMetadata.load(in: folder).title ?? folder.lastPathComponent
-            let length = await Self.length(of: folder)
-            saveToCloud(ShareRequest(folder: folder, title: title, lengthSeconds: length))
+            let path = folder.path
+            defer { if autoWaiting.remove(path) != nil { shareProblems[path] = nil } }
+            while FileManager.default.fileExists(atPath: path) {
+                let files = Self.videoSizes(in: folder)
+                let onWiFi = await AutoUploadConditions.onWiFi()
+                let free = await freeWorkDriveBytes()
+                let decision = LibrarySyncRules.autoUpload(.init(
+                    setting: autoSaveEnabled, signedIn: AccountStore.shared.isSignedIn, connected: cloudContext.connected && cloudContext.signedIn,
+                    isOwnSession: true, alreadyInCloud: record(for: path)?.lastUpdated != nil,
+                    recording: CoordinatorController.shared?.isRecording == true,
+                    onPower: AutoUploadConditions.onPower, onWiFi: onWiFi, freeBytes: free, neededBytes: LibrarySyncRules.neededBytes(fileSizes: files)))
+                switch decision {
+                case .never: return
+                case .stop(let line):
+                    autoWaiting.remove(path); shareProblems[path] = line
+                    ToastController.show(line, detail: "The session stays on this Mac.", kind: .failure)
+                    return
+                case .wait(let why):
+                    shareProblems[path] = why; autoWaiting.insert(path)
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                case .start:
+                    shareProblems[path] = nil; autoWaiting.remove(path)
+                    let title = SessionMetadata.load(in: folder).title ?? folder.lastPathComponent
+                    let length = await Self.length(of: folder)
+                    saveToCloud(ShareRequest(folder: folder, title: title, lengthSeconds: length))
+                    return
+                }
+            }
         }
+    }
+
+    /// Free bytes in this person's WorkDrive. The live client does not read it yet (the field is unverified), so this is nil there and a full
+    /// WorkDrive is still caught by the upload's own refusal (`ShareProblem.storageFull`).
+    private func freeWorkDriveBytes() async -> Int64? { try? await client.freeBytes() }
+
+    static func videoSizes(in folder: URL) -> [Int64] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.filter { ["mov", "mp4", "m4v"].contains($0.pathExtension.lowercased()) }
+            .compactMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) }
     }
 
     /// The longest video in a session folder, in seconds (nil when none can be read).

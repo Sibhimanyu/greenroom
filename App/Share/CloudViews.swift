@@ -137,7 +137,7 @@ struct RendersSection: View {
 extension ShareController {
     /// The library session id of the cloud copy of a folder (from this Mac's record or the library), nil when none.
     func libraryRowSessionID(forFolder path: String) -> String? {
-        record(for: path)?.sessionID ?? libraryRow(forFolder: path, rows: LibraryClient.shared.rows)?.id
+        SessionMetadata.load(in: URL(fileURLWithPath: path)).library?.id ?? record(for: path)?.sessionID ?? libraryRow(forFolder: path, rows: LibraryClient.shared.rows)?.id
     }
 }
 
@@ -229,7 +229,7 @@ struct CloudSessionPage: View {
             catch { if (error as? ShareProblem) == .sectionOnly { sectionOnly = true } }
         }
         .shareConfirm(isPresented: $confirmingDelete, spec: ShareConfirmRules.deleteEverywhere(title: row.title, onThisMac: false, sharedWith: s.sharedWith)) { _ in
-            share.deleteEverywhere(sessionID: row.id, folderPath: nil); back()
+            LibrarySync.shared.deleteEverywhere(id: row.id, folder: nil); back()
         }
     }
 
@@ -329,13 +329,13 @@ struct CloudSessionPage: View {
 
 // MARK: - Settings
 
-/// "Save new sessions to the cloud automatically" (off by default), under Account > WorkDrive.
+/// "Save new sessions to the cloud automatically" (on by default), under Account > WorkDrive.
 struct CloudAutoSaveToggle: View {
-    @AppStorage(CloudRules.autoSaveKey) private var on = false
+    @AppStorage(CloudRules.autoSaveKey) private var on = true
 
     var body: some View {
-        Toggle("Save new sessions to the cloud automatically", isOn: $on)
-        Text("When a session ends it is uploaded to your own WorkDrive. Only you can see it until you share it. Off by default.")
+        Toggle(LibrarySyncRules.autoUploadSwitch, isOn: $on)
+        Text(LibrarySyncRules.autoUploadHelp)
             .font(.callout).foregroundStyle(.secondary)
     }
 }
@@ -407,7 +407,7 @@ struct CloudHooks: ViewModifier {
                     if let id = share.pendingLibraryOpen { resolveLink(id) }   // a link waiting for the sign-in says so
                     return
                 }
-                await LibraryClient.shared.refresh()
+                await LibrarySync.shared.sync()
                 await share.refreshConnection()
                 if let id = share.pendingLibraryOpen { resolveLink(id) }
             }
@@ -419,7 +419,7 @@ struct CloudHooks: ViewModifier {
             .onChange(of: share.isConnected) { _, on in if on, let id = share.pendingLibraryOpen { resolveLink(id) } }
             .onReceive(tick) { _ in
                 guard account.isSignedIn, share.job == nil else { return }
-                Task { await LibraryClient.shared.refresh() }
+                Task { await LibrarySync.shared.sync() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openLibrarySession)) { n in
                 if let id = n.object as? String { resolveLink(id) }
@@ -439,14 +439,18 @@ struct CloudHooks: ViewModifier {
             .shareConfirm(isPresented: Binding(get: { deleteEverywhere != nil }, set: { if !$0 { deleteEverywhere = nil } }),
                           spec: ShareConfirmRules.deleteEverywhere(title: deleteEverywhere.map(title) ?? "", onThisMac: true,
                                                                    sharedWith: deleteEverywhere.map { share.cloudStatus(forFolder: $0.id, rows: rows).sharedWith } ?? 0)) { _ in
-                if let s = deleteEverywhere, let id = share.libraryRowSessionID(forFolder: s.id) {
-                    share.deleteEverywhere(sessionID: id, folderPath: s.id)
+                if let s = deleteEverywhere {
+                    if let id = share.libraryRowSessionID(forFolder: s.id) {
+                        LibrarySync.shared.deleteEverywhere(id: id, folder: s.folder)
+                    } else if let folder = s.folder {
+                        LibrarySync.shared.deleteEverywhere(id: "", folder: folder)   // no row: the local Move to Trash
+                    }
                 }
                 deleteEverywhere = nil
             }
             .shareConfirm(isPresented: Binding(get: { deleteRemote != nil }, set: { if !$0 { deleteRemote = nil } }),
                           spec: ShareConfirmRules.deleteEverywhere(title: deleteRemote?.title ?? "", onThisMac: false, sharedWith: deleteRemote?.sharedCount ?? 0)) { _ in
-                if let r = deleteRemote { share.deleteEverywhere(sessionID: r.id, folderPath: nil) }
+                if let r = deleteRemote { LibrarySync.shared.deleteEverywhere(id: r.id, folder: nil) }
                 deleteRemote = nil
             }
     }

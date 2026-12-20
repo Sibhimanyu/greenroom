@@ -55,6 +55,18 @@ protocol WorkDriveClient: AnyObject {
     func download(id: String, to destination: URL, resumeFrom: Int64, control: TransferControl,
                   progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64
     func trash(id: String) async throws
+    /// Free bytes in the person's WorkDrive; nil when it cannot be read.
+    func freeBytes() async throws -> Int64?
+}
+
+extension PackageService {
+    func createPackage(key: String, title: String, lengthSeconds: Double?, sessionID: String?, started: Date?) async throws -> String {
+        try await createPackage(key: key, title: title, lengthSeconds: lengthSeconds)
+    }
+}
+
+extension WorkDriveClient {
+    func freeBytes() async throws -> Int64? { nil }
 }
 
 /// What the live client needs to call WorkDrive: a current access token for this person's WorkDrive and the data
@@ -68,6 +80,8 @@ protocol ZohoTokenProviding: AnyObject {
 protocol PackageService: AnyObject {
     /// Finds or makes the library session for a local session (`key`), and answers its id.
     func createPackage(key: String, title: String, lengthSeconds: Double?) async throws -> String
+    /// The same, attached to the folder's library row (`sessionID`) and dated by `started` (library-sync.md).
+    func createPackage(key: String, title: String, lengthSeconds: Double?, sessionID: String?, started: Date?) async throws -> String
     /// The upload starts (or starts again): the service moves the copy to "uploading". Legal from every state.
     func beginUpload(sessionID: String, folderID: String, totalBytes: Int64) async throws
     /// How far the upload got (best effort; the service shows it and reads a silent upload as stale).

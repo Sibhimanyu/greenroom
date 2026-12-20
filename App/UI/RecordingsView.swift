@@ -202,6 +202,7 @@ struct RecordingsView: View {
     @State private var confirmingRemoveFromMac: Session?
     @State private var confirmingDeleteEverywhere: Session?
     @State private var confirmingDeleteRemote: AccountRules.Row?
+    @AppStorage("sessionsRecentlyDeleted") private var deletedOpen = false
     @ObservedObject private var share = ShareController.shared
     @ObservedObject private var library = LibraryClient.shared
     @ObservedObject private var cloudAccount = AccountStore.shared
@@ -276,6 +277,8 @@ struct RecordingsView: View {
             if detailSession == nil {
                 if let id = remoteOpen, let row = library.rows.first(where: { RemoteSession.cloudPrefix + $0.id == id || RemoteSession.sharedPrefix + $0.id == id }) {
                     CloudSessionPage(row: row, back: { remoteOpen = nil })
+                } else if deletedOpen && LibrarySyncRules.showsRecentlyDeleted(signedIn: cloudAccount.isSignedIn, count: library.trashed.count) {
+                    RecentlyDeletedView()
                 } else { grid }
             }
             if let session = detailSession {
@@ -506,7 +509,7 @@ struct RecordingsView: View {
             TextField("Name", text: $renameDraft)
             Button("Rename") {
                 if let session = renaming, let folder = session.folder {
-                    SessionMetadata.rename(folder: folder, to: renameDraft)
+                    LibrarySync.shared.rename(folder: folder, to: renameDraft)
                 }
                 renaming = nil
                 reload()

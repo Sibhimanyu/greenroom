@@ -219,6 +219,7 @@ enum SessionLibraryRules {
         var id: String, title: String, started: Double, ended: Double?, ownerName: String, mine: Bool, youtubeID: String
         var hasPackage: Bool, canEdit: Bool, sharedCount: Int, isOpen: Bool, endedUnexpectedly: Bool, localKey: String, mode: String?
         var cloudKey: String?, cloudReady: Bool?, cloudLength: Double?, cloudVersions: Int?
+        var rev: Int?, trashed: Double?, purgeAt: Double?
     }
 
     static func cache(_ rows: [AccountRules.Row]) -> Data? {
@@ -226,7 +227,8 @@ enum SessionLibraryRules {
             CachedRow(id: r.id, title: r.title, started: r.started.timeIntervalSince1970, ended: r.ended?.timeIntervalSince1970, ownerName: r.ownerName,
                       mine: r.mine, youtubeID: r.youtubeID, hasPackage: r.hasPackage, canEdit: r.canEdit, sharedCount: r.sharedCount, isOpen: r.isOpen,
                       endedUnexpectedly: r.endedUnexpectedly, localKey: r.localKey, mode: r.mode?.rawValue, cloudKey: r.cloud?.key, cloudReady: r.cloud?.ready,
-                      cloudLength: r.cloud?.lengthSeconds, cloudVersions: r.cloud?.versions)
+                      cloudLength: r.cloud?.lengthSeconds, cloudVersions: r.cloud?.versions,
+                      rev: r.rev, trashed: r.trashed?.timeIntervalSince1970, purgeAt: r.purgeAt?.timeIntervalSince1970)
         }
         return try? JSONEncoder().encode(list)
     }
@@ -238,6 +240,9 @@ enum SessionLibraryRules {
                                      youtubeID: c.youtubeID, hasPackage: c.hasPackage, canEdit: c.canEdit, cloud: nil, sharedCount: c.sharedCount, edit: nil,
                                      ended: c.ended.map { Date(timeIntervalSince1970: $0) }, isOpen: c.isOpen, endedUnexpectedly: c.endedUnexpectedly, localKey: c.localKey)
             r.mode = c.mode.flatMap { Mode(rawValue: $0) }
+            r.rev = c.rev ?? 0
+            r.trashed = c.trashed.map { Date(timeIntervalSince1970: $0) }
+            r.purgeAt = c.purgeAt.map { Date(timeIntervalSince1970: $0) }
             if let key = c.cloudKey {
                 r.cloud = CloudInfo(key: key, folderID: "", ready: c.cloudReady ?? false, size: 0, lengthSeconds: c.cloudLength, updated: nil, versions: c.cloudVersions ?? 0)
             }

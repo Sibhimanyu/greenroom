@@ -513,6 +513,7 @@ targets:
       - path: App/UI/StageConsole/StageSessionRules.swift
       - path: App/Account/AccountRules.swift
       - path: App/Account/SessionLibraryRules.swift
+      - path: App/Account/LibrarySyncRules.swift
       - path: App/Account/RecordingFactsRules.swift
       - path: App/Account/ConnectionsRules.swift
       - path: App/Account/ServiceClient.swift

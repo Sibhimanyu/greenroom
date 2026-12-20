@@ -645,7 +645,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
                 if let back { StageScreenSource.log(back) }
                 self.post { $0.screenLive = true; $0.lastError = nil }
             }
-            self.screenArrival.load()?()   // S18: the Projector draws this frame now, not on the next tick
+            self.screenArrival.load()?()   // S18: the audience screen draws this frame now, not on the next tick
         }
         // Presentation follow: read live, so the toggle applies without a restart.
         source.followsSlideShow = { [weak self] in

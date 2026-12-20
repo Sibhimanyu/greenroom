@@ -157,11 +157,11 @@
   let demoRole = "";
   // S29: which flow the Mac says this is (share | room), known before any step. null = not said yet: the page shows "Getting ready", never a step.
   let mdb = Rules.modeStart(), modeGaveUp = false, modeWaitTimer = 0, capsAsk = { n: 0, at: 0, timer: 0 };
-  let standby = false, roleKnown = false, roleNote = "";          // hot switch (several presenters): the Mac's `caps.standby` (boolean only when the Mac draws the room screen)
-  let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its Projector is open) / the connection check's verdict (S18)
+  let standby = false, roleKnown = false, roleNote = "";          // hot switch (several presenters): the Mac's `caps.standby` (boolean only when the Mac draws the audience screen)
+  let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its audience screen is open) / the connection check's verdict (S18)
   let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
   let macDataVideo = false, dataVideoOK = true;   // the Mac said it can decode the data path / it said it cannot (until the page reloads)
-  let mode = null;                                          // null | "room" (the laptop screen is shared and goes to the big screen)
+  let mode = null;                                          // null | "room" (the laptop screen is shared and goes to the audience screen)
   let scr = "code", shareGen = 0, told = false;             // the screen shown; which share question is current; the Mac has been sent `hello`
   let advanceTimer = 0, connLiveAt = 0;
   // The guided set-up (rules.js setupStep): what the page knows about the screens and where the presenter is in the steps.
@@ -674,7 +674,7 @@
     controlOpen = true; retryN = 0; tMark("channels");
     setConn("live", "Connected to Greenroom");
     sendControl(Rules.hostSlideFeatures());   // the Mac sends the host's slide only to a page that says it can show it
-    roomSent = "ok"; syncRoom();              // after a reconnect the Mac hears again whether the big screen has the slides
+    roomSent = "ok"; syncRoom();              // after a reconnect the Mac hears again whether the audience screen has the slides
     if (mode === "room") applyStream();       // after a reconnect, the same shared screen keeps going
   }
   // Every hello and stop is followed by `{"type":"share","kind":...}` so the Mac knows who must draw the question and join cards
@@ -698,7 +698,7 @@
       const wasStandby = standby, wasKnown = roleKnown; roleKnown = typeof m.standby === "boolean"; standby = m.standby === true;
       if (wasKnown && roleKnown && standby !== wasStandby) roleNote = Rules.roleChangeLine(wasStandby ? "standby" : "onair", standby ? "standby" : "onair");
       if (standby !== wasStandby) standbyChanged(); if (roleKnown !== wasKnown || standby !== wasStandby) render();
-      const before = targetFps(); macFps = (m.fps | 0) >= 60 ? 60 : 30; if (targetFps() !== before) fpsChanged(before);   // live: the Projector opened or closed
+      const before = targetFps(); macFps = (m.fps | 0) >= 60 ? 60 : 30; if (targetFps() !== before) fpsChanged(before);   // live: the audience screen opened or closed
       if (macDataVideo && mode && presenting && stream && !dv) startVideo();
       checkMaybe();
     }
@@ -1235,7 +1235,7 @@
     if (scr !== "ready") return;
     const inp = setupInputs(), step = demoStep || (blocked ? "browser" : Rules.setupStep(inp));
     if (step === "live") { wasLive = true; wasLost = false; }
-    if (step === "plive") {   // live in the share flow: it stays so, whatever the Projector does next (rules.js flowFor)
+    if (step === "plive") {   // live in the share flow: it stays so, whatever the audience screen does next (rules.js flowFor)
       if (!soLive) { soLive = true; if (inFullscreen()) leaveFullscreen(); }
     }
     if (step === "lost") { wasLost = true; leaveFullscreen(); }   // the tab was moved to the laptop: off full screen, the share and the link stay
@@ -1395,9 +1395,9 @@
     showError("");
     if (fake) { fake.fs = true; render(); return; }
     const t = Rules.pickRoomScreen(plainScreens(), curIdx(), tried);
-    if (t < 0) { showError("The big screen is not there. Plug it in and set it to Extend."); return; }
+    if (t < 0) { showError("The audience screen is not there. Plug it in and set it to Extend."); return; }
     targetIdx = t;
-    fsStage({ screen: details.screens[t] }).catch(() => { showError("The big screen did not open. Press Go again."); });
+    fsStage({ screen: details.screens[t] }).catch(() => { showError("The audience screen did not open. Press Go again."); });
     if (controller() === "controls") ctlOpen();   // the same click: full screen first, then the controls (the original tab is them while it listens)
   }
   // ---------- The laptop controls window
@@ -1494,7 +1494,7 @@
   document.addEventListener("fullscreenchange", () => { bar.fsAt = Date.now(); bar.lastMove = -1; barUpdate(); });
   function barStop() { if (fake) { fake.fs = false; render(); } else stopPresenting(""); barUpdate(); }
   el.exitStop.addEventListener("click", barStop);
-  el.exitFs.addEventListener("click", () => { leaveFullscreen(); render(); barUpdate(); });   // the page then shows the Go step: "Greenroom left the big screen."
+  el.exitFs.addEventListener("click", () => { leaveFullscreen(); render(); barUpdate(); });   // the page then shows the Go step: "Greenroom left the audience screen."
   el.exitCtl.addEventListener("click", () => { openControls(); render(); barUpdate(); });
   setInterval(barUpdate, 200);
 
@@ -1503,9 +1503,9 @@
     tried.push(targetIdx);
     const t = Rules.pickRoomScreen(plainScreens(), curIdx(), tried);
     asked = "yes";
-    if (t < 0) { leaveFullscreen(); showError("The big screen is not there. Plug it in and set it to Extend."); return; }
+    if (t < 0) { leaveFullscreen(); showError("The audience screen is not there. Plug it in and set it to Extend."); return; }
     targetIdx = t;
-    fsStage({ screen: details.screens[t] }).catch(() => { showError("The big screen did not open. Press Go again."); });
+    fsStage({ screen: details.screens[t] }).catch(() => { showError("The audience screen did not open. Press Go again."); });
     render();
   }
 
@@ -1530,7 +1530,7 @@
       if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
       const track = s.getVideoTracks()[0];
       const verdict = so ? { ok: true } : Rules.shareVerdict({ surface: (track.getSettings() || {}).displaySurface, settings: track.getSettings(), screens: plainScreens(), dpr: window.devicePixelRatio });
-      if (!verdict.ok) {   // a tab, a window, or the big screen when the laptop screen is needed: stop it, say so, offer another go
+      if (!verdict.ok) {   // a tab, a window, or the audience screen when the laptop screen is needed: stop it, say so, offer another go
         s.getTracks().forEach((t) => t.stop());
         showError(verdict.note); el.errorAgain.textContent = verdict.again; el.errorAgain.hidden = false;
         el.errorAgain.onclick = () => shareScreen();
@@ -1542,7 +1542,7 @@
       track.addEventListener("mute", () => { if (stream !== s) return; trackQuiet = true; sendControl({ type: "quiet", on: true }); screenCheck(); render(); });
       track.addEventListener("unmute", () => { if (stream !== s) return; trackQuiet = false; sendControl({ type: "quiet", on: false }); screenCheck(); render(); });
       screenWatchStart(track);
-      el.roomVideo.srcObject = s; el.roomVideo.muted = true;   // plays on the big screen only; hidden here, so there is no mirror
+      el.roomVideo.srcObject = s; el.roomVideo.muted = true;   // plays on the audience screen only; hidden here, so there is no mirror
       try { const p = el.roomVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
       cropBegin();
       applyStream();
@@ -1880,7 +1880,7 @@
   function fakeButton() {
     const b = document.createElement("button"); b.type = "button"; b.id = "fakeDisc";
     b.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:60;padding:10px 14px;border-radius:10px;border:1px solid #888;background:#fff;color:#101828;font:600 14px system-ui,sans-serif;cursor:pointer";
-    const sync = () => { b.textContent = fake.ext ? "Pretend the big screen disconnected" : "Pretend the big screen reconnected"; };
+    const sync = () => { b.textContent = fake.ext ? "Pretend the audience screen disconnected" : "Pretend the audience screen reconnected"; };
     const flip = () => { fake.ext = !fake.ext; sync(); enforceRoom(); render(); };
     b.addEventListener("click", flip); document.addEventListener("keydown", (e) => { if (e.key === "d" && !e.metaKey && !e.ctrlKey) flip(); });
     sync(); document.body.appendChild(b);

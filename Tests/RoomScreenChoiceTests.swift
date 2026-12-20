@@ -50,7 +50,7 @@ final class RoomScreenChoiceTests: XCTestCase {
     func testTheCardNote() {
         XCTAssertNil(R.cardNote(place: .presenterLaptop, display: .none, windowOpen: false))
         XCTAssertNil(R.cardNote(place: .hopDevice, display: .none, windowOpen: false))
-        XCTAssertEqual(R.cardNote(place: .thisMac, display: .none, windowOpen: false), R.CardNote(text: "Plug the room screen into this Mac", offersHop: true))
+        XCTAssertEqual(R.cardNote(place: .thisMac, display: .none, windowOpen: false), R.CardNote(text: "Plug the audience screen into this Mac", offersHop: true))
         XCTAssertEqual(R.cardNote(place: .thisMac, display: .mirrored, windowOpen: false)?.text, "Set it to extended, not mirrored")
         XCTAssertEqual(R.cardNote(place: .thisMac, display: .mirrored, windowOpen: false)?.offersHop, true)
         XCTAssertNil(R.cardNote(place: .thisMac, display: .ready, windowOpen: false))
@@ -68,14 +68,14 @@ final class RoomScreenChoiceTests: XCTestCase {
 
     func testTheBar() {
         let laptop = R.bar(place: .presenterLaptop, windowOpen: false, display: .none, link: .off)
-        XCTAssertEqual(laptop.title, "Room screen: presenter\u{2019}s laptop"); XCTAssertTrue(laptop.isLabel); XCTAssertFalse(laptop.enabled)
+        XCTAssertEqual(laptop.title, "Audience screen: presenter\u{2019}s laptop"); XCTAssertTrue(laptop.isLabel); XCTAssertFalse(laptop.enabled)
         let hop = R.bar(place: .hopDevice, windowOpen: false, display: .none, link: .live)
-        XCTAssertEqual(hop.title, "Room screen: hop device \u{00B7} live"); XCTAssertTrue(hop.isLabel); XCTAssertTrue(hop.lit)
-        XCTAssertEqual(hop.compactTitle, "Room screen: hop \u{00B7} live")
+        XCTAssertEqual(hop.title, "Audience screen: hop device \u{00B7} live"); XCTAssertTrue(hop.isLabel); XCTAssertTrue(hop.lit)
+        XCTAssertEqual(hop.compactTitle, "Audience screen: hop \u{00B7} live")
         let off = R.bar(place: .thisMac, windowOpen: false, display: .ready, link: .off)
-        XCTAssertTrue(off.enabled); XCTAssertFalse(off.isLabel); XCTAssertEqual(off.title, "Room screen: this Mac \u{00B7} off")
+        XCTAssertTrue(off.enabled); XCTAssertFalse(off.isLabel); XCTAssertEqual(off.title, "Audience screen: this Mac \u{00B7} off")
         let on = R.bar(place: .thisMac, windowOpen: true, display: .ready, link: .off, displayName: "DELL")
-        XCTAssertTrue(on.enabled && on.lit); XCTAssertEqual(on.title, "Room screen: this Mac \u{00B7} on \u{00B7} DELL"); XCTAssertEqual(on.compactTitle, "Room screen: on")
+        XCTAssertTrue(on.enabled && on.lit); XCTAssertEqual(on.title, "Audience screen: this Mac \u{00B7} on \u{00B7} DELL"); XCTAssertEqual(on.compactTitle, "Audience screen: on")
         for d: R.DisplayState in [.none, .mirrored] {
             let b = R.bar(place: .thisMac, windowOpen: false, display: d, link: .off)
             XCTAssertTrue(b.isLabel, "never a dead faded button"); XCTAssertFalse(b.enabled)

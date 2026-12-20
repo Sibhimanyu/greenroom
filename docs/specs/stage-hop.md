@@ -13,15 +13,15 @@ session, at most. Companion to `stage-webrtc.md` (the knock and allow machinery,
     records, `caps.projector` is false. A Projector window opened by hand (a layout, the Views menu) moves the choice to This Mac
     (`RoomScreenChoice.placeWhenWindowOpens`).
   - *This Mac*: choosing it opens the Projector window at once when an extended second display is there. Presenters get the share-only flow.
-    With no display the card says "Plug the room screen into this Mac" (or "Set it to extended, not mirrored") with a small "Use a hop device instead".
+    With no display the card says "Plug the audience screen into this Mac" (or "Set it to extended, not mirrored") with a small "Use a hop device instead".
     **Decision:** while This Mac is chosen but nothing shows, `caps` still says `projector:true`, with `reason:"noDisplay"` (or `"off"` when the host hid
-    the window), so the page keeps the share-only flow and its calm note "The room screen isn't showing right now. Keep sharing." (S27 E2); a presenter is
+    the window), so the page keeps the share-only flow and its calm note "The audience screen isn't showing right now. Keep sharing." (S27 E2); a presenter is
     never sent to HDMI steps unexpectedly. The same holds for a hop device not yet let in (`RoomScreenChoice.capsFacts`).
   - *Hop device*: as H1 to H11.
   - The choice is remembered per Mac (UserDefaults `roomScreenPlace`, excluded from settings transfer); a restored hop device starts waiting for its page.
-  - The bar's old Projector button is now "Room screen: ...": This Mac is a plain show / hide (`Room screen: this Mac . on . <display>` / off); with no
-    display, the laptop or a hop device it is a quiet status label (`ProjectorButton.isLabel`), never a faded dead button ("Room screen: presenter's laptop",
-    "Room screen: hop device . live"). Compact titles for narrow bars.
+  - The bar's old Projector button is now "Audience screen: ...": This Mac is a plain show / hide (`Audience screen: this Mac . on . <display>` / off); with no
+    display, the laptop or a hop device it is a quiet status label (`ProjectorButton.isLabel`), never a faded dead button ("Audience screen: presenter's laptop",
+    "Audience screen: hop device . live"). Compact titles for narrow bars.
   - Switching mid-session follows S27: the presenter's share is never stopped; the page debounces 2 s; to Presenter's laptop while someone is live share-only
     they are told the room screen is off (`reason:"off"` line) and the recording still gets their screen. Leaving Hop device ends its page ("ended").
   - Pure rules: `RoomScreenChoice` (`RoomScreenChoiceTests`), `HopRules.Place`.
@@ -29,12 +29,12 @@ session, at most. Companion to `stage-webrtc.md` (the knock and allow machinery,
   always, opened with the Projector button in the bar) or **On a hop device**. Never both at once. A new session starts on
   this Mac: the choice is not remembered, so an old pairing never surprises anyone.
 - **H2** Choosing **On a hop device** closes the Projector window (and no layout opens it again while the choice stands),
-  disables the Projector button in the bar ("Projector: hop device ..."; its help says to change it in the card), and shows
+  disables the Projector button in the bar ("Audience screen: hop device ..."; its help says to change it in the card), and shows
   the card's hop part: the state, **Link and QR...** (the usual scan-to-join sheet, with the link `<service>/hop/#<team code>`),
   a knock to Allow, and a quiet **Remove**.
 - **H3** On the laptop at the room screen the person opens the link (or types the address and code): `/hop/`, a page in any modern
   desktop browser (Chrome, Edge, Firefox, Safari; Windows too), nothing to install. The code from the link is carried in the
-  address after the `#`; the page shows "Show the Projector here" with **Ask to show it** (the code is typed when the link has none).
+  address after the `#`; the page shows "Show the audience screen here" with **Ask to show it** (the code is typed when the link has none).
   A phone or an old browser is told to use a laptop.
 - **H4** The host sees the knock **labelled "Hop device wants to project"**, with the browser line under it ("Chrome 131 on
   Windows"), in the Projector card and in the QR sheet, with Allow and Decline like a presenter's. A hop knock never shows in
@@ -58,7 +58,7 @@ session, at most. Companion to `stage-webrtc.md` (the knock and allow machinery,
 - **H9 A second hop device replaces the first.** Allowing a second knock gives the service one `hop` slot: the old page hears
   `bye` `replaced` and shows **"Another hop device took over"**; its token is dead.
 - **H10 Switching back or ending.** **On this Mac** (or the session ending, or New code for a new session) ends the hop page with
-  a clear ended state, never a setup screen: `ended` is "The Projector is back on the host's Mac", `closed` is "The session ended",
+  a clear ended state, never a setup screen: `ended` is "The audience screen is back on the host's Mac", `closed` is "The session ended",
   `rotated` is "The host started a new session", `removed` (the host's Remove) is "The host removed this device", `replaced` as H9.
   The page then shows no picture and leaves full screen.
 - **H11 The service restarts** (S26). The Mac makes the room again under the same code; the hop page knocks again by itself for

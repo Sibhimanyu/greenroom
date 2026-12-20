@@ -57,7 +57,7 @@ final class RajSanModeTests: XCTestCase {
 
     func testItsBlurb() {
         XCTAssertEqual(LayoutLibrary.description(forStarter: LayoutLibrary.rajMode),
-                       "Share the browser with chat; your Recording panel and everyone on the second screen; the Projector on the third.")
+                       "Share the browser with chat; your Recording panel and everyone on the second screen; the audience screen on the third.")
     }
 
     // MARK: Fewer displays connected
@@ -73,7 +73,7 @@ final class RajSanModeTests: XCTestCase {
 
     func testTwoDisplaysSkipTheProjectorAndNothingElseChanges() {
         let r = LayoutResolver.resolve(raj, screens: [main, right], primaryHeight: ph)
-        XCTAssertNil(r.roomScreen, "no window for the Projector")
+        XCTAssertNil(r.roomScreen, "no window for the audience screen")
         XCTAssertEqual(r.placed.count, 4)
         XCTAssertEqual(r.recordingPanel?.screen.id, "RIGHT")
         XCTAssertEqual(r.placed.first { $0.piece.kind.view == .gallery }?.screen.id, "RIGHT")

@@ -206,9 +206,9 @@ extension LayoutLibrary {
     /// The one line the inspector shows for a built-in that is as shipped.
     static func description(forStarter key: String) -> String? {
         switch key {
-        case roomLaptop: return "People in the room watch the Projector while you work on the laptop."
+        case roomLaptop: return "People in the room watch the audience screen while you work on the laptop."
         case leaveAlone: return "Moves no windows. Add a window to start your own workspace from it."
-        case rajMode: return "Share the browser with chat; your Recording panel and everyone on the second screen; the Projector on the third."
+        case rajMode: return "Share the browser with chat; your Recording panel and everyone on the second screen; the audience screen on the third."
         default: return nil
         }
     }

@@ -94,7 +94,7 @@ test('links on the AppSail production and development hosts are ours, like Slate
 });
 
 test('the Present pick no longer mentions slide links', () => {
-  assert.strictEqual(H.OPTIONS.present.line, 'Show your laptop on the room screen, with audience questions on top.');
+  assert.strictEqual(H.OPTIONS.present.line, 'Show your laptop on the audience screen, with audience questions on top.');
 });
 
 test('scanTarget: a present link goes straight there; an old cohost link goes to the crew page with no code; anything else just gives the code', () => {

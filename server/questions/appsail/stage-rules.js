@@ -15,9 +15,9 @@ function presenterRole(n) { return Number.isInteger(n) && n >= 1 && n <= MAX_PRE
 const PRESENTER_ROLES = Array.from({ length: MAX_PRESENTERS }, (_, i) => presenterRole(i + 1));
 function isPresenterRole(role) { return PRESENTER_ROLES.includes(role); }
 function slotNumber(role) { const i = PRESENTER_ROLES.indexOf(role); return i < 0 ? null : i + 1; }
-const ROLES = ['host', ...PRESENTER_ROLES, 'hop'];   // `hop`: the one device that shows the Projector's picture (docs/specs/stage-hop.md)
+const ROLES = ['host', ...PRESENTER_ROLES, 'hop'];   // `hop`: the one device that shows the audience screen's picture (docs/specs/stage-hop.md)
 const KINDS = ['presenter', 'hop'];           // what a knock is for
-const KICK_REASONS = ['removed', 'ended', 'room-screen'];    // the host's own reasons for ending a device (`ended`: the Projector is back on the Mac; `room-screen`: this slot became the room screen)
+const KICK_REASONS = ['removed', 'ended', 'room-screen'];    // the host's own reasons for ending a device (`ended`: the audience screen is back on the Mac; `room-screen`: this slot became the audience screen)
 const MAX_SIGNAL_BYTES = 32 * 1024;   // an offer with video is ~6 KB; this is generous
 const MAILBOX_CAP = 200;              // signals kept per direction
 const MAILBOX_BYTES = 512 * 1024;     // all signals kept for one session

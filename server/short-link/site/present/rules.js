@@ -82,7 +82,7 @@
     if (reason === "replaced") return { rejoin: false, message: "Another presenter took over." };
     if (reason === "removed") return { rejoin: false, message: "The host removed you from presenting." };
     if (reason === "closed") return { rejoin: false, message: "The host ended the session." };
-    if (reason === "room-screen") return { rejoin: false, message: "The host switched the room screen to the presenter\u2019s laptop. You\u2019re no longer needed on stage." };
+    if (reason === "room-screen") return { rejoin: false, message: "The host switched the audience screen to the presenter\u2019s laptop. You\u2019re no longer needed on stage." };
     if (reason === "rotated") return { rejoin: false, message: "The host started a new session. Enter the code to ask to join again." };
     return { rejoin: false, message: "Greenroom ended the presentation." };
   };
@@ -204,7 +204,7 @@
     return { badge: "", line: "" };
   };
   // After a hot switch (owner 2026-12-20): what the page says to a presenter whose role just changed, replacing the standby line until the next change.
-  Rules.ROLE_OFF = "You\u2019re off the room screen now.";
+  Rules.ROLE_OFF = "You\u2019re off the audience screen now.";
   Rules.ROLE_IN = "You\u2019re in the recording.";
   Rules.roleChangeLine = function (was, now) {
     if (was === "onair" && now === "standby") return Rules.ROLE_OFF;
@@ -516,17 +516,17 @@
     if (ctx.projector === false) return ctx.reason === "noDisplay" ? Rules.NO_DISPLAY_LINE : Rules.PROJECTOR_OFF_LINE;
     return "";
   };
-  Rules.PROJECTOR_OFF_LINE = "The room screen is off on the Mac. Keep sharing: the recording still gets your screen.";
-  Rules.PROJECTOR_ON_LINE = "Greenroom\u2019s projector is on. You can unplug the big screen from this laptop and leave full screen.";
-  Rules.NO_DISPLAY_LINE = "The room screen isn\u2019t showing right now. Keep sharing.";
-  Rules.QUIET_LINE = "Nothing new is coming from the window you share. Bring it back to show it on the room screen.";
-  Rules.BACK_LINE = "Back on the room screen";
+  Rules.PROJECTOR_OFF_LINE = "The audience screen is off on the Mac. Keep sharing: the recording still gets your screen.";
+  Rules.PROJECTOR_ON_LINE = "Greenroom\u2019s audience screen is on. You can unplug the audience screen from this laptop and leave full screen.";
+  Rules.NO_DISPLAY_LINE = "The audience screen isn\u2019t showing right now. Keep sharing.";
+  Rules.QUIET_LINE = "Nothing new is coming from the window you share. Bring it back to show it on the audience screen.";
+  Rules.BACK_LINE = "Back on the audience screen";
   Rules.SEND_FAIL = "Your browser could not send the picture. Try Chrome.";
-  Rules.BACK_MS = 3000;       // how long "Back on the room screen" stays
+  Rules.BACK_MS = 3000;       // how long "Back on the audience screen" stays
   Rules.CAPS_DEBOUNCE_MS = 2000;   // the flow changes only after the same caps held this long (a flicker restarts nothing)
   Rules.SHARE_ONLY_LINUX = "Your system opens its own screen picker. Choose Entire Screen (a window or tab works too), then press Share.";
-  Rules.LEFT_LINE = "Greenroom left the big screen.";
-  Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the big screen.";
+  Rules.LEFT_LINE = "Greenroom left the audience screen.";
+  Rules.STOPPED_LINE = "Presentation stopped. Nothing is going to the audience screen.";
   Rules.SETUP_STEPS = ["extend", "allow", "share", "go"];   // the thin step indicator; "live" is all of them done
   // Which screen to show, from what the page knows. Steps already satisfied are skipped by this order:
   //   canCapture        getDisplayMedia exists (a phone or tablet has none: "laptop")
@@ -552,7 +552,7 @@
   };
   // ---------- S29: the Mac's mode, known before any step. `st` = { mode, from, seq }: mode null | "share" | "room"; from "" | "admit" | "caps"; seq the
   // newest caps number heard on this link (-1: none). Events: { kind: "admit", mode } (the knock answer), { kind: "caps", mode, projector, seq }.
-  Rules.MODE_WAIT_MS = 8000;   // an old Mac that never says anything: after this the page goes on as if the room screen were the laptop
+  Rules.MODE_WAIT_MS = 8000;   // an old Mac that never says anything: after this the page goes on as if the audience screen were the laptop
   Rules.cleanMode = function (m) { return m === "share" || m === "room" ? m : null; };
   Rules.modeStart = function () { return { mode: null, from: "", seq: -1, changed: false, stale: false }; };
   Rules.modeEvent = function (st, ev) {
@@ -712,17 +712,17 @@
       case "wait": return { title: "Getting ready\u2026", line: "Greenroom is telling this page what to do next.", button: "" };
       case "laptop": return { title: Rules.NEEDS_LAPTOP.title, line: Rules.NEEDS_LAPTOP.line, button: "" };
       case "browser": return { title: "Open this in Ulaa or Chrome", line: "Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.", button: "Copy link" };
-      case "extend": return { title: "Plug in the big screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
-      case "lost": return { title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.", button: "" };
+      case "extend": return { title: "Plug in the audience screen as an extended display", line: Rules.extendHint(ctx.platform), button: "" };
+      case "lost": return { title: "The audience screen disconnected", line: "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.", button: "" };
       case "allow": return { title: "Let Greenroom use both screens", line: "When your browser asks, choose Allow. If you missed it, press the button again.", button: "Allow screens" };
       case "share": return { title: "Share your laptop screen", line: ctx.platform === "linux"
         ? "Your system opens its own screen picker. Choose Entire Screen, then your laptop screen only, then press Share. Picked the wrong one? Press Share again."
-        : "In the list, pick your laptop screen, not the big screen, then press Share. Picked the wrong one? Press Share again.", button: "Share screen" };
-      case "go": return { title: "Put Greenroom on the big screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go", note: ctx.left ? Rules.LEFT_LINE : "" };
-      case "confirm": return { title: "Is the slide on the big screen?", line: "", button: "Yes", no: "No" };
-      case "pshare": return { title: "Share your screen", line: "Greenroom shows it on the room screen.", button: ctx.stopped ? "Share again" : "Share screen", note: ctx.platform === "linux" ? Rules.SHARE_ONLY_LINUX : "" };
-      case "plive": return { title: "You\u2019re on the room screen", line: "Greenroom is showing your screen there, with audience questions on top.", button: "Stop sharing", note: Rules.shareOnlyNote(ctx) };
-      case "live": return { title: "You’re live", line: "The slides are on the big screen, with audience questions on top.", button: "Stop presenting", note: ctx.projector === true ? Rules.PROJECTOR_ON_LINE : "" };
+        : "In the list, pick your laptop screen, not the audience screen, then press Share. Picked the wrong one? Press Share again.", button: "Share screen" };
+      case "go": return { title: "Put Greenroom on the audience screen", line: "One tap moves this page there. If nothing moves, press Go again.", button: "Go", note: ctx.left ? Rules.LEFT_LINE : "" };
+      case "confirm": return { title: "Is the slide on the audience screen?", line: "", button: "Yes", no: "No" };
+      case "pshare": return { title: "Share your screen", line: "Greenroom shows it on the audience screen.", button: ctx.stopped ? "Share again" : "Share screen", note: ctx.platform === "linux" ? Rules.SHARE_ONLY_LINUX : "" };
+      case "plive": return { title: "You\u2019re on the audience screen", line: "Greenroom is showing your screen there, with audience questions on top.", button: "Stop sharing", note: Rules.shareOnlyNote(ctx) };
+      case "live": return { title: "You’re live", line: "The slides are on the audience screen, with audience questions on top.", button: "Stop presenting", note: ctx.projector === true ? Rules.PROJECTOR_ON_LINE : "" };
       default: return { title: "", line: "", button: "" };
     }
   };
@@ -789,7 +789,7 @@
   // The picker only hints, so after the pick the track says what was really shared: only a whole screen ("monitor"), and it must be
   // the laptop's own (internal) screen, never the big screen. o = { surface, settings: {width,height}, screens (plain copies), dpr }.
   Rules.PICK_SCREEN_NOTE = "Pick your laptop screen";
-  Rules.BIG_SCREEN_PICKED_NOTE = "That is the big screen. Pick your laptop screen";
+  Rules.BIG_SCREEN_PICKED_NOTE = "That is the audience screen. Pick your laptop screen";
   Rules.SHARE_AGAIN = "Share again";
   Rules.BOTH_SCREENS_NOTE = "That is both screens. Pick only your laptop screen";
   Rules.shareVerdict = function (o) {
@@ -964,7 +964,7 @@
     const h = Rules.cleanCode(fromHash), r = Rules.cleanCode(remembered);
     return Rules.isCode(h) ? h : Rules.isCode(r) ? r : "";
   };
-  Rules.START_VIEW = { title: "Present on the big screen", button: "Start", other: "Use a different code", troubleTitle: "That didn\u2019t work", again: "Try again" };
+  Rules.START_VIEW = { title: "Present on the audience screen", button: "Start", other: "Use a different code", troubleTitle: "That didn\u2019t work", again: "Try again" };
   Rules.startLine = function (code) { return Rules.isCode(Rules.cleanCode(code)) ? "Code " + Rules.groupCode(code) : ""; };
   // What the trouble screen says: the page's own words, or a plain line when a path had none.
   Rules.troubleLine = function (message) { const m = String(message || "").trim(); return m || "Greenroom couldn\u2019t reach the host. Try again."; };
@@ -985,11 +985,11 @@
   Rules.ownWindowFeatures = function (p) { return "popup,width=" + p.width + ",height=" + p.height + ",left=" + p.left + ",top=" + p.top; };
   // The calm screen the original tab shows once the window is open.
   Rules.OWN_WINDOW_VIEW = {
-    title: "Greenroom is in its own window", line: "So only that window moves to the big screen. Your other tabs stay here.",
-    button: "Show the Greenroom window", here: "Present from this tab instead", hereNote: "Go will then move this whole window, with its tabs, to the big screen.",
+    title: "Greenroom is in its own window", line: "So only that window moves to the audience screen. Your other tabs stay here.",
+    button: "Show the Greenroom window", here: "Present from this tab instead", hereNote: "Go will then move this whole window, with its tabs, to the audience screen.",
   };
   // Shown above Go when the page is still in a tab (the pop-up was blocked, or "Present from this tab instead").
-  Rules.GO_TAB_WARNING = "Go moves this whole window, with its other tabs, to the big screen. Drag this tab out into its own window first, or press Go anyway.";
+  Rules.GO_TAB_WARNING = "Go moves this whole window, with its other tabs, to the audience screen. Drag this tab out into its own window first, or press Go anyway.";
   Rules.goWarning = function (o) { return o && o.step === "go" && !o.own ? Rules.GO_TAB_WARNING : ""; };
 
   // ---------- The laptop controls window (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.8)
@@ -1050,17 +1050,17 @@
   // key: live | off (not on the big screen) | starting | stopped | closed. dot: ok | wait | bad. stop/back: which buttons show.
   Rules.controlsView = function (st, seenLive, closed) {
     const base = { stop: false, back: false, close: false, conn: "" };
-    if (closed) return Object.assign(base, { key: "closed", title: "Greenroom closed", line: "The page that was presenting is gone. Nothing is going to the big screen.", dot: "bad", close: true });
+    if (closed) return Object.assign(base, { key: "closed", title: "Greenroom closed", line: "The page that was presenting is gone. Nothing is going to the audience screen.", dot: "bad", close: true });
     if (!st) return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Waiting for the Greenroom page.", dot: "wait" });
     if (!st.live) {
-      if (seenLive) return Object.assign(base, { key: "stopped", title: "Presentation stopped", line: "Nothing is going to the big screen.", dot: "wait" });
-      return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Your slides are about to go to the big screen.", dot: "wait", stop: true });
+      if (seenLive) return Object.assign(base, { key: "stopped", title: "Presentation stopped", line: "Nothing is going to the audience screen.", dot: "wait" });
+      return Object.assign(base, { key: "starting", title: "Getting ready…", line: "Your slides are about to go to the audience screen.", dot: "wait", stop: true });
     }
     const conn = st.conn === "ok" ? "Connected to Greenroom" : st.conn === "connecting" ? "Connecting to Greenroom…" : "Connection lost. Trying again…";
     const dot = st.conn === "ok" ? "ok" : st.conn === "connecting" ? "wait" : "bad";
-    if (st.roomState === "ok") return Object.assign(base, { key: "live", title: "You’re live", line: "Your slides are on the big screen.", dot, conn, stop: true });
-    if (st.roomState === "lost") return Object.assign(base, { key: "off", title: "The big screen disconnected", line: "Plug it back in, or turn AirPlay back on.", dot: "bad", conn, stop: true, back: true });
-    return Object.assign(base, { key: "off", title: "Not on the big screen", line: "Your slides left the big screen. Press Go in the Greenroom tab to put them back.", dot: "wait", conn, stop: true, back: true });
+    if (st.roomState === "ok") return Object.assign(base, { key: "live", title: "You’re live", line: "Your slides are on the audience screen.", dot, conn, stop: true });
+    if (st.roomState === "lost") return Object.assign(base, { key: "off", title: "The audience screen disconnected", line: "Plug it back in, or turn AirPlay back on.", dot: "bad", conn, stop: true, back: true });
+    return Object.assign(base, { key: "off", title: "Not on the audience screen", line: "Your slides left the audience screen. Press Go in the Greenroom tab to put them back.", dot: "wait", conn, stop: true, back: true });
   };
 
   // ---------- The way out on the big screen (owner, 2026-12-18; docs/specs/stage-webrtc.md S13.10)

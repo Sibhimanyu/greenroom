@@ -352,7 +352,7 @@ enum QuestionsRules {
     static let copyAddressChoice = CopyChoice(title: "Copy address", text: serviceOrigin)
     static let copyAddressHelp = "Copy the site address"
     static let teamQRStatus = "You will be asked to let them in."
-    static let teamHelp = "For presenters only. The crew joins by invite, not with a code. It is never on the room screen or in the recording."
+    static let teamHelp = "For presenters only. The crew joins by invite, not with a code. It is never on the audience screen or in the recording."
 
     // MARK: Private questions and replies (S9.11)
 

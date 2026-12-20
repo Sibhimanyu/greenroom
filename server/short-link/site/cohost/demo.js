@@ -70,10 +70,10 @@
     return {
       sessionName: "Intro to Rust, Evening Class", hostName: "Meera S", macNow: now(), recording: false, paused: false, countingDown: false, saving: false, takeBusy: false,
       takeStartedAt: null, pausedAt: null, pausedTotalMs: 0, endAsk: null, recordHelp: "", pauseHelp: "", endHelp: "",
-      projector: { title: "Projector", compactTitle: "Projector on", lit: false, enabled: true, help: "" },
+      projector: { title: "Audience screen", compactTitle: "Audience screen on", lit: false, enabled: true, help: "" },
       showJoinCard: false, everyoneSees: true, questionsLink: ((window.GreenroomApi && window.GreenroomApi.SITE) || "https://greenroom.catalystappsail.in") + "/ask/#483920",
       clip: { available: true, reason: null }, cameraNote: "", questionsNote: "", questionsProblem: "",
-      presenter: { phase: "streaming", text: "Priya’s MacBook · Presenting on the room screen", tone: "live", code: null, slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false, tile: "", connected: true, stats: null },
+      presenter: { phase: "streaming", text: "Priya’s MacBook · Presenting on the audience screen", tone: "live", code: null, slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false, tile: "", connected: true, stats: null },
       layoutCards: [{ id: "slide", title: "Screen only", selected: false, thumb: "slide" }, { id: "pip", title: "Screen and you", selected: true, thumb: "pip" }, { id: "side", title: "Side by side", selected: false, thumb: "side" }, { id: "cutout", title: "Cut-out", selected: false, thumb: "cutout" }, { id: "cam", title: "Just you", selected: false, thumb: "cam" }],
       slideCards: [{ id: "presenter", title: "Priya’s screen", isPresenter: true, onAir: true, thumb: "presenter", thumbRev: 1 }, { id: "slide1", title: "Welcome", onAir: false, thumb: "slide1" }, { id: "slide2", title: "Agenda", onAir: false, thumb: "slide2" }],
       cameras: [{ id: "c1", name: "FaceTime HD Camera", on: true }, { id: "c2", name: "Desk camera", on: false }],
@@ -148,7 +148,7 @@
       case "pickLayout": st.layoutCards.forEach((c) => { c.selected = c.id === a.preset; }); nudge(); break;
       case "pickSlide": pickAmong(a.slideId); nudge(); break;
       case "removeSlide": st.slideCards = st.slideCards.filter((c) => c.id !== a.slideId); break;
-      case "allowKnock": p.knock = null; presCard(true); p.connected = true; p.phase = "streaming"; p.text = "Safari on MacBook · Presenting on the room screen"; p.tone = "live"; break;
+      case "allowKnock": p.knock = null; presCard(true); p.connected = true; p.phase = "streaming"; p.text = "Safari on MacBook · Presenting on the audience screen"; p.tone = "live"; break;
       case "declineKnock": p.knock = null; break;
       case "stopPresenting": presCard(false); p.phase = "stopped"; p.text = "Presenter stopped"; p.tone = "quiet"; p.inRecording = false; break;
       case "removePresenter": presCard(false); p.connected = false; p.phase = "waiting"; p.text = "No presenter"; p.tone = "quiet"; p.slide = null; p.prevTarget = p.nextTarget = null; p.inRecording = false; break;

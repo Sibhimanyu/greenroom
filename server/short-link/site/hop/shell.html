@@ -10,7 +10,7 @@
 <main id="main">
   <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
     <img class="mark" src="/mark.svg" alt="" width="56" height="58">
-    <h1 id="codeTitle">Show the Projector here</h1>
+    <h1 id="codeTitle">Show the audience screen here</h1>
     <p class="lede">Enter the code from Greenroom. This laptop then shows what the room sees.</p>
     <form id="codeForm" class="form" autocomplete="off" novalidate>
       <input id="codeInput" class="codebox" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off" placeholder="000 000" aria-label="Code, six digits" enterkeyhint="go">
@@ -21,13 +21,13 @@
 
   <section id="start" class="screen" hidden aria-labelledby="startTitle">
     <img class="mark" src="/mark.svg" alt="" width="56" height="58">
-    <h1 id="startTitle" tabindex="-1">Show the Projector here</h1>
+    <h1 id="startTitle" tabindex="-1">Show the audience screen here</h1>
     <p id="startLine" class="lede"></p>
     <div class="form">
       <button id="startBtn" class="btn primary wide" type="button">Ask to show it</button>
       <button id="startOther" class="textbtn" type="button">Use a different code</button>
     </div>
-    <p class="quiet">Plug this laptop into the room screen first. Nothing to install.</p>
+    <p class="quiet">Plug this laptop into the audience screen first. Nothing to install.</p>
   </section>
 
   <section id="knock" class="screen" hidden aria-labelledby="knockHead">
@@ -66,7 +66,7 @@
 </main>
 </div>
 
-<!-- The room: black, the Projector's picture fitted, no cursor. -->
+<!-- The room: black, the audience screen's picture fitted, no cursor. -->
 <div id="stage" hidden>
   <video id="video" autoplay muted playsinline disablepictureinpicture></video>
   <div id="veil" hidden><p id="veilText" role="status"></p></div>

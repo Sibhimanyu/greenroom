@@ -37,7 +37,7 @@ test('the presenter link carries the team code, grouped or not', () => {
 });
 
 test('tiles: projector, join card, clear (only with a question up), note, Clip, Add a presenter; never slide steps', () => {
-  const base = { recording: false, clip: { available: true, reason: null }, projector: { title: 'Projector', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
+  const base = { recording: false, clip: { available: true, reason: null }, projector: { title: 'Audience screen', lit: false, enabled: true }, showJoinCard: false, presenter: {} };
   let t = R.tiles(base);
   assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'note', 'clip', 'addslide', 'presenter']);
   assert.strictEqual(t.step, null);
@@ -45,7 +45,7 @@ test('tiles: projector, join card, clear (only with a question up), note, Clip, 
   assert.strictEqual(t.tiles.find((x) => x.id === 'marker'), undefined, 'Add marker is gone');
   const clipTile = t.tiles.find((x) => x.id === 'clip');
   assert.deepStrictEqual([clipTile.title, clipTile.sub, clipTile.enabled, clipTile.local, clipTile.act], ['Clip', 'Save the last few minutes', true, 'clipSheet', undefined]);
-  t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Projector', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
+  t = R.tiles(Object.assign({}, base, { recording: true, projector: { title: 'Audience screen', lit: true, enabled: true }, shownQuestion: { text: 'Why?' }, showJoinCard: true,
     presenter: { slide: { current: 4, count: 12 }, prevTarget: 3, nextTarget: 5 } }));
   assert.deepStrictEqual(t.tiles.map((x) => x.id), ['projector', 'joincard', 'clear', 'note', 'clip', 'addslide', 'presenter']);
   assert.ok(t.tiles[0].on && t.tiles[1].on && t.tiles.find((x) => x.id === 'clip').enabled);
@@ -58,8 +58,8 @@ test('the strip words: recording and presenter', () => {
   assert.deepStrictEqual(R.recordWords({ recording: false }), { on: false, paused: false, text: 'Not recording' });
   assert.deepStrictEqual(R.recordWords({ recording: true, paused: true }), { on: true, paused: true, text: 'Paused' });
   assert.strictEqual(R.recordWords({ recording: false, countingDown: true }).text, 'Starting\u2026');
-  const on = { connected: true, phase: "streaming", text: 'Priya\u2019s MacBook \u00B7 Presenting on the room screen' };
-  assert.strictEqual(R.presenterWords({ presenter: on }), 'Priya\u2019s MacBook \u00B7 on the room screen');
+  const on = { connected: true, phase: "streaming", text: 'Priya\u2019s MacBook \u00B7 Presenting on the audience screen' };
+  assert.strictEqual(R.presenterWords({ presenter: on }), 'Priya\u2019s MacBook \u00B7 on the audience screen');
   assert.ok(!/slide|\d\/\d/i.test(R.presenterWords({ presenter: Object.assign({ slide: { current: 4, count: 12 } }, on) })));
   assert.strictEqual(R.presenterWords({ presenter: {} }), 'Waiting for a presenter');
   assert.strictEqual(R.presenterWords({ presenter: { phase: 'waiting', connected: false } }), 'Waiting for a presenter');
@@ -67,7 +67,7 @@ test('the strip words: recording and presenter', () => {
 });
 
 test('presenterShort: the name and a dot state, never slide counts', () => {
-  assert.deepStrictEqual(R.presenterShort({ presenter: { connected: true, phase: 'streaming', text: 'Priya\u2019s MacBook \u00B7 Presenting on the room screen' } }), { text: 'Priya\u2019s MacBook', state: 'live' });
+  assert.deepStrictEqual(R.presenterShort({ presenter: { connected: true, phase: 'streaming', text: 'Priya\u2019s MacBook \u00B7 Presenting on the audience screen' } }), { text: 'Priya\u2019s MacBook', state: 'live' });
   assert.deepStrictEqual(R.presenterShort({ presenter: {} }), { text: 'No presenter', state: 'none' });
   assert.strictEqual(R.presenterShort({ presenter: { knock: { label: 'Safari' }, connected: false } }).state, 'knock');
 });
@@ -284,7 +284,7 @@ test('uploads: size, type, and 256 KB chunks that cover the file exactly', () =>
 const snap = (o) => Object.assign({
   recording: false, paused: false, countingDown: false, saving: false, takeBusy: false, takeStartedAt: null, endAsk: null,
   presenter: { phase: 'waiting', slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false },
-  projector: { title: 'Projector', lit: false, enabled: true, help: '' }, pauseHelp: 'Pause recording',
+  projector: { title: 'Audience screen', lit: false, enabled: true, help: '' }, pauseHelp: 'Pause recording',
 }, o);
 
 test('controls mirror the snapshot', () => {
@@ -743,7 +743,7 @@ test('K4.3 outbox merge: unsent messages sit at the end of that person\'s thread
 test('K5.2 the Mac offline: nothing known counts as online; controls and tiles fade with the reason; notes stay', () => {
   assert.strictEqual(R.macOnline(null), true); assert.strictEqual(R.macOnline({ online: true }), true); assert.strictEqual(R.macOnline({ online: false }), false);
   assert.strictEqual(R.needsMac('note'), false); assert.strictEqual(R.needsMac('message'), false); assert.strictEqual(R.needsMac('record'), true);
-  const st = { recording: true, presenter: { connected: true, phase: 'streaming' }, projector: { enabled: true, title: 'Projector' }, shownQuestion: { text: 'Why?' } };
+  const st = { recording: true, presenter: { connected: true, phase: 'streaming' }, projector: { enabled: true, title: 'Audience screen' }, shownQuestion: { text: 'Why?' } };
   const on = R.controls(st, true), off = R.controls(st, false);
   assert.ok(on.pauseEnabled && on.stopEnabled && on.stopPresentingEnabled && on.removePresenterEnabled && on.projectorEnabled);
   assert.ok(!off.pauseEnabled && !off.stopEnabled && !off.stopPresentingEnabled && !off.removePresenterEnabled && !off.projectorEnabled && !off.recordEnabled);

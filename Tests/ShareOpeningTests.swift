@@ -44,7 +44,7 @@ final class ShareOpeningTests: XCTestCase {
 
     func testOnlyGreenroomsOwnWindowsWithAnEyeOfferTheControl() {
         let offered = kinds.filter(ShareOpening.offersControl)
-        XCTAssertEqual(offered, [kinds[0], kinds[1], kinds[2], kinds[3]], "Meeting, Chat, a view and the Recording panel; not apps, the Browser or the Projector")
+        XCTAssertEqual(offered, [kinds[0], kinds[1], kinds[2], kinds[3]], "Meeting, Chat, a view and the Recording panel; not apps, the Browser or the audience screen")
     }
 
     func testSettingStoresNothingWhenItEqualsTheDefaultAndNothingForKindsWithoutTheControl() {

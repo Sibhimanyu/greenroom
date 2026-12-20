@@ -54,13 +54,13 @@
 
   // ---- the host ended this device's visit (server bye -> what the page says; none of these rejoin by themselves)
   Rules.byeView = (reason) => {
-    if (reason === "replaced") return { kind: "taken", title: "Another hop device took over", line: "This laptop is no longer showing the Projector." };
+    if (reason === "replaced") return { kind: "taken", title: "Another hop device took over", line: "This laptop is no longer showing the audience screen." };
     if (reason === "removed") return { kind: "removed", title: "The host removed this device", line: "Open the link again to ask to be let in." };
-    if (reason === "ended") return { kind: "ended", title: "The Projector is back on the host’s Mac", line: "You can close this page." };
+    if (reason === "ended") return { kind: "ended", title: "The audience screen is back on the host’s Mac", line: "You can close this page." };
     if (reason === "closed") return { kind: "closed", title: "The session ended", line: "You can close this page." };
     if (reason === "rotated") return { kind: "closed", title: "The host started a new session", line: "Open the new link from Greenroom to connect again." };
     if (reason === "gone") return { kind: "removed", title: "This device is no longer connected", line: "Open the link from Greenroom again to ask to be let in." };
-    return { kind: "ended", title: "Greenroom ended the Projector here", line: "You can close this page." };
+    return { kind: "ended", title: "Greenroom ended the audience screen here", line: "You can close this page." };
   };
 
   // ---- what the host reads on the knock: "Chrome 131 on Windows" (plain text, one line, at most 40 characters)
@@ -80,7 +80,7 @@
 
   // ---- can this browser do it at all (a desktop browser that plays WebRTC video; nothing to install)
   Rules.canHopHere = (o) => !!(o && o.hasRTC && o.hasVideo && !o.mobile);
-  Rules.unsupportedLine = "This browser can’t show the Projector. Open the link in Chrome, Edge, Firefox or Safari on a laptop.";
+  Rules.unsupportedLine = "This browser can’t show the audience screen. Open the link in Chrome, Edge, Firefox or Safari on a laptop.";
 
   // ---- a kept token (sessionStorage): rejoin without knocking after a reload; only for the code it was made for
   Rules.keptToken = (raw, code) => {

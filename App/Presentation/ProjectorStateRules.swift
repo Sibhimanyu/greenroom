@@ -24,7 +24,7 @@ enum ProjectorStateRules {
         return (false, waitingForDisplay ? .noDisplay : nil)
     }
 
-    // MARK: The room display going and coming (E2)
+    // MARK: The audience screen going and coming (E2)
 
     /// What the Projector window does when the set of displays changed.
     enum DisplayChange: Equatable {
@@ -84,8 +84,8 @@ enum ProjectorStateRules {
 
     // MARK: Words for the console and the crew
 
-    static let offLine = "Projector off \u{00B7} presenter still sharing"
-    static let noDisplayLine = "Projector waiting for its display \u{00B7} presenter still sharing"
+    static let offLine = "Audience screen off \u{00B7} presenter still sharing"
+    static let noDisplayLine = "Audience screen waiting for its display \u{00B7} presenter still sharing"
     static let stoppedLine = "Presenter stopped sharing"
     static let leftLine = "Presenter left"
 

@@ -64,10 +64,10 @@ final class HopRulesTests: XCTestCase {
         XCTAssertEqual(R.statusLine(.live), "Hop device connected")
         XCTAssertEqual(R.statusLine(.off), "")
         XCTAssertEqual(R.Place.allCases.map(\.title), ["Presenter\u{2019}s laptop", "This Mac", "Hop device"])
-        XCTAssertEqual(R.sectionTitle, "Room screen")
+        XCTAssertEqual(R.sectionTitle, "Audience screen")
         XCTAssertEqual(R.wantsToProject, "Hop device wants to project")
         XCTAssertNotNil(R.detailLine(.offline)?.range(of: "recording is not affected"))
-        XCTAssertEqual(R.buttonTitle(.live, compact: false), "Room screen: hop device \u{00B7} live")
+        XCTAssertEqual(R.buttonTitle(.live, compact: false), "Audience screen: hop device \u{00B7} live")
         XCTAssertEqual(R.link(origin: "https://x.example", teamCode: "123456"), "https://x.example/hop/#123456")
     }
 

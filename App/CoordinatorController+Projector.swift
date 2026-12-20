@@ -16,7 +16,7 @@ extension CoordinatorController {
             let next = RoomScreenChoice.placeWhenWindowOpens(place: HopProjector.shared.place, windowOpen: RoomScreen.isOpen)
             if next != HopProjector.shared.place { HopProjector.shared.choose(next) }
             self.setProgramViewer(.projector, present: self.projectorIsOpen)
-            PresentationFeed.shared.setProjectorOpen(self.projectorIsOpen)   // S9.9: the cards follow the room screen
+            PresentationFeed.shared.setProjectorOpen(self.projectorIsOpen)   // S9.9: the cards follow the audience screen
             self.refreshRoomScreen()
             self.objectWillChange.send()
         }

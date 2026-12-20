@@ -144,7 +144,7 @@ final class StageConsoleFeed: ObservableObject {
         m.everyoneSees = questions.everyoneSees
         m.questionsProblem = questions.problem
         m.hasQuestionsLink = questions.joinLink != nil
-        m.presenterRoomLine = PresentationFeed.shared.roomScreenLine   // room screen mode
+        m.presenterRoomLine = PresentationFeed.shared.roomScreenLine   // audience screen mode
         m.questionsNote = PresentationFeed.shared.cardNote(screenInShot: OwnerShareFollowRules.showsScreen(coordinator.shot))   // S9.9
 
         m.noteStamp = notes.stampLabel

@@ -146,7 +146,7 @@ function publicPlan(plan, invites = [], links = {}) {
 }
 
 // I12: plain words, no em dashes.
-const ROLE_WORDS = { presenter: 'Presenter. You show your screen on the big screen. No code to type.', operator: 'Operator. You run the show with the host: layouts, questions and what is on screen.', moderator: 'Moderator. You look after the questions and notes while the host presents.' };
+const ROLE_WORDS = { presenter: 'Presenter. You show your screen on the audience screen. No code to type.', operator: 'Operator. You run the show with the host: layouts, questions and what is on screen.', moderator: 'Moderator. You look after the questions and notes while the host presents.' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

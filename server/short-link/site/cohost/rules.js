@@ -783,7 +783,7 @@
     if (!c) return { step: null, tiles: [] };
     const on = c.macOnline, W = Rules.MAC_WAIT;
     const p = pres(st), pj = c.projector, tiles = [];
-    if (pj) tiles.push({ id: "projector", title: pj.title || "Projector", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "setProjector", args: { on: !pj.lit }, help: on ? pj.help || "" : W });
+    if (pj) tiles.push({ id: "projector", title: pj.title || "Audience screen", sub: pj.lit ? "On" : "Off", on: !!pj.lit, enabled: c.projectorEnabled, act: "setProjector", args: { on: !pj.lit }, help: on ? pj.help || "" : W });
     tiles.push({ id: "joincard", title: "Join card", sub: st.showJoinCard ? "On" : "Off", on: !!st.showJoinCard, enabled: on, act: "setJoinCard", args: { on: !st.showJoinCard }, help: on ? "" : W });
     if (st.shownQuestion) tiles.push({ id: "clear", title: "Clear question", sub: String(st.shownQuestion.text || "").slice(0, 40), on: false, enabled: on, act: "clearQuestion", args: {}, kind: "action", help: on ? "" : W });
     tiles.push({ id: "note", title: "Feedback", sub: "Shared with the crew", on: false, enabled: true, local: "noteSheet", kind: "action" });   // notes work with the Mac offline
@@ -818,7 +818,7 @@
     if (p.knock && !p.connected) return (String(p.knock.label || "").trim() || "Someone") + " wants to present";
     if (!p.connected || p.phase === "waiting" || p.phase === "stopped" || p.phase === "disconnected") return "Waiting for a presenter";
     const name = String(p.text || "").split(" \u00B7 ")[0].trim();
-    return (name ? name + " \u00B7 " : "") + "on the room screen";
+    return (name ? name + " \u00B7 " : "") + "on the audience screen";
   };
   // The phone strip's short form: the presenter's name and a state for the dot ("live", "knock", "none").
   Rules.presenterShort = (st) => {

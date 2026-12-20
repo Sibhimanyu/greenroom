@@ -199,14 +199,14 @@ final class StageConsoleRulesTests: XCTestCase {
     }
 
     func testProjectorWordsForEveryState() {
-        XCTAssertEqual(R.projectorButton(open: false, displays: 2, mirrored: false, displayName: "DELL U2720Q").title, "Projector: off")
-        XCTAssertEqual(R.projectorButton(open: true, displays: 2, mirrored: false).title, "Projector: on")
+        XCTAssertEqual(R.projectorButton(open: false, displays: 2, mirrored: false, displayName: "DELL U2720Q").title, "Audience screen: off")
+        XCTAssertEqual(R.projectorButton(open: true, displays: 2, mirrored: false).title, "Audience screen: on")
         let named = R.projectorButton(open: true, displays: 2, mirrored: false, displayName: "DELL U2720Q")
-        XCTAssertEqual(named.title, "Projector: on \u{00B7} DELL U2720Q")
-        XCTAssertEqual(named.compactTitle, "Projector: on")
-        XCTAssertEqual(R.projectorButton(open: true, displays: 2, mirrored: false, displayName: "  ").title, "Projector: on")
-        XCTAssertEqual(R.projectorButton(open: false, displays: 1, mirrored: false).title, "Projector: no second screen")
-        XCTAssertEqual(R.projectorButton(open: false, displays: 1, mirrored: true).title, "Projector: screen is mirrored")
+        XCTAssertEqual(named.title, "Audience screen: on \u{00B7} DELL U2720Q")
+        XCTAssertEqual(named.compactTitle, "Audience screen: on")
+        XCTAssertEqual(R.projectorButton(open: true, displays: 2, mirrored: false, displayName: "  ").title, "Audience screen: on")
+        XCTAssertEqual(R.projectorButton(open: false, displays: 1, mirrored: false).title, "Audience screen: no second screen")
+        XCTAssertEqual(R.projectorButton(open: false, displays: 1, mirrored: true).title, "Audience screen: screen is mirrored")
     }
 
     // MARK: Bottom bar

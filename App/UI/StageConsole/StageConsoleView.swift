@@ -172,7 +172,7 @@ struct StageConsoleModel {
     var hasQuestionsLink = false
     /// S9.9: a line under the Questions controls when the cards may not reach the room (`CardOwnerRules.Note`).
     var questionsNote: String?
-    /// "Room screen: on the presenter's laptop" while the presenter plays the picture on the room display.
+    /// "Room screen: on the presenter's laptop" while the presenter plays the picture on the audience screen.
     var presenterRoomLine: String?
     /// Two presenters on laptops: the room screen goes dark while cables are swapped (`HotSwitchRules.laptopHint`); nil otherwise.
     var switchHint: String?

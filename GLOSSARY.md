@@ -215,7 +215,7 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Layout**: (in the code and these docs; the app says **workspace**, owner decision 2026-12-13, so every word a person reads says "workspace(s)": the Home tile "Workspace", Settings > Workspaces, shortcut names, toasts, the setup guide. The public website docs/ still say layout. Swift types and files keep `Layout...`.) A main-display arrangement, plus optionally a second-display arrangement used only when that display is connected: where each window goes and where the owner's camera sits. What the owner arranges is what everyone in the meeting sees, except windows hidden from everyone. The camera is the one piece that can be in everyone's picture without being on the owner's screen. Exactly one layout is active at a time.
 
-**Piece**: one thing placed in a layout: an app, the Meeting window, Chat, a meeting view, the Room screen, or the camera.
+**Piece**: one thing placed in a layout: an app, the Meeting window, Chat, a meeting view, the Audience screen, or the camera.
 
 **Camera piece**: the owner's camera as a piece. Its spot, size and shape belong to the layout it sits in.
 
@@ -255,9 +255,9 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Restore original**: puts one built-in layout back as Greenroom shipped it, leaving every other layout alone. _Avoid_: reset (that brings back every built-in at once).
 
-**Room screen**: a piece for a second display that people in the room watch. It shows what everyone sees.
+**Audience screen** (was "Room screen", "big screen"; the Mac window is the Projector in code): a piece for a second display that people in the room watch. It shows what everyone sees.
 
-**Show my camera** (Room screen): whether the owner's own webcam is drawn on the Room screen. On by default. Off, the room sees what everyone sees without the owner's camera. Saved per layout.
+**Show my camera** (Audience screen): whether the owner's own webcam is drawn on the Audience screen. On by default. Off, the room sees what everyone sees without the owner's camera. Saved per layout.
 
 **Layouts tab**: the one place to build layouts, camera included. Replaces the separate Webcam and Layout tabs.
 
@@ -314,7 +314,7 @@ Code lives in `App/YouTube/`.
 
 **Upload in YouTube Studio**: the way that needs no sign-in. Opens YouTube's upload page, shows the recording in Finder and copies the title and description. _Avoid_: manual upload, fallback (in UI text).
 
-**Hop device** (`HopRules`, stage-hop H1): a laptop at the room screen that shows the Projector over the Wi-Fi when the cable does not reach the host Mac. One per session; the Projector is on this Mac or on a hop device, never both. It opens `/hop/`, knocks, and the host lets it in like a presenter. _Avoid_: second projector, remote projector, mirror.
+**Hop device** (`HopRules`, stage-hop H1): a laptop at the audience screen that shows the audience screen over the Wi-Fi when the cable does not reach the host Mac. One per session; the audience screen is on this Mac or on a hop device, never both. It opens `/hop/`, knocks, and the host lets it in like a presenter. _Avoid_: second projector, remote projector, mirror.
 
 ## Section
 

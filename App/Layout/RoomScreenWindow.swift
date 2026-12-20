@@ -13,7 +13,7 @@
 //
 //  Speed: no CGImage, no copy on the way to the window. The newest IOSurface-backed CVPixelBuffer's surface
 //  becomes a plain CALayer's contents, once per main-queue turn (`RoomFrameFeeder`). Not an
-//  AVSampleBufferDisplayLayer: its image queue froze on the room display (2026-11-26). Health goes to os_log
+//  AVSampleBufferDisplayLayer: its image queue froze on the audience screen (2026-11-26). Health goes to os_log
 //  (category RoomScreen) every 5 s while open. A real macOS window (R46): title bar see-through over the
 //  picture, drag and resize; a piece that fills the display goes into native full screen on it. Once the owner
 //  moves, resizes or changes its full screen by hand, `place` leaves it where they put it.
@@ -85,7 +85,7 @@ enum RoomScreen {
     private static var renderer: ProjectorRenderer?
 
     static var isOpen: Bool { window != nil }
-    /// S27 (E2): the room display is gone and the Projector waits for one. The window is closed (never moved onto the main
+    /// S27 (E2): the audience screen is gone and the Projector waits for one. The window is closed (never moved onto the main
     /// screen); `roomScreenID` keeps the display it was on, so it goes back there, else to the first one that is not the main screen.
     private static var waitingForDisplay = false
 
@@ -104,7 +104,7 @@ enum RoomScreen {
     /// `trigger` (R45): an explicit pass (Start, a workspace, Snap Back) puts a Projector the owner moved
     /// back; any other pass leaves it as the owner left it.
     static func place(frame: NSRect, rect: UnitRect, screenID: String, hidden: Bool, trigger: PlacementTrigger = .start) {
-        guard !HopProjector.shared.blocksWindow else { return }   // the Projector is on a hop device: never both (stage-hop.md)
+        guard !HopProjector.shared.blocksWindow else { return }   // the audience screen is on a hop device: never both (stage-hop.md)
         guard DisplayResolver.screen(forUUID: screenID) != nil else { close(waiting: waitingForDisplay); return }
         roomScreenID = screenID
         let win = window ?? makeWindow()
@@ -252,7 +252,7 @@ enum RoomScreen {
         }
     }
 
-    /// The room display going away closes the window and the Projector waits for a display (S27, E2); one coming back puts it
+    /// The audience screen going away closes the window and the Projector waits for a display (S27, E2); one coming back puts it
     /// on the same display, else the first that is not the main screen. The presenter's share is never touched by either.
     private static func watchDisplays() {
         guard observer == nil else { return }

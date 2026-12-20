@@ -116,7 +116,7 @@ test('crew adds, edits, replies, shows, hides, answers, reopens, deletes and res
   assert.strictEqual(ev[3].status, 'shown');
 });
 
-test('showing a second question puts the first back to new: exactly one is on the room screen; clear takes it off', async () => {
+test('showing a second question puts the first back to new: exactly one is on the audience screen; clear takes it off', async () => {
   const c = await setup();
   const a = await joined(c, 'Ana', 'moderator');
   const q1 = (await qcall(c, a, { cid: 'c1', action: 'add', text: 'one' })).body.id;

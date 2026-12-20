@@ -288,7 +288,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         if frame.isShare { share = frame; shareSeen = now } else { people[frame.userID] = frame; peopleSeen[frame.userID] = now }
         let arrival = frame.isShare ? projectorArrival : nil
         lock.unlock()
-        arrival?()   // S18: a screen someone else shares reaches the Projector on arrival too
+        arrival?()   // S18: a screen someone else shares reaches the audience screen on arrival too
     }
 
     // MARK: The Projector's own feed (S18, R54.8)

@@ -244,7 +244,7 @@ enum StageConsoleRules {
     }
 
     static let connectScreenReason = "Connect a second screen first."
-    static let extendScreenReason = "Set the room display to extended (not mirrored) first."
+    static let extendScreenReason = "Set the audience screen to extended (not mirrored) first."
     static let noNoteReason = "Type feedback first."
     static func noteReason(draft: String) -> String? {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noNoteReason : nil
@@ -270,9 +270,9 @@ enum StageConsoleRules {
                              reason: mirrored ? extendScreenReason : connectScreenReason)
     }
 
-    static let projectorTitle = "Projector"
-    static let projectorOpenHelp = "Shows just the screen, full frame, on the room display."
-    static let projectorCloseHelp = "Closes the Projector window."
+    static let projectorTitle = "Audience screen"
+    static let projectorOpenHelp = "Shows just the screen, full frame, on the audience screen."
+    static let projectorCloseHelp = "Closes the audience screen window."
 
     // MARK: The bottom bar (S10.9)
 

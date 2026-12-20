@@ -392,5 +392,5 @@ Each step checked with `scripts/check.sh` and the server's `npm test`; publishin
   the console's own copy, while the console is open); never on the main thread for scaling or JPEG. When the presenter or the picture goes,
   the thumb is dropped from the snapshot and the page shows the icon with "No presenter yet" / "Waiting for the picture". The Stage console's
   presenter card shows the same image locally, with no network.
-- **Change the screen?** On the page the dialog's "Room screen will show" is the large current presenter picture with a Live tag, and it
+- **Change the screen?** On the page the dialog's "Audience screen will show" is the large current presenter picture with a Live tag, and it
   swaps as each new `thumbRev` arrives while the dialog is open. "Now:" is what is on air.

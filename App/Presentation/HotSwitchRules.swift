@@ -33,7 +33,7 @@ enum HotSwitchRules {
 
     /// With the presenter's laptop as the room screen a switch swaps cables, so the room screen goes dark in between; This Mac and a
     /// hop device switch with no gap. One line for the console, shown only while two or more presenters are in on a laptop.
-    static let laptopSwapHint = "Two presenters on laptops: the room screen goes dark while cables are swapped. Hop device or This Mac switch without a gap."
+    static let laptopSwapHint = "Two presenters on laptops: the audience screen goes dark while cables are swapped. Hop device or This Mac switch without a gap."
     static func laptopHint(place: HopRules.Place, presenterCount: Int) -> String? {
         place == .presenterLaptop && presenterCount >= 2 ? laptopSwapHint : nil
     }

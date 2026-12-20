@@ -194,7 +194,7 @@ enum SettingsCatalog {
         excluded("wifiCameraIdentityIP", .unset, "The address this Mac's own phone-over-wifi certificate was made for; it belongs to this Mac and its network."),
         excluded("wifiCameraIdentityIPs", .unset, "The last few addresses this Mac's own phone-over-wifi certificate names; they belong to this Mac and its networks."),
         excluded("youtubeRefreshToken", .unset, "A token: each Mac connects its own account."),
-        excluded("roomScreenPlace", .string("presenterLaptop"), "Who drives the room screen (the presenter laptop, this Mac, a hop device); it depends on the cables of the room this Mac is in."),
+        excluded("roomScreenPlace", .string("presenterLaptop"), "Who drives the audience screen (the presenter laptop, this Mac, a hop device); it depends on the cables of the room this Mac is in."),
         excluded("stageRoomCode", .unset, "This Mac\u{2019}s Stage room: the code is its own, made on the first Stage visit."),
         excluded("stageRoomHostKey", .unset, "A key: it proves this Mac owns its Stage room, so it never travels."),
         excluded("youtubeTokenApp", .unset, "Which Google app issued this Mac's token; goes with the token."),

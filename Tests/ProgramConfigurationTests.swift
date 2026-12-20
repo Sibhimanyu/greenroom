@@ -77,7 +77,7 @@ final class ProgramConfigurationTests: XCTestCase {
         XCTAssertFalse(demo { $0.recording = true; $0.inMeeting = true })
         XCTAssertFalse(demo { $0.mode = .record }, "Record mode has no chat")
         XCTAssertFalse(demo { $0.mode = .stage }, "Stage never plays the sample: it is its own session mode")
-        XCTAssertFalse(ProgramConfigurationRules.make(inputs()).demoOverlays, "the Projector or the panel watching: no sample chat")
+        XCTAssertFalse(ProgramConfigurationRules.make(inputs()).demoOverlays, "the audience screen or the panel watching: no sample chat")
     }
 
     // Spec: studio-recording R62.2

@@ -69,7 +69,7 @@ final class HopProjector: ObservableObject {
                 dropPeer()
                 move(.choseThisMac)
             }
-            if next == .presenterLaptop { closeWindow?() }   // the Projector is off: the laptop drives the room screen
+            if next == .presenterLaptop { closeWindow?() }   // the audience screen is off: the laptop drives the audience screen
             log(next == .thisMac ? "the room screen is on this Mac" : "the room screen is the presenter's laptop")
         }
         syncRenderer()

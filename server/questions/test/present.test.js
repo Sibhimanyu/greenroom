@@ -359,7 +359,7 @@ test('check numbers: median, Mbps, words and the message to the Mac', () => {
 
 // ---------- Present on the room screen (owner, 2026-12-15)
 
-test('room screen: the room screen is another display than the tab, an external one first', () => {
+test('audience screen: the audience screen is another display than the tab, an external one first', () => {
   const laptop = { isPrimary: true, isInternal: true, width: 1512, height: 982 };
   const tv = { isPrimary: false, isInternal: false, width: 1920, height: 1080 };
   assert.strictEqual(Rules.pickRoomScreen([laptop, tv], 0), 1);
@@ -632,7 +632,7 @@ test('set-up: one step at a time, in order, and steps already satisfied are skip
   assert.strictEqual(step({ isExtended: true, permission: 'granted', shared: false, surface: '', fullscreen: false }), 'share');
 });
 
-test('set-up: the big screen is told by isInternal, then by size, and asked once when the sizes are equal', () => {
+test('set-up: the audience screen is told by isInternal, then by size, and asked once when the sizes are equal', () => {
   assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: false }), 'yes');
   assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: true }), 'no');
   assert.strictEqual(Rules.bigScreenVerdict({ currentIsInternal: undefined, sameSize: false, currentIsTarget: true }), 'yes');
@@ -641,7 +641,7 @@ test('set-up: the big screen is told by isInternal, then by size, and asked once
   const step = (o) => Rules.setupStep({ ...ready, ...o });
   assert.strictEqual(step({ currentIsInternal: undefined, sameSize: true }), 'confirm');
   assert.strictEqual(step({ currentIsInternal: undefined, sameSize: true, asked: 'yes' }), 'live', 'asked once');
-  assert.strictEqual(step({ currentIsInternal: true }), 'go', 'full screen on the laptop is not the big screen');
+  assert.strictEqual(step({ currentIsInternal: true }), 'go', 'full screen on the laptop is not the audience screen');
   assert.strictEqual(step({ currentIsInternal: true, wasLive: true }), 'go');
   assert.strictEqual(step({ fullscreen: false, wasLive: true }), 'go', 'we cannot know why it left: the Go step again');
   assert.strictEqual(Rules.sameSize({ width: 1920, height: 1080 }, { width: 1920, height: 1080 }), true);
@@ -666,11 +666,11 @@ test('set-up: the words of each step, the platform hint and the indicator', () =
   assert.match(t('extend', { platform: 'mac' }).line, /System Settings \u203A Displays and choose Extended/);
   assert.match(t('extend', { platform: 'windows' }).line, /Win\+P and choose Extend/);
   assert.match(t('extend', { platform: 'other' }).line, /display settings/);
-  assert.strictEqual(t('allow').button, 'Allow screens'); assert.match(t('extend').title, /extended display/); assert.strictEqual(t('go').title, 'Put Greenroom on the big screen');
+  assert.strictEqual(t('allow').button, 'Allow screens'); assert.match(t('extend').title, /extended display/); assert.strictEqual(t('go').title, 'Put Greenroom on the audience screen');
   assert.strictEqual(t('keynote').title, '');
   assert.strictEqual(t('share').button, 'Share screen');
   assert.strictEqual(t('go').button, 'Go');
-  assert.deepStrictEqual([t('confirm').title, t('confirm').button, t('confirm').no], ['Is the slide on the big screen?', 'Yes', 'No']);
+  assert.deepStrictEqual([t('confirm').title, t('confirm').button, t('confirm').no], ['Is the slide on the audience screen?', 'Yes', 'No']);
   assert.strictEqual(t('live').title, 'You\u2019re live');
   assert.match(t('laptop').line, /laptop/);
   assert.strictEqual(Rules.platformOf('macOS', ''), 'mac');
@@ -697,11 +697,11 @@ test('set-up: the share asks for the whole laptop screen only, and anything else
   assert.strictEqual(v('monitor', 3024, 1964).ok, true, 'the laptop screen');
   for (const bad of ['window', 'browser', undefined, '']) { const r = v(bad, 3024, 1964); assert.strictEqual(r.ok, false, String(bad)); assert.strictEqual(r.note, 'Pick your laptop screen'); assert.strictEqual(r.again, 'Share again'); }
   const big = v('monitor', 1920, 1080);
-  assert.strictEqual(big.ok, false); assert.match(big.note, /big screen/); assert.strictEqual(big.again, 'Share again');
+  assert.strictEqual(big.ok, false); assert.match(big.note, /audience screen/); assert.strictEqual(big.again, 'Share again');
   assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1920, height: 1080 }, screens: [laptop, { isInternal: false, width: 1920, height: 1080 }, { isInternal: true, width: 1920, height: 1080 }], dpr: 1 }).ok, true, 'cannot be told by size: accepted');
 });
 
-test('set-up: the Mac is told when the big screen loses the slides and when it is back, once per change', () => {
+test('set-up: the Mac is told when the audience screen loses the slides and when it is back, once per change', () => {
   assert.strictEqual(Rules.roomState({ hidden: false, fullscreen: true, onBig: true }), 'ok');
   assert.strictEqual(Rules.roomState({ hidden: true, fullscreen: true, onBig: true }), 'lost');
   assert.strictEqual(Rules.roomState({ hidden: false, fullscreen: false, onBig: true }), 'lost');
@@ -843,15 +843,15 @@ test('room: unplugged while live is "lost", plugged back is the Go step, then li
   assert.strictEqual(Rules.roomState({ fullscreen: true, onBig: true, extended: false }), 'lost');
   assert.deepStrictEqual(Rules.roomTransition('ok', 'lost'), { type: 'room', state: 'lost' });
   const back = Object.assign({}, live, { fullscreen: false, wasLost: true });
-  assert.strictEqual(Rules.setupStep(back), 'go', 'back after a loss: Put Greenroom on the big screen, one tap');
-  assert.strictEqual(Rules.setupStep(Object.assign({}, back, { wasLost: false })), 'go', 'leaving the big screen is never explained: the Go step again');
+  assert.strictEqual(Rules.setupStep(back), 'go', 'back after a loss: Put Greenroom on the audience screen, one tap');
+  assert.strictEqual(Rules.setupStep(Object.assign({}, back, { wasLost: false })), 'go', 'leaving the audience screen is never explained: the Go step again');
   assert.strictEqual(Rules.setupStep(Object.assign({}, live, { wasLost: true })), 'live');
   assert.strictEqual(Rules.roomState({ fullscreen: true, onBig: true, extended: true }), 'ok');
   assert.deepStrictEqual(Rules.roomTransition('lost', 'ok'), { type: 'room', state: 'ok' });
   assert.strictEqual(Rules.setupStep({ canCapture: true, hasScreenDetails: true, isExtended: false }), 'extend', 'before going live it is still the extend step');
   const v = Rules.stepView('lost', { platform: 'mac' });
-  assert.strictEqual(v.title, 'The big screen disconnected'); assert.match(v.line, /^Plug it back in, or turn AirPlay back on\./); assert.strictEqual(v.button, '');
-  assert.strictEqual(Rules.stepView('go', {}).title, 'Put Greenroom on the big screen');
+  assert.strictEqual(v.title, 'The audience screen disconnected'); assert.match(v.line, /^Plug it back in, or turn AirPlay back on\./); assert.strictEqual(v.button, '');
+  assert.strictEqual(Rules.stepView('go', {}).title, 'Put Greenroom on the audience screen');
 });
 
 test('rules: the screen picker footprint is the measured 606 x 532 box, centred at the top, with its three targets', () => {
@@ -893,8 +893,8 @@ test('set-up: a page that loads with the screen already extended skips the exten
   assert.strictEqual(Rules.setupStep({ ...base, isExtended: false, permission: 'granted' }), 'extend');
 });
 
-test('set-up: the Go step says only that Greenroom left the big screen, never why', () => {
-  assert.strictEqual(Rules.stepView('go', { left: true }).note, 'Greenroom left the big screen.');
+test('set-up: the Go step says only that Greenroom left the audience screen, never why', () => {
+  assert.strictEqual(Rules.stepView('go', { left: true }).note, 'Greenroom left the audience screen.');
   assert.strictEqual(Rules.stepView('go', {}).note, '');
   assert.strictEqual(Rules.stepView('go', { left: true }).button, 'Go');
   assert.strictEqual(Rules.stepView('back', {}).title, '');
@@ -915,7 +915,7 @@ test('controls: the window goes top-right of the laptop screen, inside its avail
   const q = Rules.controlsPlacement(left, 0, 1, Rules.CONTROLS);
   assert.strictEqual(q.screen, 1); assert.strictEqual(q.left, -1512 + 1512 - 380 - 16); assert.strictEqual(q.top, 16);   // no avail*: the plain rectangle
 });
-test('controls: with no internal screen it uses one that is not the big screen; a tiny screen clamps the window inside', () => {
+test('controls: with no internal screen it uses one that is not the audience screen; a tiny screen clamps the window inside', () => {
   const two = [{ isInternal: false, left: 0, top: 0, width: 1920, height: 1080 }, { isInternal: false, left: 1920, top: 0, width: 2560, height: 1440 }];
   assert.strictEqual(Rules.controlsPlacement(two, 1, 0, Rules.CONTROLS).screen, 0);
   assert.strictEqual(Rules.controlsPlacement(two, 0, 1, Rules.CONTROLS).screen, 1);
@@ -951,7 +951,7 @@ test('controls: what the window says in each state', () => {
   const s = (o) => Rules.controlsState(o);
   const live = Rules.controlsView(s({ live: true, roomState: 'ok', conn: 'ok', step: 'live' }), true, false);
   assert.deepStrictEqual([live.key, live.title, live.stop, live.back, live.dot], ['live', 'You’re live', true, false, 'ok']);
-  assert.strictEqual(live.line, 'Your slides are on the big screen.');
+  assert.strictEqual(live.line, 'Your slides are on the audience screen.');
   assert.strictEqual(Rules.controlsView(s({ live: true, roomState: 'ok', conn: 'lost' }), true, false).dot, 'bad');
   const off = Rules.controlsView(s({ live: true, roomState: 'left', conn: 'ok', step: 'go' }), true, false);
   assert.deepStrictEqual([off.key, off.stop, off.back], ['off', true, true]);
@@ -1041,15 +1041,15 @@ test('rules: the own window carries the code, and is centred on the laptop scree
 });
 
 test('rules: Go warns only while the page is still in a tab', () => {
-  assert.strictEqual(Rules.goWarning({ step: 'go', own: false }), 'Go moves this whole window, with its other tabs, to the big screen. Drag this tab out into its own window first, or press Go anyway.');
+  assert.strictEqual(Rules.goWarning({ step: 'go', own: false }), 'Go moves this whole window, with its other tabs, to the audience screen. Drag this tab out into its own window first, or press Go anyway.');
   assert.strictEqual(Rules.goWarning({ step: 'go', own: true }), '');
   assert.strictEqual(Rules.goWarning({ step: 'share', own: false }), '');
   assert.strictEqual(Rules.OWN_WINDOW_VIEW.title, 'Greenroom is in its own window');
-  assert.strictEqual(Rules.OWN_WINDOW_VIEW.line, 'So only that window moves to the big screen. Your other tabs stay here.');
+  assert.strictEqual(Rules.OWN_WINDOW_VIEW.line, 'So only that window moves to the audience screen. Your other tabs stay here.');
   assert.strictEqual(Rules.OWN_WINDOW_VIEW.button, 'Show the Greenroom window');
 });
 
-test('rules: the bar on the big screen shows only while live, full screen and the presenter is there', () => {
+test('rules: the bar on the audience screen shows only while live, full screen and the presenter is there', () => {
   const base = { live: true, fullscreen: true, controlsOpen: true, msSinceMove: 100, msSinceControlsClosed: null, hover: false };
   assert.deepStrictEqual(Rules.exitBarView(base), { visible: true, alert: false });
   assert.strictEqual(Rules.exitBarView({ ...base, msSinceMove: 2499 }).visible, true);
@@ -1062,7 +1062,7 @@ test('rules: the bar on the big screen shows only while live, full screen and th
   assert.strictEqual(Rules.exitBarView().visible, false);
 });
 
-test('rules: closing the controls window never shows the bar on the big screen by itself; Open controls is lit when the mouse moves there', () => {
+test('rules: closing the controls window never shows the bar on the audience screen by itself; Open controls is lit when the mouse moves there', () => {
   const closed = { live: true, fullscreen: true, controlsOpen: false, msSinceMove: null, hover: false };
   assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 0 }), { visible: false, alert: false });
   assert.deepStrictEqual(Rules.exitBarView({ ...closed, msSinceControlsClosed: 3999 }), { visible: false, alert: false });
@@ -1096,7 +1096,7 @@ test('rules: the original tab can stop a presentation that runs in its own windo
   assert.strictEqual(Rules.ownChannel('483 920'), 'greenroom-present-own-483920');
   assert.notStrictEqual(Rules.ownChannel('483920'), Rules.ownChannel('111111'));
   const live = Rules.controlsState({ live: true, roomState: 'ok', conn: 'ok', step: 'live' });
-  assert.deepStrictEqual(Rules.ownTabView(live, true, false), { live: true, title: 'You’re live', line: 'Your slides are on the big screen.', conn: 'Connected to Greenroom', stop: true, back: false, show: false, controls: false, here: false, dot: 'ok' });
+  assert.deepStrictEqual(Rules.ownTabView(live, true, false), { live: true, title: 'You’re live', line: 'Your slides are on the audience screen.', conn: 'Connected to Greenroom', stop: true, back: false, show: false, controls: false, here: false, dot: 'ok' });
   const left = Rules.controlsState({ live: true, roomState: 'left', conn: 'ok', step: 'go' });
   assert.strictEqual(Rules.ownTabView(left, true, false).stop, true);
   // The controls window open: the tab is calm (no Stop, one quiet Show controls); closed or blocked: the full You're live with Stop.
@@ -1106,13 +1106,13 @@ test('rules: the original tab can stop a presentation that runs in its own windo
   assert.strictEqual(liveShut.controlsOpen, false);
   assert.strictEqual('controlsOpen' in live, false);
   assert.deepStrictEqual(Rules.ownTabView(liveOpen, true, false), { live: true, title: 'Greenroom is in its own window', line: 'You\u2019re live. Stop from the Greenroom controls window.', conn: '', stop: false, back: false, show: false, controls: true, here: false, dot: 'ok' });
-  assert.deepStrictEqual(Rules.ownTabView(liveShut, true, false), { live: true, title: 'You\u2019re live', line: 'Your slides are on the big screen.', conn: 'Connected to Greenroom', stop: true, back: false, show: false, controls: false, here: false, dot: 'ok' });
+  assert.deepStrictEqual(Rules.ownTabView(liveShut, true, false), { live: true, title: 'You\u2019re live', line: 'Your slides are on the audience screen.', conn: 'Connected to Greenroom', stop: true, back: false, show: false, controls: false, here: false, dot: 'ok' });
   assert.strictEqual(Rules.ownTabView(live, true, false).stop, true);   // an older own window that does not say: show Stop
   assert.strictEqual(Rules.ownTabView(Rules.controlsState({ live: true, roomState: 'left', conn: 'ok', step: 'go', controlsOpen: true }), true, false).stop, false);
   assert.deepStrictEqual(Rules.controlsMessage({ t: 'controls' }), { t: 'controls' });
   const idle = Rules.controlsState({ live: false, roomState: 'left', conn: 'ok', step: 'share' });
   for (const v of [Rules.ownTabView(idle, true, false), Rules.ownTabView(null, false, false), Rules.ownTabView(live, true, true)]) {
-    assert.deepStrictEqual(v, { live: false, title: 'Greenroom is in its own window', line: 'So only that window moves to the big screen. Your other tabs stay here.', conn: '', stop: false, back: false, show: true, controls: false, here: true, dot: 'wait' });
+    assert.deepStrictEqual(v, { live: false, title: 'Greenroom is in its own window', line: 'So only that window moves to the audience screen. Your other tabs stay here.', conn: '', stop: false, back: false, show: true, controls: false, here: true, dot: 'wait' });
   }
   assert.deepStrictEqual(Rules.controlsMessage({ t: 'stop' }), { t: 'stop' });   // the same wire as the controls window
 });
@@ -1132,10 +1132,10 @@ test('rules: one controller on the laptop: the original tab while it listens, el
 test('rules: the original tab is the controls: live, put it back, stopped for 3 s, then the plain screen', () => {
   const off = Rules.controlsState({ live: true, roomState: 'left', conn: 'connecting', step: 'go' });
   const v = Rules.ownTabView(off, true, false);
-  assert.deepStrictEqual([v.title, v.line, v.conn, v.stop, v.back, v.show, v.dot], ['Not on the big screen', 'Your slides left the big screen. Press Go in the Greenroom tab to put them back.', 'Connecting to Greenroom\u2026', true, true, false, 'wait']);
+  assert.deepStrictEqual([v.title, v.line, v.conn, v.stop, v.back, v.show, v.dot], ['Not on the audience screen', 'Your slides left the audience screen. Press Go in the Greenroom tab to put them back.', 'Connecting to Greenroom\u2026', true, true, false, 'wait']);
   const stopped = Rules.controlsState({ live: false });
   const a = Rules.ownTabView(stopped, true, false, 0);
-  assert.deepStrictEqual([a.title, a.line, a.stop, a.show, a.here], ['Presentation stopped', 'Nothing is going to the big screen.', false, false, false]);
+  assert.deepStrictEqual([a.title, a.line, a.stop, a.show, a.here], ['Presentation stopped', 'Nothing is going to the audience screen.', false, false, false]);
   assert.strictEqual(Rules.ownTabView(stopped, true, false, 2999).title, 'Presentation stopped');
   const b = Rules.ownTabView(stopped, true, false, 3000);
   assert.deepStrictEqual([b.title, b.show, b.here, b.stop], ['Greenroom is in its own window', true, true, false]);
@@ -1172,7 +1172,7 @@ test('rules: the code a page starts from (address, then remembered), its line an
   assert.strictEqual(Rules.startLine('483920'), 'Code 483 920');
   assert.strictEqual(Rules.startLine('12'), '');
   assert.deepStrictEqual([Rules.START_VIEW.title, Rules.START_VIEW.button, Rules.START_VIEW.other, Rules.START_VIEW.again],
-    ['Present on the big screen', 'Start', 'Use a different code', 'Try again']);
+    ['Present on the audience screen', 'Start', 'Use a different code', 'Try again']);
   assert.strictEqual(Rules.troubleLine('That session has ended.'), 'That session has ended.');
   assert.match(Rules.troubleLine(''), /Try again/);
   assert.match(Rules.troubleLine(null), /Try again/);
@@ -1210,7 +1210,7 @@ test('linux: platformOf, the extend hint and the share words; Mac and Windows st
   assert.match(Rules.stepView('share', { platform: 'mac' }).line, /^In the list, pick your laptop screen/);
 });
 
-test('linux: all isInternal false or undefined is unknown, never "the big screen"', () => {
+test('linux: all isInternal false or undefined is unknown, never "the audience screen"', () => {
   const a = { isPrimary: true, left: 0, top: 0, width: 1920, height: 1080 }, b = { isPrimary: false, left: 1920, top: 0, width: 1280, height: 720 };
   for (const flag of [false, undefined]) {
     const screens = [{ ...a, isInternal: flag }, { ...b, isInternal: flag }];
@@ -1221,7 +1221,7 @@ test('linux: all isInternal false or undefined is unknown, never "the big screen
     // with the tab's own screen known (the laptop), the list becomes trustworthy
     const r = Rules.resolveInternal(screens, 1);
     assert.deepStrictEqual(r.map((s) => s.isInternal), [false, true]);
-    assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1920, height: 1080 }, screens: r, dpr: 1 }).ok, false, 'now the other one is the big screen');
+    assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1920, height: 1080 }, screens: r, dpr: 1 }).ok, false, 'now the other one is the audience screen');
     assert.strictEqual(Rules.shareVerdict({ surface: 'monitor', settings: { width: 1280, height: 720 }, screens: r, dpr: 1 }).ok, true);
     assert.strictEqual(Rules.pickRoomScreen(r, 1, []), 0);
     assert.strictEqual(Rules.roomVerdict({ fullscreen: true, detailsKnown: true, currentIsInternal: r[0].isInternal, isExtended: true }), 'show');
@@ -1305,7 +1305,7 @@ test('S27 flowFor: switching rules (E1, E3, E4, E12)', () => {
   assert.strictEqual(Rules.flowFor({ projector: true, soLive: true, roomLive: true }), 'share');
 });
 
-test('S27 E3/E4/E12: a share already made is kept when the Projector turns on', () => {
+test('S27 E3/E4/E12: a share already made is kept when the audience screen turns on', () => {
   // mid room set-up, a whole screen shared, Projector turns on -> live at once
   const mid = { canCapture: true, hasScreenDetails: true, isExtended: true, permission: 'granted', shared: true, surface: 'monitor', fullscreen: false };
   assert.strictEqual(Rules.setupStep(mid), 'go');
@@ -1320,7 +1320,7 @@ test('S27 E3/E4/E12: a share already made is kept when the Projector turns on', 
   assert.strictEqual(Rules.setupStep({ ...unplugged, projector: false, roomLive: false }), 'lost');
 });
 
-test('S27 roomLiveNow: really live on the big screen', () => {
+test('S27 roomLiveNow: really live on the audience screen', () => {
   const o = { wasLive: true, mode: 'room', fullscreen: true, extended: true };
   assert.strictEqual(Rules.roomLiveNow(o), true);
   assert.strictEqual(Rules.roomLiveNow({ ...o, extended: undefined }), true, 'Safari and Firefox know nothing about extended');
@@ -1361,7 +1361,7 @@ test('S27 debounceCaps: the reason counts, caps without projector change nothing
   assert.strictEqual(Rules.debounceCaps(null, { projector: true, reason: 'off' }, 0).reason, 'off');
   assert.strictEqual(Rules.debounceCaps(null, { projector: false, reason: 'off' }, 0).reason, '', '"off" only goes with true');
   assert.strictEqual(Rules.debounceCaps(null, { projector: true, reason: 'junk' }, 0).reason, '');
-  assert.strictEqual(Rules.flowFor({ projector: true }), 'share', 'a room screen that is not showing yet never sends the presenter to the HDMI steps');
+  assert.strictEqual(Rules.flowFor({ projector: true }), 'share', 'an audience screen that is not showing yet never sends the presenter to the HDMI steps');
   assert.strictEqual(Rules.shareOnlyNote({ projector: true, reason: 'noDisplay' }), Rules.NO_DISPLAY_LINE);
   assert.strictEqual(Rules.shareOnlyNote({ projector: true, reason: 'off' }), Rules.PROJECTOR_OFF_LINE);
   assert.strictEqual(Rules.shareOnlyNote({ projector: true, reason: '' }), '');
@@ -1370,27 +1370,27 @@ test('S27 debounceCaps: the reason counts, caps without projector change nothing
 test('S27 stepView words: share-only', () => {
   const s = Rules.stepView('pshare', { platform: 'mac' });
   assert.strictEqual(s.title, 'Share your screen');
-  assert.strictEqual(s.line, 'Greenroom shows it on the room screen.');
+  assert.strictEqual(s.line, 'Greenroom shows it on the audience screen.');
   assert.strictEqual(s.button, 'Share screen');
   assert.strictEqual(s.note, '');
   assert.match(Rules.stepView('pshare', { platform: 'linux' }).note, /Entire Screen/);
   assert.strictEqual(Rules.stepView('pshare', { stopped: true }).button, 'Share again', 'E8');
   const l = Rules.stepView('plive', {});
-  assert.strictEqual(l.title, 'You’re on the room screen'); assert.strictEqual(l.button, 'Stop sharing'); assert.strictEqual(l.note, '');
+  assert.strictEqual(l.title, 'You’re on the audience screen'); assert.strictEqual(l.button, 'Stop sharing'); assert.strictEqual(l.note, '');
   for (const step of ['pshare', 'plive']) for (const platform of ['mac', 'windows', 'linux']) {
     const v = Rules.stepView(step, { platform });
-    assert.ok(!/extend|big screen|full screen|Allow|laptop/i.test(v.title + v.line + v.button), step + platform);
+    assert.ok(!/extend|full screen|Allow|laptop/i.test(v.title + v.line + v.button), step + platform);
   }
 });
 
 test('S27 stepView words: the calm notes (E1, E2, E3)', () => {
-  assert.strictEqual(Rules.stepView('plive', { projector: false }).note, 'The room screen is off on the Mac. Keep sharing: the recording still gets your screen.');
-  assert.strictEqual(Rules.stepView('plive', { projector: false, reason: 'noDisplay' }).note, 'The room screen isn’t showing right now. Keep sharing.');
-  assert.strictEqual(Rules.stepView('plive', { projector: true, back: true }).note, 'Back on the room screen');
+  assert.strictEqual(Rules.stepView('plive', { projector: false }).note, 'The audience screen is off on the Mac. Keep sharing: the recording still gets your screen.');
+  assert.strictEqual(Rules.stepView('plive', { projector: false, reason: 'noDisplay' }).note, 'The audience screen isn’t showing right now. Keep sharing.');
+  assert.strictEqual(Rules.stepView('plive', { projector: true, back: true }).note, 'Back on the audience screen');
   assert.strictEqual(Rules.stepView('plive', { projector: true }).note, '');
   assert.strictEqual(Rules.stepView('plive', {}).note, '', 'caps not heard: nothing said');
   assert.match(Rules.stepView('plive', { quiet: true, projector: false }).note, /^Nothing new is coming/, 'a hidden window comes first');
-  assert.strictEqual(Rules.stepView('live', { projector: true }).note, 'Greenroom’s projector is on. You can unplug the big screen from this laptop and leave full screen.');
+  assert.strictEqual(Rules.stepView('live', { projector: true }).note, 'Greenroom’s audience screen is on. You can unplug the audience screen from this laptop and leave full screen.');
   assert.strictEqual(Rules.stepView('live', {}).note, '');
   assert.strictEqual(Rules.stepView('live', {}).title, 'You’re live', 'the room flow is unchanged');
 });
@@ -1454,7 +1454,7 @@ test('hot switch: standby drops the target frame rate and the track tune; two-ar
 test('hot switch: bye with reason room-screen says why, and does not rejoin', () => {
   const b = Rules.byeAction({ reason: 'room-screen' });
   assert.strictEqual(b.rejoin, false);
-  assert.strictEqual(b.message, 'The host switched the room screen to the presenter’s laptop. You’re no longer needed on stage.');
+  assert.strictEqual(b.message, 'The host switched the audience screen to the presenter’s laptop. You’re no longer needed on stage.');
 });
 
 // ---- S29: the Mac's mode is explicit and known before any step
@@ -1515,7 +1515,7 @@ test('S29 a reconnect re-requests: a new link restarts the numbers, keeps the mo
 test('S29 mode change mid-session moves the flow, and live stays live (soLive / roomLive)', () => {
   assert.strictEqual(Rules.flowFor({ mode: 'room' }), 'room');
   assert.strictEqual(Rules.flowFor({ mode: 'share' }), 'share', 'host switched to Hop device while the presenter is at the extend step');
-  assert.strictEqual(Rules.flowFor({ mode: 'share', roomLive: true }), 'room', 'live and full screen on the big screen: stays until they leave it');
+  assert.strictEqual(Rules.flowFor({ mode: 'share', roomLive: true }), 'room', 'live and full screen on the audience screen: stays until they leave it');
   assert.strictEqual(Rules.flowFor({ mode: 'share', roomLive: false }), 'share');
   assert.strictEqual(Rules.flowFor({ mode: 'room', soLive: true }), 'share', 'live in the share flow stays share');
   assert.strictEqual(Rules.setupStep(waitIn({ mode: 'room', shared: true, soLive: false })), 'extend');
@@ -1535,7 +1535,7 @@ test('S29 an old Mac without `mode` still works through `projector`', () => {
 });
 
 test('hot switch: the page says what a switch did, in the rules words', () => {
-  assert.strictEqual(Rules.roleChangeLine('onair', 'standby'), 'You’re off the room screen now.');
+  assert.strictEqual(Rules.roleChangeLine('onair', 'standby'), 'You’re off the audience screen now.');
   assert.strictEqual(Rules.roleChangeLine('standby', 'onair'), 'You’re in the recording.');
   assert.strictEqual(Rules.roleChangeLine('standby', 'standby'), '');
   assert.strictEqual(Rules.roleChangeLine('', 'onair'), '');

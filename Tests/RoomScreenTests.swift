@@ -6,7 +6,7 @@ final class RoomScreenTests: XCTestCase {
     private let room = LayoutPiece.Kind.roomScreen
     private let meeting = LayoutPiece.Kind.meeting(fillsDisplay: false, startsHidden: false)
     private let main = LayoutScreen(id: "MAIN", name: "Built-in", visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875), isMain: true)
-    private let second = LayoutScreen(id: "SECOND", name: "Projector", visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1080), isMain: false)
+    private let second = LayoutScreen(id: "SECOND", name: "Audience screen", visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1080), isMain: false)
 
     private func piece(_ kind: LayoutPiece.Kind) -> LayoutPiece { LayoutPiece(kind: kind, rect: .full) }
     private func twoDisplay(second pieces: [LayoutPiece] = [], main mainPieces: [LayoutPiece] = []) -> LayoutTemplate {
@@ -46,7 +46,7 @@ final class RoomScreenTests: XCTestCase {
         let cells = LayoutGeometry.defaultCells(for: room)
         XCTAssertEqual(cells.cols, LayoutGeometry.divisions)
         XCTAssertEqual(cells.rows, LayoutGeometry.divisions)
-        XCTAssertEqual(RoomScreenRules.title, "Projector")
+        XCTAssertEqual(RoomScreenRules.title, "Audience screen")
         XCTAssertEqual(RoomScreenRules.hint, "Just the screen, full frame, for a screen in the room")
     }
 
@@ -83,7 +83,7 @@ final class RoomScreenTests: XCTestCase {
     // R31.4: with a second display the reason is where the Room screen goes, not "add a second display".
     func testMainWithASecondDisplayTellsWhereTheRoomScreenGoes() {
         XCTAssertEqual(RoomScreenRules.blockReason(slot: .main, existing: [], hasSecondDisplay: true),
-                       "The Projector goes on another display, not the main one")
+                       "The audience screen goes on another display, not the main one")
     }
 
     // MARK: Placement
@@ -156,7 +156,7 @@ final class RoomScreenTests: XCTestCase {
     }
 
     func testTheWordsAreProjector() {
-        XCTAssertEqual(RoomScreenRules.title, "Projector")
+        XCTAssertEqual(RoomScreenRules.title, "Audience screen")
         XCTAssertEqual(RoomScreenRules.hint, "Just the screen, full frame, for a screen in the room")
     }
 

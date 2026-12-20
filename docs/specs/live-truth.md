@@ -32,6 +32,6 @@ The server turns all of it on with `makeCohost({ liveTruth: true })` (`app.js`).
 - **LT21 Crew and audience ended.** Crew page: "Session ended", who ended it, "Open in Sessions" (`/app/sessions/`); a reload on an ended code answers 410 `{ended: true, endedBy?}`. Ask page: "This session has ended." `POST /api/questions/session/<code>/close {end: true, endedBy?}` carries who ended it (default: the host's name).
 
 ## Words and limits
-- New text says "audience screen", never "room screen". No em dashes.
+- New text says "audience screen", never "room screen" or "big screen". No em dashes.
 - **LT22 Columns.** Optional `LibSession.ended_by` (Varchar, made by hand): without it the row still ends at the last host call, only the flag is missing. Nothing else is new.
 - **LT23 Not built here.** The plan bound to the session is not ended by the 10-min end (only by End session through the library save). Several AppSail instances: rooms and liveness are per instance, as before.

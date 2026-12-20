@@ -57,7 +57,7 @@ final class HotSwitchRulesTests: XCTestCase {
 
     func testTheCableHintShowsOnlyForTwoLaptops() {
         XCTAssertEqual(R.laptopHint(place: .presenterLaptop, presenterCount: 2),
-                       "Two presenters on laptops: the room screen goes dark while cables are swapped. Hop device or This Mac switch without a gap.")
+                       "Two presenters on laptops: the audience screen goes dark while cables are swapped. Hop device or This Mac switch without a gap.")
         XCTAssertNil(R.laptopHint(place: .presenterLaptop, presenterCount: 1))
         XCTAssertNil(R.laptopHint(place: .thisMac, presenterCount: 3))
         XCTAssertNil(R.laptopHint(place: .hopDevice, presenterCount: 2))

@@ -31,7 +31,7 @@ extension CoordinatorController {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.noteLayerShot(shot, speaker: speaker) } }
         }
         program = made
-        RoomScreen.setProgram(made)   // R54: the Projector draws from the program while it exists
+        RoomScreen.setProgram(made)   // R54: the audience screen draws from the program while it exists
         wireChannelEvents()
         wireOverlays(to: made)
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }

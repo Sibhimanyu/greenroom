@@ -297,7 +297,7 @@ final class PresenterRTC: ObservableObject {
         PresentationFeed.shared.presenterCleared()   // this session's presenter is gone for good: no old picture, no "disconnected"
         audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; failingSince = nil; lastSeq = 0; knocks = []
         roomMissing = false; recreateFailures = 0
-        HopProjector.shared.reset()   // the session is over: the Projector is back on this Mac for the next one
+        HopProjector.shared.reset()   // the session is over: the audience screen is back on this Mac for the next one
         move(.codeLost)
     }
 

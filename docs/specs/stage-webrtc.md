@@ -31,21 +31,21 @@ fallback until this is proven live, then goes.
 > `getScreenDetails()`, skipped when the `window-management` permission is granted; (4) Share screen: `getDisplayMedia` with `displaySurface: "monitor"`, `selfBrowserSurface`/`surfaceSwitching: "exclude"`; the track's
 > `displaySurface` must be `monitor` and the capture must be the laptop's own screen (not the size of the external one), else it says
 > "Pick your laptop screen" with Share again; the capture goes to the Mac as before (`hello` stream, `share` `roomScreen`); (5) Go: `requestFullscreen({screen})` on the non-current, external screen; live when the tab is full screen
-> and `currentScreen.isInternal` is false. Two screens of one size cannot be told apart, so it asks once "Is the slide on the big screen?"
+> and `currentScreen.isInternal` is false. Two screens of one size cannot be told apart, so it asks once "Is the slide on the audience screen?"
 > (No tries the other screen). The laptop never shows a preview of the share (it would be an endless mirror), only controls. If the tab
 > hides or leaves full screen while live the page sends `{"type":"room","state":"lost"}` on `control` (`ok` when back) and shows the Go step again
-> ("Put Greenroom on the big screen", with the neutral line "Greenroom left the big screen."; we cannot know why it left, so nothing is said about slides or Esc); the Mac's Stage console says "The room screen lost the slides"
+> ("Put Greenroom on the audience screen", with the neutral line "Greenroom left the audience screen."; we cannot know why it left, so nothing is said about slides or Esc); the Mac's Stage console says "The audience screen lost the slides"
 > (`PresenterCardRules.roomStatus`). The hall-of-mirrors probe is gone. Localhost only: `/present/#demo-setup` walks the real steps with
 > no network and nothing sent (`?step=<name>` shows one screen).
 >
 > **Linux (2026-12-18, not yet confirmed on a real Ubuntu machine).** Chrome only knows built-in panels on Mac, Windows and ChromeOS, so on Linux
 > every screen says `isInternal` false. `isInternal` counts only when some screen says true (`Rules.internalKnown`); otherwise the screen the tab sat on
-> before Go is taken as the laptop (`Rules.resolveInternal`), and with no such screen it stays unknown (never "the big screen"). A capture the size of
+> before Go is taken as the laptop (`Rules.resolveInternal`), and with no such screen it stays unknown (never "the audience screen"). A capture the size of
 > all screens together is refused ("That is both screens", `Rules.capturedWholeDesktop`). On Linux the page shows no arrows at Chrome's picker (Wayland
 > uses the system picker) and the extend hint says Join Displays (or Extend).
 
 > **Update, owner 2026-12-16: the room screen is the only way to present.** The presenter page no longer offers a choice. After
-> "Connected" it shows one "Ready to present" screen with one button, "Present on the room screen" (the laptop screen is captured with
+> "Connected" it shows one "Ready to present" screen with one button, "Present on the audience screen" (the laptop screen is captured with
 > `getDisplayMedia` from that click, played full bleed on the room display and streamed to the Mac; after Stop the same screen says
 > "Present it again"; a phone or tablet is told presenting needs a laptop browser). Gone from the page: PDF/HTML/zip upload, live links in
 > a frame (with the `/link` look and mirror), "Present it from its own tab", "Share your screen" and the start gate. S11.3 above and the
@@ -449,21 +449,21 @@ with questions on top." The presenter's laptop is plugged into the room display 
 - Full screen on the room display. Chrome and Edge: the Window Management API (`getScreenDetails()` with its permission prompt, the
   screen that is not the one the tab is on, external first, then not primary: `Rules.pickRoomScreen`; `#stage.requestFullscreen({screen})`).
   If the prompt uses up the click, the card says "Press the button once more." Safari and Firefox have no such API: the card says
-  "Drag this tab to the room screen, then double-click the picture to go full screen." and a double-click on the picture goes full screen.
+  "Drag this tab to the audience screen, then double-click the picture to go full screen." and a double-click on the picture goes full screen.
   A refused permission falls back to that. Esc leaves. In full screen the strip (Stop, Leave full screen) shows on mouse move and hides
   after 2.5 s.
 - Guards. Hall of mirrors: before moving, the capture's shape and size are matched to the screen list (`Rules.capturedScreenIndex`);
-  if it is the room screen: "You picked the room screen. Stop and pick your laptop screen instead." Only when that match is unsure (two displays of one
+  if it is the room screen: "You picked the audience screen. Stop and pick your laptop screen instead." Only when that match is unsure (two displays of one
   shape, or no screen list in Safari/Firefox): on the way into full screen, while the picture is still black (the video is
   hidden), a 24 px pattern (4 x 4 cells: a checker of two near-black greys and one mid-grey cell) is drawn in the top-left corner for
   about 200 ms, and the captured frame's same corner is sampled four times (`Rules.probePattern`, `patternCells`, `probeMatch`,
   `probeVerdict`). If the pattern is in the capture, it holds this page: same message. The room sees a black screen, never a flash.
   Mirrored displays: fewer than two screens, or `screen.isExtended ===
-  false`: "Set the room screen to extended in your display settings."
+  false`: "Set the audience screen to extended in your display settings."
 - Cards. The room watches the page, so the page draws the question and join cards over the local picture (the existing overlay),
   and the Mac draws them into the recording: `CardOwnerRules`, picture `presenterVideo(.roomScreen)` is macDraws true, pageDraws true
   (the page's cards are on the other display, so never captured; the invariant forbids a double only for `.greenroomTab`). The
-  console Presenter card says "Room screen: on the presenter's laptop"; the Projector button stays usable.
+  console Presenter card says "Audience screen: on the presenter's laptop"; the Projector button stays usable.
 
 ### Tests and what is not proven
 - `npm test` in `server/questions` (kind, option, per-browser way, screen pick, captured-screen match, guard words, probe verdict);
@@ -541,10 +541,10 @@ HDMI unplugged or AirPlay dropped: macOS moves the full-screen tab onto the lapt
   the current screen is not internal and `screen.isExtended` is true. Anything else or unknown hides it. `present.js` `enforceRoom` applies it first
   thing in `render`, and every signal ends there: `screen` `change`, `screenschange`, `currentscreenchange`, `resize`, `fullscreenchange`,
   `visibilitychange`, and a 500 ms poll while live.
-- Not extended while live: step `lost` ("The big screen disconnected", "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back
+- Not extended while live: step `lost` ("The audience screen disconnected", "Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back
   on.", the extend picture). The page leaves full screen, keeps the share and the link, and sends `{"type":"room","state":"lost"}` (`roomState`).
-- Extended again: the Go step ("Put Greenroom on the big screen", one tap), then live and `{"type":"room","state":"ok"}`.
-- Demo: `?step=live&fake=letterbox#demo-setup` has a button (key D) "Pretend the big screen disconnected / reconnected".
+- Extended again: the Go step ("Put Greenroom on the audience screen", one tap), then live and `{"type":"room","state":"ok"}`.
+- Demo: `?step=live&fake=letterbox#demo-setup` has a button (key D) "Pretend the audience screen disconnected / reconnected".
 - Not run live: a real unplug or AirPlay drop (whether Chrome reports `isExtended` false at once, or only after `screenschange`).
 
 ### S13.8 The laptop controls window (owner, 2026-12-18)
@@ -565,7 +565,7 @@ Greenroom controls window opens on the laptop screen.
   `controlsState`, `controlsMessage`.
 - Stop in the window is the existing Stop path (`stopPresenting("")`: tell the Mac `stop`, end the capture, leave full screen, back to the guide). The
   window then shows "Presentation stopped" and closes itself after 3 s (a Close button too, in case the browser refuses `window.close()`).
-- Back: a window cannot grant full screen. "Put it back on the big screen" focuses the tab (`opener.focus()`, and the tab `window.focus()`es on `back`)
+- Back: a window cannot grant full screen. "Put it back on the audience screen" focuses the tab (`opener.focus()`, and the tab `window.focus()`es on `back`)
   where the Go step is waiting; the window says to press Go. Shown when the tab is not on the big screen (`roomState` `left` or `lost`).
 - Closed: no beat for 6 s (`controlsClosed`) or a `bye`: "Greenroom closed" with a Close button.
 - No video, ever: the window shows words, the connection dot and buttons (`controlsView` decides them). `controls.html` is a never-edited
@@ -587,7 +587,7 @@ So the presenter page runs in a popup of its own before it ever goes to the big 
   the tab never knocks or connects (a saved token is dropped first, and `resume()` runs only in an own window or a tab that chose to stay).
 - Own window: `ownWindowVerdict({name, toolbarVisible, opener})` is "own" when `window.name === 'greenroom-present'` (the popup also sets the name
   and a `gr.own` sessionStorage flag) or `toolbar.visible === false`. An unsupported browser gets "Open this in Ulaa or Chrome" in the tab and nothing opens.
-- The original tab shows "Greenroom is in its own window" / "So only that window moves to the big screen. Your other tabs stay here." with
+- The original tab shows "Greenroom is in its own window" / "So only that window moves to the audience screen. Your other tabs stay here." with
   "Show the Greenroom window" (focuses the stored reference, or `window.open` with the same name, which focuses it or reopens it) and a quiet
   "Present from this tab instead" (continues in the tab, `gr.intab` flag, with a one-line note that Go moves the whole window).
 - Pop-up blocked: the tab carries on, and the Go step shows `Rules.GO_TAB_WARNING` above the button (`goWarning`, only while not in an own window).
@@ -600,7 +600,7 @@ So the presenter page runs in a popup of its own before it ever goes to the big 
 Problem: if the controls window (S13.8) is closed by accident, or the presenter just moves the mouse onto the big screen, the page there had only Esc.
 - Bar: while live (`presenting`, mode room) and full screen, a real mouse move (at least 4 px, and not within 600 ms of entering full screen, so the
   window opening cannot trigger it), a key or a touch on the big screen shows a glass pill bottom centre of `#stage` for 2.5 s: "Stop presenting"
-  (`stopPresenting("")`, the same path), "Exit full screen" (`exitFullscreen`; the page then shows the Go step with "Greenroom left the big screen.")
+  (`stopPresenting("")`, the same path), "Exit full screen" (`exitFullscreen`; the page then shows the Go step with "Greenroom left the audience screen.")
   and "Open controls" (`ctlOpen()`, only while the controls window is not open). Resting the pointer on the bar keeps it. The cursor hides with it.
   Before any movement nothing shows, so the audience sees nothing. S stops while the bar shows (not with Cmd/Ctrl/Alt); Esc is the browser's. Fade
   0.18 s; reduced motion: plain show/hide. Decisions: `rules.js` `exitBarView`, `exitBarButtons`, `exitBarKey`, `exitBarMoved`.
@@ -611,7 +611,7 @@ Problem: if the controls window (S13.8) is closed by accident, or the presenter 
   nothing itself; only Stop sends the existing `stop`.
 - Original tab (S13.9): the own window also posts its state, beat and bye on a channel named for the code (`Rules.ownChannel(code)`; the controls
   channel's id is random, so the tab cannot know it) and answers `hello`; the tab opens that channel when it opens the window, and while the window is
-  live shows "You're live" / "Your slides are on the big screen." with "Stop presenting" (posts `stop`) and "Show the Greenroom window"
+  live shows "You're live" / "Your slides are on the audience screen." with "Stop presenting" (posts `stop`) and "Show the Greenroom window"
   (`ownTabView`), but ONLY while the controls window is not open (closed, or blocked): the state carries `controlsOpen`, and while it is true the tab stays calm ("Greenroom is in its own window", "You're live. Stop from the Greenroom controls window.", one quiet "Show controls" that posts `controls`; the own window then focuses or reopens it, a reopen may need a click), so two panels never read as two instances. No beat for 6 s, or not live, gives the plain S13.9 screen back.
 - Preview (localhost): `?step=live&bar=1#demo-setup` (add `&ctl=0` to show Open controls, or `bar=alert` for the lit one); `?step=ownwindow&live=1#demo-setup`.
   Screenshots in `.context/exitbar/`.
@@ -625,7 +625,7 @@ Two panels on the laptop read as two instances, so there is exactly one.
   "tab", else "controls"; an already open controls window stays the one). The tab is alive when any message came from it in the last 5 s
   (`Rules.tabAlive`): it beats every second and answers the own window's `hello` (sent every 2 s) with a beat.
 - The tab then shows what `controls.html` shows (`ownTabView`): "You're live", the line, the connection line, a big Stop presenting (posts `stop`), and
-  "Put it back on the big screen" (focuses the own window and posts `back`) when it left full screen. After Stop: "Presentation stopped" for 3 s, then
+  "Put it back on the audience screen" (focuses the own window and posts `back`) when it left full screen. After Stop: "Presentation stopped" for 3 s, then
   the plain "Greenroom is in its own window" with "Show the Greenroom window". If a controls window is open as well, the tab stays calm (S13.10).
 - No original tab (presented from the tab itself, or it was closed or went silent): Go, or the bar's Open controls, opens the controls window as before.
   The blocked pop-up fallback button shows only in that case.
@@ -636,7 +636,7 @@ Two panels on the laptop read as two instances, so there is exactly one.
 #### S13.10c Never the code form twice (owner, 2026-12-18)
 Report: on the dev site the code page came back with the code already filled in and "Ask to present" focused ("asked the code a second time").
 - Pure choice, `rules.js` `startScreen({inOwnWindow, hasValidCode, typedByUser, lastError})`: no valid code, or the presenter asked for the form (typed one, "Use a different code") gives `code`; an own window (or a tab carrying on itself) gives `knock`, or `trouble` after an error; a normal tab with a valid code gives `start`. `startCode(hash, remembered)` picks the address first, then the tab's remembered code.
-- Tab with a valid code (`/present/#CODE`, a remembered code): `#start`, "Present on the big screen", "Code 397 773", the optional name, one big "Start" (the click opens the own window, same as Ask to present) and a quiet "Use a different code" (the code form, emptied). Typing a code on the form is unchanged.
+- Tab with a valid code (`/present/#CODE`, a remembered code): `#start`, "Present on the audience screen", "Code 397 773", the optional name, one big "Start" (the click opens the own window, same as Ask to present) and a quiet "Use a different code" (the code form, emptied). Typing a code on the form is unchanged.
 - Own window: knocks at once from the address or the remembered code. Every error (`firstJoin` failing, `endSession` from a dead code, the host asking again, the code check failing, no network) shows `#trouble`: "That didn't work", the message, "Try again" (checks and knocks again) and a quiet "Use a different code". Before, each of those paths ended on the code form with the code filled; so did a declined or expired knock's "Use a different code" (now an explicit choice only), and a window opened without `#CODE` but with a remembered code never knocked.
 - Previews (localhost): `?step=start#demo-setup`, `?step=trouble[&msg=..]#demo-setup`; screenshots in `.context/codeagain/`. Tests: `present.test.js` (`startScreen`, `startCode`, `startLine`, `troubleLine`, `ownHashAction` on the trouble screen).
 
@@ -681,7 +681,7 @@ S13 is unchanged.
   Sent on connect and whenever either changes (`PresenterPeer.sendCaps`). A Mac that never says `projector` is the room flow.
 - Page, `Rules.setupStep` with `projector`: `pshare` (one big line "Share your screen", one quiet line "Greenroom shows it on the room
   screen.", one button; `getDisplayMedia` asks for a whole screen but a window or tab is accepted, no verdict, no `isExtended`, no
-  window-management permission, no own pop-up needed) then `plive` ("You're on the room screen", Stop sharing). The room flow's
+  window-management permission, no own pop-up needed) then `plive` ("You're on the audience screen", Stop sharing). The room flow's
   `extend`, `allow`, `go`, `confirm`, `lost` never show there. `Rules.flowFor` decides: `soLive` (live in the share flow) stays share;
   `projector` and not `roomLive` is share; else room. `roomLive` = live in room mode, still full screen and still extended
   (`Rules.roomLiveNow`).
@@ -704,15 +704,15 @@ S13 is unchanged.
 ### Edge cases
 | # | Case | Presenter sees | Room screen shows | Crew / console shows | Recording gets |
 |---|------|----------------|-------------------|----------------------|----------------|
-| E1 | Projector turned off mid-share (share-only live) | Stays live. "The room screen is off on the Mac. Keep sharing: the recording still gets your screen." No room steps. | Window closed | "Projector off · presenter still sharing" (`projectorLine`) | The screen |
-| E2 | Projector's display unplugged / AirPlay drops | Stays live. "The room screen isn't showing right now. Keep sharing." (`reason: noDisplay`). Display back: "Back on the room screen" for 3 s | Nothing (no display); the window never jumps to the main screen. On return the Projector reopens on that display | "Projector waiting for its display · presenter still sharing" | The screen |
-| E3 | Projector turned on while live in room mode | Keeps going. "Greenroom's projector is on. You can unplug the big screen from this laptop and leave full screen." Leaving full screen or unplugging moves to `plive` (no "lost"), share kept | Mac's picture on the Projector | Presenter streaming | The screen |
+| E1 | Projector turned off mid-share (share-only live) | Stays live. "The audience screen is off on the Mac. Keep sharing: the recording still gets your screen." No room steps. | Window closed | "Audience screen off · presenter still sharing" (`projectorLine`) | The screen |
+| E2 | Projector's display unplugged / AirPlay drops | Stays live. "The audience screen isn't showing right now. Keep sharing." (`reason: noDisplay`). Display back: "Back on the audience screen" for 3 s | Nothing (no display); the window never jumps to the main screen. On return the Projector reopens on that display | "Audience screen waiting for its display · presenter still sharing" | The screen |
+| E3 | Projector turned on while live in room mode | Keeps going. "Greenroom's projector is on. You can unplug the audience screen from this laptop and leave full screen." Leaving full screen or unplugging moves to `plive` (no "lost"), share kept | Mac's picture on the Projector | Presenter streaming | The screen |
 | E4 | Projector on mid set-up, before Go | At once `pshare`; a whole-screen share already made goes straight to `plive` | The Projector | as normal | The screen |
 | E5 | Projector toggled quickly | Nothing flashes, nothing restarts (2 s debounce) | Follows the Mac's own window | n/a | The screen |
 | E6 | Old Mac, no `projector` flag | The room flow, unchanged | The laptop's big screen | as before | The screen |
 | E7 | Host Mac sleeps, Greenroom quits, network drops | Keeps the capture, "Reconnecting to the Mac…", resumes sending on reconnect (existing S22/S26 logic) | The reconnecting card, then the waiting card until frames arrive | Presenter reconnecting | The Mac's own recording, if it runs |
 | E8 | Presenter presses the browser's "Stop sharing" | Back at Share with a "Share again" button | The stopped card | "Presenter stopped" (stopped card; the line `Presenter stopped sharing`) | The stopped card |
-| E9 | Shared window closed: as E8. Window minimised / hidden (track `mute`) | Closed: as E8. Hidden: "Nothing new is coming from the window you share. Bring it back to show it on the room screen." | Last frame 3 s, then "Waiting for the presenter" | After 10 s: "No new picture from the presenter for 10 s" | Unchanged (the last picture) |
+| E9 | Shared window closed: as E8. Window minimised / hidden (track `mute`) | Closed: as E8. Hidden: "Nothing new is coming from the window you share. Bring it back to show it on the audience screen." | Last frame 3 s, then "Waiting for the presenter" | After 10 s: "No new picture from the presenter for 10 s" | Unchanged (the last picture) |
 | E10 | Switch to another tab or window in the browser's picker | Allowed in share-only | The new picture, scaled | as normal | The new picture |
 | E11 | Presenter unplugs their own monitor | If it was the shared surface the track ends (E8), else nothing | as E8 / unchanged | as E8 / unchanged | as E8 / unchanged |
 | E12 | Presenter unplugs the big screen in room mode | Projector on: share-only live, no "lost". Projector off: the existing "lost" screen | Projector on: the Projector's picture | as normal | The screen |
@@ -744,16 +744,16 @@ Owner: "I should be able to add multiple presenters and pick which one from the 
 - **On air and standing by.** One presenter is ON AIR: its picture feeds the recording and the Projector or hop picture. The others STAND BY, connected and sharing. The first one let in goes on air by itself; a later one stands by. Nobody is put on air by anything but the host, except the first.
 - **The hot switch.** The Screen row of the Stage console has one tile per presenter (name, small live picture, "1 · On air" / "2 · Standing by"). Pressing a tile or its number key (1 to 4) puts that presenter on air at once, with no reconnect: the Mac plays the new presenter's last picture and replays what its page said (hello, share kind, crop, quiet) into the feed, then the full stream ramps up. The crew page's operator Screen row shows the same tiles (`pickSlide` with `slideId` `presenter2` ...; a standing-by tile has no picture, only its name and "Standing by"; the Mac uploads one live picture, the on-air one's).
 - **Bandwidth.** The Mac says `caps.standby: true|false` in every mode. A standing-by page lowers its existing send path to about 320 px wide at 2 fps (about 150 kbps data video, 250 kbps track) and sends no sharp stills; going on air restores full quality and forces a key frame. An older page ignores `standby` and just sends full quality.
-- **Page words.** On air: a small "On air" badge. Standing by: "Standing by", "You're connected. The host will put you on." The share-only flow is as in S27. After a switch the line says "You're off the room screen now." (the one that left the air) or "You're in the recording." (the one that went on), until the next change (`Rules.roleChangeLine`).
+- **Page words.** On air: a small "On air" badge. Standing by: "Standing by", "You're connected. The host will put you on." The share-only flow is as in S27. After a switch the line says "You're off the audience screen now." (the one that left the air) or "You're in the recording." (the one that went on), until the next change (`Rules.roleChangeLine`).
 - **Leaving.** If the on-air presenter leaves or is removed, the room screen shows the waiting card (S27) and nobody is put on air by themselves; the host picks. The Mac never stops anyone's share except through Remove (a tile's menu, or the Presenter card).
-- **Laptop mode (owner, 2026-12-20).** Allowing a second presenter with the presenter's laptop as the room screen puts them on STANDBY: their stream reaches neither the recording nor anything else, and the one on air stays on air. NOTHING switches by itself, ever (a presenter testing on a spare monitor backstage must not change the recording); only the host presses a presenter card (console or crew page) or a number key. The standby card reads "Standby · not in the recording" with the small live preview (console). With two or more presenters in on laptops the console shows one line: "Two presenters on laptops: the room screen goes dark while cables are swapped. Hop device or This Mac switch without a gap." (`HotSwitchRules.laptopHint`). Switching the room screen between modes no longer sends anyone away (the old "room-screen" cut is gone; the service still knows the kick reason).
+- **Laptop mode (owner, 2026-12-20).** Allowing a second presenter with the presenter's laptop as the room screen puts them on STANDBY: their stream reaches neither the recording nor anything else, and the one on air stays on air. NOTHING switches by itself, ever (a presenter testing on a spare monitor backstage must not change the recording); only the host presses a presenter card (console or crew page) or a number key. The standby card reads "Standby · not in the recording" with the small live preview (console). With two or more presenters in on laptops the console shows one line: "Two presenters on laptops: the audience screen goes dark while cables are swapped. Hop device or This Mac switch without a gap." (`HotSwitchRules.laptopHint`). Switching the room screen between modes no longer sends anyone away (the old "room-screen" cut is gone; the service still knows the kick reason).
 - **Principle.** "What the people see is what the recording should see": the recording's screen box shows exactly what the room screen shows, never a held picture (S29.9).
 - **Code.** `HotSwitchRules` (pure: slots, who is on air, the laptop hint, tiles), `PresenterRTC` (one `PresenterPeer` per slot; `putOnAir`), `PresenterPeer` (`setOnAir`, `setStandby`; a standing-by peer touches no shared singleton and replays its feed words when promoted), `PresenterTiles` (thumbnails), `OwnSlideRules.cards(... presenters:)`, `server/questions/appsail/stage.js` slots.
 - **Not yet tried on real hardware:** four real browsers, the page's live encoder switch, number keys with focus in a text field.
 
 ## S29 The mode handshake: the page always knows which flow to guide (owner bug, 2026-12-19)
 
-**The bug.** The host chose Room screen = Hop device; the presenter joined, the Mac logged `asked the page for 30 fps, projector on (noDisplay), on air.`, and the page still said "Plug in the big screen as an extended display" (the room flow). Forcing `?projector=1&reason=noDisplay` on localhost shows the right flow, so the page's rules were fine; the Mac's `caps` never reached the page.
+**The bug.** The host chose Room screen = Hop device; the presenter joined, the Mac logged `asked the page for 30 fps, projector on (noDisplay), on air.`, and the page still said "Plug in the audience screen as an extended display" (the room flow). Forcing `?projector=1&reason=noDisplay` on localhost shows the right flow, so the page's rules were fine; the Mac's `caps` never reached the page.
 
 **Root cause.** The page (the offerer) makes the `control` channel; the Mac hears about it in `didOpen dataChannel` and wrote `caps` at once (`PresenterPeer.adopt`). The channel can still be `connecting` at that moment, and `Outbox.step` threw away everything queued for a channel that was not open yet. The Mac's log line is written when the message is queued, so it looked sent. The de-dup guard (`capsSent` and the `lastCaps*` fields) then refused to send the same caps again, and the page never asked. After 4 s the page gave up waiting for `caps` and went on as if the Projector were off (`flowFor` returns `room` when nothing was said). Nothing ever corrected it: a page that reconnects or re-says hello got nothing, either.
 

@@ -410,7 +410,7 @@
   const roomScreenHtml = (st) => {
     const q = (st.questions || []).filter((x) => x.status === "shown")[0], act = activityHtml();
     if (!q && !st.showJoinCard && !act) return "";
-    return '<div class="aud-h"><b>Room screen</b></div>' + (q ? '<div class="rs-line"><span class="eyebrow">Question</span><p>' + esc(q.text) + "</p>" + shownByHtml(q.id) + "</div>" : "") +
+    return '<div class="aud-h"><b>Audience screen</b></div>' + (q ? '<div class="rs-line"><span class="eyebrow">Question</span><p>' + esc(q.text) + "</p>" + shownByHtml(q.id) + "</div>" : "") +
       (st.showJoinCard ? '<div class="rs-line"><span class="eyebrow">Join card</span>' + (R.joinCardBy(slotInfo.joinCard, true) ? '<div class="by shown-by">' + esc(R.joinCardBy(slotInfo.joinCard, true)) + "</div>" : "<p>On</p>") + "</div>" : "") + act;
   };
   const editorsOn = (id) => R.editorsOn(presence, id, myId, Date.now());
@@ -769,18 +769,18 @@
     };
     let title, lead = "", btns, empty = false;
     if (ph === "review" && !items.length) {
-      empty = true; title = "Add to Screen"; lead = "These go in your Screen row. They will not show on the room screen until you switch to them.";
+      empty = true; title = "Add to Screen"; lead = "These go in your Screen row. They will not show on the audience screen until you switch to them.";
       btns = '<button class="b big wide" type="button" data-local="recvcancel">Cancel</button>';
     } else if (ph === "review") {
       const n = items.filter((x) => x.status === "ready").length;
-      title = "Add to Screen"; lead = "These go in your Screen row. They will not show on the room screen until you switch to them.";
+      title = "Add to Screen"; lead = "These go in your Screen row. They will not show on the audience screen until you switch to them.";
       btns = '<button class="b pri big wide" type="button" data-local="recvadd"' + (n ? "" : " disabled") + ">" + (n > 1 ? "Add " + n + " to Screen" : "Add to Screen") + '</button><button class="b big wide" type="button" data-local="pasteImage">Paste image</button><button class="b big wide" type="button" data-local="recvcancel">Cancel</button>';
     } else if (ph === "uploading") {
       title = "Adding to Screen…"; lead = sm.waiting + sm.busy > 1 ? "One after another. You can close this; it keeps going." : "You can close this; it keeps going.";
       btns = '<button class="b big wide" type="button" data-local="recvcancel"' + (sm.waiting ? "" : " disabled") + ">Cancel the rest</button><button class=\"b big wide\" type=\"button\" data-local=\"recvclose\">Close</button>";
     } else {
       title = sm.added ? R.addedText(sm.added) : "Nothing was added";
-      lead = sm.failed ? sm.failed + (sm.failed === 1 ? " file" : " files") + " did not go through." : "They are in your Screen row, not on the room screen yet.";
+      lead = sm.failed ? sm.failed + (sm.failed === 1 ? " file" : " files") + " did not go through." : "They are in your Screen row, not on the audience screen yet.";
       const one = items.filter((x) => x.status === "done" && x.slideId);
       btns = (sm.added === 1 && one.length === 1 ? '<button class="b pri big wide" type="button" data-local="recvshow" data-val="' + esc(one[0].slideId) + '">Show it now…</button>' : "") + '<button class="b big wide" type="button" data-local="recvdone">Done</button>';
     }
@@ -1118,7 +1118,7 @@
       const p = st.presenter || {}, c = R.controls(st, macUp());
       const tiles = R.tiles(st, macUp()).tiles, T = (id) => tiles.find((x) => x.id === id);
       const pj = T("projector"), jc = T("joincard");
-      const pres = '<div class="pres"><div style="display:flex;gap:12px;align-items:center">' + av(p.text && p.connected ? String(p.text).split(" · ")[0] : "?", "", "lg") + "<div><b>" + esc(String(p.text || "No presenter").split(" · ")[0] || "No presenter") + '</b><div class="muted" style="font-size:13px">' + esc(p.connected ? (p.stats || "Presenting on the room screen") : "Add someone to share their screen.") + "</div></div>" + (p.inRecording ? '<span class="badge live">In the recording</span>' : "") + "</div>" +
+      const pres = '<div class="pres"><div style="display:flex;gap:12px;align-items:center">' + av(p.text && p.connected ? String(p.text).split(" · ")[0] : "?", "", "lg") + "<div><b>" + esc(String(p.text || "No presenter").split(" · ")[0] || "No presenter") + '</b><div class="muted" style="font-size:13px">' + esc(p.connected ? (p.stats || "Presenting on the audience screen") : "Add someone to share their screen.") + "</div></div>" + (p.inRecording ? '<span class="badge live">In the recording</span>' : "") + "</div>" +
         (c.usePresentationEnabled && !p.inRecording ? '<div class="btns">' + B("Put the screen in the recording", { act: "usePresentation", cls: "sm" }) + "</div>" : "") +
         (p.connected ? '<div class="btns">' + B("Stop presenting", { act: "stopPresenting", two: true, sure: "Sure? Stop", disabled: !c.stopPresentingEnabled, cls: "sm" }) + (c.removePresenterEnabled ? H("Remove\u2026", "removePresenter", { inline: true }) : "") + "</div>" : "") + "</div>";
       const mics = st.microphones || [], hasDef = mics.some((m) => m.id === "");
@@ -1127,7 +1127,7 @@
       const camIcon = (n) => /phone|iphone/i.test(n) ? "phone" : /mac|built|laptop/i.test(n) ? "laptop" : "cam";
       return (macUp() ? "" : '<p class="why">Waiting for the Mac</p>') +
         '<div class="rsec"><h3>Presenter</h3>' + knockHtml(c) + pres + '<button type="button" class="btn block" style="margin-top:12px" data-local="addPresenter">' + ic("qr", "sm") + "Add a presenter</button></div>" +
-        '<div class="rsec"><h3>Room screens</h3>' + (pj ? Srow("proj", pj.title, pj.on ? "On" : "Opens on the Mac’s second screen", pj.on, pj.act, pj.args) : "") + (jc ? Srow("qr", "Join card", joinCardSub(st), jc.on, jc.act, jc.args) : "") + "</div>" +
+        '<div class="rsec"><h3>Audience screen</h3>' + (pj ? Srow("proj", pj.title, pj.on ? "On" : "Opens on the Mac’s second screen", pj.on, pj.act, pj.args) : "") + (jc ? Srow("qr", "Join card", joinCardSub(st), jc.on, jc.act, jc.args) : "") + "</div>" +
         '<div class="rsec"><h3>Audience reactions</h3>' + audienceSettings() + "</div>" +
         '<div class="rsec"><h3>Cameras</h3>' + ((st.cameras || []).map((cm) => Srow(camIcon(cm.name), cm.name, cm.on ? "On" : "Off", cm.on, "setCamera", { cameraId: cm.id, on: !cm.on })).join("") || '<p class="muted" style="font-size:13px">No cameras yet.</p>') + (st.cameraNote ? '<p class="small warn">' + esc(st.cameraNote) + "</p>" : "") + "</div>" +
         '<div class="rsec"><h3>Sound</h3><div class="srow" style="display:block"><label for="micSel" style="font-weight:600;display:block;margin-bottom:8px">Microphone</label><select id="micSel" class="field" data-pick="pickMic"' + (macDown() ? " disabled" : "") + ">" + opts + "</select>" + meter("microphone", "Microphone") + "</div>" +
@@ -1144,7 +1144,7 @@
       const go = (p, extra) => '<button type="button" class="more" data-local="page" data-val="' + p + '">Open ' + ic("chevR", "sm") + "</button>";
       const live = '<section class="card ocard"><div class="ocard-h"><h3>Live</h3><span class="sp"></span>' + (macUp() ? '<span class="badge live">Mac connected</span>' : '<span class="badge">Mac offline</span>') + "</div>" +
         '<div class="stat"><b>' + esc(macDown() ? "Status unknown" : rw.text) + "</b>" + (macUp() && rw.on ? '<span class="mono" data-clock></span>' : "") + "</div>" +
-        '<div class="lrow"><div class="tx"><b>Layout</b><span>' + esc(layoutTitle(st) || "None yet") + '</span></div></div><div class="lrow"><div class="tx"><b>Presenting</b><span>' + esc(ps.state === "live" ? ps.text + ", on the room screen" : "Nobody is presenting") + "</span></div></div>" +
+        '<div class="lrow"><div class="tx"><b>Layout</b><span>' + esc(layoutTitle(st) || "None yet") + '</span></div></div><div class="lrow"><div class="tx"><b>Presenting</b><span>' + esc(ps.state === "live" ? ps.text + ", on the audience screen" : "Nobody is presenting") + "</span></div></div>" +
         '<div class="onscreen-mini"><span class="eyebrow">Question on screen</span><p>' + (oq.onScreen ? esc(oq.onScreen.text) : "No question on screen.") + "</p>" + (oq.onScreen ? shownByHtml(oq.onScreen.id) : "") + "</div>" + activityHtml() + '<div class="foot"><span class="muted" style="font-size:13px">' + ic("lock", "sm") + " The picture is for operators only.</span></div></section>";
       const nq = (st.questions || []).filter((q) => q.status === "new").length;
       const jcTile = R.can(myRole(), "joinCard") ? R.tiles(st, macUp()).tiles.find((x) => x.id === "joincard") : null;
@@ -1171,7 +1171,7 @@
       let h = "";
       if (c.onScreen) {
         const r = c.onScreen;
-        h += '<div class="screen-banner" data-local="qselect" data-val="' + esc(r.id) + '"><div class="tx"><span class="eyebrow"><i></i>On the room screen now</span><p>' + esc(r.text) + '</p><div class="by">' + esc(r.meta) + "</div>" + shownByHtml(r.id) + (editingChip(r.id) ? '<div class="by">' + editingChip(r.id) + "</div>" : "") + "</div>" +
+        h += '<div class="screen-banner" data-local="qselect" data-val="' + esc(r.id) + '"><div class="tx"><span class="eyebrow"><i></i>On the audience screen now</span><p>' + esc(r.text) + '</p><div class="by">' + esc(r.meta) + "</div>" + shownByHtml(r.id) + (editingChip(r.id) ? '<div class="by">' + editingChip(r.id) + "</div>" : "") + "</div>" +
           B("Hide", { act: "question", args: { action: "hide", questionId: r.id }, cls: "sm" }) + B("Answered", { act: "question", args: { action: "answered", questionId: r.id }, cls: "sm pri" }) + "</div>";
       }
       h += cnoteHtml();
@@ -1199,14 +1199,14 @@
     qdetail(st) {
       const c = R.questionCard(st, qMode, Date.now() + offset);
       const r = (c.onScreen && c.onScreen.id === qSel ? c.onScreen : null) || c.open.find((x) => x.id === qSel) || c.answered.find((x) => x.id === qSel);
-      if (!r) return '<div class="empty"><span class="eic">' + ic("questions") + "</span><b>Select a question</b><p>See the full text, reply privately to who asked, or put it on the room screen.</p>" + '<p class="muted" style="font-size:13px"><span class="kbd">j</span> <span class="kbd">k</span> to move, <span class="kbd">?</span> for all shortcuts</p></div>';
+      if (!r) return '<div class="empty"><span class="eic">' + ic("questions") + "</span><b>Select a question</b><p>See the full text, reply privately to who asked, or put it on the audience screen.</p>" + '<p class="muted" style="font-size:13px"><span class="kbd">j</span> <span class="kbd">k</span> to move, <span class="kbd">?</span> for all shortcuts</p></div>';
       const onS = c.onScreen && c.onScreen.id === r.id, ans = c.answered.some((x) => x.id === r.id), editing = qEdit === r.id;
       const q = (st.questions || []).find((x) => x.id === r.id) || {};
       const A = (action, label, o) => B(label, Object.assign({ act: "question", args: { action, questionId: r.id } }, o));
       const main = onS ? A("hide", "Hide from screen") + A("answered", "Mark answered", { cls: "pri" }) : ans ? A("show", "Show again", { cls: "pri" }) + A("reopen", "Reopen") : A("show", "Show on screen", { cls: "pri" }) + A("answered", "Mark answered");
       const body = editing ? '<textarea class="field" id="qEditBox" rows="4" style="margin:16px 0 8px" maxlength="' + (R.QUESTION_MAX + 40) + '" aria-label="The question’s words">' + esc(qEditDraft) + '</textarea><p class="small count"><span id="qEditCount" class="' + (R.cleanQuestion(qEditDraft).length > R.QUESTION_MAX ? "err-t" : "") + '">' + R.cleanQuestion(qEditDraft).length + "</span> / " + R.QUESTION_MAX + ' · The new words show everywhere, for everyone.</p><div class="btnrow">' + B("Save", { local: "editSave", cls: "pri sm" }) + (q.status === "new" ? B("Save and show", { local: "editSaveShow", cls: "pri sm" }) : "") + B("Cancel", { local: "editCancel", cls: "sm" }) + "</div>"
         : "<h3>" + esc(r.text) + "</h3>";
-      return '<span class="badge ' + (onS ? "live" : "") + '">' + (onS ? "On the room screen" : ans ? "Answered" : "Open") + "</span>" + editingChip(r.id) + (onS ? shownByHtml(r.id) : "") + body +
+      return '<span class="badge ' + (onS ? "live" : "") + '">' + (onS ? "On the audience screen" : ans ? "Answered" : "Open") + "</span>" + editingChip(r.id) + (onS ? shownByHtml(r.id) : "") + body +
         '<dl class="dl">' + (r.name ? "<dt>Asked by</dt><dd>" + esc(r.name) + "</dd>" : "") + (r.showsVotes ? '<dt>Votes</dt><dd class="mono">' + r.votes + "</dd>" : "") + "<dt>When</dt><dd>" + esc(r.meta.split(" · ").slice(-1)[0] || "") + "</dd></dl>" +
         '<div class="btnrow">' + main + "</div>" +
         (ans ? "" : '<div class="dsec"><h4>Reply privately' + (r.name ? " to " + esc(r.name) : "") + '</h4><textarea class="field" id="qReplyBox" rows="3" maxlength="' + R.REPLY_MAX + '" placeholder="' + (r.name ? "Only " + esc(r.name) + " sees this" : "Only the person who asked sees this") + '. Empty takes it back.">' + esc(qDraft) + '</textarea><div class="btnrow" style="margin-top:8px">' + B("Send privately", { local: "replySend", cls: "sm" }) + "</div></div>") +
@@ -1839,7 +1839,7 @@
     const i = key.indexOf(":"), kind = i < 0 ? key : key.slice(0, i), id = i < 0 ? "" : key.slice(i + 1);
     const msg = (t) => '<p class="holdmsg">' + esc(t) + "</p>";
     if (kind === "stop") return { title: "Stop recording?", body: msg("The recording stops and is saved."), verb: "stop", done: "Stopped", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("stopRecording", {}) };
-    if (kind === "removePresenter") return { title: "Remove the presenter?", body: msg("They leave the room screen and have to join again."), verb: "remove", done: "Removed", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("removePresenter", {}) };
+    if (kind === "removePresenter") return { title: "Remove the presenter?", body: msg("They leave the audience screen and have to join again."), verb: "remove", done: "Removed", ms: R.HOLD_MS.danger, tone: "danger", run: () => send("removePresenter", {}) };
     if (kind === "startFresh") return { title: "Start fresh?", body: msg("This clears every question for everyone."), verb: "clear", done: "Cleared", ms: R.HOLD_MS.danger, tone: "danger", run: () => questionAct("startFresh", {}) };
     if ((kind === "layout" || kind === "screen") && state) {
       const scr = kind === "screen", cards = (scr ? state.slideCards : state.layoutCards) || [];
@@ -1849,7 +1849,7 @@
       const build = () => {
         const cs = (scr ? state.slideCards : state.layoutCards) || [], to = cs.find((c) => c.id === id) || to0, cur = cs.find((c) => (scr ? c.onAir : c.selected));
         const live = scr && to.isPresenter && R.presenterThumb(state, to).has ? '<span class="livetag"><i></i>Live</span>' : "";
-        return '<p class="hlab">Room screen will show</p><div class="hbig tb">' + thumbFor(to, scr) + live + '</div><p class="hname">' + esc(to.title) + "</p>" +
+        return '<p class="hlab">Audience screen will show</p><div class="hbig tb">' + thumbFor(to, scr) + live + '</div><p class="hname">' + esc(to.title) + "</p>" +
           (cur ? '<div class="hnow"><span class="hsmall tb">' + thumbFor(cur, scr) + "</span><span>Now: " + esc(cur.title) + "</span></div>" : "");
       };
       const sig = () => { const cs = state.slideCards || [], pcs = cs.filter((c) => c.isPresenter), on = cs.find((c) => c.onAir); return { pt: pcs.map((pc) => pc.id + ":" + R.presenterThumbSig(R.presenterThumb(state, pc))).join(","), has: pcs.some((pc) => pc.thumb), on: on ? on.id : "" }; };

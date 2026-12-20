@@ -21,7 +21,7 @@
   // it joins by invite, signed in, at /cohost/ (CREW_PATH).
   Rules.OPTIONS = {
     ask:    { id: "ask",    title: "Ask a question", line: "Send a question to the speaker from your phone or laptop.", path: "/ask/" },
-    present:{ id: "present",title: "Present",        line: "Show your laptop on the room screen, with audience questions on top.", path: "/present/" },
+    present:{ id: "present",title: "Present",        line: "Show your laptop on the audience screen, with audience questions on top.", path: "/present/" },
   };
   Rules.CREW_PATH = "/cohost/";
 

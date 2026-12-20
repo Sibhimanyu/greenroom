@@ -54,11 +54,11 @@ enum RoomScreenChoice {
     /// The card's note under the choice (nil: nothing to say). `offersHop` shows the small "Use a hop device instead" button.
     struct CardNote: Equatable { var text: String; var offersHop: Bool }
 
-    static let plugInLine = "Plug the room screen into this Mac"
+    static let plugInLine = "Plug the audience screen into this Mac"
     static let extendLine = "Set it to extended, not mirrored"
     static let useHopTitle = "Use a hop device instead"
-    static let useHopHelp = "Shows the room screen from a laptop over Wi-Fi when the cable does not reach this Mac."
-    static let showingLine = "Showing on the room screen"
+    static let useHopHelp = "Shows the audience screen from a laptop over Wi-Fi when the cable does not reach this Mac."
+    static let showingLine = "Showing on the audience screen"
 
     static func cardNote(place: HopRules.Place, display: DisplayState, windowOpen: Bool) -> CardNote? {
         guard place == .thisMac else { return nil }
@@ -77,11 +77,11 @@ enum RoomScreenChoice {
 
     // MARK: The bar
 
-    static let prefix = "Room screen"
-    static let laptopHelp = "The presenter\u{2019}s laptop drives the room screen. Change it in the Room screen card."
-    static let hopHelp = "The room screen is a hop device. Change it in the Room screen card."
-    static let openHelp = "Shows just the screen, full frame, on the room display."
-    static let closeHelp = "Closes the Projector window."
+    static let prefix = "Audience screen"
+    static let laptopHelp = "The presenter\u{2019}s laptop drives the audience screen. Change it in the Audience screen card."
+    static let hopHelp = "The audience screen is a hop device. Change it in the Audience screen card."
+    static let openHelp = "Shows just the screen, full frame, on the audience screen."
+    static let closeHelp = "Closes the audience screen window."
 
     /// The bar's room screen words. A plain show / hide button only where there is something to press (This Mac with its
     /// display); otherwise a quiet status label (`isLabel`), never a faded dead button.

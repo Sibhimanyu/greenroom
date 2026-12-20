@@ -1,6 +1,6 @@
 /* Greenroom hop device page (docs/specs/stage-hop.md). The set-up screens are the presenter page's calm column (one centered
    column, the mark, a short heading, one quiet line, one lime button; light only). The stage is neutral black and nothing else:
-   the Projector's picture fitted on black, no cursor. Lime is a fill, never text (green text is --green-text). */
+   the audience screen's picture fitted on black, no cursor. Lime is a fill, never text (green text is --green-text). */
 :root {
   --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
   --green: #78C000; --green-text: #2F6118; --on-green: #101828; --warn-text: #96600A; --danger: #B42318;

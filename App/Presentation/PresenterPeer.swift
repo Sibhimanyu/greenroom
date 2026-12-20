@@ -298,7 +298,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             // Cards that were up before the presenter joined go to the page now, and stay in sync after.
             attachControlLinks()
             lastCaps = nil   // a new control channel hears everything again
-            sendCaps()   // the page may use the steady data path (S15), and 60 fps while the Projector is open (S18)
+            sendCaps()   // the page may use the steady data path (S15), and 60 fps while the audience screen is open (S18)
             watchProjector()
             if onAir.load() { onEvent(.deckCountWanted) }
         case "slides": slides = Outbox(channel: channel, queue: queue)

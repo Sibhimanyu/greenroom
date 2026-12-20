@@ -33,9 +33,9 @@ enum HopRules {
         /// The one short line under the choice, in plain words.
         var help: String {
             switch self {
-            case .presenterLaptop: return "The presenter plugs their laptop into the room screen. This Mac only records."
-            case .thisMac: return "This Mac drives the room screen; the presenter shares from any browser."
-            case .hopDevice: return "A hop device on the room screen shows the presenter\u{2019}s share."
+            case .presenterLaptop: return "The presenter plugs their laptop into the audience screen. This Mac only records."
+            case .thisMac: return "This Mac drives the audience screen; the presenter shares from any browser."
+            case .hopDevice: return "A hop device on the audience screen shows the presenter\u{2019}s share."
             }
         }
         /// The presenter is taken through Share only (no HDMI steps): the Projector, here or on a hop device, draws the room screen.
@@ -105,15 +105,15 @@ enum HopRules {
 
     // MARK: Words
 
-    static let sectionTitle = "Room screen"
-    static let pickerLabel = "Room screen"
+    static let sectionTitle = "Audience screen"
+    static let pickerLabel = "Audience screen"
     static let showQRTitle = "Link and QR\u{2026}"
-    static let showQRHelp = "Shows the link for the laptop at the room screen."
+    static let showQRHelp = "Shows the link for the laptop at the audience screen."
     static let removeTitle = "Remove"
     static let removeHelp = "Disconnects the hop device. Its page says the host removed it."
     static let wantsToProject = "Hop device wants to project"
     static let sheetTitle = "Set up a hop device"
-    static let sheetScanLine = "Open this on the laptop at the room screen. Nothing to install."
+    static let sheetScanLine = "Open this on the laptop at the audience screen. Nothing to install."
     static let waitingForScan = "Waiting for the hop device\u{2026}"
     static let codeHelp = "The hop device opens the link, then asks to be let in."
 
@@ -131,7 +131,7 @@ enum HopRules {
     static func detailLine(_ link: Link) -> String? {
         switch link {
         case .off, .live: return nil
-        case .waiting: return "Open the link on the laptop at the room screen, then Allow it here."
+        case .waiting: return "Open the link on the laptop at the audience screen, then Allow it here."
         case .connecting: return nil
         case .offline: return "It reconnects by itself. The recording is not affected."
         }
@@ -140,10 +140,10 @@ enum HopRules {
     /// The bottom bar's words while the hop device is the place: "Room screen: hop device \u{00B7} live" and its state (a status, not a button).
     static func buttonTitle(_ link: Link, compact: Bool) -> String {
         switch link {
-        case .off, .waiting: return compact ? "Room screen: hop" : "Room screen: waiting for hop device"
-        case .connecting: return compact ? "Room screen: hop" : "Room screen: hop device \u{00B7} connecting"
-        case .live: return compact ? "Room screen: hop \u{00B7} live" : "Room screen: hop device \u{00B7} live"
-        case .offline: return compact ? "Room screen: hop offline" : "Room screen: hop device \u{00B7} offline"
+        case .off, .waiting: return compact ? "Audience screen: hop" : "Audience screen: waiting for hop device"
+        case .connecting: return compact ? "Audience screen: hop" : "Audience screen: hop device \u{00B7} connecting"
+        case .live: return compact ? "Audience screen: hop \u{00B7} live" : "Audience screen: hop device \u{00B7} live"
+        case .offline: return compact ? "Audience screen: hop offline" : "Audience screen: hop device \u{00B7} offline"
         }
     }
 

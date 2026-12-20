@@ -16,7 +16,7 @@ final class ProjectorStateRulesTests: XCTestCase {
     }
 
     func testTheConsoleLineFollowsTheRoomScreenChoice() {
-        XCTAssertNil(R.projectorLine(reason: nil, projector: false, open: false, presenterSharing: true), "the presenter's laptop is the room screen")
+        XCTAssertNil(R.projectorLine(reason: nil, projector: false, open: false, presenterSharing: true), "the presenter's laptop is the audience screen")
         XCTAssertEqual(R.projectorLine(reason: .off, projector: true, open: false, presenterSharing: true), R.offLine)
         XCTAssertEqual(R.projectorLine(reason: .noDisplay, projector: true, open: false, presenterSharing: true), R.noDisplayLine)
         XCTAssertNil(R.projectorLine(reason: nil, projector: true, open: true, presenterSharing: true))
@@ -64,7 +64,7 @@ final class ProjectorStateRulesTests: XCTestCase {
     func testProjectorLine() {
         XCTAssertNil(R.projectorLine(open: true, waitingForDisplay: false, presenterSharing: true))
         XCTAssertNil(R.projectorLine(open: false, waitingForDisplay: false, presenterSharing: false))
-        XCTAssertEqual(R.projectorLine(open: false, waitingForDisplay: false, presenterSharing: true), "Projector off \u{00B7} presenter still sharing")
+        XCTAssertEqual(R.projectorLine(open: false, waitingForDisplay: false, presenterSharing: true), "Audience screen off \u{00B7} presenter still sharing")
         XCTAssertTrue(R.projectorLine(open: false, waitingForDisplay: true, presenterSharing: true)!.contains("waiting for its display"))
     }
 

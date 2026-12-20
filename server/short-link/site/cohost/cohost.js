@@ -938,8 +938,10 @@
   let previewSrc = "";
   const shotHtml = (st) => {
     const rw = R.recordWords(st), mac = macUp();
-    return '<div class="shot"><img data-prog alt="Program picture"' + (previewSrc ? ' src="' + esc(previewSrc) + '"' : " hidden") + '><div class="prognone"' + (previewSrc ? " hidden" : "") + ">The picture shows up here once the Mac sends it.</div>" +
-      '<span class="live pbadge' + (rw.on && !rw.paused && mac ? " rec" : "") + '"><i></i>' + (!mac ? "Offline" : rw.on ? esc(rw.text) + ' <span data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span>" : "Live") + "</span>" +
+    // No frame address and no running clock in the markup: the section's HTML stays the same from frame to frame, so a new picture
+    // never rebuilds the page around it (paintLive() puts the picture and the clock in after every render).
+    return '<div class="shot"><img data-prog alt="Program picture"' + (previewSrc ? "" : " hidden") + '><div class="prognone"' + (previewSrc ? " hidden" : "") + ">The picture shows up here once the Mac sends it.</div>" +
+      '<span class="live pbadge' + (rw.on && !rw.paused && mac ? " rec" : "") + '"><i></i>' + (!mac ? "Offline" : rw.on ? esc(rw.text) + ' <span data-clock></span>' : "Live") + "</span>" +
       (mac ? "" : '<div class="paused-o">Preview paused.<br>Waiting for the Mac.</div>') + "</div>";
   };
 
@@ -1009,7 +1011,7 @@
       const rw = R.recordWords(st), c = R.controls(st, macUp()), off = macDown();
       const cls = off ? "off-state" : rw.on ? (rw.paused ? "paused" : "rec") : "";
       const hasT = !off && rw.on;
-      const status = '<span class="seg"><i class="dot"></i><span class="lbl-air">' + esc(off ? "Status unknown" : rw.text) + "</span>" + (hasT ? '<span class="t" data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span>" : "") + "</span>";
+      const status = '<span class="seg"><i class="dot"></i><span class="lbl-air">' + esc(off ? "Status unknown" : rw.text) + "</span>" + (hasT ? '<span class="t" data-clock></span>' : "") + "</span>";
       if (!R.can(myRole(), "record")) return '<span class="air ro ' + cls + (hasT ? " has-t" : "") + '" role="status">' + status + "</span>";
       let act = null, actArgs = {}, label, icn, dis;
       if (c.mode === "idle") { act = "record"; label = "Record"; icn = "rec"; dis = !c.recordEnabled; }
@@ -1076,7 +1078,7 @@
       const add = upload ? '<div class="drop"><b>' + esc(upload.name) + "</b><span>" + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>"
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
       const rw = R.recordWords(st);
-      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span></span>" : "") + '<span class="sp"></span>' + SEC.secbtn("sm") + '<span class="muted ago" data-ago></span></div>' + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
+      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span>' + SEC.secbtn("sm") + '<span class="muted ago" data-ago></span></div>' + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
         '<div class="card lay"><div class="sec-h" style="margin:0 0 8px"><h3>Layout</h3></div><div class="lopts">' + cards + "</div></div></div>" +
         '<div class="sec" style="margin-top:24px"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
     },
@@ -1109,7 +1111,7 @@
       const ps = R.presenterShort(st);
       const go = (p, extra) => '<button type="button" class="more" data-local="page" data-val="' + p + '">Open ' + ic("chevR", "sm") + "</button>";
       const live = '<section class="card ocard"><div class="ocard-h"><h3>Live</h3><span class="sp"></span>' + (macUp() ? '<span class="badge live">Mac connected</span>' : '<span class="badge">Mac offline</span>') + "</div>" +
-        '<div class="stat"><b>' + esc(macDown() ? "Status unknown" : rw.text) + "</b>" + (macUp() && rw.on ? '<span class="mono" data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span>" : "") + "</div>" +
+        '<div class="stat"><b>' + esc(macDown() ? "Status unknown" : rw.text) + "</b>" + (macUp() && rw.on ? '<span class="mono" data-clock></span>' : "") + "</div>" +
         '<div class="lrow"><div class="tx"><b>Layout</b><span>' + esc(layoutTitle(st) || "None yet") + '</span></div></div><div class="lrow"><div class="tx"><b>Presenting</b><span>' + esc(ps.state === "live" ? ps.text + ", on the room screen" : "Nobody is presenting") + "</span></div></div>" +
         '<div class="onscreen-mini"><span class="eyebrow">Question on screen</span><p>' + (oq.onScreen ? esc(oq.onScreen.text) : "No question on screen.") + "</p>" + (oq.onScreen ? shownByHtml(oq.onScreen.id) : "") + "</div>" + activityHtml() + '<div class="foot"><span class="muted" style="font-size:13px">' + ic("lock", "sm") + " The picture is for operators only.</span></div></section>";
       const nq = (st.questions || []).filter((q) => q.status === "new").length;
@@ -1191,7 +1193,7 @@
     },
     notesHint() {
       const rw = R.recordWords(state), on = macUp() && rw.on;
-      return "<span>Enter to send · Shift+Enter for a new line</span><span>" + (on ? 'Stamped at <span class="mono" data-clock>' + R.formatClock(R.recordMs(state, offset, Date.now())) + "</span> in the take" : "Not recording, no take time") + "</span>";
+      return "<span>Enter to send · Shift+Enter for a new line</span><span>" + (on ? 'Stamped at <span class="mono" data-clock></span> in the take' : "Not recording, no take time") + "</span>";
     },
 
     // ----- Messages
@@ -1450,6 +1452,12 @@
     if (sheet) renderSheet(false);
     if (apOpen) apStatus();
     applyLevels(); dmSync(); stickNext = false;
+    paintLive();
+  }
+  // The live bits kept out of the sections' HTML: the program picture and the record clock.
+  function paintLive() {
+    if (previewSrc) document.querySelectorAll("img[data-prog]").forEach((i) => { if (i.getAttribute("src") !== previewSrc) i.src = previewSrc; if (i.hidden) i.hidden = false; });
+    if (state) { const t = R.formatClock(R.recordMs(state, offset, Date.now())); document.querySelectorAll("[data-clock]").forEach((e) => { if (e.textContent !== t) e.textContent = t; }); }
   }
   // Brings the chosen chip of a scrolling row into view (by scrolling the row itself, never the page).
   function centreOn(row) {
@@ -1594,7 +1602,8 @@
   function loadPreview() {
     if (isMod()) return;
     if (previewBusy) { previewAgain = true; return; }
-    const show = (src) => { previewSrc = src; previewAt = Date.now(); document.querySelectorAll("img[data-prog]").forEach((i) => { i.src = src; i.hidden = false; }); document.querySelectorAll(".prognone").forEach((n) => { n.hidden = true; }); update(true); };
+    // A new frame only swaps the pictures' address (already decoded by the probe): nothing else on the page is redrawn.
+    const show = (src) => { const first = !previewSrc; previewSrc = src; previewAt = Date.now(); if (first) update(); paintLive(); };
     if (demo) return show(demo.program(state));
     previewBusy = true; previewAgain = false;
     const n = previewN, probe = new Image();

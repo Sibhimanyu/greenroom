@@ -10,17 +10,17 @@
   R.NAV = [
     { id: "home", label: "Home", href: "/app/", icon: "home" },
     { id: "sessions", label: "Sessions", href: "/app/sessions/", icon: "film" },
-    { id: "planned", label: "Planned", href: "/app/planned/", icon: "calendar" },
+    { id: "planned", label: "Scheduled", href: "/app/scheduled/", icon: "calendar" },
     { id: "shared", label: "Shared with me", href: "/app/shared/", icon: "people" },
   ];
   R.ACCOUNT = { id: "account", label: "Account", href: "/app/account/", icon: "gear" };
-  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", planned: "Planned sessions", session: "Session", account: "Account" };
+  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", planned: "Scheduled sessions", session: "Session", account: "Account" };
   // Which nav item is lit for a page; a session you own sits under Sessions, one shared with you under Shared with me.
   R.activeNav = (page, mine) => (page === "session" ? (mine === false ? "shared" : "sessions") : page);
 
   // ---- planned sessions and crew invites (docs/specs/crew-invites.md I1 to I30)
   // The tag on a plan: planned (waiting for its date or for the host to start), live, ended, cancelled; a planned one past its seven days says so.
-  R.planTag = (p) => (p.state === "live" ? { label: "Live", tone: "live" } : p.state === "ended" ? { label: "Ended", tone: "quiet" } : p.state === "canceled" ? { label: "Cancelled", tone: "quiet" } : p.expired ? { label: "Expired", tone: "warn" } : { label: "Planned", tone: "plain" });
+  R.planTag = (p) => (p.state === "live" ? { label: "Live", tone: "live" } : p.state === "ended" ? { label: "Ended", tone: "quiet" } : p.state === "canceled" ? { label: "Cancelled", tone: "quiet" } : p.expired ? { label: "Expired", tone: "warn" } : { label: "Scheduled", tone: "plain" });
   R.roleName = (role) => (role === "operator" ? "Operator" : "Moderator");
   // One invite, in words: what happened to it, whether the owner needs to copy the link, and the tone for the badge.
   R.inviteLine = (i) => {

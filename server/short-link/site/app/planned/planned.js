@@ -16,7 +16,7 @@
 
   async function load() {
     const r = await S.api("/api/plans");
-    if (r.status !== 200) { box.replaceChildren(Sh.empty("clock", "Couldn’t load your plans", "Check your connection, then try again.", Object.assign(el("button", { class: "btn", type: "button" }, "Reload"), {}))); box.querySelector("button").addEventListener("click", () => location.reload()); return; }
+    if (r.status !== 200) { box.replaceChildren(Sh.empty("clock", "Couldn’t load your scheduled sessions", "Check your connection, then try again.", Object.assign(el("button", { class: "btn", type: "button" }, "Reload"), {}))); box.querySelector("button").addEventListener("click", () => location.reload()); return; }
     plans = (r.body.plans || []).concat((r.body.hosting || []).map((h) => ({ ...h, hostingFor: true })));
     draw();
   }
@@ -54,7 +54,7 @@
     const acts = el("div", { class: "pl-head-acts" });
     if (can.invite) { const b = el("button", { class: "btn small primary", type: "button" }, Sh.icon("plus"), "Invite"); b.addEventListener("click", () => inviteDialog(p, b)); acts.append(b); }
     if (can.edit) { const b = el("button", { class: "btn small ghost", type: "button" }, "Edit"); b.addEventListener("click", () => planDialog(p, b)); acts.append(b); }
-    if (can.cancel) { const b = el("button", { class: "btn small ghost danger", type: "button" }, "Cancel plan"); b.addEventListener("click", () => cancelDialog(p, b)); acts.append(b); }
+    if (can.cancel) { const b = el("button", { class: "btn small ghost danger", type: "button" }, "Cancel session"); b.addEventListener("click", () => cancelDialog(p, b)); acts.append(b); }
     const n = p.invites.length;
     const who = n ? el("ul", { class: "list pl-people" }, ...p.invites.map((i) => inviteRow(p, i))) : el("p", { class: "pl-none" }, can.invite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
     return el("section", { class: "card pl" + (p.state === "live" ? " live" : ""), "aria-label": p.title },
@@ -64,9 +64,9 @@
   function draw() {
     const list = R.planOrder(plans);
     if (!list.length) {
-      const b = el("button", { class: "btn primary", type: "button" }, Sh.icon("plus"), "New plan");
+      const b = el("button", { class: "btn primary", type: "button" }, Sh.icon("plus"), "Schedule a session");
       b.addEventListener("click", () => planDialog(null, b));
-      box.replaceChildren(Sh.empty("calendar", "No planned sessions yet", "Plan a session, invite your crew by email, and they walk straight in with their role when you start it from Greenroom on your Mac.", b));
+      box.replaceChildren(Sh.empty("calendar", "No scheduled sessions yet", "Schedule a session, invite your crew by email, and they walk straight in with their role when you start it from Greenroom on your Mac.", b));
       return;
     }
     box.replaceChildren(...list.map(planCard));
@@ -74,13 +74,13 @@
 
   // ---- dialogs
   function planDialog(p, opener) {
-    Sh.dialog(p ? "Edit plan" : "New plan", (body, close) => {
+    Sh.dialog(p ? "Edit" : "Schedule a session", (body, close) => {
       const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
       const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
       const at = el("input", { class: "field", id: "pa", type: "datetime-local", value: R.toLocalInput(p && p.plannedAt ? p.plannedAt : day.getTime()) });
       const host = el("input", { class: "field", id: "ph", type: "email", value: p && p.host ? p.host.email : "", placeholder: "You", autocomplete: "off", spellcheck: "false" });
       const msg = el("p", { class: "msg", role: "status" });
-      const go = el("button", { class: "btn primary", type: "submit" }, p ? "Save" : "Create plan");
+      const go = el("button", { class: "btn primary", type: "submit" }, p ? "Save" : "Schedule");
       const form = el("form", { class: "pl-form", novalidate: true },
         el("div", null, el("label", { class: "label", for: "pt" }, "Name"), title), el("div", null, el("label", { class: "label", for: "pa" }, "Date and time"), at), el("div", null, el("label", { class: "label", for: "ph" }, "Host"), host, el("p", { class: "pl-help" }, "Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.")), msg,
         el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "px" }, "Not now"), go));
@@ -93,20 +93,20 @@
         const r = p ? await S.api("/api/plans/" + p.id + "/rename", "POST", { title: title.value, plannedAt: ms, host: host.value.trim() }) : await S.api("/api/plans", "POST", { title: title.value, plannedAt: ms, host: host.value.trim() });
         if (r.status !== 200) { go.disabled = false; msg.textContent = (r.body && r.body.error) || "Couldn’t save. Try again."; msg.className = "msg err"; return; }
         close(); await load();
-        if (!p) { Sh.toast("Plan made. Now invite your crew."); const made = plans.find((x) => x.id === r.body.plan.id); if (made) inviteDialog(made, null); }
+        if (!p) { Sh.toast("Session scheduled. Now invite your crew."); const made = plans.find((x) => x.id === r.body.plan.id); if (made) inviteDialog(made, null); }
       });
       body.append(form); setTimeout(() => title.focus(), 0);
     }, opener);
   }
 
   function cancelDialog(p, opener) {
-    Sh.dialog("Cancel this plan?", (body, close) => {
-      const go = el("button", { class: "btn danger", type: "button" }, "Cancel plan");
+    Sh.dialog("Cancel this scheduled session?", (body, close) => {
+      const go = el("button", { class: "btn danger", type: "button" }, "Cancel session");
       go.addEventListener("click", async () => {
         go.disabled = true;
         const r = await S.api("/api/plans/" + p.id + "/cancel", "POST", {});
         if (r.status !== 200) { go.disabled = false; return say(r, "Couldn’t cancel it."); }
-        close(); await load(); Sh.toast("Plan cancelled. Its invite links stopped working.");
+        close(); await load(); Sh.toast("Scheduled session cancelled. Its invite links stopped working.");
       });
       const no = el("button", { class: "btn ghost", type: "button" }, "Keep it"); no.addEventListener("click", close);
       body.append(el("p", null, "“" + p.title + "” will not start, and the " + R.plural(p.invites.length, "invite link", "invite links") + " will say it was cancelled."), el("div", { class: "row end" }, no, go));
@@ -146,10 +146,10 @@
   async function start() {
     ctx = await Sh.boot({ page: "planned", search: false });
     const c = ctx.content;
-    const add = el("button", { class: "btn primary", type: "button" }, Sh.icon("plus"), "New plan");
+    const add = el("button", { class: "btn primary", type: "button" }, Sh.icon("plus"), "Schedule a session");
     add.addEventListener("click", () => planDialog(null, add));
-    box = el("div", { class: "pl-list" }, el("div", { class: "skeleton", role: "status", "aria-label": "Loading plans" }));
-    c.append(el("div", { class: "pl-top" }, el("div", null, el("h2", { class: "hello" }, "Planned sessions"), el("p", { class: "sub" }, "Plan a session and invite your crew by email. They sign in and walk straight in with their role when you start it.")), add), box);
+    box = el("div", { class: "pl-list" }, el("div", { class: "skeleton", role: "status", "aria-label": "Loading scheduled sessions" }));
+    c.append(el("div", { class: "pl-top" }, el("div", null, el("h2", { class: "hello" }, "Scheduled sessions"), el("p", { class: "sub" }, "Schedule a session and invite your crew by email. They sign in and walk straight in with their role when you start it.")), add), box);
     c.focus({ preventScroll: true });
     await load();
     // Localhost demo only: #demo&dialog=new | edit | invite opens that dialog, for looking at it.

@@ -158,7 +158,7 @@ function mailFor({ ownerName, title, plannedAt, role, link }) {
     owner + ' invited you to help run a session on Greenroom.',
     '',
     'Session: ' + title,
-    'When: ' + whenText(plannedAt),
+    'Scheduled for: ' + whenText(plannedAt),
     'Your role: ' + ROLE_WORDS[role],
     '',
     'Open this link when the session is live and sign in with this email address. You will go straight in, with no code to type.',
@@ -166,7 +166,7 @@ function mailFor({ ownerName, title, plannedAt, role, link }) {
     '',
     'The link works for you only, once the host has started the session. If you were not expecting this, you can ignore it.',
   ];
-  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(title) + '<br><b>When:</b> ' + esc(whenText(plannedAt)) + '<br><b>Your role:</b> ' + esc(ROLE_WORDS[role]) + '</p>' +
+  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(title) + '<br><b>Scheduled for:</b> ' + esc(whenText(plannedAt)) + '<br><b>Your role:</b> ' + esc(ROLE_WORDS[role]) + '</p>' +
     '<p>Open this link when the session is live and sign in with this email address. You will go straight in, with no code to type.</p><p><a href="' + esc(link) + '">' + esc(link) + '</a></p>' +
     '<p>The link works for you only, once the host has started the session. If you were not expecting this, you can ignore it.</p>';
   return { subject, text: lines.join('\n'), html };
@@ -176,9 +176,9 @@ function mailFor({ ownerName, title, plannedAt, role, link }) {
 function hostMailFor({ plannerName, title, plannedAt, link }) {
   const who = (plannerName || 'Someone').replace(/[\r\n]+/g, ' ').slice(0, 80);
   const subject = who + ' asked you to host ' + title.replace(/[\r\n]+/g, ' ') + ' on Greenroom';
-  const lines = [who + ' asked you to host a session on Greenroom.', '', 'Session: ' + title, 'When: ' + whenText(plannedAt), '',
+  const lines = [who + ' asked you to host a scheduled session on Greenroom.', '', 'Session: ' + title, 'Scheduled for: ' + whenText(plannedAt), '',
     'Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming here:', link, '', 'If you were not expecting this, you can ignore it.'];
-  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(title) + '<br><b>When:</b> ' + esc(whenText(plannedAt)) + '</p><p>Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming here:</p><p><a href="' + esc(link) + '">Open the plan</a></p><p>If you were not expecting this, you can ignore it.</p>';
+  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(title) + '<br><b>Scheduled for:</b> ' + esc(whenText(plannedAt)) + '</p><p>Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming here:</p><p><a href="' + esc(link) + '">Open the scheduled session</a></p><p>If you were not expecting this, you can ignore it.</p>';
   return { subject, text: lines.join('\n'), html };
 }
 

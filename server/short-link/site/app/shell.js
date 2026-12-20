@@ -149,7 +149,7 @@
 
     const content = el("main", { class: "page" + (o.narrow ? " narrow" : ""), id: "content", tabindex: "-1", "aria-labelledby": "ptitle" });
     const tabs = el("nav", { class: "tabs", "aria-label": "Main" },
-      ...R.NAV.concat([R.ACCOUNT]).map((n) => el("a", { href: n.href, "aria-current": n.id === active || (n.id === "account" && o.page === "account") ? "page" : null }, icon(n.icon), n.id === "shared" ? "Shared" : n.id === "planned" ? "Planned" : n.label)));
+      ...R.NAV.concat([R.ACCOUNT]).map((n) => el("a", { href: n.href, "aria-current": n.id === active || (n.id === "account" && o.page === "account") ? "page" : null }, icon(n.icon), n.id === "shared" ? "Shared" : n.id === "planned" ? "Scheduled" : n.label)));
 
     root.replaceChildren(el("a", { class: "skip", href: "#content" }, "Skip to content"), el("div", { class: "app" }, side, el("div", { class: "col" }, top, content)), tabs);
     document.title = (o.title || R.TITLES[o.page] || "Greenroom") + " - Greenroom";

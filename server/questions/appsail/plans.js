@@ -85,7 +85,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
   }
 
   async function create({ lib, me, body, headers, store, req, now }) {
-    if (await ownerOpenCount(lib, me) >= R.MAX_OPEN_PLANS) return err(409, 'You have a lot of plans open. Cancel one first.');
+    if (await ownerOpenCount(lib, me) >= R.MAX_OPEN_PLANS) return err(409, 'You have a lot of scheduled sessions open. Cancel one first.');
     const base = { owner_id: String(me.userId), owner_email: R.normEmail(me.email) || '', owner_name: String(me.name || '').slice(0, 80), title: R.cleanTitle(body.title), created: now, updated: now, started: 0, ended: 0, session_code: '', session_key: '' };
     if (body.live !== undefined && body.live !== null) {
       const room = await roomFor({ store, code: body.live && body.live.code, headers });
@@ -177,14 +177,14 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     const from = mailFrom();
     if (!from) return 'not_set_up';
     try {
-      await mail({ req, from, to: host.email, ...R.hostMailFor({ plannerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), link: origin(req).replace(/\/+$/, '') + '/app/planned/' }) });
+      await mail({ req, from, to: host.email, ...R.hostMailFor({ plannerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), link: origin(req).replace(/\/+$/, '') + '/app/scheduled/' }) });
       return 'sent';
     } catch (e) { console.error('host mail not sent', e && e.message ? e.message : String(e)); return 'failed'; }
   }
 
   async function invite({ lib, me, plan, body, req, now }) {
-    if (!(plan.state === 'planned' || live(plan))) return err(409, plan.state === 'canceled' ? 'This plan was cancelled.' : 'This session has ended.');
-    if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This plan has expired.');
+    if (!(plan.state === 'planned' || live(plan))) return err(409, plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This session has ended.');
+    if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This scheduled session has expired.');
     const email = R.normEmail(body.email);
     if (!email) return err(400, 'That does not look like an email address.');
     const role = body.role === undefined ? 'moderator' : body.role;
@@ -206,8 +206,8 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
 
   async function resend({ lib, me, plan, row, req, now }) {
     if (row.state === 'revoked') return err(409, 'That invite was withdrawn.');
-    if (plan.state === 'canceled' || plan.state === 'ended') return err(409, plan.state === 'canceled' ? 'This plan was cancelled.' : 'This session has ended.');
-    if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This plan has expired.');
+    if (plan.state === 'canceled' || plan.state === 'ended') return err(409, plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This session has ended.');
+    if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This scheduled session has expired.');
     const token = R.newToken(randomBytes);
     const sent = await send({ req, plan, row, token, sendMail: true, me });
     const patch = { token_hash: R.hashToken(token), mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}), ...(row.state === 'expired' ? { state: 'pending' } : {}) };
@@ -232,12 +232,12 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       return await admit({ lib, row, plan, me, headers, now });
     }
     const plan = await planFor(lib, parts[0], me);
-    if (!plan) return parts[1] === 'start' && method === 'POST' && R.ID_RE.test(parts[0]) ? err(403, 'Only the person who planned this, or its host, can start it.') : err(404, 'not found');   // I36: a stranger starting is told no, everything else is "not there" (I1)
+    if (!plan) return parts[1] === 'start' && method === 'POST' && R.ID_RE.test(parts[0]) ? err(403, 'Only the person who scheduled this, or its host, can start it.') : err(404, 'not found');   // I36: a stranger starting is told no, everything else is "not there" (I1)
     const planner = R.isPlanner(plan, me);
     const sub = parts[1];
     if (parts.length === 1) return method === 'GET' ? out(200, { plan: view(plan, await invitesOf(lib, plan), now) }) : err(405, 'method not allowed');
     if (method !== 'POST') return err(405, 'method not allowed');
-    if ((sub === 'cancel' || sub === 'rename') && parts.length === 2 && !planner) return err(403, 'Only the person who planned this can change it.');   // I36
+    if ((sub === 'cancel' || sub === 'rename') && parts.length === 2 && !planner) return err(403, 'Only the person who scheduled this can change it.');   // I36
     if (sub === 'cancel' && parts.length === 2) {
       if (plan.state === 'canceled') return out(200, { ok: true });
       if (!R.canCancel(plan)) return err(409, 'This session has already started.');   // I4
@@ -246,7 +246,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     }
     if (sub === 'rename' && parts.length === 2) {
       if (plan.state === 'live' && body.host !== undefined) return err(409, 'The host cannot change once the session has started.');   // I36
-      if (plan.state !== 'planned') return err(409, 'Only a plan that has not started can change.');   // I5
+      if (plan.state !== 'planned') return err(409, 'Only a scheduled session that has not started can change.');   // I5
       const at = R.cleanPlannedAt(body.plannedAt === undefined ? plan.planned_at : body.plannedAt, now);
       if (at === null) return err(400, 'That date is not valid.');
       const patch = { title: body.title === undefined ? plan.title : R.cleanTitle(body.title), planned_at: at, updated: now };
@@ -265,7 +265,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       const room = await roomFor({ store, code: body.code, headers });
       if (!room) return err(403, 'forbidden');
       if (live(plan) && plan.session_key === room.key) return out(200, { ok: true, plan: view(plan, await invitesOf(lib, plan), now) });   // a retry
-      if (!R.canStart(plan, now)) return err(409, plan.state === 'planned' ? 'This plan has expired.' : plan.state === 'canceled' ? 'This plan was cancelled.' : 'This plan has already been used.');   // I26, I30
+      if (!R.canStart(plan, now)) return err(409, plan.state === 'planned' ? 'This scheduled session has expired.' : plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This scheduled session has already been used.');   // I26, I30
       const patch = { state: 'live', session_code: room.code, session_key: room.key, started: now, updated: now, started_by: String(me.userId), ...(!planner && !plan.host_name && me.name ? { host_name: String(me.name).slice(0, 80) } : {}) };   // I36
       await lib.update('CrewPlan', plan.id, patch);
       return out(200, { ok: true, plan: view({ ...plan, ...patch }, await invitesOf(lib, plan), now) });

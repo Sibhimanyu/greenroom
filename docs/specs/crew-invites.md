@@ -1,9 +1,9 @@
-# Crew invites and planned sessions (I1 to I37)
+# Crew invites and scheduled sessions (I1 to I37)
 
 Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server and web built on branch `sibhimanyu/crew-v2-inv-server` (this file's I-numbers are what the tests cite). Mac side is a separate branch. Not deployed, not tried against the real Data Store or Catalyst Mail.
 
 ## Words
-- **Plan**: a planned session (`CrewPlan`). Its own id; never a room code (codes are reused). States: `planned`, `live`, `ended`, `canceled`.
+- **Plan** (code name) = a **scheduled session** (what people read; `CrewPlan`). Its own id; never a room code (codes are reused). States: `planned`, `live`, `ended`, `canceled`.
 - **Invite**: one person and one role on a plan (`CrewInvite`). The link carries a secret token; the server keeps only its SHA-256.
 - **Live**: the plan is bound to a running room (code and session key), by the Mac or on the fly.
 
@@ -11,7 +11,7 @@ Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server
 - **I1** A plan belongs to the signed-in account that made it (`owner_id`). Only the owner lists, renames, cancels or invites. Anyone else gets 404, the same as a plan that is not there.
 - **I2** A plan has a title (up to 120 characters, control characters removed, blank becomes "Untitled session") and a `plannedAt` time in milliseconds (a positive number, at most two years ahead; blank means now).
 - **I3** An owner has at most 50 plans that are `planned` or `live`, and a plan has at most 30 invites that are not revoked.
-- **I4** Cancel sets state `canceled` on a `planned` plan and ends its invites' use (the link says "This plan was cancelled"). A live or ended plan cannot be cancelled (409). Cancel twice is fine.
+- **I4** Cancel sets state `canceled` on a `planned` plan and ends its invites' use (the link says "This scheduled session was cancelled"). A live or ended plan cannot be cancelled (409). Cancel twice is fine.
 - **I5** Rename changes title and date of a `planned` plan only.
 - **I6** `GET /api/plans` lists the owner's plans, newest `plannedAt` first, with their invites. `?upcoming=1` lists only `planned` plans that are not expired and `live` plans. Ended and cancelled plans are left out of `upcoming`.
 - **I7** Writes from the web need the `X-Greenroom: 1` header (the same rule as the library); the Mac's device token needs none.
@@ -54,10 +54,10 @@ Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server
 
 ## The Host (owner decision 2026-12-20)
 - **I34** Every plan has a Host. It is the planner unless the planner sets another person by email (`host: 'name@x.org'` or `{email, name?}` when creating, and in rename; `''` or `null` clears it; the planner's own email is the same as none). `CrewPlan.host_email` (120), `host_name` (80) and `started_by` (32, the user id of whoever started it); an empty `host_email` means the planner hosts. A plan answer carries `host: {email, name} | null`. A bad address is 400.
-- **I35** When a host is set or changed, they get an email: "<Planner> asked you to host <title> on Greenroom", with the date and a link to `<origin>/app/planned/`. It fails soft like the invite mail: the answer says `hostMail: 'sent' | 'not_set_up' | 'failed'` (only when a host was set or changed).
+- **I35** When a host is set or changed, they get an email: "<Planner> asked you to host <title> on Greenroom", with the date and a link to `<origin>/app/scheduled/`. It fails soft like the invite mail: the answer says `hostMail: 'sent' | 'not_set_up' | 'failed'` (only when a host was set or changed).
 - **I36** Who may do what. The planner: everything. The host (a signed-in account whose email is `host_email`): see the plan, **start** it (I26, from the Mac), invite more people, resend and revoke invites. Only the planner edits the title, date or host, or cancels (403 for the host). Changing the host of a live plan is 409. A stranger starting a plan gets 403; any other call on someone else's plan is 404 (I1). Starting records `started_by`, and the host's name is kept from their account if none was typed. `GET /api/plans` adds `hosting: [{id, title, plannedAt, state, ownerName, invites, canStart}]`: plans where I am the host and not the planner, still to come or live (`canStart` says it can be started now). Invite links are never in it.
 - **I37** End session ends the live plan bound to the room whoever saved the session (the planner, the host or the starter). If the starter is not the planner, the planner is given Can edit on the saved session (`LibAccess` role `editor`, through `session-access` `share`), since the session is saved under the starter's account.
-- Web: the plan editor has a Host field ("You" when empty); the planner's card says "Host: Meera"; Upcoming shows "You're hosting" cards ("Planned by <name>", "Start it from Greenroom on your Mac") with the countdown; the Planned page lists them with Invite, Resend and Revoke only.
+- Web: the plan editor has a Host field ("You" when empty); the planner's card says "Host: Meera"; Upcoming shows "You're hosting" cards ("Scheduled by <name>", "Start it from Greenroom on your Mac") with the countdown; the Scheduled page lists them with Invite, Resend and Revoke only.
 
 ## Data Store (Development, made 2026-12-20)
 - `CrewPlan`: owner_id, owner_email, owner_name, title(120), planned_at bigint, state, session_code, session_key(90), started, ended, created, updated, host_email(120), host_name(80), started_by(32).
@@ -66,8 +66,11 @@ Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server
 
 ## Web
 - `/join/` (`server/short-link/site/join/`): reads `#i=<token>`, shows the state and waits while `planned` (polls every 15 s, opens itself when live). Signed out: the Greenroom sign-in, then back to the same link. Joining stores `gr.cohost` in sessionStorage exactly as the crew page does and goes to `/cohost/`.
-- `/app/` gets a **Planned** page (`/app/planned/`): the owner's plans with invites, New plan, Edit (title, date and time), Invite, Copy link, Resend, Revoke, Cancel. The same plans the Mac starts: one `CrewPlan`.
+- `/app/` gets a **Scheduled** page (`/app/scheduled/`; `/app/planned/` serves the same page): the owner's scheduled sessions with invites, "Schedule a session", Edit (title, date and time), Invite, Copy link, Resend, Revoke, "Cancel session". The same plans the Mac starts: one `CrewPlan`.
 - **Upcoming** (Home and Sessions, under Live now, above the past sessions): cards with the title, date and time, the countdown, the people invited and where each is (Sent, Joined, Email not set up). A person invited to someone else's plan sees it there too: "You're invited as Operator", and Open once it is live. `/join/` shows the same countdown.
 
 ## Not covered
 Mail deliverability and sender verification (Catalyst console), a notification when someone joins, recurring plans, the Mac's sheets.
+
+## Wording (owner decision)
+People read "Schedule a session", "Scheduled" (sidebar, page title, card tag), "Edit", "Cancel session", and "scheduled session" in empty states and errors; mail says "Scheduled for:". Identifiers, routes (`/api/plans`), tables and the `/app/planned/` path keep "plan"; `/app/scheduled/` is the alias used in nav and new links.

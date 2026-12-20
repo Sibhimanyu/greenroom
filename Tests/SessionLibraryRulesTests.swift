@@ -99,4 +99,20 @@ final class SessionLibraryRulesTests: XCTestCase {
         try Data("{\"at\":1}\n".utf8).write(to: dir.appendingPathComponent("chat.jsonl"))
         XCTAssertFalse(SessionFolderRules.isEffectivelyEmpty(dir), "a chat line outside any recording keeps the session")
     }
+
+    func testOrphansAreMyOpenRowsWithAFolderWhileNothingRuns() {
+        func row(_ id: String, mine: Bool = true, open: Bool = false, notEnded: Bool = false, ended: Date? = nil, unexpected: Bool = false) -> AccountRules.Row {
+            var r = AccountRules.Row(id: id, title: id, started: t0, ownerName: "", mine: mine, youtubeID: "")
+            r.isOpen = open; r.notEnded = notEnded; r.ended = ended; r.endedUnexpectedly = unexpected
+            return r
+        }
+        let end = t0.addingTimeInterval(600)
+        let folders = ["a", "b", "c", "d", "e"].map { SessionLibraryRules.FolderFacts(path: "/f/\($0)", linkID: $0, lastTakeEnd: $0 == "a" ? end : nil) }
+        let rows = [row("a", open: true), row("b", notEnded: true), row("c", mine: false, open: true), row("d", ended: end), row("e", unexpected: true), row("z", open: true)]
+        let got = SessionLibraryRules.orphans(rows: rows, folders: folders, runningPaths: [], sessionRunning: false)
+        XCTAssertEqual(got, [.init(id: "a", ended: end), .init(id: "b", ended: nil)], "mine, open, with a folder; z has no folder here")
+        XCTAssertEqual(SessionLibraryRules.orphans(rows: rows, folders: folders, runningPaths: ["/f/a"], sessionRunning: false).map(\.id), ["b"])
+        XCTAssertTrue(SessionLibraryRules.orphans(rows: rows, folders: folders, runningPaths: [], sessionRunning: true).isEmpty)
+        XCTAssertEqual(SessionLibraryRules.orphans(rows: [row("a", open: true)], folders: [.init(path: "/f/a", linkID: "a", lastTakeEnd: t0.addingTimeInterval(-5))], runningPaths: [], sessionRunning: false).first?.ended, t0, "never before the start")
+    }
 }

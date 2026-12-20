@@ -182,6 +182,17 @@ final class LibraryClient: ObservableObject {
         return .made(id: saved.id)
     }
 
+    /// This Mac ended nothing for this row (it was quit or crashed): the owner's Mac closes it now (live-truth.md LT25). A 404 or 409 means someone else
+    /// closed it or the room is live: nothing to retry.
+    func closeRow(id: String, ended: Date?) async -> Bool {
+        guard isSignedIn() else { return false }
+        switch await service.call("/api/library/sessions/" + id + "/close", method: "POST", json: SessionLibraryRules.closeBody(ended: ended)) {
+        case .ok: return true
+        case .refused(let status, _): return (400..<500).contains(status)
+        default: return false
+        }
+    }
+
     /// An empty session was removed from this Mac: its row goes too (only an empty roomless one; the service refuses anything else).
     func discardRow(id: String) async -> Bool {
         guard isSignedIn() else { return false }

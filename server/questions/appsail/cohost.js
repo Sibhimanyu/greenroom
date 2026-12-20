@@ -1275,6 +1275,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return { ok: true, code: room.code, id: k.id, cohostToken: token, role: given, signedIn: true, needsSignIn: false, ...(notice ? { notice, requested: role } : {}) };
   }
   // The room's code for a normal knock, when this session key is open here ('' when not).
+  // LT24: 'live' | 'lost' | '' (no room of this key in memory): what a library row's Live is judged by.
+  function liveOf(key) { const room = roomByKey.get(key); if (!room || room.expiresAt <= clock()) return ''; return room.hostLost ? 'lost' : 'live'; }
   function codeOfKey(key) { const room = roomByKey.get(key); return room && room.expiresAt > clock() ? room.code : ''; }
 
   // The crew of a room, live or just ended: [{id, name, role, userId?, email?}] (only signed-in people carry an email).
@@ -1308,7 +1310,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const roomPublicFor = (code) => LV.publicRoom(roomStateFor(code));
   // A call with the host key that reached the stage side (stage.js): the Mac is there.
   function hostCall(code, now) { const r = rooms.get(R.normalizeCode(code)); if (r) touchHost(r, now); }
-  return { handle, subscribe, sweep, closeRoom, hostCall, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, hostCall, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

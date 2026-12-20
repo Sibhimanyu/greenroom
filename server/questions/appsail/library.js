@@ -3,6 +3,7 @@
 // the account and shared with people by email. Everything needs a signed-in user (the web cookie or a Mac's device token, auth.js).
 //   POST   /api/library/sessions                     {code, title, started, ended, youtubeId?, crew?: [{name, role}], recording?: {...}}   (the Mac; proves the room with X-Host-Key; `recording` is the clips, question spans and start of the take, timeline-rules.js)
 //   POST   /api/library/sessions with {key, title, started, ended?, mode?: 'meeting'|'record'} and no code: a roomless session (Meeting or Record), key `l:<key>`, idempotent by key; the answer is the row id (L12)
+//   POST   /api/library/sessions/<id>/close         {ended?}   the owner's Mac ends its own open row when it runs no session (relaunched after a quit or crash; LT25)
 //   POST   /api/library/sessions/<id>/discard       {}   the owner's empty roomless session (nothing recorded, no events, not shared) takes its row back (L12)
 //   POST   /api/library/sessions/<id>/event          {cid, kind: chat|zreaction|clip, at?, take_ms?, take_no?, end_ms?, data}   the owner's Mac writes a ledger event of the session (L12; for a room session the same events also go through /api/cohost/<code>/event)
 //   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email (each with `mode`, `rev`); sessions in Recently deleted are not listed (L13)
@@ -76,21 +77,38 @@ function youtubeId(v) {
 }
 
 const OPEN_MAX_MS = 12 * 3600 * 1000;   // a session with no end that began longer ago than this ended unexpectedly (the Mac went away without saying)
-function summary(row, mine, role, now = 0) {
+const GONE_MS = 10 * 60 * 1000;   // live-truth.md LT24: a room session whose room is not here (or whose host is lost) this long is over
+const ROOM_KEY = /^[0-9a-z]{1,13}$/;
+// ctx = {liveOf(key) -> 'live'|'lost'|'' (the room's state; absent: every open row counts as live, the old way), bootAt (when this server started)}.
+// LT24: an open row of a ROOM session is Live only while its room is here and its host is not lost. Otherwise it is "Not ended" for the first 10
+// minutes (counted from the later of server start and row start), then "Ended unexpectedly". A roomless row (Record) has no room to ask: it stays open
+// on the Mac's word until the 12 h rule.
+function statusOf(row, now, ctx = {}) {
   const open = num(row.ended) === 0 && num(row.started) > 0;
+  if (!open) return row.ended_by === 'lost' ? 'unexpected' : 'ended';
+  if (now && now - num(row.started) > OPEN_MAX_MS) return 'unexpected';
+  if (!ctx.liveOf || !ROOM_KEY.test(row.session_key || '')) return 'live';
+  if (ctx.liveOf(row.session_key) === 'live') return 'live';
+  if (!now) return 'live';
+  return now - Math.max(num(ctx.bootAt), num(row.started)) > GONE_MS ? 'unexpected' : 'notEnded';
+}
+function summary(row, mine, role, now = 0, ctx = {}) {
+  const st = statusOf(row, now, ctx);
   return {
     id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row), rev: LS.revOf(row),
     ...(mine && LS.isTrashed(row) ? LS.trashedView(row) : {}),
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
-    ...(open ? (now && now - num(row.started) > OPEN_MAX_MS ? { endedUnexpectedly: true } : { open: true }) : (row.ended_by === 'lost' ? { endedUnexpectedly: true } : {})),
-    ...(open && !(now && now - num(row.started) > OPEN_MAX_MS) && mine && /^[0-9a-z]{1,13}$/.test(row.session_key || '') ? { canConsole: true } : {}),   // L11: a live room can be opened from the web (not a roomless session: its key is 'l:...')
+    ...(st === 'live' && num(row.ended) === 0 ? { open: true } : st === 'unexpected' ? { endedUnexpectedly: true } : st === 'notEnded' ? { notEnded: true } : {}),
+    ...(st === 'live' && num(row.ended) === 0 && mine && ROOM_KEY.test(row.session_key || '') ? { canConsole: true } : {}),   // L11: a live room can be opened from the web (not a roomless session: its key is 'l:...')
     owner: { name: row.owner_name || row.owner_email || '' }, mine, role, youtubeId: row.youtube_id || '',
     crewCount: parseCrew(row.crew).length, crew: parseCrew(row.crew).slice(0, 6).map((c) => ({ name: clean(c && c.name, 40), role: roleOf(c && c.role) })).filter((c) => c.name),
   };
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, clock = Date.now }) {
+function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, clock = Date.now }) {
+  const bootAt = clock();
+  const ctx = { liveOf: roomLive, bootAt };
   const sec = makeLibrarySections({ appendSection, packages });
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
@@ -160,29 +178,51 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
 
   // The host's Mac went silent for 10 minutes (live-truth.md LT2): the open row of this session ends at the host's last call and says why.
   // `ended_by` ('lost') is an optional column (made by hand): without it the row still ends, only the flag is missing.
+  async function endRow(lib, r, at) {
+    await lib.update('LibSession', r.id, { ended: Math.max(Math.floor(num(at)), num(r.started) + 1) });
+    try { await lib.update('LibSession', r.id, { ended_by: 'lost' }); } catch (e) { console.error('library ended_by not saved', e && e.message ? e.message : String(e)); }
+  }
   async function endedByServer({ key, at, lib }) {
     if (!key || !lib) return 0;
     let n = 0;
     for (const r of await lib.select('LibSession', { session_key: key })) {
       if (num(r.ended) > 0) continue;
-      await lib.update('LibSession', r.id, { ended: Math.max(Math.floor(num(at)), num(r.started) + 1) });
-      try { await lib.update('LibSession', r.id, { ended_by: 'lost' }); } catch (e) { console.error('library ended_by not saved', e && e.message ? e.message : String(e)); }
+      await endRow(lib, r, at);
       n++;
     }
     // The plan bound to this room ends the same way End session ends it (crew-invites.md I29), so its links say the session has ended. Never stops the rest.
     if (onServerEnded) { try { await onServerEnded({ lib, key, now: Math.floor(num(at)) || clock(), server: true }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     return n;
   }
+  // LT24: after a restart no room is in memory, so nothing would ever end an open room row. Every minute or so: a room session still open with no room
+  // here, 10 minutes after the later of server start and its own start, ends (at its start: the last host call is gone with the memory), flagged lost,
+  // and its plan ends too. A roomless row is left alone (the Mac ends it; the 12 h rule labels it).
+  let lastGone = 0, goneRunning = false;
+  async function sweepGone(req, now = clock()) {
+    if (!roomLive || goneRunning || now - lastGone < 60000 || now - bootAt < GONE_MS) return 0;
+    lastGone = now; goneRunning = true;
+    let n = 0;
+    try {
+      const lib = libFor(req);
+      for (const r of await lib.select('LibSession', {})) {
+        if (num(r.ended) > 0 || !(num(r.started) > 0) || LS.isTrashed(r) || !ROOM_KEY.test(r.session_key || '')) continue;
+        if (roomLive(r.session_key) !== '' || now - Math.max(bootAt, num(r.started)) <= GONE_MS) continue;
+        await endRow(lib, r, num(r.started) + 1); n++;
+        if (onServerEnded) { try { await onServerEnded({ lib, key: r.session_key, now: num(r.started) + 1, server: true }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
+      }
+    } catch (e) { console.error('open rows not swept', e && e.message ? e.message : String(e)); } finally { goneRunning = false; }
+    return n;
+  }
 
   async function list({ lib, access, copies, me, store, now }) {
     const mine = (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => !LS.isTrashed(r));
-    const rows = mine.map((r) => summary(r, true, 'owner', now));
+    const rows = mine.map((r) => summary(r, true, 'owner', now, ctx));
     const raw = new Map(mine.map((r) => [String(r.id), r]));
     const scoped = new Map();   // session id -> a sections scope (sections.md SC12)
     for (const g of await access.grantedTo(me)) {
       if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
       const r = (await lib.select('LibSession', { id: g.session }))[0];
-      if (r && !LS.isTrashed(r)) { rows.push(summary(r, false, g.role, now)); raw.set(String(r.id), r); if (g.scope) scoped.set(String(r.id), g.scope); }
+      if (r && !LS.isTrashed(r)) { rows.push(summary(r, false, g.role, now, ctx)); raw.set(String(r.id), r); if (g.scope) scoped.set(String(r.id), g.scope); }
     }
     for (const r of rows) {
       const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now, canEdit: canEditRole(r.role) });
@@ -276,7 +316,7 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
     const canShare = grant.canShare;
     const takes = withLengths(TL.takesFromEvents(events), events);
     const body = {
-      session: { ...summary(row, role === 'owner', role, now), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
+      session: { ...summary(row, role === 'owner', role, now, ctx), crew: crew.map((c) => ({ name: c.name, role: c.role })), you: { role } },
       notes, questions, messages, chat: TL.chatFromEvents(events), reactions: { total, byEmoji: totals, buckets: series }, canShare,
       recording: TL.withLedgerQuestions(TL.parseRecording(row.timeline), events, num(row.started)),
       ...(takes.length ? { takes } : {}),
@@ -294,6 +334,17 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
 
   // L12: an empty session (nothing happened: the Mac removed its folder) takes its row back. Only the owner's own roomless row, with no cloud copy, no
   // YouTube link, no events on its ledger and nobody shared with. Anything else is refused (409) and stays.
+  // LT25: the owner's Mac closes a row of its own that is still open while it runs no session (it was quit or relaunched): the same end End session
+  // makes, without the room (gone with the restart, so there is no host key). A room that is live right now is not closed this way.
+  async function closeRow({ lib, me, row, body, now }) {
+    if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can end a session.');
+    if (num(row.ended) > 0) return out(200, { id: row.id, ended: num(row.ended), already: true });
+    if (roomLive && ROOM_KEY.test(row.session_key || '') && roomLive(row.session_key) === 'live') return err(409, 'This session is live.');
+    const at = Math.min(Math.max(Math.floor(num(body.ended)) || now, num(row.started) + 1), now);
+    await lib.update('LibSession', row.id, { ended: at });
+    if (onSessionEnded && row.session_key) { try { await onSessionEnded({ lib, access: null, me, key: row.session_key, sessionId: row.id, now }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
+    return out(200, { id: row.id, ended: at });
+  }
   async function discard({ lib, access, me, row, grant, store }) {
     if (!grant.isOwner || String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can remove a session.');
     if (row.code || row.youtube_id) return err(409, 'This session has something in it.');
@@ -331,8 +382,7 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
   async function openConsole({ me, row, now }) {
     if (!ownerConsole) return err(404, 'not found');
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can open the console from the web.');
-    const open = num(row.ended) === 0 && num(row.started) > 0 && !(now - num(row.started) > OPEN_MAX_MS);
-    if (!open) return err(409, 'This session is not live.');
+    if (statusOf(row, now, ctx) !== 'live' || num(row.ended) > 0) return err(409, 'This session is not live.');
     if (!/^[0-9a-z]{1,13}$/.test(row.session_key || '')) return err(409, 'This session has no room to control from the web.');
     const r = await ownerConsole({ key: row.session_key, user: me, now });
     if (!r || !r.ok) return err((r && r.status) || 409, (r && r.error) || 'This session is not open on the web yet.');
@@ -432,7 +482,7 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
     let rows = await trashedOf();
     if (await purgeDueOf({ lib, rows, store, req, now })) rows = await trashedOf();
     rows.sort((a, b) => LS.trashedAt(b.trashed) - LS.trashedAt(a.trashed));
-    return out(200, { sessions: rows.map((r) => summary(r, true, 'owner', now)) });
+    return out(200, { sessions: rows.map((r) => summary(r, true, 'owner', now, ctx)) });
   }
 
   // L18: the caller's own rows only.
@@ -542,6 +592,11 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
         }
         return r;
       }
+      if (parts[1] === 'close' && parts.length === 2) {
+        if (method !== 'POST') return err(405, 'method not allowed');
+        const g = await writeGate(me, headers); if (g) return g;
+        return await closeRow({ lib, me, row, body: body || {}, now });
+      }
       if (parts[1] === 'discard' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
@@ -573,7 +628,7 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
       return err(503, 'That did not work. Try again.');
     }
   }
-  return { handle, sweep, endedByServer };
+  return { handle, sweep, sweepGone, endedByServer };
 }
 
 module.exports = { makeLibrary, youtubeId, normEmail, EMAIL_RE };

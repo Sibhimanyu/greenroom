@@ -249,4 +249,28 @@ enum SessionLibraryRules {
             return r
         }
     }
+
+    // MARK: Rows this Mac left open (live-truth.md LT25)
+
+    /// A folder on this Mac: its row link, and the end of its last take when a media file says so.
+    struct FolderFacts: Equatable { var path: String; var linkID: String?; var lastTakeEnd: Date? }
+    struct Orphan: Equatable { var id: String; var ended: Date? }
+
+    /// The rows to close at launch and at sign-in: mine, still open in the account (live or "not ended"), tied to a folder on this Mac, and not the session
+    /// running now (`runningPaths`; nothing else is "running" at launch). The end is the folder's last take end when known; never before the row's start.
+    static func orphans(rows: [AccountRules.Row], folders: [FolderFacts], runningPaths: Set<String>, sessionRunning: Bool) -> [Orphan] {
+        guard !sessionRunning else { return [] }
+        var out: [Orphan] = []
+        for row in rows where row.mine && row.ended == nil && !row.endedUnexpectedly && (row.isOpen || row.notEnded) {
+            guard let f = folders.first(where: { $0.linkID == row.id }), !runningPaths.contains(f.path) else { continue }
+            out.append(Orphan(id: row.id, ended: f.lastTakeEnd.map { max($0, row.started) }))
+        }
+        return out
+    }
+
+    /// `POST /api/library/sessions/<id>/close` body: `ended` in ms when known.
+    static func closeBody(ended: Date?) -> Data {
+        let o: [String: Any] = ended.map { ["ended": ms($0)] } ?? [:]
+        return (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)
+    }
 }

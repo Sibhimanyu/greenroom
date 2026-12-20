@@ -70,8 +70,8 @@ function originOf(headers, env) {
   return (proto === 'http' || proto === 'https' ? (local ? proto : 'https') : local ? 'http' : 'https') + '://' + host;
 }
 const redirectUri = (origin) => origin + '/api/workdrive/callback';
-function authUrl({ clientId, origin, state, extra = '' }) {
-  const q = new URLSearchParams({ scope: extra ? SCOPES + ',' + extra : SCOPES, client_id: clientId, response_type: 'code', redirect_uri: redirectUri(origin), access_type: 'offline', prompt: 'consent', state });
+function authUrl({ clientId, origin, state }) {
+  const q = new URLSearchParams({ scope: SCOPES, client_id: clientId, response_type: 'code', redirect_uri: redirectUri(origin), access_type: 'offline', prompt: 'consent', state });
   return ENTRY_ACCOUNTS + '/oauth/v2/auth?' + q.toString();
 }
 const looksLikeAdminBlock = (t) => /restricted|administrator|admin has|not allowed by|blocked by/i.test(String(t || ''));

@@ -209,10 +209,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         }
         const origin = R.originOf(headers, env);
         const state = R.signTicket(userId, env, clock());
-        // TEST (Development): ?extra=1|2|3 asks for one more Zoho scope on top of WorkDrive's, to try profile photos. An unknown scope
-        // makes Zoho stop on its own error page; the existing connection is untouched (nothing is stored until the callback).
-        const EXTRA = { 1: 'profile.userphoto.READ', 2: 'Profile.orguserphoto.READ', 3: 'profile.userphoto.READ,profile.orguserphoto.READ' };
-        return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state, extra: EXTRA[query.extra] || '' }) };
+        return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state }) };
       }
       const me = await auth.userFor(req);
       if (!me) return err(401, 'Sign in first.');

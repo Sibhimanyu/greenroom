@@ -56,18 +56,18 @@ function rankRecent(list, q, max = RECENT_MAX) {
 function merge(recent, org, meEmail, max = ALL_MAX) {
   const seen = new Set([norm(meEmail)]);
   const out = [], at = new Map();
-  const zuidOf = (p) => (/^[0-9]{3,24}$/.test(String(p && p.zuid || '')) ? String(p.zuid) : '');
+  const zuidOfP = (p) => zuidOf(p && p.zuid);
   for (const p of [...(recent || []), ...(org || [])]) {
     const e = norm(p && p.email);
     if (!emailOk(e)) continue;
     if (seen.has(e)) {   // P21: a recent person the organisation also knows gets the organisation's zuid
       const k = at.get(e);
-      if (k && !k.zuid && zuidOf(p)) k.zuid = zuidOf(p);
+      if (k && !k.zuid && zuidOfP(p)) k.zuid = zuidOfP(p);
       continue;
     }
     seen.add(e);
     const row = { email: e, name: cleanName(p.name), source: p.source === 'recent' ? 'recent' : 'org' };
-    if (zuidOf(p)) row.zuid = zuidOf(p);
+    if (zuidOfP(p)) row.zuid = zuidOfP(p);
     at.set(e, row);
     out.push(row);
   }
@@ -83,4 +83,23 @@ function orgOfWorkDriveError(e) {
   return 'unavailable';
 }
 
-module.exports = { RECENT_MAX, ALL_MAX, MIN_Q, norm, emailOk, cleanName, makePool, matchScore, rankRecent, merge, orgOfStatus, orgOfWorkDriveError };
+// Photos P1: the contacts host of a data centre (the reader's browser loads pictures from it), the emails of a lookup, the cache lifetimes.
+const SUFFIX = { us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' };
+const contactsHost = (dc) => (SUFFIX[dc] ? 'contacts.' + SUFFIX[dc] : '');
+const LOOKUP_MAX = 50, LOOKUP_NEW_MAX = 20, LOOKUP_PARALLEL = 4, HIT_MS = 24 * 3600 * 1000, MISS_MS = 3600 * 1000;
+const zuidOf = (v) => (/^[0-9]{3,24}$/.test(String(v || '')) ? String(v) : '');
+// "a@x.org, B@y.org,a@x.org,nope" -> ['a@x.org','b@y.org'] (lower-cased, each once, invalid dropped, at most max)
+function parseEmails(v, max = LOOKUP_MAX) {
+  const out = [], seen = new Set();
+  for (const part of String(v || '').slice(0, 20000).split(',')) {
+    const e = norm(part);
+    if (!emailOk(e) || seen.has(e)) continue;
+    seen.add(e); out.push(e);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+// A cache entry {at, zuid}: a hit (zuid) is fresh for 24 h, a miss for 1 h.
+const entryFresh = (v, now) => !!v && now - v.at < (v.zuid ? HIT_MS : MISS_MS);
+
+module.exports = { contactsHost, zuidOf, parseEmails, entryFresh, LOOKUP_MAX, LOOKUP_NEW_MAX, LOOKUP_PARALLEL, HIT_MS, MISS_MS, RECENT_MAX, ALL_MAX, MIN_Q, norm, emailOk, cleanName, makePool, matchScore, rankRecent, merge, orgOfStatus, orgOfWorkDriveError };

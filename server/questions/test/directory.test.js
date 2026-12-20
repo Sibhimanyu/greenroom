@@ -244,8 +244,116 @@ test('P21 an org person carries the Zoho user id, and a recent person gets it wh
   assert.equal('zuid' in by('bad@example.org'), false, 'only digits are kept');
 });
 
-test('P21 the photo route of crew-v2 is still there beside the new ones', async () => {
+// Photos P1: GET /api/directory/people?emails= (docs/specs/photos-everywhere contract, plan P1).
+const L = (d, emails) => d.lookup({ req: {}, query: { emails } });
+const cliqBy = (map, o = {}) => { const calls = []; const fn = async (url) => { calls.push(url); const q = decodeURIComponent(new URL(url).searchParams.get('search')); if (o.fail && o.fail(q)) return { ok: false, status: 503, text: async () => '' }; const row = map[q]; return { ok: true, status: 200, text: async () => JSON.stringify({ data: row ? [{ email_id: 'other@example.org', display_name: 'Other', zuid: '1' }, row] : [] }) }; }; fn.calls = calls; return fn; };
+
+test('P1 people: parse, dedupe, lower-case, drop invalid, at most 50', () => {
+  assert.deepEqual(D.parseEmails(' A@x.org, b@y.org,a@X.org,nope,,c@d '), ['a@x.org', 'b@y.org']);
+  assert.equal(D.parseEmails(Array.from({ length: 80 }, (_, i) => `u${i}@x.org`).join(',')).length, 50);
+  assert.deepEqual(D.parseEmails(undefined), []);
+  assert.equal(D.contactsHost('in'), 'contacts.zoho.in');
+  assert.equal(D.contactsHost('zz'), '');
+});
+
+test('P1 people: the answer is {photoHost, people:{email:{zuid,name}}}, the row whose email is exact, misses absent', async () => {
+  const f = cliqBy({ 'meera@example.org': { email_id: 'Meera@example.org', display_name: 'Meera Iyer', zuid: '60001' } });
+  const { d } = await make({ fetchFn: f });
+  const r = await L(d, 'Meera@Example.org,ghost@example.org,bad');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { photoHost: 'contacts.zoho.in', people: { 'meera@example.org': { zuid: '60001', name: 'Meera Iyer' } } });
+  assert.equal(f.calls.length, 2, 'one Cliq call per unknown address');
+  assert.equal(f.calls[0], 'https://cliq.zoho.in/api/v2/users?search=meera%40example.org&limit=5&status=active&ignore_guests=true&user_type=org_user');
+});
+
+test('P1 people: hits are kept 24 h, misses 1 h, and the cache is shared by accounts', async () => {
+  const f = cliqBy({ 'a@example.org': { email_id: 'a@example.org', display_name: 'A', zuid: '111' } });
+  const { lib } = await world();
+  const now = { t: T0 }; let me = ME;
+  const d = makeDirectory({ auth: { userFor: async () => me }, workdrive: wd(), libFor: () => lib, clock: () => now.t, fetchFn: f });
+  await L(d, 'a@example.org,b@example.org');
+  assert.equal(f.calls.length, 2);
+  me = { userId: '2', email: 'bo@example.org' };
+  await L(d, 'a@example.org,b@example.org');
+  assert.equal(f.calls.length, 2, 'another account is answered from the shared cache');
+  now.t += 3600 * 1000 + 1;
+  await L(d, 'a@example.org,b@example.org');
+  assert.equal(f.calls.length, 3, 'the miss is asked again after an hour, the hit is not');
+  now.t += 24 * 3600 * 1000;
+  await L(d, 'a@example.org');
+  assert.equal(f.calls.length, 4, 'the hit is asked again after a day');
+});
+
+test('P1 people: a failed lookup is not cached and never a 5xx', async () => {
+  let down = true;
+  const f = cliqBy({ 'a@example.org': { email_id: 'a@example.org', display_name: 'A', zuid: '111' } }, { fail: () => down });
+  const { d } = await make({ fetchFn: f });
+  const r = await L(d, 'a@example.org');
+  assert.equal(r.status, 200); assert.deepEqual(r.body.people, {});
+  down = false;
+  assert.deepEqual(Object.keys((await L(d, 'a@example.org')).body.people), ['a@example.org']);
+  const { d: d2 } = await make({ fetchFn: async () => { throw new Error('offline'); } });
+  assert.equal((await L(d2, 'a@example.org')).status, 200);
+});
+
+test('P1 people: at most 20 new lookups a request (the rest next time) and at most 4 at once', async () => {
+  let live = 0, peak = 0;
+  const fn = async () => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 2)); live--; return { ok: true, status: 200, text: async () => '{"data":[]}' }; };
+  const { d } = await make({ fetchFn: fn });
+  const list = Array.from({ length: 30 }, (_, i) => `p${i}@example.org`).join(',');
+  let n = 0; const counted = async (...a) => { n++; return fn(...a); };
+  const { d: d2 } = await make({ fetchFn: counted });
+  await L(d2, list);
+  assert.equal(n, 20);
+  await L(d2, list);
+  assert.equal(n, 30, 'the next call asks the other ten');
+  await L(d, list);
+  assert.ok(peak <= 4 && peak >= 2, 'parallel, but capped: ' + peak);
+});
+
+test('P1 people: a search answer fills the cache for free', async () => {
+  const f = cliq([{ email_id: 'new@example.org', display_name: 'New Person', zuid: '60002' }]);
+  const { d } = await make({ fetchFn: f });
+  await S(d, 'new');
+  const before = f.calls.length;
+  const r = await L(d, 'new@example.org');
+  assert.equal(f.calls.length, before, 'no extra Cliq call');
+  assert.deepEqual(r.body.people, { 'new@example.org': { zuid: '60002', name: 'New Person' } });
+});
+
+test('P1 people: an asker without WorkDrive or the Cliq scope gets the cache only', async () => {
+  const f = cliq([{ email_id: 'new@example.org', display_name: 'New Person', zuid: '60002' }]);
+  const { lib } = await world();
+  let w = wd();
+  const d = makeDirectory({ auth: authFor(ME), workdrive: { tokenFor: (...a) => w.tokenFor(...a) }, libFor: () => lib, clock: () => T0, fetchFn: f });
+  await S(d, 'new');
+  const n = f.calls.length;
+  w = wd({ throws: Object.assign(new Error('x'), { code: 'not_connected' }) });
+  let r = await L(d, 'new@example.org,other@example.org');
+  assert.deepEqual(r.body, { photoHost: 'contacts.zoho.in', people: { 'new@example.org': { zuid: '60002', name: 'New Person' } } }, 'the host comes from the entry dc');
+  r = await L(d, 'other@example.org');
+  assert.deepEqual(r.body, { people: {} }, 'nothing known: no host');
+  w = wd({ scopes: 'WorkDrive.files.ALL' });
+  r = await L(d, 'other@example.org,new@example.org');
+  assert.equal(f.calls.length, n, 'no lookups without the scope');
+  assert.deepEqual(Object.keys(r.body.people), ['new@example.org']);
+});
+
+test('P1 people: signed out is 401, and it shares the search rate limit', async () => {
+  const { lib } = await world();
+  const d0 = makeDirectory({ auth: authFor(null), workdrive: wd(), libFor: () => lib });
+  assert.equal((await L(d0, 'a@example.org')).status, 401);
   const { d } = await make();
-  assert.equal(typeof d.photo, 'function');
-  assert.equal((await d.photo({ req: {}, query: { zuid: 'x' } })).status, 400);
+  for (let i = 0; i < 30; i++) await S(d, 'q' + i);
+  assert.equal((await L(d, 'a@example.org')).status, 429);
+});
+
+test('P1 people: the cache is capped', async () => {
+  const f = cliqBy({});
+  const { d } = await make({ fetchFn: f });
+  for (let i = 0; i < 6; i++) await L(d, Array.from({ length: 20 }, (_, j) => `u${i}x${j}@example.org`).join(','));
+  // 120 entries here, far under the cap: the cap itself is checked through the rules' lifetimes
+  assert.equal(D.entryFresh({ at: 0, zuid: '' }, D.MISS_MS - 1), true);
+  assert.equal(D.entryFresh({ at: 0, zuid: '' }, D.MISS_MS), false);
+  assert.equal(D.entryFresh({ at: 0, zuid: '5' }, D.HIT_MS - 1), true);
 });

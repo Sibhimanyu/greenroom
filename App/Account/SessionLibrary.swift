@@ -143,6 +143,8 @@ final class SessionLibrary: ObservableObject {
         guard let folder, !isPrivate else { return }
         let t = take
         if t == nil, let line = SessionLibraryRules.outsideChatLine(from: from, text: text, at: at, isPrivate: false) { append(line: line, named: Self.outsideChatName, in: folder) }
+        // Outside a take the line stays in the local chat log only (live-truth C): the service takes items only while a take is open.
+        guard LiveTruthRules.cloudAccepts(takeOpen: t != nil) else { return }
         if let item = SessionLibraryRules.chatItem(cid: "chat-" + id, from: from, text: text, at: at, take: t, isPrivate: false) { send(item, folder: folder) }
     }
 
@@ -150,6 +152,7 @@ final class SessionLibrary: ObservableObject {
         guard let folder else { return }
         let t = take
         if t == nil, let line = SessionLibraryRules.outsideReactionLine(emoji: emoji, from: from, at: at) { append(line: line, named: Self.outsideReactionsName, in: folder) }
+        guard LiveTruthRules.cloudAccepts(takeOpen: t != nil) else { return }
         if let item = reactions.add(emoji: emoji, at: at, take: t, cid: "zr-" + UUID().uuidString) { send(item, folder: folder) }
     }
 

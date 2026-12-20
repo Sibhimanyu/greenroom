@@ -56,6 +56,12 @@ final class LedgerStore {
         saveOutbox()
     }
 
+    /// The service numbered a take: later events of this run count from it.
+    func adoptTakeNo(_ n: Int) { takes = max(takes, n) }
+
+    /// The room the outbox belongs to, kept beside it while items wait (`LiveTruthRules.roomFileName`) so a launch after a crash can still send them.
+    var room: LiveTruthRules.Room?
+
     func settle(cid: String) {
         outbox.removeAll { $0.cid == cid }
         saveOutbox()
@@ -64,8 +70,10 @@ final class LedgerStore {
     private func saveOutbox() {
         guard let folder else { return }
         let url = folder.appendingPathComponent(LedgerRules.outboxFileName)
-        if outbox.isEmpty { try? FileManager.default.removeItem(at: url); return }
+        let roomURL = folder.appendingPathComponent(LiveTruthRules.roomFileName)
+        if outbox.isEmpty { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: roomURL); return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let room, let d = try? JSONEncoder().encode(room) { try? d.write(to: roomURL, options: .atomic) }
         try? Data(LedgerRules.encodeOutbox(outbox).utf8).write(to: url, options: .atomic)
     }
 }

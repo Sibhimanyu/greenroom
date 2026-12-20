@@ -10,10 +10,9 @@ import SwiftUI
 
 /// What the section card shows, as plain values.
 struct SectionConsoleState: Equatable {
-    /// The section running now (and the recording clock, in ms, it began at), and one waiting for the next take.
+    /// The section running now (and the recording clock, in ms, it began at).
     var now: String?
     var since: Int?
-    var held: String?
     /// The presenters in the room, for one-click names (slot, name).
     var presenters: [SectionRules.Presenter] = []
     /// A take is running (the button says what happens when it is not).
@@ -34,9 +33,8 @@ enum SectionConsoleRules {
     /// The button is live only while recording; before that the card says why.
     static func buttonEnabled(_ s: SectionConsoleState) -> Bool { s.recording }
 
-    /// "Now: Section 2 \u{00B7} from 12:04", a held name, or the reason the button is off.
+    /// "Now: Section 2 \u{00B7} from 12:04", or the reason the button is off.
     static func line(_ s: SectionConsoleState) -> String {
-        if let held = s.held { return "\u{201C}\(held)\u{201D} \u{00B7} \(SectionRules.heldLine)" }
         if !s.recording { return needsRecording }
         let since = s.since.map { SectionRules.clock(ms: $0) }
         return SectionRules.nowLine(s.now, since: since) ?? "No section yet."
@@ -83,7 +81,7 @@ struct SectionStartCard: View {
             .accessibilityLabel(SectionConsoleRules.buttonTitle)
             .accessibilityHint(enabled ? "Starts a new section of the recording" : SectionConsoleRules.needsRecording)
             .greenroomPopover(isPresented: $open) {
-                SectionNamePopover(presenters: state.presenters, held: !state.recording) { name, slot in
+                SectionNamePopover(presenters: state.presenters) { name, slot in
                     open = false
                     start(name, slot)
                 }
@@ -105,7 +103,6 @@ struct SectionStartCard: View {
 /// The name box and the presenters, in the popover below the button.
 struct SectionNamePopover: View {
     let presenters: [SectionRules.Presenter]
-    var held = false
     var start: (String, Int?) -> Void
     @State private var name = ""
     @FocusState private var focused: Bool
@@ -137,7 +134,6 @@ struct SectionNamePopover: View {
                     }
                 }
             }
-            if held { Text(SectionRules.heldLine).font(.system(size: 11)).foregroundStyle(.secondary) }
             HStack {
                 Spacer(minLength: 0)
                 Button(SectionConsoleRules.startTitle) { start(name, nil) }

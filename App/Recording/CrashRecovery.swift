@@ -36,6 +36,7 @@ enum CrashRecovery {
             $0.lowercased().hasSuffix(".mp4") && !$0.hasPrefix(SessionClipExporter.clipPrefix) && !$0.hasPrefix("Replay ")
         }
         var recovered: [URL] = []
+        var lastSeconds: Double?
         for name in takes {
             let take = folder.appendingPathComponent(name)
             var facts = RecoveryFacts()
@@ -60,6 +61,7 @@ enum CrashRecovery {
             guard !steps.isEmpty else { continue }
 
             let seconds = await readableSeconds(take)
+            lastSeconds = seconds
             for step in steps {
                 switch step {
                 case .finishChat: ChatLogStore.finish([], for: take)                       // R8
@@ -81,6 +83,8 @@ enum CrashRecovery {
             log(CrashRecoveryRules.logSentence(take: name, seconds: seconds))
             recovered.append(take)
         }
+        // The ledger of the crashed session: what the service was never told is sent now (live-truth A).
+        await LedgerRecovery.run(folder: folder, takeEndMs: lastSeconds.map { Int(($0 * 1000).rounded()) }, log: log)
         // The marker goes once its take is handled, or when it names a take that never wrote a file.
         if marker != nil, !owned { TakeMarkerStore.remove(in: folder) }
         return recovered

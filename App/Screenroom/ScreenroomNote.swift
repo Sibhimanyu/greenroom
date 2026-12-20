@@ -77,6 +77,10 @@ struct ScreenroomNote: Codable, Identifiable, Hashable {
     /// finds it again. Absent for notes that did not come from the service.
     var crewId: String? = nil
 
+    /// The take this note belongs to: the session ledger's number for it (live-truth D). `atMs` is milliseconds into that take. Absent for
+    /// notes from before take numbers and for any taken with nothing recording.
+    var takeNo: Int? = nil
+
     /// Who reacted to it and how (`NoteReactions.set` names the four), from the service. Absent for a note nobody reacted to
     /// and for every line written before reactions existed.
     var reactions: [String: [NoteReactor]]? = nil

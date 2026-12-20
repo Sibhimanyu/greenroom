@@ -58,6 +58,9 @@ enum CrewRules {
         var deleted: Bool
         /// `{ "<reaction>": [{id, name}] }`; nil when nobody reacted or the service sent none (an older one).
         var reactions: [String: [NoteReactor]]? = nil
+        /// The service's take number for the note and the ms into that take (live-truth D); nil from an older service.
+        var takeNo: Int? = nil
+        var takeMs: Int? = nil
     }
 
     struct Message: Codable, Equatable {
@@ -133,7 +136,8 @@ enum CrewRules {
             guard let by = who(o["by"]) else { return nil }
             return .note(Note(seq: seq, id: id, by: by, text: text, at: at, take: (o["take"] as? NSNumber)?.doubleValue,
                               editedAt: big(o["editedAt"]), deleted: (o["deleted"] as? Bool) ?? false,
-                              reactions: decodeReactions(o["reactions"])))
+                              reactions: decodeReactions(o["reactions"]),
+                              takeNo: whole(o["take_no"] ?? o["takeNo"]), takeMs: whole(o["take_ms"] ?? o["takeMs"])))
         case "message":
             guard let from = who(o["from"]), let to = o["to"] as? String, !to.isEmpty else { return nil }
             return .message(Message(seq: seq, id: id, from: from, to: to, text: text, at: at))
@@ -224,7 +228,8 @@ enum CrewRules {
 
     /// Where a crew note sits in `notes.jsonl`: its take time when it has one, else measured from the session's start
     /// (`timedFrom: "session"`), so a note made with no recording still carries an honest time.
-    static func noteTiming(take: Double?, at: Int64, sessionStartMs: Int64?) -> (atMs: Int, timedFrom: String?) {
+    static func noteTiming(take: Double?, at: Int64, sessionStartMs: Int64?, takeMs: Int? = nil) -> (atMs: Int, timedFrom: String?) {
+        if let takeMs { return (max(0, takeMs), nil) }
         if let take { return (max(0, Int((take * 1000).rounded())), nil) }
         guard let start = sessionStartMs else { return (0, "session") }
         return (max(0, Int(at - start)), "session")
@@ -243,13 +248,14 @@ enum CrewRules {
                 if let index { notes.remove(at: index); changed = true }
                 continue
             }
-            let timing = noteTiming(take: c.take, at: c.at, sessionStartMs: sessionStartMs)
+            let timing = noteTiming(take: c.take, at: c.at, sessionStartMs: sessionStartMs, takeMs: c.takeMs)
             var line = index.map { notes[$0] } ?? ScreenroomNote(atMs: timing.atMs, text: c.text, markedAt: Date(timeIntervalSince1970: Double(c.at) / 1000))
             line.atMs = timing.atMs
             line.timedFrom = timing.timedFrom
             line.text = c.text
             line.by = author(c.by)
             line.crewId = c.id
+            line.takeNo = c.takeNo
             line.reactions = c.reactions
             if let index {
                 if notes[index] != line { notes[index] = line; changed = true }

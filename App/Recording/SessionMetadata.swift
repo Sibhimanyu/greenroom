@@ -59,6 +59,9 @@ struct SessionMetadata: Codable {
     /// Takes that were recovered after the app stopped unexpectedly, by file name, with when
     /// (docs/specs/crash-safe-recording.md R9). Optional so older folders still read.
     var recovered: [String: Date]?
+    /// The number the service gave each take (its `rec.start` answer), by file name (live-truth D). The editor numbers takes by it.
+    /// Optional so older folders still read.
+    var takes: [LiveTruthRules.TakeRef]?
     var uploads: [Upload] = []
     var links: [Link] = []
 

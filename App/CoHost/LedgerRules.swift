@@ -115,6 +115,8 @@ enum LedgerRules {
         var endMs: Int? = nil
         var dataJSON: String? = nil
         var deleted: Bool? = nil
+        /// A `rec.start`: the take's file name, so the service's `take_no` answer can be kept against it (live-truth D).
+        var file: String? = nil
     }
 
     /// `POST /<code>/event`.
@@ -132,8 +134,8 @@ enum LedgerRules {
     }
 
     /// The items for a change, with fresh client ids (`makeCid` is injected so the tests are exact). Recording time is 0 at a start.
-    static func items(for kinds: [String], takeMs: Int?, takeNo: Int, macAt: Int64, makeCid: () -> String) -> [OutboxItem] {
-        kinds.map { OutboxItem(cid: makeCid(), kind: $0, takeMs: $0 == "rec.start" ? 0 : takeMs, takeNo: takeNo, macAt: macAt) }
+    static func items(for kinds: [String], takeMs: Int?, takeNo: Int, macAt: Int64, file: String? = nil, makeCid: () -> String) -> [OutboxItem] {
+        kinds.map { OutboxItem(cid: makeCid(), kind: $0, takeMs: $0 == "rec.start" ? 0 : takeMs, takeNo: takeNo, macAt: macAt, file: $0 == "rec.start" ? file : nil) }
     }
 
     static func encodeOutbox(_ items: [OutboxItem]) -> String {

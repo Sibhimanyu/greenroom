@@ -81,9 +81,6 @@ final class CoordinatorController: ObservableObject {
             return Date().timeIntervalSince(started)
         }
 
-        // S9: close the audience question session (bounded to 1.5 s) alongside everything else.
-        let questionsClosed = Task { await QuestionsService.shared.closeForQuit(timeout: 1.5) }
-
         // The recorder is the authority on whether a recording is live.
         let recordStart = Date()
         if LiveExit.quitTakeStep(isRecording: isRecording, fileClosing: phase.isSavingRecording) == .stopNow, let recorder {
@@ -102,6 +99,17 @@ final class CoordinatorController: ObservableObject {
         }
         mark("record", from: recordStart)
 
+        // A normal quit counts as End session (live-truth A): the take is whole now, so the final snapshot, rec.stop and the ledger outbox go
+        // first, then the room is closed with `end`. At most `LiveTruthRules.quitWait` seconds for all of it, then the quit goes on anyway.
+        let cloudStart = Date()
+        let cloudClosed = Task { @MainActor in
+            await CoHostService.shared.finishForEnd()
+            await QuestionsService.shared.closeForQuit(timeout: LiveTruthRules.closeTimeout(spent: Date().timeIntervalSince(cloudStart)))
+        }
+        // Waited for here, before the stage is taken down: tearing the stage down ends the co-host run these calls belong to.
+        _ = await Self.boundedWait(seconds: LiveTruthRules.quitWait) { await cloudClosed.value }
+        mark("cloud", from: cloudStart)
+
         let stageStart = Date()
         cameraDirector.stop()
         zoomChatClient.useStageVideo(nil)
@@ -111,7 +119,6 @@ final class CoordinatorController: ObservableObject {
         stopStage()
         mark("stage", from: stageStart)
 
-        _ = await Self.boundedWait(seconds: 2) { await questionsClosed.value }
         phases.append("meeting-close=\(Int(await meetingClosed.value * 1000))ms")
 
         // Appended to a file rather than NSLog'd: applicationWillTerminate

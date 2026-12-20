@@ -13,11 +13,13 @@ extension EditorViewModel {
 
     var sectionFolder: URL? { sourceURL?.deletingLastPathComponent() }
 
-    /// The open take's number in its session: takes are numbered by when they were recorded.
+    /// The open take's number in its session: the service's number for the file (kept in `session.json` when it answered the `rec.start`),
+    /// else its place when the takes are ordered by when they were recorded.
     var openTakeNo: Int {
         let takes = sessionSources.filter { $0.kind == .take }.sorted { $0.date < $1.date }
-        guard let url = sourceURL, let i = takes.firstIndex(where: { $0.url == url }) else { return 1 }
-        return i + 1
+        guard let url = sourceURL else { return 1 }
+        let mapping = SessionMetadata.load(in: url.deletingLastPathComponent()).takes ?? []
+        return LiveTruthRules.openTakeNo(mapping: mapping, open: url.lastPathComponent, takesByDate: takes.map { $0.url.lastPathComponent })
     }
 
     private var takeEndMsForSections: Int { Int((duration * 1000).rounded()) }

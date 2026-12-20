@@ -635,15 +635,17 @@ enum CoHostRules {
 
     /// The take's start (and where it paused), kept steady between snapshots so an unchanged take is an unchanged
     /// snapshot: the start moves only when it drifts by more than 1.5 s or the take paused or resumed.
-    static func takeClock(previous: TakeClock?, nowMs: Int64, elapsedMs: Int64?, paused: Bool) -> TakeClock? {
+    /// `pausedTotalMs`: the pauses that ended so far (the page's clock subtracts them from `takeStartedAt`, which is the real start, not a start moved
+    /// by the pauses). `pausedAtHint`: when the open pause began (the moment of the transition, not of this snapshot).
+    static func takeClock(previous: TakeClock?, nowMs: Int64, elapsedMs: Int64?, paused: Bool, pausedTotalMs: Int64 = 0, pausedAtHint: Int64? = nil) -> TakeClock? {
         guard let elapsedMs else { return nil }
         if paused {
-            let at = previous?.pausedAt ?? nowMs
-            let start = at - elapsedMs
+            let at = pausedAtHint ?? previous?.pausedAt ?? nowMs
+            let start = at - elapsedMs - pausedTotalMs
             if let p = previous, p.pausedAt != nil, abs(p.startedAt - start) < 1500 { return p }
             return TakeClock(startedAt: start, pausedAt: at)
         }
-        let start = nowMs - elapsedMs
+        let start = nowMs - elapsedMs - pausedTotalMs
         if let p = previous, p.pausedAt == nil, abs(p.startedAt - start) < 1500 { return p }
         return TakeClock(startedAt: start, pausedAt: nil)
     }
@@ -878,7 +880,7 @@ enum CoHostRules {
 
     /// The console as C7.5 says it. `thumbs`: the thumbnail keys the service has uploaded, with their revisions (a card
     /// whose picture is not there names none, so the page never asks for what the server does not have).
-    static func snapshot(_ i: Input, clock: TakeClock?, nowMs: Int64, thumbs: [String: Int]) -> Snapshot {
+    static func snapshot(_ i: Input, clock: TakeClock?, nowMs: Int64, thumbs: [String: Int], pausedTotalMs: Int64 = 0) -> Snapshot {
         let phaseName: String, slide: SlidePosition?
         switch i.phase {
         case .waiting: phaseName = "waiting"; slide = nil
@@ -923,7 +925,7 @@ enum CoHostRules {
         return Snapshot(
             macNow: nowMs, sessionName: i.sessionName,
             recording: i.recording, paused: i.paused, countingDown: i.countingDown, saving: i.saving, takeBusy: i.takeBusy,
-            takeStartedAt: clock?.startedAt, pausedAt: clock?.pausedAt, pausedTotalMs: 0,
+            takeStartedAt: clock?.startedAt, pausedAt: clock?.pausedAt, pausedTotalMs: Int(max(0, pausedTotalMs)),
             recordHelp: i.recordHelp, pauseHelp: i.pauseHelp, endHelp: i.endHelp, endAsk: ask,
             presenter: presenter, layoutCards: layouts, cameraShape: i.cameraShape, slideCards: slides,
             showJoinCard: i.showJoinCard, everyoneSees: i.everyoneSees,

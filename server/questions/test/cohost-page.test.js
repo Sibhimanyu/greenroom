@@ -959,11 +959,15 @@ test('section records: the highest version wins, a removal hides, a held one wai
   assert.strictEqual(R.recIngest(s, rec('s1', 1)), s, 'an older version changes nothing');
   assert.equal(R.sectionsList(s)[0].name, 'Asha');
   assert.deepEqual(R.sectionNow(s, 4000, true), null, 'before the section starts: no section');
-  assert.deepEqual(R.sectionNow(s, 9000, true), { name: 'Asha', held: false });
+  assert.deepEqual(R.sectionNow(s, 9000, true), { name: 'Asha', held: false, startMs: 5000 });
   assert.equal(R.sectionNow(s, 9000, false), null, 'not recording: nothing is "now"');
   s = R.recIngest(s, rec('s2', 1, { startMs: null, held: true, name: 'Ben' }));
   assert.deepEqual(R.sectionNow(s, 0, false), { name: 'Ben', held: true });
   assert.equal(R.SECTION_HELD, 'Starts when recording starts.');
+  assert.equal(R.sectionPanel(s, 724000, true).line, 'Now: Asha \u00B7 from 0:05', 'now line carries the start');
+  assert.deepEqual(R.sectionPanel(R.recStore(), 0, false), { enabled: false, line: 'Start recording to begin a section.' });
+  assert.equal(R.sectionPanel(R.recStore(), 0, true).line, 'No section yet.');
+  assert.equal(R.SECTION_BUTTON, 'Start new section');
   s = R.recIngest(s, rec('s1', 3, { deleted: true }));
   assert.equal(R.sectionsList(s).length, 1, 'a removed section is gone');
   assert.equal(R.recStore().notes && Object.keys(R.recIngest(R.recStore(), rec('x', 1)).notes).length, 0, 'sections never land among the notes');

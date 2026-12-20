@@ -10,8 +10,9 @@ import SwiftUI
 
 /// What the section card shows, as plain values.
 struct SectionConsoleState: Equatable {
-    /// The section running now, and one waiting for the next take.
+    /// The section running now (and the recording clock, in ms, it began at), and one waiting for the next take.
     var now: String?
+    var since: Int?
     var held: String?
     /// The presenters in the room, for one-click names (slot, name).
     var presenters: [SectionRules.Presenter] = []
@@ -21,17 +22,24 @@ struct SectionConsoleState: Equatable {
 }
 
 enum SectionConsoleRules {
-    static let buttonTitle = "New section"
+    static let heading = "Sections"
+    static let intro = "Split the recording into parts, like chapters. Each part can be shared on its own."
+    static let buttonTitle = "Start new section"
+    static let needsRecording = "Start recording to begin a section."
     static let buttonHelp = "Start a new section of the recording now (N). Name it, or leave it for \u{201C}Section 2\u{201D}."
     static let namePrompt = "Name (optional)"
     static let startTitle = "Start section"
     static let presentersLabel = "Presenters"
 
-    /// The second line under the button: what is running, or what waits.
-    static func line(_ s: SectionConsoleState) -> String? {
+    /// The button is live only while recording; before that the card says why.
+    static func buttonEnabled(_ s: SectionConsoleState) -> Bool { s.recording }
+
+    /// "Now: Section 2 \u{00B7} from 12:04", a held name, or the reason the button is off.
+    static func line(_ s: SectionConsoleState) -> String {
         if let held = s.held { return "\u{201C}\(held)\u{201D} \u{00B7} \(SectionRules.heldLine)" }
-        if let now = SectionRules.nowLine(s.now) { return now }
-        return s.recording ? nil : "Sections start with the recording."
+        if !s.recording { return needsRecording }
+        let since = s.since.map { SectionRules.clock(ms: $0) }
+        return SectionRules.nowLine(s.now, since: since) ?? "No section yet."
     }
 
     /// One-click names: the presenters by their own names.
@@ -54,42 +62,42 @@ struct SectionStartCard: View {
     }
 
     var body: some View {
+        let enabled = SectionConsoleRules.buttonEnabled(state)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button { open.toggle() } label: {
-                    Label(SectionConsoleRules.buttonTitle, systemImage: "rectangle.split.1x2")
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.08)))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut("n", modifiers: [])
-                .help(SectionConsoleRules.buttonHelp)
-                .accessibilityLabel(SectionConsoleRules.buttonTitle)
-                .accessibilityHint("Starts a new section of the recording")
-                .greenroomPopover(isPresented: $open) {
-                    SectionNamePopover(presenters: state.presenters, held: !state.recording) { name, slot in
-                        open = false
-                        start(name, slot)
-                    }
-                }
-                if let now = state.held == nil ? SectionRules.nowLine(state.now) : nil {
-                    Text(now).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.text).lineLimit(1)
-                        .accessibilityLabel(now)
-                }
-                Spacer(minLength: 0)
+            Text(SectionConsoleRules.heading.uppercased())
+                .font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            Text(SectionConsoleRules.intro).font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { open.toggle() } label: {
+                Label(SectionConsoleRules.buttonTitle, systemImage: "rectangle.split.1x2")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
             }
-            if let line = SectionConsoleRules.line(state), state.held != nil || state.now == nil {
-                Text(line).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(line)
+            .buttonStyle(.plain)
+            .keyboardShortcut("n", modifiers: [])
+            .unavailable(because: enabled ? nil : SectionConsoleRules.needsRecording)
+            .help(enabled ? SectionConsoleRules.buttonHelp : SectionConsoleRules.needsRecording)
+            .accessibilityLabel(SectionConsoleRules.buttonTitle)
+            .accessibilityHint(enabled ? "Starts a new section of the recording" : SectionConsoleRules.needsRecording)
+            .greenroomPopover(isPresented: $open) {
+                SectionNamePopover(presenters: state.presenters, held: !state.recording) { name, slot in
+                    open = false
+                    start(name, slot)
+                }
             }
+            Text(SectionConsoleRules.line(state)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Toggle(isOn: Binding(get: { state.autoStart }, set: setAuto)) {
-                Text(SectionSettings.title).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(SectionSettings.title).font(.system(size: 12)).foregroundStyle(.primary)
+                    Text(SectionSettings.help).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             .toggleStyle(.switch).controlSize(.small).tint(Brand.green)
-            .help(SectionSettings.help)
         }
     }
 }

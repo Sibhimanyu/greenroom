@@ -94,6 +94,10 @@ final class SectionRulesTests: XCTestCase {
         XCTAssertEqual(SectionRules.heldLine, "Starts when recording starts.")
         XCTAssertEqual(SectionRules.nowLine("Asha"), "Now: Asha")
         XCTAssertNil(SectionRules.nowLine(nil))
+        XCTAssertEqual(SectionRules.nowLine("Section 2", since: "12:04"), "Now: Section 2 \u{00B7} from 12:04")
+        XCTAssertEqual(SectionRules.clock(ms: 724_000), "12:04")
+        XCTAssertEqual(SectionRules.clock(ms: 3_729_000), "1:02:09")
+        XCTAssertEqual(SectionSettings.title, "New section when the presenter changes")
         XCTAssertFalse((SectionRules.heldLine + SectionRules.laneTitle).contains("\u{2014}"), "no em dashes (SC24)")
     }
 

@@ -34,6 +34,8 @@ final class CoHostService: ObservableObject {
     /// The section running now ("Now: Asha's talk") and one waiting for the next take (sections.md SC8); the console and the crew page say them.
     @Published private(set) var sectionNow: String?
     @Published private(set) var sectionHeld: String?
+    /// The recording clock (ms) the running section began at, for "from 12:04".
+    @Published private(set) var sectionStartMs: Int?
     private var heldSection: (eid: String, name: String, slot: Int?, source: SectionRules.Source)?
     private var lastAutoSectionAt: TimeInterval?
     private var lastAutoSection: (eid: String, slot: Int?, startMs: Int?, takeNo: Int)?
@@ -219,7 +221,7 @@ final class CoHostService: ObservableObject {
         actionChain?.cancel(); actionChain = nil
         roomReady = false
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
-        sectionNow = nil; sectionHeld = nil; heldSection = nil; lastAutoSectionAt = nil; lastAutoSection = nil; sectionCount = 0
+        sectionNow = nil; sectionStartMs = nil; sectionHeld = nil; heldSection = nil; lastAutoSectionAt = nil; lastAutoSection = nil; sectionCount = 0
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
         requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil
@@ -1152,6 +1154,7 @@ final class CoHostService: ObservableObject {
         ledger.use(folder: feed?.coordinator.sessionFolder)
         sectionCount += 1
         sectionNow = name
+        sectionStartMs = takeMs
         if source == .auto { lastAutoSection = (eid, slot, takeMs, takeNo) }
         ledger.enqueue([LedgerRules.sectionItem(eid: eid, name: name, source: source, slot: slot, takeMs: takeMs, takeNo: takeNo,
                                                 macAt: Self.nowMs, cid: UUID().uuidString)])

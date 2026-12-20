@@ -219,9 +219,17 @@ enum SectionRules {
     static let heldLine = "Starts when recording starts."
 
     /// "Now: Asha's talk" for the console and the crew page; nil before the first section.
-    static func nowLine(_ name: String?) -> String? {
+    /// "12:04", or "1:02:09" past the hour: the recording clock a section began at.
+    static func clock(ms: Int) -> String {
+        let total = max(0, ms / 1000), h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// With `since` (the recording clock when it began): "Now: Section 2 \u{00B7} from 12:04".
+    static func nowLine(_ name: String?, since: String? = nil) -> String? {
         guard let name, !name.isEmpty else { return nil }
-        return "Now: \(name)"
+        guard let since, !since.isEmpty else { return "Now: \(name)" }
+        return "Now: \(name) \u{00B7} from \(since)"
     }
 
     // MARK: When the Mac starts one by itself (SC5, SC6)
@@ -338,13 +346,13 @@ enum SectionRules {
     }
 }
 
-/// The Stage setting "Start a section when the presenter changes" (sections.md SC5). On unless switched off.
+/// The Stage setting "New section when the presenter changes" (sections.md SC5). On unless switched off.
 enum SectionSettings {
     static let key = "sectionsAutoStart"
     static var autoStart: Bool {
         get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
-    static let title = "Start a section when the presenter changes"
-    static let help = "Each presenter gets their own section in the recording, so you can share only their part."
+    static let title = "New section when the presenter changes"
+    static let help = "Each presenter gets their own part."
 }

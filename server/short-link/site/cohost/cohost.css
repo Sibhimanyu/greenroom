@@ -1148,6 +1148,11 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .prog-h [data-local="sectionopen"] { display: inline-flex; align-items: center; gap: 6px; }
 #sheet .secpick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 #sheet .secpick .b { min-height: 40px; }
+#console .secblock { display: grid; gap: 6px; margin: 0 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+#console .secblock .sech { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+#console .secblock .secintro { margin: 0; font-size: 13px; line-height: 18px; color: var(--body); }
+#console .secblock .secrow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+#console .secblock .secline { font-size: 13px; color: var(--body); font-variant-numeric: tabular-nums; }
 @media (max-width: 639px) { #console .secnow { display: none; } }
 
 /* The crew gate (crew-signin-only.md): sign in, or the invites the signed-in account has. */

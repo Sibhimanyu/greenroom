@@ -897,3 +897,19 @@ html{scroll-behavior:smooth}
 .item .vis>.v{position:relative;inset:auto;padding:7%}
 .feat .stick .vis{aspect-ratio:4/4.4}
 .item h3 em.soon{font-size:12px;vertical-align:6px}
+/* top menu: Home is always there, the current page is filled */
+.links{align-items:center}
+.links a[aria-current=page]{background:var(--deep);color:#fff;box-shadow:none}
+.links a[aria-current=page]:hover{background:var(--deep)}
+.nsep{width:1px;height:18px;background:var(--line);margin:0 4px;flex:none}
+.crumb{display:flex;align-items:center;gap:8px;margin-left:-8px;font-size:15px;font-weight:560;color:var(--mute);text-decoration:none}
+.crumb::before{content:"/";color:var(--line);font-weight:400;font-size:18px}
+@media(min-width:900px){.crumb{display:none}}
+.sheet{padding:8px 18px 24px;max-height:calc(100svh - 64px);overflow:auto}
+.sheet a{display:grid;grid-template-columns:1fr auto;grid-template-areas:"n t" "d t";align-items:center;gap:2px 10px;font-size:inherit;padding:13px 4px}
+.sheet a b{grid-area:n;font-size:21px;font-weight:560;letter-spacing:-.02em}
+.sheet a span{grid-area:d;font-size:14px;color:var(--mute);font-weight:400;letter-spacing:0}
+.sheet a em{grid-area:t;font-style:normal;font-size:12px;font-weight:600;color:#fff;background:var(--deep);border-radius:99px;padding:4px 10px}
+.sheet a[aria-current=page] b{color:var(--deep)}
+.sheet a.sheet-dl{border-bottom:0;margin-top:12px;background:var(--deep);border-radius:16px;padding:14px 18px}
+.sheet a.sheet-dl b,.sheet a.sheet-dl span{color:#fff}

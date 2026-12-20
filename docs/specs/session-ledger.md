@@ -211,7 +211,7 @@ come back as strings (`'true'`). No transactions (insert-only versions, last-wri
 - **The web reads the ledger for every take.** The session answer gains `chat` (`[{id, from, text, at, takeNo, take}]`, `take` in whole seconds or null outside a recording), `takes` (`[{no, clips, questions}]`), and its `recording.clips` and `recording.questions` come from the ledger's first take when the ledger has any, else from `LibSession.timeline`. The snapshot is still written for one release, then retired (L5).
 - **Mac.** The session folder is made at session start for Meeting, Stage and Record (not at the first recording). `session.json` keeps `library: {id, key, rev}` once the row is made. Things outside any recording go to the session folder's own `chat.jsonl` and `reactions.jsonl` (public only). Events wait in `library.outbox.jsonl` in the folder and are replayed at launch and sign-in. An empty session (nothing at all) is still removed, with its row.
 
-## L13 Library sync: rename, delete everywhere, Recently deleted, auto upload (one-truth Phase C; built locally on `sibhimanyu/crew-v2-pc-mac`, not deployed, not tried against the real service)
+## L25 Library sync on the Mac: rename, delete everywhere, Recently deleted, auto upload (one-truth Phase C; built locally on `sibhimanyu/crew-v2-pc-mac`, not deployed, not tried against the real service)
 
 Server contract (built by the server agent): `rev` on every row; `PATCH /api/library/sessions/<id> {title, baseRev, cid}` (409 carries the newer title and rev); `POST .../trash`, `POST .../restore`, `DELETE` (only a trashed row); `GET ?trashed=1` (own rows, with `trashed` and `purgeAt`); `POST /api/library/merge-duplicates`; `cid` dedupe.
 

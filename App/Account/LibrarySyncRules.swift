@@ -2,7 +2,7 @@
 //  LibrarySyncRules.swift
 //  Greenroom
 //
-//  Phase C of one-truth (docs/specs/library-sync.md, session-ledger.md L13): the account's library is the list and this Mac is a working copy.
+//  Phase C of one-truth (docs/specs/library-sync.md, session-ledger.md L25): the account's library is the list and this Mac is a working copy.
 //  The pure decisions: whose title is newer (rev), the outbox of library writes (rename, trash, restore) and what each answer does to it, which
 //  folders another Mac must move to the Trash (only rows it has SEEN in the trashed list, never merely missing ones), whether a card is hidden,
 //  where a trashed folder is put back, whether an automatic upload may start now, and how a folder finds its library id once. Foundation only;

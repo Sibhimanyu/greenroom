@@ -19,7 +19,8 @@ function makeDirectory({ auth, workdrive, fetchFn = (...a) => fetch(...a) }) {
     try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return out(200, { people: [], error: 'Connect Zoho (WorkDrive) first.', needsConnect: true }); }
     if (t.scopes && !String(t.scopes).split(',').includes(SCOPE)) return out(200, { people: [], error: 'Reconnect WorkDrive once to allow colleague look-up.', needsReconnect: true });
     const base = CLIQ[t.dc] || CLIQ.us;
-    const u = `${base}/api/v2/users?search=${encodeURIComponent(q)}&limit=10&status=active&ignore_guests=true&user_type=org_user`;
+    const lim = Math.min(100, Math.max(1, Number(query.limit) || 10));
+    const u = `${base}/api/v2/users?search=${encodeURIComponent(q)}&limit=${lim}&status=active&ignore_guests=true&user_type=org_user`;
     let r, text;
     try {
       r = await fetchFn(u, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` } });
@@ -30,7 +31,7 @@ function makeDirectory({ auth, workdrive, fetchFn = (...a) => fetch(...a) }) {
     const people = (j && Array.isArray(j.data) ? j.data : [])
       .map((x) => ({ email: String(x.email_id || '').toLowerCase(), name: String(x.display_name || x.name || '') }))
       .filter((x) => x.email && x.email !== String(me.email || '').toLowerCase());
-    return out(200, { people, source: 'cliq' });
+    return out(200, { count: people.length, hasMore: !!(j && j.has_more), people, source: 'cliq' });
   }
   return { search, SCOPE };
 }

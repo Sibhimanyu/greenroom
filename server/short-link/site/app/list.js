@@ -92,7 +92,7 @@
         const len = R.lengthLabel(s.started, s.ended);
         if (len && s.ended) th2.append(el("span", { class: "len" }, len.replace(" min", "m").replace(" h ", "h ").replace(/ h$/, "h")));
         body.append(el("tr", null,
-          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), R.isLive(s) ? liveTag() : null, view === "shared" ? el("div", { class: "facts" }, "by " + ((s.owner && s.owner.name) || "someone")) : null))),
+          el("td", null, el("div", { class: "ttl" }, th2, el("div", null, el("a", { class: "name", href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), R.isLive(s) ? liveTag() : null, el("div", { class: "facts" }, [R.modeLabel(s), view === "shared" ? "by " + ((s.owner && s.owner.name) || "someone") : ""].filter(Boolean).join(" · "))))),
           el("td", { class: "num" }, R.dayLabel(s.started, now), el("span", { class: "muted" }, " · " + R.timeOf(s.started))),
           el("td", { class: "num hide-sm" }, R.lengthLabel(s.started, s.ended) || "–"),
           el("td", { class: "hide-sm" }, Sh.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", "))),

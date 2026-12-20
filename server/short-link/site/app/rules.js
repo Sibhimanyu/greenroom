@@ -249,7 +249,16 @@
     return (Math.round(b / 1e8) / 10) + " GB";
   };
   // A saved cloud session has no live room: nothing to show in the notes and questions tabs.
-  R.cloudOnly = (s) => !!(s && s.cloud) && !(s.crewCount > 0) && !s.youtubeId && !(s.noteCount > 0) && !(s.questionCount > 0);
+  R.cloudOnly = (s) => !!(s && s.cloud) && !(s.crewCount > 0) && !s.youtubeId && !(s.noteCount > 0) && !(s.questionCount > 0) && !(s.chatCount > 0);
+  // The mode of a session (one-truth Phase A): the word on the list and the page. A row from a service that does not say reads by its shape (a room is Stage).
+  R.MODE_LABELS = { meeting: "Meeting", stage: "Stage", record: "Recording" };
+  R.modeLabel = (s) => R.MODE_LABELS[s && s.mode] || "";
+  // A chat line of a Meeting (public Zoom chat). In a recording: its place (`take` seconds into take `takeNo`); outside one: the time of day, said plainly.
+  R.chatPlace = (c, firstTake) => {
+    if (!c || c.take === null || c.take === undefined) return { placed: false, label: R.timeOf(c.at), note: "Not recorded" };
+    const first = firstTake === null || firstTake === undefined ? 1 : firstTake;
+    return { placed: !c.takeNo || c.takeNo === first, label: R.clock(c.take), note: c.takeNo && c.takeNo !== first ? "Recording " + c.takeNo : "" };
+  };
   // Which video the session page shows (W127): a YouTube id wins; else the cloud copy plays in the page; else nothing yet.
   R.videoSource = (s) => (s && s.youtubeId ? "youtube" : s && s.cloud && R.cloudState(s).ready && s.cloud.ready !== false ? "cloud" : "none");
   // Whether this browser can play a preview ({type: "video/mp4"}): canPlay is the <video>'s own canPlayType; "" means no.
@@ -588,6 +597,7 @@
     const out = [{ id: "timeline", label: "All", count: t.length + (d.messages || []).length }, { id: "questions", label: "Questions", count: (d.questions || []).length }, { id: "notes", label: "Feedback", count: (d.notes || []).length }];
     const nClips = t.filter((x) => x.kind === "clip").length;
     if (nClips) out.splice(1, 0, { id: "clips", label: "Clips", count: nClips });
+    if ((d.chat || []).length) { out.push({ id: "chat", label: "Chat", count: d.chat.length }); out[0].count += d.chat.length; }
     if ((d.messages || []).length) out.push({ id: "messages", label: "Messages", count: d.messages.length });
     if (d.reactions && d.reactions.total) out.push({ id: "reactions", label: "Reactions", count: d.reactions.total });
     return out;

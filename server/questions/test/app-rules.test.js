@@ -646,3 +646,16 @@ test('I12 the words for an invite that left from the inviter, or could not (need
   assert.equal(R.mailResult({ email: 'm@z.com', mail: 'failed' }, true).allow, false);
   assert.match(R.mailResult({ email: 'm@z.com', mail: 'not_set_up' }, false).text, /Not emailed/);
 });
+
+test('Phase A: the mode word, a Meeting\'s Chat tab, and where a chat line sits (in a recording, or "Not recorded")', () => {
+  assert.deepEqual(['meeting', 'stage', 'record', undefined].map((mode) => R.modeLabel({ mode })), ['Meeting', 'Stage', 'Recording', '']);
+  const tabs = R.tabs({ ...DETAIL, chat: [{ at: 1 }, { at: 2 }] });
+  assert.deepEqual(tabs.find((t) => t.id === 'chat'), { id: 'chat', label: 'Chat', count: 2 });
+  assert.equal(tabs[0].count, R.tabs(DETAIL)[0].count + 2, 'All holds the chat too');
+  assert.equal(R.tabs(DETAIL).some((t) => t.id === 'chat'), false);
+  assert.deepEqual(R.chatPlace({ at: 0, take: 65, takeNo: 1 }, 1), { placed: true, label: '1:05', note: '' });
+  assert.deepEqual(R.chatPlace({ at: 0, take: 5, takeNo: 2 }, 1), { placed: false, label: '0:05', note: 'Recording 2' });
+  const out = R.chatPlace({ at: new Date(2026, 11, 20, 9, 5).getTime(), take: null, takeNo: null }, 1);
+  assert.deepEqual([out.placed, out.label, out.note], [false, '09:05', 'Not recorded']);
+  assert.equal(R.cloudOnly({ cloud: {}, chatCount: 3 }), false, 'a Meeting with chat is not just a saved package');
+});

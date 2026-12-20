@@ -171,7 +171,7 @@
   }
 
   // A saved cloud session with no live room: no notes, questions or video to show.
-  const cloudOnly = () => R.cloudOnly({ ...d.session, noteCount: d.notes.length, questionCount: d.questions.length, crewCount: (d.session.crew || []).length });
+  const cloudOnly = () => R.cloudOnly({ ...d.session, noteCount: d.notes.length, questionCount: d.questions.length, crewCount: (d.session.crew || []).length, chatCount: (d.chat || []).length });
 
   // ---- the header and Share
   const heading = (text) => el("h2", null, text);
@@ -270,7 +270,7 @@
     }
     if (group.children.length) acts.append(group);
     if (plan.askEdit) acts.append(el("p", { class: "askedit" }, plan.askEdit));
-    const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title);
+    const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title, R.modeLabel(s) ? el("span", { class: "badge mode", style: "margin-left:10px;vertical-align:middle" }, R.modeLabel(s)) : null);
     return el("div", null,
       el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: s.mine ? "/app/sessions/" : "/app/shared/" }, s.mine ? "Sessions" : "Shared with me"), ctx.icon("chev"), el("span", null, "Session")),
       el("div", { class: "shead" }, el("div", { class: "t" }, h1, meta), acts));
@@ -547,6 +547,16 @@
     if (seekAt !== null && canSeek) { main.addEventListener("click", () => seek(seekAt)); nowItems.push({ seek: seekAt, node }); }
     return node;
   }
+  // Public Zoom chat of a Meeting: placed in the video when it was sent during a recording, else the time of day and "Not recorded".
+  function chatNode(c, canSeek) {
+    const p = R.chatPlace(c, d.takes && d.takes[0] ? d.takes[0].no : 1), ps = partStartSec();
+    const seekAt = p.placed ? c.take - ps : null;
+    const main = el("button", { class: "main", type: "button", title: seekAt !== null && canSeek ? "Jump to " + p.label + " in the video" : p.note || "Select" },
+      el("span", { class: "tm", title: p.placed ? "In the video" : "Time of day" }, p.label), el("span", { class: "k" }, "Chat · " + c.from + (p.note ? " · " + p.note : "")), el("span", { class: "x" }, c.text));
+    const node = el("div", { class: "item" + (seekAt !== null ? " placed" : " unplaced") }, main);
+    if (seekAt !== null && canSeek) { main.addEventListener("click", () => seek(seekAt)); nowItems.push({ seek: seekAt, node }); }
+    return node;
+  }
   function tabBody(tab) {
     nowItems = [];
     const canSeek = canSeekNow();
@@ -555,13 +565,17 @@
     if (tab === "timeline" || tab === "questions" || tab === "notes" || tab === "clips") {
       const kind = { questions: "question", notes: "note", clips: "clip" }[tab];
       const all = R.timeline(d).filter((x) => (tab === "timeline" || x.kind === kind) && (!partOn() || !span || R.inPart(x.seek, span)));
-      if (!all.length && !(tab === "timeline" && (d.messages || []).length)) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
+      if (!all.length && !(tab === "timeline" && ((d.messages || []).length || (d.chat || []).length))) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
       // "All" also holds the chats, in time order with everything else.
       const rows = all.map((it) => ({ at: it.at, node: () => itemNode(it, canSeek) }));
       if (tab === "timeline") for (const m of d.messages || []) rows.push({ at: m.at, node: () => msgNode(m, canSeek) });
+      if (tab === "timeline") for (const c of d.chat || []) rows.push({ at: c.at, node: () => chatNode(c, canSeek) });
       rows.sort((a, b) => a.at - b.at);
       for (const r of rows) wrap.append(r.node());
       if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Click an item to jump the video to it. Items showing a time of day have no place in the video."));
+    } else if (tab === "chat") {
+      for (const c of d.chat || []) wrap.append(chatNode(c, canSeek));
+      wrap.append(el("p", { class: "hint" }, "Messages sent to everyone in the Zoom meeting. Private chats are never saved here."));
     } else if (tab === "messages") {
       for (const m of d.messages) wrap.append(msgNode(m, canSeek));
       wrap.append(el("p", { class: "hint" }, "Only the chats you were in."));

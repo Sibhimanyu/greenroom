@@ -401,7 +401,7 @@ struct KindBadge: View {
     let kind: SessionKind
 
     var body: some View {
-        let label = Label(kind.label.uppercased(), systemImage: kind.symbol)
+        let label = Label(kind.modeLabel.uppercased(), systemImage: kind.symbol)
             .font(.system(size: 10, weight: .bold))
             .tracking(0.4)
             .padding(.horizontal, 8)
@@ -482,7 +482,7 @@ struct SessionInspectorModel {
     var headerMeta: String {
         var parts = ["\(SessionsFormat.day(date, now: Date())) \(SessionsFormat.time(date))"]
         if let duration { parts.append(SessionsFormat.length(duration)) }
-        parts.append(kind.label)
+        parts.append(kind.modeLabel)
         if let takeName { parts.append(takeName) }
         return parts.joined(separator: " \u{00B7} ")
     }

@@ -25,6 +25,13 @@ extension CoordinatorController: RecordSessionHost {
     /// The session is up: the audience's questions open now (S14.7), not when Stage was entered.
     func sessionIsUp() {
         guard sessionMode == .stage else { return }
+        // The folder is made now, not at the first recording, so the crew's notes and chat before it have somewhere to go.
+        if sessionFolder == nil {
+            let startedAt = Date()
+            let folder = SessionFolders.uniqueSessionFolder(named: SessionFolders.sessionFolderName(className: className, started: startedAt, fallback: "Stage"), in: SessionFolders.recordingsDirectory)
+            holdSessionFolder(folder, startedAt: startedAt)
+            SessionLibrary.shared.sessionBegan(folder: folder, mode: .stage, typedTitle: SessionFolders.sanitizedClassName(className), startedAt: startedAt, makesRow: false)
+        }
         QuestionsService.shared.openSession()
     }
 
@@ -95,11 +102,15 @@ extension CoordinatorController: RecordSessionHost {
     func setTakeBusy(_ busy: Bool) { setTakeBusyFlag(busy) }
 
     func prepareTakeFolder() -> URL {
+        // A Stage session's folder was made when the session came up (`sessionIsUp`): its takes go into it.
+        if sessionMode == .stage, let held = sessionFolder { return held }
         let startedAt = Date()
         let folder = SessionFolders.uniqueSessionFolder(
             named: SessionFolders.sessionFolderName(className: className, started: startedAt, fallback: sessionMode == .stage ? "Stage" : "Recording"),
             in: SessionFolders.recordingsDirectory)
         holdSessionFolder(folder, startedAt: startedAt)
+        SessionLibrary.shared.sessionBegan(folder: folder, mode: sessionMode == .stage ? .stage : .record,
+                                           typedTitle: SessionFolders.sanitizedClassName(className), startedAt: startedAt, makesRow: sessionMode != .stage)
         return folder
     }
 
@@ -111,7 +122,7 @@ extension CoordinatorController: RecordSessionHost {
     func rollTake() throws { try sessionRun.beginTake() }
 
     func takeIsRolling(in folder: URL) {
-        var metadata = SessionMetadata()
+        var metadata = SessionMetadata.load(in: folder)   // keeps the `library` link made at the session's start
         metadata.kind = (sessionMode == .stage ? SessionMetadata.Kind.stage : SessionMetadata.Kind.recording).rawValue
         metadata.mode = sessionMode == .stage ? "stage" : "record"
         let typed = SessionFolders.sanitizedClassName(className)

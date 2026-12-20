@@ -42,6 +42,25 @@ enum SessionKind: String, CaseIterable, Hashable {
         }
     }
 
+    /// The mode as the card says it (one-truth Phase A): Meeting, Recording or Stage (the old "Presentation").
+    var modeLabel: String {
+        switch self {
+        case .classSession: return "Meeting"
+        case .recording: return "Recording"
+        case .presentation: return "Stage"
+        }
+    }
+
+    /// The kind a library row's `mode` stands for.
+    static func of(libraryMode: SessionLibraryRules.Mode?) -> SessionKind? {
+        switch libraryMode {
+        case .meeting: return .classSession
+        case .stage: return .presentation
+        case .record: return .recording
+        case nil: return nil
+        }
+    }
+
     var symbol: String {
         switch self {
         case .classSession: return "person.2"
@@ -78,6 +97,10 @@ struct SessionCardModel: Identifiable, Hashable {
     var cloud = CloudStatus()
     /// There is no folder on this Mac: a cloud-only session, or one shared with this account. Its kind is not known.
     var isRemote = false
+    /// A cloud-only or shared session's mode, from its library row; nil when the service did not say. (`kind` is a placeholder for these.)
+    var remoteMode: SessionKind?
+    /// The word for the mode on the card; empty for a remote card that does not know it.
+    var modeLabel: String { isRemote ? (remoteMode?.modeLabel ?? "") : kind.modeLabel }
     /// Who made it, for a session shared with this account (searchable).
     var remoteOwner = ""
 }

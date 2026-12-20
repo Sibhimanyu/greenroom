@@ -85,6 +85,10 @@ struct SessionMetadata: Codable {
     var kind: String?
     /// "meeting" | "record" | "stage": the Home tab the take was made in (studio-recording R125). Older folders lack it.
     var mode: String?
+    /// The account's row for this folder (one-truth Phase A): set when the row is made, so the grid joins by it, not by guessing.
+    var library: LibraryLink?
+    /// The person chose to keep this session only on this Mac (the adoption sheet): never asked again.
+    var localOnly: Bool?
 
     enum Kind: String {
         case screen

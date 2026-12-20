@@ -27,6 +27,7 @@ struct ContentView: View {
     @State private var heldMinHeight: CGFloat = 0
     /// The same, for width: Home is narrower than the pages, so the minimum
     /// follows the window out and back instead of forcing it open first.
+    @ObservedObject private var sessionLibrary = SessionLibrary.shared
     @State private var heldMinWidth: CGFloat = ContentView.defaultWindowWidth
     /// The frame Home had before a page widened the window, so Back returns
     /// to it rather than to wherever the page left things.
@@ -207,6 +208,9 @@ struct ContentView: View {
             YouTubeUploadSheet(draft: draft)
                 .environmentObject(coordinator)
         }
+        // Sessions made while signed out: one sheet adds them to the account (one-truth Phase A).
+        .sheet(isPresented: $sessionLibrary.sheetUp) { AdoptSessionsSheet(library: sessionLibrary) }
+        .task { SessionLibrary.shared.accountReady() }
         .crewPlanning()   // crew invites: "Plan a session" and the Start offer
         // Control-Command-S, the system's own sidebar key, which the single
         // View menu item (SidebarCommands) no longer carries. Present but

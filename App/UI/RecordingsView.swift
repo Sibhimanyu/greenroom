@@ -621,7 +621,7 @@ struct RecordingsView: View {
     // MARK: Cards
 
     private var cards: [SessionCardModel] {
-        let rows = library.rows
+        let rows = library.gridRows   // the account's rows, from the cache when offline or signed out
         var matched = Set<String>()
         var out: [SessionCardModel] = sessions.map { session in
             var card = SessionCardModel(id: session.id,
@@ -648,6 +648,7 @@ struct RecordingsView: View {
             card.cloud = r.status
             card.isRemote = true
             card.remoteOwner = r.status.sharedWithMe ? r.ownerName : ""
+            card.remoteMode = SessionKind.of(libraryMode: r.mode)
             out.append(card)
         }
         return out

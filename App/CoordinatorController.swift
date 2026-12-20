@@ -2473,6 +2473,7 @@ final class CoordinatorController: ObservableObject {
     /// The folder goes (an empty one is removed) and the session's clock stops.
     func releaseSessionFolder() {
         sessionStartedAt = nil
+        if let folder = sessionFolder, FileManager.default.fileExists(atPath: folder.path), !SessionFolderRules.isEffectivelyEmpty(folder) { SessionLibrary.shared.sessionEnded(folder: folder) }
         discardEmptySessionFolder()
         announceFinished(sessionFolder)
         sessionFolder = nil
@@ -3086,6 +3087,7 @@ final class CoordinatorController: ObservableObject {
             log("Couldn't clip \u{2014} the mark could not be written to \(folder.lastPathComponent).")
             return .failed("The mark could not be saved.")
         }
+        SessionLibrary.shared.clipMarked(id: clip.id, markedAt: clip.markedAt, startMs: start, endMs: end)
 
         let clipped = clip.durationLabel
         log("Clipped the last \(clipped) (\(Self.offsetLabel(start)) to \(Self.offsetLabel(end))).")
@@ -3166,6 +3168,8 @@ final class CoordinatorController: ObservableObject {
         // Also counts a folder holding only leftovers as empty (a lone events
         // sidecar, an empty notes.jsonl); see SessionFolderRules for the rule.
         guard SessionFolderRules.isEffectivelyEmpty(folder) else { return }
+        // The session left nothing: its row (made at its start) goes too.
+        SessionLibrary.shared.folderRemoved(path: folder.path, link: SessionMetadata.load(in: folder).library)
         try? FileManager.default.removeItem(at: folder)
         log("Removed empty session folder: \(folder.lastPathComponent)")
     }
@@ -3300,6 +3304,7 @@ final class CoordinatorController: ObservableObject {
         chatForwarded = messages.count
         for message in messages[fresh] {
             noteOverlayChat(message)
+            SessionLibrary.shared.publicChat(id: message.id, from: message.isOutgoing ? "You" : message.senderName, text: message.content, at: message.timestamp, isPrivate: message.isPrivateForRecording)
             guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
             recorder.appendChat(ChatLogEntry(
                 id: message.id,
@@ -3574,8 +3579,11 @@ final class CoordinatorController: ObservableObject {
 
     /// Finishes the tape, adopts the clip marks and closes the take's
     /// session. Returns the saved file's path.
-    func finishTake() async -> String? {
+    func finishTake(endsSession: Bool = true) async -> String? {
         let saved = await sessionRun.stopTake(.recordTake)
+        // A Stage take that ends while the session goes on keeps the session's folder, clock and row.
+        if !endsSession, sessionMode == .stage { return saved }
+        if let folder = sessionFolder, FileManager.default.fileExists(atPath: folder.path), !SessionFolderRules.isEffectivelyEmpty(folder) { SessionLibrary.shared.sessionEnded(folder: folder) }
         discardEmptySessionFolder()
         announceFinished(sessionFolder)
         sessionFolder = nil

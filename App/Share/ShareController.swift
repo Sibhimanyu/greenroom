@@ -623,6 +623,8 @@ final class ShareController: ObservableObject {
 
     /// The library's row for a folder on this Mac (this Mac's own record first, then the folder's key), nil when none.
     func libraryRow(forFolder path: String, rows: [AccountRules.Row]) -> AccountRules.Row? {
+        // The id the folder stores (its session.json `library`) is the join; the guesses below are for folders that have none (one-truth Phase A).
+        if let linked = SessionLibraryRules.row(for: SessionMetadata.load(in: URL(fileURLWithPath: path)).library, in: rows) { return linked }
         let infos = rows.map(AccountRules.info)
         let id = CloudMerge.row(forFolder: (path as NSString).lastPathComponent, recordSessionID: record(for: path)?.sessionID,
                                 receivedSessionID: receivedRecord(forFolder: path)?.sessionID, in: infos)?.id

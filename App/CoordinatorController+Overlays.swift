@@ -21,6 +21,7 @@ extension CoordinatorController {
             guard let self else { return }
             let name = self.zoomChatClient.meetingRoster().first(where: { $0.id == userID })?.name ?? "Someone"
             let id = UUID().uuidString
+            SessionLibrary.shared.zoomReaction(emoji: glyph, from: name)
             // R63.3: kept for the take's Timeline whether or not the overlay is on; the recorder stamps the position.
             if let recorder = self.recorder, recorder.isRecording, recorder.recordsReactions {
                 recorder.appendReaction(ReactionLogEntry(id: id, sender: name, glyph: glyph, time: Date(), positionMs: 0))

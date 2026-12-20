@@ -101,6 +101,10 @@ extension CoordinatorController: MeetingStartHost {
         holdSessionFolder(SessionFolders.uniqueSessionFolder(
             named: SessionFolders.sessionFolderName(className: className, started: startedAt),
             in: SessionFolders.recordingsDirectory), startedAt: startedAt)
+        // The session is in the account from its start (one-truth Phase A): the folder is made now, the row too when someone is signed in.
+        if let folder = sessionFolder {
+            SessionLibrary.shared.sessionBegan(folder: folder, mode: .meeting, typedTitle: SessionFolders.sanitizedClassName(className), startedAt: startedAt)
+        }
     }
 
     func showStartOnIsland() { beginStartOnIsland() }

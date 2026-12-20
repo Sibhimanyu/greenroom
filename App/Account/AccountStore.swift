@@ -20,9 +20,16 @@ final class AccountStore: ObservableObject {
         /// The browser is open; `code` is what the link page shows, to compare.
         case signingIn(code: String)
         case signedIn(AccountRules.Profile)
+
+        var isSignedInValue: Bool { if case .signedIn = self { return true }; return false }
     }
 
-    @Published private(set) var state: State = .signedOut
+    @Published private(set) var state: State = .signedOut {
+        didSet {
+            // Signed in (at launch or just now): leftover events go out and sessions made while signed out are offered to the account (one-truth Phase A).
+            if case .signedIn = state, !oldValue.isSignedInValue { Task { @MainActor in SessionLibrary.shared.accountReady() } }
+        }
+    }
     /// One plain sentence when the last sign-in or sign-out did not work.
     @Published private(set) var problem: String?
     /// The sign-in page this Mac opened, kept so the Account tab can offer it again (copy, or another browser) when the hand-off to the browser fails.

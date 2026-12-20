@@ -19,12 +19,26 @@ final class LibraryClient: ObservableObject {
 
     private let service: ServiceClient
     private let isSignedIn: () -> Bool
+    /// Where the account's rows are kept between launches (`Application Support/Greenroom/library-cache.json`), so the grid works offline and
+    /// signed out. Nil in the tests.
+    private let cacheURL: URL?
     /// `LibraryClient.shared` (in LibraryClient+Shared.swift) is the app's; the tests pass a fake-backed service.
-    init(service: ServiceClient, isSignedIn: @escaping () -> Bool) {
+    init(service: ServiceClient, isSignedIn: @escaping () -> Bool, cacheURL: URL? = nil) {
         self.service = service
         self.isSignedIn = isSignedIn
+        self.cacheURL = cacheURL
+        if let cacheURL, let data = try? Data(contentsOf: cacheURL) {
+            cached = SessionLibraryRules.restore(data)
+        }
     }
 
+    /// The rows last saved on this Mac. The grid uses them while the live list has not come (offline, signed out, just launched).
+    @Published private(set) var cached: [AccountRules.Row] = []
+
+    /// What the grid draws: the live rows once the list has come, else the cache.
+    var gridRows: [AccountRules.Row] { loaded && listProblem == nil ? rows : (rows.isEmpty ? cached : rows) }
+
+    /// Signing out empties what is live; the cache stays, so this Mac's own sessions still show their account state.
     func clear() { sharedRows = []; rows = []; loaded = false; listProblem = nil; saveProblem = nil }
 
     func refresh() async {
@@ -38,6 +52,11 @@ final class LibraryClient: ObservableObject {
             self.rows = rows
             sharedRows = AccountRules.sharedWithMe(rows)
             loaded = true
+            cached = rows
+            if let cacheURL, let data = SessionLibraryRules.cache(rows) {
+                try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: cacheURL, options: .atomic)
+            }
         }
     }
 
@@ -90,5 +109,51 @@ final class LibraryClient: ObservableObject {
             break
         }
         saveProblem = "The last session was not saved to your account."
+    }
+
+    // MARK: Every mode makes its row at its start (one-truth Phase A)
+
+    enum RowResult: Equatable {
+        /// The account has it (id from the service).
+        case made(id: String)
+        /// Not signed in, or the service did not take it: queue it.
+        case notNow
+    }
+
+    /// A session with no room (Meeting, Record) has begun: its row is made now, idempotent by key. `ended` finishes it.
+    func makeRow(key: String, title: String, started: Date, ended: Date? = nil, mode: SessionLibraryRules.Mode) async -> RowResult {
+        guard isSignedIn() else { return .notNow }
+        let body = ended.flatMap { SessionLibraryRules.endBody(key: key, title: title, started: started, ended: $0, mode: mode) }
+            ?? SessionLibraryRules.startBody(key: key, title: title, started: started, mode: mode)
+        guard let body else { return .notNow }
+        guard case .ok(let data) = await service.call("/api/library/sessions", method: "POST", json: body), let saved = SessionLibraryRules.decodeSaved(data) else { return .notNow }
+        return .made(id: saved.id)
+    }
+
+    /// A Stage session's room row (made by `saveStarted`) answers with its id too.
+    func makeRoomRow(code: String, hostKey: String, title: String, started: Date) async -> RowResult {
+        guard isSignedIn(), let body = AccountRules.startBody(code: code, title: title, started: started) else { return .notNow }
+        guard case .ok(let data) = await service.call("/api/library/sessions", method: "POST", json: body, hostKey: hostKey), let saved = SessionLibraryRules.decodeSaved(data) else { return .notNow }
+        return .made(id: saved.id)
+    }
+
+    /// An empty session was removed from this Mac: its row goes too (only an empty roomless one; the service refuses anything else).
+    func discardRow(id: String) async -> Bool {
+        guard isSignedIn() else { return false }
+        switch await service.call("/api/library/sessions/" + id + "/discard", method: "POST", json: Data("{}".utf8)) {
+        case .ok: return true
+        case .refused(let status, _): return (400..<500).contains(status)   // refused for good: nothing to retry
+        default: return false
+        }
+    }
+
+    /// One ledger event of an owned session. The status tells the caller whether to keep it (`SessionLibraryRules.settles`).
+    func postEvent(rowID: String, item: SessionLibraryRules.Item) async -> Int? {
+        guard isSignedIn(), let body = SessionLibraryRules.eventBody(item) else { return nil }
+        switch await service.call("/api/library/sessions/" + rowID + "/event", method: "POST", json: body) {
+        case .ok: return 200
+        case .refused(let status, _): return status
+        case .signedOut, .unreachable: return nil
+        }
     }
 }

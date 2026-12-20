@@ -427,6 +427,7 @@ struct RemoteSession: Equatable, Identifiable {
     var ownerName: String
     var status: CloudStatus
     var canEdit: Bool
+    var mode: SessionLibraryRules.Mode?
 
     static let cloudPrefix = "cloud:"
     static let sharedPrefix = "shared:"
@@ -445,6 +446,7 @@ struct LibraryRowInfo: Equatable {
     var cloud: CloudInfo?
     var sharedCount: Int
     var isOpen = false
+    var mode: SessionLibraryRules.Mode?
 }
 
 enum CloudMerge {
@@ -500,7 +502,7 @@ enum CloudMerge {
                     var s = CloudStatus()
                     s.onThisMac = false; s.inCloud = false; s.isOwner = true; s.sharedWith = r.sharedCount; s.noRecording = true; s.isLive = r.isOpen
                     out.append(.init(id: RemoteSession.cloudPrefix + r.id, rowID: r.id, title: r.title, date: r.started,
-                                     lengthSeconds: nil, ownerName: r.ownerName, status: s, canEdit: true))
+                                     lengthSeconds: nil, ownerName: r.ownerName, status: s, canEdit: true, mode: r.mode))
                     continue
                 }
                 // A package that has not started uploading yet has nothing to open here.
@@ -510,12 +512,12 @@ enum CloudMerge {
                 s.remote = c.state; s.remotePercent = c.percent
                 s.uploading = uploading[r.id] ?? (!c.ready && c.state == .uploading ? Double(c.percent ?? 0) / 100 : nil)
                 out.append(.init(id: RemoteSession.cloudPrefix + r.id, rowID: r.id, title: r.title, date: r.started,
-                                 lengthSeconds: c.lengthSeconds, ownerName: r.ownerName, status: s, canEdit: true))
+                                 lengthSeconds: c.lengthSeconds, ownerName: r.ownerName, status: s, canEdit: true, mode: r.mode))
             } else {
                 var s = CloudStatus()
                 s.onThisMac = false; s.inCloud = r.hasPackage; s.isOwner = false; s.sharedWithMe = true; s.canEdit = r.canEdit; s.versions = r.cloud?.versions ?? 0
                 out.append(.init(id: RemoteSession.sharedPrefix + r.id, rowID: r.id, title: r.title, date: r.started,
-                                 lengthSeconds: r.cloud?.lengthSeconds, ownerName: r.ownerName, status: s, canEdit: r.canEdit))
+                                 lengthSeconds: r.cloud?.lengthSeconds, ownerName: r.ownerName, status: s, canEdit: r.canEdit, mode: r.mode))
             }
         }
         return out

@@ -77,6 +77,8 @@ extension CoordinatorController: SessionRunHost {
     }
 
     func takeIsRolling(wantsMeetingAudio: Bool) {
+        SessionLibrary.shared.takeClock = { [weak self] in self?.recorder?.elapsedMilliseconds }
+        SessionLibrary.shared.takeBegan()
         refreshSoundRoutes()
         if let recorder { startLayerEvents(recorder) }
         if wantsMeetingAudio, let recorder { startMeetingAudio(for: recorder) }

@@ -1,0 +1,247 @@
+//
+//  SessionLibraryRules.swift
+//  Greenroom
+//
+//  Phase A of one-truth (docs/specs/session-ledger.md L12, accounts.md A10): every session, in every mode, is a row in the account from the
+//  moment it starts. The pure parts of that: the link a folder keeps to its row, the bodies of the calls, the events the Mac sends (public Zoom
+//  chat, Zoom reactions counted per second, clips), the queue of sessions that could not be added yet and the sheet that adds them, and the
+//  join of library rows to folders by that link. Foundation only; the tests compile this file as it is. The network and the disk are in
+//  `SessionLibrary` and `LibraryClient`.
+//
+import Foundation
+
+/// `library` in a folder's session.json: the row this folder is, its key (the Mac's folder key, `l:<key>` on the service), and the revision last seen.
+struct LibraryLink: Codable, Equatable {
+    var id: String
+    var key: String
+    var rev: Int?
+}
+
+enum SessionLibraryRules {
+
+    // MARK: Modes
+
+    /// The three ways a session starts (`LibSession.mode`). The Home tabs: Meeting, Stage, Record.
+    enum Mode: String, CaseIterable, Equatable {
+        case meeting, stage, record
+
+        /// The word on a card and on the web.
+        var label: String {
+            switch self {
+            case .meeting: return "Meeting"
+            case .stage: return "Stage"
+            case .record: return "Recording"
+            }
+        }
+
+        /// From what a folder says about itself: `mode` ("meeting" | "record" | "stage"), else `kind`, else a meeting.
+        static func of(mode: String?, kind: String?) -> Mode {
+            if let mode, let m = Mode(rawValue: mode) { return m }
+            switch kind {
+            case "stage", "screen": return .stage
+            case "recording": return .record
+            default: return .meeting
+            }
+        }
+
+        /// The service's `mode` of a library row; nil when it says none we know.
+        static func ofRow(_ raw: String?) -> Mode? { raw.flatMap { Mode(rawValue: $0) } }
+    }
+
+    // MARK: Making and ending the row (roomless: Meeting and Record)
+
+    /// `POST /api/library/sessions` with no code: the row of a session that has no room, made at its start. Idempotent by `key` on the service.
+    static func startBody(key: String, title: String, started: Date, mode: Mode) -> Data? {
+        let o: [String: Any] = ["key": key, "title": String(title.prefix(80)), "started": ms(started), "mode": mode.rawValue]
+        return try? JSONSerialization.data(withJSONObject: o)
+    }
+
+    /// The same call with the end, when the session ends.
+    static func endBody(key: String, title: String, started: Date, ended: Date, mode: Mode) -> Data? {
+        let o: [String: Any] = ["key": key, "title": String(title.prefix(80)), "started": ms(started), "ended": ms(max(ended, started.addingTimeInterval(0.001))), "mode": mode.rawValue]
+        return try? JSONSerialization.data(withJSONObject: o)
+    }
+
+    static func ms(_ d: Date) -> Int { Int(d.timeIntervalSince1970 * 1000) }
+
+    /// `{id, open}` of a save's answer; nil when it carries no row id.
+    static func decodeSaved(_ data: Data) -> (id: String, open: Bool)? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = o["id"] as? String, !id.isEmpty else { return nil }
+        return (id, o["open"] as? Bool ?? false)
+    }
+
+    // MARK: Events (session-ledger.md L12)
+
+    /// One event waiting to reach the service, as the outbox file keeps it (one JSON line each, oldest first). `at` is this Mac's clock when it
+    /// happened; `takeNo` and `takeMs` only while a recording ran (a chat line before the first take has neither).
+    struct Item: Codable, Equatable {
+        var cid: String
+        /// `chat`, `zreaction` or `clip`.
+        var kind: String
+        var at: Int64
+        var takeNo: Int?
+        var takeMs: Int?
+        var endMs: Int?
+        /// The kind's own fields as JSON text (`{from, text}`, `{emoji, sec, n}`, `{id, at}`).
+        var dataJSON: String
+    }
+
+    /// The most the outbox keeps (a long meeting's chat); the oldest go first.
+    static let maxOutbox = 2000
+
+    static func appended(_ outbox: [Item], _ new: [Item]) -> [Item] { Array((outbox + new).suffix(maxOutbox)) }
+
+    private static func json(_ o: [String: Any]) -> String {
+        (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    /// Public Zoom chat only: a private message is never made into an item (it stays on this Mac).
+    static func chatItem(cid: String, from: String, text: String, at: Date, take: (no: Int, ms: Int)?, isPrivate: Bool) -> Item? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isPrivate, !words.isEmpty else { return nil }
+        return Item(cid: cid, kind: "chat", at: Int64(ms(at)), takeNo: take?.no, takeMs: take?.ms, endMs: nil,
+                    dataJSON: json(["from": String(from.prefix(80)), "text": String(words.prefix(2000))]))
+    }
+
+    static func clipItem(cid: String, clipID: String, markedAt: Date, takeNo: Int, startMs: Int, endMs: Int) -> Item? {
+        guard endMs > startMs, takeNo >= 1 else { return nil }
+        return Item(cid: cid, kind: "clip", at: Int64(ms(markedAt)), takeNo: takeNo, takeMs: max(0, startMs), endMs: endMs,
+                    dataJSON: json(["id": clipID, "at": ms(markedAt)]))
+    }
+
+    /// `POST /api/library/sessions/<id>/event`.
+    static func eventBody(_ item: Item) -> Data? {
+        var o: [String: Any] = ["cid": item.cid, "kind": item.kind, "at": item.at]
+        if let n = item.takeNo { o["take_no"] = max(1, n) }
+        if let t = item.takeMs { o["take_ms"] = max(0, t) }
+        if let e = item.endMs { o["end_ms"] = max(0, e) }
+        if let d = item.dataJSON.data(using: .utf8), let data = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { o["data"] = data }
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+
+    /// An answer that finishes an item: stored, already stored, or refused for good (it would never go through).
+    static func settles(status: Int) -> Bool { [200, 201, 400, 403, 404, 429].contains(status) }
+
+    /// Zoom reactions are counted, not stored per tap: one item per second per emoji carrying the count so far, each send a newer version of it
+    /// on the service. `add` returns the item for this tap (a new cid each time, so a retry of the SAME send never doubles it).
+    struct ReactionCounter {
+        private var counts: [String: Int] = [:]
+        private var order: [String] = []
+        private let keep = 120
+
+        mutating func add(emoji: String, at: Date, take: (no: Int, ms: Int)?, cid: String) -> Item? {
+            let glyph = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !glyph.isEmpty, glyph.count <= 8 else { return nil }
+            let sec = Int(at.timeIntervalSince1970)
+            let key = "\(sec)|\(glyph)"
+            if counts[key] == nil { order.append(key); if order.count > keep { counts[order.removeFirst()] = nil } }
+            let n = (counts[key] ?? 0) + 1
+            counts[key] = n
+            return Item(cid: cid, kind: "zreaction", at: Int64(sec * 1000), takeNo: take?.no, takeMs: take?.ms, endMs: nil,
+                        dataJSON: json(["emoji": glyph, "sec": sec, "n": n]))
+        }
+    }
+
+    static func encodeOutbox(_ items: [Item]) -> String {
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+        return items.compactMap { (try? e.encode($0)).flatMap { String(data: $0, encoding: .utf8) } }.joined(separator: "\n") + (items.isEmpty ? "" : "\n")
+    }
+
+    /// A missing or half-written file is what could be read of it.
+    static func decodeOutbox(_ text: String) -> [Item] {
+        text.split(separator: "\n").compactMap { $0.data(using: .utf8).flatMap { try? JSONDecoder().decode(Item.self, from: $0) } }
+    }
+
+    // MARK: The session-level files (what happened outside any recording)
+
+    /// A line of the session folder's own `chat.jsonl` / `reactions.jsonl`.
+    struct OutsideLine: Codable, Equatable {
+        var at: Int64
+        var from: String
+        var text: String
+    }
+
+    static func outsideChatLine(from: String, text: String, at: Date, isPrivate: Bool) -> Data? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isPrivate, !words.isEmpty else { return nil }
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+        return try? e.encode(OutsideLine(at: Int64(ms(at)), from: from, text: words))
+    }
+
+    static func outsideReactionLine(emoji: String, from: String, at: Date) -> Data? {
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+        return try? e.encode(OutsideLine(at: Int64(ms(at)), from: from, text: emoji))
+    }
+
+    // MARK: Sessions waiting to be added (signed out, or the call failed)
+
+    /// A session this Mac made that the account does not have yet. The queue file keeps these across launches.
+    struct Pending: Codable, Equatable, Identifiable {
+        var path: String
+        var key: String
+        var title: String
+        var started: Date
+        var ended: Date?
+        var mode: String
+        var id: String { path }
+    }
+
+    static func queueAdding(_ queue: [Pending], _ p: Pending) -> [Pending] {
+        var q = queue.filter { $0.path != p.path }
+        q.append(p)
+        return q
+    }
+
+    static func queueRemoving(_ queue: [Pending], paths: Set<String>) -> [Pending] { queue.filter { !paths.contains($0.path) } }
+
+    /// The sheet's words, as the owner chose them.
+    static func sheetTitle(count: Int) -> String { "Add \(count) session\(count == 1 ? "" : "s") from this Mac to your account" }
+    static let sheetBody = "They are on this Mac only for now. Add them to see them on the web and on your other Macs. Any you leave unticked stay only on this Mac, and you will not be asked again."
+
+    /// What the sheet's answer does: the ticked ones are added, the unticked are marked local-only (never asked again).
+    static func partition(_ queue: [Pending], ticked: Set<String>) -> (add: [Pending], localOnly: [Pending]) {
+        (queue.filter { ticked.contains($0.id) }, queue.filter { !ticked.contains($0.id) })
+    }
+
+    /// The sheet is offered when someone is signed in and at least one session waits.
+    static func offersSheet(signedIn: Bool, queue: [Pending]) -> Bool { signedIn && !queue.isEmpty }
+
+    // MARK: Folders and rows
+
+    /// The library row a folder is, by the id its session.json stores; nil when the folder has none (the older matching then applies).
+    static func row(for link: LibraryLink?, in rows: [AccountRules.Row]) -> AccountRules.Row? {
+        guard let link, !link.id.isEmpty else { return nil }
+        return rows.first { $0.id == link.id }
+    }
+
+    /// The grid's cache of the account's rows (so the grid still works offline), as JSON text.
+    struct CachedRow: Codable, Equatable {
+        var id: String, title: String, started: Double, ended: Double?, ownerName: String, mine: Bool, youtubeID: String
+        var hasPackage: Bool, canEdit: Bool, sharedCount: Int, isOpen: Bool, endedUnexpectedly: Bool, localKey: String, mode: String?
+        var cloudKey: String?, cloudReady: Bool?, cloudLength: Double?, cloudVersions: Int?
+    }
+
+    static func cache(_ rows: [AccountRules.Row]) -> Data? {
+        let list = rows.map { r in
+            CachedRow(id: r.id, title: r.title, started: r.started.timeIntervalSince1970, ended: r.ended?.timeIntervalSince1970, ownerName: r.ownerName,
+                      mine: r.mine, youtubeID: r.youtubeID, hasPackage: r.hasPackage, canEdit: r.canEdit, sharedCount: r.sharedCount, isOpen: r.isOpen,
+                      endedUnexpectedly: r.endedUnexpectedly, localKey: r.localKey, mode: r.mode?.rawValue, cloudKey: r.cloud?.key, cloudReady: r.cloud?.ready,
+                      cloudLength: r.cloud?.lengthSeconds, cloudVersions: r.cloud?.versions)
+        }
+        return try? JSONEncoder().encode(list)
+    }
+
+    static func restore(_ data: Data) -> [AccountRules.Row] {
+        guard let list = try? JSONDecoder().decode([CachedRow].self, from: data) else { return [] }
+        return list.map { c in
+            var r = AccountRules.Row(id: c.id, title: c.title, started: Date(timeIntervalSince1970: c.started), ownerName: c.ownerName, mine: c.mine,
+                                     youtubeID: c.youtubeID, hasPackage: c.hasPackage, canEdit: c.canEdit, cloud: nil, sharedCount: c.sharedCount, edit: nil,
+                                     ended: c.ended.map { Date(timeIntervalSince1970: $0) }, isOpen: c.isOpen, endedUnexpectedly: c.endedUnexpectedly, localKey: c.localKey)
+            r.mode = c.mode.flatMap { Mode(rawValue: $0) }
+            if let key = c.cloudKey {
+                r.cloud = CloudInfo(key: key, folderID: "", ready: c.cloudReady ?? false, size: 0, lengthSeconds: c.cloudLength, updated: nil, versions: c.cloudVersions ?? 0)
+            }
+            return r
+        }
+    }
+}

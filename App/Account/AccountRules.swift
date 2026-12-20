@@ -111,7 +111,7 @@ enum AccountRules {
     /// The record of a session that has just BEGUN (session-ledger.md L10): the same call as the ended one with no `ended`, so the account lists it from the
     /// start. The service finds the same row again when End session sends the same `code` and `started`.
     static func startBody(code: String, title: String, started: Date) -> Data? {
-        let o: [String: Any] = ["code": code, "title": String(title.prefix(80)), "started": Int(started.timeIntervalSince1970 * 1000)]
+        let o: [String: Any] = ["mode": "stage", "code": code, "title": String(title.prefix(80)), "started": Int(started.timeIntervalSince1970 * 1000)]
         return try? JSONSerialization.data(withJSONObject: o)
     }
 
@@ -176,6 +176,8 @@ enum AccountRules {
         var endedUnexpectedly = false
         /// The Mac's own key for a session added from this Mac without a room (the service's `l:` prefix removed); "" for the rest.
         var localKey = ""
+        /// Meeting, Stage or Recording (the service's `mode`); nil from a service that does not say.
+        var mode: SessionLibraryRules.Mode?
     }
 
     static func cloudInfo(_ v: Any?) -> CloudInfo? {
@@ -193,7 +195,7 @@ enum AccountRules {
 
     static func info(_ r: Row) -> LibraryRowInfo {
         LibraryRowInfo(id: r.id, title: r.title, started: r.started, ownerName: r.ownerName, mine: r.mine, hasPackage: r.hasPackage,
-                       canEdit: r.canEdit, cloud: r.cloud, sharedCount: r.sharedCount, isOpen: r.isOpen)
+                       canEdit: r.canEdit, cloud: r.cloud, sharedCount: r.sharedCount, isOpen: r.isOpen, mode: r.mode)
     }
 
     static func decodeList(_ data: Data) -> [Row]? {
@@ -207,7 +209,8 @@ enum AccountRules {
                        sharedCount: r["sharedCount"] as? Int ?? 0, edit: CarrierRules.decodeEdit(r["edit"]),
                        ended: (r["ended"] as? Double ?? Double(r["ended"] as? Int ?? 0)) > 0 ? date(r["ended"]) : nil,
                        isOpen: r["open"] as? Bool ?? false, endedUnexpectedly: r["endedUnexpectedly"] as? Bool ?? false,
-                       localKey: ((r["sessionKey"] as? String) ?? "").hasPrefix("l:") ? String(((r["sessionKey"] as? String) ?? "").dropFirst(2)) : "")
+                       localKey: ((r["sessionKey"] as? String) ?? "").hasPrefix("l:") ? String(((r["sessionKey"] as? String) ?? "").dropFirst(2)) : "",
+                       mode: SessionLibraryRules.Mode.ofRow(r["mode"] as? String))
         }
     }
 

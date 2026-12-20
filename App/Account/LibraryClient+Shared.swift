@@ -8,5 +8,6 @@
 import Foundation
 
 extension LibraryClient {
-    static let shared = LibraryClient(service: AccountStore.shared.service, isSignedIn: { AccountStore.shared.isSignedIn })
+    static let shared = LibraryClient(service: AccountStore.shared.service, isSignedIn: { AccountStore.shared.isSignedIn },
+                                       cacheURL: SessionLibrary.supportFolder.appendingPathComponent("library-cache.json"))
 }

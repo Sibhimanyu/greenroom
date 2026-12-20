@@ -266,7 +266,13 @@ final class QuestionsService: ObservableObject {
     private func listFromStart(code: String, key: String) {
         guard AccountStore.shared.isSignedIn, let started = openedAt else { return }
         let name = title
-        Task { await LibraryClient.shared.saveStarted(code: code, hostKey: key, title: name, started: started) }
+        Task {
+            // The row's id goes into the session folder's session.json (one-truth Phase A), so the grid joins by it.
+            switch await LibraryClient.shared.makeRoomRow(code: code, hostKey: key, title: name, started: started) {
+            case .made(let id): SessionLibrary.shared.roomRowMade(id: id); await LibraryClient.shared.refresh()
+            case .notNow: break
+            }
+        }
     }
 
     private func reset() {

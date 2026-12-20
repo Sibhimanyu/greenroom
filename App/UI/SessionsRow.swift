@@ -73,8 +73,8 @@ struct SessionRow<Menu: View>: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(card.isRemote
-                     ? (card.remoteOwner.isEmpty ? SessionsFormat.time(card.date) : "\(card.remoteOwner) \u{00B7} \(SessionsFormat.time(card.date))")
-                     : "\(card.kind.label) \u{00B7} \(SessionsFormat.time(card.date))")
+                     ? ([card.modeLabel, card.remoteOwner, SessionsFormat.time(card.date)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                     : "\(card.modeLabel) \u{00B7} \(SessionsFormat.time(card.date))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 6)

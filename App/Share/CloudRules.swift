@@ -43,6 +43,8 @@ struct CloudStatus: Equatable, Hashable {
     var noRecording = false
     /// That session is still running (started on a signed-in Mac and not ended).
     var isLive = false
+    /// The account has a row for this session (mine): Delete everywhere trashes it, with or without a cloud copy.
+    var inLibrary = false
 }
 
 enum CloudPresence: Equatable {
@@ -245,7 +247,7 @@ enum CloudRules {
             // Freeing the space is only safe when the cloud has everything this Mac has.
             add(.removeFromMac, s.changedSinceUpload && s.isOwner ? changedReason : nil)
         }
-        if s.isOwner, s.inCloud || uploading || s.remote.isStopped {
+        if s.isOwner, s.inCloud || uploading || s.remote.isStopped || s.inLibrary {
             add(.deleteEverywhere, c.signedIn ? nil : signInReason)
         }
         return out
@@ -270,10 +272,11 @@ enum CloudRules {
 
     static func deleteEverywhereTitle(_ title: String) -> String { "Delete \u{201C}\(title)\u{201D} everywhere?" }
 
+    /// The same words as the web (library-sync.md): the session is trashed for 30 days, then purged, on every Mac too. `onThisMac` no
+    /// longer changes them: the folder here goes to the Finder Trash either way.
     static func deleteEverywhereMessage(onThisMac: Bool, sharedWith: Int) -> String {
-        var text = "This deletes the cloud copy from your WorkDrive and takes it out of your library."
-        if sharedWith > 0 { text += " \(CloudWords.people(sharedWith).prefix(1).uppercased() + CloudWords.people(sharedWith).dropFirst()) lose\(sharedWith == 1 ? "s" : "") access. Copies they already downloaded stay with them." }
-        text += onThisMac ? " The session on this Mac is not touched." : " There is no copy on this Mac, so it cannot be brought back."
+        var text = LibrarySyncRules.deleteMessage
+        if sharedWith > 0 { text += " \(CloudWords.people(sharedWith).prefix(1).uppercased() + CloudWords.people(sharedWith).dropFirst()) lose\(sharedWith == 1 ? "s" : "") access at once." }
         return text
     }
 
@@ -281,7 +284,7 @@ enum CloudRules {
 
     static let autoSaveKey = "saveNewSessionsToCloud"
 
-    /// "Save new sessions to the cloud automatically" (off by default): whether a session that has just ended goes up on its own.
+    /// "Save new sessions to the cloud automatically" (on by default since library-sync.md): whether a session that has just ended goes up on its own.
     static func shouldAutoSave(setting: Bool, context c: CloudContext, alreadyInCloud: Bool, isOwnSession: Bool) -> Bool {
         setting && isOwnSession && !alreadyInCloud && accountReason(c) == nil
     }
@@ -468,6 +471,7 @@ enum CloudMerge {
         s.problem = problem
         s.changedSinceUpload = changedSinceUpload
         if let row {
+            s.inLibrary = row.mine
             s.isOwner = row.mine
             s.sharedWithMe = !row.mine
             s.canEdit = !row.mine && row.canEdit

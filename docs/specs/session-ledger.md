@@ -211,6 +211,21 @@ come back as strings (`'true'`). No transactions (insert-only versions, last-wri
 - **The web reads the ledger for every take.** The session answer gains `chat` (`[{id, from, text, at, takeNo, take}]`, `take` in whole seconds or null outside a recording), `takes` (`[{no, clips, questions}]`), and its `recording.clips` and `recording.questions` come from the ledger's first take when the ledger has any, else from `LibSession.timeline`. The snapshot is still written for one release, then retired (L5).
 - **Mac.** The session folder is made at session start for Meeting, Stage and Record (not at the first recording). `session.json` keeps `library: {id, key, rev}` once the row is made. Things outside any recording go to the session folder's own `chat.jsonl` and `reactions.jsonl` (public only). Events wait in `library.outbox.jsonl` in the folder and are replayed at launch and sign-in. An empty session (nothing at all) is still removed, with its row.
 
+## L13 Library sync: rename, delete everywhere, Recently deleted, auto upload (one-truth Phase C; built locally on `sibhimanyu/crew-v2-pc-mac`, not deployed, not tried against the real service)
+
+Server contract (built by the server agent): `rev` on every row; `PATCH /api/library/sessions/<id> {title, baseRev, cid}` (409 carries the newer title and rev); `POST .../trash`, `POST .../restore`, `DELETE` (only a trashed row); `GET ?trashed=1` (own rows, with `trashed` and `purgeAt`); `POST /api/library/merge-duplicates`; `cid` dedupe.
+
+Mac:
+- **Rename** writes `session.json` and sends PATCH with the folder's `library.rev` as `baseRev` through `library-outbox.jsonl`. A refresh rewrites the title when the row's rev is newer (unless a rename of ours still waits). A 409 takes the server's title and says "Renamed elsewhere to ...".
+- **Delete everywhere** (one Delete): confirm "Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too." -> trash through the outbox, the folder to the Finder Trash (its Trash path is remembered so Restore puts it back when still there). No row or not signed in: the folder only goes to the Trash. "Remove from this Mac" and a take's Move to Trash are unchanged.
+- **Recently deleted**: a sidebar item under Sessions (signed in and N > 0), Restore / Delete now, data from `?trashed=1`, cached.
+- **Another Mac**: acts only on a row it has SEEN in the trashed list (never a merely missing one), never on a live row or the running session.
+- **Outbox**: rename, trash, restore, each with a cid; replays at launch, at sign-in, when the network returns; an item is dropped after a 4xx other than 409/429.
+- **Auto upload**: on by default (switch in Settings > Account > WorkDrive); never while recording; waits for power and Wi-Fi/cable; checks free WorkDrive space; stops with "WorkDrive is full".
+- **Migration** once per install when signed in: a folder without `library.id` takes it from `shares.json` sessionID, then the cloud key, then `rowCovering`; then `merge-duplicates` once and a refresh.
+- `CarrierRules.createBody` sends `sessionId` (the folder's library id) and `started`.
+- Not done: the "Remove the cloud video" wording on the Mac, a live read of WorkDrive free space.
+
 ## Phases
 
 1. **Built (this branch).** Ledger module (`ledger.js`, `ledger-rules.js`), the three tables, notes and crew messages on the ledger (same calls and shapes

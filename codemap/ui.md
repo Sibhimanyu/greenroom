@@ -240,3 +240,5 @@ Record is `MeetingMode.record` (enum in `App/Settings/MeetingMode.swift`; `.crea
 ## Modes on cards and the adoption sheet (one-truth Phase A)
 
 `SessionKind.modeLabel` (Meeting / Recording / Stage) is what `SessionsRow`, `KindBadge` and the page's header line say; a cloud-only or shared card takes its mode from its library row (`SessionCardModel.remoteMode`). `AdoptSessionsSheet` (shown by `ContentView` when `SessionLibrary.sheetUp`) is "Add N sessions from this Mac to your account".
+
+Recently deleted: `App/UI/RecentlyDeletedView.swift` (Restore / Delete now, from `LibraryClient.trashed`), reached by a sidebar item in `SessionsSidebar` (only signed in and N > 0; `@AppStorage("sessionsRecentlyDeleted")`, shown by `RecordingsView.layers`). A card's Rename goes through `LibrarySync.rename`.

@@ -1,0 +1,256 @@
+//
+//  LibrarySyncRules.swift
+//  Greenroom
+//
+//  Phase C of one-truth (docs/specs/library-sync.md, session-ledger.md L13): the account's library is the list and this Mac is a working copy.
+//  The pure decisions: whose title is newer (rev), the outbox of library writes (rename, trash, restore) and what each answer does to it, which
+//  folders another Mac must move to the Trash (only rows it has SEEN in the trashed list, never merely missing ones), whether a card is hidden,
+//  where a trashed folder is put back, whether an automatic upload may start now, and how a folder finds its library id once. Foundation only;
+//  the tests compile this file as it is. The network and the disk are in `LibrarySync` and `LibraryClient`.
+//
+import Foundation
+
+enum LibrarySyncRules {
+
+    // MARK: Words
+
+    static let deleteTitle = "Delete this session?"
+    static let deleteMessage = "Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too."
+    static let deleteButton = "Delete everywhere"
+    static let deleteNowMessage = "Delete this session for good? It is removed from every Mac and the cloud, with its recording, questions, notes and chat. This cannot be undone."
+    static let recentlyDeleted = "Recently deleted"
+    static let workDriveFull = "WorkDrive is full"
+    static let autoUploadSwitch = "Save new sessions to the cloud automatically"
+    static let autoUploadHelp = "When a session ends and WorkDrive is connected, its video goes up on its own: never while recording, and only on power and Wi-Fi. Only you can see it until you share it."
+
+    static func renamedElsewhere(_ title: String) -> String { "Renamed elsewhere to \u{201C}\(title)\u{201D}" }
+
+    /// "Deletes on 3 Jan" under a row of Recently deleted.
+    static func deletesLine(_ purgeAt: Date?, calendar: Calendar = .current) -> String {
+        guard let purgeAt else { return "Deletes in 30 days" }
+        let f = DateFormatter(); f.calendar = calendar; f.timeZone = calendar.timeZone; f.dateFormat = "d MMM"
+        return "Deletes on " + f.string(from: purgeAt)
+    }
+
+    /// The sidebar's Recently deleted item: only when signed in and something is in it.
+    static func showsRecentlyDeleted(signedIn: Bool, count: Int) -> Bool { signedIn && count > 0 }
+
+    // MARK: Dates from the service
+
+    static func isoDate(_ v: Any?) -> Date? {
+        guard let s = v as? String, !s.isEmpty else { return nil }
+        let a = ISO8601DateFormatter(); a.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = a.date(from: s) { return d }
+        return ISO8601DateFormatter().date(from: s)
+    }
+
+    // MARK: Revisions
+
+    /// The row has moved on since this folder last saw it.
+    static func isNewer(rowRev: Int, linkRev: Int?) -> Bool { rowRev > (linkRev ?? 0) }
+
+    /// What a refresh writes into a folder's session.json: the row's title and rev, when the row's rev is newer and no rename of this Mac
+    /// still waits in the outbox (that one is about to win).
+    struct FolderState: Equatable {
+        var path: String
+        var link: LibraryLink?
+        var title: String?
+    }
+    struct FolderUpdate: Equatable {
+        var path: String
+        var title: String
+        var rev: Int
+    }
+
+    static func folderUpdates(rows: [AccountRules.Row], folders: [FolderState], outbox: [OutboxItem]) -> [FolderUpdate] {
+        let waiting = Set(outbox.filter { $0.op == .rename }.compactMap(\.id))
+        return folders.compactMap { f in
+            guard let link = f.link, let row = rows.first(where: { $0.id == link.id }), row.mine,
+                  isNewer(rowRev: row.rev, linkRev: link.rev), !waiting.contains(link.id) else { return nil }
+            return FolderUpdate(path: f.path, title: row.title, rev: row.rev)
+        }
+    }
+
+    // MARK: The outbox (library-outbox.jsonl)
+
+    enum Op: String, Codable, Equatable { case rename, trash, restore }
+
+    /// One write that has not reached the service. `cid` lets the service answer a replay with the first answer.
+    struct OutboxItem: Codable, Equatable {
+        var cid: String
+        var op: Op
+        var id: String
+        var title: String?
+        var baseRev: Int?
+    }
+
+    static func rename(cid: String, id: String, title: String, baseRev: Int?) -> OutboxItem { OutboxItem(cid: cid, op: .rename, id: id, title: title, baseRev: baseRev) }
+
+    /// A new write joins the line. A newer rename of the same session replaces the waiting one (keeping the older base). A trash makes waiting
+    /// renames pointless. A trash and a restore of the same session that both still wait cancel each other.
+    static func enqueue(_ box: [OutboxItem], _ new: OutboxItem) -> [OutboxItem] {
+        var out = box
+        switch new.op {
+        case .rename:
+            if let i = out.firstIndex(where: { $0.op == .rename && $0.id == new.id }) {
+                var merged = new; merged.baseRev = out[i].baseRev
+                out[i] = merged
+            } else { out.append(new) }
+        case .trash:
+            if out.contains(where: { $0.op == .restore && $0.id == new.id }) { return out.filter { !($0.op == .restore && $0.id == new.id) } }
+            out.removeAll { $0.op == .rename && $0.id == new.id }
+            if !out.contains(where: { $0.op == .trash && $0.id == new.id }) { out.append(new) }
+        case .restore:
+            if out.contains(where: { $0.op == .trash && $0.id == new.id }) { return out.filter { !($0.op == .trash && $0.id == new.id) } }
+            if !out.contains(where: { $0.op == .restore && $0.id == new.id }) { out.append(new) }
+        }
+        return out
+    }
+
+    /// What the service said to one write.
+    enum Answer: Equatable {
+        /// Taken: the row's new rev (nil when the answer carried none).
+        case done(rev: Int?)
+        /// A rename met a newer title: take it.
+        case conflict(title: String, rev: Int)
+        /// Not now (offline, 5xx, 429, signed out): the item stays and the line stops.
+        case keep
+        /// Refused for good (a 4xx other than 409/429): the item is dropped.
+        case drop
+    }
+
+    /// `status` is nil when nothing came back (offline, signed out).
+    static func answer(status: Int?, body: Data?, op: Op) -> Answer {
+        guard let status else { return .keep }
+        let o = body.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        switch status {
+        case 200...299: return .done(rev: o?["rev"] as? Int)
+        case 409:
+            if op == .rename, let t = o?["title"] as? String { return .conflict(title: t, rev: o?["rev"] as? Int ?? 0) }
+            return .drop
+        case 429: return .keep
+        case 400..<500: return .drop
+        default: return .keep
+        }
+    }
+
+    /// After a write of a session went through, the writes of it that still wait are based on its new rev, or they would all conflict.
+    static func rebased(_ box: [OutboxItem], id: String, rev: Int) -> [OutboxItem] {
+        box.map { var i = $0; if i.id == id, i.op == .rename { i.baseRev = rev }; return i }
+    }
+
+    static func body(for item: OutboxItem) -> Data? {
+        var o: [String: Any] = ["cid": String(item.cid.prefix(40))]
+        if item.op == .rename { o["title"] = String((item.title ?? "").prefix(80)); o["baseRev"] = item.baseRev ?? 0 }
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+
+    /// The path and method of a write.
+    static func request(for item: OutboxItem) -> (path: String, method: String) {
+        let base = "/api/library/sessions/" + item.id
+        switch item.op {
+        case .rename: return (base, "PATCH")
+        case .trash: return (base + "/trash", "POST")
+        case .restore: return (base + "/restore", "POST")
+        }
+    }
+
+    static func encode(_ box: [OutboxItem]) -> String {
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+        return box.compactMap { (try? e.encode($0)).flatMap { String(data: $0, encoding: .utf8) } }.joined(separator: "\n") + (box.isEmpty ? "" : "\n")
+    }
+
+    /// A half-written line is skipped.
+    static func decode(_ text: String) -> [OutboxItem] {
+        text.split(separator: "\n").compactMap { $0.data(using: .utf8).flatMap { try? JSONDecoder().decode(OutboxItem.self, from: $0) } }
+    }
+
+    // MARK: Folders and rows
+
+    struct FolderRef: Equatable {
+        var path: String
+        var linkID: String?
+    }
+
+    /// Folders this Mac moves to the Trash because the owner deleted the session elsewhere. A folder goes only when its row was SEEN in the
+    /// trashed list (`seenTrashed`), is not also live (a restore), and is not busy (the running session). A missing row is never a reason.
+    static func foldersToTrash(seenTrashed: Set<String>, live: Set<String>, folders: [FolderRef], busy: Set<String>, signedIn: Bool) -> [FolderRef] {
+        guard signedIn else { return [] }
+        return folders.filter { f in
+            guard let id = f.linkID, !id.isEmpty else { return false }
+            return seenTrashed.contains(id) && !live.contains(id) && !busy.contains(f.path)
+        }
+    }
+
+    /// A card whose row is trashed is not drawn, even before its folder has moved.
+    static func hidesCard(linkID: String?, seenTrashed: Set<String>, live: Set<String>) -> Bool {
+        guard let linkID, !linkID.isEmpty else { return false }
+        return seenTrashed.contains(linkID) && !live.contains(linkID)
+    }
+
+    /// Restore of a session this Mac moved to the Trash: from where the Finder put it to where it was, when the Trash copy is still there and
+    /// the place is free. Nil: nothing to put back (the web copy comes back; "Download" brings the folder).
+    static func putBack(trashedAt: String?, originalPath: String, exists: (String) -> Bool) -> (from: String, to: String)? {
+        guard let trashedAt, !trashedAt.isEmpty, exists(trashedAt), !exists(originalPath) else { return nil }
+        return (trashedAt, originalPath)
+    }
+
+    // MARK: Auto upload
+
+    struct AutoUploadInput: Equatable {
+        var setting: Bool
+        var signedIn: Bool
+        var connected: Bool
+        var isOwnSession: Bool
+        var alreadyInCloud: Bool
+        var recording: Bool
+        var onPower: Bool
+        var onWiFi: Bool
+        /// Free bytes in the person's WorkDrive; nil when it could not be read (then the upload goes and the first refusal says so).
+        var freeBytes: Int64?
+        var neededBytes: Int64
+    }
+
+    enum AutoUploadDecision: Equatable {
+        case start
+        /// Not this session, or not at all (setting off, signed out, not connected, already up).
+        case never
+        /// Wait and ask again: the reason in plain words.
+        case wait(String)
+        /// Stop with this line ("WorkDrive is full").
+        case stop(String)
+    }
+
+    /// The setting's value: on unless the person turned it off.
+    static func autoUploadOn(stored: Bool?) -> Bool { stored ?? true }
+
+    static func autoUpload(_ i: AutoUploadInput) -> AutoUploadDecision {
+        guard i.setting, i.signedIn, i.connected, i.isOwnSession, !i.alreadyInCloud else { return .never }
+        if i.recording { return .wait("Waiting for the recording to stop") }
+        if !i.onPower { return .wait("Waiting for power") }
+        if !i.onWiFi { return .wait("Waiting for Wi-Fi") }
+        if let free = i.freeBytes, free < i.neededBytes { return .stop(workDriveFull) }
+        return .start
+    }
+
+    /// Bytes an upload of these files needs, with a margin for the manifest and versions.
+    static func neededBytes(fileSizes: [Int64]) -> Int64 {
+        let total = fileSizes.reduce(0, +)
+        return total + max(total / 50, 10_000_000)
+    }
+
+    // MARK: Migration (once per install, signed in)
+
+    /// The library id for a folder that has none: the id its share record names, else the owner's row with its cloud key, else the row that
+    /// covers its time span. Only rows that are the account's own count; nil when nothing matches (the adoption sheet then offers it).
+    static func migrationID(shareSessionID: String?, folderKey: String, coveringID: String?, rows: [AccountRules.Row]) -> String? {
+        let mine = rows.filter(\.mine)
+        if let id = shareSessionID, mine.contains(where: { $0.id == id }) { return id }
+        if !folderKey.isEmpty, let r = mine.first(where: { $0.cloud?.key == folderKey || $0.localKey == folderKey }) { return r.id }
+        if let id = coveringID, mine.contains(where: { $0.id == id }) { return id }
+        return nil
+    }
+
+    /// The migration runs once, when someone is signed in and the list has come.
+    static func shouldMigrate(done: Bool, signedIn: Bool, listLoaded: Bool) -> Bool { !done && signedIn && listLoaded }
+}

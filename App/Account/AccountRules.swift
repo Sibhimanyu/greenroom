@@ -178,6 +178,10 @@ enum AccountRules {
         var localKey = ""
         /// Meeting, Stage or Recording (the service's `mode`); nil from a service that does not say.
         var mode: SessionLibraryRules.Mode?
+        /// The row's revision (0 from a service that says none), and, in the trashed list, when it was deleted and when it is purged.
+        var rev = 0
+        var trashed: Date?
+        var purgeAt: Date?
     }
 
     static func cloudInfo(_ v: Any?) -> CloudInfo? {
@@ -202,7 +206,7 @@ enum AccountRules {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let list = o["sessions"] as? [[String: Any]] else { return nil }
         return list.compactMap { r in
             guard let id = r["id"] as? String else { return nil }
-            return Row(id: id, title: (r["title"] as? String) ?? "Untitled session", started: date(r["started"]),
+            var row = Row(id: id, title: (r["title"] as? String) ?? "Untitled session", started: date(r["started"]),
                        ownerName: ((r["owner"] as? [String: Any])?["name"] as? String) ?? "", mine: r["mine"] as? Bool ?? false,
                        youtubeID: r["youtubeId"] as? String ?? "", hasPackage: r["hasPackage"] as? Bool ?? false,
                        canEdit: r["canEdit"] as? Bool ?? false, cloud: cloudInfo(r["cloud"]),
@@ -211,6 +215,10 @@ enum AccountRules {
                        isOpen: r["open"] as? Bool ?? false, endedUnexpectedly: r["endedUnexpectedly"] as? Bool ?? false,
                        localKey: ((r["sessionKey"] as? String) ?? "").hasPrefix("l:") ? String(((r["sessionKey"] as? String) ?? "").dropFirst(2)) : "",
                        mode: SessionLibraryRules.Mode.ofRow(r["mode"] as? String))
+            row.rev = (r["rev"] as? Int) ?? Int((r["rev"] as? Double) ?? 0)
+            row.trashed = LibrarySyncRules.isoDate(r["trashed"])
+            row.purgeAt = LibrarySyncRules.isoDate(r["purgeAt"])
+            return row
         }
     }
 

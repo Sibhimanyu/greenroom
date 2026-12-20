@@ -97,7 +97,11 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
     // MARK: PackageService
 
     func createPackage(key: String, title: String, lengthSeconds: Double?) async throws -> String {
-        let d = try await call("/api/library/packages", method: "POST", json: CarrierRules.createBody(key: key, title: title, lengthSeconds: lengthSeconds))
+        try await createPackage(key: key, title: title, lengthSeconds: lengthSeconds, sessionID: nil, started: nil)
+    }
+
+    func createPackage(key: String, title: String, lengthSeconds: Double?, sessionID: String?, started: Date?) async throws -> String {
+        let d = try await call("/api/library/packages", method: "POST", json: CarrierRules.createBody(key: key, title: title, lengthSeconds: lengthSeconds, sessionID: sessionID, started: started))
         guard let id = CarrierRules.decodeCreated(d) else { throw ShareProblem.other("Greenroom sent an answer this version cannot read.") }
         return id
     }

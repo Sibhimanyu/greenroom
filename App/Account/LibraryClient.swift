@@ -30,13 +30,58 @@ final class LibraryClient: ObservableObject {
         if let cacheURL, let data = try? Data(contentsOf: cacheURL) {
             cached = SessionLibraryRules.restore(data)
         }
+        if let url = trashedCacheURL, let data = try? Data(contentsOf: url) { trashed = SessionLibraryRules.restore(data) }
     }
+
+    /// The account's own deleted sessions (`?trashed=1`), newest first; kept between launches like the rows.
+    @Published private(set) var trashed: [AccountRules.Row] = []
+    /// True once the trashed list has come from the service at least once this launch: only then may another Mac act on it.
+    @Published private(set) var trashedSeen = false
 
     /// The rows last saved on this Mac. The grid uses them while the live list has not come (offline, signed out, just launched).
     @Published private(set) var cached: [AccountRules.Row] = []
 
     /// What the grid draws: the live rows once the list has come, else the cache.
     var gridRows: [AccountRules.Row] { loaded && listProblem == nil ? rows : (rows.isEmpty ? cached : rows) }
+
+    private var trashedCacheURL: URL? { cacheURL?.deletingLastPathComponent().appendingPathComponent("library-trashed-cache.json") }
+
+    /// Reads the deleted list. Only a good answer replaces it and counts as "seen".
+    func refreshTrashed() async {
+        guard isSignedIn(), case .ok(let data) = await service.call("/api/library/sessions?trashed=1"), let list = AccountRules.decodeList(data) else { return }
+        trashed = list
+        trashedSeen = true
+        if let url = trashedCacheURL, let data = SessionLibraryRules.cache(list) { try? data.write(to: url, options: .atomic) }
+    }
+
+    /// One write of the outbox. Nothing came back (offline, signed out) is `keep`.
+    func send(_ item: LibrarySyncRules.OutboxItem) async -> LibrarySyncRules.Answer {
+        guard isSignedIn(), let body = LibrarySyncRules.body(for: item) else { return .keep }
+        let r = LibrarySyncRules.request(for: item)
+        switch await service.call(r.path, method: r.method, json: body) {
+        case .ok(let data): return LibrarySyncRules.answer(status: 200, body: data, op: item.op)
+        case .refused(let status, let data): return LibrarySyncRules.answer(status: status, body: data, op: item.op)
+        case .signedOut, .unreachable: return .keep
+        }
+    }
+
+    /// "Delete now" in Recently deleted: the service purges it for good.
+    func purge(id: String) async -> Bool {
+        guard isSignedIn() else { return false }
+        if case .ok = await service.call("/api/library/sessions/" + id, method: "DELETE") { trashed.removeAll { $0.id == id }; return true }
+        return false
+    }
+
+    /// Once per install: the service merges the account's duplicate rows. Returns how many it merged; nil when it did not answer.
+    func mergeDuplicates() async -> Int? {
+        guard isSignedIn(), case .ok(let data) = await service.call("/api/library/merge-duplicates", method: "POST", json: Data("{}".utf8)) else { return nil }
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["merged"].flatMap { $0 as? [Any] }?.count ?? 0
+    }
+
+    func hideTrashedLocally(id: String) { trashed.removeAll { $0.id == id } }
+
+    /// A delete or restore the person just asked for shows at once, before the service has answered.
+    func hideLocally(id: String) { rows.removeAll { $0.id == id }; cached.removeAll { $0.id == id }; sharedRows.removeAll { $0.id == id } }
 
     /// Signing out empties what is live; the cache stays, so this Mac's own sessions still show their account state.
     func clear() { sharedRows = []; rows = []; loaded = false; listProblem = nil; saveProblem = nil }

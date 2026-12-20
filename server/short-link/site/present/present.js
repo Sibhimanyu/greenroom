@@ -79,8 +79,19 @@
     return w || null;
   }
   // Called from the first click, after the browser check and before anything is sent. True: the flow carries on in the new window.
+  // The room's Room screen mode, asked as soon as a whole code is known (before the click, which must open any window at once).
+  // "share" (the room screen is on the host's Mac or a hop device): this laptop never goes full screen on the big screen, so the
+  // page stays in this tab and no window of its own opens. Unknown (an old service, no answer yet): the own window as before.
+  const peeked = { code: "", mode: null };
+  function peekMode(c) {
+    if (!Rules.isCode(c) || peeked.code === c) return;
+    peeked.code = c; peeked.mode = null;
+    Api.originFor(c).then((o) => { useOrigin(o); return fetch(STAGE + "/" + c + "/mode", { cache: "no-store", signal: timeoutSignal(6000) }); })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (peeked.code === c && j && (j.mode === "share" || j.mode === "room")) peeked.mode = j.mode; }).catch(() => {});
+  }
   function moveToOwnWindow(c, carryOn) {
     if (hereNow()) return false;
+    if (peeked.code === c && peeked.mode === "share") { inTab = true; store.set("gr.intab", "1"); return false; }   // hop device or this Mac: no own window
     const w = openOwnWindow(c);
     if (!w) { inTab = true; store.set("gr.intab", "1"); return false; }   // blocked: keep going here, the Go step warns
     ownWin = w; ownGo = carryOn; busy(el.codeBtn, false); screen("ownwin"); ownListen(c);
@@ -247,7 +258,7 @@
     el.boxes.appendChild(b); boxes.push(b);
   }
   function getCode() { return boxes.map((x) => x.value).join(""); }
-  function syncCode() { el.pcode.value = getCode(); boxes.forEach((x) => x.classList.toggle("has", !!x.value)); el.boxes.classList.remove("bad"); }
+  function syncCode() { el.pcode.value = getCode(); peekMode(Rules.cleanCode(getCode())); boxes.forEach((x) => x.classList.toggle("has", !!x.value)); el.boxes.classList.remove("bad"); }
   function setBox(i, ch) { boxes[i].value = ch; }
   function fillBoxes(str, from) {
     const c = Rules.cleanCode(str);
@@ -304,7 +315,7 @@
   // ---------- the start screen (a tab with a valid code) and the trouble screen (an own window after an error). Pure choice: rules.js startScreen.
   let formChosen = false, startCodeNow = "", troubleCodeNow = "";   // formChosen: the presenter asked for the code form (typed, or "Use a different code")
   function showStart(c) {
-    startCodeNow = c; el.startLine.textContent = Rules.startLine(c); el.startName.value = el.pname.value;
+    peekMode(c); startCodeNow = c; el.startLine.textContent = Rules.startLine(c); el.startName.value = el.pname.value;
     screen("start"); try { el.startBtn.focus({ preventScroll: true }); } catch (_) {}
   }
   function chooseOtherCode() {
@@ -887,13 +898,28 @@
       v.style.cssText = "position:fixed;left:-99999px;top:0;width:1920px;height:1080px;opacity:0;pointer-events:none";
       document.body.appendChild(v);
       const hasVfc = "requestVideoFrameCallback" in v;
-      const tick = () => {
-        if (d.stopped) return;
-        schedule();
-        if (v.videoWidth > 0 && v.readyState >= 2) { try { feedFrame(new VideoFrame(v, { timestamp: Math.round(performance.now() * 1000) })); } catch (_) {} }
+      d.lastPull = 0;
+      const pull = () => {
+        if (d.stopped || !(v.videoWidth > 0 && v.readyState >= 2)) return;
+        d.lastPull = performance.now();
+        try { feedFrame(new VideoFrame(v, { timestamp: Math.round(performance.now() * 1000) })); } catch (_) {}
       };
+      const tick = () => { if (d.stopped) return; schedule(); pull(); };
       const schedule = () => { if (hasVfc) d.vfc = v.requestVideoFrameCallback(tick); else d.vfc = requestAnimationFrame(tick); };
       v.play().then(schedule).catch(() => dvFail("the capture would not play"));
+      // Safari (and any browser) stops frame callbacks once this window is hidden, covered or loses focus, though the capture goes on:
+      // the presenter clicks over to their slides and the room screen froze. A worker's timer is not paused, so it pulls the frames
+      // whenever the callbacks have gone quiet.
+      try {
+        const src = "let t=0;onmessage=(e)=>{clearInterval(t);if(e.data>0)t=setInterval(()=>postMessage(0),e.data);};";
+        const w = d.ticker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+        w.onmessage = () => {
+          if (d.stopped) { try { w.terminate(); } catch (_) {} return; }
+          const gap = 1000 / Math.max(5, targetFps());
+          if (performance.now() - d.lastPull > gap * 1.5) pull();
+        };
+        w.postMessage(Math.max(15, Math.round(1000 / Math.max(5, targetFps()))));
+      } catch (_) {}
     }
   }
   function dvFrame(d, frame) {
@@ -1024,7 +1050,7 @@
     d.frames++; d.bytes += data.byteLength;
   }
   function dvStop() {
-    const d = dv; if (!d) return; dv = null; d.stopped = true;
+    const d = dv; if (!d) return; dv = null; d.stopped = true; if (d.ticker) { try { d.ticker.terminate(); } catch (_) {} d.ticker = null; }
     clearTimeout(d.timer); clearTimeout(d.silentTimer); clearInterval(d.houseTimer);
     try { if (d.reader) d.reader.cancel().catch(() => {}); } catch (_) {}
     if (d.video) { try { if (d.video.cancelVideoFrameCallback && d.vfc) d.video.cancelVideoFrameCallback(d.vfc); else cancelAnimationFrame(d.vfc); d.video.pause(); d.video.srcObject = null; d.video.remove(); } catch (_) {} }

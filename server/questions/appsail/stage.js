@@ -9,6 +9,7 @@
 //                                      kind 'hop' is the hop device (docs/specs/stage-hop.md): its own token slot, ONE per room (a newer one replaces it),
 //                                      its signals reach the host marked from:'hop', and the host's reach it as to:'hop'.
 //   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired, mode: 'share'|'room'|null}
+//   GET  /api/stage/<pc>/mode                                          -> {mode: 'share'|'room'|null}   (no token: the present page asks before its first click)
 //   POST /api/stage/<pc>/mode          X-Host-Key {mode:'share'|'room'} -> {ok}   (S29: the Mac's Room screen mode; the knock answer carries it so the page knows
 //                                      which flow to guide before it shows any step. Also taken by session {mode} and admit {mode}. Unknown/missing = null)
 //   POST /api/stage/<pc>/admit         X-Host-Key {id, allow, slot?:1..4, mode?} -> {ok}   (a presenter knock is let into slot `slot`, default 1; whoever held that slot hears `bye` `replaced`, the other slots are left alone; a bad slot is 400)
@@ -248,6 +249,12 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         const current = k.kind === 'hop' ? st.hopHash : st.slots[k.role || 'presenter'];
         const state = k.state === 'allowed' && current !== k.tokenHash ? 'expired' : k.state;
         return out(200, { state, mode: st.roomMode || null });
+      }
+
+      // The Room screen mode before any knock (the present page decides whether it needs a window of its own). Only "share" or "room".
+      if (b === 'mode' && method === 'GET') {
+        if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
+        return out(200, { mode: st.roomMode || null });
       }
 
       if (b === 'mode' && method === 'POST') {

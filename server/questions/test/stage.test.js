@@ -626,3 +626,12 @@ test('mode: session {mode} starts the room with it; resume keeps the room and up
   assert.strictEqual(rejoin.body.mode, 'share');
   assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: a.token } })).body.state, 'allowed');
 });
+
+test('mode: the present page can ask it before any knock (GET, no token), so a hop device or this Mac never opens a window of its own', async () => {
+  const c = await setup();
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/mode`)).body.mode, null);
+  await c.call('POST', `/${c.presenterCode}/mode`, { headers: c.host, body: { mode: 'share' } });
+  const r = await c.call('GET', `/${c.presenterCode}/mode`);
+  assert.deepStrictEqual([r.status, r.body], [200, { mode: 'share' }]);
+  assert.strictEqual((await c.call('GET', '/999999/mode')).status, 404);
+});

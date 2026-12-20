@@ -135,3 +135,16 @@ test('L12: the same events go through a room\'s own door too (validateProducerEv
   assert.equal(L.macAt({ at: 5 }, 10_000_000_000), 10_000_000_000, 'an `at` older than two days is the server\'s now');
   assert.equal(L.validateProducerEvent({ cid: 'a', kind: 'chat', data: { from: 'x', text: 'hi' } }).ok, true);
 });
+
+test('L12: an empty roomless session takes its row back; one with events, a room, or another owner stays', async () => {
+  const s = setup();
+  const empty = (await s.start(ADA, { key: 'empty' })).body.id;
+  const busy = (await s.start(ADA, { key: 'busy' })).body.id;
+  await s.send(ADA, busy, { cid: 'c', kind: 'chat', data: { from: 'a', text: 'hi' } });
+  assert.equal((await s.call(BO, 'POST', `/api/library/sessions/${empty}/discard`, { body: {} })).status, 404);
+  assert.equal((await s.call(ADA, 'POST', `/api/library/sessions/${busy}/discard`, { body: {} })).status, 409);
+  assert.equal((await s.call(ADA, 'POST', `/api/library/sessions/${empty}/discard`, { body: {} })).status, 200);
+  assert.deepEqual(s.backend.tables.LibSession.map((r) => r.id), [busy]);
+  assert.equal(s.backend.tables.LibAccess.filter((a) => a.session === empty).length, 0);
+  assert.equal((await s.call(ADA, 'POST', `/api/library/sessions/${empty}/discard`, { body: {} })).status, 404);
+});

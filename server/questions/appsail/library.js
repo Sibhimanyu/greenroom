@@ -3,6 +3,7 @@
 // the account and shared with people by email. Everything needs a signed-in user (the web cookie or a Mac's device token, auth.js).
 //   POST   /api/library/sessions                     {code, title, started, ended, youtubeId?, crew?: [{name, role}], recording?: {...}}   (the Mac; proves the room with X-Host-Key; `recording` is the clips, question spans and start of the take, timeline-rules.js)
 //   POST   /api/library/sessions with {key, title, started, ended?, mode?: 'meeting'|'record'} and no code: a roomless session (Meeting or Record), key `l:<key>`, idempotent by key; the answer is the row id (L12)
+//   POST   /api/library/sessions/<id>/discard       {}   the owner's empty roomless session (nothing recorded, no events, not shared) takes its row back (L12)
 //   POST   /api/library/sessions/<id>/event          {cid, kind: chat|zreaction|clip, at?, take_ms?, take_no?, end_ms?, data}   the owner's Mac writes a ledger event of the session (L12; for a room session the same events also go through /api/cohost/<code>/event)
 //   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email (each with `mode`)
 //   GET    /api/library/sessions/<id>                -> {session, notes, questions, reactions, messages, people?}
@@ -254,6 +255,22 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
     return out(200, await sec.decorateDetail({ lib, body, row, grant, store, now }));   // sections, and the cut for a section-scoped reader (SC15)
   }
 
+  // L12: an empty session (nothing happened: the Mac removed its folder) takes its row back. Only the owner's own roomless row, with no cloud copy, no
+  // YouTube link, no events on its ledger and nobody shared with. Anything else is refused (409) and stays.
+  async function discard({ lib, access, me, row, grant, store }) {
+    if (!grant.isOwner || String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can remove a session.');
+    if (row.code || row.youtube_id) return err(409, 'This session has something in it.');
+    if ((await lib.select('LibPackage', { session: row.id })).length) return err(409, 'This session has a cloud copy.');
+    const key = await ledgerKeyOf({ store, row });
+    if (key && store && typeof store.listSessionEvents === 'function') {
+      try { if ((await store.listSessionEvents(key)).length) return err(409, 'This session has a timeline.'); } catch (_) { return err(503, 'That did not work. Try again.'); }
+    }
+    if (await access.sharedCount(row.id, me)) return err(409, 'This session is shared.');
+    for (const a of await lib.select('LibAccess', { session: row.id })) await lib.remove('LibAccess', a.id);
+    await lib.remove('LibSession', row.id);
+    return out(200, { ok: true });
+  }
+
   // L12: the owner's Mac writes one ledger event of its own session: public Zoom chat, Zoom reactions, a clip. Needs no room: the key is the row's `session_key`
   // (the QSession's for a room; `x` + the row id in base 36 for a Meeting or Record session, SC22). Idempotent by cid; `at` is the Mac's clock when it is plausible.
   async function macEvent({ me, row, grant, body, store, now }) {
@@ -333,6 +350,11 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
         const sc = await sec.prepareScope({ row, body: body || {}, store });
         if (sc.error) return sc.error;
         return await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
+      }
+      if (parts[1] === 'discard' && parts.length === 2) {
+        if (method !== 'POST') return err(405, 'method not allowed');
+        const g = await writeGate(me, headers); if (g) return g;
+        return await discard({ lib, access, me, row, grant, store });
       }
       if (parts[1] === 'event' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');

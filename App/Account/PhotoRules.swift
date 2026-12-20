@@ -58,9 +58,13 @@ enum PhotoRules {
     }
 
     /// The names Zoho's account service sets once someone is signed in (not the ones it sets on the sign-in page itself).
-    static let sessionCookieNames: Set<String> = ["_iamadt", "_iambdt", "iamagentticket"]
+    static let sessionCookieNames: Set<String> = ["_iamadt", "_iambdt", "iamagentticket", "_z_identity"]
 
-    static func isSessionCookie(name: String) -> Bool { sessionCookieNames.contains(name.lowercased()) }
+    /// Zoho's signed-in cookies (Zoho IAM). Any `_iam…`/`iam…ticket` cookie counts, so a renamed one still works.
+    static func isSessionCookie(name: String) -> Bool {
+        let n = name.lowercased()
+        return sessionCookieNames.contains(n) || (n.hasPrefix("_iam") && n.count > 5) || (n.hasPrefix("iam") && n.hasSuffix("ticket"))
+    }
 
     // MARK: Keeping answers
 

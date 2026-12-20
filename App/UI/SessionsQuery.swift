@@ -119,6 +119,9 @@ enum SessionChips {
     static func chips(for card: SessionCardModel) -> [SessionChip] {
         var out: [SessionChip] = []
         let c = card.cloud
+        if c.noRecording {
+            return [.init(id: "cloud", text: c.isLive ? "Live now" : "No recording", symbol: c.isLive ? "antenna.radiowaves.left.and.right" : "text.bubble", tone: .plain)]
+        }
         switch c.presence {
         case .uploading: out.append(.init(id: "cloud", text: "Uploading \(Int(min(max(c.uploading ?? 0, 0), 1) * 100))%", symbol: c.symbol, tone: .amber))
         case .cloudAndMac: out.append(.init(id: "cloud", text: "In the cloud", symbol: c.symbol, tone: .amber))

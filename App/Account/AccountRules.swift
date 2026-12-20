@@ -137,13 +137,15 @@ enum AccountRules {
     /// account when one of MY rows carries its key (an added one, or a cloud copy of it) or when it was recorded inside the time span of one of my rows
     /// (a Stage session saved from its start: its takes sit inside the room's visit). Rows still open run to `now`.
     static func sessionsToAdd(_ local: [LocalSession], rows: [Row], now: Date = Date()) -> [LocalSession] {
-        let mine = rows.filter(\.mine)
-        return local.filter { s in
-            !mine.contains { r in
-                if r.localKey == s.id || r.cloud?.key == s.id { return true }
-                let end = r.ended ?? (r.isOpen ? now : r.started)   // only an open row runs to now; one that ended unexpectedly has just its start
-                return r.started.timeIntervalSince1970 > 0 && s.started >= r.started.addingTimeInterval(-spanSlack) && s.started <= end.addingTimeInterval(spanSlack)
-            }
+        local.filter { rowCovering($0, rows: rows, now: now) == nil }
+    }
+
+    /// My library row a local session belongs to (its key, else recorded inside the row's span), so the Sessions grid shows one card, not two.
+    static func rowCovering(_ s: LocalSession, rows: [Row], now: Date = Date()) -> Row? {
+        rows.filter(\.mine).first { r in
+            if r.localKey == s.id || r.cloud?.key == s.id { return true }
+            let end = r.ended ?? (r.isOpen ? now : r.started)   // only an open row runs to now; one that ended unexpectedly has just its start
+            return r.started.timeIntervalSince1970 > 0 && s.started >= r.started.addingTimeInterval(-spanSlack) && s.started <= end.addingTimeInterval(spanSlack)
         }
     }
 
@@ -191,7 +193,7 @@ enum AccountRules {
 
     static func info(_ r: Row) -> LibraryRowInfo {
         LibraryRowInfo(id: r.id, title: r.title, started: r.started, ownerName: r.ownerName, mine: r.mine, hasPackage: r.hasPackage,
-                       canEdit: r.canEdit, cloud: r.cloud, sharedCount: r.sharedCount)
+                       canEdit: r.canEdit, cloud: r.cloud, sharedCount: r.sharedCount, isOpen: r.isOpen)
     }
 
     static func decodeList(_ data: Data) -> [Row]? {

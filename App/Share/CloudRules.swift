@@ -38,6 +38,11 @@ struct CloudStatus: Equatable, Hashable {
     /// What the service says about the last upload attempt (the source of truth), and how far a running one got.
     var remote: RemoteCloudState = .ready
     var remotePercent: Int?
+    /// One of my library sessions with no video anywhere Greenroom knows of (a Stage session started and ended without recording):
+    /// the web lists it, so the Mac does too. It opens to its feedback and questions.
+    var noRecording = false
+    /// That session is still running (started on a signed-in Mac and not ended).
+    var isLive = false
 }
 
 enum CloudPresence: Equatable {
@@ -125,7 +130,7 @@ enum CloudPlace: String, CaseIterable, Identifiable {
         switch self {
         case .all: return true
         case .onThisMac: return s.onThisMac
-        case .inTheCloud: return s.isOwner && s.inCloud   // only a finished copy counts; the service's state decides
+        case .inTheCloud: return s.isOwner && s.inCloud && !s.noRecording   // only a finished copy counts; the service's state decides
         case .sharedWithMe: return s.sharedWithMe
         }
     }
@@ -439,6 +444,7 @@ struct LibraryRowInfo: Equatable {
     var canEdit: Bool
     var cloud: CloudInfo?
     var sharedCount: Int
+    var isOpen = false
 }
 
 enum CloudMerge {
@@ -488,8 +494,17 @@ enum CloudMerge {
         var out: [RemoteSession] = []
         for r in rows where !matched.contains(r.id) && !hidden.contains(r.id) {
             if r.mine {
-                // Only a session that has (or is getting) a package belongs in the cloud list; a live-room record alone has nothing to open here.
-                guard let c = r.cloud, c.ready || uploading[r.id] != nil || c.state == .uploading || c.state.isStopped else { continue }
+                // A session with no package (no video anywhere: started and ended without recording, or still live) is listed too,
+                // as the web lists it: it opens to its feedback and questions (2026-12-20).
+                guard let c = r.cloud else {
+                    var s = CloudStatus()
+                    s.onThisMac = false; s.inCloud = false; s.isOwner = true; s.sharedWith = r.sharedCount; s.noRecording = true; s.isLive = r.isOpen
+                    out.append(.init(id: RemoteSession.cloudPrefix + r.id, rowID: r.id, title: r.title, date: r.started,
+                                     lengthSeconds: nil, ownerName: r.ownerName, status: s, canEdit: true))
+                    continue
+                }
+                // A package that has not started uploading yet has nothing to open here.
+                guard c.ready || uploading[r.id] != nil || c.state == .uploading || c.state.isStopped else { continue }
                 var s = CloudStatus()
                 s.onThisMac = false; s.inCloud = c.ready; s.isOwner = true; s.sharedWith = r.sharedCount; s.versions = c.versions
                 s.remote = c.state; s.remotePercent = c.percent

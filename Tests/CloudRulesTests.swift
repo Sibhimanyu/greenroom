@@ -197,12 +197,15 @@ final class CloudRulesTests: XCTestCase {
     func testRemoteSessionsAreTheRowsNoFolderStandsFor() {
         let rows = [row("1", key: "A"), row("2", key: "B"), row("3", mine: false), row("4", mine: true, key: nil), row("5", key: "C", ready: false)]
         let out = CloudMerge.remote(rows: rows, matched: ["1"], hidden: [], uploading: [:])
-        XCTAssertEqual(out.map(\.id), ["cloud:2", "shared:3"])
+        XCTAssertEqual(out.map(\.id), ["cloud:2", "shared:3", "cloud:4"])
+        // My session with no package at all (started and ended without recording) is listed, as the web lists it.
+        XCTAssertTrue(out[2].status.noRecording); XCTAssertFalse(out[2].status.inCloud)
+        XCTAssertFalse(CloudPlace.inTheCloud.matches(out[2].status)); XCTAssertTrue(CloudPlace.all.matches(out[2].status))
         XCTAssertTrue(out.allSatisfy { !$0.status.onThisMac })
         XCTAssertTrue(RemoteSession.isRemote("cloud:2"))
         XCTAssertFalse(RemoteSession.isRemote("/Users/x/Greenroom/Class"))
         let hidden = CloudMerge.remote(rows: rows, matched: [], hidden: ["3"], uploading: [:])
-        XCTAssertEqual(hidden.map(\.rowID), ["1", "2"])
+        XCTAssertEqual(hidden.map(\.rowID), ["1", "2", "4"])
         let going = CloudMerge.remote(rows: rows, matched: [], hidden: [], uploading: ["5": 0.2])
         XCTAssertTrue(going.contains { $0.rowID == "5" && $0.status.presence == .uploading })
     }

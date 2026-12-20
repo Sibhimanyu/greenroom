@@ -225,6 +225,9 @@ select.field { padding-right: 28px; }
 .item .x { overflow-wrap: anywhere; }
 .item .m { font-size: 13px; color: var(--faint); }
 .item .m:empty { display: none; }
+.mk.faded, .item.faded > .main { opacity: .5; }
+.tl-notices { margin-top: 8px; }
+.tl-notice { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 6px; font-size: 13px; color: var(--warn-text); }
 .item .why { font-size: 13px; color: var(--warn-text); }
 .item .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px 82px; }
 .rel { min-height: 26px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--soft); color: var(--body); font-size: 12.5px; font-weight: 600; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

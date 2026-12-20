@@ -10,7 +10,7 @@
   const partOn = () => R.isPart(d);
   const partStartSec = () => (partOn() && span ? span.startMs / 1000 : 0);
   const canSeekNow = () => partOn() || R.videoSource(d.session) !== "none";
-  let wdConnected, tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
+  let preview = null, viewSource = "", mapState = { map: null, mode: "identity" }, noticeBox = null, wdConnected, tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
 
   // ---- the YouTube player (IFrame API from www.youtube.com, the frame itself from youtube-nocookie.com). Without the API the plain embed still plays; notes just do not seek.
   let apiPromise = null;
@@ -44,18 +44,19 @@
   // ---- the cloud copy: an HTML5 <video> on this server's own preview stream (packages.js; W127 to W131). Same timeline behaviour as YouTube.
   let cloudNote = "";   // why the cloud video cannot play, once known
   function mountCloud(host) {
-    stopTick(); player = null; playerReady = false; vid = null; cloudNote = "";
+    stopTick(); player = null; playerReady = false; vid = null; cloudNote = ""; preview = null;
     const frame = el("div", { class: "frame" }); host.append(frame);
     const say = (title, text, extra) => { frame.replaceChildren(el("div", { class: "vmsg", role: "status" }, el("b", null, title), text ? el("p", null, text) : null, extra || null)); };
     const macBtn = () => editButton("btn primary");
     const unplayable = () => { vid = null; stopTick(); cloudNote = R.UNPLAYABLE; say("This recording can’t play in the browser", canEditInApp() ? "Open it in Greenroom." : "Ask " + hostName() + " for edit access to open it in Greenroom.", macBtn()); };
     say("Loading the video…", "");
-    const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview" + (partOn() && partId ? "?source=" + encodeURIComponent("section:" + partId) : ""));
+    const ask = () => S.api("/api/library/sessions/" + encodeURIComponent(id) + "/preview" + (partOn() && partId ? "?source=" + encodeURIComponent("section:" + partId) : viewSource ? "?source=" + encodeURIComponent(viewSource) : ""));
     const attach = (p) => {
       if (!R.canPlayHere(p.type, (t) => document.createElement("video").canPlayType(t))) { unplayable(); return; }
       const v = el("video", { controls: true, playsinline: true, preload: "metadata", "aria-label": "Session video" });
       if (p.poster) v.poster = p.poster;
       let expires = p.expiresAt, retried = false;
+      preview = p; lastDur = -1;   // the map of THIS video places the items (time-maps.md TM16)
       if (partOn()) { const x = R.partChoices(d).find((c) => c.id === partId); span = x ? R.partSpan(x, p) : null; v.addEventListener("loadedmetadata", () => { if (span && span.lead > 0 && v.currentTime < span.lead) v.currentTime = span.lead; }, { once: true }); }
       v.src = p.url;
       v.addEventListener("loadedmetadata", refreshModel); v.addEventListener("durationchange", refreshModel); v.addEventListener("play", startTick); v.addEventListener("pause", stopTick); v.addEventListener("ended", stopTick); v.addEventListener("seeked", markNow);
@@ -129,6 +130,19 @@
   function togglePlay() { if (!ready()) { Sh.toast(cloudNote || "The video is still loading."); return; } if (isPlaying()) pauseVideo(); else playVideo(); }
 
   // ---- the timeline under the video: one model of everything with a place in the video, rebuilt when the real length is known
+  // The options every list and the timeline build their items with: the video's duration and its time map (or the faded flag).
+  const listOpts = (dur) => ({ ...(dur > 0 ? { duration: dur } : {}), ...(mapState.map ? { map: mapState.map } : {}), ...(mapState.mode === "unknown" ? { unknown: true } : {}) });
+  // Under the timeline: what the edit did to the items, and the way to the recording where the clock is the take's own (TM17, TM18).
+  function watchSource(src) { viewSource = src; selected = null; if (partHost && partHost.isConnected) { partHost.replaceChildren(); mountCloud(partHost); } }
+  function drawNotice() {
+    if (!noticeBox) return;
+    const lines = [];
+    if (viewSource === "recording") lines.push(["You are watching the recording.", "Back to the edited video", ""]);
+    else if (model && model.warning) lines.push([model.warning, "Watch the recording", "recording"]);
+    else if (model && model.cutCount) lines.push([R.plural(model.cutCount, "item") + (model.cutCount === 1 ? " was" : " were") + " cut from this version.", "Watch in the recording", "recording"]);
+    noticeBox.replaceChildren(...lines.map(([text, label, src]) => { const b = el("button", { class: "btn small", type: "button" }, label); b.addEventListener("click", () => watchSource(src)); return el("p", { class: "tl-notice", role: "status" }, el("span", null, text + " "), vid || preview ? b : null); }));
+    noticeBox.hidden = !lines.length;
+  }
   function refreshModel(force) {
     if (!tl || !d) return;
     const dur = videoDuration();
@@ -138,9 +152,15 @@
     if (partOn()) {
       // A part viewer's timeline is the picked section alone: time 0 is its start.
       const x = R.partChoices(d).find((c) => c.id === partId), sp = x ? R.partSpan(x, span ? { startMs: span.startMs, endMs: span.endMs, clipStartMs: span.clipStartMs } : null) : null;
-      if (sp && sp.len > 0) { model = R.clipModel(R.buildModel(d, {}), R.viewerScope(d), { id: x.id, startMs: sp.startMs, endMs: sp.endMs, lead: span ? span.lead : sp.lead }); buckets = R.clipBuckets(buckets, sp); }
+      if (sp && sp.len > 0) { model = R.clipModel(d, R.viewerScope(d), { id: x.id, takeNo: x.takeNo, startMs: sp.startMs, endMs: sp.endMs, lead: span ? span.lead : sp.lead }); buckets = R.clipBuckets(buckets, sp); }
       else model = R.buildModel(d, {});
-    } else model = R.buildModel(d, dur > 0 ? { duration: dur } : {});
+    } else {
+      // The map of the video shown (its own, the recording's, or none for an old edit): every item is looked up in it.
+      mapState = R.resolveMap(vid ? preview : null, dur, d.recording && Number(d.recording.length) > 0 ? Number(d.recording.length) : 0);
+      model = R.buildModel(d, listOpts(dur));
+      buckets = R.mapBuckets(buckets, mapState.map);
+    }
+    drawNotice();
     tl.setModel(model, d.reactions && d.reactions.total ? R.heat(buckets, model.duration) : null);
     if (selected) tl.select(selected, null);
     tl.setTime(ready() ? nowTime() : 0);
@@ -153,8 +173,9 @@
     tl = window.GreenroomTimeline.create({ seek, toggle: togglePlay, playSection, onSelect: (ref, mark) => selectRef(ref, mark), canSeek: canSeekNow(),
       canEditSections: plan.canEdit && !partOn() && !!sec, sectionMove: (sid, edge, secs) => sec && sec.move(sid, edge, secs), sectionAct: (k, it) => sec && sec.act(k, it), sectionActions: (it) => (sec ? sec.actions(it) : []),
       barExtra: () => (sec && plan.canAdd && !partOn() ? sec.barExtra() : null) });
+    noticeBox = el("div", { class: "tl-notices", hidden: true });
     lastDur = -1; model = null; refreshModel();
-    return tl.el;
+    return el("div", { class: "tl-wrap" }, tl.el, noticeBox);
   }
   // Select an item (from the timeline, a list row or a chip): both sides light up and the list scrolls to it. null clears.
   function selectRef(ref, mark) {
@@ -375,7 +396,7 @@
       const host = el("div"); box.append(host); partHost = host; span = null; mountCloud(host);
       return box;
     }
-    if (R.videoSource(s) === "cloud") { mountCloud(box); return box; }
+    if (R.videoSource(s) === "cloud") { partHost = box; mountCloud(box); return box; }
     if (cloudOnly() && !s.youtubeId) {
       const st = R.cloudInfo(s);
       box.append(st.ready
@@ -516,9 +537,10 @@
     const kindWord = it.kind === "note" ? (span ? "Feedback section" : "Feedback") : it.kind === "question" ? "Question" : "Clip";
     const kids = [el("span", { class: "tm", title: placed ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, kindWord + (span ? " · " + span : "")), el("span", { class: "x" }, it.text),
       el("span", { class: "m" }, (it.kind === "clip" ? [] : [it.who + (it.role ? " (" + it.role + ")" : "")]).concat(extra).filter(Boolean).join(" · "))];
-    if (!placed && it.why) kids.push(el("span", { class: "why" }, "No place in the video: " + it.why));
+    if (!placed && it.why) kids.push(el("span", { class: "why" }, it.cut ? it.why : "No place in the video: " + it.why));
     const main = el("button", { class: "main", type: "button", title: placed && canSeek ? "Jump to " + time + " in the video" : placed ? "Select" : "Select (no place in the video)" }, ...kids);
-    const node = el("div", { class: "item" + (placed ? " placed" : " unplaced") + (selected === it.ref ? " sel" : ""), "data-ref": it.ref }, main);
+    const node = el("div", { class: "item" + (placed ? " placed" : " unplaced") + (it.faded ? " faded" : "") + (selected === it.ref ? " sel" : ""), "data-ref": it.ref }, main);
+    if (it.cut && viewSource !== "recording" && (vid || preview)) { const w = el("button", { class: "btn small", type: "button" }, "Watch in the recording"); w.addEventListener("click", () => watchSource("recording")); node.append(w); }
     main.addEventListener("click", () => {
       const x = by.get(it.ref), m = x && x.marks[0] ? x.marks[0] : null;
       selectRef(it.ref, m);
@@ -538,7 +560,8 @@
   }
   // A chat line: placed in the video from its time of day (R.wallToVideo); a click jumps the video there, like any other item.
   function msgNode(m, canSeek) {
-    const v = R.wallToVideo(m.at, d.recording), ps = partStartSec();
+    let v = R.wallToVideo(m.at, d.recording); const ps = partStartSec();
+    if (v !== null && !partOn() && mapState.map) v = R.takeToOut(mapState.map, 1, v * 1000);   // the wall clock gives take time; the video's map turns it into the video's
     const seekAt = v !== null && (!partOn() || !span || R.inPart(v, span)) ? v - ps : null;
     const time = seekAt !== null ? R.clock(seekAt) : R.timeOf(m.at);
     const main = el("button", { class: "main", type: "button", title: seekAt !== null && canSeek ? "Jump to " + time + " in the video" : "Sent while the recording was not running" },
@@ -554,7 +577,7 @@
     const none = (t) => wrap.append(el("p", { class: "none" }, t));
     if (tab === "timeline" || tab === "questions" || tab === "notes" || tab === "clips") {
       const kind = { questions: "question", notes: "note", clips: "clip" }[tab];
-      const all = R.timeline(d).filter((x) => (tab === "timeline" || x.kind === kind) && (!partOn() || !span || R.inPart(x.seek, span)));
+      const all = R.timeline(d, partOn() ? {} : listOpts(videoDuration())).filter((x) => (tab === "timeline" || x.kind === kind) && (!partOn() || !span || R.inPart(x.seek, span)));
       if (!all.length && !(tab === "timeline" && (d.messages || []).length)) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
       // "All" also holds the chats, in time order with everything else.
       const rows = all.map((it) => ({ at: it.at, node: () => itemNode(it, canSeek) }));

@@ -523,13 +523,13 @@ test('the sections lane comes first and the model carries the sections as ranges
   assert.equal(R.buildModel({ ...SDETAIL, sections: undefined }, {}).items.filter((x) => x.kind === 'section').length, 0, 'an old session has no lane (SC22)');
 });
 
-test('clipModel: a part viewer’s timeline is one section, shifted to zero, marks outside dropped', () => {
-  const full = R.buildModel(SDETAIL, {});
+test('clipModel: a part viewer’s timeline is one section, shifted to zero, marks outside dropped, a range cut at the edge', () => {
   const span = R.partSpan(R.sectionList(SDETAIL)[1], { clipStartMs: 18800, startMs: 20000, endMs: 52000 });
   assert.equal(span.len, 32); assert.ok(Math.abs(span.lead - 1.2) < 1e-9);
-  const m = R.clipModel(full, { ids: ['s2'] }, { id: 's2', startMs: 20000, endMs: 52000, lead: span.lead });
+  const m = R.clipModel(SDETAIL, { ids: ['s2'] }, { id: 's2', startMs: 20000, endMs: 52000, lead: span.lead });
   assert.equal(m.duration, 32);
-  assert.deepEqual(m.items.map((x) => x.ref).sort(), ['note:n1', 'question:q1', 'section:s2'], 'the clip started before the section and the other note is later');
+  assert.deepEqual(m.items.map((x) => x.ref).sort(), ['clip:c1', 'note:n1', 'question:q1', 'section:s2'], 'the other note is later; a clip that began before the section is kept from the section’s start');
+  assert.deepEqual([m.items.find((x) => x.ref === 'clip:c1').start, m.items.find((x) => x.ref === 'clip:c1').end], [0, 10]);
   assert.equal(m.items.find((x) => x.ref === 'note:n1').start, 5);
   assert.equal(m.items.find((x) => x.ref === 'section:s2').start, 0);
   assert.equal(m.items.find((x) => x.ref === 'section:s2').end, 32);
@@ -645,4 +645,113 @@ test('I12 the words for an invite that left from the inviter, or could not (need
   assert.equal(n.allow, true); assert.match(n.text, /allow Greenroom to send invites from your Zoho Mail/);
   assert.equal(R.mailResult({ email: 'm@z.com', mail: 'failed' }, true).allow, false);
   assert.match(R.mailResult({ email: 'm@z.com', mail: 'not_set_up' }, false).text, /Not emailed/);
+});
+
+// ---- time maps (docs/specs/time-maps.md TM13 to TM20)
+const seg = (takeNo, a, b, out, rate = 1) => ({ takeNo, src: [a, b], out, rate });
+const MAPS = {
+  cutStart: { v: 1, length: 88, segs: [seg(1, 2000, 90000, 0)] },                       // the first 2 s cut
+  cutThree: { v: 1, length: 87, segs: [seg(1, 3000, 90000, 0)] },                       // the first 3 s cut
+  cutMiddle: { v: 1, length: 80, segs: [seg(1, 0, 20000, 0), seg(1, 30000, 90000, 20)] },
+  speed: { v: 1, length: 55, segs: [seg(1, 0, 10000, 0), seg(1, 10000, 50000, 10, 2), seg(1, 50000, 90000, 30)] },
+  media: { v: 1, length: 95, segs: [{ media: 'intro.mp4', out: 0, len: 5 }, seg(1, 0, 90000, 5)] },
+  takes: { v: 1, length: 100, segs: [seg(1, 0, 60000, 0), seg(2, 0, 40000, 60)] },
+  reorder: { v: 1, length: 90, segs: [seg(1, 45000, 90000, 0), seg(1, 0, 45000, 45)] },
+  section: R.sectionMap(20000, 52000, 1),
+};
+test('takeToOut: the owner’s example. A question at 5 s with the first 2 s cut is at 3 s; with 3 s cut it is at 2 s', () => {
+  assert.equal(R.takeToOut(MAPS.cutStart, 1, 5000), 3);
+  assert.equal(R.takeToOut(MAPS.cutThree, 1, 5000), 2);
+  assert.equal(R.takeToOut(MAPS.cutStart, 1, 1000), null, 'a moment in the cut part has no place');
+  assert.equal(R.takeToOut(MAPS.cutThree, 1, 2999), null);
+  assert.equal(R.takeToOut(MAPS.cutThree, 1, 3000), 0);
+});
+test('takeToOut and outToTake: cut in the middle, speed, inserted media, several takes, reordering, a section clip', () => {
+  assert.equal(R.takeToOut(MAPS.cutMiddle, 1, 25000), null);
+  assert.equal(R.takeToOut(MAPS.cutMiddle, 1, 40000), 30);
+  assert.deepEqual(R.outToTake(MAPS.cutMiddle, 30), { takeNo: 1, ms: 40000 });
+  assert.equal(R.takeToOut(MAPS.speed, 1, 30000), 20, 'twice as fast: 20 s of take is 10 s of video');
+  assert.equal(R.takeToOut(MAPS.speed, 1, 60000), 40);
+  assert.deepEqual(R.outToTake(MAPS.speed, 20), { takeNo: 1, ms: 30000 });
+  assert.equal(R.takeToOut(MAPS.media, 1, 4000), 9, 'after 5 s of inserted media');
+  assert.equal(R.outToTake(MAPS.media, 2), null, 'the inserted media holds no items');
+  assert.equal(R.takeToOut(MAPS.takes, 2, 10000), 70);
+  assert.equal(R.takeToOut(MAPS.takes, 3, 10000), null, 'a take the video does not have');
+  assert.deepEqual(R.outToTake(MAPS.takes, 70), { takeNo: 2, ms: 10000 });
+  assert.equal(R.takeToOut(MAPS.reorder, 1, 50000), 5);
+  assert.equal(R.takeToOut(MAPS.reorder, 1, 10000), 55);
+  assert.equal(R.takeToOut(MAPS.section, 1, 25000), 5);
+  assert.equal(R.takeToOut(MAPS.section, 1, 10000), null);
+  assert.equal(R.outToTake(MAPS.cutStart, 99), null, 'past the end');
+  assert.equal(R.takeToOut(null, 1, 5), null);
+});
+test('outToTake is the inverse of takeToOut wherever a moment is kept', () => {
+  for (const m of [MAPS.cutStart, MAPS.cutMiddle, MAPS.speed, MAPS.media, MAPS.takes, MAPS.reorder]) {
+    for (const ms of [5000, 12000, 33000, 44000, 59000]) {
+      const out = R.takeToOut(m, 1, ms);
+      if (out === null) continue;
+      assert.deepEqual(R.outToTake(m, out), { takeNo: 1, ms }, JSON.stringify([m.length, ms]));
+    }
+  }
+});
+test('mapSpan splits a range at a cut and drops one that is wholly cut', () => {
+  assert.deepEqual(R.mapSpan(MAPS.cutMiddle, 1, 10, 40), [{ start: 10, end: 30 }], 'a cut in the middle closes up: one stretch of the video');
+  assert.deepEqual(R.mapSpan(MAPS.reorder, 1, 40, 50), [{ start: 0, end: 5 }, { start: 85, end: 90 }], 'a reordered video shows the range in two places');
+  assert.deepEqual(R.mapSpan(MAPS.cutMiddle, 1, 21, 29), []);
+  assert.deepEqual(R.mapSpan(MAPS.cutStart, 1, 0, 5), [{ start: 0, end: 3 }], 'a range that starts in the cut starts where the video does');
+  assert.deepEqual(R.mapSpan(MAPS.speed, 1, 10, 50), [{ start: 10, end: 30 }], 'twice as fast: half as long');
+  assert.deepEqual(R.mapSpan(MAPS.cutStart, 1, 5, null), [{ start: 3, end: null }]);
+});
+const TMDETAIL = {
+  session: { started: 0, ended: 90000 }, sections: [{ id: 'a', name: 'Opening', takeNo: 1, startMs: 0, endMs: 10000, source: 'auto' }],
+  recording: { startedAt: 1000, length: 90, pauses: [], clips: [{ id: 'c1', start: 20, end: 40 }], questions: [{ id: 'q1', asked: 5, shows: [[8, 12]], answered: null }, { id: 'q2', asked: 1, shows: [], answered: null }] },
+  questions: [{ id: 'q1', text: 'Why?', name: 'Sam', votes: 1, status: 'new', at: 6000 }, { id: 'q2', text: 'Early', name: 'Sam', votes: 0, status: 'new', at: 2000 }],
+  notes: [{ id: 'n1', by: 'M', text: 'Good', take: 5, at: 6000 }, { id: 'n2', by: 'M', text: 'Cut away', take: 1, takeEnd: 1.5, at: 3000 }, { id: 'n3', by: 'M', text: 'Take two', take: 10, takeNo: 2, at: 90000 }],
+};
+test('buildModel through a map: the example, cut items unplaced with the words, ranges split', () => {
+  const m = R.buildModel(TMDETAIL, { map: MAPS.cutStart });
+  const by = (ref) => m.items.find((x) => x.ref === ref);
+  assert.equal(by('question:q1').start, 3, 'asked at 5 s with the first 2 s cut');
+  assert.deepEqual(by('question:q1').marks.map((x) => [x.part, x.start, x.end]), [['ask', 3, null], ['show', 6, 10]]);
+  assert.equal(by('note:n1').start, 3);
+  assert.equal(by('question:q2').placed, false); assert.equal(by('question:q2').cut, true); assert.equal(by('question:q2').why, 'Cut from this version.');
+  assert.equal(by('note:n2').placed, false, 'a note wholly in the cut part');
+  assert.equal(by('note:n3').placed, false, 'take 2 is not in this video'); assert.equal(by('note:n3').cut, true);
+  assert.equal(by('clip:c1').start, 18); assert.equal(by('clip:c1').end, 38);
+  assert.deepEqual([by('section:a').start, by('section:a').end], [0, 8], 'a section that began in the cut starts at the video’s start');
+  assert.equal(m.duration, 88); assert.equal(m.cutCount, 3); assert.equal(m.mapped, true);
+  const m3 = R.buildModel(TMDETAIL, { map: MAPS.cutThree });
+  assert.equal(m3.items.find((x) => x.ref === 'question:q1').start, 2, 'the 3 s cut puts the question at 2 s');
+  const mid = R.buildModel(TMDETAIL, { map: MAPS.cutMiddle });
+  assert.deepEqual(mid.items.find((x) => x.ref === 'clip:c1').marks.map((x) => [x.start, x.end]), [[20, 30]], 'the clip 20 to 40 keeps only 30 to 40 of the take, which starts at 20 in the video');
+});
+test('buildModel through several takes, speed and no map at all', () => {
+  const t = R.buildModel(TMDETAIL, { map: MAPS.takes });
+  assert.equal(t.items.find((x) => x.ref === 'note:n3').start, 70, 'a note of take 2 lands in take 2’s part');
+  assert.equal(t.items.find((x) => x.ref === 'note:n1').start, 5);
+  const sp = R.buildModel(TMDETAIL, { map: MAPS.speed });
+  assert.equal(sp.items.find((x) => x.ref === 'clip:c1').start, 15);
+  const plain = R.buildModel(TMDETAIL, {});
+  assert.equal(plain.items.find((x) => x.ref === 'note:n1').start, 5); assert.equal(plain.mapped, false); assert.equal(plain.warning, '');
+});
+test('buildModel for an old video with no map: items stay, faded, with the warning', () => {
+  const m = R.buildModel(TMDETAIL, { unknown: true });
+  assert.ok(m.items.every((x) => x.faded)); assert.equal(m.warning, R.UNKNOWN_MAP);
+  assert.equal(m.items.find((x) => x.ref === 'note:n1').start, 5);
+  assert.ok(R.timeline(TMDETAIL, { unknown: true }).every((x) => x.faded));
+  assert.equal(R.timeline(TMDETAIL, { map: MAPS.cutStart }).find((x) => x.id === 'q2').cut, true);
+});
+test('resolveMap: the video’s own map; the recording; an uncut copy by length; otherwise unknown', () => {
+  assert.equal(R.resolveMap({ kind: 'render', timeMap: MAPS.cutStart }, 88, 90).mode, 'map');
+  assert.equal(R.resolveMap({ kind: 'recording' }, 90, 90).mode, 'identity');
+  assert.equal(R.resolveMap(null, 0, 0).mode, 'identity', 'YouTube or nothing yet');
+  assert.equal(R.resolveMap({ kind: 'render' }, 90.3, 90).mode, 'identity', 'within half a second: uncut');
+  assert.equal(R.resolveMap({ kind: 'export' }, 88, 90).mode, 'unknown');
+  assert.equal(R.resolveMap({ kind: 'export' }, 0, 90).mode, 'identity', 'length not known yet');
+  assert.equal(R.resolveMap({ kind: 'export' }, 88, 0).mode, 'unknown', 'no recording length to compare with');
+  assert.equal(R.resolveMap({ kind: 'render', timeMap: { v: 2 } }, 88, 90).mode, 'unknown', 'a broken map is no map');
+});
+test('mapBuckets: reaction buckets follow the map; one in a cut loses its place', () => {
+  assert.deepEqual(R.mapBuckets([{ take: 5, n: 1 }, { take: 1, n: 2 }, { take: null, n: 3 }], MAPS.cutStart), [{ take: 3, n: 1 }, { take: null, n: 2 }, { take: null, n: 3 }]);
+  const same = [{ take: 5, n: 1 }]; assert.equal(R.mapBuckets(same, null), same);
 });

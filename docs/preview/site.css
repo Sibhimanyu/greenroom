@@ -1308,11 +1308,11 @@ footer.gfoot{border-top:0;padding:clamp(48px,8vh,90px) 0 0;background:linear-gra
 .gfoot-cols a{color:var(--ink);font-size:14.5px;text-decoration:none}
 .gfoot-cols a:hover{color:var(--deep);text-decoration:underline}
 .gfoot-base{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:clamp(40px,6vh,64px);padding-top:18px;border-top:1px solid rgba(120,90,50,.15);font-size:13px;color:#8a8273}
-.gfoot-word{display:flex;align-items:center;justify-content:center;gap:.18em;margin:clamp(20px,4vh,40px) 0 -0.22em;font-size:clamp(64px,17vw,260px);font-weight:600;letter-spacing:-.055em;line-height:1;white-space:nowrap;user-select:none;
+.gfoot-word{display:flex;align-items:center;justify-content:center;gap:.18em;margin:clamp(20px,4vh,40px) 0 -0.22em;font-size:clamp(48px,12vw,190px);font-weight:600;letter-spacing:-.055em;line-height:1;white-space:nowrap;user-select:none;
  background:linear-gradient(180deg,rgba(176,112,52,.28),rgba(92,120,58,.08));-webkit-background-clip:text;background-clip:text;color:transparent}
 .gfoot-word .mark{width:.78em;height:auto;--mark-a:rgba(176,112,52,.22);--mark-b:rgba(120,140,70,.18)}
 @media(max-width:1100px){.gfoot-top{grid-template-columns:1fr}.gfoot-cols{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:600px){.gfoot-cols{grid-template-columns:1fr 1fr;gap:28px 18px}.gfoot-word{font-size:21vw}}
+@media(max-width:600px){.gfoot-cols{grid-template-columns:1fr 1fr;gap:28px 18px}.gfoot-word{font-size:14.5vw}}
 
 /* ===== earthy palette, taken from the hero photo ===== */
 :root{--sand:#f7f2ea;--sand-2:#efe6d8;--clay:#b2643a;--amber:#c98634;--olive:#5f6f34;--honey:#e9cf9a;--soft:#f5f2ec;--line:#e8e1d5;

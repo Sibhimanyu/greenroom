@@ -737,8 +737,8 @@ footer a{text-decoration:none}footer a:hover{text-decoration:underline}
 .items{display:grid;gap:0}
 .item{padding:28px 0;border-top:1px solid var(--line)}
 .item:first-child{border-top:0;padding-top:0}
-.item h3{font-weight:600;font-size:clamp(24px,2.4vw,32px);line-height:1.1;letter-spacing:-.03em}
-.item p{color:var(--mute);font-size:17.5px;margin-top:10px;max-width:38ch}
+.item>h3{font-weight:600;font-size:clamp(24px,2.4vw,32px);line-height:1.1;letter-spacing:-.03em}
+.item>p{color:var(--mute);font-size:17.5px;margin-top:10px;max-width:38ch}
 .item .vis{margin-top:20px}
 @media(min-width:900px){.item{padding:48px 0 calc(48px + 6vh);transition:opacity .4s}.item .vis{display:none}.js .item{opacity:.32}.js .item.on{opacity:1}}
 /* small product pieces used in the feature pictures */

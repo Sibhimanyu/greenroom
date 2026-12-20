@@ -101,9 +101,6 @@ function orgOfWorkDriveError(e) {
 const SUFFIX = { us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' };
 const contactsHost = (dc) => (SUFFIX[dc] ? 'contacts.' + SUFFIX[dc] : '');
 const LOOKUP_MAX = 50, LOOKUP_NEW_MAX = 20, LOOKUP_PARALLEL = 4, HIT_MS = 24 * 3600 * 1000, MISS_MS = 3600 * 1000;
-// The picture's type when Cliq answered with a real image (never html, svg or json); '' otherwise.
-const imageType = (ct) => { const m = /^\s*(image\/(?:jpeg|png|gif|webp))\s*(?:;|$)/i.exec(String(ct || '')); return m ? m[1].toLowerCase() : ''; };
-const PHOTO_MAX_BYTES = 300 * 1024;
 const zuidOf = (v) => (/^[0-9]{3,24}$/.test(String(v || '')) ? String(v) : '');
 // "a@x.org, B@y.org,a@x.org,nope" -> ['a@x.org','b@y.org'] (lower-cased, each once, invalid dropped, at most max)
 function parseEmails(v, max = LOOKUP_MAX) {
@@ -119,4 +116,4 @@ function parseEmails(v, max = LOOKUP_MAX) {
 // A cache entry {at, zuid}: a hit (zuid) is fresh for 24 h, a miss for 1 h.
 const entryFresh = (v, now) => !!v && now - v.at < (v.zuid ? HIT_MS : MISS_MS);
 
-module.exports = { imageType, PHOTO_MAX_BYTES, ORG_FETCH, rankOrg, contactsHost, zuidOf, parseEmails, entryFresh, LOOKUP_MAX, LOOKUP_NEW_MAX, LOOKUP_PARALLEL, HIT_MS, MISS_MS, RECENT_MAX, ALL_MAX, MIN_Q, norm, emailOk, cleanName, makePool, matchScore, rankRecent, merge, orgOfStatus, orgOfWorkDriveError };
+module.exports = { ORG_FETCH, rankOrg, contactsHost, zuidOf, parseEmails, entryFresh, LOOKUP_MAX, LOOKUP_NEW_MAX, LOOKUP_PARALLEL, HIT_MS, MISS_MS, RECENT_MAX, ALL_MAX, MIN_Q, norm, emailOk, cleanName, makePool, matchScore, rankRecent, merge, orgOfStatus, orgOfWorkDriveError };

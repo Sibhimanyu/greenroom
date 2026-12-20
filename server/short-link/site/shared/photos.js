@@ -1,9 +1,8 @@
 // Real photos on every avatar (plan .context/plans/photos-everywhere.md P3). The avatar keeps its initials; a photo is laid over them
 // when there is one.   GreenroomPhotos.decorate(avatarEl, email, zuid?)   GreenroomPhotos.remember(email, zuid, photoHost)
 // The server only maps email -> Zoho user id (GET /api/directory/people?emails=a,b -> {photoHost, people:{email:{zuid,name}}}).
-// The picture itself loads from OUR server, same origin (GET /api/directory/photo/<zuid>, the reader's Greenroom cookie; the server
-// fetches it from Zoho Cliq with the reader's token). It used to load from contacts.zoho.* with the reader's Zoho cookies, but Safari
-// (ITP) and Chrome drop third-party cookies, so that load was unauthenticated and failed. A 404 is a failed load, so the initials stay. Unknown emails are asked for in one batch every 30 ms; answers, misses too,
+// The picture itself loads from Zoho in the reader's own browser, with the reader's own Zoho sign-in; nps=404 makes "no photo" a failed
+// load, so the initials stay (never Zoho's grey default). Unknown emails are asked for in one batch every 30 ms; answers, misses too,
 // are kept for the page and in sessionStorage for an hour. Demo mode (#demo on localhost) asks nothing. Needs no other script.
 "use strict";
 (function (root) {
@@ -11,8 +10,8 @@
   const norm = (v) => String(v || "").trim().toLowerCase();
   const emailOk = (v) => /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+$/.test(v) && v.length <= 254;
   const zuidOk = (v) => (/^[0-9]{3,24}$/.test(String(v || "")) ? String(v) : "");
-  // The picture address (same origin); "" unless the zuid is digits.
-  const photoUrl = (zuid) => (zuidOk(zuid) ? "/api/directory/photo/" + zuid : "");
+  // The picture address; "" unless the zuid is digits and the host is one of Zoho's contacts hosts.
+  const photoUrl = (zuid, host) => (zuidOk(zuid) && /^contacts\.zoho(cloud)?\.[a-z.]{2,8}$/.test(String(host || "")) ? "https://" + host + "/file?t=user&ID=" + zuid + "&fs=thumb&nps=404" : "");
   // What sessionStorage held -> {host, map} (empty when old, damaged or from another version).
   function readStore(text, now) {
     try { const j = JSON.parse(text); if (j && j.v === 1 && now - Number(j.at) < KEEP_MS && j.map && typeof j.map === "object") return { host: String(j.host || ""), map: j.map, at: Number(j.at) }; } catch (_) { /* empty */ }
@@ -41,7 +40,7 @@
   }
   // The photo over the initials. Same rules as ever: no referrer, gone when it fails or is a 1-pixel stand-in.
   function lay(av, zuid) {
-    const url = photoUrl(zuid);
+    const url = photoUrl(zuid, store.host);
     if (!url) return;
     for (const old of av.querySelectorAll(":scope > img.photo")) old.remove();
     const img = document.createElement("img");

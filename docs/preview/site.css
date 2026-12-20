@@ -1440,9 +1440,14 @@ h1,h2,h3{text-wrap:balance}
  .edit-v{overflow:hidden;border-radius:14px}
  .edit-v>*{width:155%}
  /* inner pages: each feature shows its screen cropped and readable */
- .item .vis{aspect-ratio:auto;height:78vw;max-height:340px}
- .item .vis>.v{place-items:start;padding:18px 0 0 18px}
- .item .vis>.v>*{width:165%;max-width:none}
+ .item .vis{aspect-ratio:auto;height:auto;padding:22px 18px}
+ .item .vis>.v{position:relative;inset:auto;padding:0;display:block;opacity:1;transform:none}
+ .item .vis>.v.off{display:none}
+ .item .vis>.v .rv-w{width:100%;margin:0 auto}
+ .item .vis>.v .rv-w.ph{width:min(60%,230px)}
+ .item .vis>.v .rv-w.card{width:min(90%,340px)}
+ .item .vis>.v .rv-w:has(.rx-main),.item .vis>.v .rv-w:has(.rx-ed){width:165%;margin:0}
+ .item .vis:has(.rx-main),.item .vis:has(.rx-ed){padding-right:0}
  .rh-ui{transform:none}
  .crs-head h2 br{display:none}
  /* footer */

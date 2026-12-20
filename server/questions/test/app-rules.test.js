@@ -7,8 +7,8 @@ const R = require('../../short-link/site/app/rules.js');
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
 const NOW = at(2026, 12, 18, 15, 0);
 
-test('the sidebar has Home, Sessions and Shared with me; a session lights the list it came from', () => {
-  assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Shared with me']);
+test('the sidebar has Home, Sessions, Planned and Shared with me; a session lights the list it came from', () => {
+  assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Planned', 'Shared with me']);
   assert.ok(R.NAV.every((n) => n.href.startsWith('/app/')), 'nothing leaves the app');
   assert.equal(R.activeNav('session', true), 'sessions');
   assert.equal(R.activeNav('session', false), 'shared');
@@ -594,4 +594,34 @@ test('share scope: the line, the body, the error, and only Can view takes one', 
   assert.equal(R.scopeError({ mode: 'sections', ids: [], video: 'part' }, 'edit'), '');
   assert.deepEqual(R.scopeToggle(d, 's3').ids, ['s2', 's3']); assert.deepEqual(R.scopeToggle(d, 's2').ids, []);
   assert.deepEqual(R.scopeDraft(null), { mode: 'whole', ids: [], video: 'part' });
+});
+
+test('crew invites: plan tags, invite lines, actions and the order of the page', () => {
+  assert.deepEqual(R.planTag({ state: 'live' }), { label: 'Live', tone: 'live' });
+  assert.equal(R.planTag({ state: 'planned', expired: true }).label, 'Expired');
+  assert.equal(R.planTag({ state: 'planned' }).label, 'Planned');
+  assert.equal(R.planTag({ state: 'canceled' }).label, 'Cancelled');
+  assert.equal(R.planTag({ state: 'ended' }).label, 'Ended');
+  assert.deepEqual(R.inviteLine({ state: 'joined', mail: 'sent' }), { label: 'Joined', tone: 'ok', copy: false });
+  assert.deepEqual(R.inviteLine({ state: 'pending', mail: 'sent' }), { label: 'Sent', tone: 'plain', copy: false });
+  assert.deepEqual(R.inviteLine({ state: 'pending', mail: 'not_set_up' }), { label: 'Email not set up', tone: 'warn', copy: true });
+  assert.equal(R.inviteLine({ state: 'pending', mail: 'failed' }).copy, true);
+  assert.equal(R.inviteLine({ state: 'expired', mail: 'sent' }).label, 'Expired');
+  assert.deepEqual(R.planActions({ state: 'planned' }), { invite: true, cancel: true, edit: true });
+  assert.deepEqual(R.planActions({ state: 'live' }), { invite: true, cancel: false, edit: false });
+  assert.deepEqual(R.planActions({ state: 'planned', expired: true }), { invite: false, cancel: true, edit: true });
+  assert.deepEqual(R.planActions({ state: 'ended' }), { invite: false, cancel: false, edit: false });
+  const order = R.planOrder([
+    { id: 'a', state: 'ended', plannedAt: 5 }, { id: 'b', state: 'planned', plannedAt: 90 }, { id: 'c', state: 'live', plannedAt: 1 },
+    { id: 'd', state: 'planned', plannedAt: 40 }, { id: 'e', state: 'planned', expired: true, plannedAt: 3 }, { id: 'f', state: 'canceled', plannedAt: 8 },
+  ]).map((p) => p.id);
+  assert.deepEqual(order, ['c', 'd', 'b', 'f', 'a', 'e']);
+});
+
+test('crew invites: the date box round-trips in local time', () => {
+  const ms = at(2026, 12, 21, 14, 5);
+  assert.equal(R.toLocalInput(ms), '2026-12-21T14:05');
+  assert.equal(R.fromLocalInput('2026-12-21T14:05'), ms);
+  assert.equal(R.fromLocalInput(''), null);
+  assert.equal(R.fromLocalInput('tomorrow'), null);
 });

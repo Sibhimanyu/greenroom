@@ -19,6 +19,7 @@
     note: "M4 5.5h16v10H9.5L5 19.5v-4H4z",
     help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7|M12 17h.01",
     heart: "M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z",
+    calendar: "M4 6.5h16V20H4z|M4 10.5h16|M8 4v4|M16 4v4",
     clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M12 7v5l3 2",
     check: "M5 12.5 10 17.5 19 7",
     logout: "M9 4.5H5v15h4|M15 8l4 4-4 4|M19 12H9",
@@ -148,7 +149,7 @@
 
     const content = el("main", { class: "page" + (o.narrow ? " narrow" : ""), id: "content", tabindex: "-1", "aria-labelledby": "ptitle" });
     const tabs = el("nav", { class: "tabs", "aria-label": "Main" },
-      ...[R.NAV[0], R.NAV[1], R.NAV[2], R.ACCOUNT].map((n) => el("a", { href: n.href, "aria-current": n.id === active || (n.id === "account" && o.page === "account") ? "page" : null }, icon(n.icon), n.id === "shared" ? "Shared" : n.label)));
+      ...R.NAV.concat([R.ACCOUNT]).map((n) => el("a", { href: n.href, "aria-current": n.id === active || (n.id === "account" && o.page === "account") ? "page" : null }, icon(n.icon), n.id === "shared" ? "Shared" : n.id === "planned" ? "Planned" : n.label)));
 
     root.replaceChildren(el("a", { class: "skip", href: "#content" }, "Skip to content"), el("div", { class: "app" }, side, el("div", { class: "col" }, top, content)), tabs);
     document.title = (o.title || R.TITLES[o.page] || "Greenroom") + " - Greenroom";

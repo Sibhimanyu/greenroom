@@ -1,0 +1,18 @@
+'use strict';
+// crew-invites.md I31: the countdown words, one list of cases for the server's function, the browser's copy and (mirrored) the Mac.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const R = require('../appsail/plans-rules');
+const W = require('../../short-link/site/shared/countdown.js');
+const fx = require('./plan-countdown-fixtures.json');
+
+for (const k of fx.cases) {
+  test('countdown: ' + k.name, () => {
+    assert.equal(R.countdown(k.plannedAt, k.now, k.state, k.tzOffsetMin), k.expect);
+    assert.equal(W.countdown(k.plannedAt, k.now, k.state, k.tzOffsetMin), k.expect, 'the browser copy agrees');
+  });
+}
+test('countdown words have no em dashes and the page ticks every 30 seconds', () => {
+  for (const k of fx.cases) assert.ok(!/[\u2014\u2013]/.test(k.expect));
+  assert.equal(W.TICK_MS, 30000);
+});

@@ -204,6 +204,7 @@ const slotView = (slot) => ({ value: slot.value == null ? null : slot.value, by:
 // ---- Roles (docs/specs/stage-cohost.md C10). The host is "host"; everyone admitted is "operator" or "moderator".
 const ROLES = ['operator', 'moderator'];
 const DEFAULT_ROLE = 'moderator';
+const SEATS_FULL_NOTICE = 'Operator seats are full. You joined as a moderator.';   // crew-invites.md I21
 const NEEDS_OPERATOR = 'That needs an operator.';
 const NEEDS_SIGNIN = 'Sign in to run the show.';   // an operator whose crew session is not bound to a signed-in user (accounts.md A1)
 const SIGNIN_CODE = 'signin_required';
@@ -402,7 +403,7 @@ function uploadRoomFor(size, roomBytes, allBytes) {
 }
 
 module.exports = {
-  MAX_COHOSTS, MAX_OPERATORS, MAX_MODERATORS, ROLES, DEFAULT_ROLE, NEEDS_OPERATOR, NEEDS_SIGNIN, SIGNIN_CODE, OPERATORS_SEE_PICTURE, CAPS, ACTION_CAP, can, actionAllowed, isRole, seatFree,
+  MAX_COHOSTS, MAX_OPERATORS, MAX_MODERATORS, ROLES, DEFAULT_ROLE, SEATS_FULL_NOTICE, NEEDS_OPERATOR, NEEDS_SIGNIN, SIGNIN_CODE, OPERATORS_SEE_PICTURE, CAPS, ACTION_CAP, can, actionAllowed, isRole, seatFree,
   MAX_MESSAGE, MAX_NOTES_PER_SESSION, MAX_MESSAGES_PER_SESSION, RECORD_WRITES_PER_MINUTE, RECORDS_PER_CALL, MAC_ONLINE_MS,
   SLOT_NONE, slotConflict, editConflict, noteConflict, PRESENCE_TTL_MS, presenceSet, presenceActive, presenceSweep, presenceAll, HOST_WHO, SLOT_GUARD_MS, ACTIVITY_KEEP, ACTIVITY_SHOWN, reconcileSlot, activityPush, activityRecent, activityText, slotView,
   Q_ACTIONS, Q_STATUS, Q_FROM, validateQuestionCall, questionCap, cleanQuestionText, REACTIONS, isReaction, validateReaction, validateNoteCreate, validateNoteChange, validateMessage, canChangeNote, visibleTo, takeSeconds, parseDoneSeq,

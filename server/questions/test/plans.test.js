@@ -1,0 +1,408 @@
+'use strict';
+// crew-invites.md: the routes (plans.js) with a live room (cohost.js), the library's End session, and the mail.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { handle } = require('../appsail/core');
+const { makeCohost } = require('../appsail/cohost');
+const { makeViewCache } = require('../appsail/viewcache');
+const { makeAuth } = require('../appsail/auth');
+const { makeLibrary } = require('../appsail/library');
+const { makePlans } = require('../appsail/plans');
+const R = require('../appsail/plans-rules');
+const { fakeLib } = require('./helpers-lib');
+
+const ADA = { user_id: 1, email_id: 'ada@x.org', first_name: 'Ada', last_name: 'Lovelace' };
+const MAYA = { user_id: 7, email_id: 'maya@zoho.com', first_name: 'Maya' };
+const RAJ = { user_id: 8, email_id: 'raj@zoho.com', first_name: 'Raj' };
+const PAGE = { 'x-greenroom': '1' };
+const ROOM_NOW = 3000;
+
+function fakeStore() {
+  const s = { sessions: {}, qs: {}, n: 100000, rows: [] };
+  return Object.assign(s, {
+    async getSession(c) { return s.sessions[c] || null; },
+    async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; },
+    async createSession(x) { s.sessions[x.code] = x; },
+    async closeSession(c) { s.sessions[c].is_open = false; },
+    async openSession(c, openedMs, expiresAt) { Object.assign(s.sessions[c], { is_open: true, opened_ms: openedMs, expires_at: expiresAt }); },
+    async getQuestion(id) { return s.qs[id] || null; },
+    async listQuestions() { return []; },
+    async insertQuestion() { return '1'; },
+    async setStatus() {}, async countRecentQuestions() { return 0; }, async setReply() {}, async setText() {}, async setEveryoneSees() {},
+    async countSessionQuestions() { return 0; }, async listFeatured() { return []; },
+    async insertSessionEvent(key, ev) { const seq = s.rows.length + 1; s.rows.push({ code: key, item: JSON.parse(JSON.stringify({ ...ev, seq })) }); return { seq }; },
+    async listSessionEvents(key, { after = 0 } = {}) { return s.rows.filter((r) => r.code === key && r.item.seq > after).map((r) => JSON.parse(JSON.stringify(r.item))); },
+    async upsertSessionState() { return true; }, async listSessionState() { return []; }, async deleteSessionLedger() {},
+  });
+}
+let n = 0;
+const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251);
+const noTimers = () => ({ unref() {} });
+
+// A live room, Ada's open LibSession row for it, the cohost module, the library with the plans hook, and the plans routes with a mail stub.
+async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false } = {}) {
+  const store = fakeStore(), cache = makeViewCache();
+  const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
+  const { code: aud, teamCode: code, hostKey } = made.body;
+  store.sessions[aud].is_open = true; store.sessions[aud].everyone_sees = false;
+  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true, clock: () => ROOM_NOW });
+  const call = (method, path, o = {}) => cohost.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: null, store, now: ROOM_NOW, ip: '1.1.1.1', limits: null, cache, notify: () => {}, user: o.user || (async () => null) });
+  const host = { 'x-host-key': hostKey };
+  await call('POST', `/${code}/open`, { headers: host, body: {} });
+  const { lib } = fakeLib();
+  const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
+  const mails = [];
+  const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
+  const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), codeOfKey: (k) => cohost.codeOfKey(k), mail, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
+  const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o) });
+  const T = Date.now();
+  const pcall = (user, method, path, body = {}, o = {}) => plans.handle({ method, path, req: { user, headers: {} }, headers: o.headers || PAGE, query: o.query || {}, body, store, ip: o.ip || '9.9.9.9', limits: o.limits || null, now: o.now || T });
+  const lcall = (user, method, path, body = {}, headers = PAGE) => library.handle({ method, path, req: { user, headers: {} }, headers, body, store, now: T });
+  const mac = { ...host };   // the Mac's calls: the host key (and, on the real server, the device token)
+  const startRoom = async (title = 'Optics', user = ADA) => (await pcall(user, 'POST', '/api/plans', { title, live: { code: aud } }, { headers: { ...PAGE, ...mac } })).body.plan;
+  const tokenOf = (link) => /#i=([0-9a-f]{64})$/.exec(link)[1];
+  const invite = async (planId, email, role = 'operator', user = ADA) => (await pcall(user, 'POST', `/api/plans/${planId}/invites`, { email, role, send: true })).body.invite;
+  return { store, cohost, call, code, aud, host, hostKey, lib, plans, pcall, lcall, mails, T, mac, startRoom, tokenOf, invite };
+}
+async function knocked(c, name, role) {
+  const j = await c.call('POST', '/join', { body: { code: c.code, name } });
+  const r = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: true, role } });
+  assert.equal(r.status, 200);
+  return j.body.knockId;
+}
+const join = (c, user, token) => c.pcall(user, 'POST', `/api/invite/${token}/join`);
+const look = (c, token) => c.pcall(null, 'GET', `/api/invite/${token}`);
+
+test('I1 I2 I6 a plan: made, listed for its owner only, upcoming leaves out the ended', async () => {
+  const c = await setup();
+  const made = await c.pcall(ADA, 'POST', '/api/plans', { title: '  Optics  ', plannedAt: c.T + 3600000 });
+  assert.equal(made.status, 200);
+  assert.deepEqual({ ...made.body.plan, id: 'x' }, { id: 'x', title: 'Optics', plannedAt: c.T + 3600000, state: 'planned', invites: [] });
+  const mine = await c.pcall(ADA, 'GET', '/api/plans');
+  assert.equal(mine.body.plans.length, 1);
+  assert.equal((await c.pcall(MAYA, 'GET', '/api/plans')).body.plans.length, 0);
+  assert.equal((await c.pcall(MAYA, 'GET', `/api/plans/${made.body.plan.id}`)).status, 404);   // I1: not there for anyone else
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${made.body.plan.id}/cancel`)).status, 404);
+  assert.equal((await c.pcall(null, 'GET', '/api/plans')).status, 401);
+  assert.equal((await c.pcall(ADA, 'POST', '/api/plans', { title: 'x' }, { headers: {} })).status, 403);   // I7
+  assert.equal((await c.pcall(ADA, 'POST', '/api/plans', { title: 'x', plannedAt: 'never' })).status, 400);
+  const old = await c.pcall(ADA, 'POST', '/api/plans', { title: 'Old', plannedAt: c.T - 9 * R.DAY });
+  const up = await c.pcall(ADA, 'GET', '/api/plans', {}, { query: { upcoming: '1' } });
+  assert.deepEqual(up.body.plans.map((p) => p.title), ['Optics']);
+  const all = await c.pcall(ADA, 'GET', '/api/plans');
+  assert.equal(all.body.plans.find((p) => p.id === old.body.plan.id).expired, true);
+});
+
+test('I4 I5 cancel and rename', async () => {
+  const c = await setup();
+  const p = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'A', plannedAt: c.T + 1000 })).body.plan;
+  const ren = await c.pcall(ADA, 'POST', `/api/plans/${p.id}/rename`, { title: 'B', plannedAt: c.T + 5000 });
+  assert.equal(ren.body.plan.title, 'B'); assert.equal(ren.body.plan.plannedAt, c.T + 5000);
+  const inv = await c.invite(p.id, 'maya@zoho.com');
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/cancel`)).status, 200);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/cancel`)).status, 200);   // twice is fine
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/rename`, { title: 'C' })).status, 409);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'raj@zoho.com' })).status, 409);
+  assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'canceled');
+});
+
+test('I8 I9 I12 an invite: link in the answer once, only a hash stored, mail sent', async () => {
+  const c = await setup();
+  const p = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Optics', plannedAt: c.T + 1000 })).body.plan;
+  const r = await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'Maya@Zoho.com', role: 'moderator', send: true });
+  assert.equal(r.status, 200);
+  const inv = r.body.invite;
+  assert.deepEqual({ ...inv, id: 'x', link: 'x' }, { id: 'x', email: 'maya@zoho.com', role: 'moderator', state: 'pending', mail: 'sent', link: 'x' });
+  assert.match(inv.link, /^https:\/\/gr\.test\/join\/#i=[0-9a-f]{64}$/);
+  assert.equal(c.mails.length, 1);
+  assert.equal(c.mails[0].from, 'greenroom@x.org'); assert.equal(c.mails[0].to, 'maya@zoho.com');
+  assert.equal(c.mails[0].subject, 'Ada Lovelace invited you to run Optics on Greenroom');
+  assert.ok(c.mails[0].text.includes(inv.link));
+  const rows = await c.lib.select('CrewInvite', {});
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].token_hash, R.hashToken(c.tokenOf(inv.link)));
+  assert.ok(!JSON.stringify(rows).includes(c.tokenOf(inv.link)));
+  const listed = (await c.pcall(ADA, 'GET', '/api/plans')).body.plans[0].invites[0];
+  assert.ok(!('link' in listed));   // the link is never listed again
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'not an email' })).status, 400);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'x@y.org', role: 'boss' })).status, 400);
+  // the same email again: one invite, the role updates, the old link stops (I8)
+  const again = (await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'maya@zoho.com', role: 'operator', send: false })).body.invite;
+  assert.equal(again.id, inv.id); assert.equal(again.role, 'operator'); assert.equal(again.mail, 'not_set_up');
+  assert.equal((await look(c, c.tokenOf(inv.link))).status, 404);
+  assert.equal((await look(c, c.tokenOf(again.link))).body.role, 'operator');
+  assert.equal((await c.lib.select('CrewInvite', {})).length, 1);
+});
+
+test('mail not set up: MAIL_FROM unset gives not_set_up, and the invite still works by link', async () => {
+  const c = await setup({ mailFrom: '' });
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  assert.equal(inv.mail, 'not_set_up');
+  assert.equal(c.mails.length, 0);
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 200); assert.equal(j.body.role, 'operator');
+});
+
+test('mail failing is soft: failed, and the link still works', async () => {
+  const c = await setup({ mailThrows: true });
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  assert.equal(inv.mail, 'failed');
+  assert.equal((await join(c, MAYA, c.tokenOf(inv.link))).status, 200);
+});
+
+test('I14 the invite page tells the state and keeps the email hidden', async () => {
+  const c = await setup();
+  const p = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Optics', plannedAt: c.T + 1000 })).body.plan;
+  const inv = await c.invite(p.id, 'maya@zoho.com', 'moderator');
+  const r = await look(c, c.tokenOf(inv.link));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { state: 'planned', title: 'Optics', plannedAt: c.T + 1000, ownerName: 'Ada Lovelace', role: 'moderator', emailHint: 'm***@zoho.com' });
+  assert.equal((await look(c, 'f'.repeat(64))).status, 404);
+  assert.equal((await look(c, 'nonsense')).status, 404);
+});
+
+test('I18 not live: joining says so and admits nobody', async () => {
+  const c = await setup();
+  const p = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Optics', plannedAt: c.T })).body.plan;
+  const inv = await c.invite(p.id, 'maya@zoho.com');
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 409); assert.equal(j.body.state, 'planned');
+  const list = await c.call('GET', `/${c.code}/cohosts`, { headers: c.host });
+  assert.equal(list.body.cohosts.length, 0);
+});
+
+test('I26 starting binds the plan to the room: the Mac proves the room with its host key', async () => {
+  const c = await setup();
+  const p = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Optics', plannedAt: c.T })).body.plan;
+  const inv = await c.invite(p.id, 'maya@zoho.com');
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud })).status, 403);   // no host key
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, 'x-host-key': 'wrong' } })).status, 403);
+  const s = await c.pcall(ADA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac } });
+  assert.equal(s.status, 200); assert.equal(s.body.plan.state, 'live'); assert.equal(s.body.plan.sessionCode, c.aud);
+  assert.equal(s.body.plan.invites[0].state, 'pending');
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac } })).status, 200);   // a retry
+  assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'live');
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac } })).status, 404);   // someone else's plan
+});
+
+test('I27 the live-console invite makes a plan bound to the room, once', async () => {
+  const c = await setup();
+  const a = await c.startRoom('On the fly');
+  assert.equal(a.state, 'live'); assert.equal(a.sessionCode, c.aud);
+  const b = await c.startRoom('Again');
+  assert.equal(b.id, a.id);
+  const none = await c.pcall(ADA, 'POST', '/api/plans', { title: 'x', live: { code: c.aud } });
+  assert.equal(none.status, 403);
+  const bad = await c.pcall(ADA, 'POST', '/api/plans', { title: 'x', live: { code: '000000' } }, { headers: { ...PAGE, ...c.mac } });
+  assert.equal(bad.status, 403);
+});
+
+test('I20 I23 the invited person walks in with the role: no knock, bound to the account', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 200);
+  assert.equal(j.body.role, 'operator'); assert.equal(j.body.code, c.code);
+  assert.match(j.body.cohostToken, /^[0-9a-f]{64}$/);
+  assert.equal(j.body.signedIn, true); assert.equal(j.body.needsSignIn, false);
+  assert.ok(!('notice' in j.body));
+  const list = await c.call('GET', `/${c.code}/cohosts`, { headers: c.host });
+  assert.equal(list.body.cohosts.length, 1);
+  assert.equal(list.body.cohosts[0].role, 'operator'); assert.equal(list.body.cohosts[0].email, 'maya@zoho.com');
+  assert.equal(list.body.cohosts[0].needsSignIn, false);
+  // the token works as a crew member's token
+  const k = await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken } });
+  assert.equal(k.body.state, 'allowed');
+  const listed = (await c.pcall(ADA, 'GET', '/api/plans')).body.plans[0].invites[0];
+  assert.equal(listed.state, 'joined');
+});
+
+test('I22 the same account again is the same seat', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  const a = await join(c, MAYA, c.tokenOf(inv.link));
+  const b = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(b.status, 200); assert.equal(b.body.id, a.body.id); assert.notEqual(b.body.cohostToken, a.body.cohostToken);
+  const list = await c.call('GET', `/${c.code}/cohosts`, { headers: c.host });
+  assert.equal(list.body.cohosts.length, 1);
+});
+
+test('I19 wrong email: 403 with the hint and the knock code, nobody admitted', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  const j = await join(c, RAJ, c.tokenOf(inv.link));
+  assert.equal(j.status, 403);
+  assert.equal(j.body.code, 'wrong_email');
+  assert.equal(j.body.error, 'This invite is for m***@zoho.com. Sign in with that email, or knock to join.');
+  assert.equal(j.body.knockCode, c.code);
+  assert.ok(!JSON.stringify(j.body).includes('maya@zoho.com'));
+  assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body.cohosts.length, 0);
+  assert.equal((await join(c, null, c.tokenOf(inv.link))).status, 401);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/invite/${c.tokenOf(inv.link)}/join`, {}, { headers: {} })).status, 403);   // not from our page
+});
+
+test('I21 the operator cap holds: a full house joins an invited operator as a moderator, with the line', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  await knocked(c, 'One', 'operator'); await knocked(c, 'Two', 'operator');
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 200);
+  assert.equal(j.body.role, 'moderator');
+  assert.equal(j.body.notice, 'Operator seats are full. You joined as a moderator.');
+  assert.equal(j.body.requested, 'operator');
+  const list = await c.call('GET', `/${c.code}/cohosts`, { headers: c.host });
+  assert.equal(list.body.cohosts.filter((x) => x.role === 'operator').length, 2);
+  // the host can promote them once a seat is free
+  const maya = list.body.cohosts.find((x) => x.email === 'maya@zoho.com');
+  const one = list.body.cohosts.find((x) => x.name === 'One');
+  await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: one.id } });
+  const up = await c.call('POST', `/${c.code}/role`, { headers: c.host, body: { id: maya.id, role: 'operator' } });
+  assert.equal(up.status, 200);
+});
+
+test('I21 a free seat: the operator invite is an operator', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  await knocked(c, 'One', 'operator');
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  assert.equal((await join(c, MAYA, c.tokenOf(inv.link))).body.role, 'operator');
+});
+
+test('I10 resend kills the old link and gives a new one', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  const r = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`);
+  assert.equal(r.status, 200);
+  assert.notEqual(r.body.invite.link, inv.link);
+  assert.equal(c.mails.length, 2);
+  assert.equal((await look(c, c.tokenOf(inv.link))).status, 404);
+  assert.equal((await join(c, MAYA, c.tokenOf(inv.link))).status, 404);
+  assert.equal((await join(c, MAYA, c.tokenOf(r.body.invite.link))).status, 200);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 404);   // not the owner
+});
+
+test('I11 revoke: the link says so and cannot join', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/revoke`)).status, 200);
+  assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'revoked');
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 409); assert.equal(j.body.state, 'revoked');
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 409);
+  assert.deepEqual((await c.pcall(ADA, 'GET', '/api/plans')).body.plans[0].invites, []);
+});
+
+test('I16 expiry: seven days after the plan\'s date the link says expired and the plan cannot start', async () => {
+  const c = await setup();
+  const at = c.T;
+  const p = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Optics', plannedAt: at })).body.plan;
+  const inv = await c.invite(p.id, 'maya@zoho.com');
+  const tok = c.tokenOf(inv.link);
+  assert.equal((await look(c, tok)).body.state, 'planned');
+  assert.equal((await c.pcall(null, 'GET', `/api/invite/${tok}`, {}, { now: at + 7 * R.DAY })).body.state, 'planned');
+  const late = at + 7 * R.DAY + 1;
+  assert.equal((await c.pcall(null, 'GET', `/api/invite/${tok}`, {}, { now: late })).body.state, 'expired');
+  assert.equal((await c.lib.select('CrewInvite', {}))[0].state, 'expired');   // marked when seen
+  const start = await c.pcall(ADA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac }, now: late });
+  assert.equal(start.status, 409);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'x@y.org' }, { now: late })).status, 409);
+  const listed = (await c.pcall(ADA, 'GET', '/api/plans', {}, { now: late })).body.plans[0];
+  assert.equal(listed.expired, true); assert.equal(listed.invites[0].state, 'expired');
+});
+
+test('I29 End session ends the plan; the link then says the session has ended', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  const tok = c.tokenOf(inv.link);
+  await join(c, MAYA, tok);
+  const started = c.T - 600000;
+  const open = await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started }, { ...PAGE, ...c.mac });
+  assert.equal(open.status, 200);
+  assert.equal((await look(c, tok)).body.state, 'live');   // saving an open session changes nothing
+  const end = await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started, ended: c.T }, { ...PAGE, ...c.mac });
+  assert.equal(end.status, 200);
+  assert.equal((await look(c, tok)).body.state, 'ended');
+  const j = await join(c, MAYA, tok);
+  assert.equal(j.status, 409); assert.equal(j.body.state, 'ended'); assert.equal(j.body.error, 'This session has ended.');
+  const p = (await c.pcall(ADA, 'GET', '/api/plans')).body.plans[0];
+  assert.equal(p.state, 'ended');
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/cancel`)).status, 409);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac } })).status, 409);   // I30
+  assert.deepEqual((await c.pcall(ADA, 'GET', '/api/plans', {}, { query: { upcoming: '1' } })).body.plans, []);
+});
+
+test('I28 a skipped plan stays planned when another session starts, and ends nothing', async () => {
+  const c = await setup();
+  const planned = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Skipped', plannedAt: c.T })).body.plan;
+  const inv = await c.invite(planned.id, 'maya@zoho.com');
+  const room = await c.startRoom('Other');
+  assert.notEqual(room.id, planned.id);
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 409); assert.equal(j.body.state, 'planned');
+  await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'x', started: c.T - 5000, ended: c.T }, { ...PAGE, ...c.mac });
+  const plans = (await c.pcall(ADA, 'GET', '/api/plans')).body.plans;
+  assert.equal(plans.find((p) => p.id === planned.id).state, 'planned');
+  assert.equal(plans.find((p) => p.id === room.id).state, 'ended');
+});
+
+test('I3 limits on plans and invites', async () => {
+  const c = await setup();
+  for (let i = 0; i < R.MAX_OPEN_PLANS; i++) await c.lib.insert('CrewPlan', { owner_id: '1', state: 'planned', planned_at: c.T, title: 't', created: c.T });
+  assert.equal((await c.pcall(ADA, 'POST', '/api/plans', { title: 'one too many' })).status, 409);
+  const d = await setup();
+  const p = (await d.pcall(ADA, 'POST', '/api/plans', { title: 'Big' })).body.plan;
+  for (let i = 0; i < R.MAX_INVITES; i++) assert.equal((await d.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: `p${i}@x.org`, send: false })).status, 200);
+  assert.equal((await d.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'late@x.org', send: false })).status, 409);
+});
+
+test('I25 limits: a wrong token counts as a miss, and a blocked address is refused', async () => {
+  const c = await setup();
+  const { makeLimits } = require('../appsail/limits');
+  const limits = makeLimits();
+  for (let i = 0; i < 15; i++) await c.pcall(null, 'GET', `/api/invite/${'a'.repeat(63)}${i % 10}`, {}, { limits, ip: '5.5.5.5', now: 1 });
+  assert.equal((await c.pcall(null, 'GET', `/api/invite/${'a'.repeat(64)}`, {}, { limits, ip: '5.5.5.5', now: 1 })).status, 429);
+});
+
+test('routes that are not ours fall through', async () => {
+  const c = await setup();
+  assert.equal(await c.plans.handle({ method: 'GET', path: '/api/library/sessions', req: { headers: {} } }), null);
+  assert.equal((await c.pcall(ADA, 'DELETE', '/api/plans')).status, 405);
+});
+
+test('I32 invitedTo: the plans someone else made that I am invited to, and my own door in', async () => {
+  const c = await setup();
+  const later = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Later', plannedAt: c.T + 3 * R.DAY })).body.plan;
+  const room = await c.startRoom('Live one');
+  await c.invite(later.id, 'Maya@zoho.com', 'moderator');
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  await c.invite(room.id, 'raj@zoho.com', 'moderator');
+  const mine = (await c.pcall(ADA, 'GET', '/api/plans')).body;
+  assert.deepEqual(mine.invitedTo, []);   // the owner's own plans are in `plans`
+  const got = (await c.pcall(MAYA, 'GET', '/api/plans')).body;
+  assert.deepEqual(got.plans, []);
+  assert.deepEqual(got.invitedTo.map((x) => [x.title, x.state, x.role, x.inviteState, x.ownerName]), [['Live one', 'live', 'operator', 'pending', 'Ada Lovelace'], ['Later', 'planned', 'moderator', 'pending', 'Ada Lovelace']]);
+  assert.equal(got.invitedTo[0].plannedAt, room.plannedAt);
+  assert.ok(!JSON.stringify(got).includes('token'));
+  // someone else's invite id is not a door for me, and an unlive plan is not either
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/invited/${inv.id}/join`)).status, 404);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/invited/${got.invitedTo[1].id}/join`)).status, 409);
+  const j = await c.pcall(MAYA, 'POST', `/api/plans/invited/${inv.id}/join`);
+  assert.equal(j.status, 200); assert.equal(j.body.role, 'operator'); assert.equal(j.body.code, c.code);
+  assert.equal((await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo[0].inviteState, 'joined');
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/invited/${inv.id}/join`, {}, { headers: {} })).status, 403);
+  // revoked, ended and expired ones drop out
+  await c.pcall(ADA, 'POST', `/api/plans/${later.id}/invites/${(await c.lib.select('CrewInvite', { plan: later.id }))[0].id}/revoke`);
+  await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'x', started: c.T - 5000, ended: c.T }, { ...PAGE, ...c.mac });
+  assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo, []);
+  assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans', {}, { now: c.T })).body.invitedTo, []);
+});

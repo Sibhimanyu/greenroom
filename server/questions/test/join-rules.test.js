@@ -1,0 +1,57 @@
+'use strict';
+// /join/ (site/join/rules.js): the invite link, the words for each state, and what the page does next.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const J = require('../../short-link/site/join/rules.js');
+
+const T = 'ab'.repeat(32);
+
+test('the link hash: only a 64 hex token counts', () => {
+  assert.equal(J.parseHash('#i=' + T), T);
+  assert.equal(J.parseHash('i=' + T), T);
+  assert.equal(J.parseHash('#i=' + T + '&x=1'), T);
+  assert.equal(J.parseHash('#i=' + T.slice(1)), null);
+  assert.equal(J.parseHash('#i=' + 'z'.repeat(64)), null);
+  assert.equal(J.parseHash(''), null);
+  assert.equal(J.parseHash(undefined), null);
+});
+
+test('every state has words, none with an em dash', () => {
+  for (const s of ['planned', 'live', 'ended', 'canceled', 'expired', 'revoked', 'missing', 'whatever']) {
+    const p = J.plain(s);
+    assert.ok(p.title && typeof p.lede === 'string');
+    assert.ok(!/[\u2014\u2013]/.test(p.title + p.lede), s);
+  }
+  assert.equal(J.plain('planned').title, 'Not started yet');
+  assert.equal(J.plain('planned').wait, true);
+  assert.equal(J.plain('ended').title, 'This session has ended');
+  assert.equal(J.plain('canceled').title, 'This plan was cancelled');
+});
+
+test('what the page does next', () => {
+  assert.equal(J.next({ state: 'planned' }, { signedIn: true }), 'wait');
+  assert.equal(J.next({ state: 'live' }, { signedIn: false }), 'signin');
+  assert.equal(J.next({ state: 'live' }, null), 'signin');
+  assert.equal(J.next({ state: 'live' }, { signedIn: true }), 'join');
+  for (const s of J.CLOSED) assert.equal(J.next({ state: s }, { signedIn: true }), 'show');
+  assert.equal(J.next(null, null), 'show');
+  assert.equal(J.POLL_MS, 15000);
+});
+
+test('what is kept for the crew page, and the knock link', () => {
+  const saved = JSON.parse(J.savedCohost({ code: '205236', id: 'abc', cohostToken: 'tok', role: 'moderator', notice: 'x' }));
+  assert.deepEqual(saved, { code: '205236', token: 'tok', id: 'abc', role: 'moderator' });
+  assert.equal(J.SAVED, 'gr.cohost');
+  assert.equal(J.knockHref('205236'), '/cohost/#205236');
+  assert.equal(J.knockHref(''), '');
+  assert.equal(J.knockHref('12<script>'), '');
+  assert.equal(J.roleWords('operator'), 'an operator');
+  assert.equal(J.roleWords('moderator'), 'a moderator');
+});
+
+test('demo states exist on localhost only', () => {
+  assert.equal(J.demoState('localhost', '#demo=planned'), 'planned');
+  assert.equal(J.demoState('127.0.0.1', '#demo=wrong'), 'wrong');
+  assert.equal(J.demoState('localhost', '#demo=bogus'), '');
+  assert.equal(J.demoState('greenroom.catalystappsail.in', '#demo=planned'), '');
+});

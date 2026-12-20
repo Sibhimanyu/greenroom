@@ -1075,6 +1075,35 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return { ok: true, code: room.code, id: k.id, cohostToken: token, role: 'operator', owner: true };
   }
 
+  // Crew invites (docs/specs/crew-invites.md I20 to I22): plans.js has matched the signed-in account to an invite on a live plan bound to this room (key = the
+  // session key). The person is let in with the invite's role, no code and no knock, as a crew member whose session is already bound to their account (so an
+  // operator needs no second sign-in). The 2-operator cap holds: an operator invite that finds both seats taken joins as a moderator (`notice`); a full room says so.
+  // The same account again is the same crew member (one seat, one more token). -> {ok:true, code, id, cohostToken, role, signedIn, needsSignIn, notice?, requested?} | {ok:false, status, error}
+  function joinInvited({ key, user, role, now = clock() }) {
+    const room = roomByKey.get(key);
+    if (!room || room.expiresAt <= now) return { ok: false, status: 409, error: 'This session is not open on the web yet. Check that Greenroom is running it.' };
+    if (!user || !user.userId) return { ok: false, status: 401, error: 'Sign in first.' };
+    if (!C.isRole(role)) return { ok: false, status: 400, error: 'bad role' };
+    const token = hex(32);
+    let k = [...room.cohosts.values()].find((c) => c.state === 'allowed' && c.user && c.user.id === user.userId);
+    if (k) {
+      k.moreHashes = [...(k.moreHashes || []), hashKey(token)].slice(-20);
+      return { ok: true, code: room.code, id: k.id, cohostToken: token, role: k.role || C.DEFAULT_ROLE, signedIn: true, needsSignIn: false };
+    }
+    let given = role, notice = '';
+    if (role === 'operator' && C.seatFree(allowed(room), 'operator')) { given = 'moderator'; notice = C.SEATS_FULL_NOTICE; }
+    const full = C.seatFree(allowed(room), given);
+    if (full) return { ok: false, status: 409, error: full };
+    const name = C.cleanName(user.name) || C.cleanName(user.email) || 'Crew';
+    k = { id: hex(8), name, kind: 'desktop', label: C.label(name, 'desktop'), tokenHash: hashKey(token), state: 'allowed', at: now, joinedAt: now, rate: newCohostRate(), role: given, user: { id: user.userId, email: user.email, name: user.name } };
+    room.cohosts.set(k.id, k);
+    hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: given, ...userPart(k, true) }, now);
+    announce(room, now);
+    return { ok: true, code: room.code, id: k.id, cohostToken: token, role: given, signedIn: true, needsSignIn: false, ...(notice ? { notice, requested: role } : {}) };
+  }
+  // The room's code for a normal knock, when this session key is open here ('' when not).
+  function codeOfKey(key) { const room = roomByKey.get(key); return room && room.expiresAt > clock() ? room.code : ''; }
+
   // The crew of a room, live or just ended: [{id, name, role, userId?, email?}] (only signed-in people carry an email).
   function crewOf(...codes) {
     for (const code of codes) {
@@ -1102,7 +1131,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // After a reconnect of the relay: read every room's ledger again from the Data Store (nothing is assumed about what was missed).
   async function refreshAll() { for (const r of [...rooms.values()]) { try { await ledger.refresh(r.key, r.store, { force: true }); } catch (_) { /* the next call tries again */ } } }
-  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, ownerJoin, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

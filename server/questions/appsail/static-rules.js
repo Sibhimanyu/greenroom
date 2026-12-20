@@ -22,7 +22,7 @@ const TYPES = {
 };
 
 // The folders of the site (server/short-link/site/). A bare name that is one of these gets a trailing slash.
-const DIRS = ['app', 'app/signin', 'app/link', 'app/session', 'app/sessions', 'app/shared', 'app/account', 'ask', 'cohost', 'home', 'hop', 'present', 'shared'];
+const DIRS = ['app', 'app/signin', 'app/link', 'app/session', 'app/sessions', 'app/shared', 'app/account', 'app/planned', 'ask', 'cohost', 'home', 'hop', 'join', 'present', 'shared'];
 
 // Pages are revalidated every time: the bootstraps add ?t= to their scripts anyway, and a 304 is cheap.
 const CACHE_CONTROL = 'no-cache';

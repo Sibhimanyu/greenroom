@@ -1318,7 +1318,7 @@ footer.gfoot{border-top:0;padding:clamp(48px,8vh,90px) 0 0;background:linear-gra
 :root{--sand:#f7f2ea;--sand-2:#efe6d8;--clay:#b2643a;--amber:#c98634;--olive:#5f6f34;--honey:#e9cf9a;--soft:#f5f2ec;--line:#e8e1d5;
  --warm-shadow:rgba(92,54,22,.32)}
 ::selection{background:#f0d9ac;color:var(--ink)}
-.eyebrow,.eb{color:var(--clay)}
+.eyebrow{color:var(--clay)}
 /* a soft sunlit glow behind the hero headline */
 .hh-pin{background:radial-gradient(55% 50% at 50% 36%,rgba(233,190,120,.20),rgba(233,190,120,0) 70%),radial-gradient(36% 36% at 82% 18%,rgba(143,191,114,.13),transparent 70%),radial-gradient(30% 30% at 14% 70%,rgba(201,134,52,.08),transparent 70%)}
 /* warm sand bands behind two scenes, so the page breathes in colour */
@@ -1401,7 +1401,7 @@ h1,h2,h3{text-wrap:balance}
  .sheet{inset:58px 0 auto 0}
  /* type */
  main h2,.scn h2,.sec h2{font-size:clamp(32px,9.4vw,40px);line-height:1.04;letter-spacing:-.04em}
- .eyebrow,.eb{font-size:12px}
+ .eyebrow{font-size:12px}
  /* hero: no pin, copy then a photo card with the app window cropped inside it */
  .hh{height:auto;--p:1 !important}
  .hh-pin{position:relative;height:auto;overflow:visible;padding:44px 0 10px;display:block}
@@ -1413,10 +1413,10 @@ h1,h2,h3{text-wrap:balance}
  .hh-pts li{font-size:15px}
  .hh-cta{justify-content:flex-start;margin-top:24px;gap:10px 18px}
  .hh-meta{margin-top:12px}
- .hh-stage{display:block;position:relative;margin:34px 12px 0;height:128vw;max-height:560px;border-radius:22px;overflow:hidden;isolation:isolate}
+ .hh-stage{display:block;position:relative;margin:34px 12px 0;height:96vw;max-height:440px;border-radius:22px;overflow:hidden;isolation:isolate}
  .hh-photo{position:absolute;inset:0;border-radius:0;opacity:1 !important;transform:none !important}
  .hh-photo .slot img{object-position:70% 50%}
- .hh-win{position:absolute;left:20px;top:58px;width:172vw;max-width:780px;transform:none !important}
+ .hh-win{position:absolute;left:18px;top:44px;width:150vw;max-width:700px;transform:none !important}
  /* sections: even rhythm */
  .scn,.sec{padding-top:64px}
  /* stage: words first, room card with even padding, callouts in the flow */
@@ -1433,7 +1433,8 @@ h1,h2,h3{text-wrap:balance}
  .pcam-mac{grid-column:1/-1;order:2;width:auto;margin:6px 0 0;overflow:hidden;border-radius:14px;container-type:inline-size}
  .pcam-mac>*{width:165%}
  .pcam-qr,.pcam-ph{position:relative;left:auto;right:auto;bottom:auto;width:auto;opacity:1;transform:none}
- .pcam-ph{max-width:150px;justify-self:center}
+ .pcam-ph{width:100%;max-width:160px;justify-self:center}
+ .pcam-qr{width:100%}
  /* editor: smaller looks line, window cropped so it can be read */
  .looks-run{font-size:24px}
  .edit-v{overflow:hidden;border-radius:14px}
@@ -1443,6 +1444,7 @@ h1,h2,h3{text-wrap:balance}
  .item .vis>.v{place-items:start;padding:18px 0 0 18px}
  .item .vis>.v>*{width:165%;max-width:none}
  .rh-ui{transform:none}
+ .crs-head h2 br{display:none}
  /* footer */
  .gfoot{padding-top:48px}
 }

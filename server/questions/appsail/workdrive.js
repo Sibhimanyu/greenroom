@@ -64,6 +64,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
   const inflight = new Map();  // userId -> Promise
 
   const cfg = () => R.readConfig(env);
+  const mailFromOf = () => String((env && env.MAIL_FROM) || '').trim();   // the fixed sender, told to the page so it can say where invites come from
   const form = (o) => new URLSearchParams(o).toString();
   async function zoho(url, fields) {
     let res;
@@ -155,7 +156,10 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     const st = R.stateId(R.verifyTicket(q.state, env, clock()));
     const userId = st.userId;
     if (!userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
+    // Mail is asked together with WorkDrive; when Zoho refuses because of the Mail scopes, go round again with WorkDrive only (and remember it).
+    const retry = () => ({ status: 302, redirect: '/api/workdrive/connect?t=' + R.signTicket(userId, env, clock()) + '&nomail=1' });
     if (q.error) {
+      if (R.shouldRetryWithoutMail(st, q.error, q.error_description)) return retry();
       const text = `${q.error} ${q.error_description || ''}`;
       if (R.looksLikeAdminBlock(text)) return page('Your Zoho admin has not allowed Greenroom', "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again.", false);
       if (q.error === 'access_denied') return page('Not connected', 'You chose not to connect WorkDrive. Go back to Greenroom and try again when you are ready.', false);
@@ -169,6 +173,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     let r;
     try { r = await zoho(accountsHost + '/oauth/v2/token', { grant_type: 'authorization_code', client_id: c.clientId, client_secret: c.clientSecret, redirect_uri: R.redirectUri(origin), code: q.code }); } catch (_) { return page('Not connected', 'Zoho did not answer. Go back to Greenroom and try again.', false); }
     if (r.json.error || !r.json.refresh_token) {
+      if (R.shouldRetryWithoutMail(st, r.json.error, r.json.error_description)) return retry();
       if (R.looksLikeAdminBlock(`${r.json.error} ${r.json.error_description || ''}`)) return page('Your Zoho admin has not allowed Greenroom', "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again.", false);
       return page('Not connected', 'Zoho refused the sign-in. Go back to Greenroom and try again.', false);
     }
@@ -178,7 +183,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     try {
       const lib = libFor(req);
       const have = await linkOf(lib, userId);
-      const row = { user_id: String(userId), dc: dcFinal, refresh_token: blob, scopes: R.scopesFor(st.mail), updated: now };
+      const row = { user_id: String(userId), dc: dcFinal, refresh_token: blob, scopes: R.scopesFor(st.mail, st.blocked), updated: now };
       if (have) await lib.update('WorkDriveLink', have.id, row); else await lib.insert('WorkDriveLink', { ...row, created: now });
       // Who they are: the Greenroom email (this browser's sign-in when it is theirs, else the Mac's device record) and the Zoho identity.
       let mine = '';
@@ -189,7 +194,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
       await connectedNow(lib, userId, (got && got.email) || mine, req);
     } catch (e) { console.error('workdrive store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false); }
     cache.delete(String(userId));
-    return page('WorkDrive is connected', st.mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.', true);
+    return page('WorkDrive is connected', st.mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your own Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.', true);
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {} }) {
@@ -203,18 +208,19 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
         let userId = query.t ? R.verifyTicket(query.t, env, clock()) : null;
         if (query.t && !userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
-        const askMail = query.mail === '1';
         if (!userId) {
           const me = await auth.userFor(req);
-          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/workdrive/connect' + (askMail ? '?mail=1' : '')) };
+          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/workdrive/connect' + (query.mail === '1' ? '?mail=1' : '')) };
           userId = me.userId;
         }
-        // A reconnect never silently drops Mail: someone who already allowed it keeps being asked for it.
-        let mail = askMail;
-        if (!mail) { try { const have = await linkOf(libFor(req), userId); mail = !!(have && R.hasMailScopes(have.scopes)); } catch (_) { /* plain connect */ } }
+        // WorkDrive is asked alone; Mail only when the person pressed "Allow Zoho Mail" (mail=1). Someone who already holds Mail keeps being asked
+        // for it, and someone remembered as refused is not asked again. The retry (nomail=1) asks WorkDrive only and saves "mail not allowed".
+        let mark = '';
+        if (query.nomail === '1') mark = R.NOMAIL_MARK;
+        else { try { mark = R.connectMark(await linkOf(libFor(req), userId), query.mail === '1'); } catch (_) { mark = query.mail === '1' ? R.MAIL_MARK : ''; } }
         const origin = R.originOf(headers, env);
-        const state = R.signTicket(String(userId) + (mail ? R.MAIL_MARK : ''), env, clock());
-        return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state, extra: mail ? R.MAIL_SCOPES : '' }) };
+        const state = R.signTicket(String(userId) + mark, env, clock());
+        return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state, extra: mark === R.MAIL_MARK ? R.MAIL_SCOPES : '' }) };
       }
       const me = await auth.userFor(req);
       if (!me) return err(401, 'Sign in first.');
@@ -222,7 +228,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         const lib = libFor(req);
         const link = await linkOf(lib, me.userId);
         if (link) await fillLater(lib, me, link, req);
-        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0, mail: R.hasMailScopes(link.scopes) } : {}), ...(link && link.scopes !== undefined && !require('./grant-rules').hasSharingScopes(link.scopes) ? { needsReconnect: true } : {}) });
+        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0, mail: R.hasMailScopes(link.scopes), mailState: R.mailStateOf(link.scopes) } : {}), ...(mailFromOf() ? { mailFrom: mailFromOf() } : {}), ...(link && link.scopes !== undefined && !require('./grant-rules').hasSharingScopes(link.scopes) ? { needsReconnect: true } : {}) });
       }
       if (route === 'connect' && method === 'POST') {
         if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden');

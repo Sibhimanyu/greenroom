@@ -114,10 +114,7 @@ final class CrewInviteRulesTests: XCTestCase {
     func testNeedsMailOffersAllowAndSentFromNamesTheAddress() {
         func i(_ state: String, mail: String?, from: String? = nil) -> R.Invite { R.Invite(id: "1", email: "a@x.com", role: "moderator", state: state, mail: mail, mailFrom: from) }
         XCTAssertTrue(R.needsHandOver(i("pending", mail: "needs_mail")))
-        XCTAssertTrue(R.canAllowMail(i("pending", mail: "needs_mail")))
-        XCTAssertFalse(R.canAllowMail(i("pending", mail: "failed")))
-        XCTAssertFalse(R.canAllowMail(i("joined", mail: "needs_mail")))
-        XCTAssertEqual(R.allowMailPath, "/api/workdrive/connect?mail=1")
+        XCTAssertEqual(R.resendFromMine([i("pending", mail: "needs_mail"), i("pending", mail: "sent"), i("joined", mail: "needs_mail"), i("pending", mail: "not_set_up")]).count, 2)
         XCTAssertEqual(R.sentFromLine([i("pending", mail: "sent", from: "ada@x.org"), i("pending", mail: "sent", from: "ada@x.org")]), "Sent from ada@x.org")
         XCTAssertNil(R.sentFromLine([i("pending", mail: "sent"), i("pending", mail: "needs_mail", from: "ada@x.org")]))
         XCTAssertEqual(R.sentSummary(sent: 1, handOver: 0, failed: 0, from: "Sent from ada@x.org"), "1 invite sent. Sent from ada@x.org.")

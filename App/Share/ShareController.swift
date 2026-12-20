@@ -227,14 +227,14 @@ final class ShareController: ObservableObject {
     }
 
     /// Asks the service whether this account has connected WorkDrive. Signed out of Greenroom reads as not connected.
-    /// Whether the account allowed sending invites from its own Zoho Mail (read with the status).
-    @Published private(set) var mailAllowed = false
+    /// The last WorkDrive status the service gave (Mail state and the fixed sender included); nil until asked or signed out.
+    @Published private(set) var carrierStatus: CarrierStatus?
 
     func refreshConnection() async {
-        guard AccountStore.shared.isSignedIn else { connection = .unknown; return }
+        guard AccountStore.shared.isSignedIn else { connection = .unknown; carrierStatus = nil; return }
         do {
             let s = try await carrier.status()
-            mailAllowed = s.connected && s.mail
+            carrierStatus = s
             if !s.configured { connection = .notSetUp }
             else if s.connected {
                 let was = isConnected
@@ -250,13 +250,15 @@ final class ShareController: ObservableObject {
     }
 
     /// "Connect WorkDrive": opens Zoho's consent page in the browser (through the service) and waits for it to finish.
-    /// "Allow" under "Send invites from my Zoho Mail": the same connect page, asking for the Mail permission too.
+    /// "Allow Zoho Mail" under an invite or share: the connect page asking for the Mail permission too (WorkDrive's as well when not connected yet).
     func allowZohoMail() { connectWorkDrive(mail: true) }
 
+    /// `mail`: also ask for the Mail permission. When WorkDrive is connected already the wait ends when the service says Mail is on or was
+    /// refused, not when WorkDrive is connected (it is).
     func connectWorkDrive(mail: Bool = false) {
         guard connectTask == nil, AccountStore.shared.isSignedIn else { return }
         problem = nil
-        connection = .connecting
+        if !isConnected { connection = .connecting }
         connectTask = Task { [weak self] in
             guard let self else { return }
             defer { connectTask = nil }
@@ -274,9 +276,9 @@ final class ShareController: ObservableObject {
             while !Task.isCancelled, Date() < deadline {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 if Task.isCancelled { return }
-                if let s = try? await carrier.status(), s.connected, !mail || s.mail {
+                if let s = try? await carrier.status(), s.connected, !mail || s.mailState == "on" || s.mailState == "blocked" {
                     connection = .connected(s.region)
-                    mailAllowed = s.mail
+                    carrierStatus = s
                     CoordinatorController.sessionLog("WorkDrive: connected (\(s.region?.rawValue ?? "?")).")
                     await flushPendingVersions()
                     await resumeRenders()

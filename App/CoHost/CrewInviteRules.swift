@@ -288,6 +288,9 @@ enum CrewInviteRules {
     static let linkGoneLine = "The link is shown once. Resend makes a new one."
     static let couldNotReach = "Couldn\u{2019}t reach Greenroom. Try again."
     static let didNotGoThrough = "That didn\u{2019}t go through. Try again."
+    /// Pending invites that did not leave from the sender's own address: what "Resend from my address" sends again.
+    static func resendFromMine(_ invites: [Invite]) -> [Invite] { invites.filter { $0.state == "pending" && $0.mail != "sent" } }
+    static let copyLinkBanner = "Some invites were not emailed. Copy each link and send it yourself."
     static let mailNotSetUpBanner = "Email isn\u{2019}t set up on this service yet. Copy each link and send it yourself."
 
     static func roleTitle(_ role: String) -> String {
@@ -320,12 +323,6 @@ enum CrewInviteRules {
 
     /// Whether the state asks the host to hand the link over themselves.
     static func needsHandOver(_ i: Invite) -> Bool { i.state == "pending" && (i.mail == "not_set_up" || i.mail == "failed" || i.mail == "needs_mail") }
-    /// The invite could go out from the inviter's own Zoho Mail if they allowed it (I12).
-    static func canAllowMail(_ i: Invite) -> Bool { i.state == "pending" && i.mail == "needs_mail" }
-    static let allowMailPath = "/api/workdrive/connect?mail=1"
-    static let allowMailBanner = "Copy the link and send it yourself, or allow Greenroom to send invites from your Zoho Mail."
-    static let allowMailTitle = "Allow Zoho Mail"
-    static let couldNotOpenAllowMail = "Could not open the page to allow Zoho Mail. Try again."
     /// "Sent from ada@x.org" for the mail that left from the inviter's own address; nil otherwise.
     static func sentFromLine(_ invites: [Invite]) -> String? {
         let from = Array(Set(invites.filter { $0.mail == "sent" }.compactMap { ($0.mailFrom ?? "").isEmpty ? nil : $0.mailFrom })).sorted()

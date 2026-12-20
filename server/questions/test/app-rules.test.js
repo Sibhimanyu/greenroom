@@ -644,7 +644,7 @@ test('I12 the words for an invite that left from the inviter, or could not (need
   assert.deepEqual(R.mailResult({ email: 'm@z.com', mail: 'sent', mailFrom: 'ada@x.org' }, true), { text: 'Sent from ada@x.org to m@z.com.', allow: false });
   assert.deepEqual(R.mailResult({ email: 'm@z.com', mail: 'sent' }, true), { text: 'Email sent to m@z.com.', allow: false });
   const n = R.mailResult({ email: 'm@z.com', mail: 'needs_mail' }, true);
-  assert.equal(n.allow, true); assert.match(n.text, /allow Greenroom to send invites from your Zoho Mail/);
+  assert.equal(n.allow, false); assert.equal(n.text, 'Copy the link and send it yourself.');
   assert.equal(R.mailResult({ email: 'm@z.com', mail: 'failed' }, true).allow, false);
   assert.match(R.mailResult({ email: 'm@z.com', mail: 'not_set_up' }, false).text, /Not emailed/);
 });
@@ -821,4 +821,19 @@ test('LT24: a row the server calls Not ended or Ended unexpectedly is not Live a
   assert.deepEqual(R.liveNow([a, b, c]).map((s) => s.id), ['a']);
   assert.equal(R.liveAction(b), null); assert.equal(R.liveAction(c), null);
   assert.equal(R.endWord(b), 'Not ended'); assert.equal(R.endWord(c), 'Ended unexpectedly'); assert.equal(R.endWord(a), '');
+});
+
+test('I12 which line sits under the invite and share forms (mailNotice), and the resend words once Mail is allowed', () => {
+  assert.equal(R.mailNotice(null), null);
+  assert.equal(R.mailNotice({ configured: false }), null);
+  assert.equal(R.mailNotice({ configured: true, connected: true, mailState: 'on' }), null);
+  const ask = { text: 'Send from your own address?', action: 'Allow Zoho Mail', href: '/api/workdrive/connect?mail=1' };
+  assert.deepEqual(R.mailNotice({ configured: true, connected: false }), ask);
+  assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'off' }), ask);
+  assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'blocked', mailFrom: 'invites@gr.org' }), { text: 'Your organization doesn\u2019t allow Greenroom to send from your mail, so invites come from invites@gr.org.', action: '', href: '' });
+  assert.equal(R.resendLabel('on', 'Resend'), 'Resend from my address'); assert.equal(R.resendLabel('off', 'Resend'), 'Resend');
+  assert.equal(R.deliveryLine({ mail: 'sent_fallback', via: 'hi@gr.org' }, 'on').action, 'resend');
+  assert.equal(R.deliveryLine({ mail: 'not_set_up' }, 'on').action, 'resend');
+  assert.equal(R.deliveryLine({ mail: 'not_set_up' }, 'off').action, 'copy');
+  assert.equal(R.deliveryLine({ mail: 'sent', via: 'a@x.org' }, 'on').action, null);
 });

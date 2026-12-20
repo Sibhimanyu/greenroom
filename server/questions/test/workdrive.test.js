@@ -88,7 +88,7 @@ test('callback: exchanges the code with the secret, stores the refresh token ENC
   // Connecting again updates the one row.
   await connected(s);
   assert.equal(s.backend.tables.WorkDriveLink.length, 1);
-  assert.deepEqual((await s.call(ADA, 'GET', '/api/workdrive/status')).body, { configured: true, connected: true, dc: 'in', since: s.backend.tables.WorkDriveLink[0].created, mail: false });
+  assert.deepEqual((await s.call(ADA, 'GET', '/api/workdrive/status')).body, { configured: true, connected: true, dc: 'in', since: s.backend.tables.WorkDriveLink[0].created, mail: false, mailState: 'off' });
 });
 
 test('callback failures are plain: bad or old state, a host we do not know, admin block, cancel, refused code, not configured', async () => {
@@ -160,34 +160,70 @@ test('tokenFor gives the server-side hosts and refuses with a WdError when not c
   assert.equal(t.accessToken, 'AT1'); assert.equal(t.api, 'https://www.zohoapis.in'); assert.equal(t.upload, 'https://upload.zoho.in'); assert.equal(t.download, 'https://download.zoho.in');
 });
 
-// crew-invites.md I12: Mail is opt-in and a reconnect never drops it.
+// crew-invites.md I12 (owner decision 2026-12-20): Mail always rides with WorkDrive; Zoho refusing it retries WorkDrive only and remembers.
 const scopeOf = (redirect) => new URL(redirect).searchParams.get('scope');
 const stateOf = (redirect) => R.stateId(R.verifyTicket(new URL(redirect).searchParams.get('state'), ENV, 1_700_000_000_000));
-test('connect?mail=1 asks for the Mail scopes too; plain connect does not; the state carries the wish', async () => {
+const WITH_MAIL = R.SCOPES + ',' + R.MAIL_SCOPES;
+test('a plain connect asks WorkDrive only; connect?mail=1 (Allow Zoho Mail) adds the Mail scopes; a held Mail is kept; a refusal is remembered', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
   const plain = await s.call(ADA, 'GET', '/api/workdrive/connect');
-  assert.equal(scopeOf(plain.redirect), R.SCOPES); assert.deepEqual(stateOf(plain.redirect), { userId: '1', mail: false });
+  assert.equal(scopeOf(plain.redirect), R.SCOPES); assert.deepEqual(stateOf(plain.redirect), { userId: '1', mail: false, blocked: false });
   const mail = await s.call(ADA, 'GET', '/api/workdrive/connect', { query: { mail: '1' } });
-  assert.equal(scopeOf(mail.redirect), R.SCOPES + ',' + R.MAIL_SCOPES); assert.deepEqual(stateOf(mail.redirect), { userId: '1', mail: true });
+  assert.equal(scopeOf(mail.redirect), WITH_MAIL); assert.deepEqual(stateOf(mail.redirect), { userId: '1', mail: true, blocked: false });
   const out = await s.call(null, 'GET', '/api/workdrive/connect', { query: { mail: '1' } });
   assert.equal(decodeURIComponent(out.redirect), '/app/signin/?next=/api/workdrive/connect?mail=1');
   const post = await s.call(ADA, 'POST', '/api/workdrive/connect', { headers: PAGE, query: { mail: '1' } });
   const u = new URL(post.body.url); assert.equal(u.searchParams.get('mail'), '1');
   const go = await s.call(null, 'GET', '/api/workdrive/connect', { query: { t: u.searchParams.get('t'), mail: '1' } });
-  assert.equal(scopeOf(go.redirect), R.SCOPES + ',' + R.MAIL_SCOPES);
+  assert.equal(scopeOf(go.redirect), WITH_MAIL);
+  await s.lib.insert('WorkDriveLink', { user_id: '1', dc: 'in', refresh_token: 'x', scopes: R.scopesFor(true), created: 1, updated: 1 });
+  assert.equal(scopeOf((await s.call(ADA, 'GET', '/api/workdrive/connect')).redirect), WITH_MAIL, 'a reconnect keeps Mail');
 });
-test('the callback stores the Mail scopes only when asked; status and connections say so; a plain reconnect keeps Mail', async () => {
+test('the callback saves the Mail scopes; status says on', async () => {
+  const s = setup({ fetchImpl: tokenAnswer() });
+  const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
+  const r = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C2', state: t, 'accounts-server': 'https://accounts.zoho.in' } });
+  assert.match(r.html, /your own Zoho Mail/);
+  assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.scopesFor(true));
+  const st = (await s.call(ADA, 'GET', '/api/workdrive/status')).body;
+  assert.equal(st.mail, true); assert.equal(st.mailState, 'on');
+});
+test('Zoho refusing the Mail scopes (callback error) retries WorkDrive only, then saves "mail not allowed" and does not ask Mail again', async () => {
+  const s = setup({ fetchImpl: tokenAnswer() });
+  const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
+  const refused = await s.call(null, 'GET', '/api/workdrive/callback', { query: { error: 'access_denied_by_admin', error_description: 'Your administrator has restricted ZohoMail.messages.CREATE', state: t } });
+  assert.equal(refused.status, 302); assert.match(refused.redirect, /^\/api\/workdrive\/connect\?t=.*&nomail=1$/);
+  const q = new URL('https://x' + refused.redirect).searchParams;
+  const go = await s.call(null, 'GET', '/api/workdrive/connect', { query: { t: q.get('t'), nomail: '1' } });
+  assert.equal(scopeOf(go.redirect), R.SCOPES); assert.deepEqual(stateOf(go.redirect), { userId: '1', mail: false, blocked: true });
+  const done = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C3', state: new URL(go.redirect).searchParams.get('state'), 'accounts-server': 'https://accounts.zoho.in' } });
+  assert.match(done.html, /WorkDrive is connected/);
+  assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.scopesFor(false, true));
+  const st = (await s.call(ADA, 'GET', '/api/workdrive/status')).body;
+  assert.equal(st.mail, false); assert.equal(st.mailState, 'blocked'); assert.equal(st.needsReconnect, undefined);
+  const again = await s.call(ADA, 'GET', '/api/workdrive/connect');
+  assert.equal(scopeOf(again.redirect), R.SCOPES, 'remembered: not asked again'); assert.equal(stateOf(again.redirect).blocked, true);
+});
+test('Zoho refusing the Mail scopes at the token call also retries; a refusal of the retry, or a plain "no", does not loop', async () => {
+  const s = setup({ fetchImpl: (url) => (url.endsWith('/oauth/v2/token') ? jres({ error: 'invalid_scope' }) : jres({})) });
+  const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
+  const r = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: t } });
+  assert.equal(r.status, 302); assert.match(r.redirect, /nomail=1/);
+  const t2 = R.signTicket('1' + R.NOMAIL_MARK, ENV, s.state.now);
+  const r2 = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C', state: t2 } });
+  assert.equal(r2.status, 400); assert.match(r2.html, /Not connected/);
+  const no = await s.call(null, 'GET', '/api/workdrive/callback', { query: { error: 'access_denied', state: t } });
+  assert.equal(no.status, 400); assert.match(no.html, /chose not to connect/);
+  assert.equal((s.backend.tables.WorkDriveLink || []).length, 0, 'WorkDrive is never saved by a refused attempt');
+});
+test('a WorkDrive-only link says mailState off', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
   await connected(s);
   assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.SCOPES);
-  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/status')).body.mail, false);
-  const t = R.signTicket('1' + R.MAIL_MARK, ENV, s.state.now);
-  const r = await s.call(null, 'GET', '/api/workdrive/callback', { query: { code: 'C2', state: t, 'accounts-server': 'https://accounts.zoho.in' } });
-  assert.match(r.html, /Zoho Mail/);
-  assert.equal(s.backend.tables.WorkDriveLink[0].scopes, R.scopesFor(true)); assert.equal(s.backend.tables.WorkDriveLink.length, 1);
-  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/status')).body.mail, true);
-  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/connect')).status, 302);
-  const again = await s.call(ADA, 'GET', '/api/workdrive/connect');
-  assert.equal(scopeOf(again.redirect), R.SCOPES + ',' + R.MAIL_SCOPES, 'a reconnect without mail=1 keeps asking for Mail');
-  assert.deepEqual(stateOf(again.redirect), { userId: '1', mail: true });
+  const st = (await s.call(ADA, 'GET', '/api/workdrive/status')).body;
+  assert.equal(st.mail, false); assert.equal(st.mailState, 'off');
+});
+test('status carries MAIL_FROM so the page can say where invites come from', async () => {
+  const s = setup({ env: { ...ENV, MAIL_FROM: 'invites@greenroom.example' }, fetchImpl: tokenAnswer() });
+  assert.equal((await s.call(ADA, 'GET', '/api/workdrive/status')).body.mailFrom, 'invites@greenroom.example');
 });

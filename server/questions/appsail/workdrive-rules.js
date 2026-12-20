@@ -19,13 +19,38 @@ const ENTRY_ACCOUNTS = 'https://accounts.zoho.com';
 // The sharing scopes (grants.js shares a session folder to Can edit people, lists and removes those permissions) joined in 2026-12-19: a link
 // made before has no `scopes` containing them, so its owner connects again (grant-rules.js hasSharingScopes).
 const SCOPES = 'WorkDrive.users.READ,WorkDrive.team.READ,WorkDrive.files.ALL,WorkDrive.files.sharing.CREATE,WorkDrive.files.sharing.READ,WorkDrive.files.sharing.DELETE,ZohoFiles.files.ALL,ZohoCliq.Users.READ';
-// Opt-in (crew-invites.md I12): send invites from the person's own Zoho Mail. Asked for only with connect?mail=1, so an org that blocks Mail never breaks WorkDrive.
+// Owner decision 2026-12-20 (crew-invites.md I12): Mail is asked for when it is needed (an invite or share goes out without it: "Allow Zoho Mail",
+// connect?mail=1), never up front. WorkDrive connects ask WorkDrive only. When Zoho refuses because of the Mail scopes the connect is retried with WorkDrive only, and the link remembers "mail not allowed"
+// (MAIL_BLOCKED, a marker kept in the link's `scopes` text: no new column) so it is not asked again on every connect.
 const MAIL_SCOPES = 'ZohoMail.accounts.READ,ZohoMail.messages.CREATE';
-const hasMailScopes = (scopes) => { const have = String(scopes || '').split(/[\s,]+/); return MAIL_SCOPES.split(',').every((x) => have.includes(x)); };
-const scopesFor = (mail) => (mail ? SCOPES + ',' + MAIL_SCOPES : SCOPES);
-// The sign-in state carries the mail wish: '<userId>' or '<userId>~m'.
-const MAIL_MARK = '~m';
-const stateId = (v) => { const s = String(v || ''); return s.endsWith(MAIL_MARK) ? { userId: s.slice(0, -MAIL_MARK.length), mail: true } : { userId: s, mail: false }; };
+const MAIL_BLOCKED = 'Greenroom.mail.blocked';
+const haveOf = (scopes) => String(scopes || '').split(/[\s,]+/);
+const hasMailScopes = (scopes) => { const have = haveOf(scopes); return MAIL_SCOPES.split(',').every((x) => have.includes(x)); };
+const mailBlockedIn = (scopes) => haveOf(scopes).includes(MAIL_BLOCKED);
+// What the link says about sending from the person's own Zoho Mail: 'on' | 'blocked' (their org refused it) | 'off' (connected before Mail was part of it).
+const mailStateOf = (scopes) => (hasMailScopes(scopes) ? 'on' : mailBlockedIn(scopes) ? 'blocked' : 'off');
+// The scopes a link is saved with: WorkDrive's, plus Mail's when asked, plus the blocked marker when Zoho refused Mail.
+const scopesFor = (mail, blocked = false) => SCOPES + (mail ? ',' + MAIL_SCOPES : blocked ? ',' + MAIL_BLOCKED : '');
+// The sign-in state carries how this attempt asks: '<userId>' = WorkDrive only (the retry), '<userId>~m' = with Mail, '<userId>~x' = WorkDrive only
+// because Mail was refused before (the link is saved as "mail not allowed").
+const MAIL_MARK = '~m', NOMAIL_MARK = '~x';
+const stateId = (v) => {
+  const s = String(v || '');
+  if (s.endsWith(MAIL_MARK)) return { userId: s.slice(0, -MAIL_MARK.length), mail: true, blocked: false };
+  if (s.endsWith(NOMAIL_MARK)) return { userId: s.slice(0, -NOMAIL_MARK.length), mail: false, blocked: true };
+  return { userId: s, mail: false, blocked: false };
+};
+// How a connect asks (the state mark to sign): Mail when asked (`wantMail`) or already held; WorkDrive only ('') otherwise; 'refused before' keeps the marker.
+const connectMark = (link, wantMail = false) => (wantMail ? MAIL_MARK : link && hasMailScopes(link.scopes) ? MAIL_MARK : link && mailBlockedIn(link.scopes) ? NOMAIL_MARK : '');
+// True when Zoho's answer (callback error, or the token call's error) is a refusal because of the scopes asked, not the person saying no.
+function mailRefused(error, description) {
+  const e = String(error || '').toLowerCase();
+  if (!e || e === 'access_denied') return false;
+  const text = e + ' ' + String(description || '');
+  return looksLikeAdminBlock(text) || e === 'invalid_scope' || e === 'unauthorized_scope' || /scope|zohomail/i.test(text);
+}
+// A refused Mail ask is retried (with WorkDrive only) exactly once: only an attempt that asked for Mail can be retried.
+const shouldRetryWithoutMail = (st, error, description) => !!(st && st.mail) && mailRefused(error, description);
 const TICKET_TTL_MS = 10 * 60 * 1000;
 
 // The data centre named by an accounts-server / api_domain URL or host, '' when it is none we know. Longest suffix wins (zoho.com.au before zoho.com).
@@ -84,4 +109,4 @@ function authUrl({ clientId, origin, state, extra = '' }) {
 }
 const looksLikeAdminBlock = (t) => /restricted|administrator|admin has|not allowed by|blocked by/i.test(String(t || ''));
 
-module.exports = { deriveKey, DCS, ENTRY_ACCOUNTS, SCOPES, MAIL_SCOPES, hasMailScopes, scopesFor, stateId, MAIL_MARK, TICKET_TTL_MS, dcFromHost, resolveDc, hostsFor, encryptToken, decryptToken, signTicket, verifyTicket, readConfig, originOf, redirectUri, authUrl, looksLikeAdminBlock };
+module.exports = { deriveKey, DCS, ENTRY_ACCOUNTS, SCOPES, MAIL_SCOPES, MAIL_BLOCKED, hasMailScopes, mailBlockedIn, mailStateOf, scopesFor, stateId, connectMark, mailRefused, shouldRetryWithoutMail, MAIL_MARK, NOMAIL_MARK, TICKET_TTL_MS, dcFromHost, resolveDc, hostsFor, encryptToken, decryptToken, signTicket, verifyTicket, readConfig, originOf, redirectUri, authUrl, looksLikeAdminBlock };

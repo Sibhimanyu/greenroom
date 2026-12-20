@@ -31,12 +31,24 @@
     if (i.mail === "needs_mail") return { label: "Email not sent", tone: "warn", copy: true };
     return { label: "Email not set up", tone: "warn", copy: true };
   };
-  // I12: what to tell the person who just invited, and whether to offer "Allow Greenroom to send from your Zoho Mail" (needs_mail only).
+  // I12 (owner decisions 2026-12-20): Mail is asked for when it is needed. "Allow Zoho Mail" opens the Mail consent (WorkDrive's too when it is not connected yet).
   R.MAIL_ALLOW_PATH = "/api/workdrive/connect?mail=1";
+  R.MAIL_ASK_LINE = "Send from your own address?";
+  R.MAIL_ALLOW_LABEL = "Allow Zoho Mail";
+  // The small line under an invite or share form: what /api/workdrive/status says about the sender's own mail.
+  // st = {configured, connected, mailState: "on" | "blocked" | "off", mailFrom?}. null when invites leave from their own address (or the status is unknown).
+  R.mailNotice = (st) => {
+    if (!st || st.configured === false) return null;
+    if (st.connected && st.mailState === "on") return null;
+    if (st.connected && st.mailState === "blocked") return { text: "Your organization doesn\u2019t allow Greenroom to send from your mail, so invites come from " + (st.mailFrom || "Greenroom") + ".", action: "", href: "" };
+    return { text: R.MAIL_ASK_LINE, action: R.MAIL_ALLOW_LABEL, href: R.MAIL_ALLOW_PATH };
+  };
+  // What a resend button says: from the person's own address once they have allowed Mail.
+  R.resendLabel = (mailState, fallback) => (mailState === "on" ? "Resend from my address" : fallback);
   R.mailResult = (i, wanted) => {
     if (i.mail === "sent") return { text: i.mailFrom ? "Sent from " + i.mailFrom + " to " + i.email + "." : "Email sent to " + i.email + ".", allow: false };
     if (i.mail === "failed") return { text: "The email did not go out. Copy the link and send it yourself.", allow: false };
-    if (i.mail === "needs_mail") return { text: "Copy the link and send it yourself, or allow Greenroom to send invites from your Zoho Mail.", allow: true };
+    if (i.mail === "needs_mail") return { text: "Copy the link and send it yourself.", allow: false };
     return { text: wanted ? "Email is not set up on this server yet. Copy the link and send it yourself." : "Not emailed. Copy the link and send it yourself.", allow: false };
   };
   // "2 invited, 1 joined" for a plan's people; "Nobody invited yet" for none.
@@ -347,12 +359,14 @@
   // A name for someone known only by email: "abhinaya.k@x.org" -> "Abhinaya K".
   R.nameFromEmail = (email) => String(email || "").split("@")[0].split(/[._\-+]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || String(email || "");
   // What the server said about one invite email ({email, mail, via?}) -> the line under the person: {text, tone: ok | warn | bad, action: null | copy | retry}.
-  R.deliveryLine = (d) => {
+  R.deliveryLine = (d, mailState) => {
     const m = d && d.mail;
     if (m === "sent") return { text: "Invite emailed from your Zoho Mail", tone: "ok", action: null };
-    if (m === "sent_fallback") return { text: "Invite emailed" + (d.via ? " from " + d.via : ""), tone: "ok", action: null };
+    // Once the sender has allowed Zoho Mail, an invite that left from the Greenroom address (or did not leave) can go again from their own.
+    const again = mailState === "on" ? "resend" : null;
+    if (m === "sent_fallback") return { text: "Invite emailed" + (d.via ? " from " + d.via : ""), tone: "ok", action: again };
     if (m === "failed") return { text: "Email failed. Try again.", tone: "bad", action: "retry" };
-    return { text: "Email not set up. Copy the link and send it.", tone: "warn", action: "copy" };
+    return { text: "Email not set up. Copy the link and send it.", tone: "warn", action: again || "copy" };
   };
   // "Invited 20 Dec" (with the year when it is not this one); "" when the row has no date.
   R.invitedLine = (ms, now) => {

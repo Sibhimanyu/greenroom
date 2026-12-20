@@ -43,7 +43,8 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
     }
 
     /// The address to open in the browser to connect this account's WorkDrive.
-    /// `mail: true` also asks for permission to send from the account's own Zoho Mail (crew invites).
+    /// `mail: true` ("Allow Zoho Mail") also asks for permission to send from the account's own Zoho Mail; the service goes round again
+    /// without it if Zoho refuses, and remembers that. A plain connect asks WorkDrive only.
     func connectURL(mail: Bool = false) async throws -> URL {
         let d = try await call("/api/workdrive/connect" + (mail ? "?mail=1" : ""), method: "POST", json: Data("{}".utf8))
         guard let u = CarrierRules.decodeConnectURL(d) else { throw ShareProblem.other("Greenroom sent an answer this version cannot read.") }

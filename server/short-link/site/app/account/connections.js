@@ -67,9 +67,6 @@
         const off = el("button", { class: "btn small", type: "button" }, "Disconnect");
         off.addEventListener("click", async () => { off.disabled = true; const x = await S.api("/api/workdrive/disconnect", "POST", {}); if (x.status === 200) { Sh.toast("WorkDrive was disconnected."); redraw(); } else { off.disabled = false; Sh.toast("Couldn’t disconnect. Try again.", true); } });
         c.append(el("div", { class: "pad" }, off));
-        // I12: invites can go out from the person's own Zoho Mail once they allow it (a separate, optional permission).
-        const allowMail = svc.mail ? el("span", { class: "badge" }, "On") : el("a", { class: "btn small", href: "/api/workdrive/connect?mail=1", target: "_blank", rel: "noopener" }, "Allow");
-        c.append(el("div", { class: "pad" }, el("b", null, "Send invites from my Zoho Mail"), el("p", { class: "muted small" }, svc.mail ? "Crew invites and host emails go out from your own address." : "Crew invites and host emails would go out from your own address, not a Greenroom one."), allowMail));
       } else {
         const on = el("button", { class: "btn primary", type: "button" }, ctx.icon("link"), "Connect WorkDrive");
         on.addEventListener("click", async () => {

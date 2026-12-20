@@ -15,8 +15,44 @@ struct CarrierStatus: Equatable {
     var connected: Bool
     /// The Zoho data centre ("in", "us"...), once connected.
     var region: ZohoRegion?
-    /// The account allowed Greenroom to send from its own Zoho Mail (crew invites, I12).
+    /// The link holds the Zoho Mail scopes: invites go out from the account's own address (crew invites, I12).
     var mail: Bool = false
+    /// "on", "blocked" (the person's organisation refused Mail when WorkDrive was connected) or "off" (WorkDrive only so far); "" when not connected or an older service.
+    var mailState: String = ""
+    /// The service's fixed sender, where invites come from when the person's own Mail is not available.
+    var mailFrom: String = ""
+}
+
+/// The one small line under the invite and share forms when the sender has no Mail permission (I12; owner decision 2026-12-20: Mail is asked for
+/// at the moment it is needed, not when WorkDrive is connected).
+enum MailNotice: Equatable {
+    /// "Send from your own address?" with the button "Allow Zoho Mail" (it also connects WorkDrive when that is not connected yet).
+    case ask
+    /// The organisation does not allow it: plain words, no button.
+    case blocked(from: String)
+
+    static let askLine = "Send from your own address?"
+    static let allowTitle = "Allow Zoho Mail"
+    static let resendTitle = "Resend from my address"
+    var text: String {
+        switch self {
+        case .ask: return Self.askLine
+        case .blocked(let from): return "Your organization doesn\u{2019}t allow Greenroom to send from your mail, so invites come from \(from.isEmpty ? "Greenroom" : from)."
+        }
+    }
+    /// nil = invites leave from the person's own address (or the status is not known yet), so no line.
+    static func of(_ s: CarrierStatus?) -> MailNotice? {
+        guard let s, s.configured else { return nil }
+        if !s.connected { return .ask }
+        switch s.mailState {
+        case "on": return nil
+        case "blocked": return .blocked(from: s.mailFrom)
+        case "": return s.mail ? nil : .ask   // an older service that only said `mail`
+        default: return .ask                   // "off"
+        }
+    }
+    /// The sender's own Zoho Mail is allowed now: invites that went by the Greenroom address can be sent again from theirs.
+    static func isOn(_ s: CarrierStatus?) -> Bool { s?.connected == true && (s?.mailState == "on" || (s?.mailState.isEmpty == true && s?.mail == true)) }
 }
 
 /// A short-lived WorkDrive access token for this Mac (`GET /api/workdrive/token`). It is for the Mac's OWN WorkDrive.
@@ -103,7 +139,8 @@ enum CarrierRules {
     static func decodeStatus(_ data: Data) -> CarrierStatus? {
         guard let o = object(data), let configured = o["configured"] as? Bool else { return nil }
         return CarrierStatus(configured: configured, connected: o["connected"] as? Bool ?? false,
-                             region: (o["dc"] as? String).flatMap { ZohoRegion(location: $0) }, mail: o["mail"] as? Bool ?? false)
+                             region: (o["dc"] as? String).flatMap { ZohoRegion(location: $0) }, mail: o["mail"] as? Bool ?? false,
+                             mailState: o["mailState"] as? String ?? "", mailFrom: o["mailFrom"] as? String ?? "")
     }
 
     static func decodeToken(_ data: Data, now: Date) -> CarrierToken? {

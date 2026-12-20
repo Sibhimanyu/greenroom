@@ -687,6 +687,32 @@ footer a{text-decoration:none}footer a:hover{text-decoration:underline}
 .mw-field{background:rgba(255,255,255,.4)}
 .mw-tools{background:rgba(255,255,255,.18)}
 }
+/* latest Home window: dark glass, grey inactive lights, Meeting · Studio · Stage */
+.mw{background:rgba(44,40,46,.9);color:#f2f2f4;box-shadow:0 0 0 calc(.5*var(--u)) rgba(255,255,255,.14),inset 0 calc(.5*var(--u)) 0 rgba(255,255,255,.12),0 calc(22*var(--u)) calc(50*var(--u)) calc(-18*var(--u)) rgba(0,0,0,.5)}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.mw{background:rgba(40,36,44,.62);-webkit-backdrop-filter:blur(calc(30*var(--u))) saturate(1.8);backdrop-filter:blur(calc(30*var(--u))) saturate(1.8)}}
+.rtl.off i,.rtl.off i:nth-child(2),.rtl.off i:nth-child(3){background:rgba(255,255,255,.22);box-shadow:none}
+.mw .mseg{background:rgba(255,255,255,.08);border:calc(.6*var(--u)) solid rgba(255,255,255,.12);margin-left:0}
+.mw-top{display:grid;grid-template-columns:1fr auto 1fr;gap:calc(10*var(--u))}
+.mw-top .mw-r{justify-self:end}
+.mw .mseg b,.mw .mseg button{font:inherit;font-size:calc(12.5*var(--u));font-weight:500;padding:calc(5.5*var(--u)) 0;width:calc(79*var(--u));text-align:center;border-radius:calc(99*var(--u));color:rgba(255,255,255,.82);background:none;border:0;cursor:pointer;transition:background .25s,color .25s}
+.mw .mseg .on{background:#4a8a2b;color:#fff;font-weight:650;box-shadow:0 calc(1*var(--u)) calc(2*var(--u)) rgba(0,0,0,.25)}
+.mw .mseg button:focus-visible{outline:calc(2*var(--u)) solid #8fd16a;outline-offset:calc(1*var(--u))}
+.mw .gb{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:rgba(255,255,255,.55)}
+.mw .eye{color:rgba(255,255,255,.18)}
+.mw-logo{color:#f2f2f4}.mw-logo .mark path,.mw-logo .mark rect{}
+.mw-field{background:rgba(255,255,255,.06);color:rgba(255,255,255,.5);border-color:#5f9a37}
+.mw-tools{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.1)}
+.mw-tools .tool{color:rgba(255,255,255,.75)}
+.mw-tools .tool b{background:rgba(255,255,255,.1);color:#f2f2f4}
+.mw-tools.n6{grid-template-columns:repeat(6,1fr)}
+.mw .ready{color:rgba(255,255,255,.6)}
+.mw .hp{background:rgba(255,255,255,.08);color:#f2f2f4;border-color:rgba(255,255,255,.12)}
+.mw .lp{color:#8fd16a}
+.mw-start .recdot{width:calc(8*var(--u));height:calc(8*var(--u));border-radius:50%;background:#ff453a;display:inline-block}
+.mw-body[hidden]{display:none}
+.rx-main .mw-body{transition:opacity .28s ease}
+.rx-main .mw-body.fading{opacity:0}
+.mw-logo .mark{--mark-a:#6fbf44;--mark-b:#b8f07a}
 
 /* current page in nav */
 .links a[aria-current=page]{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06)}

@@ -76,3 +76,27 @@
     addEventListener('scroll', upd, { passive: true }); addEventListener('resize', upd); upd();
   }
 }
+
+// Greenroom window: Meeting · Studio · Stage tabs switch the window's contents
+document.querySelectorAll('.rx-main .mseg[role="tablist"]').forEach((list) => {
+  const win = list.closest('.mw');
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    const mode = tab.dataset.mode;
+    if (win.dataset.mode === mode) return;
+    tabs.forEach((t) => { const on = t === tab; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
+    const cur = win.querySelector('.mw-body:not([hidden])');
+    const next = win.querySelector(`.mw-body[data-pane="${mode}"]`);
+    win.dataset.mode = mode;
+    const swap = () => { if (cur) { cur.hidden = true; cur.setAttribute('aria-hidden', 'true'); cur.classList.remove('fading'); } next.hidden = false; next.removeAttribute('aria-hidden'); next.classList.add('fading'); requestAnimationFrame(() => requestAnimationFrame(() => next.classList.remove('fading'))); };
+    if (cur && !matchMedia('(prefers-reduced-motion: reduce)').matches) { cur.classList.add('fading'); setTimeout(swap, 200); } else swap();
+    if (focus) tab.focus();
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => pick(tab));
+    tab.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (d) { e.preventDefault(); pick(tabs[(i + d + tabs.length) % tabs.length], true); }
+    });
+  });
+});

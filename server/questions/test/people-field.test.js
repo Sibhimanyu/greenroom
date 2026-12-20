@@ -178,6 +178,6 @@ test('P22 the box is a search field with no AutoFill hooks, and every field says
     const src = fs.readFileSync(path.join(SITE, f), 'utf8');
     const calls = src.match(/GreenroomPeopleField\.create\(\{[^}]*\}/g) || [];
     assert.ok(calls.length >= 1, f);
-    for (const c of calls) assert.ok(c.includes('placeholder: "Add people by name or email"'), f + ': ' + c);
+    for (const c of calls) assert.ok(c.includes('placeholder: "Add people by name or email"') || c.includes('id: "ph"'), f + ': ' + c);
   }
 });

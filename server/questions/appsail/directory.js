@@ -1,0 +1,38 @@
+'use strict';
+// Colleague look-up for email boxes (TEST, Development): GET /api/directory/search?q=<text>
+// Searches the signed-in person's Zoho org through Zoho Cliq's Users API (GET /api/v2/users?search=, scope ZohoCliq.Users.READ),
+// with the token of their Zoho connection (the same server-side client as WorkDrive; workdrive.js tokenFor). The scope is asked for on
+// the WorkDrive connect, so a person connected before it was added must reconnect once (answer: needsReconnect).
+// Answer: {people:[{email,name}], source:'cliq'} or {people:[], error, needsReconnect?, status?} (never throws to the page).
+
+const CLIQ = { us: 'https://cliq.zoho.com', eu: 'https://cliq.zoho.eu', in: 'https://cliq.zoho.in', au: 'https://cliq.zoho.com.au', jp: 'https://cliq.zoho.jp', ca: 'https://cliq.zohocloud.ca', cn: 'https://cliq.zoho.com.cn', sa: 'https://cliq.zoho.sa' };
+const SCOPE = 'ZohoCliq.Users.READ';
+const out = (status, body) => ({ status, body });
+
+function makeDirectory({ auth, workdrive, fetchFn = (...a) => fetch(...a) }) {
+  async function search({ req, query }) {
+    const me = await auth.userFor(req);
+    if (!me) return out(401, { error: 'Sign in first.' });
+    const q = String(query.q || '').trim().slice(0, 60);
+    if (q.length < 2) return out(200, { people: [] });
+    let t;
+    try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return out(200, { people: [], error: 'Connect Zoho (WorkDrive) first.', needsConnect: true }); }
+    if (t.scopes && !String(t.scopes).split(',').includes(SCOPE)) return out(200, { people: [], error: 'Reconnect WorkDrive once to allow colleague look-up.', needsReconnect: true });
+    const base = CLIQ[t.dc] || CLIQ.us;
+    const u = `${base}/api/v2/users?search=${encodeURIComponent(q)}&limit=10&status=active&ignore_guests=true&user_type=org_user`;
+    let r, text;
+    try {
+      r = await fetchFn(u, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` } });
+      text = await r.text();
+    } catch (e) { return out(200, { people: [], error: 'Zoho did not answer.' }); }
+    let j = null; try { j = JSON.parse(text); } catch (_) { /* not json */ }
+    if (!r.ok) return out(200, { people: [], error: 'Zoho refused the look-up.', status: r.status, zoho: j && (j.code || j.message) ? { code: j.code, message: j.message } : String(text).slice(0, 200) });
+    const people = (j && Array.isArray(j.data) ? j.data : [])
+      .map((x) => ({ email: String(x.email_id || '').toLowerCase(), name: String(x.display_name || x.name || '') }))
+      .filter((x) => x.email && x.email !== String(me.email || '').toLowerCase());
+    return out(200, { people, source: 'cliq' });
+  }
+  return { search, SCOPE };
+}
+
+module.exports = { makeDirectory, CLIQ, SCOPE };

@@ -62,7 +62,7 @@ test('config, origin and the Zoho address', () => {
   assert.equal(R.originOf({ host: 'bad host!' }, {}), '');
   const u = new URL(R.authUrl({ clientId: '1000.X', origin: 'https://o.in', state: 'S' }));
   assert.equal(u.origin, 'https://accounts.zoho.com'); assert.equal(u.pathname, '/oauth/v2/auth');
-  assert.equal(u.searchParams.get('scope'), 'WorkDrive.users.READ,WorkDrive.team.READ,WorkDrive.files.ALL,WorkDrive.files.sharing.CREATE,WorkDrive.files.sharing.READ,WorkDrive.files.sharing.DELETE,ZohoFiles.files.ALL');
+  assert.equal(u.searchParams.get('scope'), 'WorkDrive.users.READ,WorkDrive.team.READ,WorkDrive.files.ALL,WorkDrive.files.sharing.CREATE,WorkDrive.files.sharing.READ,WorkDrive.files.sharing.DELETE,ZohoFiles.files.ALL,ZohoCliq.Users.READ');
   assert.equal(u.searchParams.get('redirect_uri'), 'https://o.in/api/workdrive/callback');
   assert.equal(u.searchParams.get('access_type'), 'offline'); assert.equal(u.searchParams.get('prompt'), 'consent');
   assert.equal(u.searchParams.get('response_type'), 'code'); assert.equal(u.searchParams.get('state'), 'S');

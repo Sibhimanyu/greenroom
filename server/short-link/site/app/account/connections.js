@@ -5,7 +5,7 @@
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, el = S.el;
   const ICON = { zoom: "video", youtube: "film", workdrive: "cloud" };
   const BLURB = {
-    zoom: "Your Zoom app. Greenroom’s own Zoom sign-in is coming soon: it is waiting for Zoom’s review. Until then, use your own Zoom app.",
+    zoom: "Greenroom’s own Zoom sign-in is waiting for Zoom’s review. Until then, Greenroom uses your own Zoom app.",
     youtube: "Coming soon: connect from the Mac app for now. Uploads use the YouTube sign-in on your Mac.",
     workdrive: "Sessions you share with Can edit are kept in your own WorkDrive, and only the people you share with can get to them.",
   };
@@ -52,7 +52,8 @@
       if (r.status === 200) { Sh.toast("Your app was removed from your account."); redraw(); } else { off.disabled = false; Sh.toast("Couldn’t remove it. Try again.", true); }
     });
     if (primary) return form;
-    const sum = el("summary", null, "Use your own app", own.set ? el("span", { class: "badge" }, "Saved") : null);
+    // Saved details stay folded away: the card shows one line, "Edit details" opens the IDs.
+    const sum = el("summary", null, own.set ? (svc.id === "zoom" ? "Your own Zoom app" : "Your own app") : "Use your own app", own.set ? el("span", { class: "badge" }, R.ownAppProgress(own) || "Saved") : null, own.set ? el("span", { class: "muted small edit" }, "Edit details") : null);
     return el("details", { class: "own" }, sum, form);
   }
 
@@ -87,7 +88,10 @@
     if (!vaultReady) { c.append(el("p", { class: "muted pad" }, "Saving your own app isn’t set up on the server yet.")); return c; }
     if (svc.ownApp && svc.ownApp.broken) c.append(el("p", { class: "muted pad" }, "The saved details can’t be read any more. Save them again."));
     if (svc.id === "zoom") {
-      c.append(el("p", { class: "pad" }, "Use your own Zoom app. Set it up in the Greenroom Mac app, or paste the details here."), ownAppForm(ctx, svc, redraw, true));
+      // Not saved yet: the form is the point of the card, so it is open. Saved: one folded line (the IDs are noise once they work).
+      const set = !!(svc.ownApp && svc.ownApp.set);
+      if (!set) c.append(el("p", { class: "pad muted small" }, "Paste your Zoom app’s details here, or set them up in the Greenroom Mac app."));
+      c.append(ownAppForm(ctx, svc, redraw, !set));
     } else c.append(ownAppForm(ctx, svc, redraw, false));
     return c;
   }

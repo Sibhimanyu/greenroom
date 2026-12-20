@@ -62,7 +62,11 @@ struct AccountSettingsTab: View {
                 }
             case .signedIn(let profile):
                 Section("Account") {
-                    LabeledContent("Name", value: profile.name)
+                    LabeledContent {
+                        Text(profile.name)
+                    } label: {
+                        HStack(spacing: 8) { PersonAvatar(name: profile.name, email: profile.email, size: 24, tint: .solid, letters: profile.initials); Text("Name") }
+                    }
                     LabeledContent("Email", value: profile.email)
                     Button("Sign out") { account.signOut() }
                     if let problem = library.saveProblem {
@@ -70,6 +74,9 @@ struct AccountSettingsTab: View {
                     }
                     Text("Sign out also removes this Mac from your account. Your other Macs are listed on the web.")
                         .font(.callout).foregroundStyle(.secondary)
+                }
+                Section("Colleague photos") {
+                    ColleaguePhotosRow()
                 }
                 Section("Connections") {
                     Text("Zoom, YouTube and WorkDrive are kept with this account. Set them up, or change them, in Connections.")
@@ -81,6 +88,32 @@ struct AccountSettingsTab: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .task { await account.refresh() }
+    }
+}
+
+// MARK: - Colleague photos
+
+/// "Show photos" opens Zoho's own sign-in once; after that the photos load with that sign-in. "Sign out of Zoho photos" clears only
+/// the Zoho cookies Greenroom's web view holds.
+struct ColleaguePhotosRow: View {
+    @ObservedObject private var photos = ProfilePhotoStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text("Colleague photos")
+                Spacer()
+                if photos.hasSession {
+                    Label("Shown", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.link)
+                    Button("Sign out of Zoho photos") { Task { await photos.signOutOfZoho() } }
+                } else {
+                    Button("Show photos") { ZohoPhotoSession.shared.open() }
+                }
+            }
+            Text("Shows your colleagues\u{2019} real pictures next to their names. You sign in to Zoho once, on Zoho\u{2019}s own page; Greenroom never sees your password.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .task { await photos.refreshSession() }
     }
 }
 
@@ -114,11 +147,7 @@ struct AccountChip: View {
 
     @ViewBuilder private var avatar: some View {
         if let profile = account.profile {
-            Text(profile.initials)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(Brand.green, in: Circle())
+            PersonAvatar(name: profile.name, email: profile.email, size: 24, tint: .solid, letters: profile.initials)
         } else {
             Image(systemName: "person.crop.circle")
                 .font(.title3)

@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PeopleFieldHooks.directory = DirectoryClient.shared
             PeopleFieldHooks.ownEmail = { AccountStore.shared.profile?.email }
             PeopleFieldHooks.connect = { ShareController.shared.connectWorkDrive() }
+            Task { await ProfilePhotoStore.shared.refreshSession() }   // is a Zoho sign-in for colleague photos already there?
             CrewPlanWatch.shared.start()   // crew invites: plans read at launch and kept fresh; the 10-minute notice
             // The Sessions page opens on this, so its window can grow without
             // waiting on a walk of the recordings folder.

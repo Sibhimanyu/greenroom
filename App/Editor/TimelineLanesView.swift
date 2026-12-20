@@ -356,6 +356,7 @@ struct LaneTimeline: View {
                     if LaneLayout.showsLabel(barWidth: x1 - x0) {
                         Text(block.name).font(.system(size: 10, weight: .semibold)).lineLimit(1)
                         if let who = block.assignee, x1 - x0 > 160 {
+                            PersonAvatar(email: who, size: 12)
                             Text(who).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }

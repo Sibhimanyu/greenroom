@@ -14,6 +14,8 @@ struct PersonSuggestion: Equatable, Identifiable, Sendable {
     var email: String
     var name: String?
     var recent: Bool
+    /// The person's Zoho id when the service knows it (a photo is fetched by it). Search answers carry it for people found in the organisation.
+    var zuid: String? = nil
     var id: String { email.lowercased() }
 }
 
@@ -39,7 +41,22 @@ enum DirectoryOrg: Equatable, Sendable {
 struct DirectoryAnswer: Equatable, Sendable {
     var people: [PersonSuggestion] = []
     var org: DirectoryOrg?
+    /// "contacts.zoho.in": where this organisation's photos are fetched from, when the service says.
+    var photoHost: String? = nil
     static let empty = DirectoryAnswer()
+}
+
+/// Who is who in the photo sense: email to Zoho id (and name), from GET /api/directory/people?emails=.
+struct PeopleLookupAnswer: Equatable, Sendable {
+    struct Person: Equatable, Sendable { var zuid: String; var name: String? }
+    var photoHost: String?
+    var people: [String: Person]
+}
+
+/// What the photo store asks. The app's is `DirectoryClient`; the tests use a fake. Nil is "could not ask" (nothing is remembered as a miss).
+@MainActor
+protocol PeopleLookup {
+    func people(emails: [String]) async -> PeopleLookupAnswer?
 }
 
 /// What the suggestion box asks. The app's is `DirectoryClient`; the render and the tests use fakes.
@@ -62,9 +79,11 @@ enum DirectoryRules {
         guard let any = try? JSONSerialization.jsonObject(with: data) else { return .empty }
         var list: [Any] = []
         var org: DirectoryOrg?
+        var photoHost: String?
         if let obj = any as? [String: Any] {
             list = (obj["people"] as? [Any]) ?? (obj["results"] as? [Any]) ?? []
             if let w = obj["org"] as? String { org = DirectoryOrg(word: w) }
+            photoHost = PhotoRules.clean(obj["photoHost"] as? String)
         } else if let arr = any as? [Any] { list = arr }
         var seen = Set<String>()
         var out: [PersonSuggestion] = []
@@ -77,9 +96,36 @@ enum DirectoryRules {
             let name = nameRaw?.trimmingCharacters(in: .whitespacesAndNewlines)
             let source = (p["source"] as? String)?.lowercased()
             let recent = source == "recent" || (source == nil && (p["recent"] as? Bool) == true)
-            out.append(PersonSuggestion(email: email, name: (name?.isEmpty ?? true) ? nil : name, recent: recent))
+            let zuid = zuidText(p["zuid"])
+            out.append(PersonSuggestion(email: email, name: (name?.isEmpty ?? true) ? nil : name, recent: recent, zuid: zuid))
         }
-        return DirectoryAnswer(people: out, org: org)
+        return DirectoryAnswer(people: out, org: org, photoHost: photoHost)
+    }
+
+    private static func zuidText(_ v: Any?) -> String? {
+        let s: String? = (v as? String) ?? (v as? NSNumber).map { $0.stringValue }
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
+    }
+
+    /// `{photoHost?, people:{"<email>":{zuid,name}}}`. A person without a zuid is left out; keys are lower-cased.
+    static func decodePeople(_ data: Data) -> PeopleLookupAnswer? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        var out: [String: PeopleLookupAnswer.Person] = [:]
+        for (email, v) in (obj["people"] as? [String: Any]) ?? [:] {
+            guard let p = v as? [String: Any], let zuid = zuidText(p["zuid"]) else { continue }
+            let name = (p["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            out[PhotoRules.normalized(email)] = .init(zuid: zuid, name: (name?.isEmpty ?? true) ? nil : name)
+        }
+        return PeopleLookupAnswer(photoHost: PhotoRules.clean(obj["photoHost"] as? String), people: out)
+    }
+
+    /// The path for a lookup of addresses (at most 50, lower-cased, no repeats).
+    static func peoplePath(_ emails: [String]) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=#?,")
+        let list = emails.map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }.joined(separator: ",")
+        return "/api/directory/people?emails=" + list
     }
 
     /// The path for a search. An empty query is allowed (recent only, and `org` says whether the organisation can be searched).
@@ -91,7 +137,7 @@ enum DirectoryRules {
 }
 
 @MainActor
-final class DirectoryClient: PeopleDirectory {
+final class DirectoryClient: PeopleDirectory, PeopleLookup {
     private let service: ServiceClient
     private let isSignedIn: () -> Bool
 
@@ -114,5 +160,12 @@ final class DirectoryClient: PeopleDirectory {
         var a = DirectoryRules.decode(data)
         a.people = a.people.map { var p = $0; p.recent = true; return p }
         return a
+    }
+
+    /// Email to Zoho id for photos. Nil when signed out or the service did not answer (an older service has no such call).
+    func people(emails: [String]) async -> PeopleLookupAnswer? {
+        guard isSignedIn(), !emails.isEmpty else { return nil }
+        guard case .ok(let data) = await service.call(DirectoryRules.peoplePath(emails)) else { return nil }
+        return DirectoryRules.decodePeople(data)
     }
 }

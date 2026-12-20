@@ -106,6 +106,7 @@ enum SettingsCatalog {
         travels("zoomS2SClientSecret", .string(""), as: "s2sClientSecret"),
         excluded("greenroom.allowOwnerRemoteControl", .bool(true), "Whether the owner may open this Mac\u{2019}s live session from the web; a security choice each Mac makes for itself."),
         excluded("wifiPairedDevices", .unset, "The phones and browsers paired with this Mac over wifi; a device is paired to one Mac, so the list stays here."),
+        excluded("greenroom.photoHost", .unset, "Which Zoho data centre\u{2019}s photo host this Mac last heard from the service; the Zoho photo sign-in lives on this Mac only."),
         excluded("zoomSDKAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Meeting app; it only builds links on this Mac."),
         excluded("zoomS2SAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Hosting app; it only builds links on this Mac."),
         excluded("zoomRefusedAccountIDs", .string(""), "Zoom accounts that Zoom refused on this Mac's sign-in; learned per Mac."),

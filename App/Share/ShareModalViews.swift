@@ -47,17 +47,12 @@ struct ShareSectionLabel: View {
     }
 }
 
-/// A person's circle: two letters on a green tint.
+/// A person's circle: two letters on a green tint, and their photo over it when there is one.
 struct ShareAvatar: View {
     let email: String
     var size: CGFloat = 30
     var body: some View {
-        Text(ShareModalRules.initials(email))
-            .font(.system(size: size * 0.38, weight: .semibold))
-            .foregroundStyle(Brand.link)
-            .frame(width: size, height: size)
-            .background(Circle().fill(Brand.green.opacity(0.16)))
-            .accessibilityHidden(true)
+        PersonAvatar(email: email, size: size, tint: .brand, letters: ShareModalRules.initials(email))
     }
 }
 

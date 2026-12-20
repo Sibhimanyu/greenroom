@@ -26,14 +26,13 @@ struct SectionInspectorPage: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(SectionLane.assignTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
-                        TextField(SectionLane.assignPrompt, text: $email)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { vm.assignSection(id: s.id, email: email) }
-                            .accessibilityLabel("Who this section is for")
+                        PeopleField(text: $email, placeholder: SectionLane.assignPrompt, label: "Who this section is for", size: 12, radius: 6,
+                                    onSubmit: { vm.assignSection(id: s.id, email: email) })
                         Button("Set") { vm.assignSection(id: s.id, email: email) }
                             .controlSize(.small)
                             .unavailable(because: email == (s.assignee?.email ?? "") ? "Already set." : nil)
                     }
+                    .zIndex(1)
                     Text(SectionLane.assignNote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 InspectorRow(icon: "person.badge.plus", title: SectionLane.shareTitle,

@@ -19,6 +19,7 @@ struct OnwardShareView: View {
     @ObservedObject private var share = ShareController.shared
     @State private var people: [AccountRules.Person] = []
     @State private var field = ""
+    @State private var chips: [String] = []
     @State private var role: ShareRole = .viewer
     @State private var message: String?
     @State private var failed = false
@@ -39,15 +40,16 @@ struct OnwardShareView: View {
             Divider()
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
-                    TextField("Add emails, separated by commas", text: $field)
-                        .textFieldStyle(.roundedBorder).onSubmit(send)
+                    PeopleField(text: $field, chips: $chips, exclude: people.map(\.email), placeholder: "Add emails, separated by commas",
+                                label: "Emails to share with", autofocus: true, onSubmit: send)
                     Picker("Access", selection: $role) {
                         ForEach(ShareRole.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .labelsHidden().frame(width: 110)
                     Button("Share", action: send).buttonStyle(.borderedProminent).tint(Brand.green)
-                        .unavailable(because: busy ? "Sharing\u{2026}" : field.trimmingCharacters(in: .whitespaces).isEmpty ? "Type an email address." : nil)
+                        .unavailable(because: busy ? "Sharing\u{2026}" : typedAll.isEmpty ? "Type an email address." : nil)
                 }
+                .zIndex(1)   // the suggestion list opens over what is below
                 if role == .viewer, !sections.isEmpty {
                     HStack(spacing: 6) {
                         Text("What they see").font(.system(size: 12)).foregroundStyle(ShareInk.body)
@@ -93,8 +95,11 @@ struct OnwardShareView: View {
         sections = (try? await share.carrier.sections(sessionID: target.id)) ?? []
     }
 
+    /// The chips and anything still typed.
+    private var typedAll: String { (chips + [field]).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: ", ") }
+
     private func send() {
-        let parsed = SessionLinkRules.parseEmails(field, existing: people.map(\.email))
+        let parsed = SessionLinkRules.parseEmails(typedAll, existing: people.map(\.email))
         if parsed.valid.isEmpty {
             failed = true
             message = parsed.invalid.isEmpty ? "Those people already have it." : "\(parsed.invalid[0]) is not an email address."
@@ -107,7 +112,7 @@ struct OnwardShareView: View {
             busy = false
             await load()
             if let problem { failed = true; message = problem } else {
-                failed = false; field = ""
+                failed = false; field = ""; chips = []
                 message = "Shared with \(parsed.valid.count == 1 ? "1 person" : "\(parsed.valid.count) people")."
             }
         }

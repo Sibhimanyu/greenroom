@@ -514,6 +514,8 @@ targets:
       - path: App/Account/RecordingFactsRules.swift
       - path: App/Account/ConnectionsRules.swift
       - path: App/Account/ServiceClient.swift
+      - path: App/Account/DirectoryClient.swift
+      - path: App/UI/PeopleFieldRules.swift
       - path: App/Account/LibraryClient.swift
       - path: App/Questions/QuestionsRules.swift
       - path: App/Questions/QuestionsCardRules.swift

@@ -21,6 +21,8 @@ Unplaced items stay in the lists, with their clock time and one line saying why.
 
 Wire: `POST /api/library/sessions` takes an optional `recording` object (`appsail/timeline-rules.js` `cleanRecording`: at most 100 clips, 300 questions, 20 shows each, 60,000 characters); stored as JSON text in `LibSession.timeline`; `GET /api/library/sessions/<id>` returns it as `recording` (null when none) and every note gets `takeEnd` (null when none). The Mac builds it at End session (`RecordingFactsRules`, `CoordinatorController+RecordingFacts.swift`) from the session folder's first recording. Not sent: pauses, the recording's length. A session with several takes tells the page about the first take only.
 
+**Through edits (2026-12-20, docs/specs/time-maps.md):** the times above are on the take clock. The video shown may be a render or an export with cuts, speed or joins, so every mark is looked up in the video's time map (`buildModel(d, {map})`) before it is drawn or jumped to. A moment the video cut shows in the lists as "Cut from this version." with "Watch in the recording"; an old edit with no map is shown faded with a warning.
+
 ## T4 Relations (`relations`, `relationChips`)
 A range holds a pin when the pin is inside it, and another range when that one lies wholly inside it; two ranges that only partly cover each other "overlap". Ranges are clips, the times a question was on screen, and notes with an end. Any mark of an item counts. The list rows and the selection card show chips: "In clip 2", "While “…” was on screen", "During note “…”", "Holds 2 questions, 1 note", "Overlaps clip 3"; a chip selects the other item.
 
@@ -41,4 +43,5 @@ Lime (`--green`) is a fill (clips, heat); text on it is `--on-green`; green text
 - `CrewNote`: add `end_s`, Big Int, nullable (seconds). Without it only the version of a note that gets an end stays in memory (`stored: "memory"`); every other note is unaffected.
 
 ## Not done / untested
+Notes keep whole seconds (`ledger-rules.js:76`).
 Pauses and length are not sent by the Mac, so wall-clock placement never applies today. Several takes: only the first. The drag-to-pan of a zoomed ruler is the scroll bar or a trackpad. Untested against live YouTube (the demo's YouTube player needs the network). The Mac code was built and unit-tested, never launched.

@@ -78,7 +78,7 @@ a{color:inherit}
 .stagef .win{position:relative;aspect-ratio:16/10.5}
 .stagef .island{position:absolute;left:50%;top:0;transform:translateX(-50%);font-size:.95em;z-index:3}
 .stagef .bubble{position:absolute;right:5%;bottom:7%;font-size:.75em}
-.stagef .cbar{position:absolute;left:50%;bottom:-1.6em;transform:translateX(-50%);font-size:.9em;z-index:3}
+.stagef .cbar{position:absolute;left:50%;bottom:-1.6em;transform:translateX(-50%);font-size:.82em;z-index:3}
 .stagef .cbar .hide-s{display:none}
 .toast{position:absolute;right:-2%;top:30%;background:#fff;color:var(--ink);border-radius:99em;padding:.55em 1em .55em .55em;font-weight:520;font-size:.82em;display:flex;align-items:center;gap:.55em;box-shadow:0 1em 2em -1em rgba(0,30,10,.45);white-space:nowrap;z-index:4}
 .toast i{width:1.9em;height:1.9em;border-radius:50%;display:grid;place-items:center;background:var(--deep);color:#fff;font-style:normal;font-size:.8em;font-weight:650}
@@ -92,7 +92,7 @@ a{color:inherit}
  .copy{left:44px;bottom:44px;max-width:44%}
  .copy h1{font-size:min(7cqw,100px)}
  .stagef{left:auto;right:3%;top:auto;bottom:12%;transform:none;width:46%;font-size:1.12cqw}
- .toast{right:auto;left:-10%;top:7%}
+ .toast{right:auto;left:-10%;top:-4%}
  .stagef .cbar .hide-s{display:inline-flex}
 }
 @media(prefers-reduced-motion:reduce){.anim .win,.anim .cbar,.anim .toast{transition:none}}
@@ -163,10 +163,10 @@ a{color:inherit}
 .chips span{font-size:.8em;font-weight:560;border-radius:99em;padding:.25em .7em}
 .c-ns{background:#f3e7d3;color:#8a5a12}.c-fb{background:#e2efd6;color:#2f6118}
 .live{display:grid;place-items:center;background:#e9ece6;padding:4em 2em 6.5em;position:relative}
-.live .win{width:58%;aspect-ratio:16/10;font-size:1.5em}
+.live .win{width:58%;aspect-ratio:16/10;font-size:1.5em;position:relative}
 .live .cbar{position:absolute;bottom:1.6em;left:50%;transform:translateX(-50%)}
 .live .island{position:absolute;top:0;left:50%;transform:translateX(-50%)}
-.live .bubble{position:absolute;right:16%;bottom:24%;font-size:.8em}
+.live .bubble{position:absolute;right:4%;bottom:6%;font-size:.8em}
 .fb{min-height:34em;background:#f6f7f8;padding:2em;display:grid;gap:1.4em;grid-template-columns:1fr 1fr;align-content:start}
 .fb .card{background:#fff;border-radius:1em;padding:1.2em 1.3em;box-shadow:0 0 0 1px #e3e5e8}
 .fb h5{font-size:1em;font-weight:620}

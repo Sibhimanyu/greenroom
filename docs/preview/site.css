@@ -1334,3 +1334,51 @@ footer.gfoot{border-top:0;padding:clamp(48px,8vh,90px) 0 0;background:linear-gra
 .scn .more a::after,.more a::after{color:var(--amber)}
 .hh-lead li::before,.hh-pts li::before{background:linear-gradient(135deg,var(--lime),var(--amber))}
 .fx-grad{background:radial-gradient(70% 60% at 30% 30%,#f2e6cf,transparent 70%),radial-gradient(60% 60% at 80% 70%,#cfe3bd,transparent 70%),#f7f2ea}
+
+/* ===== cloud carousel: cards on a tilted arc that turn as you scroll or swipe ===== */
+.crs{position:relative;padding:clamp(64px,10vh,120px) 0;--cw:min(680px,86vw);--ch:400px}
+.crs-head{text-align:center;margin-bottom:clamp(20px,4vh,44px)}
+.crs-head h2{font-size:clamp(34px,4.6vw,64px);line-height:1.02;letter-spacing:-.035em;font-weight:560;margin-top:10px}
+.crs-ring{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px calc((100vw - var(--cw))/2) 24px;scrollbar-width:none}
+.crs-ring::-webkit-scrollbar{display:none}
+.crs-card{flex:none;width:var(--cw);height:var(--ch);scroll-snap-align:center;border-radius:32px;padding:clamp(20px,2.4vw,30px);display:grid;grid-template-columns:.9fr 1.1fr;gap:clamp(14px,2vw,26px);color:#2a1c10;
+ box-shadow:0 40px 80px -40px rgba(92,54,22,.45),inset 0 0 0 1px rgba(255,255,255,.25);text-align:left}
+.crs-card.k1{background:#ebc183}.crs-card.k2{background:#e9a98b}.crs-card.k3{background:#cfdaae}.crs-card.k4{background:#f1dbab}.crs-card.k5{background:#dcc9a7}
+.crs-txt{display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.crs-n{font-size:13px;font-weight:600;letter-spacing:.01em;color:rgba(60,34,14,.62)}
+.crs-txt h3{font-size:clamp(24px,2.5vw,34px);line-height:1.06;letter-spacing:-.025em;font-weight:560;margin:0 0 10px}
+.crs-txt p{font-size:15px;line-height:1.45;color:rgba(42,28,16,.74);margin:0}
+.crs-shot{position:relative;border-radius:20px;background:rgba(255,255,255,.34);overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.4)}
+.crs-shot>*{position:absolute}
+.crs-shot .crs-w .rx{filter:drop-shadow(0 16px 26px rgba(70,40,15,.22))}
+.crs-real{border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 18px 34px -18px rgba(70,40,15,.45),0 0 0 1px rgba(0,0,0,.05)}
+.crs-real img{display:block;width:100%;height:auto}
+.k1 .wd{left:7%;top:8%;width:92%}
+.k1 .vr{left:16%;top:46%;width:92%}
+.k2 .sh{left:8%;top:7%;width:92%}
+.k3 .yt-w{left:8%;right:8%;top:50%;transform:translateY(-50%)}
+.k4 .lv{left:6%;top:8%;width:118%}
+.k4 .jn{right:6%;bottom:-22%;width:52%;border-radius:18px}
+.k5 .fb{left:8%;top:7%;width:84%}
+.crs-nav{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:clamp(18px,3vh,34px);flex-wrap:wrap}
+.crs-arrow{width:42px;height:42px;border-radius:50%;border:0;background:#fff;color:var(--ink);font-size:24px;line-height:1;cursor:pointer;box-shadow:0 0 0 1px var(--line),0 8px 18px -12px rgba(92,54,22,.4)}
+.crs-arrow:hover{background:var(--sand)}
+.crs-dots{display:flex;gap:8px}
+.crs-dot{width:8px;height:8px;padding:0;border:0;border-radius:99px;background:#d6c9b4;cursor:pointer;transition:width .3s var(--ease),background .3s}
+.crs-dot[aria-current=true]{width:24px;background:var(--deep)}
+.crs-more{flex-basis:100%;text-align:center;font-size:15px;color:var(--deep);margin-top:6px}
+.crs-arrow:focus-visible,.crs-dot:focus-visible,.crs-stage:focus-visible{outline:2px solid var(--lime);outline-offset:4px}
+/* 3D mode, switched on by script */
+.crs.is-3d{height:320vh;padding:0}
+.crs.is-3d .crs-pin{position:sticky;top:0;height:100vh;height:100svh;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.crs.is-3d .crs-stage{position:relative;height:calc(var(--ch) + 40px);perspective:1900px;perspective-origin:50% 45%;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+.crs.is-3d .crs-stage.grab{cursor:grabbing}
+.crs.is-3d .crs-ring{position:absolute;inset:0;display:block;overflow:visible;padding:0;transform-style:preserve-3d}
+.crs.is-3d .crs-card{position:absolute;left:50%;top:50%;margin:calc(var(--ch) / -2) 0 0 calc(var(--cw) / -2);backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform,opacity}
+@media(max-width:700px){
+ .crs{--cw:84vw;--ch:470px}
+ .crs-card{grid-template-columns:1fr;grid-template-rows:auto 1fr;border-radius:26px}
+ .crs-txt h3{font-size:25px;margin:8px 0 6px}
+ .crs-txt p{font-size:14.5px}
+ .crs-head h2{font-size:34px}
+}

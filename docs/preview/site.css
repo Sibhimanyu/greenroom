@@ -1355,11 +1355,11 @@ footer.gfoot{border-top:0;padding:clamp(48px,8vh,90px) 0 0;background:linear-gra
 .crs-real img{display:block;width:100%;height:auto}
 .k1 .wd{left:7%;top:8%;width:92%}
 .k1 .vr{left:16%;top:46%;width:92%}
-.k2 .sh{left:8%;top:7%;width:92%}
+.k2 .csh{left:8%;top:7%;width:92%}
 .k3 .yt-w{left:8%;right:8%;top:50%;transform:translateY(-50%)}
 .k4 .lv{left:6%;top:8%;width:118%}
 .k4 .jn{right:6%;bottom:-22%;width:52%;border-radius:18px}
-.k5 .fb{left:8%;top:7%;width:84%}
+.k5 .cfb{left:8%;top:7%;width:84%}
 .crs-nav{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:clamp(18px,3vh,34px);flex-wrap:wrap}
 .crs-arrow{width:42px;height:42px;border-radius:50%;border:0;background:#fff;color:var(--ink);font-size:24px;line-height:1;cursor:pointer;box-shadow:0 0 0 1px var(--line),0 8px 18px -12px rgba(92,54,22,.4)}
 .crs-arrow:hover{background:var(--sand)}

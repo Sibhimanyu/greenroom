@@ -112,6 +112,8 @@ Today a `LibSession` row is only made at End session when the host is signed in 
 
 ## Data Store changes the owner makes by hand (phase 2)
 
+Phase A (L12) needs, beyond what is listed here: `LibSession.mode` (Varchar, nullable; the code degrades without it). **`SessionEvent.code` must hold the ledger key**: `x<base36 id>` for a roomless session (at most 14 characters on today's ids). Nothing else new.
+
 Nothing below is created by the code. Without it the feature degrades as `tables.js`/`libstore.js` describe (a log line, memory only, nothing fails):
 - `LibSession`: add **`session_key`**, Varchar(90), nullable. Without it a session still saves and is found again by room code + start time (or, with no room, by start time); `sessionKey` is missing from the list.
 - (Phase 1, still needed) `SessionEvent` and `SessionState`, and `LibSession.timeline` (Long Text). Phase 2 adds no column to `SessionEvent`: question events use the existing ones (`data` holds `{qid, text, name?, from?, to?, removed?}`). The `cid` column must hold 64 characters (the Mac's cids may be 64; question cids are at most 60).
@@ -196,6 +198,19 @@ come back as strings (`'true'`). No transactions (insert-only versions, last-wri
   `zreaction`, with the Mac as producer (outbox when offline). Zoom reactions are counted per second like audience reactions (L6, `source: zoom`).
 - **Private** Zoom chats (to the host, or to one person) stay only on the Mac and are never sent.
 
+## L12 Every mode is in the account; roomless sessions have a ledger (one-truth Phase A, built locally on `sibhimanyu/crew-v2-phaseA`, not deployed, not tried against the real service)
+
+- **Mode.** `LibSession.mode` is `meeting | stage | record`. A room is Stage unless told otherwise; a roomless row is Record unless the Mac says Meeting. The list and the detail answer carry `mode` (a row with no stored mode reads by its shape). A save that names no mode never takes a stored one back. The write is separate, so a Data Store without the column still saves.
+- **Roomless start and end.** `POST /api/library/sessions {key, title, started, ended?, mode?}` with no `code` makes the owner's row at the START of a Meeting or Record session (key `l:<folder key>`), idempotent by key, and answers `{id, open}`. The same call with `ended` finishes the same row. A Mac with no account queues it (see accounts.md A11). `POST /api/library/sessions/<id>/discard` takes back the row of an EMPTY roomless session (owner, no room, no YouTube, no cloud copy, nobody shared with, no events); anything else is 409.
+- **The ledger key of a roomless session** is `x` + the row id in base 36 (the SC22 key; fits varchar16). A room's is its QSession's, as before.
+- **New kinds from the Mac**, through `POST /api/library/sessions/<id>/event` (owner only, device token or the page; also accepted by the room door `POST /api/cohost/<code>/event`): `{cid, kind, at?, take_no?, take_ms?, end_ms?, data}`. `at` is the Mac's own clock (an outbox replay keeps it); it is used when it is not in the future and less than two days old, else the server's now. Idempotent by `cid`.
+  - `chat`: `data {from, text}`, PUBLIC Zoom chat only (the Mac never makes an item of a private chat). `take_no`/`take_ms` while recording, none outside a recording.
+  - `zreaction`: counted per second per emoji like L6 with source zoom: eid `z<sec>.<emoji code points>`, `data {emoji, n, sec, source:'zoom'}`. Each send is a NEWER VERSION of that one item carrying the count so far (the highest version wins), so there is no row per tap. `at` is the second. The session page sums them into the same 10-second buckets and totals as the audience's (`reactions`). (There is no `ReactionCount` table in this phase; L6's table is still not built.)
+  - `clip`: eid `c<id>`, `take_no`, `take_ms` (start) and `end_ms`, `data {id, at?}`, one for every take. Question timings were already events for every take (a room's server writes them with the take from the `rec.*` events).
+  - Caps per session: 5000 chat, 20000 zoom-reaction items, 500 clips (429 past that).
+- **The web reads the ledger for every take.** The session answer gains `chat` (`[{id, from, text, at, takeNo, take}]`, `take` in whole seconds or null outside a recording), `takes` (`[{no, clips, questions}]`), and its `recording.clips` and `recording.questions` come from the ledger's first take when the ledger has any, else from `LibSession.timeline`. The snapshot is still written for one release, then retired (L5).
+- **Mac.** The session folder is made at session start for Meeting, Stage and Record (not at the first recording). `session.json` keeps `library: {id, key, rev}` once the row is made. Things outside any recording go to the session folder's own `chat.jsonl` and `reactions.jsonl` (public only). Events wait in `library.outbox.jsonl` in the folder and are replayed at launch and sign-in. An empty session (nothing at all) is still removed, with its row.
+
 ## Phases
 
 1. **Built (this branch).** Ledger module (`ledger.js`, `ledger-rules.js`), the three tables, notes and crew messages on the ledger (same calls and shapes
@@ -207,6 +222,8 @@ come back as strings (`'true'`). No transactions (insert-only versions, last-wri
 4. The web timeline reads the ledger; ended sessions are archived to Stratus (S7); `LibSession.timeline` is retired; the old `CrewNote`/`CrewMessage` reads are dropped once no live session predates the ledger.
 
 ## Where it is in the code
+
+Phase A (L12): server `library.js` (`mode`, `macEvent`, `discard`), `ledger-rules.js` (`MAC_KINDS`, `validateMacEvent`, `macAt`), `timeline-rules.js` (`clipsFromEvents`, `takesFromEvents`, `chatFromEvents`, `zoomReactionsFromEvents`); Mac `App/Account/SessionLibrary.swift` + `SessionLibraryRules.swift`; tests `server/questions/test/library-phase-a.test.js`, `Tests/SessionLibraryRulesTests.swift`.
 
 Server: `appsail/ledger-rules.js` (pure), `appsail/ledger.js`, `appsail/store.js` (`insertSessionEvent`, `listSessionEvents`, `listSessionEventVersions`, `upsertSessionState`,
 `listSessionState`, `deleteSessionLedger`, `withRetry`), `appsail/fanout.js`, `appsail/datastreams-channel.js`, `appsail/cohost.js` (notes/messages, `live`, `event`), `appsail/bus.js` (`push`, named `ping`), `functions/cleanup`.

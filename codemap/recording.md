@@ -159,3 +159,7 @@ Threading: `SessionRecorder` flags read by the render queue sit behind `lock` (`
 - Which layer files a take writes (checked 2026-12-16): Record and Stage takes (`TakeLayerPolicy`) write `screen.mp4`, `camera.mov`/`camera.mp4`+`mask.mp4` and, while a second camera is on and camera 1 has a picture (`ProgramCompositor.stageDidCompose` fills `StageLayerFrame.camera2`), `camera2.mov`/`camera2.mp4`+`mask2.mp4`, each its own file, so the editor can lay all three out (editor-layers L8). No writer change was needed for Stage.
 
 `<take>.versions/` (companion folder, `TakeFiles.versionsFolder`): the saved versions of the take's edit, one immutable `<id>.version.json` each plus small `<id>.meta.json` and `<id>.deleted` files; owned by `TakeVersionStore` (see codemap/editor.md). Trashing a take trashes it with the rest of `TakeFiles.owned`.
+
+## Session folder at session start (one-truth Phase A)
+
+A Meeting's folder is made at Start (`nameSessionFolder` -> `SessionLibrary.sessionBegan`), a Stage session's when the session comes up (`sessionIsUp`; its takes then go into that folder: `prepareTakeFolder` reuses it, and `finishTake(endsSession: false)` keeps it), a Record session's at its Record press. `session.json` gains `mode`, `library: {id, key, rev}` and `localOnly`; none of them make a folder non-empty (`SessionFolderRules`). Outside any recording the public Zoom chat and Zoom reactions go to the session folder's `chat.jsonl` / `reactions.jsonl` (these DO keep the session), and events wait in `library.outbox.jsonl`. See `docs/specs/session-ledger.md` L12.

@@ -8,6 +8,10 @@ process lifecycle (`GreenroomApp`, `AppDelegate`), the one big orchestrator (`Co
 target compiles them directly. The sub-folders are leaf services: audio helpers, the built-in WebKit browser used as the "main pane", AppleScript control of
 Chrome-family browsers, DEBUG-only UI tour/film hooks, YouTube upload, and a placeholder account store.
 
+## Session library (one-truth Phase A)
+
+`App/Account/SessionLibrary.swift` (runtime: folder at session start, the row, the queue, the outbox of chat/Zoom reactions/clips, the adoption sheet's answer) and `SessionLibraryRules.swift` (pure, tested: modes, request bodies, events, the reaction counter, the queue, the cache). Hooks: `CoordinatorController+MeetingStart.swift` (`nameSessionFolder`), `+RecordSession.swift` (`prepareTakeFolder`, `sessionIsUp` makes a Stage session's folder), `+SessionRun.swift` (`takeIsRolling`), `CoordinatorController.swift` (`releaseSessionFolder`, `discardEmptySessionFolder`, `finishTake(endsSession:)`, the clip mark, `forwardChat`), `+Overlays.swift` (Zoom reactions), `QuestionsService.listFromStart` (the room row's id), `AccountStore` (sign-in). `LibraryClient` makes rows, discards, posts events and caches the rows. Sheet: `App/UI/AdoptSessionsSheet.swift`. Spec: `docs/specs/accounts.md` A11, `session-ledger.md` L12.
+
 ## Files
 
 | Path | What it owns | Key types / functions |

@@ -46,7 +46,7 @@ Shared sessions are rows of the Sessions list (sidebar Library > Shared with me;
 ## Cloud without sharing (W100 to W119)
 
 - Save to cloud is one click: `RecordingsView.saveToCloud` uploads at once when `ShareModalRules.cloudStart` says ready; only a missing sign-in or WorkDrive opens `CloudSetupModalView`, which uploads by itself when both are there. It is `ShareController.saveToCloud`: the sharing engine with no people. `ShareController` also owns `stopSharingKeepCloud`, `deleteEverywhere`, `removeFromThisMac`, `downloadOwn`, the auto-save on `.sessionFolderFinished` (posted by `CoordinatorController.releaseSessionFolder` / `finishTake`) and `cloudStatus(forFolder:rows:)`, which the grid and the page both use.
-- The library rows (`LibraryClient.rows`, with `cloud` and `sharedCount`) are matched to folders by this Mac's record, else by the folder name's key (`CarrierRules.packageKey`), so a second Mac finds the same session.
+- The library rows (`LibraryClient.gridRows`: live, or the cache `library-cache.json` when offline) are matched to folders FIRST by the id in the folder's `session.json` `library` (`SessionLibraryRules.row(for:in:)`, in `ShareController.libraryRow(forFolder:)`), and only for folders without one by this Mac's record, else by the folder name's key (`CarrierRules.packageKey`), so a second Mac finds the same session.
 - `greenroom://session?id=` is read in `AppDelegate.application(_:open:)`; `ShareController.pendingLibraryOpen` holds it until the Sessions page is up.
 - Gotcha: a record whose folder was removed from this Mac must never run an update (it would read as every file deleted); `start` and `refreshChangeState` guard it.
 

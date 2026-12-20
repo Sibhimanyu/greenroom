@@ -787,3 +787,27 @@ test('rename and delete: who may, the words, what a rename answer means, Recentl
   assert.match(R.deletesOn('2027-01-14T10:00:00Z', now), /in 4 days/);
   assert.equal(R.deletesOn('junk', now), '');
 });
+
+test('Share dialog words: the button, the access choices, the status line under each person', () => {
+  assert.equal(R.shareButtonLabel(0), 'Share'); assert.equal(R.shareButtonLabel(1), 'Share'); assert.equal(R.shareButtonLabel(2), 'Share with 2 people');
+  assert.equal(R.shareButtonEnabled(0), false); assert.equal(R.shareButtonEnabled(1), true);
+  assert.deepEqual(R.ACCESS_CHOICES.map((c) => c.label), ['Can view', 'Can edit']);
+  assert.ok(R.ACCESS_CHOICES[1].hint.includes('new versions'));
+  assert.equal(R.sessionLink('https://gr.test/', '7 8'), 'https://gr.test/app/session/?id=7%208');
+  assert.equal(R.nameFromEmail('abhinaya.k@x.org'), 'Abhinaya K'); assert.equal(R.nameFromEmail(''), '');
+  assert.deepEqual(R.deliveryLine({ mail: 'sent', via: 'ada@x.org' }), { text: 'Invite emailed from your Zoho Mail', tone: 'ok', action: null });
+  assert.deepEqual(R.deliveryLine({ mail: 'sent_fallback', via: 'hi@gr.org' }), { text: 'Invite emailed from hi@gr.org', tone: 'ok', action: null });
+  assert.equal(R.deliveryLine({ mail: 'not_set_up' }).action, 'copy');
+  assert.equal(R.deliveryLine({ mail: 'failed' }).action, 'retry'); assert.equal(R.deliveryLine({ mail: 'failed' }).tone, 'bad');
+  assert.equal(R.deliveryLine(undefined).action, 'copy', 'an unknown answer never claims the mail went');
+  assert.equal(R.invitedLine(at(2026, 12, 20), NOW), 'Invited 20 Dec'); assert.equal(R.invitedLine(at(2025, 3, 2), NOW), 'Invited 2 Mar 2025'); assert.equal(R.invitedLine(0, NOW), '');
+});
+
+test('Share dialog toast: told, partly told, nobody added', () => {
+  const sent = { mail: 'sent' }, none = { mail: 'not_set_up' };
+  assert.deepEqual(R.shareToast([{ email: 'a', delivery: sent }]), { text: 'Shared with 1 person. Invitation emailed.', bad: false });
+  assert.equal(R.shareToast([{ email: 'a', delivery: sent }, { email: 'b', delivery: none }]).text, 'Shared with 2 people. 1 emailed, 1 needs the link sent by hand.');
+  assert.equal(R.shareToast([{ email: 'a', delivery: none }]).text, 'Shared with 1 person. 1 needs the link sent by hand.');
+  assert.equal(R.shareToast([{ email: 'a', error: 'Nope.' }]).bad, true);
+  assert.equal(R.shareToast([{ email: 'a', delivery: sent }, { email: 'b', error: 'x' }]).bad, true);
+});

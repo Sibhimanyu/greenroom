@@ -328,38 +328,81 @@
       el("div", { class: "shead" }, el("div", { class: "t" }, h1, meta), acts));
   }
 
+  // The Share dialog (owner, 2026-12-20: it must say whether the invitation went). One line under the title, the people field across the full width, the access
+  // choice and Share under it, the people with a status line each (how the invite email went, or when they were invited), Copy link and Done at the foot.
+  const known = {};   // email -> name, from what the people field knew when someone was picked
   function shareDialog(opener, pre) {
-    Sh.dialog("Share “" + d.session.title + "”", (body) => {
+    const dlg = Sh.dialog("Share “" + d.session.title + "”", (body, close) => {
       shareOpen = true;
       const plan = R.sharePlan(d.session.you.role, d.canShare);
       const msg = el("p", { class: "msg", role: "status" });
-      const list = el("ul", { class: "list", "aria-label": "People with access" });
+      const list = el("ul", { class: "list people", "aria-label": "People with access" });
+      const fresh = { ...((pre && pre.fresh) || {}) };   // email -> the server's delivery answer for people added or re-sent while this dialog is open
+      const link = () => R.sessionLink(location.origin, id);
+      const copyLink = async () => {
+        try { await navigator.clipboard.writeText(link()); Sh.toast("Link copied. It opens only for people with access."); }
+        catch (_) { Sh.toast("Couldn’t copy. Select the address in the bar instead.", true); }
+      };
+      const nameOf = (p) => (p.role === "owner" ? (d.session.owner && d.session.owner.name) : "") || known[p.email] || (ctx.me && ctx.me.email === p.email ? ctx.me.name : "") || R.nameFromEmail(p.email);
+      const statusFor = (p) => {
+        const dv = fresh[p.email];
+        if (dv) {
+          const l = R.deliveryLine(dv);
+          const line = el("span", { class: "dline " + l.tone }, l.tone === "ok" ? Sh.icon("check") : null, el("span", null, l.text));
+          if (l.action) {
+            const b = el("button", { class: "linkbtn", type: "button" }, l.action === "copy" ? "Copy link" : "Try again");
+            b.addEventListener("click", () => (l.action === "copy" ? copyLink() : resend(p, b)));
+            line.append(b);
+          }
+          return line;
+        }
+        const when = R.invitedLine(p.invitedAt);
+        return when && p.role !== "owner" ? el("span", { class: "dline" }, when) : null;
+      };
+      async function resend(p, b) {
+        b.disabled = true;
+        const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email: p.email, role: p.canEdit ? "edit" : "view", resend: true });
+        if (r.status === 200 && r.body.delivery) { fresh[p.email] = r.body.delivery; const t = R.shareToast([{ email: p.email, delivery: r.body.delivery }]); Sh.toast(t.text, t.bad); }
+        else { Sh.toast((r.body && r.body.error) || "Couldn’t send. Try again.", true); }
+        drawPeople();
+      }
+      async function setAccess(p, value) {
+        const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email: p.email, role: value });
+        if (r.status === 200) { await reload(); drawPeople(); Sh.toast(nameOf(p) + " now has " + R.accessLabel(value).toLowerCase() + "."); }
+        else { drawPeople(); Sh.toast((r.body && r.body.error) || "Couldn’t change access. Try again.", true); }
+      }
+      async function removePerson(p) {
+        const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/unshare", "POST", { email: p.email });
+        if (r.status === 200) { delete fresh[p.email]; await reload(); drawPeople(); Sh.toast(nameOf(p) + " no longer has access."); }
+        else Sh.toast((r.body && r.body.error) || "Couldn’t remove. Try again.", true);
+      }
       const drawPeople = () => {
         list.replaceChildren();
-        for (const p of d.people || []) {
-          const li = el("li", null, Sh.avatar("", p.email), el("div", { class: "grow" }, el("b", null, p.email), el("span", null, R.roleLabel(p.role === "invited" && p.canEdit ? "editor" : p.role)), R.scopeLine(p, R.sectionList(d)) ? el("span", { class: "scopeline" }, R.scopeLine(p, R.sectionList(d))) : null));
-          if (plan.canChangeScope && p.role === "invited" && !p.canEdit && R.sectionList(d).length) {
-            const ch = el("button", { class: "btn small", type: "button", "aria-label": "Change what " + p.email + " sees" }, "Change");
-            ch.addEventListener("click", () => scopeChange(p, ch));
-            li.append(ch);
-          }
-          if (plan.canRemove && p.role !== "owner") {
-            const rm = el("button", { class: "btn small", type: "button", "aria-label": "Remove " + p.email }, "Remove");
-            rm.addEventListener("click", async () => {
-              rm.disabled = true;
-              const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/unshare", "POST", { email: p.email });
-              if (r.status === 200) { await reload(); drawPeople(); msg.textContent = p.email + " no longer has access."; msg.className = "msg"; } else { rm.disabled = false; msg.textContent = r.body.error || "Couldn’t remove. Try again."; msg.className = "msg err"; }
-            });
-            li.append(rm);
+        const rows = (d.people || []).slice().sort((x, y) => (x.role === "owner" ? -1 : 0) - (y.role === "owner" ? -1 : 0) || (fresh[y.email] ? 1 : 0) - (fresh[x.email] ? 1 : 0));
+        for (const p of rows) {
+          const scopeLine = R.scopeLine(p, R.sectionList(d));
+          const li = el("li", null, Sh.avatar(nameOf(p), p.email, "md"), el("div", { class: "grow" }, el("b", null, nameOf(p)), el("span", { class: "em" }, p.email), statusFor(p), scopeLine ? el("span", { class: "scopeline" }, scopeLine) : null));
+          const cur = p.role === "invited" && p.canEdit ? "editor" : p.role;
+          if (p.role === "owner" || !plan.canRemove) li.append(el("span", { class: "rolelabel" }, R.roleLabel(cur)));
+          else {
+            const items = R.ACCESS_CHOICES.map((c) => ({ ...c }));
+            if (plan.canChangeScope && p.role === "invited" && !p.canEdit && R.sectionList(d).length) items.push({ sep: true }, { value: undefined, label: "Choose what they see…", hint: "Only some sections", scope: true });
+            items.push({ sep: true }, { value: undefined, label: "Remove", hint: "They lose access", danger: true, remove: true });
+            const m = Sh.choiceMenu({ label: "Access for " + nameOf(p), items, current: p.canEdit ? "edit" : "view", onPick: (it) => { if (it.remove) removePerson(p); else if (it.scope) scopeChange(p, null); else if (it.value !== (p.canEdit ? "edit" : "view")) setAccess(p, it.value); } });
+            li.append(m.host);
           }
           list.append(li);
         }
         if (!list.children.length) list.append(el("li", null, el("span", { class: "muted" }, "Only you so far.")));
       };
+      body.append(el("p", { class: "sharehint" }, plan.canInvite ? R.SHARE_LINE + (plan.canRemove ? "" : " Only the host removes people or changes what they can do.") : "Only the host and people who can edit can add people."));
       if (plan.canInvite) {
-        const emails = window.GreenroomPeopleField.create({ label: "Email addresses to share with", placeholder: "Add people by name or email", multi: true });   // people-picker.md P13: suggestions and chips
-        const role = el("select", { class: "field", "aria-label": "Access" }, el("option", { value: "view" }, "Can view"), el("option", { value: "edit" }, "Can edit"));
-        const add = el("button", { class: "btn primary", type: "submit" }, "Share");
+        let mode = "view";
+        const emails = window.GreenroomPeopleField.create({ label: "Add people by name or email", placeholder: "Add people by name or email", multi: true, onChange: () => sync() });   // people-picker.md P13: suggestions and chips
+        const add = el("button", { class: "btn primary", type: "submit", disabled: true }, R.shareButtonLabel(0));
+        const count = () => R.parseEmails(emails.value()).valid.length;
+        const sync = () => { const n = count(); add.disabled = !R.shareButtonEnabled(n); add.textContent = R.shareButtonLabel(n); };
+        const access = Sh.choiceMenu({ label: "Access for the people you add", items: R.ACCESS_CHOICES, current: mode, alignRight: false, onPick: (it) => { mode = it.value; access.setCurrent(mode); drawSee(); } });
         const secList = R.sectionList(d);
         let draft = R.scopeDraft(null);
         if (pre && pre.section) draft = { mode: "sections", ids: [pre.section], video: "part" };
@@ -367,32 +410,40 @@
         const seeBox = el("div", { class: "seebox" });
         const drawSee = () => {
           seeBox.replaceChildren();
-          if (!plan.canScope || !secList.length) return;
-          if (role.value === "edit") { seeBox.append(el("p", { class: "muted" }, "Can edit people see the whole session.")); return; }
-          seeBox.append(window.GreenroomSections.scopeEditor({ sections: secList, draft, role: role.value, onChange: (nd) => { draft = nd; } }));
+          if (!plan.canScope || !secList.length || mode === "edit") return;
+          seeBox.append(window.GreenroomSections.scopeEditor({ sections: secList, draft, role: mode, onChange: (nd) => { draft = nd; } }));
         };
-        role.addEventListener("change", drawSee); drawSee();
-        const form = el("form", { class: "row", novalidate: true }, emails.root, role, add);
+        drawSee();
+        const form = el("form", { class: "shareform", novalidate: true }, emails.root, el("div", { class: "shareact" }, access.host, add));
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
           const p = R.parseEmails(emails.value());
-          if (!p.valid.length) { msg.textContent = p.invalid.length ? p.invalid[0] + " is not an email address." : "Type an email address."; msg.className = "msg err"; return; }
-          const bad = R.scopeError(draft, role.value);
+          if (!p.valid.length) { msg.textContent = p.invalid.length ? p.invalid[0] + " is not an email address." : "Type a name or an email address."; msg.className = "msg err"; return; }
+          const bad = R.scopeError(draft, mode);
           if (bad && plan.canScope && secList.length) { msg.textContent = bad; msg.className = "msg err"; return; }
-          add.disabled = true; const failed = [];
-          const scope = plan.canScope && secList.length ? R.scopeBody(draft, role.value) : null;
-          for (const email of p.valid) { const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email, role: role.value, ...(scope ? { scope } : {}) }); if (r.status !== 200) failed.push(r.body.error || email); }
-          add.disabled = false;
-          await reload(); drawPeople();
-          if (failed.length) { msg.textContent = failed[0]; msg.className = "msg err"; }
-          else { emails.clear(); msg.textContent = (p.invalid.length ? "Skipped " + p.invalid.join(", ") + ". " : "") + "Shared with " + R.plural(p.valid.length, "person", "people") + "."; msg.className = "msg"; }
+          add.disabled = true; add.textContent = "Sharing…"; msg.textContent = ""; msg.className = "msg";
+          for (const c of emails.chips()) if (c.name) known[c.email] = c.name;
+          const scope = plan.canScope && secList.length ? R.scopeBody(draft, mode) : null;
+          const results = [];
+          for (const email of p.valid) {
+            const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email, role: mode, ...(scope ? { scope } : {}) });
+            if (r.status === 200) { results.push({ email, delivery: r.body.delivery || null }); if (r.body.delivery) fresh[email] = r.body.delivery; } else results.push({ email, error: (r.body && r.body.error) || "Couldn’t share with " + email + "." });
+          }
+          await reload();
+          const ok = results.filter((r) => !r.error);
+          if (ok.length) emails.clear();
+          if (results.some((r) => r.error)) { msg.textContent = results.find((r) => r.error).error + (p.invalid.length ? " Skipped " + p.invalid.join(", ") + "." : ""); msg.className = "msg err"; }
+          else if (p.invalid.length) { msg.textContent = "Skipped " + p.invalid.join(", ") + ": not an email address."; msg.className = "msg err"; }
+          const t = R.shareToast(results); Sh.toast(t.text, t.bad);
+          sync(); drawPeople();
+          emails.focus();
         });
         body.append(form, seeBox);
         setTimeout(() => emails.focus(), 0);
       }
       // The owner changes what an existing Can view person sees (SC14): a small dialog on top of this one, then the list is read again.
       function scopeChange(p, opener2) {
-        Sh.dialog("What " + p.email + " sees", (b2, close2) => {
+        Sh.dialog("What " + nameOf(p) + " sees", (b2, close2) => {
           let dr = R.scopeDraft(p); const m2 = el("p", { class: "msg", role: "status" });
           b2.append(window.GreenroomSections.scopeEditor({ sections: R.sectionList(d), draft: dr, role: "view", onChange: (nd) => { dr = nd; } }), m2);
           const save = el("button", { class: "btn primary", type: "button" }, "Save");
@@ -405,9 +456,14 @@
           b2.append(el("div", { class: "row" }, save));
         }, opener2);
       }
-      body.append(msg, el("p", { class: "muted" }, plan.canInvite ? "They see it when they sign in to Greenroom with that email. Can edit lets them save new versions from the Mac editor and share it onward." + (plan.canRemove ? "" : " Only the host removes people or changes what they can do.") : "Only the host and people who can edit can add people."), list);
+      const copy = el("button", { class: "btn ghost small", type: "button" }, "Copy link");
+      copy.addEventListener("click", copyLink);
+      const done = el("button", { class: "btn", type: "button" }, "Done");
+      done.addEventListener("click", close);
+      body.append(msg, el("div", { class: "sharelabel" }, "People with access"), list, el("div", { class: "sharefoot" }, el("span", { class: "copywrap" }, copy, el("span", { class: "fine" }, "Works only for people with access")), done));
       drawPeople();
     }, opener);
+    dlg.classList.add("sharedlg");
   }
 
   // ---- the video and versions (left)
@@ -733,6 +789,12 @@
     if (d.session.you.role === "editor") { const w = await S.api("/api/workdrive/status"); if (w.status === 200) wdConnected = !!(w.body && w.body.connected); }
     render();
     const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true });
+    // #demo&share (localhost demo only): open Share with one invite sent, one not set up and one failed, for a screenshot.
+    if (R.demoMode(location.hostname, location.hash, sessionStorage.getItem("gr.app.demo")) && /[#&]share\b/.test(location.hash) && d.canShare) {
+      const via = ctx.me.email;
+      shareDialog(null, { fresh: { "tomas@example.org": { email: "tomas@example.org", mail: "sent", via }, "ines@example.org": { email: "ines@example.org", mail: "not_set_up" }, "abhinaya.k@example.org": { email: "abhinaya.k@example.org", mail: "failed" } } });
+      setTimeout(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }, 400);   // the screenshot wants the suggestions closed
+    }
   }
   start();
 })();

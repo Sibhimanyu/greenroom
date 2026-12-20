@@ -34,6 +34,8 @@
 // private messages are cut down to the chats the reader was in (A6).
 const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
+const SM = require('./share-mail');
+const { originOf } = require('./plans');
 const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole } = require('./session-access');
 const TL = require('./timeline-rules');
 const { makeCloudCopies } = require('./cloud-copies');
@@ -88,7 +90,7 @@ function summary(row, mine, role, now = 0) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, clock = Date.now }) {
+function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, clock = Date.now }) {
   const sec = makeLibrarySections({ appendSection, packages });
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
@@ -528,7 +530,17 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
         if (parts[1] === 'unshare' || del) return await access.unshare(row, grant, () => (del ? decodeURIComponent(parts[2] || '') : (body || {}).email));
         const sc = await sec.prepareScope({ row, body: body || {}, store });
         if (sc.error) return sc.error;
-        return await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
+        const email = normEmail((body || {}).email);
+        const had = !!email && (await lib.select('LibAccess', { session: row.id })).some((a) => a.email === email);
+        const r = await access.share(row, grant, (body || {}).email, (body || {}).role, sc.scope);
+        // The person is told by email when they are new (or the sharer asks again with resend); what happened rides on the answer and never fails the share.
+        if (r.status === 200 && email && deliver && (!had || (body || {}).resend === true)) {
+          const mode = (body || {}).role === 'edit' ? 'edit' : 'view';
+          let sent = { mail: 'failed' };
+          try { sent = await deliver({ req, me, to: email, what: 'share', content: SM.mailFor({ ownerName: me.name || me.email, title: row.title || 'Untitled session', mode, link: SM.sessionLink(origin(req), row.id) }) }); } catch (e) { console.error('share mail not sent', e && e.message ? e.message : String(e)); }
+          return out(200, { ...r.body, delivery: SM.deliveryOf(email, sent, { from: mailFrom() }) });
+        }
+        return r;
       }
       if (parts[1] === 'discard' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');

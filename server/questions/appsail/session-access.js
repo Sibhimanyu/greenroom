@@ -26,6 +26,7 @@
 //   access.people rows also carry edit:{state, message} (the owner's wording); access.pendingRemovals(row) -> [{email, message}] (removed from Greenroom, WorkDrive access still going)
 //   makeSessionAccess({ lib, onChange }): onChange(sessionId, email|null) is awaited after share, unshare, a role change and seedCrew (grants.js checks WorkDrive; it never throws)
 const GR = require('./grant-rules');
+const { invitedAtOf } = require('./share-mail');
 const SR = require('./section-rules');   // the share scope (sections.md SC12 to SC14, SC23)
 const LS = require('./library-sync-rules');   // L13: a trashed session reads as not found to everyone but its owner
 const MAX_PEOPLE = 50;
@@ -149,7 +150,7 @@ function makeSessionAccess({ lib, onChange = null }) {
   const people = async (row, me) => {
     const rows = await lib.select('LibAccess', { session: row.id });
     const out = [];
-    for (const a of rows) out.push({ email: a.email, role: a.role, canEdit: canEditRole(a.role), mine: String(a.invited_by) === me.userId, scope: a.role === 'invited' ? SR.scopeOfRow(a) : SR.WHOLE, edit: await editOf(row, a.role, a.email, 'owner') });
+    for (const a of rows) out.push({ email: a.email, role: a.role, canEdit: canEditRole(a.role), mine: String(a.invited_by) === me.userId, invitedAt: invitedAtOf(a), scope: a.role === 'invited' ? SR.scopeOfRow(a) : SR.WHOLE, edit: await editOf(row, a.role, a.email, 'owner') });
     return out;
   };
   async function pendingRemovals(row) {

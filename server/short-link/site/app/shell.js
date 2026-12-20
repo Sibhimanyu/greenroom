@@ -28,6 +28,7 @@
     download: "M12 4v11|M7.5 10.5 12 15l4.5-4.5|M5 19.5h14",
     external: "M14 4h6v6|M20 4l-9 9|M18 14v6H4V6h6",
     chev: "M9 6l6 6-6 6",
+    down: "M6 9.5l6 6 6-6",
     sort: "M8 5v14|M4.5 15.5 8 19l3.5-3.5|M16 19V5|M12.5 8.5 16 5l3.5 3.5",
     user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z|M4 20c.8-3.6 3.9-6 8-6s7.2 2.4 8 6",
     plus: "M12 5v14|M5 12h14",
@@ -211,6 +212,37 @@
       }
     }, label);
     return host;
+  };
+
+  // A choice menu on a compact button: Shell.choiceMenu({label, items:[{value, label, hint?, danger?, sep?}], current, onPick(item), bare?}) -> {host, setCurrent(value)}.
+  // The button shows the current item's label and a chevron; each item shows its label and a line saying what it means; the current one is ticked. The open menu
+  // is placed against the window (position: fixed), so a scrolling list or a dialog edge never clips it.
+  Shell.choiceMenu = (o) => {
+    let cur = o.current;
+    const host = el("div", { class: "rowmenu choice" });
+    const text = el("span", null);
+    const btn = el("button", { class: "btn small choicebtn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": o.label }, text, icon("down"));
+    const labelOf = () => { const it = o.items.find((i) => i.value === cur); text.textContent = it ? it.label : ""; };
+    labelOf(); host.append(btn);
+    let m = null;
+    m = menuFor(btn, host, (menu) => {
+      menu.classList.add("choicemenu");
+      for (const it of o.items) {
+        if (it.sep) { menu.append(el("div", { class: "sep" })); continue; }
+        const b = el("button", { type: "button", class: it.danger ? "danger" : "", role: "menuitem" }, el("span", { class: "tick" }, it.value !== undefined && it.value === cur ? icon("check") : null), el("span", { class: "ct" }, el("b", null, it.label), it.hint ? el("span", null, it.hint) : null));
+        if (it.value !== undefined && o.current !== null) b.setAttribute("aria-checked", it.value === cur ? "true" : "false");
+        b.addEventListener("click", () => { m.close(true); o.onPick(it); });
+        menu.append(b);
+      }
+    }, o.label);
+    btn.addEventListener("click", () => {
+      const menu = host.querySelector(".menu"); if (!menu) return;
+      const r = btn.getBoundingClientRect(), mh = menu.offsetHeight, mw = menu.offsetWidth;
+      menu.style.position = "fixed"; menu.style.right = "auto"; menu.style.bottom = "auto";
+      menu.style.left = Math.max(8, Math.min(window.innerWidth - mw - 8, o.alignRight === false ? r.left : r.right - mw)) + "px";
+      menu.style.top = (r.bottom + 4 + mh > window.innerHeight - 8 && r.top - 4 - mh > 8 ? r.top - 4 - mh : r.bottom + 4) + "px";
+    });
+    return { host, setCurrent: (v) => { cur = v; labelOf(); } };
   };
 
   // Rename: one write with the rev the page last saw and a client id. Resolves R.renameOutcome (+ the toast for a conflict).

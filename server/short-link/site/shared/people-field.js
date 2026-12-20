@@ -1,7 +1,7 @@
 // The people picker's email box (docs/specs/people-picker.md P13 to P20): type a name or an address, pick someone from the drop-down.
 //   const f = GreenroomPeopleField.create({ id, label, placeholder, multi, value, orgHref });
 //   f.root   the element to put in the page     f.input   the text box     f.value()  "a@x.org, b@y.org" (chips, then the text left in the box)
-//   f.clear()   f.focus()   f.setValue(text)
+//   f.clear()   f.focus()   f.setValue(text)   f.chips() [{email, name}]   o.onChange() runs when the chips or the typed text change
 // Several-email boxes (multi) turn each pick into a chip; one-email boxes put the address in the box. Suggestions come from
 // /api/directory/search through GreenroomSignin.api (the cookie, or the demo's pretend server). Builds elements only, never HTML from text.
 // The pure rules (rows, keys, chips) are in people-field-rules.js.
@@ -33,6 +33,7 @@
         x.addEventListener("click", () => { const i = chips.findIndex((y) => y.email === c.email); if (i >= 0) chips.splice(i, 1); drawChips(); render(); input.focus(); });
         box.insertBefore(el("span", { class: "pf-chip", title: c.email }, el("span", null, c.name || c.email), x), input);
       }
+      if (o.onChange) o.onChange();
     }
     function addChip(email, name) {
       if (!chips.some((c) => P.norm(c.email) === P.norm(email))) chips.push({ email: P.norm(email), name: name || "" });
@@ -96,6 +97,7 @@
     input.addEventListener("input", () => {
       if (multi) { const c = P.chipsFromText(input.value); if (c.emails.length) { for (const e of c.emails) addChip(e, ""); input.value = c.rest; } }
       active = -1; render(); later();
+      if (o.onChange) o.onChange();
     });
     input.addEventListener("focus", () => { focused = true; if (fetchedFor === null) fetchNow(); else render(); });
     input.addEventListener("blur", () => { focused = false; clearTimeout(timer); setOpen(false); });
@@ -114,7 +116,7 @@
       root, input,
       value: () => P.valueOf(chips.map((c) => c.email), input.value),
       clear: () => { chips.length = 0; input.value = ""; drawChips(); active = -1; render(); },
-      setValue: (t) => { input.value = t || ""; render(); },
+      setValue: (t) => { input.value = t || ""; render(); if (o.onChange) o.onChange(); },
       focus: () => input.focus(),
       chips: () => chips.map((c) => ({ ...c })),
     };

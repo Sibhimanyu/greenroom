@@ -179,7 +179,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     if (own.status === 'sent') return { mail: 'sent', mailFrom: own.from || '' };
     const from = mailFrom();
     if (from) {
-      try { await mail({ req, from, to, ...content }); return { mail: 'sent' }; }
+      try { await mail({ req, from, to, ...content }); return { mail: 'sent', via: from }; }
       catch (e) { console.error(what + ' mail not sent', e && e.message ? e.message : String(e)); return { mail: 'failed' }; }
     }
     return { mail: own.status === 'failed' ? 'failed' : 'needs_mail' };
@@ -365,7 +365,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     return n;
   }
 
-  return { handle, endBound, onRemoved };
+  return { handle, endBound, onRemoved, deliver };
 }
 
-module.exports = { makePlans };
+module.exports = { makePlans, originOf };

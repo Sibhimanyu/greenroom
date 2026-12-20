@@ -111,7 +111,7 @@ test('P14 initials: two words, one word, an email only', () => {
 
 test('P13 every web email box uses the component, and each page loads it', () => {
   const read = (f) => fs.readFileSync(path.join(SITE, f), 'utf8');
-  assert.match(read('app/session/session.js'), /GreenroomPeopleField\.create\(\{ label: "Email addresses to share with"[^)]*multi: true/, 'the share dialog (also the onward and the section share)');
+  assert.match(read('app/session/session.js'), /GreenroomPeopleField\.create\(\{ label: "Add people by name or email"[^)]*multi: true/, 'the share dialog (also the onward and the section share)');
   const planned = read('app/planned/planned.js');
   assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ph"/, 'the host');
   assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ie"/, 'the invite');

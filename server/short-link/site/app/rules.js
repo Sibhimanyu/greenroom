@@ -331,6 +331,43 @@
     return { valid, invalid };
   };
   R.accessWord = (canEdit) => (canEdit ? "edit" : "view");
+  // The Share dialog's words (the Mac's share sheet says the same). Access choices, with what each one means.
+  R.ACCESS_CHOICES = [
+    { value: "view", label: "Can view", hint: "Can watch it and read the notes." },
+    { value: "edit", label: "Can edit", hint: "Can also save new versions from the Mac editor and share it onward." },
+  ];
+  R.accessLabel = (value) => (value === "edit" ? "Can edit" : "Can view");
+  R.SHARE_LINE = "People you add can open it after signing in with that email.";
+  R.shareButtonLabel = (n) => (Number(n) > 1 ? "Share with " + Number(n) + " people" : "Share");
+  R.shareButtonEnabled = (n) => Number(n) > 0;
+  // The address of a session page; it opens only for people it is shared with.
+  R.sessionLink = (origin, id) => String(origin || "").replace(/\/+$/, "") + "/app/session/?id=" + encodeURIComponent(String(id));
+  // A name for someone known only by email: "abhinaya.k@x.org" -> "Abhinaya K".
+  R.nameFromEmail = (email) => String(email || "").split("@")[0].split(/[._\-+]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || String(email || "");
+  // What the server said about one invite email ({email, mail, via?}) -> the line under the person: {text, tone: ok | warn | bad, action: null | copy | retry}.
+  R.deliveryLine = (d) => {
+    const m = d && d.mail;
+    if (m === "sent") return { text: "Invite emailed from your Zoho Mail", tone: "ok", action: null };
+    if (m === "sent_fallback") return { text: "Invite emailed" + (d.via ? " from " + d.via : ""), tone: "ok", action: null };
+    if (m === "failed") return { text: "Email failed. Try again.", tone: "bad", action: "retry" };
+    return { text: "Email not set up. Copy the link and send it.", tone: "warn", action: "copy" };
+  };
+  // "Invited 20 Dec" (with the year when it is not this one); "" when the row has no date.
+  R.invitedLine = (ms, now) => {
+    if (!(Number(ms) > 0)) return "";
+    const d = new Date(Number(ms)), n = new Date(now === undefined ? Date.now() : now);
+    return "Invited " + d.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + (d.getFullYear() === n.getFullYear() ? "" : " " + d.getFullYear());
+  };
+  // The toast after Share: who was told, and who needs a hand. `results` = [{email, delivery?, error?}].
+  R.shareToast = (results) => {
+    const done = results.filter((r) => !r.error), bad = results.filter((r) => r.error);
+    if (!done.length) return { text: (bad[0] && bad[0].error) || "Couldn’t share. Try again.", bad: true };
+    const told = done.filter((r) => r.delivery && (r.delivery.mail === "sent" || r.delivery.mail === "sent_fallback")).length;
+    const head = "Shared with " + R.plural(done.length, "person", "people");
+    if (bad.length) return { text: head + ". " + bad.length + " could not be added.", bad: true };
+    if (told === done.length) return { text: head + ". Invitation emailed.", bad: false };
+    return { text: head + ". " + (told ? told + " emailed, " : "") + (done.length - told) + " need" + (done.length - told === 1 ? "s" : "") + " the link sent by hand.", bad: false };
+  };
 
   // ---- the session page
   // Notes and questions as one list in time order. `seek` is the second of the video a click jumps to (a note's take second; a question's

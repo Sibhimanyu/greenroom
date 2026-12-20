@@ -30,7 +30,7 @@
     { id: "602", title: "Interview: second take", started: now - 28 * D, ended: now - 28 * D + 31 * 60000, trashed: now - 26 * D, owner: { name: "Ada Lovelace" }, mine: true, role: "owner", youtubeId: "", crew: [{ name: "Tomas Berg", role: "moderator" }], crewCount: 1, hasPackage: false, canEdit: true },
     { id: "202", title: "Security briefing", started: now - 20 * D, ended: now - 20 * D + 35 * 60000, owner: { name: "Jon Ames" }, mine: false, role: "invited", youtubeId: "", crew: [], crewCount: 0, hasPackage: false, canEdit: false },
   ];
-  const people = { 101: [{ email: "ada@example.org", role: "owner", canEdit: true }, { email: "meera@example.org", role: "crew", canEdit: false }, { email: "tomas@example.org", role: "editor", canEdit: true }, { email: "ines@example.org", role: "invited", canEdit: false }] };
+  const people = { 101: [{ email: "ada@example.org", role: "owner", canEdit: true }, { email: "meera@example.org", role: "crew", canEdit: false, invitedAt: now - 9 * D }, { email: "tomas@example.org", role: "editor", canEdit: true, invitedAt: now - 60000 }, { email: "ines@example.org", role: "invited", canEdit: false, invitedAt: now - 60000 }, { email: "abhinaya.k@example.org", role: "invited", canEdit: false, invitedAt: now - 60000 }, { email: "sam@example.org", role: "invited", canEdit: false, invitedAt: now - 2 * D }] };
   people[301] = [{ email: "ada@example.org", role: "owner", canEdit: true }];
   people[302] = [{ email: "ada@example.org", role: "owner", canEdit: true }, { email: "meera@example.org", role: "editor", canEdit: true }, { email: "asha@example.org", role: "invited", canEdit: false, scope: { mode: "sections", sections: ["s2"], video: "part" } }, { email: "ben@example.org", role: "invited", canEdit: false, scope: { mode: "sections", sections: ["s3"], video: "whole" } }, { email: "ines@example.org", role: "invited", canEdit: false }];
   const devices = [{ id: "d1", name: "Ada’s MacBook Pro", created: now - 40 * D, lastSeen: now - 2 * H, current: false }, { id: "d2", name: "Studio Mac mini", created: now - 12 * D, lastSeen: now - 5 * D, current: false }];
@@ -231,8 +231,10 @@
         if (sc && data.role === "edit") return { status: 400, body: { error: "Section sharing is for Can view." } };
         if (sc && !sc.sections.length) return { status: 400, body: { error: "Pick at least one section." } };
         const row = { email: data.email, role: data.role === "edit" ? "editor" : "invited", canEdit: data.role === "edit", scope: sc || (at >= 0 && !data.scope ? list[at].scope : undefined) || { mode: "whole" } };
-        if (at >= 0) list[at] = row; else list.push(row);
-        return ok({ ok: true, scope: row.scope });
+        if (at >= 0) list[at] = row; else list.push({ ...row, invitedAt: Date.now() });
+        // The invite email: an address with "nomail" in it is not set up, one with "fail" fails, the rest are sent (also on "resend").
+        const delivery = at >= 0 && !data.resend ? undefined : /nomail/.test(data.email) ? { email: data.email, mail: "not_set_up" } : /fail/.test(data.email) && !data.resend ? { email: data.email, mail: "failed" } : { email: data.email, mail: "sent", via: ME.email };
+        return ok({ ok: true, scope: row.scope, ...(delivery ? { delivery } : {}) });
       }
       if (m[2] === "unshare") { people[s.id] = (people[s.id] || []).filter((x) => x.email !== data.email); return ok({ ok: true }); }
       if (m[2] === "video") { s.youtubeId = data.youtube ? VIDEO : ""; return ok({ ok: true, youtubeId: s.youtubeId }); }

@@ -619,6 +619,23 @@ footer a{text-decoration:none}footer a:hover{text-decoration:underline}
 .role{margin-left:auto;font-style:normal;font-size:calc(9*var(--u));font-weight:650;border-radius:calc(99*var(--u));padding:calc(3*var(--u)) calc(8*var(--u))}
 .role.host{background:#101828;color:#fff}.role.operator{background:#e3ebf6;color:#2c5aa0}.role.moderator{background:#f1eafb;color:#6e3fb0}
 
+/* sample content stays in the background: muted colour, soft focus */
+.rs{background:#f4f5f8}
+.rs>*:not(.rcam){filter:blur(.42cqw);opacity:.75}
+.rs .rs-h,.rs li{color:#566074}
+.rcam{width:17cqw;right:3cqw;bottom:4cqw;filter:blur(.35cqw) saturate(.6);opacity:.9;box-shadow:0 0 0 .4cqw rgba(255,255,255,.9)}
+.rcam.flat{filter:blur(.25cqw) saturate(.6)}
+.th .rs>*:not(.rcam){filter:blur(.8cqw)}
+/* the join card is the subject on the big screen */
+.rm .jc{left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);width:30%;padding:calc(16*var(--u)) calc(16*var(--u)) calc(14*var(--u));gap:calc(9*var(--u));border-radius:calc(16*var(--u));box-shadow:0 0 0 calc(.6*var(--u)) rgba(16,24,40,.08),0 calc(2*var(--u)) calc(4*var(--u)) rgba(16,24,40,.06),0 calc(24*var(--u)) calc(48*var(--u)) calc(-14*var(--u)) rgba(16,24,40,.45);border-top:calc(4*var(--u)) solid #78c000}
+.rm .jc-h{font-size:calc(13*var(--u))}.rm .jc-h .mark{width:calc(15*var(--u))}
+.rm .jc small{font-size:calc(9.5*var(--u));color:#475467;margin-top:calc(2*var(--u))}
+.rm .jc b{font-size:calc(24*var(--u));letter-spacing:.1em;color:#101828}
+.rm .qr{width:82%;image-rendering:pixelated}
+.rm .qc{width:38%;left:3%;bottom:5%;padding:calc(12*var(--u)) calc(15*var(--u));border-radius:calc(12*var(--u))}
+.rm .qc p{font-size:calc(15*var(--u))}
+.rm .qc-h span{font-size:calc(7.5*var(--u))}
+
 /* current page in nav */
 .links a[aria-current=page]{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 /* mobile menu sheet */

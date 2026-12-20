@@ -78,7 +78,7 @@
       const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
       const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
       const at = el("input", { class: "field", id: "pa", type: "datetime-local", value: R.toLocalInput(p && p.plannedAt ? p.plannedAt : day.getTime()) });
-      const hostF = window.GreenroomPeopleField.create({ id: "ph", label: "Host", placeholder: "Add people by name or email", value: p && p.host ? p.host.email : "" }), host = hostF.input;   // people-picker.md P13
+      const hostF = window.GreenroomPeopleField.create({ id: "ph", label: "Host", placeholder: "You, or type a name", value: p && p.host ? p.host.email : "" }), host = hostF.input;   // people-picker.md P13
       const msg = el("p", { class: "msg", role: "status" });
       const go = el("button", { class: "btn primary", type: "submit" }, p ? "Save" : "Schedule");
       const form = el("form", { class: "pl-form", novalidate: true },

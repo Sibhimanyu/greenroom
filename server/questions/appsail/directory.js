@@ -128,6 +128,17 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     let t; try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return { status: 409, type: 'application/json', body: Buffer.from('{"error":"connect"}') }; }
     const sfx = { us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' }[t.dc] || 'zoho.com';
     const urls = { 1: `https://profile.${sfx}/file?fs=thumb&ID=${zuid}`, 2: `https://contacts.${sfx}/file?fs=thumb&ID=${zuid}`, 3: `${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}/photo`, 4: `https://profile.${sfx}/api/v1/user/${zuid}/photo`, 5: `https://contacts.${sfx}/file?fs=original&ID=${zuid}` };
+    if (query.try === 'wd') {
+      // Does WorkDrive (scopes we already have) give a photo link? My own user record, then my team's member record for <zuid>.
+      const api = { us: 'https://www.zohoapis.com', eu: 'https://www.zohoapis.eu', in: 'https://www.zohoapis.in', au: 'https://www.zohoapis.com.au', jp: 'https://www.zohoapis.jp', ca: 'https://www.zohoapis.ca', cn: 'https://www.zohoapis.com.cn', sa: 'https://www.zohoapis.sa' }[t.dc] || 'https://www.zohoapis.com';
+      const get = async (path) => { const r = await fetchFn(api + path, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}`, Accept: 'application/vnd.api+json' } }); let j = null; try { j = JSON.parse(await r.text()); } catch (_) {} return { status: r.status, j }; };
+      const photoish = (o) => { const out = {}; const walk = (x, pre) => { if (!x || typeof x !== 'object') return; for (const [k, v] of Object.entries(x)) { if (/photo|image|avatar|pic|thumb/i.test(k)) out[pre + k] = typeof v === 'string' ? v.slice(0, 240) : v; else if (v && typeof v === 'object' && pre.split('.').length < 4) walk(v, pre + k + '.'); } }; walk(o, ''); return out; };
+      const me1 = await get('/workdrive/api/v1/users/me');
+      const team = me1.j && me1.j.data && me1.j.data.attributes && (me1.j.data.attributes.preferred_team_id || '');
+      let mem = null;
+      if (team) mem = await get(`/workdrive/api/v1/teams/${team}/users?filter%5Bsearch%5D=${encodeURIComponent(String(query.email || ''))}&page%5Blimit%5D=3`);
+      return { status: 200, type: 'application/json', body: Buffer.from(JSON.stringify({ me: { status: me1.status, keys: me1.j && me1.j.data && me1.j.data.attributes ? Object.keys(me1.j.data.attributes) : me1.j, photo: photoish(me1.j) }, team: !!team, members: mem && { status: mem.status, n: mem.j && Array.isArray(mem.j.data) ? mem.j.data.length : null, keys: mem.j && Array.isArray(mem.j.data) && mem.j.data[0] ? Object.keys(mem.j.data[0].attributes || {}) : mem.j, photo: photoish(mem.j) } })) };
+    }
     if (query.try === 'keys') {
       // Which fields does Cliq give for one person? Names of the keys only, plus the values of any photo-like key (no phone numbers).
       const r = await fetchFn(`${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}?fields=all`, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` } });

@@ -8,7 +8,7 @@ const maxPx = small ? 900 * 900 : 1920 * 1200;
 const sizing = (fit) => ({ u_fit: ShaderFitOptions[fit], u_scale: 1, u_rotation: 0, u_offsetX: 0, u_offsetY: 0, u_originX: .5, u_originY: .5, u_worldWidth: 0, u_worldHeight: 0 });
 
 function gradient(el) {
-  const colors = ['#f4f8f0', '#cfe6bf', '#8fc27a', '#eaf3e2', '#4f9a5a'];
+  const colors = ['#f7f1e6', '#e7cfa0', '#8fbf72', '#f0e2cc', '#4f8f52', '#d49a64'];
   try {
     new ShaderMount(el, meshGradientFragmentShader, {
       u_colors: colors.map(getShaderColorFromString), u_colorsCount: colors.length,

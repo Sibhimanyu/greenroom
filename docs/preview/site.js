@@ -36,6 +36,12 @@
     const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) set(items.indexOf(e.target)); }), { rootMargin: '-45% 0px -50% 0px' });
     items.forEach(x => io.observe(x));
   }
+  // reveal blocks as they scroll into view
+  const rv = [...document.querySelectorAll('.rv')];
+  if (rv.length) {
+    if (reduce || !('IntersectionObserver' in window)) rv.forEach(e => e.classList.add('seen'));
+    else { const o = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('seen'); o.unobserve(e.target); } }), { rootMargin: '0px 0px -12% 0px' }); rv.forEach(e => o.observe(e)); }
+  }
   // story: timeline line fills as you scroll
   const tl = document.querySelector('.tl');
   if (tl) {

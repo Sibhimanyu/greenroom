@@ -110,7 +110,9 @@ final class OwnSlideRulesTests: XCTestCase {
         XCTAssertEqual(cards.map(\.id), ["presenter"])
         XCTAssertEqual(cards.first?.title, OwnSlideRules.presenterTitle)
         XCTAssertNil(cards.first?.slot)
-        XCTAssertEqual(OwnSlideRules.cards([], onAir: nil), cards.map { $0 }, "same as the call without presenters")
+        XCTAssertEqual(cards.first?.person, "Only", "the person's name rides along for the crew snapshot")
+        var bare = cards[0]; bare.person = nil
+        XCTAssertEqual(OwnSlideRules.cards([], onAir: nil), [bare], "same as the call without presenters, bar the name")
     }
 
     func testPickingAnyPresenterCardMakesThePresenterTheSource() {

@@ -37,7 +37,9 @@
     return list.length + " invited" + (joined ? ", " + joined + " joined" : "");
   };
   // What a plan's actions are: a planned one can be invited to, renamed and cancelled; a live one only invited to; an ended or cancelled one nothing.
-  R.planActions = (p) => ({ invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: p.state === "planned", edit: p.state === "planned" });
+  R.planActions = (p) => p.hostingFor ? { invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: false, edit: false } : ({ invite: (p.state === "planned" && !p.expired) || p.state === "live", cancel: p.state === "planned", edit: p.state === "planned" });
+  // "Host: Meera" on the planner's card (the name, else the start of the email); "" when the planner hosts.
+  R.hostLine = (p) => (p && p.host && p.host.email ? "Host: " + (p.host.name || p.host.email.split("@")[0]) : "");
   // Plans in the order the page shows them: live first, then the ones still to come soonest first, then the rest newest first.
   R.planOrder = (plans) => {
     const rank = (p) => (p.state === "live" ? 0 : p.state === "planned" && !p.expired ? 1 : 2);

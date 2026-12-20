@@ -4,6 +4,7 @@
 //   Owner (the web cookie with X-Greenroom, or the Mac's device token; same gate as the library):
 //   POST /api/plans {title, plannedAt}                         -> {plan}
 //   POST /api/plans {title, live:{code}}  + X-Host-Key          -> {plan}   a plan bound to the live room at once (I27)
+//   (I34 to I37: a plan has a Host; `host:{email,name}|null` on the planner's plans, `hosting:[{id,title,plannedAt,state,ownerName,invites,canStart}]` for plans that name me)
 //   GET  /api/plans[?upcoming=1]                               -> {plans:[{id, title, plannedAt, state, sessionCode?, invites:[{id, email, role, state, mail, link?}]}], invitedTo:[{id, title, plannedAt, ownerName, role, state, inviteState}]}
 //   POST /api/plans/<id>/rename {title, plannedAt} | /cancel | /start {code} + X-Host-Key (I26)
 //   POST /api/plans/<id>/invites {email, role, send}           -> {invite:{id, email, role, state, mail, link}}   the link is in this answer only (I9)
@@ -49,10 +50,11 @@ function originOf(req) {
 function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mail = catalystMail, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
   const live = (p) => p.state === 'live';
 
-  async function planRow(lib, id, me) {
+  // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
+  async function planFor(lib, id, me) {
     if (!R.ID_RE.test(String(id))) return null;
     const p = (await lib.select('CrewPlan', { id }))[0];
-    return p && String(p.owner_id) === String(me.userId) ? p : null;   // I1
+    return p && (R.isPlanner(p, me) || R.isHost(p, me)) ? p : null;
   }
   const invitesOf = (lib, plan) => lib.select('CrewInvite', { plan: String(plan.id) });
 
@@ -82,7 +84,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     return k ? { code: c, key: k } : null;
   }
 
-  async function create({ lib, me, body, headers, store, now }) {
+  async function create({ lib, me, body, headers, store, req, now }) {
     if (await ownerOpenCount(lib, me) >= R.MAX_OPEN_PLANS) return err(409, 'You have a lot of plans open. Cancel one first.');
     const base = { owner_id: String(me.userId), owner_email: R.normEmail(me.email) || '', owner_name: String(me.name || '').slice(0, 80), title: R.cleanTitle(body.title), created: now, updated: now, started: 0, ended: 0, session_code: '', session_key: '' };
     if (body.live !== undefined && body.live !== null) {
@@ -91,15 +93,18 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       // One plan per live room (I27): the owner's plan already bound to it is the answer.
       const have = (await lib.select('CrewPlan', { session_key: room.key })).find((p) => live(p) && String(p.owner_id) === String(me.userId));
       if (have) return out(200, { plan: view(have, await invitesOf(lib, have), now) });
-      const plan = { ...base, planned_at: now, state: 'live', session_code: room.code, session_key: room.key, started: now };
+      const plan = { ...base, planned_at: now, state: 'live', session_code: room.code, session_key: room.key, started: now, host_email: '', host_name: '', started_by: String(me.userId) };
       const r = await lib.insert('CrewPlan', plan);
       return out(200, { plan: view({ ...plan, id: r.id }, [], now) });
     }
     const at = R.cleanPlannedAt(body.plannedAt, now);
     if (at === null) return err(400, 'That date is not valid.');
-    const plan = { ...base, planned_at: at, state: 'planned' };
+    const host = R.cleanHost(body.host, me.email);
+    if (!host) return err(400, 'That does not look like an email address for the host.');
+    const plan = { ...base, planned_at: at, state: 'planned', host_email: host.email, host_name: host.name, started_by: '' };
     const r = await lib.insert('CrewPlan', plan);
-    return out(200, { plan: view({ ...plan, id: r.id }, [], now) });
+    const hostMail = host.email ? await sendHostMail({ req, plan, me, host }) : undefined;
+    return out(200, { plan: view({ ...plan, id: r.id }, [], now), ...(hostMail ? { hostMail } : {}) });
   }
 
   async function list({ lib, me, query, now }) {
@@ -108,7 +113,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     rows.sort((a, b) => num(b.planned_at) - num(a.planned_at));
     const plans = [];
     for (const p of rows.slice(0, 100)) plans.push(view(p, await invitesOf(lib, p), now));
-    return out(200, { plans, invitedTo: await invitedTo({ lib, me, now }) });
+    return out(200, { plans, invitedTo: await invitedTo({ lib, me, now }), hosting: await hosting({ lib, me, now }) });
   }
 
   // I32: the plans somebody else made that this account is invited to (its email is on a live invite): still to come or live. `id` is the invite's, for
@@ -124,6 +129,19 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       const state = R.stateFor(plan, row, now);
       if (state !== 'live' && state !== 'planned') continue;
       found.push({ id: String(row.id), title: plan.title, plannedAt: num(plan.planned_at), ownerName: plan.owner_name || '', role: row.role, state, inviteState: row.state === 'joined' ? 'joined' : 'pending' });
+    }
+    return found.sort((a, b) => a.plannedAt - b.plannedAt).slice(0, 50);
+  }
+
+  // I36: plans somebody else made that name this account as the Host: still to come or live, with who is coming. `canStart`: it can be started from the Mac now.
+  async function hosting({ lib, me, now }) {
+    const email = R.normEmail(me.email);
+    if (!email) return [];
+    const found = [];
+    for (const p of await lib.select('CrewPlan', { host_email: email })) {
+      if (R.isPlanner(p, me) || !(live(p) || (p.state === 'planned' && now <= R.expiresAt(p)))) continue;
+      const v = view(p, await invitesOf(lib, p), now);
+      found.push({ id: v.id, title: v.title, plannedAt: v.plannedAt, state: v.state, ownerName: p.owner_name || '', invites: v.invites, canStart: R.canStart(p, now) });
     }
     return found.sort((a, b) => a.plannedAt - b.plannedAt).slice(0, 50);
   }
@@ -152,6 +170,16 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       await mail({ req, from, to: row.email, ...R.mailFor({ ownerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), role: row.role, link }) });
       return { link, mail: 'sent' };
     } catch (e) { console.error('invite mail not sent', e && e.message ? e.message : String(e)); return { link, mail: 'failed' }; }
+  }
+
+  // I35: the host is told. Soft like the invite mail: 'sent' | 'not_set_up' | 'failed'.
+  async function sendHostMail({ req, plan, me, host }) {
+    const from = mailFrom();
+    if (!from) return 'not_set_up';
+    try {
+      await mail({ req, from, to: host.email, ...R.hostMailFor({ plannerName: me.name || me.email, title: plan.title, plannedAt: num(plan.planned_at), link: origin(req).replace(/\/+$/, '') + '/app/planned/' }) });
+      return 'sent';
+    } catch (e) { console.error('host mail not sent', e && e.message ? e.message : String(e)); return 'failed'; }
   }
 
   async function invite({ lib, me, plan, body, req, now }) {
@@ -194,7 +222,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     if (method === 'POST' && !(me.deviceId || fromOurPage(headers))) return err(403, 'forbidden');   // I7
     if (parts.length === 0) {
       if (method === 'GET') return await list({ lib, me, query, now });
-      if (method === 'POST') return await create({ lib, me, body, headers, store, now });
+      if (method === 'POST') return await create({ lib, me, body, headers, store, req, now });
       return err(405, 'method not allowed');
     }
     if (parts[0] === 'invited' && parts.length === 3 && parts[2] === 'join' && method === 'POST') {   // I32
@@ -203,11 +231,13 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       if (!row || !plan || R.normEmail(row.email) !== R.normEmail(me.email)) return err(404, 'not found');   // only the invited account sees it is there
       return await admit({ lib, row, plan, me, headers, now });
     }
-    const plan = await planRow(lib, parts[0], me);
-    if (!plan) return err(404, 'not found');
+    const plan = await planFor(lib, parts[0], me);
+    if (!plan) return parts[1] === 'start' && method === 'POST' && R.ID_RE.test(parts[0]) ? err(403, 'Only the person who planned this, or its host, can start it.') : err(404, 'not found');   // I36: a stranger starting is told no, everything else is "not there" (I1)
+    const planner = R.isPlanner(plan, me);
     const sub = parts[1];
     if (parts.length === 1) return method === 'GET' ? out(200, { plan: view(plan, await invitesOf(lib, plan), now) }) : err(405, 'method not allowed');
     if (method !== 'POST') return err(405, 'method not allowed');
+    if ((sub === 'cancel' || sub === 'rename') && parts.length === 2 && !planner) return err(403, 'Only the person who planned this can change it.');   // I36
     if (sub === 'cancel' && parts.length === 2) {
       if (plan.state === 'canceled') return out(200, { ok: true });
       if (!R.canCancel(plan)) return err(409, 'This session has already started.');   // I4
@@ -215,19 +245,28 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
       return out(200, { ok: true });
     }
     if (sub === 'rename' && parts.length === 2) {
+      if (plan.state === 'live' && body.host !== undefined) return err(409, 'The host cannot change once the session has started.');   // I36
       if (plan.state !== 'planned') return err(409, 'Only a plan that has not started can change.');   // I5
       const at = R.cleanPlannedAt(body.plannedAt === undefined ? plan.planned_at : body.plannedAt, now);
       if (at === null) return err(400, 'That date is not valid.');
       const patch = { title: body.title === undefined ? plan.title : R.cleanTitle(body.title), planned_at: at, updated: now };
+      let host = null;
+      if (body.host !== undefined) {
+        host = R.cleanHost(body.host, me.email);
+        if (!host) return err(400, 'That does not look like an email address for the host.');
+        patch.host_email = host.email; patch.host_name = host.name;
+      }
       await lib.update('CrewPlan', plan.id, patch);
-      return out(200, { plan: view({ ...plan, ...patch }, await invitesOf(lib, plan), now) });
+      const next = { ...plan, ...patch };
+      const hostMail = host && host.email && host.email !== R.normEmail(plan.host_email) ? await sendHostMail({ req, plan: next, me, host }) : undefined;   // told when it is a new host
+      return out(200, { plan: view(next, await invitesOf(lib, plan), now), ...(hostMail ? { hostMail } : {}) });
     }
     if (sub === 'start' && parts.length === 2) {
       const room = await roomFor({ store, code: body.code, headers });
       if (!room) return err(403, 'forbidden');
       if (live(plan) && plan.session_key === room.key) return out(200, { ok: true, plan: view(plan, await invitesOf(lib, plan), now) });   // a retry
       if (!R.canStart(plan, now)) return err(409, plan.state === 'planned' ? 'This plan has expired.' : plan.state === 'canceled' ? 'This plan was cancelled.' : 'This plan has already been used.');   // I26, I30
-      const patch = { state: 'live', session_code: room.code, session_key: room.key, started: now, updated: now };
+      const patch = { state: 'live', session_code: room.code, session_key: room.key, started: now, updated: now, started_by: String(me.userId), ...(!planner && !plan.host_name && me.name ? { host_name: String(me.name).slice(0, 80) } : {}) };   // I36
       await lib.update('CrewPlan', plan.id, patch);
       return out(200, { ok: true, plan: view({ ...plan, ...patch }, await invitesOf(lib, plan), now) });
     }
@@ -273,12 +312,22 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', mai
     }
   }
 
-  // End session (I29): every live plan this owner has bound to that room ends, and its links say so.
-  async function endBound({ lib, me, key, now = clock() }) {
+  // End session (I29): every live plan bound to that room ends (the saver is the planner, its host, or whoever started it), and its links say so.
+  // I37: when the session was started by someone other than the planner, the planner gets Can edit on the saved session.
+  async function endBound({ lib, me, key, now = clock(), sessionId = null, access = null }) {
     if (!key) return 0;
     let n = 0;
     for (const p of await lib.select('CrewPlan', { session_key: key })) {
-      if (live(p) && String(p.owner_id) === String(me.userId)) { await lib.update('CrewPlan', p.id, { state: 'ended', ended: now, updated: now }); n++; }
+      if (!live(p) || !(R.isPlanner(p, me) || R.isHost(p, me) || String(p.started_by) === String(me.userId))) continue;
+      await lib.update('CrewPlan', p.id, { state: 'ended', ended: now, updated: now });
+      n++;
+      if (!R.isPlanner(p, me) && access && sessionId && R.normEmail(p.owner_email)) {
+        try {
+          const row = (await lib.select('LibSession', { id: sessionId }))[0];
+          const grant = row && await access.grantFor(row, me);
+          if (grant) await access.share(row, grant, p.owner_email, 'edit');
+        } catch (e) { console.error('planner not given edit', e && e.message ? e.message : String(e)); }
+      }
     }
     return n;
   }

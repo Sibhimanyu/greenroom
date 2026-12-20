@@ -72,7 +72,9 @@
 
   // The call for a text (P1, P6): the same route for recent (short text) and search.
   // P21: the picture of a person with a zuid.
-  const photoPath = (zuid) => (/^[0-9]{3,24}$/.test(String(zuid || "")) ? "/api/directory/photo?zuid=" + zuid : "");
+  // The photo loads from Zoho in the reader's browser (their own Zoho sign-in). nps=404 makes "no photo" (or a browser that withholds the
+  // Zoho sign-in, like Safari) a failed load, so the initials stay; never Zoho's grey default. photoHost comes from the search answer.
+  const photoPath = (zuid, host) => (/^[0-9]{3,24}$/.test(String(zuid || "")) && /^contacts\.zoho(cloud)?\.[a-z.]{2,8}$/.test(String(host || "")) ? "https://" + host + "/file?t=user&ID=" + zuid + "&fs=thumb&nps=404" : "");
   const searchPath = (text) => "/api/directory/search?q=" + encodeURIComponent(String(text || "").trim().slice(0, 60));
 
   const api = { DEBOUNCE_MS, isEmail, norm, initials, tone, chipsFromText, rowsFor, rowLabel, keyAction, valueOf, searchPath, photoPath, CONNECT_TEXT, RECONNECT_TEXT };

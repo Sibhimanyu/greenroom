@@ -136,7 +136,9 @@ test('P20 the styles use tokens only: no colour is typed in', () => {
 });
 
 test('P21 the photo address, only for a real zuid, and the row carries it', () => {
-  assert.equal(P.photoPath('60012345'), '/api/directory/photo?zuid=60012345');
+  assert.equal(P.photoPath('60012345', 'contacts.zoho.in'), 'https://contacts.zoho.in/file?t=user&ID=60012345&fs=thumb&nps=404');
+  assert.equal(P.photoPath('60012345', 'evil.example.com'), '');
+  assert.equal(P.photoPath('60012345'), '');
   assert.equal(P.photoPath('../x'), '');
   assert.equal(P.photoPath(''), '');
   const rows = P.rowsFor({ text: '', people: [{ email: 'a@x.org', name: 'A', source: 'org', zuid: '60012345' }, { email: 'b@x.org', name: 'B', source: 'org' }], chips: [], org: 'ok' });

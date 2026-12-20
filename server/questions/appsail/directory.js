@@ -76,7 +76,9 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     let t;
     try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return { org: D.orgOfWorkDriveError(e), people: [] }; }
     if (t.scopes && !String(t.scopes).split(',').includes(SCOPE)) return { org: 'needs_reconnect', people: [] };
-    if (!askCliq) return { org: 'ok', people: [] };
+    // The photo comes from Zoho in the reader's own browser (their Zoho sign-in); our token only gets Zoho's grey default. nps=404: no photo, no picture.
+    const photoHost = 'contacts.' + (({ us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' })[t.dc] || 'zoho.com');
+    if (!askCliq) return { org: 'ok', people: [], photoHost };
     const base = CLIQ[t.dc] || CLIQ.us;
     const u = `${base}/api/v2/users?search=${encodeURIComponent(q)}&limit=10&status=active&ignore_guests=true&user_type=org_user`;
     let r, text;
@@ -87,7 +89,7 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     if (!r.ok) return { org: D.orgOfStatus(r.status), people: [] };
     let j = null; try { j = JSON.parse(text); } catch (_) { return { org: 'unavailable', people: [] }; }
     const people = (j && Array.isArray(j.data) ? j.data : []).map((x) => ({ email: x && x.email_id, name: x && (x.display_name || x.name), zuid: x && x.zuid, source: 'org' }));
-    return { org: 'ok', people };
+    return { org: 'ok', people, photoHost };
   }
 
   async function search({ req, query }) {
@@ -103,7 +105,7 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     const short = q.length < D.MIN_Q;
     const org = await organisation(me, req, q, !short);
     const recent = D.rankRecent(pool, short ? '' : q, short ? D.ALL_MAX : D.RECENT_MAX);
-    const body = { people: D.merge(recent, org.people, me.email, D.ALL_MAX), org: org.org };
+    const body = { people: D.merge(recent, org.people, me.email, D.ALL_MAX), org: org.org, ...(org.photoHost ? { photoHost: org.photoHost } : {}) };
     cache.set(key, { at: now, body });
     if (cache.size > CACHE_MAX) { for (const [k, v] of cache) if (now - v.at >= CACHE_MS) cache.delete(k); if (cache.size > CACHE_MAX) cache.clear(); }
     return out(200, body);

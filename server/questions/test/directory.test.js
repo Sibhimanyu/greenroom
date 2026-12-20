@@ -223,10 +223,11 @@ test('P2 a Data Store table that fails leaves its people out and does not fail t
   assert.ok(emails(r).includes('meera@example.org'));
 });
 
-test('P1 the answer for the web has exactly {people, org}', async () => {
+test('P1 the answer for the web has exactly {people, org, photoHost}', async () => {
   const { d } = await make();
   const r = await S(d, 'ines');
-  assert.deepEqual(Object.keys(r.body).sort(), ['org', 'people']);
+  assert.deepEqual(Object.keys(r.body).sort(), ['org', 'people', 'photoHost']);
+  assert.match(r.body.photoHost, /^contacts\.zoho/);
   assert.deepEqual(Object.keys(r.body.people[0]).sort(), ['email', 'name', 'source'], 'a recent person has no zuid until it is known');
 });
 

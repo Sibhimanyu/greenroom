@@ -40,11 +40,13 @@
     }
 
     // P21: the initials always; a photo over them when the server has one (an image that fails to load is dropped, the initials stay).
+    let photoHost = "";
     function avatar(name, email, zuid) {
       const a = el("span", { class: "pf-av t" + P.tone(name || email), "aria-hidden": "true" }, P.initials(name, email));
-      const url = P.photoPath(zuid);
+      const url = P.photoPath(zuid, photoHost);
       if (url) {
         const img = el("img", { class: "pf-photo", alt: "", src: url, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+        img.addEventListener("load", () => { if (img.naturalWidth < 8) img.remove(); });
         img.addEventListener("error", () => img.remove());
         a.append(img);
       }
@@ -90,7 +92,7 @@
       const text = textNow().trim(), mine = ++ask;
       const r = await S.api(P.searchPath(text));
       if (mine !== ask) return;   // a newer question is on its way
-      if (r.status === 200 && r.body && Array.isArray(r.body.people)) { people = r.body.people; org = r.body.org || "ok"; } else { people = []; org = "ok"; }
+      if (r.status === 200 && r.body && Array.isArray(r.body.people)) { people = r.body.people; org = r.body.org || "ok"; if (r.body.photoHost) photoHost = r.body.photoHost; } else { people = []; org = "ok"; }
       fetchedFor = text;
       render();
     }

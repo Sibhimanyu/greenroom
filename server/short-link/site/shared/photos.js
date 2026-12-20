@@ -6,7 +6,7 @@
 // are kept for the page and in sessionStorage for an hour. Demo mode (#demo on localhost) asks nothing. Needs no other script.
 "use strict";
 (function (root) {
-  const KEY = "gr.photos.v1", KEEP_MS = 60 * 60 * 1000, BATCH_MS = 30, BATCH_MAX = 50;
+  const KEY = "gr.photos.v2", KEEP_MS = 60 * 60 * 1000, BATCH_MS = 30, BATCH_MAX = 50;
   const norm = (v) => String(v || "").trim().toLowerCase();
   const emailOk = (v) => /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+$/.test(v) && v.length <= 254;
   const zuidOk = (v) => (/^[0-9]{3,24}$/.test(String(v || "")) ? String(v) : "");
@@ -73,8 +73,8 @@
   }
   function flush() {
     timer = 0;
-    const todo = batches([...waiting.keys()], store.map);
-    for (const e of [...waiting.keys()]) if (e in store.map) settle(e);
+    const todo = batches([...waiting.keys()], store.host ? store.map : Object.fromEntries(Object.entries(store.map).filter(([, z]) => !z)));
+    for (const e of [...waiting.keys()]) if (e in store.map && (store.host || !store.map[e])) settle(e);
     for (const b of todo) ask(b);
   }
   function decorate(av, email, zuid) {
@@ -83,7 +83,7 @@
     if (e && zuidOk(zuid) && !store.map[e]) { store.map[e] = zuidOk(zuid); save(); }
     if (!emailOk(e)) return av;
     if (demo()) return av;
-    if (e in store.map) { if (store.map[e]) lay(av, store.map[e]); return av; }
+    if (e in store.map && (store.host || !store.map[e])) { if (store.map[e]) lay(av, store.map[e]); return av; }   // a known id with no picture host yet: ask, the answer carries the host
     if (!waiting.has(e)) waiting.set(e, []);
     waiting.get(e).push(av);
     if (!timer) timer = setTimeout(flush, BATCH_MS);

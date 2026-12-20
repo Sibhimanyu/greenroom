@@ -100,3 +100,117 @@ document.querySelectorAll('.rx-main .mseg[role="tablist"]').forEach((list) => {
     });
   });
 });
+
+// Cloud carousel: cards on a tilted arc. Scroll turns it; drag, arrows, dots and keys move one card.
+(() => {
+  const sec = document.querySelector('.crs');
+  if (!sec) return;
+  const cards = [...sec.querySelectorAll('.crs-card')];
+  const dots = [...sec.querySelectorAll('.crs-dot')];
+  const stage = sec.querySelector('.crs-stage');
+  const ring = sec.querySelector('.crs-ring');
+  const N = cards.length;
+  const mark = (i) => dots.forEach((d, j) => d.setAttribute('aria-current', j === i ? 'true' : 'false'));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (reduce) {
+    let cur = 0; mark(0);
+    const go = (i) => { cur = (i + N) % N; ring.scrollTo({ left: cards[cur].offsetLeft - (ring.clientWidth - cards[cur].offsetWidth) / 2 }); mark(cur); };
+    sec.querySelectorAll('.crs-arrow').forEach((b) => b.addEventListener('click', () => go(cur + Number(b.dataset.step))));
+    dots.forEach((d) => d.addEventListener('click', () => go(Number(d.dataset.go))));
+    ring.addEventListener('scroll', () => {
+      const mid = ring.scrollLeft + ring.clientWidth / 2;
+      let best = 0, bd = Infinity;
+      cards.forEach((c, i) => { const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = i; } });
+      if (best !== cur) { cur = best; mark(cur); }
+    }, { passive: true });
+    return;
+  }
+
+  sec.classList.add('is-3d');
+  const STEP = 30, SPAN = N * STEP;
+  let R = 1200, W = 600, drag = 0, cur = -1, raf = 0, tween = 0;
+
+  const size = () => { W = cards[0].offsetWidth; R = W * (innerWidth < 700 ? 1.75 : 2.05); };
+  const progress = () => {
+    const r = sec.getBoundingClientRect();
+    const tot = r.height - innerHeight;
+    return tot > 0 ? Math.min(1, Math.max(0, -r.top / tot)) : 0;
+  };
+  const baseRot = () => progress() * (N - 1) * STEP;
+
+  const render = () => {
+    raf = 0;
+    const rot = baseRot() + drag;
+    ring.style.transform = `rotateX(5deg) rotateZ(-3deg) translateZ(${-R}px)`;
+    cards.forEach((c, i) => {
+      let a = i * STEP - rot;
+      a = ((((a + SPAN / 2) % SPAN) + SPAN) % SPAN) - SPAN / 2;
+      const abs = Math.abs(a);
+      c.style.transform = `rotateY(${a.toFixed(2)}deg) translateZ(${R}px)`;
+      c.style.opacity = abs > 66 ? 0 : (1 - Math.pow(abs / 74, 1.6)).toFixed(3);
+      c.style.visibility = abs > 66 ? 'hidden' : 'visible';
+      c.style.zIndex = String(100 - Math.round(abs));
+      c.setAttribute('aria-hidden', abs > 15 ? 'true' : 'false');
+    });
+    const idx = ((Math.round(rot / STEP) % N) + N) % N;
+    if (idx !== cur) { cur = idx; mark(idx); }
+  };
+  const ask = () => { if (!raf) raf = requestAnimationFrame(render); };
+
+  const animateTo = (target) => {
+    cancelAnimationFrame(tween);
+    const from = drag, t0 = performance.now(), dur = 520;
+    const stepFn = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      drag = from + (target - from) * (1 - Math.pow(1 - k, 3));
+      render();
+      if (k < 1) tween = requestAnimationFrame(stepFn);
+    };
+    tween = requestAnimationFrame(stepFn);
+  };
+  const snapped = () => Math.round((baseRot() + drag) / STEP) * STEP;
+  const move = (n) => animateTo(snapped() + n * STEP - baseRot());
+  const goTo = (i) => {
+    const rot = snapped();
+    const at = ((Math.round(rot / STEP) % N) + N) % N;
+    let d = ((i - at) % N + N) % N;
+    if (d > N / 2) d -= N;
+    animateTo(rot + d * STEP - baseRot());
+  };
+
+  sec.querySelectorAll('.crs-arrow').forEach((b) => b.addEventListener('click', () => move(Number(b.dataset.step))));
+  dots.forEach((d) => d.addEventListener('click', () => goTo(Number(d.dataset.go))));
+  stage.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); move(1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); move(-1); }
+  });
+
+  let sx = 0, sy = 0, sd = 0, down = false, horiz = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    down = true; horiz = e.pointerType === 'mouse' ? true : null;
+    sx = e.clientX; sy = e.clientY; sd = drag;
+    cancelAnimationFrame(tween);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (horiz === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) horiz = Math.abs(dx) > Math.abs(dy);
+    if (!horiz) return;
+    if (!stage.hasPointerCapture(e.pointerId)) { stage.setPointerCapture(e.pointerId); stage.classList.add('grab'); }
+    drag = sd - (dx / W) * STEP;
+    ask();
+  });
+  const up = () => {
+    if (!down) return;
+    down = false; stage.classList.remove('grab');
+    if (horiz) animateTo(snapped() - baseRot());
+  };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+
+  addEventListener('scroll', ask, { passive: true });
+  addEventListener('resize', () => { size(); ask(); });
+  size(); render();
+})();

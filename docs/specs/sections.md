@@ -22,7 +22,7 @@ Words come from `GLOSSARY.md` (Section, Take, Session). No em dashes in anything
 ### Starting a section
 
 - **SC5 Auto start.** When the on-air presenter changes (S28 `putOnAir`, or the first presenter going on air by itself), the Mac starts a section named after the presenter.
-  - Default on. Settings switch (Stage): "Start a section when the presenter changes".
+  - Default on. Settings switch (Stage): "New section when the presenter changes".
   - Nothing starts when nobody is on air, or when nothing is recording.
   - Switching within 8 s of an auto start renames that section instead of starting a new one. `SectionRules.autoAction` (Swift) mirrors `autoAction` in `section-rules.js`; both pass `server/questions/test/section-fixtures.json`.
 - **SC6 Opening.** At `rec.start`, with auto on, the Mac starts a section named after the on-air presenter, or "Opening" when nobody is on air.

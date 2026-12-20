@@ -923,7 +923,20 @@
     if (!recording) { const held = list.find((x) => x.held); return held ? { name: held.name, held: true } : null; }
     let cur = null;
     for (const x of list) if (!x.held && x.startMs <= recMs + 500) cur = x;
-    return cur ? { name: cur.name, held: false } : null;
+    return cur ? { name: cur.name, held: false, startMs: cur.startMs } : null;
+  };
+  // The Sections block, the same words as the Mac's card (SectionConsoleRules): a heading, one plain line, the button, and a status line in secondary text.
+  Rules.SECTIONS_TITLE = "Sections";
+  Rules.SECTIONS_INTRO = "Split the recording into parts, like chapters. Each part can be shared on its own.";
+  Rules.SECTION_BUTTON = "Start new section";
+  Rules.SECTION_NEEDS_REC = "Start recording to begin a section.";
+  Rules.sectionPanel = (store, recMs, recording) => {
+    const n = Rules.sectionNow(store, recMs, recording);
+    let line;
+    if (n && n.held) line = "\u201C" + n.name + "\u201D \u00B7 " + Rules.SECTION_HELD;
+    else if (!recording) line = Rules.SECTION_NEEDS_REC;
+    else line = n ? "Now: " + n.name + (n.startMs != null ? " \u00B7 from " + Rules.formatClock(n.startMs) : "") : "No section yet.";
+    return { enabled: !!recording, line };
   };
   // The presenters of the room, for the New section picker: [{name, slot?}] from the Screen row's presenter cards (a standby one counts).
   Rules.sectionPresenters = (st) => ((st && st.slideCards) || []).filter((c) => c.isPresenter && String(c.title || "").trim()).map((c) => ({ name: Rules.cleanSectionName(String(c.title).replace(/\s+screen$/i, "")), slot: c.slot || null }));

@@ -40,9 +40,9 @@ let people = [SectionRules.Presenter(slot: 1, name: "Asha Verma"), SectionRules.
 
 for dark in [false, true] {
     let s = dark ? "dark" : "light"
-    save(Sidebar(content: SectionStartCard(state: SectionConsoleState(now: "Asha Verma", presenters: people))), NSSize(width: 300, height: 220), dark, "mac-console-section-button-\(s)")
-    save(Sidebar(content: SectionStartCard(state: SectionConsoleState(now: nil, held: "Q and A", presenters: people, recording: false))), NSSize(width: 300, height: 220), dark, "mac-console-section-held-\(s)")
-    save(Sidebar(content: SectionStartCard(state: SectionConsoleState(now: "Section 2", presenters: [], autoStart: false))), NSSize(width: 300, height: 220), dark, "mac-console-section-auto-off-\(s)")
+    save(Sidebar(content: SectionStartCard(state: SectionConsoleState(now: "Asha Verma", since: 724_000, presenters: people))), NSSize(width: 300, height: 300), dark, "mac-console-section-button-\(s)")
+    save(Sidebar(content: SectionStartCard(state: SectionConsoleState(now: nil, presenters: people, recording: false))), NSSize(width: 300, height: 300), dark, "mac-console-section-held-\(s)")
+    save(Sidebar(content: SectionStartCard(state: SectionConsoleState(now: "Section 2", since: 1_980_000, presenters: [], autoStart: false))), NSSize(width: 300, height: 300), dark, "mac-console-section-auto-off-\(s)")
     save(SectionNamePopover(presenters: people, start: { _, _ in }), NSSize(width: 260, height: 290), dark, "mac-console-section-popover-\(s)")
     save(SectionNamePopover(presenters: [], held: true, start: { _, _ in }), NSSize(width: 260, height: 170), dark, "mac-console-section-popover-empty-\(s)")
 }

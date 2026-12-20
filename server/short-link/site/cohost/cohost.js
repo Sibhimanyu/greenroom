@@ -1004,7 +1004,7 @@
       const up = macUp();
       const conn = connState !== "live" ? '<span class="conn off">' + ic("alert", "sm") + '<span class="t">' + (connState === "problem" ? "Can’t reach the server" : "Reconnecting…") + "</span></span>"
         : up ? '<span class="conn on-d"><i></i>Mac connected</span>' : '<span class="conn off">' + ic("alert", "sm") + '<span class="t">Mac offline</span></span>';
-      return back + '<button type="button" class="ibtn side-toggle" data-local="sidetoggle" aria-label="Toggle sidebar" aria-expanded="' + sideOpen + '">' + ic("panel") + '</button><div class="ttl"><h1>' + esc(title) + '</h1><span class="tsub">' + titleHtml(st, "top") + '</span></div><span class="sp"></span><div class="top-r">' + SEC.upchip() + SEC.secnow(st) + pipBtn + conn + SEC.air(st) + "</div>";
+      return back + '<button type="button" class="ibtn side-toggle" data-local="sidetoggle" aria-label="Toggle sidebar" aria-expanded="' + sideOpen + '">' + ic("panel") + '</button><div class="ttl"><h1>' + esc(title) + '</h1><span class="tsub">' + titleHtml(st, "top") + '</span></div><span class="sp"></span><div class="top-r">' + SEC.upchip() + pipBtn + conn + SEC.air(st) + "</div>";
     },
     // The record control: status, then (operators) Record / Pause / Resume and a chevron with Stop and Clip.
     air(st) {
@@ -1021,7 +1021,7 @@
       const main = '<button type="button" class="seg" ' + (act ? 'data-act="' + act + '" ' + (act === "setPaused" ? 'data-args="' + esc(JSON.stringify(actArgs)) + '" ' : "") : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
       const chev = '<button type="button" class="seg chev" data-local="recmenu" aria-label="More recording actions" aria-haspopup="menu" aria-expanded="' + recMenu + '"' + (off ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("chevD", "sm") + "</button>";
       const cl = R.clipState(state);
-      const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>New section</span></button>" + '<button type="button" role="menuitem" class="danger" data-local="confirm" data-val="stop"' + (c.stopEnabled ? "" : " disabled") + ">" + ic("stop", "sm") + "<span>Stop recording…</span></button>" +
+      const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>"+ R.SECTION_BUTTON +"</span></button>" + '<button type="button" role="menuitem" class="danger" data-local="confirm" data-val="stop"' + (c.stopEnabled ? "" : " disabled") + ">" + ic("stop", "sm") + "<span>Stop recording…</span></button>" +
         (R.can(myRole(), "clip") ? '<button type="button" role="menuitem" data-act="clip" data-args=\'{"minutes":2}\'' + (cl.available && macUp() ? "" : ' disabled title="' + esc(macUp() ? cl.reason : R.MAC_WAIT) + '"') + ">" + ic("scissors", "sm") + "<span>Clip last 2 min</span></button>" : "") + "</div>" : "";
       return '<span class="air-wrap"><span class="air ' + cls + (hasT ? " has-t" : "") + '">' + status + main + chev + "</span>" + menu + "</span>";
     },
@@ -1031,9 +1031,12 @@
       if (!n) return "";
       return '<span class="secnow' + (n.held ? " held" : "") + '" role="status" title="' + esc(n.held ? R.SECTION_HELD : "The section the recording is in") + '"><span class="k">' + (n.held ? "Next" : "Now") + ':</span> <b>' + esc(n.name) + "</b></span>";
     },
-    secbtn(cls) {
+    // The Sections block in the Program card: heading, one plain line, the button (live only while recording), and where the recording is now.
+    secbtn(st) {
       if (!R.canSection(myRole())) return "";
-      return '<button type="button" class="b ' + (cls || "sm") + '" data-local="sectionopen" title="' + (macDown() ? R.MAC_WAIT : "Start a new section (S)") + '"' + (macDown() ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>New section</span></button>";
+      const rw = R.recordWords(st), on = rw.on && macUp(), p = R.sectionPanel(recs, R.recordMs(st, offset, Date.now()), on);
+      const off = macDown() || !p.enabled, why = macDown() ? R.MAC_WAIT : p.enabled ? "Start a new section (S)" : R.SECTION_NEEDS_REC;
+      return '<div class="secblock"><b class="sech">' + R.SECTIONS_TITLE + '</b><p class="secintro">' + esc(R.SECTIONS_INTRO) + '</p><div class="secrow"><button type="button" class="b sm" data-local="sectionopen" title="' + esc(why) + '"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>" + R.SECTION_BUTTON + '</span></button><span class="secline" role="status">' + esc(p.line) + "</span></div></div>";
     },
     upchip() {
       if (isMod() || !recv || !recv.hidden || recv.phase !== "uploading") return "";
@@ -1078,7 +1081,7 @@
       const add = upload ? '<div class="drop"><b>' + esc(upload.name) + "</b><span>" + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>"
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
       const rw = R.recordWords(st);
-      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span>' + SEC.secbtn("sm") + '<span class="muted ago" data-ago></span></div>' + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
+      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + SEC.secbtn(st) + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
         '<div class="card lay"><div class="sec-h" style="margin:0 0 8px"><h3>Layout</h3></div><div class="lopts">' + cards + "</div></div></div>" +
         '<div class="sec" style="margin-top:24px"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
     },
@@ -1501,7 +1504,7 @@
     if (sheet.kind === "section") {
       const rolling = R.recordWords(state).on && macUp(), pr = R.sectionPresenters(state);
       const chips = pr.length ? '<p class="small">Name it after a presenter, or type a name.</p><div class="secpick">' + pr.map((x) => '<button type="button" class="b" data-local="sectionpick" data-val="' + esc(x.name) + '" data-slot="' + (x.slot || "") + '">' + esc(x.name) + "</button>").join("") + "</div>" : "";
-      return { title: "New section", html: '<p class="small">' + esc(rolling ? "It starts now, at " + R.formatClock(R.recordMs(state, offset, Date.now())) + " in the recording." : R.SECTION_HELD) + "</p>" + chips +
+      return { title: R.SECTION_BUTTON, html: '<p class="small">' + esc(rolling ? "It starts now, at " + R.formatClock(R.recordMs(state, offset, Date.now())) + " in the recording." : R.SECTION_HELD) + "</p>" + chips +
         '<input id="secBox" class="note" type="text" maxlength="' + R.SECTION_NAME_MAX + '" autocomplete="off" enterkeyhint="done" placeholder="' + esc(R.sectionDefaultName(recs)) + '" aria-label="Section name" value="' + esc(secDraft) + '">' +
         '<button class="b pri big wide" data-local="sectionstart">Start section</button>' };
     }

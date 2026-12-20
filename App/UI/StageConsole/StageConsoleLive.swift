@@ -130,7 +130,7 @@ final class StageConsoleFeed: ObservableObject {
         m.slideThumbnails = slides.thumbnails
         m.presenterThumbnail = PresenterThumbnail.shared.image
         m.cameraShape = coordinator.recordingCameraShape
-        m.sections = SectionConsoleState(now: CoHostService.shared.sectionNow, held: CoHostService.shared.sectionHeld,
+        m.sections = SectionConsoleState(now: CoHostService.shared.sectionNow, since: CoHostService.shared.sectionStartMs, held: CoHostService.shared.sectionHeld,
                                          presenters: presenterLink.presenters.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }, recording: coordinator.isRecording,
                                          autoStart: SectionSettings.autoStart)
 

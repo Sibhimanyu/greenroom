@@ -112,7 +112,7 @@ enum SettingsCatalog {
         excluded("zoomRefusedAccountIDs", .string(""), "Zoom accounts that Zoom refused on this Mac's sign-in; learned per Mac."),
         excluded("zoomPrefersSignIn", .bool(false), "Picks between this Mac's Zoom sign-in and the pasted apps; the sign-in does not travel, so neither does the choice."),
         travels("youtubeClientSecret", .string("")),
-        excluded("sectionsAutoStart", .bool(true), "Start a section when the presenter changes: a switch on the Stage console that follows the Stage sessions run from this Mac."),
+        excluded("sectionsAutoStart", .bool(true), "New section when the presenter changes: a switch on the Stage console that follows the Stage sessions run from this Mac."),
 
         // The picture and the person.
         travels("cameraDirectorSettings", .derived("CameraDirectorSettings()"), as: "cameraDirector"),

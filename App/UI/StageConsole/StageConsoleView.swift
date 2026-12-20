@@ -76,7 +76,7 @@ struct StageConsoleActions {
     var dropSlides: ([URL]) -> Void = { _ in }
     var pickSlide: (String) -> Void = { _ in }
     var removeSlide: (String) -> Void = { _ in }
-    /// The Co-hosts section (docs/specs/stage-cohost.md C2). Mac-only: a co-host cannot reach these.
+    /// The Crew section (docs/specs/stage-cohost.md C2). Mac-only: a co-host cannot reach these. The knock actions serve old admitted tokens only (crew-signin-only).
     var cohostAllow: (String) -> Void = { _ in }
     var cohostDecline: (String) -> Void = { _ in }
     var cohostRemove: (String) -> Void = { _ in }
@@ -120,7 +120,7 @@ struct StageConsoleModel {
     /// The session has started: the audience can ask (S14.7); before that the Questions card waits.
     var sessionStarted = true
     var phase: PresentationRules.Phase = .waiting
-    /// The AUDIENCE code (questions only) and the TEAM code (presenters and co-hosts only; S9.14).
+    /// The AUDIENCE code (questions only) and the PRESENTER code (the old TEAM code; presenters only, S9.14).
     var code: String?
     var teamCode: String?
     /// The presenter waiting longest at the door (S12.4); the rest wait behind it.
@@ -212,7 +212,7 @@ struct StageConsoleModel {
     /// The Projector button's words and state (`StageConsoleRules.projectorButton`).
     var projector = RoomScreenChoice.bar(place: .presenterLaptop, windowOpen: false, display: .none, link: .off)
 
-    /// The Co-hosts section: the invite, who waits at the door, who is in.
+    /// The Crew section: the invite, who is in.
     var cohost = CoHostRules.Panel()
 
     /// The New section card (sections.md SC5 to SC8).
@@ -479,7 +479,7 @@ struct StageConsoleSidebar: View {
                     // The audience's code lives in the Questions panel; here only the team's (or the one code for everyone).
                     if model.teamCode == nil {
                         codeRow(QuestionsRules.oneCodeLabel, code, kind: .audience,
-                                help: "Everyone types this code at \(QuestionsRules.shortAddress): the audience, presenters and co-hosts.")
+                                help: "Everyone types this code at \(QuestionsRules.shortAddress): the audience and presenters.")
                     }
                     if let team = model.teamCode {
                         codeRow(QuestionsRules.teamLabel, team, kind: .team, help: QuestionsRules.teamHelp) {
@@ -518,12 +518,6 @@ struct StageConsoleSidebar: View {
             guard let k = model.hopKnock else { return nil }
             return ScanToJoinKnock(text: HopRules.wantsToProject, detail: HopRules.knockDetail(label: k.label, browser: k.browser),
                                    allow: { model.actions.allowKnock(k.id); hopQR = false }, decline: { model.actions.declineKnock(k.id) })
-        case .cohost:
-            guard let r = model.cohost.requests.first else { return nil }
-            return ScanToJoinKnock(text: CoHostRules.knockLine(r.label),
-                                   allow: { model.actions.cohostAllow(r.id); teamQR = nil }, decline: { model.actions.cohostDecline(r.id) },
-                                   secondaryAllow: CoHostRules.canMakeOperator(model.cohost.people)
-                                    ? (title: CoHostRules.makeOperatorTitle, action: { model.actions.cohostAllowAsOperator(r.id); teamQR = nil }) : nil)
         }
     }
 
@@ -672,7 +666,7 @@ struct StageConsoleSidebar: View {
         }
     }
 
-    // MARK: Co-hosts (docs/specs/stage-cohost.md C2)
+    // MARK: Crew (docs/specs/stage-cohost.md C2)
 
     private var cohostSection: some View {
         let c = model.cohost
@@ -806,7 +800,7 @@ struct StageConsoleSidebar: View {
 
 // MARK: - A knock that gets noticed
 
-/// Someone asks to present or to co-host. The whole sentence on as many lines as it needs, then Allow and Decline. It slides and
+/// Someone asks to present. The whole sentence on as many lines as it needs, then Allow and Decline. It slides and
 /// fades in (250ms ease-out), and its amber edge breathes about every 2 s until a button is pressed (the row is gone then).
 /// Reduce Motion: no slide, no breathing, a steady edge. Amber is the token `Brand.net`.
 struct KnockRow: View {
@@ -854,10 +848,9 @@ struct KnockRow: View {
     }
 }
 
-// MARK: - The Co-hosts card
+// MARK: - The Crew card
 
-/// How to join (the session code, at the one address), who waits at the door (Allow / Decline, like the presenter's knock) and
-/// who is in (Remove). Co-hosts join with the same code as everyone; the Allow is the safety.
+/// The crew: who is in (Remove) and the Invite row. Crew sign in and join only by invite (crew-signin-only), so nobody knocks here.
 private struct CoHostCard: View {
     let panel: CoHostRules.Panel
     let actions: StageConsoleActions
@@ -867,8 +860,7 @@ private struct CoHostCard: View {
             if !panel.ready && panel.problem == nil {
                 Text(CoHostRules.startingText).font(.system(size: 12)).foregroundStyle(.secondary)
             }
-            ForEach(panel.requests) { request in knockRow(request) }
-            if panel.ready && panel.people.isEmpty && panel.requests.isEmpty {
+            if panel.ready && panel.people.isEmpty {
                 Text(CoHostRules.nobodyText).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             ForEach(panel.people) { person in personRow(person) }
@@ -879,13 +871,6 @@ private struct CoHostCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)   // as wide as the other cards, whatever it says
-    }
-
-    private func knockRow(_ request: CoHostRules.Request) -> some View {
-        KnockRow(text: CoHostRules.knockLine(request.label),
-                 allow: { actions.cohostAllow(request.id) }, decline: { actions.cohostDecline(request.id) },
-                 secondaryAllow: CoHostRules.canMakeOperator(panel.people)
-                    ? (title: CoHostRules.makeOperatorTitle, action: { actions.cohostAllowAsOperator(request.id) }) : nil)
     }
 
     /// L11: the owner may run this session's console from the web with no code. On by default.

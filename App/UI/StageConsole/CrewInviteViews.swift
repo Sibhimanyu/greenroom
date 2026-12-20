@@ -130,10 +130,9 @@ struct CrewInviteComposer: View {
             HStack(spacing: 10) {
                 Text(CrewInviteRules.roleLabel).font(.system(size: 12))
                 Picker("", selection: $role) {
-                    Text(CrewInviteRules.roleTitle(CrewInviteRules.roleModerator)).tag(CrewInviteRules.roleModerator)
-                    Text(CrewInviteRules.roleTitle(CrewInviteRules.roleOperator)).tag(CrewInviteRules.roleOperator)
+                    ForEach(CrewInviteRules.roles, id: \.self) { Text(CrewInviteRules.roleTitle($0)).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                .pickerStyle(.segmented).labelsHidden().frame(width: 290)
                 Spacer(minLength: 0)
             }
             Text(CrewInviteRules.roleHelp(role)).font(.system(size: 11)).foregroundStyle(.secondary)

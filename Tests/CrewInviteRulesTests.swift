@@ -194,4 +194,16 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertEqual(object(R.startBody(code: "ABC"))["code"] as? String, "ABC")
         XCTAssertEqual(R.invitePath("p 1", "i1", "resend"), "/api/plans/p%201/invites/i1/resend")
     }
+
+    func testPresenterRoleIsKeptAndIsNotCrew() {
+        XCTAssertEqual(R.roles, ["moderator", "operator", "presenter"])
+        XCTAssertEqual(object(R.inviteBody(email: "a@x.com", role: "presenter"))["role"] as? String, "presenter")
+        XCTAssertEqual(R.invite(from: ["id": "1", "email": "a@x.com", "role": "presenter"])?.role, "presenter")
+        XCTAssertEqual(R.roleTitle("presenter"), "Presenter")
+        XCTAssertFalse(R.isCrew("presenter")); XCTAssertTrue(R.isCrew("operator")); XCTAssertTrue(R.isCrew("moderator"))
+        let plans = R.decodePlans(Data(#"{"plans":[],"invitedTo":[{"id":"i","title":"T","plannedAt":1800000000000,"ownerName":"Ada","role":"presenter","state":"planned"}]}"#.utf8))
+        XCTAssertEqual(plans?.first?.invitedTo?.role, "presenter")
+        let presenters = (1...3).map { R.Invite(id: "\($0)", email: "\($0)@x.com", role: "presenter", state: "pending") }
+        XCTAssertNil(R.capWords(presenters), "presenters do not take operator seats")
+    }
 }

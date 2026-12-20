@@ -13,7 +13,7 @@ enum CrewMessagesRules {
 
     static let maxLength = 1000
     static let emptyThread = "Private between the two of you. Saved with the session."
-    static let noCrew = "Messages from the crew appear here. Invite a co-host to start."
+    static let noCrew = "Messages from the crew appear here. Invite someone to the crew to start."
 
     struct Row: Equatable, Identifiable {
         /// The crew member's id.

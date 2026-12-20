@@ -1100,3 +1100,4 @@ html{scroll-behavior:smooth}
 .wipe .wtag{color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.35)}.wipe .wtag.r{color:#fff}
 .room-big .callout{z-index:3}
 @media(max-width:899px){.pbg{inset:-4% -2%;border-radius:20px}}
+.wipe>.wtag{top:14px;z-index:4}.wipe>.wtag.l{left:20px;opacity:calc(1 - var(--a))}.wipe>.wtag.r{right:20px;left:auto;opacity:var(--a)}

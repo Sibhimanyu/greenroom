@@ -227,5 +227,24 @@ test('P1 the answer for the web has exactly {people, org}', async () => {
   const { d } = await make();
   const r = await S(d, 'ines');
   assert.deepEqual(Object.keys(r.body).sort(), ['org', 'people']);
-  assert.deepEqual(Object.keys(r.body.people[0]).sort(), ['email', 'name', 'source']);
+  assert.deepEqual(Object.keys(r.body.people[0]).sort(), ['email', 'name', 'source'], 'a recent person has no zuid until it is known');
+});
+
+test('P21 an org person carries the Zoho user id, and a recent person gets it when the organisation knows them too', async () => {
+  const { d } = await make({ fetchFn: cliq([{ email_id: 'Meera@example.org', display_name: 'Meera Iyer', zuid: '60001' }, { email_id: 'new@example.org', display_name: 'New Person', zuid: '60002' }, { email_id: 'nozuid@example.org', display_name: 'No Zuid' }, { email_id: 'bad@example.org', display_name: 'Bad Zuid', zuid: '../x' }]) });
+  const r = await S(d, 'e');
+  assert.ok(r.body.people.every((p) => p.zuid === undefined), 'a one-letter search asks the organisation nothing');
+  const r2 = await S(d, 'ex');
+  const by = (e) => r2.body.people.find((p) => p.email === e);
+  assert.equal(by('meera@example.org').source, 'recent');
+  assert.equal(by('meera@example.org').zuid, '60001');
+  assert.equal(by('new@example.org').zuid, '60002');
+  assert.equal('zuid' in by('nozuid@example.org'), false);
+  assert.equal('zuid' in by('bad@example.org'), false, 'only digits are kept');
+});
+
+test('P21 the photo route of crew-v2 is still there beside the new ones', async () => {
+  const { d } = await make();
+  assert.equal(typeof d.photo, 'function');
+  assert.equal((await d.photo({ req: {}, query: { zuid: 'x' } })).status, 400);
 });

@@ -8,7 +8,7 @@ Status: decided 2026-12-20, contract in `.context/plans/people-picker.md`. Serve
 - **Org state** (`org`): `ok`, `needs_connect`, `needs_reconnect`, `refused`, `unavailable`.
 
 ## Server (`server/questions/appsail/directory.js`, rules in `directory-rules.js`)
-- **P1** `GET /api/directory/search?q=<text>` answers `{people:[{email,name,source}], org}`. `source` is `recent` or `org`. It takes the web cookie or the Mac's account bearer, the same as the library routes. Signed out is 401.
+- **P1** `GET /api/directory/search?q=<text>` answers `{people:[{email,name,source,zuid?}], org}`. `source` is `recent` or `org`. It takes the web cookie or the Mac's account bearer, the same as the library routes. Signed out is 401.
 - **P2** Recent people come from five places: the people with access to my sessions (`LibAccess`), the owners of sessions shared with me, the emails on invites to my plans (`CrewInvite`, revoked ones left out), the hosts of my plans, and the crew emails saved on my sessions (`LibSession.crew`).
 - **P3** A recent person matches `q` when the name starts with it, any word of the name starts with it, or the email contains it. Matching ignores case.
 - **P4** Recent people rank by how well they match (name start, then word start, then email start, then email contains), then the newest contact first, then the most contacts, then the email.
@@ -30,6 +30,9 @@ Status: decided 2026-12-20, contract in `.context/plans/people-picker.md`. Serve
 - **P18** When `org` is `needs_connect` or `needs_reconnect`, the last row reads "Connect WorkDrive to search your organisation" and links to Account.
 - **P19** Accessible: the box is `role=combobox` with `aria-expanded`, `aria-controls` and `aria-activedescendant`; the list is `role=listbox` and rows are `role=option`.
 - **P20** The look uses the tokens in DESIGN.md and `app.css`. No green is typed in; the Recent tag uses `--green-text`.
+
+## Photos
+- **P21** A person has `zuid` (the Zoho user id, digits only) when it is known: always for org people that Cliq answered with one, and for a recent person the organisation also returned. The drop-down shows `/api/directory/photo?zuid=<zuid>` (the TEST route that proxies the profile photo with the asker's Zoho token) over the initials; an image that fails to load is dropped and the initials stay. Which `try` of that route works is not settled, so the default is used.
 
 ## Rules in code
 The component's pure rules (the key handling, chip changes, the "Add" row, the row list) live in `people-field-rules.js` so node can test them. The demo server answers (`app/demo.js`) so the pages work with no server.

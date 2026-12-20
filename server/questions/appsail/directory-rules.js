@@ -55,15 +55,23 @@ function rankRecent(list, q, max = RECENT_MAX) {
 // P5
 function merge(recent, org, meEmail, max = ALL_MAX) {
   const seen = new Set([norm(meEmail)]);
-  const out = [];
+  const out = [], at = new Map();
+  const zuidOf = (p) => (/^[0-9]{3,24}$/.test(String(p && p.zuid || '')) ? String(p.zuid) : '');
   for (const p of [...(recent || []), ...(org || [])]) {
     const e = norm(p && p.email);
-    if (!emailOk(e) || seen.has(e)) continue;
+    if (!emailOk(e)) continue;
+    if (seen.has(e)) {   // P21: a recent person the organisation also knows gets the organisation's zuid
+      const k = at.get(e);
+      if (k && !k.zuid && zuidOf(p)) k.zuid = zuidOf(p);
+      continue;
+    }
     seen.add(e);
-    out.push({ email: e, name: cleanName(p.name), source: p.source === 'recent' ? 'recent' : 'org' });
-    if (out.length >= max) break;
+    const row = { email: e, name: cleanName(p.name), source: p.source === 'recent' ? 'recent' : 'org' };
+    if (zuidOf(p)) row.zuid = zuidOf(p);
+    at.set(e, row);
+    out.push(row);
   }
-  return out;
+  return out.slice(0, max);
 }
 
 // P8: what the Cliq reply says about the organisation.

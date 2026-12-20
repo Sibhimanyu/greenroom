@@ -151,7 +151,7 @@
   ];
   // People picker demo people (staged names, nobody real).
   const DEMO_RECENT = [{ name: "Meera Iyer", email: "meera@example.org" }, { name: "Tomas Berg", email: "tomas@example.org" }, { name: "Ines Duarte", email: "ines@example.org" }, { name: "Asha Rao", email: "asha@example.org" }, { name: "Ben Okafor", email: "ben@example.org" }];
-  const DEMO_ORG = [{ name: "Maya Chen", email: "maya.chen@example.org" }, { name: "Mateo Silva", email: "mateo@example.org" }, { name: "Priya Nair", email: "priya@example.org" }, { name: "Jon Ames", email: "jon@example.org" }, { name: "Lena Voss", email: "lena@example.org" }, { name: "Ravi Menon", email: "ravi@example.org" }, { name: "Ines Moreau", email: "ines.moreau@example.org" }];
+  const DEMO_ORG = [{ name: "Maya Chen", email: "maya.chen@example.org", zuid: "60012345" }, { name: "Mateo Silva", email: "mateo@example.org" }, { name: "Priya Nair", email: "priya@example.org" }, { name: "Jon Ames", email: "jon@example.org" }, { name: "Lena Voss", email: "lena@example.org" }, { name: "Ravi Menon", email: "ravi@example.org" }, { name: "Ines Moreau", email: "ines.moreau@example.org" }];
   const ok = (body) => ({ status: 200, body });
   S.me = async () => ({ ...ME });
   S.signOut = async () => { location.href = "/app/signin/"; };

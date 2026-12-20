@@ -1,6 +1,8 @@
 'use strict';
 // Live email suggestions (docs/specs/people-picker.md P1 to P12), for every email box on the web and in the Mac app.
 //   GET /api/directory/search?q=<text> -> {people:[{email,name,source:'recent'|'org'}], org:'ok'|'needs_connect'|'needs_reconnect'|'refused'|'unavailable'}
+//   (a person also has `zuid` when it is known: the Zoho user id, for the photo)
+//   GET /api/directory/photo?zuid=&try=1|2|3 -> the profile photo bytes (TEST route; the drop-down's picture)
 //   GET /api/directory/recent          -> {people:[{email,name,source:'recent'}]}   up to 8
 // Recent people come from the Data Store (sessions, access, invites, plans); the organisation is searched through Zoho Cliq's Users API
 // (GET /api/v2/users?search=, scope ZohoCliq.Users.READ) with the token of the account's WorkDrive connection (workdrive.js tokenFor).
@@ -84,7 +86,7 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     } catch (_) { return { org: 'unavailable', people: [] }; }
     if (!r.ok) return { org: D.orgOfStatus(r.status), people: [] };
     let j = null; try { j = JSON.parse(text); } catch (_) { return { org: 'unavailable', people: [] }; }
-    const people = (j && Array.isArray(j.data) ? j.data : []).map((x) => ({ email: x && x.email_id, name: x && (x.display_name || x.name), source: 'org' }));
+    const people = (j && Array.isArray(j.data) ? j.data : []).map((x) => ({ email: x && x.email_id, name: x && (x.display_name || x.name), zuid: x && x.zuid, source: 'org' }));
     return { org: 'ok', people };
   }
 
@@ -116,7 +118,24 @@ function makeDirectory({ auth, workdrive, libFor, clock = Date.now, fetchFn = (.
     return out(200, { people: D.rankRecent(await poolFor(me, req, now), '', D.ALL_MAX) });
   }
 
-  return { search, recent, SCOPE };
+  // TEST: a colleague's profile photo, proxied with the asker's Zoho token (GET /api/directory/photo?zuid=&try=1|2|3).
+  // try 1: profile.zoho.<dc>/file?fs=thumb&ID=, 2: contacts.zoho.<dc>/file?fs=thumb&ID=, 3: cliq <base>/api/v2/users/<zuid>/photo
+  async function photo({ req, query }) {
+    const me = await auth.userFor(req);
+    if (!me) return { status: 401, type: 'application/json', body: Buffer.from('{"error":"Sign in first."}') };
+    const zuid = String(query.zuid || '');
+    if (!/^[0-9]{3,24}$/.test(zuid)) return { status: 400, type: 'application/json', body: Buffer.from('{"error":"bad zuid"}') };
+    let t; try { t = await workdrive.tokenFor(me.userId, req); } catch (e) { return { status: 409, type: 'application/json', body: Buffer.from('{"error":"connect"}') }; }
+    const sfx = { us: 'zoho.com', eu: 'zoho.eu', in: 'zoho.in', au: 'zoho.com.au', jp: 'zoho.jp', ca: 'zohocloud.ca', cn: 'zoho.com.cn', sa: 'zoho.sa' }[t.dc] || 'zoho.com';
+    const urls = { 1: `https://profile.${sfx}/file?fs=thumb&ID=${zuid}`, 2: `https://contacts.${sfx}/file?fs=thumb&ID=${zuid}`, 3: `${CLIQ[t.dc] || CLIQ.us}/api/v2/users/${zuid}/photo` };
+    const u = urls[query.try] || urls[1];
+    try {
+      const r = await fetchFn(u, { headers: { Authorization: `Zoho-oauthtoken ${t.accessToken}` }, redirect: 'follow' });
+      const buf = Buffer.from(await r.arrayBuffer());
+      return { status: r.status, type: r.headers.get('content-type') || 'application/octet-stream', body: buf, finalUrl: r.url };
+    } catch (e) { return { status: 502, type: 'application/json', body: Buffer.from('{"error":"zoho did not answer"}') }; }
+  }
+  return { search, recent, photo, SCOPE };
 }
 
 module.exports = { makeDirectory, CLIQ, SCOPE };

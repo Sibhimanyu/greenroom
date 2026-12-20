@@ -134,3 +134,13 @@ test('P20 the styles use tokens only: no colour is typed in', () => {
   const css = fs.readFileSync(path.join(SITE, 'shared/people-field.css'), 'utf8');
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')));
 });
+
+test('P21 the photo address, only for a real zuid, and the row carries it', () => {
+  assert.equal(P.photoPath('60012345'), '/api/directory/photo?zuid=60012345');
+  assert.equal(P.photoPath('../x'), '');
+  assert.equal(P.photoPath(''), '');
+  const rows = P.rowsFor({ text: '', people: [{ email: 'a@x.org', name: 'A', source: 'org', zuid: '60012345' }, { email: 'b@x.org', name: 'B', source: 'org' }], chips: [], org: 'ok' });
+  assert.deepEqual(rows.map((r) => r.zuid), ['60012345', '']);
+  const code = fs.readFileSync(path.join(SITE, 'shared/people-field.js'), 'utf8');
+  assert.ok(/addEventListener\("error", \(\) => img\.remove\(\)\)/.test(code), 'a photo that fails to load falls back to the initials');
+});

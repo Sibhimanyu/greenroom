@@ -39,7 +39,17 @@
       drawChips();
     }
 
-    function avatar(name, email) { return el("span", { class: "pf-av t" + P.tone(name || email), "aria-hidden": "true" }, P.initials(name, email)); }
+    // P21: the initials always; a photo over them when the server has one (an image that fails to load is dropped, the initials stay).
+    function avatar(name, email, zuid) {
+      const a = el("span", { class: "pf-av t" + P.tone(name || email), "aria-hidden": "true" }, P.initials(name, email));
+      const url = P.photoPath(zuid);
+      if (url) {
+        const img = el("img", { class: "pf-photo", alt: "", src: url, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+        img.addEventListener("error", () => img.remove());
+        a.append(img);
+      }
+      return a;
+    }
     function setOpen(v, keep) {
       open = v && rows.length > 0;
       if (!open && !keep) active = -1;
@@ -58,7 +68,7 @@
         else if (r.kind === "connect") li.append(el("span", { class: "pf-main" }, el("a", { href: o.orgHref || "/app/account/", target: "_blank", rel: "noopener" }, r.reconnect ? P.RECONNECT_TEXT : P.CONNECT_TEXT)));
         else {
           sawRecent = sawRecent || r.recent;
-          li.append(avatar(r.name, r.email), el("span", { class: "pf-main" }, el("b", null, r.name || r.email), r.name ? el("span", null, r.email) : null), r.recent ? el("span", { class: "pf-tag" }, "Recent") : null);
+          li.append(avatar(r.name, r.email, r.zuid), el("span", { class: "pf-main" }, ...[el("b", null, r.name || r.email), r.name ? el("span", null, r.email) : null].filter(Boolean)), ...(r.recent ? [el("span", { class: "pf-tag" }, "Recent")] : []));   // (append(null) would write the word "null")
         }
         li.addEventListener("mousedown", (e) => e.preventDefault());   // keep the focus in the box
         li.addEventListener("click", (e) => { if (r.kind === "connect") return; e.preventDefault(); active = i; pick(); });

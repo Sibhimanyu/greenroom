@@ -38,7 +38,7 @@
     const rows = [];
     const list = (people || []).filter((p) => p && p.email && !have.has(norm(p.email)));
     if (isEmail(typed) && !have.has(norm(typed)) && !list.some((p) => norm(p.email) === norm(typed))) rows.push({ kind: "add", email: typed.toLowerCase() });
-    for (const p of list) rows.push({ kind: "person", email: norm(p.email), name: p.name || "", recent: p.source === "recent" });
+    for (const p of list) rows.push({ kind: "person", email: norm(p.email), name: p.name || "", recent: p.source === "recent", zuid: /^[0-9]{3,24}$/.test(String(p.zuid || "")) ? String(p.zuid) : "" });
     if (org === "needs_connect" || org === "needs_reconnect") rows.push({ kind: "connect", reconnect: org === "needs_reconnect" });
     return rows;
   }
@@ -71,9 +71,11 @@
   const valueOf = (chips, text) => (chips || []).concat(String(text || "").trim() ? [String(text).trim()] : []).join(", ");
 
   // The call for a text (P1, P6): the same route for recent (short text) and search.
+  // P21: the picture of a person with a zuid.
+  const photoPath = (zuid) => (/^[0-9]{3,24}$/.test(String(zuid || "")) ? "/api/directory/photo?zuid=" + zuid : "");
   const searchPath = (text) => "/api/directory/search?q=" + encodeURIComponent(String(text || "").trim().slice(0, 60));
 
-  const api = { DEBOUNCE_MS, isEmail, norm, initials, tone, chipsFromText, rowsFor, rowLabel, keyAction, valueOf, searchPath, CONNECT_TEXT, RECONNECT_TEXT };
+  const api = { DEBOUNCE_MS, isEmail, norm, initials, tone, chipsFromText, rowsFor, rowLabel, keyAction, valueOf, searchPath, photoPath, CONNECT_TEXT, RECONNECT_TEXT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PeopleFieldRules = api;
 })(typeof window !== "undefined" ? window : globalThis);

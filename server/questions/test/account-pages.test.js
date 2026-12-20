@@ -19,7 +19,7 @@ test('the link and session pages resolve, a folder without its slash is redirect
   assert.ok(SR.extraHeaders('app/session/index.html')['Content-Security-Policy']);
   assert.match(SR.APP_CSP, /frame-src 'self' https:\/\/www\.youtube-nocookie\.com https:\/\/www\.youtube\.com /, 'the video frame');
   assert.match(SR.APP_CSP, /script-src 'self' https:\/\/static\.zohocdn\.com https:\/\/www\.youtube\.com https:\/\/heresay-sibhi\.web\.app;/, 'the player API and Heresay, nothing else new');
-  assert.match(SR.APP_CSP, /img-src 'self' data: blob: https:\/\/static\.zohocdn\.com https:\/\/i\.ytimg\.com https:\/\/heresay-sibhi\.web\.app;/, 'video thumbnails and Heresay');
+  assert.match(SR.APP_CSP, /img-src 'self' data: blob: https:\/\/static\.zohocdn\.com https:\/\/i\.ytimg\.com https:\/\/heresay-sibhi\.web\.app https:\/\/contacts\.zoho\.com https:\/\/contacts\.zoho\.in[^;]*;/, 'video thumbnails and Heresay');
   assert.match(SR.APP_CSP, /media-src 'self';/, 'the cloud video plays from this server only');
   assert.doesNotMatch(SR.APP_CSP, /default-src[^;]*(\*|http)/);
   assert.match(SR.APP_CSP, /frame-ancestors 'none'/);

@@ -33,11 +33,13 @@ const CACHE_CONTROL = 'no-cache';
 // (Styles allow inline because the SDK writes a style on its frame.) Other pages are unchanged.
 const ACCOUNT_ORIGINS = ['https://*.zoho.com', 'https://*.zoho.in', 'https://*.zoho.eu', 'https://*.zoho.com.au', 'https://*.zoho.jp', 'https://*.zohoportal.com', 'https://*.zohoportal.in',
   'https://*.catalystserverless.com', 'https://*.catalystserverless.in', 'https://*.catalystappsail.com', 'https://*.catalystappsail.in'];
+// Where Zoho keeps people's photos, one per data centre (shared/photos.js photoUrl).
+const CONTACTS_ORIGINS = ['https://contacts.zoho.com', 'https://contacts.zoho.in', 'https://contacts.zoho.eu', 'https://contacts.zoho.com.au', 'https://contacts.zoho.jp', 'https://contacts.zoho.com.cn', 'https://contacts.zoho.sa', 'https://contacts.zohocloud.ca'];
 const APP_CSP = [
   "default-src 'none'",
   "script-src 'self' https://static.zohocdn.com https://www.youtube.com https://heresay-sibhi.web.app",
   "style-src 'self' 'unsafe-inline' https://static.zohocdn.com",
-  "img-src 'self' data: blob: https://static.zohocdn.com https://i.ytimg.com https://heresay-sibhi.web.app",
+  "img-src 'self' data: blob: https://static.zohocdn.com https://i.ytimg.com https://heresay-sibhi.web.app " + CONTACTS_ORIGINS.join(' '),   // people's photos (shared/photos.js)
   "font-src 'self' https://static.zohocdn.com",
   "media-src 'self'",   // the cloud copy plays through this server's own preview stream (packages.js), never straight from WorkDrive
   "connect-src 'self' https://heresay-sibhi.web.app https://api.github.com " + ACCOUNT_ORIGINS.join(' '),

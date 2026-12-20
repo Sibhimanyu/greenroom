@@ -516,7 +516,7 @@
     const kindWord = it.kind === "note" ? (span ? "Feedback section" : "Feedback") : it.kind === "question" ? "Question" : "Clip";
     const kids = [el("span", { class: "tm", title: placed ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, kindWord + (span ? " · " + span : "")), el("span", { class: "x" }, it.text),
       el("span", { class: "m" }, (it.kind === "clip" ? [] : [it.who + (it.role ? " (" + it.role + ")" : "")]).concat(extra).filter(Boolean).join(" · "))];
-    if (!placed && it.why) kids.push(el("span", { class: "why" }, "Not on the timeline: " + it.why));
+    if (!placed && it.why) kids.push(el("span", { class: "why" }, "No place in the video: " + it.why));
     const main = el("button", { class: "main", type: "button", title: placed && canSeek ? "Jump to " + time + " in the video" : placed ? "Select" : "Select (no place in the video)" }, ...kids);
     const node = el("div", { class: "item" + (placed ? " placed" : " unplaced") + (selected === it.ref ? " sel" : ""), "data-ref": it.ref }, main);
     main.addEventListener("click", () => {
@@ -536,6 +536,17 @@
     if (placed && canSeek) nowItems.push({ seek: seekAt, node });
     return node;
   }
+  // A chat line: placed in the video from its time of day (R.wallToVideo); a click jumps the video there, like any other item.
+  function msgNode(m, canSeek) {
+    const v = R.wallToVideo(m.at, d.recording), ps = partStartSec();
+    const seekAt = v !== null && (!partOn() || !span || R.inPart(v, span)) ? v - ps : null;
+    const time = seekAt !== null ? R.clock(seekAt) : R.timeOf(m.at);
+    const main = el("button", { class: "main", type: "button", title: seekAt !== null && canSeek ? "Jump to " + time + " in the video" : "Sent while the recording was not running" },
+      el("span", { class: "tm", title: seekAt !== null ? "In the video" : "Time of day" }, time), el("span", { class: "k" }, "Chat · " + m.from + " to " + m.to), el("span", { class: "x" }, m.text));
+    const node = el("div", { class: "item" + (seekAt !== null ? " placed" : " unplaced") }, main);
+    if (seekAt !== null && canSeek) { main.addEventListener("click", () => seek(seekAt)); nowItems.push({ seek: seekAt, node }); }
+    return node;
+  }
   function tabBody(tab) {
     nowItems = [];
     const canSeek = canSeekNow();
@@ -544,12 +555,15 @@
     if (tab === "timeline" || tab === "questions" || tab === "notes" || tab === "clips") {
       const kind = { questions: "question", notes: "note", clips: "clip" }[tab];
       const all = R.timeline(d).filter((x) => (tab === "timeline" || x.kind === kind) && (!partOn() || !span || R.inPart(x.seek, span)));
-      if (!all.length) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
-      for (const it of all) wrap.append(itemNode(it, canSeek));
-      if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Select an item to jump the video to it. Items with a time of day have no place in the video."));
+      if (!all.length && !(tab === "timeline" && (d.messages || []).length)) none(tab === "questions" ? "No questions were asked in this session." : tab === "notes" ? "No feedback was saved for this session." : tab === "clips" ? "No clips were marked in this session." : "No feedback, questions or clips were saved for this session.");
+      // "All" also holds the chats, in time order with everything else.
+      const rows = all.map((it) => ({ at: it.at, node: () => itemNode(it, canSeek) }));
+      if (tab === "timeline") for (const m of d.messages || []) rows.push({ at: m.at, node: () => msgNode(m, canSeek) });
+      rows.sort((a, b) => a.at - b.at);
+      for (const r of rows) wrap.append(r.node());
+      if (canSeek && nowItems.length && all.length) wrap.append(el("p", { class: "hint" }, "Click an item to jump the video to it. Items showing a time of day have no place in the video."));
     } else if (tab === "messages") {
-      const now = Date.now();
-      for (const m of d.messages) wrap.append(el("div", { class: "item" }, el("div", { class: "main" }, el("span", { class: "tm" }, R.timeOf(m.at)), el("span", { class: "k" }, m.from + " to " + m.to), el("span", { class: "x" }, m.text), el("span", { class: "m" }, R.dayLabel(m.at, now)))));
+      for (const m of d.messages) wrap.append(msgNode(m, canSeek));
       wrap.append(el("p", { class: "hint" }, "Only the chats you were in."));
     } else if (tab === "reactions") {
       const g = R.reactionBars(d.reactions.buckets, d.session.started, d.session.ended);
@@ -600,13 +614,14 @@
     tl = null; model = null; tabSelect = null; stopAt = null; clearInterval(durTimer); clearTimeout(rendersTimer); clearTimeout(partTimer); partHost = null;
     if (sec) sec.stop();
     sec = null;
-    if (window.GreenroomSections && !R.viewerScope(d) && R.sectionEditPlan(d.session.you.role, d.canShare).canEdit) {
+    // The web page is a viewer, not an editor (2026-12-20): sections are made and changed on the Mac, so no section editing here.
+    if (false && window.GreenroomSections && !R.viewerScope(d) && R.sectionEditPlan(d.session.you.role, d.canShare).canEdit) {
       sec = window.GreenroomSections.create({ id, role: d.session.you.role, canShare: d.canShare, getList: () => d.sections || [], getTime: () => (ready() ? nowTime() : 0),
         toast: (t, bad) => Sh.toast(t, bad), setList: (list) => { d.sections = list; if (tl) refreshModel(true); else if (list.length) render(); }, onShareWith: (email, sid) => shareDialog(null, { email, section: sid }), limitMs: () => (model ? Math.round(model.duration * 1000) : null) });
       sec.start();
     }
     const left = el("div", { class: "left" }, videoPanel());
-    const tlp = timelinePanel(); if (tlp) left.append(tlp);
+    // No timeline strip under the video (2026-12-20): it read as an editor. The lists on the right still jump the video.
     if (d.session.cloud && !R.viewerScope(d)) left.append(cloudPanel());
     if (d.session.cloud && R.isReady(d.session) && !R.viewerScope(d)) left.append(rendersPanel(), versionsPanel());
     c.replaceChildren(header(), el("div", { class: "split" }, left, tabsPanel()));

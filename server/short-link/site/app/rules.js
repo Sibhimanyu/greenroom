@@ -576,7 +576,7 @@
   // The tabs of the session page, with counts; Messages and Reactions only when there is something to show.
   R.tabs = (d) => {
     const t = R.timeline(d);
-    const out = [{ id: "timeline", label: "Timeline", count: t.length }, { id: "questions", label: "Questions", count: (d.questions || []).length }, { id: "notes", label: "Feedback", count: (d.notes || []).length }];
+    const out = [{ id: "timeline", label: "All", count: t.length + (d.messages || []).length }, { id: "questions", label: "Questions", count: (d.questions || []).length }, { id: "notes", label: "Feedback", count: (d.notes || []).length }];
     const nClips = t.filter((x) => x.kind === "clip").length;
     if (nClips) out.splice(1, 0, { id: "clips", label: "Clips", count: nClips });
     if ((d.messages || []).length) out.push({ id: "messages", label: "Messages", count: d.messages.length });

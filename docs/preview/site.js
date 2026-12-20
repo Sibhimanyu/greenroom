@@ -56,7 +56,7 @@
         let p;
         if (el.classList.contains('hh')) p = -r.top / (r.height - vh);
         else if (wide.matches) p = (vh * .55 - r.top) / (r.height - vh * .45);
-        else { const v = el.querySelector('.sp-vis').getBoundingClientRect(); p = (vh - v.top) / (vh * .7); }
+        else { const v = (el.querySelector('.sp-vis') || el.querySelector('.scn-pin') || el).getBoundingClientRect(); p = (vh * .9 - v.top) / (vh * .8); }
         el.style.setProperty('--p', Math.min(1, Math.max(0, p)).toFixed(4));
       }
     };

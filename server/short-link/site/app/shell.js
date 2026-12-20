@@ -45,7 +45,12 @@
   };
   const icon = Shell.icon;
 
-  Shell.avatar = (name, email, cls) => el("span", { class: ("av t" + R.tone(name || email) + " " + (cls || "")).trim(), "aria-hidden": "true" }, R.initials(name, email));
+  // The initials always; a real photo over them when the person is known by email (shared/photos.js, loaded by the page).
+  Shell.avatar = (name, email, cls) => {
+    const a = el("span", { class: ("av t" + R.tone(name || email) + " " + (cls || "")).trim(), "aria-hidden": "true" }, R.initials(name, email));
+    if (email && window.GreenroomPhotos) window.GreenroomPhotos.decorate(a, email);
+    return a;
+  };
   // A row of overlapping avatars for `people` ([{name, email?}]), at most `max`, then "+n".
   Shell.avatars = (people, max, label) => {
     const list = (people || []).filter(Boolean);

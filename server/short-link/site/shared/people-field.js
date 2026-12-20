@@ -17,7 +17,7 @@
     const chips = [];            // [{email, name}]
     let people = [], org = "ok", rows = [], active = -1, open = false, focused = false, timer = 0, ask = 0, fetchedFor = null;
 
-    const input = el("input", { class: multi ? "pf-input" : "field pf-input", id: o.id || null, type: "text", inputmode: "email", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": uid + "-list", "aria-label": o.label || null, placeholder: o.placeholder || null, autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+    const input = el("input", { class: multi ? "pf-input" : "field pf-input", id: o.id || null, type: "search", name: uid + "-q", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": uid + "-list", "aria-label": o.label || null, placeholder: o.placeholder || P.PLACEHOLDER, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "data-1p-ignore": "true", "data-lpignore": "true", "data-form-type": "other" });
     const list = el("ul", { class: "pf-list", id: uid + "-list", role: "listbox", "aria-label": "People", hidden: true });
     const box = multi ? el("div", { class: "pf-box" }, input) : input;
     const root = el("div", { class: "pf" + (multi ? " multi" : "") }, box, list);
@@ -39,17 +39,11 @@
       drawChips();
     }
 
-    // P21: the initials always; a photo over them when the server has one (an image that fails to load is dropped, the initials stay).
+    // P21: the initials always; shared/photos.js lays the real photo over them (a search answer already knows the zuid).
     let photoHost = "";
     function avatar(name, email, zuid) {
       const a = el("span", { class: "pf-av t" + P.tone(name || email), "aria-hidden": "true" }, P.initials(name, email));
-      const url = P.photoPath(zuid, photoHost);
-      if (url) {
-        const img = el("img", { class: "pf-photo", alt: "", src: url, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
-        img.addEventListener("load", () => { if (img.naturalWidth < 8) img.remove(); });
-        img.addEventListener("error", () => img.remove());
-        a.append(img);
-      }
+      if (window.GreenroomPhotos) window.GreenroomPhotos.decorate(a, email, zuid);
       return a;
     }
     function setOpen(v, keep) {
@@ -61,19 +55,20 @@
     }
     function render() {
       rows = P.rowsFor({ text: textNow(), people, chips: chips.map((c) => c.email), org });
-      if (active >= rows.length) active = -1;
+      if (active >= P.pickableCount(rows)) active = -1;
       list.replaceChildren();
       let sawRecent = false;
       rows.forEach((r, i) => {
-        const li = el("li", { class: "pf-row " + r.kind + (i === active ? " on" : ""), id: rowId(i), role: "option", "aria-selected": i === active ? "true" : "false", "aria-label": P.rowLabel(r) });
-        if (r.kind === "add") li.append(el("span", { class: "pf-plus", "aria-hidden": "true" }, "+"), el("span", { class: "pf-main" }, el("b", null, "Add " + r.email)));
+        const li = el("li", { class: "pf-row " + r.kind + (i === active ? " on" : ""), id: rowId(i), role: "option", "aria-selected": i === active ? "true" : "false", "aria-disabled": r.kind === "hint" ? "true" : null, "aria-label": P.rowLabel(r) });
+        if (r.kind === "hint") li.append(el("span", { class: "pf-main" }, el("span", null, P.HINT_TEXT)));
+        else if (r.kind === "add") li.append(el("span", { class: "pf-plus", "aria-hidden": "true" }, "+"), el("span", { class: "pf-main" }, el("b", null, "Add " + r.email)));
         else if (r.kind === "connect") li.append(el("span", { class: "pf-main" }, el("a", { href: o.orgHref || "/app/account/", target: "_blank", rel: "noopener" }, r.reconnect ? P.RECONNECT_TEXT : P.CONNECT_TEXT)));
         else {
           sawRecent = sawRecent || r.recent;
           li.append(avatar(r.name, r.email, r.zuid), el("span", { class: "pf-main" }, ...[el("b", null, r.name || r.email), r.name ? el("span", null, r.email) : null].filter(Boolean)), ...(r.recent ? [el("span", { class: "pf-tag" }, "Recent")] : []));   // (append(null) would write the word "null")
         }
         li.addEventListener("mousedown", (e) => e.preventDefault());   // keep the focus in the box
-        li.addEventListener("click", (e) => { if (r.kind === "connect") return; e.preventDefault(); active = i; pick(); });
+        li.addEventListener("click", (e) => { if (r.kind === "connect" || r.kind === "hint") return; e.preventDefault(); active = i; pick(); });
         list.append(li);
       });
       setOpen(focused);
@@ -92,7 +87,7 @@
       const text = textNow().trim(), mine = ++ask;
       const r = await S.api(P.searchPath(text));
       if (mine !== ask) return;   // a newer question is on its way
-      if (r.status === 200 && r.body && Array.isArray(r.body.people)) { people = r.body.people; org = r.body.org || "ok"; if (r.body.photoHost) photoHost = r.body.photoHost; } else { people = []; org = "ok"; }
+      if (r.status === 200 && r.body && Array.isArray(r.body.people)) { people = r.body.people; org = r.body.org || "ok"; if (r.body.photoHost) photoHost = r.body.photoHost; if (window.GreenroomPhotos) for (const p of people) if (p && p.zuid) window.GreenroomPhotos.remember(p.email, p.zuid, photoHost); } else { people = []; org = "ok"; }
       fetchedFor = text;
       render();
     }
@@ -105,7 +100,7 @@
     input.addEventListener("focus", () => { focused = true; if (fetchedFor === null) fetchNow(); else render(); });
     input.addEventListener("blur", () => { focused = false; clearTimeout(timer); setOpen(false); });
     input.addEventListener("keydown", (e) => {
-      const a = P.keyAction({ open, active, count: rows.length, text: textNow(), chips: chips.length, multi }, e.key, e.shiftKey);
+      const a = P.keyAction({ open, active, count: P.pickableCount(rows), text: textNow(), chips: chips.length, multi }, e.key, e.shiftKey);
       if (a.type === "none") return;
       if (a.type === "move" || a.type === "open") { e.preventDefault(); active = a.active; if (a.type === "open") setOpen(true, true); render(); list.querySelector(".on") && list.querySelector(".on").scrollIntoView({ block: "nearest" }); }
       else if (a.type === "pick") { e.preventDefault(); pick(); }

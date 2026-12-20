@@ -78,7 +78,7 @@
       const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
       const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
       const at = el("input", { class: "field", id: "pa", type: "datetime-local", value: R.toLocalInput(p && p.plannedAt ? p.plannedAt : day.getTime()) });
-      const hostF = window.GreenroomPeopleField.create({ id: "ph", label: "Host", placeholder: "You", value: p && p.host ? p.host.email : "" }), host = hostF.input;   // people-picker.md P13
+      const hostF = window.GreenroomPeopleField.create({ id: "ph", label: "Host", placeholder: "Add people by name or email", value: p && p.host ? p.host.email : "" }), host = hostF.input;   // people-picker.md P13
       const msg = el("p", { class: "msg", role: "status" });
       const go = el("button", { class: "btn primary", type: "submit" }, p ? "Save" : "Schedule");
       const form = el("form", { class: "pl-form", novalidate: true },
@@ -115,7 +115,7 @@
 
   function inviteDialog(p, opener) {
     Sh.dialog("Invite to " + p.title, (body, close) => {
-      const emailF = window.GreenroomPeopleField.create({ id: "ie", label: "Email", placeholder: "name@example.com" }), email = emailF.input;   // people-picker.md P13
+      const emailF = window.GreenroomPeopleField.create({ id: "ie", label: "Email", placeholder: "Add people by name or email" }), email = emailF.input;   // people-picker.md P13
       const role = el("select", { class: "field", id: "ir", "aria-label": "Role" }, el("option", { value: "operator" }, "Operator"), el("option", { value: "moderator" }, "Moderator"));
       const send = el("input", { type: "checkbox", id: "is", checked: true });
       const msg = el("p", { class: "msg", role: "status" });

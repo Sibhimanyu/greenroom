@@ -198,6 +198,11 @@
     var yours = document.createElement("a"); yours.className = "yours"; yours.href = "/app/sessions/"; yours.textContent = "Your sessions";
     var btn = document.createElement("button"); btn.type = "button"; btn.className = "avbtn"; btn.setAttribute("aria-haspopup", "menu"); btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-label", "Account menu for " + who); btn.textContent = R && R.initials ? R.initials(me.name, me.email) : who[0].toUpperCase();
+    // The photo over the initials (shared/photos.js; this page loads it itself because index.html never changes).
+    if (me.email) {
+      var lay = function () { if (window.GreenroomPhotos) window.GreenroomPhotos.decorate(btn, me.email); };
+      if (window.GreenroomPhotos) lay(); else { var ps = document.createElement("script"); ps.src = "/shared/photos.js?t=" + Date.now(); ps.onload = lay; document.body.appendChild(ps); }
+    }
     var menu = null;
     function close() { if (menu) { menu.remove(); menu = null; btn.setAttribute("aria-expanded", "false"); } }
     btn.addEventListener("click", function () {

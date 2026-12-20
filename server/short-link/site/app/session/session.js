@@ -305,7 +305,7 @@
         if (!list.children.length) list.append(el("li", null, el("span", { class: "muted" }, "Only you so far.")));
       };
       if (plan.canInvite) {
-        const emails = window.GreenroomPeopleField.create({ label: "Email addresses to share with", placeholder: "Add emails, separated by commas", multi: true });   // people-picker.md P13: suggestions and chips
+        const emails = window.GreenroomPeopleField.create({ label: "Email addresses to share with", placeholder: "Add people by name or email", multi: true });   // people-picker.md P13: suggestions and chips
         const role = el("select", { class: "field", "aria-label": "Access" }, el("option", { value: "view" }, "Can view"), el("option", { value: "edit" }, "Can edit"));
         const add = el("button", { class: "btn primary", type: "submit" }, "Share");
         const secList = R.sectionList(d);

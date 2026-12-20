@@ -18,7 +18,7 @@ test('P17 "Add <email>" is the first row for a full email nobody suggested', () 
 
 test('P17 no "Add" row for a half-typed address, an empty box, a suggested address or a chip already there', () => {
   assert.equal(P.rowsFor({ text: 'new@x', people: [], chips: [], org: 'ok' }).length, 0);
-  assert.equal(P.rowsFor({ text: '', people: [], chips: [], org: 'ok' }).length, 0);
+  assert.ok(!P.rowsFor({ text: '', people: [], chips: [], org: 'ok' }).some((r) => r.kind === 'add'), 'an empty box has no Add row (only the hint, P22)');
   assert.deepEqual(P.rowsFor({ text: 'MEERA@x.org', people, chips: [], org: 'ok' }).map((r) => r.kind), ['person', 'person']);
   assert.equal(P.rowsFor({ text: 'a@x.org', people: [], chips: ['A@x.org'], org: 'ok' }).length, 0);
 });
@@ -135,14 +135,49 @@ test('P20 the styles use tokens only: no colour is typed in', () => {
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')));
 });
 
-test('P21 the photo address, only for a real zuid, and the row carries it', () => {
-  assert.equal(P.photoPath('60012345', 'contacts.zoho.in'), 'https://contacts.zoho.in/file?t=user&ID=60012345&fs=thumb&nps=404');
-  assert.equal(P.photoPath('60012345', 'evil.example.com'), '');
-  assert.equal(P.photoPath('60012345'), '');
-  assert.equal(P.photoPath('../x'), '');
-  assert.equal(P.photoPath(''), '');
-  const rows = P.rowsFor({ text: '', people: [{ email: 'a@x.org', name: 'A', source: 'org', zuid: '60012345' }, { email: 'b@x.org', name: 'B', source: 'org' }], chips: [], org: 'ok' });
-  assert.deepEqual(rows.map((r) => r.zuid), ['60012345', '']);
+test('P21 the row carries the zuid, only when it is digits', () => {
+  const rows = P.rowsFor({ text: '', people: [{ email: 'a@x.org', name: 'A', source: 'org', zuid: '60012345' }, { email: 'b@x.org', name: 'B', source: 'org' }, { email: 'c@x.org', name: 'C', source: 'org', zuid: '../x' }], chips: [], org: 'ok' });
+  assert.deepEqual(rows.map((r) => r.zuid), ['60012345', '', '']);
+});
+
+test('P21 the box hands photos to GreenroomPhotos (no photo code of its own)', () => {
   const code = fs.readFileSync(path.join(SITE, 'shared/people-field.js'), 'utf8');
-  assert.ok(/addEventListener\("error", \(\) => img\.remove\(\)\)/.test(code), 'a photo that fails to load falls back to the initials');
+  assert.ok(/GreenroomPhotos\.decorate\(a, email, zuid\)/.test(code));
+  assert.ok(/GreenroomPhotos\.remember\(/.test(code), 'what search returned is handed over');
+  assert.ok(!/referrerpolicy|naturalWidth/.test(code), 'the photo rules live in photos.js');
+});
+
+test('P22 an empty focused box with nobody recent shows one hint row that no key can pick', () => {
+  const rows = P.rowsFor({ text: '', people: [], chips: [], org: 'ok' });
+  assert.deepEqual(rows, [{ kind: 'hint' }]);
+  assert.equal(P.rowLabel(rows[0]), 'Type a name to find someone in your organisation');
+  assert.equal(P.pickableCount(rows), 0);
+  // the keys see no pickable row: arrows do nothing, Enter and Tab keep their jobs
+  const st = { open: true, active: -1, count: P.pickableCount(rows), text: '', chips: 0, multi: true };
+  for (const k of ['ArrowDown', 'ArrowUp', 'Enter', 'Tab']) assert.deepEqual(P.keyAction(st, k), { type: 'none' }, k);
+  assert.deepEqual(P.keyAction({ ...st, active: 0 }, 'Enter'), { type: 'none' }, 'even a stale active index picks nothing');
+});
+
+test('P22 the hint is only for an empty box: recent people, typed text and the connect row replace it', () => {
+  assert.ok(!P.rowsFor({ text: '', people, chips: [], org: 'ok' }).some((r) => r.kind === 'hint'));
+  assert.ok(!P.rowsFor({ text: 'zz', people: [], chips: [], org: 'ok' }).some((r) => r.kind === 'hint'), 'typed text with no match shows nothing');
+  assert.deepEqual(P.rowsFor({ text: '', people: [], chips: [], org: 'needs_connect' }).map((r) => r.kind), ['connect'], 'the connect row is the hint');
+  assert.equal(P.pickableCount(P.rowsFor({ text: '', people, chips: [], org: 'needs_connect' })), 3);
+  assert.deepEqual(P.rowsFor({ text: '', people: [{ email: 'a@x.org', source: 'recent' }], chips: ['a@x.org'], org: 'ok' }), [{ kind: 'hint' }], 'everyone suggested is already a chip');
+});
+
+test('P22 the box is a search field with no AutoFill hooks, and every field says "Add people by name or email"', () => {
+  const code = fs.readFileSync(path.join(SITE, 'shared/people-field.js'), 'utf8');
+  assert.ok(/type: "search"/.test(code) && !/inputmode/.test(code) && !/type: "text"/.test(code));
+  for (const a of ['data-1p-ignore', 'data-lpignore', 'autocorrect: "off"', 'autocomplete: "off"']) assert.ok(code.includes(a), a);
+  assert.ok(/name: uid \+ "-q"/.test(code), 'a name without "email" in it');
+  const css = fs.readFileSync(path.join(SITE, 'shared/people-field.css'), 'utf8');
+  assert.ok(/search-cancel-button/.test(css));
+  assert.equal(P.PLACEHOLDER, 'Add people by name or email');
+  for (const f of ['app/session/session.js', 'app/session/sections.js', 'app/planned/planned.js']) {
+    const src = fs.readFileSync(path.join(SITE, f), 'utf8');
+    const calls = src.match(/GreenroomPeopleField\.create\(\{[^}]*\}/g) || [];
+    assert.ok(calls.length >= 1, f);
+    for (const c of calls) assert.ok(c.includes('placeholder: "Add people by name or email"'), f + ': ' + c);
+  }
 });

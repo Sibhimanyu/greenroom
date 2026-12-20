@@ -219,6 +219,7 @@
       x.invites.push(i); return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "a".repeat(64) } });
     }
     // People picker (people-picker.md): a few recent people, a pretend organisation, and its state. #demo&org=needs_connect shows the connect row.
+    if (p === "/api/directory/people") return ok({ people: {} });   // photos: demo mode keeps the initials (shared/photos.js asks nothing here)
     if (p === "/api/directory/search" || p === "/api/directory/recent") {
       const q = decodeURIComponent((/[?&]q=([^&]*)/.exec(path) || [, ""])[1]).trim().toLowerCase();
       const word = (x) => x.name.toLowerCase().split(/[\s.]+/).some((w) => w.startsWith(q));

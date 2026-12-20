@@ -39,14 +39,21 @@
     const list = (people || []).filter((p) => p && p.email && !have.has(norm(p.email)));
     if (isEmail(typed) && !have.has(norm(typed)) && !list.some((p) => norm(p.email) === norm(typed))) rows.push({ kind: "add", email: typed.toLowerCase() });
     for (const p of list) rows.push({ kind: "person", email: norm(p.email), name: p.name || "", recent: p.source === "recent", zuid: /^[0-9]{3,24}$/.test(String(p.zuid || "")) ? String(p.zuid) : "" });
-    if (org === "needs_connect" || org === "needs_reconnect") rows.push({ kind: "connect", reconnect: org === "needs_reconnect" });
+    const connect = org === "needs_connect" || org === "needs_reconnect";
+    if (connect) rows.push({ kind: "connect", reconnect: org === "needs_reconnect" });
+    // P22: focused, nothing typed, nobody recent and nothing to connect: one line that says what to do. It is never picked.
+    if (!typed && !rows.length) rows.push({ kind: "hint" });
     return rows;
   }
+  const PLACEHOLDER = "Add people by name or email";
   const CONNECT_TEXT = "Connect WorkDrive to search your organisation";
   const RECONNECT_TEXT = "Reconnect WorkDrive to search your organisation";
-  const rowLabel = (row) => (row.kind === "add" ? "Add " + row.email : row.kind === "connect" ? (row.reconnect ? RECONNECT_TEXT : CONNECT_TEXT) : (row.name ? row.name + ", " : "") + row.email + (row.recent ? ", recent" : ""));
+  const HINT_TEXT = "Type a name to find someone in your organisation";
+  // The rows a key can land on: a hint row is only text (P22). Hints always come last, so row numbers below this count are the pickable ones.
+  const pickableCount = (rows) => (rows || []).filter((r) => r.kind !== "hint").length;
+  const rowLabel = (row) => (row.kind === "hint" ? HINT_TEXT : row.kind === "add" ? "Add " + row.email : row.kind === "connect" ? (row.reconnect ? RECONNECT_TEXT : CONNECT_TEXT) : (row.name ? row.name + ", " : "") + row.email + (row.recent ? ", recent" : ""));
 
-  // P15: what a key does. state {open, active (-1 for none), count, text, chips (how many), multi}. Returns
+  // P15: what a key does. state {open, active (-1 for none), count (pickable rows only, see pickableCount), text, chips (how many), multi}. Returns
   //   {type: 'move', active} | {type: 'pick'} | {type: 'close'} | {type: 'open', active} | {type: 'removeChip'} | {type: 'none'}
   // 'none' means the key keeps its normal job (Enter submits the form, Tab moves on).
   function keyAction(s, key, shift) {
@@ -71,13 +78,9 @@
   const valueOf = (chips, text) => (chips || []).concat(String(text || "").trim() ? [String(text).trim()] : []).join(", ");
 
   // The call for a text (P1, P6): the same route for recent (short text) and search.
-  // P21: the picture of a person with a zuid.
-  // The photo loads from Zoho in the reader's browser (their own Zoho sign-in). nps=404 makes "no photo" (or a browser that withholds the
-  // Zoho sign-in, like Safari) a failed load, so the initials stay; never Zoho's grey default. photoHost comes from the search answer.
-  const photoPath = (zuid, host) => (/^[0-9]{3,24}$/.test(String(zuid || "")) && /^contacts\.zoho(cloud)?\.[a-z.]{2,8}$/.test(String(host || "")) ? "https://" + host + "/file?t=user&ID=" + zuid + "&fs=thumb&nps=404" : "");
   const searchPath = (text) => "/api/directory/search?q=" + encodeURIComponent(String(text || "").trim().slice(0, 60));
 
-  const api = { DEBOUNCE_MS, isEmail, norm, initials, tone, chipsFromText, rowsFor, rowLabel, keyAction, valueOf, searchPath, photoPath, CONNECT_TEXT, RECONNECT_TEXT };
+  const api = { DEBOUNCE_MS, isEmail, norm, initials, tone, chipsFromText, rowsFor, rowLabel, keyAction, valueOf, searchPath, pickableCount, HINT_TEXT, PLACEHOLDER, CONNECT_TEXT, RECONNECT_TEXT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PeopleFieldRules = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -53,7 +53,8 @@ select.field { padding-right: 28px; }
 .mono { font-family: var(--mono); }
 
 /* ---- avatars */
-.av { width: 32px; height: 32px; border-radius: 50%; flex: none; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; letter-spacing: .02em; background: var(--lime-tint); color: var(--ink); border: 2px solid var(--bg); }
+.av { position: relative; overflow: hidden; width: 32px; height: 32px; border-radius: 50%; flex: none; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; letter-spacing: .02em; background: var(--lime-tint); color: var(--ink); border: 2px solid var(--bg); }
+.av .photo, .pf-av .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }   /* shared/photos.js lays a real photo over the initials */
 .av.t1 { background: var(--soft2); }
 .av.t2 { background: var(--line); }
 .av.big { width: 64px; height: 64px; font-size: 22px; border-width: 0; }

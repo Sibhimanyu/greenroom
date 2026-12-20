@@ -62,7 +62,7 @@
     }
     function assignDialog(it, opener) {
       Sh.dialog("Assign “" + it.label + "”", (body, close) => {
-        const emailF = window.GreenroomPeopleField.create({ label: "Email", placeholder: "Email of the person", value: it.assignee ? it.assignee.email : "" }), email = emailF.input;   // people-picker.md P13
+        const emailF = window.GreenroomPeopleField.create({ label: "Email", placeholder: "Add people by name or email", value: it.assignee ? it.assignee.email : "" }), email = emailF.input;   // people-picker.md P13
         const name = el("input", { class: "field", type: "text", placeholder: "Name (optional)", "aria-label": "Name", value: it.assignee ? it.assignee.name : "", autocomplete: "off" });
         const msg = el("p", { class: "msg", role: "status" });
         const save = el("button", { type: "submit", class: "btn primary" }, "Assign");

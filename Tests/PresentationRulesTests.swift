@@ -121,6 +121,14 @@ final class PresentationRulesTests: XCTestCase {
         }
     }
 
+    func testEveryStatusCardIsBlackInTheSlotAndNothingShowingHasItsLine() {
+        for card in [PresentationRules.StatusCard.stopped, .disconnected, .waiting, .reconnecting, .blank] {
+            XCTAssertEqual(PresentationRules.slotLook(for: card), .black, "\(card)")
+        }
+        XCTAssertEqual(PresentationRules.noScreenLine, "Presenter\u{2019}s screen: nothing showing")
+        XCTAssertTrue(PresentationRules.keepsStateOnRejoin(card: .blank, slideDrawn: false), "the black stays until a new frame")
+    }
+
     func testStatusCardTextFitsInsideTheCard() {
         // Title and line stacked must be a small part of the height, so the card reads as calm and never clips.
         let R = PresentationRules.self

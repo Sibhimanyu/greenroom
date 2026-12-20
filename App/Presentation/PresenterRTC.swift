@@ -7,9 +7,9 @@
 //  new questions code starts the run again), publishes the presenters who knock (`knock` / `knock-gone`) and answers
 //  them (`allow` / `decline`), listens for
 //  the presenter page's signals (SSE `stream?role=host`, polling when the stream is down) and hands them to one
-//  `PresenterPeer`s. With the presenter's laptop as the room screen it is one presenter at a time (a new `joined` replaces the
-//  old connection); with This Mac or a hop device as the room screen up to four are let in together (stage-webrtc S28): one is on
-//  air and feeds the recording and the Projector, the others stand by and the host switches between them at once. The decisions
+//  `PresenterPeer`s. Up to four are let in together in every room screen mode (stage-webrtc S28; the
+//  presenter's laptop too since 2026-12-20): one is on air and feeds the recording and the Projector, the others stand by and only the
+//  host switches between them, at once. The decisions
 //  (what a signal is, the host's state machine, retry waits, who is on air) are in `StageRTCRules` and `HotSwitchRules`; this
 //  file is the plumbing.
 //  Main actor for state; the network is async; libwebrtc lives in `PresenterPeer` on its own queue.
@@ -168,15 +168,6 @@ final class PresenterRTC: ObservableObject {
         postKick(url: url, key: c.hostKey, body: StageSignalRules.kickPresenterBody(slot: slot, reason: "removed"), failure: "The presenter could not be removed for good. Check the connection.")
     }
 
-    /// The host switched the room screen to the presenter's laptop: the standby presenters are told plainly and disconnected.
-    private func endForLaptop(slot: Int) {
-        guard running, let code = presenterCode, let c = QuestionsService.shared.credentials,
-              let url = StageSignalRules.url(origin: origin, path: [code, "kick"]) else { return }
-        letGo(slot: slot)
-        log("presenter \(slot) ended: the room screen is the presenter's laptop again")
-        postKick(url: url, key: c.hostKey, body: StageSignalRules.kickPresenterBody(slot: slot, reason: HotSwitchRules.roomScreenReason), failure: nil)
-    }
-
     /// One presenter is no longer in: its connection closes, it leaves the row, and if it was on air the screen slot shows the
     /// calm card (nobody takes its place by themselves: the host picks).
     private func letGo(slot: Int) {
@@ -237,11 +228,6 @@ final class PresenterRTC: ObservableObject {
         place = next
         guard running else { return }
         postMode()
-        if next == .presenterLaptop {
-            let cut = HotSwitchRules.cutForLaptop(inRoom: Set(presenters.map(\.slot)), onAir: onAirSlot)
-            if let keep = cut.keep, onAirSlot == nil, !cut.end.isEmpty { putOnAir(keep) }
-            for slot in cut.end { endForLaptop(slot: slot) }
-        }
         refreshRoles()
     }
 

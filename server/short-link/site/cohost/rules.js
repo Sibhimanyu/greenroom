@@ -797,7 +797,7 @@
   // a `thumbRev` that bumps with each new picture), else a labelled placeholder that says why there is no picture.
   Rules.PRES_NONE = "No presenter yet";
   Rules.PRES_WAITING = "Waiting for the picture";
-  Rules.PRES_STANDBY = "Standing by";
+  Rules.PRES_STANDBY = "Standby \u00B7 not in the recording";
   // Which presenter cards draw the Mac's live picture: a presenter card that is not standing by (the Mac's picture is the on-air one).
   Rules.cardShowsLive = (c) => !!(c && c.isPresenter && c.standby !== true);
   Rules.cardSub = (c) => (c.onAir ? "Showing" : c.isPresenter ? (c.standby === true ? "Connected" : "Live from the presenter") : "Slide");

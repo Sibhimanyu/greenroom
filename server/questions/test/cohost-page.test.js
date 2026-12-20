@@ -891,7 +891,7 @@ test('hot switch: only a presenter card that is not standing by shows the live p
   assert.strictEqual(R.cardShowsLive({ id: 'slide1' }), false);
   const sb = R.presenterThumb(st, { isPresenter: true, standby: true, thumb: 'presenter', thumbRev: 3 });
   assert.strictEqual(sb.has, false);
-  assert.strictEqual(sb.label, 'Standing by');
+  assert.strictEqual(sb.label, 'Standby \u00B7 not in the recording');
   assert.strictEqual(R.presenterThumb(st, { isPresenter: true, thumb: 'presenter', thumbRev: 3 }).has, true);
   assert.strictEqual(R.cardSub({ isPresenter: true, standby: true }), 'Connected');
   assert.strictEqual(R.cardSub({ isPresenter: true }), 'Live from the presenter');

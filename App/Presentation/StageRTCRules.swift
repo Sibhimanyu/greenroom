@@ -374,6 +374,9 @@ enum StageControlMessage: Equatable {
     case room(lost: Bool)
     /// S27: the presenter's capture went quiet (a hidden window: the track `mute`d) or is back: `{"type":"quiet","on":true|false}`.
     case quiet(on: Bool)
+    /// B (owner 2026-12-20): the shared display went away (unplugged, the capture ended or muted) or is back: `{"type":"screen","state":"none"|"live"}`.
+    /// `none` makes the screen slot black at once, in the recording and on the Projector; `live` lets frames through again.
+    case screen(live: Bool)
     /// How the page shares (`kind`: greenroomTab, otherTab, screen, pdf, none); see `CardOwnerRules`.
     case share(CardOwnerRules.ShareKind)
     /// What the page's encoder is doing (every 5 s while it sends video).
@@ -408,6 +411,12 @@ enum StageControlMessage: Equatable {
             switch obj["state"] as? String {
             case "lost": return .room(lost: true)
             case "ok": return .room(lost: false)
+            default: return .unknown
+            }
+        case "screen":
+            switch obj["state"] as? String {
+            case "none": return .screen(live: false)
+            case "live": return .screen(live: true)
             default: return .unknown
             }
         case "quiet":

@@ -150,11 +150,12 @@
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, sigQueue = Promise.resolve(), pendingIce = [], haveRemote = false;
   let pc = null, videoTx = null, chan = { control: null, video: null, still: null, probe: null }, controlOpen = false;
   // The Projector, as the Mac's `caps` says it (S27): what the page acts on is `pdb.eff`, which moves only after the same caps held 2 s.
+  let screenSent = "live", listedAtStart = false, screenTimer = 0;   // B: the shared screen's state told to the Mac
   let pdb = Rules.debounceCaps(null, null, 0), pdbTimer = 0, capsKnown = false, soLive = false, backUntil = 0, trackQuiet = false;
   let demoRole = "";
   // S29: which flow the Mac says this is (share | room), known before any step. null = not said yet: the page shows "Getting ready", never a step.
   let mdb = Rules.modeStart(), modeGaveUp = false, modeWaitTimer = 0, capsAsk = { n: 0, at: 0, timer: 0 };
-  let standby = false, roleKnown = false;          // hot switch (several presenters): the Mac's `caps.standby` (boolean only when the Mac draws the room screen)
+  let standby = false, roleKnown = false, roleNote = "";          // hot switch (several presenters): the Mac's `caps.standby` (boolean only when the Mac draws the room screen)
   let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its Projector is open) / the connection check's verdict (S18)
   let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
   let macDataVideo = false, dataVideoOK = true;   // the Mac said it can decode the data path / it said it cannot (until the page reloads)
@@ -641,6 +642,7 @@
       if (scr === "connect") showConnect("live");
       macDataVideo = !!m.videoData; macStill = !!m.still; macCheck = !!m.check;
       const wasStandby = standby, wasKnown = roleKnown; roleKnown = typeof m.standby === "boolean"; standby = m.standby === true;
+      if (wasKnown && roleKnown && standby !== wasStandby) roleNote = Rules.roleChangeLine(wasStandby ? "standby" : "onair", standby ? "standby" : "onair");
       if (standby !== wasStandby) standbyChanged(); if (roleKnown !== wasKnown || standby !== wasStandby) render();
       const before = targetFps(); macFps = (m.fps | 0) >= 60 ? 60 : 30; if (targetFps() !== before) fpsChanged(before);   // live: the Projector opened or closed
       if (macDataVideo && mode && presenting && stream && !dv) startVideo();
@@ -661,7 +663,7 @@
 
   // The session is over for good (the Mac or another presenter ended it, or the code died): back to the code screen.
   function endSession(message, quiet) {
-    ended = true; connGen++; clearTimeout(retryTimer); capsKnown = false; mdb = Rules.modeStart(); modeGaveUp = false; clearTimeout(modeWaitTimer); modeWaitTimer = 0; clearTimeout(capsAsk.timer); standby = false; roleKnown = false; pdb = Rules.debounceCaps(null, null, 0); clearTimeout(pdbTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
+    ended = true; connGen++; clearTimeout(retryTimer); capsKnown = false; mdb = Rules.modeStart(); modeGaveUp = false; clearTimeout(modeWaitTimer); modeWaitTimer = 0; clearTimeout(capsAsk.timer); standby = false; roleKnown = false; roleNote = ""; pdb = Rules.debounceCaps(null, null, 0); clearTimeout(pdbTimer); blocked = false; blockedCode = ""; vanishedUntil = 0;
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
@@ -778,7 +780,7 @@
     stopCapture();
     leaveFullscreen();
     clearOverlays();
-    soLive = false; trackQuiet = false; backUntil = 0;
+    soLive = false; trackQuiet = false; backUntil = 0; screenWatchStop();
     surface = ""; wasLive = false; wasLost = false; tried = []; targetIdx = -1; asked = null; roomSent = "ok";
   }
   // The end of the session: forget everything.
@@ -979,6 +981,7 @@
   function dvFrame(d, frame) {
     try {
       if (d.stopped || dv !== d) return;
+      if (d.blank) return;   // the shared display is gone: a frozen capture must not keep sending its old picture
       if (!d.sawFrame) { d.sawFrame = true; tMark("firstFrame"); }
       stillObserve(frame, frame.displayWidth, frame.displayHeight);
       keepFrame(d, frame);
@@ -988,11 +991,12 @@
   // The newest captured frame is kept (a clone), so a key frame can be made at once when the screen is still: a capture of a
   // still window sends no frames for seconds, and the Mac's key frame request (or the 2 s key) would wait for the next one.
   function keepFrame(d, frame) {
+    if (d.blank) return;
     try { const c = frame.clone(); if (d.last) d.last.close(); d.last = c; d.lastAt = performance.now(); } catch (_) {}
   }
   // Encodes the kept frame as a key frame now (a fresh timestamp; the picture is the same).
   function encodeKept(d) {
-    if (!d.last || d.stopped || dv !== d) return;
+    if (!d.last || d.stopped || dv !== d || d.blank) return;
     let f = null;
     try { f = new VideoFrame(d.last, { timestamp: Math.round(performance.now() * 1000) }); dvEncode(d, f, true); }
     catch (e) { dvFail("encode failed: " + (e && e.message)); } finally { if (f) f.close(); }
@@ -1214,7 +1218,8 @@
     el.liveStatus.hidden = !(step === "live" || step === "go" || step === "confirm" || step === "plive");
     { const rs = demoRole || (roleKnown ? (standby ? "standby" : "onair") : ""), rw = Rules.roleWords(rs);   // hot switch: only when the Mac says so
       el.roleBadge.hidden = !rw.badge || el.liveStatus.hidden; el.roleBadge.textContent = rw.badge; el.roleBadge.dataset.role = rs;
-      el.roleLine.hidden = !rw.line || el.liveStatus.hidden; el.roleLine.textContent = rw.line; }
+      const line = roleNote && rs ? roleNote : rw.line;   // the switch's own words stay until the next change
+      el.roleLine.hidden = !line || el.liveStatus.hidden; el.roleLine.textContent = line; }
     const ctlWanted = !!(presenting && mode === "room" && (step === "go" || step === "lost" || step === "confirm"));
     const ctlMine = ctlWanted && !ctlIsOpen() && controller() === "controls";
     el.ctlBtn.hidden = !ctlMine; el.ctlNote.hidden = !(ctlMine && ctl.blocked);
@@ -1270,6 +1275,30 @@
   window.addEventListener("resize", () => layoutScene());
   new MutationObserver(() => layoutScene()).observe(el.stepBtn, { attributes: true, attributeFilter: ["aria-busy"] });
   el.fixBtn.addEventListener("click", () => { if (el.pic.dataset.fix === "1") delete el.pic.dataset.fix; else el.pic.dataset.fix = "1"; el.fixBtn.textContent = el.pic.dataset.fix === "1" ? "Hide" : "Show me where"; layoutScene(); });
+  // B: the shared screen going away (the capture ended or muted, or its display is unplugged) is told to the Mac at once as
+  // {"type":"screen","state":"none"} and the kept picture is dropped, so the recording and the room screen go black instead of keeping
+  // the last slide; {"state":"live"} when it is back. A still slide on a display that is there is not "gone": it keeps its key frames.
+  function screenWatchStart(track) {
+    screenSent = "live"; clearInterval(screenTimer);
+    listedAtStart = Rules.screenListed(track.getSettings && track.getSettings(), plainScreens()) && !!(details && screensOf().length);
+    screenTimer = setInterval(screenCheck, 1000);
+  }
+  function screenWatchStop() { clearInterval(screenTimer); screenTimer = 0; screenSent = "live"; }
+  function screenCheck() {
+    if (!stream || mode !== "room" || !presenting) return;
+    const track = stream.getVideoTracks()[0]; if (!track) return;
+    const state = Rules.screenState({ ended: track.readyState !== "live", muted: track.muted === true, listedAtStart,
+      listedNow: Rules.screenListed(track.getSettings && track.getSettings(), plainScreens()) });
+    if (state === screenSent) return;
+    if (!sendControl(Rules.screenMessage(state))) return;   // not sent (the link is down): asked again on the next tick
+    screenSent = state;
+    if (dv && !dv.stopped) {
+      if (state === "none") { dv.blank = true; try { if (dv.last) dv.last.close(); } catch (_) {} dv.last = null; }
+      else { dv.blank = false; dv.forceKey = true; }
+    }
+    console.info("greenroom: screen", state);
+  }
+  try { window.screen.addEventListener("change", () => screenCheck()); } catch (_) {}
   // Tell the Mac when the big screen loses the slides, and when it has them again.
   function syncRoom(step) {
     if (!wasLive || mode !== "room" || soLive) return;
@@ -1282,7 +1311,7 @@
   // The screen list: loaded when the permission is already given, or from the click on "Allow screens".
   function adoptDetails(d) {
     details = d; permState = "granted";
-    try { d.addEventListener("screenschange", () => { enforceRoom(); render(); }); d.addEventListener("currentscreenchange", () => { enforceRoom(); render(); }); } catch (_) {}
+    try { d.addEventListener("screenschange", () => { enforceRoom(); screenCheck(); render(); }); d.addEventListener("currentscreenchange", () => { enforceRoom(); render(); }); } catch (_) {}
     render();
   }
   if (hasScreenDetails && navigator.permissions && navigator.permissions.query) {
@@ -1456,8 +1485,9 @@
       stream = s; surface = so ? ((track.getSettings() || {}).displaySurface || "") : "monitor"; trackQuiet = false; regrabTries = 0; tShare(); tMark("picked"); mode = "room"; presenting = true; stopped = false;
       track.addEventListener("ended", () => { if (stream === s && mode === "room") stopPresenting(""); });   // the browser's "Stop sharing", or the shared window or screen went away
       // A hidden or minimised window may stop its frames while the track lives: the Mac shows the calm card after 3 s and tells the crew after 10 s.
-      track.addEventListener("mute", () => { if (stream !== s) return; trackQuiet = true; sendControl({ type: "quiet", on: true }); render(); });
-      track.addEventListener("unmute", () => { if (stream !== s) return; trackQuiet = false; sendControl({ type: "quiet", on: false }); render(); });
+      track.addEventListener("mute", () => { if (stream !== s) return; trackQuiet = true; sendControl({ type: "quiet", on: true }); screenCheck(); render(); });
+      track.addEventListener("unmute", () => { if (stream !== s) return; trackQuiet = false; sendControl({ type: "quiet", on: false }); screenCheck(); render(); });
+      screenWatchStart(track);
       el.roomVideo.srcObject = s; el.roomVideo.muted = true;   // plays on the big screen only; hidden here, so there is no mirror
       try { const p = el.roomVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
       cropBegin();

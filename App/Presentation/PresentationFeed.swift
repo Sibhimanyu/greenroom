@@ -119,7 +119,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// The slot's picture while no presenter has shared yet (stage-mode S2.6), made once.
-    private static let quietCard: CIImage? = StageCardDrawing.statusCard(.waiting)
+    /// Owner 2026-12-20: a quiet capture is black on the room screen, not a calm card (nor the held picture).
+    private static let quietCard: CIImage? = blackSlot
+    /// What the slot looks like under every status card (`PresentationRules.slotLook`): plain black at the slot's size.
+    private static let blackSlot: CIImage? = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: PresentationRules.statusCardSize))
     private static let noPresenterCard: CIImage? = StageCardDrawing.noPresenterCard()
 
     /// Under the lock. The question and join cards are on top of WHATEVER the slot holds (owner, 2026-12-16: "those are
@@ -440,6 +443,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
     var quietNote: String? {
         lock.lock(); defer { lock.unlock() }
+        if statusCardKind == .blank { return PresentationRules.noScreenLine }
         return ProjectorStateRules.quietNote(quietFor: quietSince.map { Self.now() - $0 })
     }
 
@@ -580,9 +584,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     private func showCard(_ kind: PresentationRules.StatusCard) {
         lock.lock()
-        guard image != nil, statusCardKind != kind else { lock.unlock(); return }
+        guard image != nil || kind == .blank, statusCardKind != kind else { lock.unlock(); return }
         lock.unlock()
-        guard let card = StageCardDrawing.statusCard(kind) else { return }
+        guard let card = Self.blackSlot else { return }   // `PresentationRules.slotLook(for:)` is black for every card; the words go to the console
         lock.lock()
         statusCard = card; statusCardKind = kind; seq &+= 1
         lock.unlock()
@@ -592,8 +596,22 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         case .stopped: publish(.stopped)
         case .waiting: publish(.waiting)
         case .disconnected: publish(.disconnected)
+        case .blank: break   // the status stays; the console's line says nothing is showing (`nothingShowing`)
         }
     }
+
+    /// B (stage-webrtc S29.9): the page says the shared display went away (`none`) or is back (`live`). `none`: black at once (a status
+    /// card of black over the old picture, the still and the quiet clock gone, frames held back, so a frozen capture cannot bring the
+    /// slide back). `live`: frames flow again; the black stays until the first new frame is drawn. A slide the Mac drew is not the capture.
+    func presenterScreen(live: Bool) {
+        if live { lock.lock(); videoHeld = false; lock.unlock(); return }
+        lock.lock(); let drawn = slideDrawn; lock.unlock()
+        guard !drawn else { return }
+        presenterQuiet(on: false); holdVideo(); showCard(.blank)
+    }
+
+    /// The console's line while the presenter's screen is not showing (nil otherwise).
+    var nothingShowing: Bool { lock.lock(); defer { lock.unlock() }; return statusCardKind == .blank }
 
     /// ICE dropped for a moment while a picture was up: the slot shows the "reconnecting" card instead of holding the last frame
     /// (S18.5). Video is not held: if frames still arrive, the next one takes the card away.

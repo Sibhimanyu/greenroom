@@ -1533,3 +1533,28 @@ test('S29 an old Mac without `mode` still works through `projector`', () => {
   assert.strictEqual(Rules.modeWaiting({ mode: null, projector: false }), false);
   assert.strictEqual(Rules.setupStep(waitIn({ projector: true, waiting: false })), 'pshare');
 });
+
+test('hot switch: the page says what a switch did, in the rules words', () => {
+  assert.strictEqual(Rules.roleChangeLine('onair', 'standby'), 'You’re off the room screen now.');
+  assert.strictEqual(Rules.roleChangeLine('standby', 'onair'), 'You’re in the recording.');
+  assert.strictEqual(Rules.roleChangeLine('standby', 'standby'), '');
+  assert.strictEqual(Rules.roleChangeLine('', 'onair'), '');
+});
+
+test('screen gone (B): ended, muted or a vanished display say none; a still slide on a display that is there says live', () => {
+  const S = Rules.screenState;
+  assert.strictEqual(S({}), 'live');
+  assert.strictEqual(S({ ended: true }), 'none');
+  assert.strictEqual(S({ muted: true }), 'none');
+  assert.strictEqual(S({ listedAtStart: true, listedNow: false }), 'none');
+  assert.strictEqual(S({ listedAtStart: true, listedNow: true }), 'live');
+  assert.strictEqual(S({ listedAtStart: false, listedNow: false }), 'live', 'a display never matched cannot be called gone');
+  assert.deepStrictEqual(Rules.screenMessage('none'), { type: 'screen', state: 'none' });
+  assert.deepStrictEqual(Rules.screenMessage('live'), { type: 'screen', state: 'live' });
+  assert.deepStrictEqual(Rules.screenMessage('x'), { type: 'screen', state: 'live' });
+  const sc = (w, h) => ({ width: w, height: h });
+  assert.strictEqual(Rules.screenListed({ width: 3024, height: 1964 }, [sc(1512, 982), sc(1920, 1080)]), true);
+  assert.strictEqual(Rules.screenListed({ width: 3024, height: 1964 }, [sc(1920, 1080)]), false);
+  assert.strictEqual(Rules.screenListed({}, [sc(1920, 1080)]), true);
+  assert.strictEqual(Rules.screenListed({ width: 100, height: 100 }, []), true);
+});

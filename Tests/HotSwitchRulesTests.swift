@@ -13,65 +13,58 @@ final class HotSwitchRulesTests: XCTestCase {
         for bad in ["host", "hop", "presenter0", "presenter1", "presenter5", "presenterX", ""] { XCTAssertNil(R.slot(role: bad), bad) }
     }
 
-    func testSeveralOnlyWhileThisMacDrawsTheRoomScreen() {
-        XCTAssertFalse(R.allowsSeveral(place: .presenterLaptop))
-        XCTAssertTrue(R.allowsSeveral(place: .thisMac))
-        XCTAssertTrue(R.allowsSeveral(place: .hopDevice))
+    func testSeveralInEveryRoomScreenMode() {
+        for place in [HopRules.Place.presenterLaptop, .thisMac, .hopDevice] { XCTAssertTrue(R.allowsSeveral(place: place)) }
     }
 
-    func testAllowTakesTheLowestFreeSlotOrNoneWhenFull() {
+    func testAllowTakesTheLowestFreeSlotAndStandsByInEveryMode() {
         XCTAssertEqual(R.slotForAllow(place: .thisMac, occupied: []), 1)
         XCTAssertEqual(R.slotForAllow(place: .thisMac, occupied: [1, 3]), 2)
         XCTAssertEqual(R.slotForAllow(place: .hopDevice, occupied: [1, 2, 3]), 4)
         XCTAssertNil(R.slotForAllow(place: .thisMac, occupied: [1, 2, 3, 4]))
-        XCTAssertEqual(R.slotForAllow(place: .presenterLaptop, occupied: [1]), 1, "the laptop mode replaces slot 1, as always")
-        XCTAssertEqual(R.slotForAllow(place: .presenterLaptop, occupied: [1, 2]), 1)
+        XCTAssertEqual(R.slotForAllow(place: .presenterLaptop, occupied: [1]), 2, "the laptop mode no longer replaces slot 1")
+        XCTAssertNil(R.slotForAllow(place: .presenterLaptop, occupied: [1, 2, 3, 4]))
+        XCTAssertEqual(R.onAirAfterJoin(current: 1, joined: 2, others: [1]), 1, "the second one stands by; nothing switches by itself")
     }
 
-    func testTheAllowButtonSaysWhichSlotOnlyWhenItMatters() {
+    func testAllowTitleSaysTheSlotWhenItMatters() {
         XCTAssertEqual(R.allowTitle(place: .thisMac, occupied: []), "Allow")
         XCTAssertEqual(R.allowTitle(place: .thisMac, occupied: [1]), "Allow as presenter 2")
-        XCTAssertEqual(R.allowTitle(place: .presenterLaptop, occupied: [1]), "Allow")
+        XCTAssertEqual(R.allowTitle(place: .presenterLaptop, occupied: [1]), "Allow as presenter 2")
         XCTAssertEqual(R.allowTitle(place: .thisMac, occupied: [1, 2, 3, 4]), R.fullTitle)
     }
 
-    func testTheFirstPresenterGoesOnAirAndLaterOnesStandBy() {
+    func testOnAirAfterJoinLeaveAndPick() {
         XCTAssertEqual(R.onAirAfterJoin(current: nil, joined: 1, others: []), 1)
-        XCTAssertEqual(R.onAirAfterJoin(current: 1, joined: 2, others: [1]), 1)
         XCTAssertEqual(R.onAirAfterJoin(current: 2, joined: 2, others: [1, 2]), 2, "the one on air reloading stays on air")
-    }
-
-    func testNobodyIsPutOnAirByThemselvesWhenOthersWait() {
         XCTAssertNil(R.onAirAfterJoin(current: nil, joined: 3, others: [2]), "the on-air one left; the host picks")
         XCTAssertEqual(R.onAirAfterJoin(current: nil, joined: 2, others: [2]), 2, "the only one back from a reload")
-    }
-
-    func testTheOnAirOneLeavingLeavesNobodyOnAir() {
         XCTAssertNil(R.onAirAfterLeave(current: 1, left: 1))
         XCTAssertEqual(R.onAirAfterLeave(current: 1, left: 2), 1)
         XCTAssertNil(R.onAirAfterLeave(current: nil, left: 2))
-    }
-
-    func testPickingPutsAPresenterOnAirOnlyIfItIsIn() {
         XCTAssertEqual(R.onAirAfterPick(current: 1, picked: 3, inRoom: [1, 3]), 3)
         XCTAssertEqual(R.onAirAfterPick(current: 1, picked: 4, inRoom: [1, 3]), 1)
         XCTAssertEqual(R.onAirAfterPick(current: nil, picked: 3, inRoom: [3]), 3)
     }
 
-    func testCapsStandbyIsLeftOutForTheLaptopAndSaysItForTheOthers() {
-        XCTAssertNil(R.standbyFlag(slot: 1, onAir: 1, place: .presenterLaptop))
+    func testCapsStandbyIsAlwaysSaid() {
+        XCTAssertEqual(R.standbyFlag(slot: 1, onAir: 1, place: .presenterLaptop), false)
+        XCTAssertEqual(R.standbyFlag(slot: 2, onAir: 1, place: .presenterLaptop), true)
         XCTAssertEqual(R.standbyFlag(slot: 1, onAir: 1, place: .thisMac), false)
         XCTAssertEqual(R.standbyFlag(slot: 2, onAir: 1, place: .hopDevice), true)
         XCTAssertEqual(R.standbyFlag(slot: 2, onAir: nil, place: .thisMac), true, "nobody on air: everyone stands by")
     }
 
-    func testBackToTheLaptopKeepsTheOnAirOneAndEndsTheRest() {
-        XCTAssertEqual(R.cutForLaptop(inRoom: [1, 2, 3], onAir: 2), R.Cut(keep: 2, end: [1, 3]))
-        XCTAssertEqual(R.cutForLaptop(inRoom: [2, 3], onAir: nil), R.Cut(keep: 2, end: [3]))
-        XCTAssertEqual(R.cutForLaptop(inRoom: [1], onAir: 1), R.Cut(keep: 1, end: []))
-        XCTAssertEqual(R.cutForLaptop(inRoom: [], onAir: nil), R.Cut(keep: nil, end: []))
-        XCTAssertEqual(R.cutForLaptop(inRoom: [1, 2], onAir: 4), R.Cut(keep: 1, end: [2]), "a stale on-air slot is not kept")
-        XCTAssertTrue(R.roomScreenEndedLine.contains("no longer needed on stage"))
+    func testTheCableHintShowsOnlyForTwoLaptops() {
+        XCTAssertEqual(R.laptopHint(place: .presenterLaptop, presenterCount: 2),
+                       "Two presenters on laptops: the room screen goes dark while cables are swapped. Hop device or This Mac switch without a gap.")
+        XCTAssertNil(R.laptopHint(place: .presenterLaptop, presenterCount: 1))
+        XCTAssertNil(R.laptopHint(place: .thisMac, presenterCount: 3))
+        XCTAssertNil(R.laptopHint(place: .hopDevice, presenterCount: 2))
+    }
+
+    func testStandbyLabelSaysNothingIsInTheRecording() {
+        XCTAssertEqual(R.standingByWord, "Standby \u{00B7} not in the recording")
     }
 
     func testTilesAreInSlotOrderNamedAndOneIsOnAir() {

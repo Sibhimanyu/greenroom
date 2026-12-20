@@ -257,3 +257,19 @@ test('room closed: all four presenters hear bye closed; rotated says rotated', a
     for (const r of rs) { assert.deepStrictEqual(byes(r), [reason]); assert.ok(r.ended); }
   }
 });
+
+test('room mode (the presenter\u2019s laptop) lets a second presenter into slot 2 and leaves slot 1 alone', async () => {
+  const c = await setup();
+  const mode = await c.call('POST', `/${c.code}/mode`, { headers: c.host, body: { mode: 'room' } });
+  assert.strictEqual(mode.status, 200);
+  const p1 = await enter(c, 1), p2 = await enter(c, 2);
+  assert.strictEqual(p1.admit.status, 200); assert.strictEqual(p2.admit.status, 200);
+  assert.strictEqual(await knockState(c, p1), 'allowed');
+  assert.strictEqual(await knockState(c, p2), 'allowed');
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: p2.token } })).body.mode, 'room');
+  const r1 = await open(c, p1), r2 = await open(c, p2);
+  assert.strictEqual((await fromHost(c, 'presenter2', 'answer', { sdp: 'two' })).status, 200);
+  assert.ok(r2.text().includes('"sdp":"two"'));
+  assert.ok(!r1.text().includes('"sdp":"two"'));
+  assert.deepStrictEqual(byes(r1), []);
+});

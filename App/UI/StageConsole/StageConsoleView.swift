@@ -174,6 +174,8 @@ struct StageConsoleModel {
     var questionsNote: String?
     /// "Room screen: on the presenter's laptop" while the presenter plays the picture on the room display.
     var presenterRoomLine: String?
+    /// Two presenters on laptops: the room screen goes dark while cables are swapped (`HotSwitchRules.laptopHint`); nil otherwise.
+    var switchHint: String?
 
     // Notes
     /// Where a note typed now lands ("12:48").
@@ -1027,6 +1029,9 @@ struct StageConsoleContent: View {
             if model.screenOn {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(OwnSlideRules.rowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    if let hint = model.switchHint {
+                        Text(hint).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                    }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(model.slideCards) { card in slideCard(card, width: each) }
@@ -1102,7 +1107,7 @@ struct StageConsoleContent: View {
                     // Hot switch: who feeds the room now and who stands by; the number is the key that picks it.
                     Text("\(slot) \u{00B7} \(card.standby ? HotSwitchRules.standingByWord : HotSwitchRules.onAirWord)")
                         .font(.system(size: 10)).foregroundStyle(card.standby ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.link))
-                        .lineLimit(1)
+                        .lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.center)
                 }
             }
             .padding(6)

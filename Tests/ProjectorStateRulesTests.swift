@@ -73,4 +73,11 @@ final class ProjectorStateRulesTests: XCTestCase {
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"quiet","on":false}"#), .quiet(on: false))
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"quiet"}"#), .unknown)
     }
+
+    func testScreenMessageParses() {
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"screen","state":"none"}"#), .screen(live: false))
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"screen","state":"live"}"#), .screen(live: true))
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"screen","state":"x"}"#), .unknown)
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"screen"}"#), .unknown)
+    }
 }

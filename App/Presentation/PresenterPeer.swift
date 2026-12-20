@@ -56,6 +56,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// that touch the feed (`pendingFeed`), and replays them the moment it goes on air. Set from outside at once, never queued.
     private let onAir = LockedBox<Bool>(true)
     private let lastFrame = LockedBox<CIImage?>(nil)
+    /// The page said its screen is gone (`screen` `none`) and has not said it is back: frames that still arrive are not kept or shown.
+    private let screenGone = LockedBox<Bool>(false)
     private let queue = DispatchQueue(label: "greenroom.stage.rtc", qos: .userInitiated)
     private let work = DispatchQueue(label: "greenroom.stage.rtc.work", qos: .userInitiated)
     private let onSignal: (StageSignal.Payload) -> Void
@@ -186,7 +188,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     // MARK: Hot switch (stage-webrtc S28)
 
-    private enum FeedKey { case hello, stop, room, quiet, share, crop }
+    private enum FeedKey { case hello, stop, room, quiet, screen, share, crop }
     /// What the page said that changes the feed, the newest of each kind, in the order to replay it (queue). `hello` starts a fresh
     /// share and `stop` ends it, so each drops what came before.
     private var pendingFeed: [(key: FeedKey, run: () -> Void)] = []
@@ -209,6 +211,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     /// A decoded picture (either road): kept for the thumbnail and a switch, and handed to the feed only while on air.
     /// The page sends a small slow picture while it stands by, so what is kept is small too.
     fileprivate func deliver(_ frame: CIImage) {
+        if screenGone.load() { return }   // a capture that froze when its display went away may still push its old picture
         lastFrame.store(frame)
         if onAir.load() { PresentationFeed.shared.offerFrame(frame) }
     }
@@ -347,13 +350,18 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         switch StageControlMessage.parse(text) {
         case .goTo(let n): if onAir.load() { work.async { PresentationFeed.shared.goTo(slide: n) } }
         case .hello(let said):
-            mode = said; log("presenter says hello (\(said))")
+            mode = said; screenGone.store(false); log("presenter says hello (\(said))")
             firstPicture.withLock { $0.hello(now: ProcessInfo.processInfo.systemUptime) }
             feedEffect(.hello) { PresentationFeed.shared.presenterHello() }
         case .capsPlease: sendCaps(force: true)   // S29: the page asks on every (re)connect: always answered, nothing is de-duplicated
         case .stop: log("presenter pressed Stop"); feedEffect(.stop) { PresentationFeed.shared.presenterStopped() }
         case .room(let lost): log("room screen \(lost ? "lost the slides" : "has the slides")"); feedEffect(.room) { PresentationFeed.shared.presenterRoom(lost: lost) }
         case .quiet(let on): log("presenter's capture is \(on ? "quiet" : "moving again")"); feedEffect(.quiet) { PresentationFeed.shared.presenterQuiet(on: on) }
+        case .screen(let live):
+            log("presenter's screen is \(live ? "back" : "gone: nothing showing")")
+            screenGone.store(!live)
+            if !live { lastFrame.store(nil) }   // no stand-in for the tile, and none to replay when this one goes on air
+            feedEffect(.screen) { PresentationFeed.shared.presenterScreen(live: live) }
         case .share(let kind): feedEffect(.share) { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
         case .video(let path): setVideoPath(path)

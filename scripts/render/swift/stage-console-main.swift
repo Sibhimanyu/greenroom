@@ -211,10 +211,12 @@ MainActor.assumeIsolated {
         }
         room("laptop", place: .presenterLaptop, display: .none)
         // Hot switch (stage-webrtc S28): three presenters in the Screen row, Marcus on air; the knock card says which slot Allow takes.
-        @MainActor func picker(_ name: String, onAir: Int, ownSlideOnAir: Bool = false) {
+        @MainActor func picker(_ name: String, onAir: Int, ownSlideOnAir: Bool = false, laptop: Bool = false) {
             var m = baseModel()
-            m.hopPlace = .thisMac; m.roomDisplay = .ready; m.projectorWindowOpen = true
-            m.projector = RoomScreenChoice.bar(place: .thisMac, windowOpen: true, display: .ready, link: .off, displayName: "DELL U2720Q")
+            let place: HopRules.Place = laptop ? .presenterLaptop : .thisMac
+            m.hopPlace = place; m.roomDisplay = laptop ? .none : .ready; m.projectorWindowOpen = !laptop
+            m.switchHint = HotSwitchRules.laptopHint(place: place, presenterCount: 3)
+            m.projector = RoomScreenChoice.bar(place: place, windowOpen: !laptop, display: laptop ? .none : .ready, link: .off, displayName: "DELL U2720Q")
             let tiles = HotSwitchRules.tiles([.init(slot: 1, name: "Priya"), .init(slot: 2, name: "Marcus"), .init(slot: 3, name: "Lena")], onAir: onAir)
             m.slideCards = OwnSlideRules.cards([.init(id: "s1", name: "Intro", file: "s1.png")], onAir: ownSlideOnAir ? .init(id: "s1") : nil, presenters: tiles, presenterOnAir: onAir)
             m.presenterImages = [1: sampleScreen(tint: 0.0) ?? sampleScreen()!, 2: sampleScreen(tint: 0.25) ?? sampleScreen()!, 3: sampleScreen(tint: 0.5) ?? sampleScreen()!]
@@ -224,6 +226,7 @@ MainActor.assumeIsolated {
         }
         picker("marcus-on-air", onAir: 2)
         picker("priya-on-air", onAir: 1)
+        picker("laptop-priya-on-air", onAir: 1, laptop: true)
         picker("own-slide-on-air", onAir: 1, ownSlideOnAir: true)
         room("thismac-on", place: .thisMac, display: .ready, open: true)
         room("thismac-off", place: .thisMac, display: .ready)

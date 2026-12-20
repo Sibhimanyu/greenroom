@@ -82,7 +82,7 @@ enum OwnSlideRules {
         var isPresenter: Bool = false
         /// Hot switch (stage-webrtc S28): the presenter slot this card is (1 to 4), nil for the single presenter's card and for slides.
         var slot: Int? = nil
-        /// A presenter who is connected but not the one feeding the recording and the room (its card says "Standing by").
+        /// A presenter who is connected but not the one feeding the recording and the room (its card says "Standby · not in the recording").
         var standby: Bool = false
     }
 

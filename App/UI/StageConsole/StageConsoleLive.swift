@@ -120,12 +120,12 @@ final class StageConsoleFeed: ObservableObject {
         m.layoutEdited = coordinator.stageLayoutIsEdited
         m.screenOn = coordinator.stageLayoutState.screenOn
         m.arrangeItems = coordinator.stageArrangeItems()
-        let several = HotSwitchRules.allowsSeveral(place: HopProjector.shared.place)
         m.slideCards = OwnSlideRules.cards(slides.items, onAir: slides.onAir,
-                                           presenters: several ? HotSwitchRules.tiles(presenterLink.presenters, onAir: presenterLink.onAirSlot) : [],
+                                           presenters: HotSwitchRules.tiles(presenterLink.presenters, onAir: presenterLink.onAirSlot),
                                            presenterOnAir: presenterLink.onAirSlot)
         m.presenterImages = PresenterTiles.shared.images
         m.knockAllowTitle = HotSwitchRules.allowTitle(place: HopProjector.shared.place, occupied: Set(presenterLink.presenters.map(\.slot)))
+        m.switchHint = HotSwitchRules.laptopHint(place: HopProjector.shared.place, presenterCount: presenterLink.presenters.count)
         m.knockAllowBlock = presenterLink.slotForNextAllow == nil ? HotSwitchRules.fullReason : nil
         m.slideThumbnails = slides.thumbnails
         m.presenterThumbnail = PresenterThumbnail.shared.image

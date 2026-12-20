@@ -178,6 +178,14 @@
     if (state === "onair") return { badge: "On air", line: "" };
     return { badge: "", line: "" };
   };
+  // After a hot switch (owner 2026-12-20): what the page says to a presenter whose role just changed, replacing the standby line until the next change.
+  Rules.ROLE_OFF = "You\u2019re off the room screen now.";
+  Rules.ROLE_IN = "You\u2019re in the recording.";
+  Rules.roleChangeLine = function (was, now) {
+    if (was === "onair" && now === "standby") return Rules.ROLE_OFF;
+    if (was === "standby" && now === "onair") return Rules.ROLE_IN;
+    return "";
+  };
   // The standby picture for a source of srcW x srcH: at most 320 wide, even numbers, never larger than the source, shape kept.
   Rules.standbyLevel = function (srcW, srcH) {
     const S = Rules.STANDBY;
@@ -842,6 +850,23 @@
     const exact = shape.filter((i) => Math.round(screens[i].width * scale) === w && Math.round(screens[i].height * scale) === h);
     return exact.length === 1 ? exact[0] : -1;
   };
+  // B (owner 2026-12-20, "what the people see is what the recording should see"): is a screen of the captured shape still in the list?
+  // true when it cannot be told (no size, no list), so only a plain loss says false.
+  Rules.screenListed = function (settings, screens) {
+    const w = settings && settings.width, h = settings && settings.height;
+    if (!(w > 0 && h > 0) || !screens || !screens.length) return true;
+    return screens.some((sc) => sc && sc.width > 0 && sc.height > 0 && Math.abs(sc.width / sc.height - w / h) < 0.01);
+  };
+  // The state the Mac is told on `control` as {"type":"screen","state":...}: "none" when the shared picture is gone (the capture ended or
+  // muted, or the display it shows is no longer listed, which a frozen capture does not report itself), else "live". A display that was
+  // never matched at the start (`listedAtStart` false) cannot be called gone: a wrong "none" blacks out the recording.
+  Rules.screenState = function (o) {
+    o = o || {};
+    if (o.ended || o.muted) return "none";
+    if (o.listedAtStart === true && o.listedNow === false) return "none";
+    return "live";
+  };
+  Rules.screenMessage = function (state) { return { type: "screen", state: state === "none" ? "none" : "live" }; };
   // Two screens of one size and shape cannot be told apart by comparing sizes.
   Rules.sameSize = function (a, b) { return !!a && !!b && a.width > 0 && a.height > 0 && a.width === b.width && a.height === b.height; };
   // What the Mac is told on `control` when the tab loses the big screen (hidden, or left full screen) and when it is back.

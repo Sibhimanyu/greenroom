@@ -39,12 +39,30 @@ enum CrewInviteRules {
         var invites: [Invite] = []
         /// Set when this plan is someone else's and the account is invited to it (role and the owner's name).
         var invitedTo: InvitedTo?
+        /// The person who starts this plan, when the planner picked someone else (own plans: `host:{email,name}`); nil is the planner.
+        var host: Host?
+        /// Set when the account hosts this plan but did not plan it: who planned it. The service lists these under `hosting`.
+        var hostingFor: String?
+        /// The service's own answer to "may this account start it" (hosting plans say `canStart`).
+        var serviceCanStart: Bool?
+    }
+
+    struct Host: Equatable {
+        var email: String
+        var name: String
+        /// The host's name, else their address.
+        var shown: String { name.isEmpty ? email : name }
     }
 
     struct InvitedTo: Equatable {
         var role: String
         var ownerName: String
+        /// `pending` or `joined`.
+        var inviteState: String = "pending"
     }
+
+    /// Starting a plan and making one for the live room carry the web's marker header beside the host key (the owner's rule, 2026-12-20).
+    static let liveHeaders = ["X-Greenroom": "1"]
 
     static let statePlanned = "planned"
     static let stateLive = "live"
@@ -58,10 +76,10 @@ enum CrewInviteRules {
         guard let any = try? JSONSerialization.jsonObject(with: data) else { return nil }
         let list: [Any]
         if let o = any as? [String: Any] {
-            // Plans of other people the account is invited to may come as their own list; each is marked as invited-to.
-            let invited = ((o["invitedTo"] as? [Any]) ?? (o["invited"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(plan(from:)) }
-                .map { p -> Plan in var q = p; if q.invitedTo == nil { q.invitedTo = InvitedTo(role: roleModerator, ownerName: "") }; return q }
-            return (((o["plans"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(plan(from:)) }) + invited
+            // Plans other people made that this account is invited to: `{id (the invite's), title, plannedAt, ownerName, role, state, inviteState}`.
+            let invited = ((o["invitedTo"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(invitedPlan(from:)) }
+            let hosting = ((o["hosting"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(hostingPlan(from:)) }
+            return hosting + (((o["plans"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(plan(from:)) }) + invited
         }
         else if let a = any as? [Any] { list = a }
         else { return nil }
@@ -85,6 +103,7 @@ enum CrewInviteRules {
         let invites = ((o["invites"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(invite(from:)) }
         var plan = Plan(id: id, title: string(o["title"]) ?? "", plannedAt: date(o["plannedAt"] ?? o["planned_at"]) ?? Date(timeIntervalSince1970: 0),
                         state: normalizedState(string(o["state"])), sessionCode: string(o["sessionCode"] ?? o["session_code"]), invites: invites)
+        if let h = o["host"] as? [String: Any], let email = string(h["email"]) { plan.host = Host(email: email.lowercased(), name: string(h["name"]) ?? "") }
         // `invitedTo` as an object ({role, ownerName}) or a flag beside `role` and `ownerName`/`owner`.
         let ownerName: (([String: Any]) -> String) = { string($0["ownerName"] ?? $0["owner_name"] ?? $0["owner"]) ?? "" }
         if let i = o["invitedTo"] as? [String: Any] {
@@ -100,6 +119,21 @@ enum CrewInviteRules {
         let role = string(o["role"]) == roleOperator ? roleOperator : roleModerator
         return Invite(id: id, email: email, role: role, state: string(o["state"]) ?? "pending",
                       mail: string(o["mail"] ?? o["mailState"] ?? o["mail_state"]), link: string(o["link"]), name: string(o["name"]))
+    }
+
+    /// A plan the account hosts but did not plan: `{id, title, plannedAt, state, ownerName, invites, canStart}`.
+    static func hostingPlan(from o: [String: Any]) -> Plan? {
+        guard var p = plan(from: o) else { return nil }
+        p.hostingFor = string(o["ownerName"] ?? o["owner_name"]) ?? ""
+        p.serviceCanStart = o["canStart"] as? Bool
+        return p
+    }
+
+    static func invitedPlan(from o: [String: Any]) -> Plan? {
+        guard var p = plan(from: o) else { return nil }
+        p.invitedTo = InvitedTo(role: string(o["role"]) == roleOperator ? roleOperator : roleModerator,
+                                ownerName: string(o["ownerName"] ?? o["owner_name"]) ?? "", inviteState: string(o["inviteState"]) ?? "pending")
+        return p
     }
 
     /// The service says `canceled`; `cancelled` is read the same.
@@ -131,12 +165,42 @@ enum CrewInviteRules {
     // MARK: Which plans to offer at Start
 
     /// Plans the Mac may start or edit: the account's own. Plans it is invited to are read-only.
-    static func ownPlans(_ plans: [Plan]) -> [Plan] { plans.filter { $0.invitedTo == nil } }
+    static func ownPlans(_ plans: [Plan]) -> [Plan] { plans.filter { $0.invitedTo == nil && $0.hostingFor == nil } }
+
+    /// May this account start the plan? Its own, when the planner is the host (no host picked, or this account); or one it hosts. Never a plan
+    /// it is only invited to, and never one that has begun.
+    static func canStart(_ p: Plan, me: String?) -> Bool {
+        guard p.state == statePlanned, p.invitedTo == nil else { return false }
+        if p.hostingFor != nil { return p.serviceCanStart ?? true }
+        guard let host = p.host else { return true }
+        return me != nil && host.email.lowercased() == me!.lowercased()
+    }
+    /// Title, date, host and Cancel belong to the planner, and only before it starts.
+    static func canEdit(_ p: Plan) -> Bool { p.state == statePlanned && p.invitedTo == nil && p.hostingFor == nil }
+    /// The planner and the host both invite, resend and revoke.
+    static func canInvite(_ p: Plan) -> Bool { (p.state == statePlanned || p.state == stateLive) && p.invitedTo == nil }
+    /// Plans this account may start from the Mac.
+    static func startable(_ plans: [Plan], me: String?) -> [Plan] { plans.filter { canStart($0, me: me) } }
+
+    static func hostingLine(_ p: Plan) -> String? {
+        guard let by = p.hostingFor else { return nil }
+        return by.isEmpty ? "You\u{2019}re hosting" : "You\u{2019}re hosting \u{00B7} scheduled by \(by)"
+    }
+    /// "Host: Meera" on the planner's own card when someone else hosts.
+    static func hostLine(_ p: Plan, me: String?) -> String? {
+        guard p.hostingFor == nil, p.invitedTo == nil, let h = p.host else { return nil }
+        return h.email.lowercased() == (me ?? "").lowercased() ? nil : "Host: \(h.shown)"
+    }
+    /// What stands where Start would be, when the host is someone else.
+    static func startsElsewhere(_ p: Plan, me: String?) -> String? {
+        guard p.state == statePlanned, p.hostingFor == nil, p.invitedTo == nil, let h = p.host, !canStart(p, me: me) else { return nil }
+        return "\(h.shown) starts this on their own Mac"
+    }
 
     /// Plans that are still to be run and fall from 12 hours ago to 24 hours ahead, soonest first.
-    static func todayPlans(_ plans: [Plan], now: Date) -> [Plan] {
+    static func todayPlans(_ plans: [Plan], now: Date, me: String? = nil) -> [Plan] {
         let from = now.addingTimeInterval(-12 * 3600), to = now.addingTimeInterval(24 * 3600)
-        return ownPlans(plans).filter { $0.state == statePlanned && $0.plannedAt >= from && $0.plannedAt <= to }
+        return startable(plans, me: me).filter { $0.state == statePlanned && $0.plannedAt >= from && $0.plannedAt <= to }
             .sorted { $0.plannedAt < $1.plannedAt }
     }
 
@@ -273,21 +337,27 @@ enum CrewInviteRules {
 
     // MARK: Plans: words
 
-    static let planTitle = "Plan a session"
-    static let planHelp = "Pick a title and a day, and invite the people who will run it. At Start, Greenroom offers the plan."
+    static let planTitle = "Schedule a session"
+    static let planHelp = "Pick a title and a day, and invite the people who will run it. At Start, Greenroom offers the scheduled session."
+    static let hostLabel = "Host"
+    static let hostYou = "You"
+    static let hostSomeone = "Someone else"
+    static let hostPlaceholder = "host@zoho.com"
+    static let hostHelp = "The host starts the session on their own Mac. You can still invite people."
+    static let hostBadLine = "That is not an email address."
     static let titleLabel = "Title"
     static let titlePlaceholder = "Friday review"
     static let whenLabel = "When"
-    static let savePlanTitle = "Save plan"
+    static let savePlanTitle = "Save"
     static let planNeedsTitle = "Give it a title."
-    static let offerTitle = "Start a planned session?"
-    static let withoutPlanTitle = "Without a plan"
-    static let withoutPlanHelp = "Starts a plain session. Nobody is invited from a plan."
-    static let startPlanHelp = "The people invited to this plan can walk in when you start."
+    static let offerTitle = "Start a scheduled session?"
+    static let withoutPlanTitle = "Without a scheduled session"
+    static let withoutPlanHelp = "Starts a plain session. Nobody is invited from a scheduled one."
+    static let startPlanHelp = "The people invited to this session can walk in when you start."
     static func startPlanTitle(_ p: Plan) -> String { "Start \(p.title.isEmpty ? "this session" : p.title)" }
-    static let plannedHeader = "Planned"
-    static let cancelPlanTitle = "Cancel plan"
-    static let noPlans = "No planned sessions."
+    static let plannedHeader = "Scheduled"
+    static let cancelPlanTitle = "Cancel session"
+    static let noPlans = "No scheduled sessions."
 
     /// A plan's title for the live room, when the host invites with no plan: the session's own name, else a plain one.
     static func livePlanTitle(sessionName: String?) -> String {
@@ -321,8 +391,11 @@ enum CrewInviteRules {
 
     private static func json(_ o: [String: Any]) -> Data? { try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) }
 
-    static func createPlanBody(title: String, at: Date) -> Data? {
-        json(["title": String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)), "plannedAt": Int((at.timeIntervalSince1970 * 1000).rounded())])
+    static func createPlanBody(title: String, at: Date, host: String? = nil) -> Data? {
+        var o: [String: Any] = ["title": String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)), "plannedAt": Int((at.timeIntervalSince1970 * 1000).rounded())]
+        // UNVERIFIED until the service's rules I34+ are on the branch: the body mirrors the answer's `host:{email}`.
+        if let host, isEmail(host) { o["host"] = ["email": host.lowercased()] }
+        return json(o)
     }
     static func renameBody(title: String, at: Date) -> Data? { createPlanBody(title: title, at: at) }
     /// The live-console invite: create the plan and bind it to this room in one call (the host key goes in the header).

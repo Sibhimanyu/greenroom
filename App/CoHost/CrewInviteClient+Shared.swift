@@ -8,5 +8,6 @@
 import Foundation
 
 extension CrewInviteClient {
-    static let shared = CrewInviteClient(service: AccountStore.shared.service, isSignedIn: { AccountStore.shared.isSignedIn })
+    static let shared = CrewInviteClient(service: AccountStore.shared.service, isSignedIn: { AccountStore.shared.isSignedIn },
+                                           email: { AccountStore.shared.profile?.email })
 }

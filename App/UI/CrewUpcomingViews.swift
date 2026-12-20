@@ -29,7 +29,7 @@ struct InviteeAvatars: View {
     let invites: [CrewInvite]
     var body: some View {
         let shown = CrewInviteRules.active(invites)
-        HStack(spacing: -4) {
+        HStack(spacing: -1) {
             ForEach(shown.prefix(5)) { i in
                 let initial = String((i.name ?? i.email).first.map { String($0) }?.uppercased() ?? "?")
                 Text(initial).font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary)
@@ -66,6 +66,8 @@ private struct UpcomingTextButton: View {
 struct UpcomingRow: View {
     let plan: CrewPlan
     let now: Date
+    /// This account's address (who hosts is read against it).
+    var me: String?
     var showsInvitees = true
     let start: () -> Void
     let edit: () -> Void
@@ -77,12 +79,17 @@ struct UpcomingRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(plan.title.isEmpty ? "Untitled session" : plan.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(CrewInviteRules.dateLine(plan.plannedAt, now: now)).font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text("\u{00B7}").font(.system(size: 11)).foregroundStyle(.secondary)
+                    // "Tomorrow, 9:56 AM" already is the date and time: said once.
+                    if !PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state).hasPrefix("Tomorrow,") {
+                        Text(CrewInviteRules.dateLine(plan.plannedAt, now: now)).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("\u{00B7}").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
                     CountdownText(plan: plan, now: now)
                 }
                 .lineLimit(1)
-                if let line = CrewUpcomingRules.invitedLine(plan) {
+                if let line = CrewUpcomingRules.invitedLine(plan) ?? CrewInviteRules.hostingLine(plan) {
+                    Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                } else if let line = CrewInviteRules.startsElsewhere(plan, me: me) ?? CrewInviteRules.hostLine(plan, me: me) {
                     Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 } else if showsInvitees {
                     if plan.invites.isEmpty { Text(CrewInviteRules.invitedCount(plan)).font(.system(size: 11)).foregroundStyle(.secondary) }
@@ -90,19 +97,15 @@ struct UpcomingRow: View {
                 }
             }
             Spacer(minLength: 8)
-            if CrewUpcomingRules.canStart(plan) {
-                HStack(spacing: 12) {
-                    UpcomingTextButton(title: CrewUpcomingRules.editTitle, action: edit)
-                    UpcomingTextButton(title: CrewUpcomingRules.inviteTitle, action: invite)
-                    Button(CrewUpcomingRules.startTitle, action: start)
-                        .buttonStyle(.borderedProminent).tint(Brand.buttonFill).controlSize(.small)
-                }
-            } else if CrewUpcomingRules.canOpenCrewPage(plan) {
+            if CrewUpcomingRules.canOpenCrewPage(plan) {
                 UpcomingTextButton(title: CrewUpcomingRules.openCrewPageTitle, action: openCrew)
-            } else if plan.invitedTo == nil && plan.state == "planned" {
+            } else {
                 HStack(spacing: 12) {
-                    UpcomingTextButton(title: CrewUpcomingRules.editTitle, action: edit)
-                    UpcomingTextButton(title: CrewUpcomingRules.inviteTitle, action: invite)
+                    if CrewInviteRules.canEdit(plan) { UpcomingTextButton(title: CrewUpcomingRules.editTitle, action: edit) }
+                    if CrewInviteRules.canInvite(plan) { UpcomingTextButton(title: CrewUpcomingRules.inviteTitle, action: invite) }
+                    if CrewUpcomingRules.canStart(plan, me: me) {
+                        Button(CrewUpcomingRules.startTitle, action: start).buttonStyle(.borderedProminent).tint(Brand.buttonFill).controlSize(.small)
+                    }
                 }
             }
         }
@@ -114,6 +117,7 @@ struct UpcomingRow: View {
 
 struct UpcomingCard: View {
     let plans: [CrewPlan]
+    var me: String?
     /// Fixed for the render; nil ticks every 30 seconds.
     var now: Date?
     let start: (CrewPlan) -> Void
@@ -132,7 +136,7 @@ struct UpcomingCard: View {
             Text(CrewUpcomingRules.upcomingTitle.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
                 .foregroundStyle(.secondary).frame(height: CrewUpcomingRules.headerHeight - CrewUpcomingRules.rowGap, alignment: .top)
             ForEach(plans.prefix(CrewUpcomingRules.maxOnHome)) { plan in
-                UpcomingRow(plan: plan, now: now, start: { start(plan) }, edit: { edit(plan) }, invite: { invite(plan) }, openCrew: { openCrew(plan) })
+                UpcomingRow(plan: plan, now: now, me: me, start: { start(plan) }, edit: { edit(plan) }, invite: { invite(plan) }, openCrew: { openCrew(plan) })
             }
         }
         .padding(CrewUpcomingRules.cardPadding)
@@ -147,6 +151,7 @@ struct UpcomingCard: View {
 /// At the top of the Sessions page: every upcoming plan (the missed ones too), the account's own and the ones it is invited to.
 struct UpcomingGroup: View {
     let plans: [CrewPlan]
+    var me: String?
     var now: Date?
     let start: (CrewPlan) -> Void
     let edit: (CrewPlan) -> Void
@@ -165,7 +170,7 @@ struct UpcomingGroup: View {
             VStack(spacing: 0) {
                 ForEach(Array(plans.enumerated()), id: \.element.id) { n, plan in
                     if n > 0 { Divider().opacity(0.5) }
-                    UpcomingRow(plan: plan, now: now, start: { start(plan) }, edit: { edit(plan) }, invite: { invite(plan) }, openCrew: { openCrew(plan) })
+                    UpcomingRow(plan: plan, now: now, me: me, start: { start(plan) }, edit: { edit(plan) }, invite: { invite(plan) }, openCrew: { openCrew(plan) })
                         .padding(.horizontal, 12)
                 }
             }

@@ -222,8 +222,11 @@ struct PlanSessionSheet: View {
     var now = Date()
     @State var title: String
     @State var date: Date
+    /// "You" hosts (blank), or the address of another person.
+    @State var hostText: String
+    @State var someoneElse: Bool
     var composerText = ""
-    let save: (_ title: String, _ date: Date, _ emails: [String], _ role: String) -> Void
+    let save: (_ title: String, _ date: Date, _ host: String?, _ emails: [String], _ role: String) -> Void
     let invite: ([String], String) -> Void
     let copy: (CrewInvite) -> Void
     let resend: (CrewInvite) -> Void
@@ -234,8 +237,8 @@ struct PlanSessionSheet: View {
     let done: () -> Void
 
     init(saved: CrewPlan? = nil, signedIn: Bool, links: [String: String] = [:], problem: String? = nil, notice: String? = nil, busy: Bool = false,
-         copiedID: String? = nil, upcoming: [CrewPlan] = [], now: Date = Date(), title: String = "", date: Date? = nil, composerText: String = "",
-         save: @escaping (String, Date, [String], String) -> Void, invite: @escaping ([String], String) -> Void,
+         copiedID: String? = nil, upcoming: [CrewPlan] = [], now: Date = Date(), title: String = "", date: Date? = nil, host: String = "", composerText: String = "",
+         save: @escaping (String, Date, String?, [String], String) -> Void, invite: @escaping ([String], String) -> Void,
          copy: @escaping (CrewInvite) -> Void, resend: @escaping (CrewInvite) -> Void, revoke: @escaping (CrewInvite) -> Void,
          rename: @escaping (String, Date) -> Void = { _, _ in },
          cancelPlan: @escaping (CrewPlan) -> Void, signIn: @escaping () -> Void, done: @escaping () -> Void) {
@@ -243,6 +246,7 @@ struct PlanSessionSheet: View {
         self.copiedID = copiedID; self.upcoming = upcoming; self.now = now; self.composerText = composerText
         _title = State(initialValue: saved?.title ?? title); _date = State(initialValue: saved?.plannedAt ?? date ?? now.addingTimeInterval(24 * 3600))
         self.rename = rename
+        _hostText = State(initialValue: host); _someoneElse = State(initialValue: !host.isEmpty)
         self.save = save; self.invite = invite; self.copy = copy; self.resend = resend; self.revoke = revoke
         self.cancelPlan = cancelPlan; self.signIn = signIn; self.done = done
     }
@@ -263,6 +267,28 @@ struct PlanSessionSheet: View {
         .frame(width: 460)
     }
 
+    private var hostProblem: Bool { someoneElse && !CrewInviteRules.isEmail(hostText.trimmingCharacters(in: .whitespaces)) }
+
+    /// Host: You (default), or another person by email.
+    private var hostField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text(CrewInviteRules.hostLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Picker("", selection: $someoneElse) {
+                    Text(CrewInviteRules.hostYou).tag(false)
+                    Text(CrewInviteRules.hostSomeone).tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                Spacer(minLength: 0)
+            }
+            if someoneElse {
+                TextField(CrewInviteRules.hostPlaceholder, text: $hostText).textFieldStyle(.greenroom).accessibilityLabel(CrewInviteRules.hostLabel)
+                Text(hostProblem && !hostText.isEmpty ? CrewInviteRules.hostBadLine : CrewInviteRules.hostHelp).font(.system(size: 11))
+                    .foregroundStyle(hostProblem && !hostText.isEmpty ? AnyShapeStyle(Brand.netText) : AnyShapeStyle(.secondary))
+            }
+        }
+    }
+
     private var newBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
@@ -274,9 +300,12 @@ struct PlanSessionSheet: View {
                 DatePicker("", selection: $date).labelsHidden()
                 Spacer(minLength: 0)
             }
+            hostField
             Divider()
-            CrewInviteComposer(busy: busy, blockedReason: title.trimmingCharacters(in: .whitespaces).isEmpty ? CrewInviteRules.planNeedsTitle : nil, sendTitle: CrewInviteRules.savePlanTitle, text: composerText) { emails, role in
-                save(title, date, emails, role)
+            CrewInviteComposer(busy: busy, blockedReason: title.trimmingCharacters(in: .whitespaces).isEmpty ? CrewInviteRules.planNeedsTitle
+                                 : hostProblem ? CrewInviteRules.hostBadLine : nil,
+                               sendTitle: CrewInviteRules.savePlanTitle, text: composerText) { emails, role in
+                save(title, date, someoneElse ? hostText.trimmingCharacters(in: .whitespaces) : nil, emails, role)
             }
             if title.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text(CrewInviteRules.planNeedsTitle).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -301,7 +330,7 @@ struct PlanSessionSheet: View {
 
     private func savedBody(_ plan: CrewPlan) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if plan.state == CrewInviteRules.statePlanned {
+            if CrewInviteRules.canEdit(plan) {
                 VStack(alignment: .leading, spacing: 8) {
                     TextField(CrewInviteRules.titlePlaceholder, text: $title).textFieldStyle(.greenroom).accessibilityLabel(CrewInviteRules.titleLabel)
                     HStack(spacing: 10) {
@@ -316,8 +345,10 @@ struct PlanSessionSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(plan.title).font(.system(size: 14, weight: .semibold))
                     Text(CrewInviteRules.dateLine(plan.plannedAt, now: now)).font(.system(size: 12)).foregroundStyle(.secondary)
+                    if let line = CrewInviteRules.hostingLine(plan) { Text(line).font(.system(size: 11)).foregroundStyle(.secondary) }
                 }
             }
+            if let host = plan.host { Text("Host: \(host.shown)").font(.system(size: 12)).foregroundStyle(.secondary) }
             if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
             if plan.invites.contains(where: CrewInviteRules.needsHandOver) {
@@ -347,7 +378,7 @@ struct CrewStartOffer: View {
             VStack(spacing: 8) {
                 ForEach(plans) { plan in
                     OfferRow(title: CrewInviteRules.startPlanTitle(plan),
-                             detail: CrewInviteRules.dateLine(plan.plannedAt, now: now) + " \u{00B7} " + CrewInviteRules.invitedCount(plan),
+                             detail: CrewInviteRules.dateLine(plan.plannedAt, now: now) + " \u{00B7} " + (CrewInviteRules.hostingLine(plan) ?? CrewInviteRules.invitedCount(plan)),
                              help: CrewInviteRules.startPlanHelp, primary: plan.id == only) { choose(plan) }
                 }
                 OfferRow(title: CrewInviteRules.withoutPlanTitle, detail: nil, help: CrewInviteRules.withoutPlanHelp, primary: false) { choose(nil) }

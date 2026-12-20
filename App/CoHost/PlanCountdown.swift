@@ -14,31 +14,43 @@ enum PlanCountdown {
     /// A plan still startable this long after its time; after it, "Missed".
     static let dueWindow: TimeInterval = 12 * 3600
 
-    /// "In 3 hours", "Tomorrow, 4:00 PM", "Due 20 min ago", "Live now"...
-    static func words(plannedAt: Date, now: Date, state: String, calendar: Calendar = .current, locale: Locale = .current) -> String {
+    /// "In 3 hours", "Tomorrow, 4:00 PM", "Due 20 min ago", "Live now"... A line-for-line copy of the server's `countdown` (plans-rules.js; the
+    /// cases are `server/questions/test/plan-countdown-fixtures.json`). `tzOffsetMin` is JavaScript's `getTimezoneOffset()` (minutes behind UTC);
+    /// the default is this Mac's zone.
+    static func words(plannedAt: Date, now: Date, state: String, tzOffsetMin: Int? = nil) -> String {
         switch state {
         case "live": return "Live now"
         case "ended": return "Ended"
         case "canceled", "cancelled": return "Cancelled"
         default: break
         }
-        let diff = plannedAt.timeIntervalSince(now)
+        let min = 60_000.0, hour = 3_600_000.0, day = 86_400_000.0
+        let nowMs = (now.timeIntervalSince1970 * 1000).rounded(), atMs = (plannedAt.timeIntervalSince1970 * 1000).rounded()
+        let off = Double(tzOffsetMin ?? -(TimeZone.current.secondsFromGMT(for: now) / 60))
+        let diff = atMs - nowMs
+        func dayOf(_ ms: Double) -> Double { ((ms - off * min) / day).rounded(.down) }
         if diff < 0 {
-            let ago = -diff
-            if ago > dueWindow { return "Missed" }
-            let minutes = max(1, Int(ago / 60))
-            return minutes < 60 ? "Due \(minutes) min ago" : "Due \(minutes / 60) \(minutes / 60 == 1 ? "hour" : "hours") ago"
+            let age = -diff
+            if age > 12 * hour { return "Missed" }
+            if age < min { return "Due now" }
+            if age < hour { return "Due \(Int((age / min).rounded(.down))) min ago" }
+            let h = Int((age / hour).rounded(.down))
+            return "Due \(h) " + (h == 1 ? "hour ago" : "hours ago")
         }
-        if diff <= soonSeconds { return "Starting soon" }
-        if diff < 3600 { return "In \(Int((diff / 60).rounded(.up))) min" }
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: plannedAt)).day ?? 0
-        if diff > 48 * 3600 || days >= 2 { return "In \(max(days, 2)) days" }
+        if diff <= 10 * min { return "Starting soon" }
+        if diff < hour { return "In \(Int((diff / min).rounded(.up))) min" }
+        let days = Int(dayOf(atMs) - dayOf(nowMs))
+        if days == 0 {
+            let h = Int((diff / hour).rounded())
+            return "In \(h) " + (h == 1 ? "hour" : "hours")
+        }
         if days == 1 {
-            let t = DateFormatter(); t.locale = locale; t.calendar = calendar; t.timeZone = calendar.timeZone; t.dateStyle = .none; t.timeStyle = .short
-            return "Tomorrow, " + t.string(from: plannedAt)
+            let local = Int(((atMs - off * min) / min).rounded(.down))   // minutes since the local epoch
+            let minuteOfDay = ((local % 1440) + 1440) % 1440
+            let h = minuteOfDay / 60, m = minuteOfDay % 60
+            return "Tomorrow, \(h % 12 == 0 ? 12 : h % 12):" + String(format: "%02d", m) + (h < 12 ? " AM" : " PM")
         }
-        let hours = max(1, Int(diff / 3600))
-        return "In \(hours) \(hours == 1 ? "hour" : "hours")"
+        return "In \(days) days"
     }
 
     /// True for the words that ask for attention (the plan is due or missed): drawn amber.
@@ -70,7 +82,7 @@ enum CrewUpcomingRules {
     }
 
     /// The Start button: the account's own plans that have not started.
-    static func canStart(_ p: Plan) -> Bool { p.invitedTo == nil && p.state == "planned" }
+    static func canStart(_ p: Plan, me: String?) -> Bool { CrewInviteRules.canStart(p, me: me) }
 
     /// "Invited · Operator · Meera"
     static func invitedLine(_ p: Plan) -> String? {
@@ -86,8 +98,8 @@ enum CrewUpcomingRules {
     static let inviteTitle = "Invite"
 
     /// The next plan to run from this Mac: the earliest of its own, not yet missed.
-    static func next(_ plans: [Plan], now: Date) -> Plan? {
-        CrewInviteRules.ownPlans(plans).filter { $0.state == "planned" && $0.plannedAt >= now.addingTimeInterval(-PlanCountdown.dueWindow) }
+    static func next(_ plans: [Plan], now: Date, me: String? = nil) -> Plan? {
+        CrewInviteRules.startable(plans, me: me).filter { $0.state == "planned" && $0.plannedAt >= now.addingTimeInterval(-PlanCountdown.dueWindow) }
             .min { $0.plannedAt < $1.plannedAt }
     }
 
@@ -99,18 +111,18 @@ enum CrewUpcomingRules {
     }
 
     /// The menu bar's line: "Next: Friday review · In 2 hours", or "Starting soon · Friday review" with Start.
-    static func menuLine(_ plans: [Plan], now: Date, calendar: Calendar = .current, locale: Locale = .current) -> MenuLine? {
-        guard let p = next(plans, now: now) else { return nil }
+    static func menuLine(_ plans: [Plan], now: Date, me: String? = nil) -> MenuLine? {
+        guard let p = next(plans, now: now, me: me) else { return nil }
         let title = p.title.isEmpty ? "Untitled session" : p.title
         let soon = p.plannedAt.timeIntervalSince(now) <= PlanCountdown.soonSeconds
-        let words = PlanCountdown.words(plannedAt: p.plannedAt, now: now, state: p.state, calendar: calendar, locale: locale)
+        let words = PlanCountdown.words(plannedAt: p.plannedAt, now: now, state: p.state)
         return MenuLine(text: soon ? "\(words) \u{00B7} \(title)" : "Next: \(title) \u{00B7} \(words)", startable: soon, planID: p.id)
     }
 
     /// Plans to tell the person about now: their own, planned, from 10 minutes ahead (a minute of slack either side of a 30 s tick)
     /// and not told before.
-    static func dueForNotice(_ plans: [Plan], now: Date, told: Set<String>) -> [Plan] {
-        CrewInviteRules.ownPlans(plans).filter { p in
+    static func dueForNotice(_ plans: [Plan], now: Date, told: Set<String>, me: String? = nil) -> [Plan] {
+        CrewInviteRules.startable(plans, me: me).filter { p in
             let d = p.plannedAt.timeIntervalSince(now)
             return p.state == "planned" && d <= PlanCountdown.soonSeconds && d > -60 && !told.contains(p.id)
         }

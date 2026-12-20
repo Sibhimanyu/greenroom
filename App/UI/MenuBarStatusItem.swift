@@ -238,7 +238,7 @@ final class MenuBarStatusItem: NSObject {
     private func menuEntries() -> [MenuEntry] {
         let rows = MenuBarModel.items(state: state(), problems: problems(),
                                       lastSession: lastSession, shortcuts: shortcuts.shownBindings,
-                                      nextPlan: CrewInviteClient.shared.signedIn ? CrewUpcomingRules.menuLine(CrewInviteClient.shared.plans, now: Date()) : nil)
+                                      nextPlan: CrewInviteClient.shared.signedIn ? CrewUpcomingRules.menuLine(CrewInviteClient.shared.plans, now: Date(), me: CrewInviteClient.shared.me) : nil)
             .map(entry(for:))
         // Activity first, while anything runs or finished lately (JobViews).
         let jobs = JobCenter.shared

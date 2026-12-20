@@ -26,10 +26,14 @@ final class CrewInviteClient: ObservableObject {
     private let service: ServiceClient
     private let isSignedIn: () -> Bool
     private let now: () -> Date
+    /// This account's address, to tell its own hosting from someone else's.
+    private let email: () -> String?
 
-    init(service: ServiceClient, isSignedIn: @escaping () -> Bool, now: @escaping () -> Date = { Date() }) {
-        self.service = service; self.isSignedIn = isSignedIn; self.now = now
+    init(service: ServiceClient, isSignedIn: @escaping () -> Bool, now: @escaping () -> Date = { Date() }, email: @escaping () -> String? = { nil }) {
+        self.service = service; self.isSignedIn = isSignedIn; self.now = now; self.email = email
     }
+
+    var me: String? { let e = email(); return (e ?? "").isEmpty ? nil : e }
 
     var signedIn: Bool { isSignedIn() }
 
@@ -38,7 +42,7 @@ final class CrewInviteClient: ObservableObject {
     func clear() { plans = []; loaded = false; problem = nil; chosenPlanID = nil; links = [:] }
 
     /// The plans offered at Start.
-    var offered: [Plan] { CrewInviteRules.todayPlans(plans, now: now()) }
+    var offered: [Plan] { CrewInviteRules.todayPlans(plans, now: now(), me: me) }
 
     func plan(_ id: String) -> Plan? { plans.first { $0.id == id } }
 
@@ -67,15 +71,15 @@ final class CrewInviteClient: ObservableObject {
     // MARK: Planning
 
     /// A new plan, returned so a sheet can add people to it at once.
-    func createPlan(title: String, at: Date) async -> Plan? {
-        guard let body = CrewInviteRules.createPlanBody(title: title, at: at) else { return nil }
+    func createPlan(title: String, at: Date, host: String? = nil) async -> Plan? {
+        guard let body = CrewInviteRules.createPlanBody(title: title, at: at, host: host) else { return nil }
         return await planCall(CrewInviteRules.plansPath, body: body, hostKey: nil)
     }
 
     /// The live-console invite with no plan: the plan is made and bound to this room in one call.
     func createLivePlan(title: String, code: String, hostKey: String) async -> Plan? {
         guard let body = CrewInviteRules.livePlanBody(title: title, code: code) else { return nil }
-        return await planCall(CrewInviteRules.plansPath, body: body, hostKey: hostKey)
+        return await planCall(CrewInviteRules.plansPath, body: body, hostKey: hostKey, headers: CrewInviteRules.liveHeaders)
     }
 
     func rename(_ id: String, title: String, at: Date) async -> Bool {
@@ -93,7 +97,7 @@ final class CrewInviteClient: ObservableObject {
     @discardableResult
     func start(_ id: String, code: String, hostKey: String) async -> Bool {
         guard let body = CrewInviteRules.startBody(code: code) else { return false }
-        let ok = await okCall(CrewInviteRules.planPath(id, "start"), body: body, hostKey: hostKey)
+        let ok = await okCall(CrewInviteRules.planPath(id, "start"), body: body, hostKey: hostKey, headers: CrewInviteRules.liveHeaders)
         if ok { await refresh() }
         return ok
     }
@@ -140,8 +144,8 @@ final class CrewInviteClient: ObservableObject {
 
     // MARK: Calls
 
-    private func planCall(_ path: String, body: Data, hostKey: String?) async -> Plan? {
-        switch await service.call(path, method: "POST", json: body, hostKey: hostKey) {
+    private func planCall(_ path: String, body: Data, hostKey: String?, headers: [String: String] = [:]) async -> Plan? {
+        switch await service.call(path, method: "POST", json: body, hostKey: hostKey, headers: headers) {
         case .ok(let data):
             guard let plan = CrewInviteRules.decodePlan(data) else { problem = CrewInviteRules.didNotGoThrough; return nil }
             problem = nil
@@ -153,8 +157,8 @@ final class CrewInviteClient: ObservableObject {
         }
     }
 
-    private func okCall(_ path: String, body: Data, hostKey: String? = nil) async -> Bool {
-        switch await service.call(path, method: "POST", json: body, hostKey: hostKey) {
+    private func okCall(_ path: String, body: Data, hostKey: String? = nil, headers: [String: String] = [:]) async -> Bool {
+        switch await service.call(path, method: "POST", json: body, hostKey: hostKey, headers: headers) {
         case .ok: problem = nil; return true
         case .signedOut: clear(); return false
         case .unreachable: problem = CrewInviteRules.couldNotReach; return false

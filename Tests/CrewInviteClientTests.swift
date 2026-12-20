@@ -37,6 +37,7 @@ final class CrewInviteClientTests: XCTestCase {
         XCTAssertEqual(plan?.id, "p9")
         XCTAssertEqual(t.requests[0].httpMethod, "POST"); XCTAssertEqual(t.requests[0].url?.path, "/api/plans")
         XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"), "HK")
+        XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Greenroom"), "1")
         let body = try! JSONSerialization.jsonObject(with: t.requests[0].httpBody!) as! [String: Any]
         XCTAssertEqual((body["live"] as? [String: String])?["code"], "ABC")
     }
@@ -59,6 +60,7 @@ final class CrewInviteClientTests: XCTestCase {
         XCTAssertNil(c.chosenPlanID)
         XCTAssertEqual(t.requests[0].url?.path, "/api/plans/p1/start")
         XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"), "HK")
+        XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Greenroom"), "1")
         await c.bindChosen(code: "ABC", hostKey: "HK")
         XCTAssertEqual(t.requests.count, 2)   // nothing chosen: nothing sent (the second is the refresh)
     }

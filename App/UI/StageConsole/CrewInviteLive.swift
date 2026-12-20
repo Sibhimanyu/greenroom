@@ -120,7 +120,7 @@ final class CrewPlanningState: ObservableObject {
     /// A Start the person pressed on a plan itself (Home's card, the menu bar, the notification): Stage mode, the plan bound, the session started.
     /// Like Home's own Start, it goes to Home to be fixed when Start is refused.
     func startPlan(_ id: String, coordinator: CoordinatorController) {
-        guard let plan = CrewInviteClient.shared.plan(id), CrewUpcomingRules.canStart(plan) else { return }
+        guard let plan = CrewInviteClient.shared.plan(id), CrewUpcomingRules.canStart(plan, me: CrewInviteClient.shared.me) else { return }
         coordinator.meetingMode = .stage
         coordinator.mainPage = .home
         guard !coordinator.startActionDisabled, !coordinator.stageSessionUp else { return }
@@ -147,7 +147,7 @@ private struct CrewPlanningModifier: ViewModifier {
 }
 
 extension View {
-    /// The main window's planning sheets: "Plan a session" and the Start offer.
+    /// The main window's planning sheets: "Schedule a session" and the Start offer.
     func crewPlanning() -> some View { modifier(CrewPlanningModifier()) }
 }
 
@@ -178,7 +178,7 @@ struct PlanSessionLiveSheet: View {
         PlanSessionSheet(saved: savedID.flatMap { client.plan($0) }, signedIn: account.isSignedIn, links: client.links, problem: client.problem,
                          notice: notice, busy: busy, copiedID: copiedID,
                          upcoming: client.plans.filter { $0.state == CrewInviteRules.statePlanned }.sorted { $0.plannedAt < $1.plannedAt },
-                         save: { title, date, emails, role in Task { await save(title, date, emails, role) } },
+                         save: { title, date, host, emails, role in Task { await save(title, date, host, emails, role) } },
                          invite: { emails, role in Task { await invite(emails, role) } },
                          copy: { i in if let l = client.link(for: i) { crewCopyToPasteboard(l); copiedID = i.id } },
                          resend: { i in Task { if let p = savedID, let f = await client.resend(planID: p, inviteID: i.id), let l = client.link(for: f) { crewCopyToPasteboard(l); copiedID = i.id } } },
@@ -189,9 +189,9 @@ struct PlanSessionLiveSheet: View {
             .task { await client.refresh() }
     }
 
-    private func save(_ title: String, _ date: Date, _ emails: [String], _ role: String) async {
+    private func save(_ title: String, _ date: Date, _ host: String?, _ emails: [String], _ role: String) async {
         busy = true; defer { busy = false }
-        guard let plan = await client.createPlan(title: title, at: date) else { return }
+        guard let plan = await client.createPlan(title: title, at: date, host: host) else { return }
         savedID = plan.id
         if !emails.isEmpty { await invite(emails, role) }
     }
@@ -231,7 +231,7 @@ final class CrewPlanWatch {
         if Date().timeIntervalSince(lastRead) >= 5 * 60 { Task { await read() } }
         let client = CrewInviteClient.shared
         guard client.signedIn else { return }
-        for plan in CrewUpcomingRules.dueForNotice(client.plans, now: Date(), told: told) {
+        for plan in CrewUpcomingRules.dueForNotice(client.plans, now: Date(), told: told, me: client.me) {
             told.insert(plan.id)
             PlanNotice.post(plan)
         }
@@ -296,8 +296,9 @@ enum CrewUpcomingLayout {
     }
 }
 
+/// "Open crew page" for a plan the account is invited to and that is live: the web app's Scheduled page, signed in as the same account, where the live session is listed (not the crew page itself: the Mac cannot hand the crew page its token).
 private func openCrewPage(_ plan: CrewPlan) {
-    if let url = URL(string: QuestionsRules.serviceOrigin + "/cohost/") { NSWorkspace.shared.open(url) }
+    if let url = URL(string: QuestionsRules.serviceOrigin + "/app/scheduled/") { NSWorkspace.shared.open(url) }
 }
 
 struct UpcomingHomeCard: View {
@@ -308,7 +309,7 @@ struct UpcomingHomeCard: View {
     var body: some View {
         let plans = account.isSignedIn ? client.homeUpcoming() : []
         if !plans.isEmpty {
-            UpcomingCard(plans: plans,
+            UpcomingCard(plans: plans, me: client.me,
                          start: { CrewPlanningState.shared.startPlan($0.id, coordinator: coordinator) },
                          edit: { CrewPlanningState.shared.sheet = .manage($0.id) },
                          invite: { CrewPlanningState.shared.sheet = .manage($0.id) },
@@ -325,7 +326,7 @@ struct UpcomingSessionsGroup: View {
     var body: some View {
         let plans = account.isSignedIn ? client.sessionsUpcoming() : []
         if !plans.isEmpty {
-            UpcomingGroup(plans: plans,
+            UpcomingGroup(plans: plans, me: client.me,
                           start: { CrewPlanningState.shared.startPlan($0.id, coordinator: coordinator) },
                           edit: { CrewPlanningState.shared.sheet = .manage($0.id) },
                           invite: { CrewPlanningState.shared.sheet = .manage($0.id) },

@@ -10,19 +10,19 @@
 </header>
 
 <main id="main">
-  <section id="joinScreen" class="screen" aria-labelledby="joinTitle" hidden>
+  <section id="crewScreen" class="screen" hidden aria-labelledby="crewHead">
     <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="joinTitle" tabindex="-1">Join the crew</h1>
-    <p id="joinLede" class="lede">Enter the session code and your name. The host lets you in and picks your role, then you can help from this <span id="deviceWord">device</span>.</p>
-    <form id="joinForm" class="form" autocomplete="off" novalidate>
-      <label id="ccodeField" class="namefield" for="ccode"><span>Code from Greenroom</span>
-        <input id="ccode" class="codein" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="7" autocorrect="off" spellcheck="false" placeholder="483 920" aria-describedby="joinMsg"></label>
-      <label class="namefield" for="cname"><span>Your name</span>
-        <input id="cname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
-      <button id="joinBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to join</span></button>
-    </form>
-    <p id="joinMsg" class="msg" role="status"></p>
-    <p id="otherCode" class="row" hidden><a class="textbtn" href="/">Use a different code</a></p>
+    <h1 id="crewHead" tabindex="-1">Join the crew</h1>
+    <p id="crewLede" class="lede"></p>
+    <div id="crewSignin" class="signinbox" aria-live="polite" hidden></div>
+    <ul id="crewList" class="crewlist" hidden></ul>
+    <div id="crewAsk" class="crewask" hidden>
+      <p class="crewask-email"><b id="crewEmail"></b></p>
+      <button id="crewCopy" class="btn" type="button">Copy email</button>
+    </div>
+    <p id="crewMsg" class="msg" role="status"></p>
+    <p id="crewPresent" class="lede small" hidden>Presenting instead? <a class="textbtn" href="/present/">Open the presenter page</a></p>
+    <p id="crewOther" class="lede" hidden>Sign-in works on Greenroom&rsquo;s own address. <a id="crewOtherLink" class="textbtn" href="/">Continue there</a></p>
   </section>
 
   <section id="knockScreen" class="screen" hidden aria-labelledby="knockHead">

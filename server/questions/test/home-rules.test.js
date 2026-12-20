@@ -14,20 +14,19 @@ test('an audience code allows Ask only, and goes straight there', () => {
   assert.strictEqual(n.path, '/ask/#483920');
 });
 
-test('a team code allows Present and Co-host only, and shows the choice', () => {
-  const n = H.next('team', '483920');
-  assert.strictEqual(n.step, 'choose');
-  assert.deepStrictEqual(n.options.map((o) => o.id), ['present', 'cohost']);
-  assert.strictEqual(H.pathFor(H.OPTIONS.present, '483920'), '/present/#483920');
-  assert.strictEqual(H.pathFor(H.OPTIONS.cohost, '483920'), '/cohost/#483920');
+test('a presenter code (and the old word team) goes straight to Present: no choice, no crew option', () => {
+  for (const kind of ['presenter', 'team']) {
+    const n = H.next(kind, '483920');
+    assert.strictEqual(n.step, 'go');
+    assert.strictEqual(n.path, '/present/#483920');
+    assert.deepStrictEqual(H.optionsFor(kind).map((o) => o.id), ['present']);
+  }
+  assert.strictEqual(H.OPTIONS.cohost, undefined);
+  assert.strictEqual(H.CREW_PATH, '/cohost/');
 });
 
 test('an unknown kind allows nothing', () => {
   for (const k of [undefined, '', 'host', null]) assert.strictEqual(H.next(k, '483920').step, 'none');
-});
-
-test('only Co-host needs a name', () => {
-  assert.deepStrictEqual(Object.values(H.OPTIONS).filter((o) => o.needsName).map((o) => o.id), ['cohost']);
 });
 
 test('error words: rate limit, ended, not valid', () => {
@@ -46,10 +45,14 @@ test('a code in the address: ?team=, ?c= and #CODE; nothing otherwise', () => {
 
 test('a code in a page address is checked: right kind passes, wrong kind or ended says so; the three copies agree', () => {
   for (const f of [H.codeProblem, P.codeProblem, C.codeProblem]) {
+    assert.strictEqual(f('presenter', 200, { kind: 'presenter' }), '');
     assert.strictEqual(f('team', 200, { kind: 'team' }), '');
+    assert.strictEqual(f('presenter', 200, { kind: 'team' }), '');   // the old word, read for one release
+    assert.strictEqual(f('team', 200, { kind: 'presenter' }), '');
     assert.strictEqual(f('audience', 200, { kind: 'audience' }), '');
-    assert.match(f('team', 200, { kind: 'audience' }), /asking questions/);
-    assert.match(f('audience', 200, { kind: 'team' }), /for the team/);
+    assert.match(f('presenter', 200, { kind: 'audience' }), /asking questions/);
+    assert.match(f('audience', 200, { kind: 'presenter' }), /for presenters/);
+    assert.match(f('audience', 200, { kind: 'team' }), /for presenters/);
     assert.match(f('team', 404, { ended: true }), /ended/);
     assert.match(f('team', 404, {}), /not valid/);
     assert.match(f('team', 429, {}), /Too many/);
@@ -94,10 +97,10 @@ test('the Present pick no longer mentions slide links', () => {
   assert.strictEqual(H.OPTIONS.present.line, 'Show your laptop on the room screen, with audience questions on top.');
 });
 
-test('scanTarget: a present or cohost link goes straight to that page; anything else just gives the code', () => {
+test('scanTarget: a present link goes straight there; an old cohost link goes to the crew page with no code; anything else just gives the code', () => {
   const base = 'https://greenroom.onslate.in';
   assert.deepStrictEqual(H.scanTarget(base + '/present/#205236'), { code: '205236', path: '/present/#205236' });
-  assert.deepStrictEqual(H.scanTarget(base + '/cohost/#205236'), { code: '205236', path: '/cohost/#205236' });
+  assert.deepStrictEqual(H.scanTarget(base + '/cohost/#205236'), { code: '205236', path: '/cohost/' });
   assert.deepStrictEqual(H.scanTarget(base + '/present/#205%20236'), { code: '205236', path: '/present/#205236' });
   assert.deepStrictEqual(H.scanTarget(base + '/ask/#205236'), { code: '205236', path: null });
   assert.deepStrictEqual(H.scanTarget(base + '/?team=205236'), { code: '205236', path: null });
@@ -106,8 +109,7 @@ test('scanTarget: a present or cohost link goes straight to that page; anything 
   assert.deepStrictEqual(H.scanTarget('hello'), { code: '', path: null });
 });
 
-test('the team choice says "Join the crew" (not Co-host), and the avatar initials', () => {
-  assert.strictEqual(H.OPTIONS.cohost.title, 'Join the crew');
+test('the avatar initials', () => {
   assert.strictEqual(H.initials('Ada Lovelace'), 'AL');
   assert.strictEqual(H.initials('', 'bo@x.org'), 'B');
   assert.strictEqual(H.initials('', ''), '?');

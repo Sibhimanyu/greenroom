@@ -16,14 +16,13 @@
     }
     const go = el("button", { class: "btn primary", type: "submit" }, "Continue");
     const msg = el("p", { class: "msg joinmsg", role: "status" });
-    const picks = el("nav", { class: "picks", "aria-label": "Choose how to join", hidden: true });
     const form = el("form", { class: "joinform", novalidate: true, autocomplete: "off" }, boxes, go);
     const card = el("section", { class: "card join", "aria-labelledby": "joinTitle" },
-      el("div", { class: "copy" }, el("h2", { id: "joinTitle" }, "Join a session"), el("p", null, "Type the six-digit code shown in Greenroom. No account needed.")), form, msg, picks);
+      el("div", { class: "copy" }, el("h2", { id: "joinTitle" }, "Join a session"), el("p", null, "Type the six-digit code shown in Greenroom. No account needed. The crew joins from Upcoming, with an invite.")), form, msg);
     const value = () => inputs.map((i) => i.value).join("");
     const fill = (text, from) => { const d = String(text || "").replace(/[^0-9]/g, ""); let k = from; for (const c of d) { if (k > 5) break; inputs[k++].value = c; } inputs[Math.min(k, 5)].focus(); };
     inputs.forEach((b, i) => {
-      b.addEventListener("input", () => { boxes.classList.remove("bad"); msg.textContent = ""; picks.hidden = true; const d = b.value.replace(/[^0-9]/g, ""); b.value = ""; if (d) fill(d, i); });
+      b.addEventListener("input", () => { boxes.classList.remove("bad"); msg.textContent = ""; const d = b.value.replace(/[^0-9]/g, ""); b.value = ""; if (d) fill(d, i); });
       b.addEventListener("keydown", (e) => {
         if (e.key === "Backspace" && !b.value && i > 0) { e.preventDefault(); inputs[i - 1].value = ""; inputs[i - 1].focus(); }
         else if (e.key === "ArrowLeft" && i > 0) { e.preventDefault(); inputs[i - 1].focus(); }
@@ -43,11 +42,6 @@
       go.disabled = false;
       const n = status === 200 ? H.next(body.kind, code) : { step: "none" };
       if (n.step === "go") { say("Opening…"); location.href = n.path; return; }
-      if (n.step === "choose") {
-        say("That is the team’s code. What are you here to do?");
-        picks.replaceChildren(...n.options.map((o) => el("a", { class: "pick", href: H.pathFor(o, code) }, el("b", null, o.title), el("span", null, o.line))));
-        picks.hidden = false; picks.querySelector("a").focus(); return;
-      }
       say(H.errorFor(status, body), true); boxes.classList.add("bad");
     });
     return card;

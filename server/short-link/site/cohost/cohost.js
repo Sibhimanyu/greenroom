@@ -27,7 +27,7 @@
   const SAVED = "gr.cohost";
 
   // ---------- state
-  let code = null, token = null, myId = null;
+  let code = null, token = null, myId = null, inviteId = null;   // inviteId: the invite this crew seat came from (a restarted server is rejoined through it)
   let state = null, rev = 0, offset = 0, cohosts = [];
   let levels = { microphone: 0, macSound: 0, phoneMic: 0 }, levelsAt = 0;
   let previewN = 0, previewAt = 0, previewBusy = false, previewAgain = false;
@@ -49,10 +49,10 @@
 
   // ---------- screens
   function screen(name) {
-    for (const id of ["joinScreen", "knockScreen", "endScreen", "signinScreen", "connectScreen", "console"]) $(id).hidden = id !== name;
+    for (const id of ["crewScreen", "knockScreen", "endScreen", "signinScreen", "connectScreen", "console"]) $(id).hidden = id !== name;
     $("chip").hidden = name !== "console" && name !== "connectScreen";
     if (name !== "console") bodyMode(null); else document.body.classList.add("con");
-    const h = { joinScreen: "joinTitle", knockScreen: "knockHead", endScreen: "endHead", signinScreen: "signinHead" }[name];
+    const h = { crewScreen: "crewHead", knockScreen: "knockHead", endScreen: "endHead", signinScreen: "signinHead" }[name];
     if (h) { const e = $(h); if (e) e.focus({ preventScroll: true }); }
   }
   function setConn(s, text) {
@@ -87,15 +87,15 @@
   // Every crew call goes through here: the real server, or the pretend one in demo mode (cohost/demo.js answers the same paths).
   const api = (method, path, body, o) => (demo && demo.call ? demo.call(method, path, body) : call(method, path, body, o));
 
-  // ---------- joining: the session code and a name, then the host allows (no private link, no #fragment)
+  // ---------- joining: by invite, signed in (the crew gate below); a seat is kept here in sessionStorage
   function saved() { try { return JSON.parse(store.get(SAVED) || "null"); } catch (_) { return null; } }
-  function persist() { store.set(SAVED, JSON.stringify(Object.assign({ code, token, id: myId, role: joinRole }, ownerOpen ? { owner: true, lib: ownerLib } : {}))); }
-  function forget() { code = token = myId = null; ownerOpen = false; store.del(SAVED); }
+  function persist() { store.set(SAVED, JSON.stringify(Object.assign({ code, token, id: myId, role: joinRole }, inviteId ? { inv: inviteId } : {}, ownerOpen ? { owner: true, lib: ownerLib } : {}))); }
+  function forget() { code = token = myId = inviteId = null; ownerOpen = false; store.del(SAVED); }
 
   // Demo mode (localhost /cohost/#demo only): a fake Mac in cohost/demo.js feeds the page and answers its actions. Never loaded elsewhere.
   function startDemo() {
     const sc = document.createElement("script"); sc.src = "/cohost/demo.js?t=" + Date.now();
-    sc.onerror = () => { showJoin("Couldn’t load the demo."); };
+    sc.onerror = () => { showGate(); };
     sc.onload = () => {
       demo = window.CohostDemo; joinRole = demo.role; code = "205236"; token = "demo"; myId = "me"; dead = false; shownConsole = false; state = null; rev = 0;
       setConn("live");
@@ -111,19 +111,10 @@
   function boot() {
     if (R.demoMode(location.hostname, location.hash)) return startDemo();
     { const lib = R.consoleLink(location.hash); if (lib) return openOwnerConsole(lib); }
-    const kind = R.deviceKind(navigator.userAgent, window.innerWidth, navigator.maxTouchPoints);
-    $("deviceWord").textContent = kind === "phone" ? "phone" : "computer";
     const s = saved();
-    try { $("cname").value = localStorage.getItem("gr.cohost.name") || ""; } catch (_) {}
-    // Signed in to Greenroom on this browser: start with the account's name (still editable). Signed out: the typed name, as before.
-    if (!$("cname").value) fetch("/api/account/me", { cache: "no-store", credentials: "include" }).then((r) => r.ok ? r.json() : null).then((me) => { if (me && me.signedIn && me.name && !$("cname").value) $("cname").value = R.cleanName(me.name); }).catch(() => {});
-    const cc = $("ccode");
-    { const fromLink = (location.hash || "").replace(/^#/, ""); if (R.isCode(fromLink)) cc.value = R.groupCode(fromLink); }   // /cohost/#CODE: from the home page or the team QR
-    cc.addEventListener("input", () => { const g = R.groupCode(cc.value); if (cc.value !== g) cc.value = g; });
-    // A saved co-host place resumes, unless the link carries a different code: a new QR or link always wins over an old session.
-    const linked = fromHash();
-    if (s && s.token && R.isCode(s.code) && (!R.isCode(linked) || linked === s.code)) { code = s.code; token = s.token; myId = s.id; joinRole = s.role || null; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
-    else { forget(); if (R.isCode(R.cleanCode(cc.value)) && R.isCode(fromHash())) checkLink(R.cleanCode(cc.value)); else showJoin(); }
+    // A saved place (an invite join made it) resumes. A code in the address means nothing any more (crew-signin-only.md): an old link or QR lands on the gate.
+    if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; joinRole = s.role || null; inviteId = s.inv || null; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
+    else { forget(); showGate(); }
   }
   // L11: /cohost/#console=<library session id> from the web app's "Open console". The signed-in account is the session's owner (the server checks that against
   // the live session's row): no code, no knock. Every tab of the owner is the same seat; a reload opens the console again with the saved place.
@@ -149,45 +140,101 @@
     useOrigin(await Api.originFor(code));
     enter();
   }
-  function restart() { const c = R.cleanCode($("ccode").value); if (R.isCode(c) && R.isCode(fromHash())) checkLink(c); else showJoin(); }
-  function fromHash() { return (location.hash || "").replace(/^#/, "").replace(/[^0-9]/g, ""); }
-  // A link or QR to /cohost/#CODE: check the code with the server, then ask only for the name. A wrong-kind or ended code says so.
-  async function checkLink(c) {
-    screen("connectScreen");
-    let r = { status: 0, body: null };
-    try { r = await Api.find(c); if (r.status === 200) useOrigin(r.origin); if (!r.status) throw new Error("unreachable"); } catch (_) { return linkBad("Couldn\u2019t reach Greenroom. Check your connection."); }
-    const bad = R.codeProblem("team", r.status, r.body);
-    if (bad) return linkBad(bad);
-    accepted = true; showJoin();
-  }
-  function linkBad(text) { accepted = false; showJoin(text); $("joinForm").hidden = true; $("joinLede").hidden = true; $("otherCode").hidden = false; }
-  let accepted = false;
-  // The name-only first screen (code accepted on the home page), or the full one (code and name) when the code is not accepted or went wrong.
-  function joinLook() {
-    $("ccodeField").hidden = accepted; $("otherCode").hidden = !accepted;
-    $("joinTitle").textContent = accepted ? "What is your name?" : "Join the crew";
-    $("joinLede").firstChild.textContent = accepted ? "Code " + R.groupCode($("ccode").value) + " is accepted. Your name tells the host who is asking. The host lets you in and picks your role, then you can help from this " : "Enter the session code and your name. The host lets you in and picks your role, then you can help from this ";
-  }
-  function showJoin(msg) { $("joinLede").hidden = false; if (msg) { accepted = false; $("joinForm").hidden = false; } joinLook(); dead = false; $("joinMsg").textContent = msg || ""; $("joinMsg").className = "msg" + (msg ? " err" : ""); busy($("joinBtn"), false); screen("joinScreen"); }
+  function restart() { showGate(); }
   function busy(b, on) { b.disabled = on; if (on) b.setAttribute("aria-busy", "true"); else b.removeAttribute("aria-busy"); }
 
-  async function join(ev) {
-    ev.preventDefault();
-    const kind = R.deviceKind(navigator.userAgent, window.innerWidth, navigator.maxTouchPoints);
-    const typed = R.cleanCode($("ccode").value);
-    if (!R.isCode(typed)) { $("joinMsg").textContent = "The code has six digits. It is on the host’s screen in Greenroom."; $("joinMsg").className = "msg err"; $("ccode").focus(); return; }
-    const name = R.cleanName($("cname").value);
-    if (!name) { $("joinMsg").textContent = "Type your name so the host knows it is you."; $("joinMsg").className = "msg err"; $("cname").focus(); return; }
-    try { localStorage.setItem("gr.cohost.name", name); } catch (_) {}
-    busy($("joinBtn"), true); $("joinMsg").textContent = "";
-    useOrigin(await Api.originFor(typed));
-    const r = await call("POST", "/join", { code: typed, name, device: kind }, { noToken: true });
-    if (r.status === 404) return showJoin("That code is not valid. Check it on the host’s screen in Greenroom.");
-    if (!r.ok || !r.body || !r.body.cohostToken) return showJoin(r.status === 429 ? "Too many tries. Wait a minute, then try again." : (r.body && r.body.error) || "Couldn’t reach Greenroom. Check your connection and try again.");
-    code = r.body.code; token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; knownSigned = typeof r.body.signedIn === "boolean" ? r.body.signedIn : null; persist();
-    $("knockName").textContent = name; screen("knockScreen");
-    if (r.body.knockId) watchKnock(false); else enter();
+  // ---------- the crew gate (docs/specs/crew-invites.md, crew-signin-only.md): the crew joins by invite, signed in. No code, no name, no knock.
+  // Signed out: sign in. Signed in: the invites that are live (Join), then the ones still to come with a countdown; none: "Ask the host to add <email>".
+  // localhost only: /cohost/#gate=out|none|live|soon draws those states with made-up answers.
+  const GATE_DEMO = (location.hostname === "localhost" || location.hostname === "127.0.0.1") && /^#gate=(out|none|live|soon)$/.test(location.hash || "") ? location.hash.slice(6) : "";
+  const GATE_POLL_MS = 15000;
+  let gateGen = 0, gateTimer = 0, gateTick = 0;
+  function gateSay(t, bad) { $("crewMsg").textContent = t || ""; $("crewMsg").className = "msg" + (bad ? " err" : ""); }
+  function gateShow(o) {
+    $("crewHead").textContent = o.head; $("crewLede").textContent = o.lede || "";
+    $("crewSignin").hidden = !o.signin; $("crewList").hidden = !(o.items && o.items.length); $("crewAsk").hidden = !o.ask;
+    $("crewPresent").hidden = !o.present; $("crewOther").hidden = !o.other;
+    if (o.ask) $("crewEmail").textContent = o.ask;
+    screen("crewScreen");
   }
+  async function gateWho() {
+    if (GATE_DEMO) return GATE_DEMO === "out" ? { signedIn: false } : { signedIn: true, email: "maya@zoho.com", name: "Maya" };
+    const Si = await loadSignin();
+    return Si.me();
+  }
+  async function gateInvites() {
+    const now = Date.now();
+    if (GATE_DEMO === "live") return { status: 200, body: { invitedTo: [{ id: "1", title: "Optics, week 3", plannedAt: now - 600000, ownerName: "Ada Lovelace", role: "operator", state: "live", inviteState: "pending" }] } };
+    if (GATE_DEMO === "soon") return { status: 200, body: { invitedTo: [{ id: "2", title: "Optics, week 4", plannedAt: now + 26 * 3600000, ownerName: "Ada Lovelace", role: "moderator", state: "planned", inviteState: "pending" }, { id: "3", title: "Open house", plannedAt: now + 3 * 86400000, ownerName: "Raj Patel", role: "operator", state: "planned", inviteState: "pending" }] } };
+    if (GATE_DEMO === "none") return { status: 200, body: { invitedTo: [] } };
+    return (await loadSignin()).api("/api/plans");
+  }
+  async function showGate(msg) {
+    const gen = ++gateGen; clearTimeout(gateTimer); clearInterval(gateTick); dead = false;
+    gateShow({ head: "Join the crew", lede: "Checking your account\u2026" }); gateSay(msg || "", !!msg);
+    if (!GATE_DEMO && API !== location.origin) { gateShow({ head: "Join the crew", lede: "Crew join by invite, signed in on Greenroom\u2019s own address.", other: true }); $("crewOtherLink").href = API + "/cohost/"; return; }
+    let me, Si;
+    try { Si = GATE_DEMO ? null : await loadSignin(); me = await gateWho(); } catch (_) { if (gen === gateGen) { gateShow({ head: "Join the crew", lede: "Couldn\u2019t reach Greenroom. Check your connection." }); gateSay("", false); gateTimer = setTimeout(() => showGate(), GATE_POLL_MS); } return; }
+    if (gen !== gateGen) return;
+    if (!me || !me.signedIn) {
+      gateShow({ head: "Sign in to join the crew", lede: "Operators and moderators join by invite. Sign in with the email address the host invited.", signin: true });
+      if (GATE_DEMO) { $("crewSignin").hidden = false; $("crewSignin").innerHTML = ""; return; }
+      $("crewSignin").innerHTML = ""; gateSay("Loading sign-in\u2026");
+      try { await Si.mount("crewSignin", "/cohost/"); gateSay(msg || "", !!msg); } catch (_) { gateSay("Couldn\u2019t load the sign-in form. Check your connection.", true); }
+      return;
+    }
+    try { if (!window.PlanCountdown) await loadScript("/shared/countdown.js"); } catch (_) { /* the words just stay empty */ }
+    const r = await gateInvites();
+    if (gen !== gateGen) return;
+    if (r.status !== 200) { gateShow({ head: "Join the crew", lede: "Couldn\u2019t reach Greenroom. Check your connection." }); gateTimer = setTimeout(() => showGate(), GATE_POLL_MS); return; }
+    const mine = R.crewInvites((r.body && r.body.invitedTo) || []);
+    const email = me.email || "your email";
+    if (!mine.live.length && !mine.soon.length) {
+      gateShow({ head: "You are not on a crew yet", lede: "Ask the host to add your email to their session as an operator or a moderator. Then come back to this page.", ask: email, present: mine.presenter });
+      gateTimer = setTimeout(() => showGate(), GATE_POLL_MS);   // an invite added live shows up by itself
+      return;
+    }
+    gateShow({ head: mine.live.length ? "Join the crew" : "You are invited", lede: mine.live.length ? "Signed in as " + email + ". These sessions are live." : "Signed in as " + email + ". The Join button appears when the host starts the session.", items: mine.live.concat(mine.soon), present: mine.presenter });
+    drawGateList(mine.live.concat(mine.soon));
+    gateTick = setInterval(() => { for (const n of document.querySelectorAll("#crewList .cd[data-at]")) n.textContent = window.PlanCountdown.countdown(Number(n.dataset.at), Date.now(), n.dataset.state); }, 30000);
+    gateTimer = setTimeout(() => showGate(), GATE_POLL_MS);
+  }
+  function drawGateList(items) {
+    const ul = $("crewList"); ul.replaceChildren();
+    const C = window.PlanCountdown;
+    for (const x of items) {
+      const li = document.createElement("li"); li.className = "crewitem" + (x.state === "live" ? " live" : "");
+      const t = document.createElement("div"); t.className = "ci-main";
+      const b = document.createElement("b"); b.textContent = x.title; t.append(b);
+      const w = document.createElement("span"); w.className = "ci-when";
+      const cd = document.createElement("i"); cd.className = "cd"; cd.dataset.at = String(x.plannedAt); cd.dataset.state = x.state; cd.textContent = C ? C.countdown(x.plannedAt, Date.now(), x.state) : "";
+      w.append(cd); if (C && x.state !== "live") w.append(document.createTextNode(" \u00B7 " + C.absolute(x.plannedAt))); t.append(w);
+      const who = document.createElement("span"); who.className = "ci-who"; who.textContent = R.roleName(x.role) + (x.ownerName ? ", hosted by " + x.ownerName : ""); t.append(who);
+      li.append(t);
+      if (x.state === "live") { const j = document.createElement("button"); j.type = "button"; j.className = "btn primary small"; j.textContent = "Join"; j.addEventListener("click", () => joinInvite(x, j)); li.append(j); }
+      ul.append(li);
+    }
+  }
+  async function joinInvite(x, btn) {
+    busy(btn, true); gateSay("");
+    const r = GATE_DEMO ? { status: 0, body: {} } : await (await loadSignin()).api("/api/plans/invited/" + enc(x.id) + "/join", "POST", {});
+    busy(btn, false);
+    if (r.status === 200 && r.body && r.body.cohostToken) {
+      code = String(r.body.code); token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; inviteId = String(x.id);
+      knownSigned = typeof r.body.signedIn === "boolean" ? r.body.signedIn : true; persist();
+      clearTimeout(gateTimer); clearInterval(gateTick); gateGen++;
+      useOrigin(await Api.originFor(code));
+      if (r.body.notice) toast(r.body.notice);
+      return enter();
+    }
+    if (r.status === 200 && r.body && r.body.presenterToken) { location.href = "/present/"; return; }   // a presenter invite does not belong here
+    if (r.status === 401) return showGate();
+    gateSay((r.body && r.body.error) || "Couldn\u2019t join. Try again.", true);
+  }
+  $("crewCopy").addEventListener("click", async () => {
+    const t = $("crewEmail").textContent;
+    try { await navigator.clipboard.writeText(t); gateSay("Copied. Send it to the host."); } catch (_) { gateSay("Select the address and copy it.", true); }
+  });
 
   async function watchKnock(resume) {
     const gen = ++knockGen;
@@ -197,9 +244,9 @@
       // Resuming a saved place whose session is gone: start over at the join screen (with the link's code, if any), not a dead end.
       if (r.status === 404 && resume && ownerOpen) { forget(); return endScreen("The session ended", "This session is not live any more. Open the console again from your Sessions list if it is.", false); }
       if (r.status === 404 && resume) { forget(); return restart(); }
-      if (r.status === 404) return endScreen("The session ended", "The host closed this session, or the code no longer works.", false);
+      if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false);
       if (r.status === 403 && ownerOpen) { const o = R.byeMessage("removed", true); forget(); return endScreen(o.title, o.text, false); }
-      if (r.status === 403) { forget(); return resume ? restart() : endScreen("You are no longer on the list", "Ask the host for the code.", false); }
+      if (r.status === 403) { forget(); return resume ? restart() : endScreen("You are no longer on the list", "Ask the host to invite you again.", false); }
       const st = r.ok && r.body && r.body.state;
       if (st === "allowed") {
         if (r.body.role) { joinRole = r.body.role; persist(); }
@@ -266,18 +313,20 @@
     if (dead || vanished) return;
     vanished = true; stopAll(); setConn("connecting", "Reconnecting…");
     const until = Date.now() + R.vanishGraceMs, my = ++knockGen;
-    const name = R.cleanName($("cname").value) || (() => { try { return R.cleanName(localStorage.getItem("gr.cohost.name") || ""); } catch (_) { return ""; } })() || "Crew";
-    const kind = R.deviceKind(navigator.userAgent, window.innerWidth, navigator.maxTouchPoints);
+    // The crew joins by invite (crew-signin-only.md): the invite (or the owner's console) is used again, signed in, every 3 s while the Mac makes the room again.
+    // A seat from before the sign-in-only change has no invite to use; its saved token is tried by code, which the server still honours while the room lives.
     while (my === knockGen) {
-      const r = await call("POST", "/join", { code, name, device: kind, cohostToken: token }, { noToken: true });
+      let r;
+      if (inviteId) r = await (await loadSignin()).api("/api/plans/invited/" + enc(inviteId) + "/join", "POST", {});
+      else if (ownerOpen && ownerLib) r = await (await loadSignin()).api("/api/library/sessions/" + enc(ownerLib) + "/console", "POST", {});
+      else { const x = await call("POST", "/join", { code, cohostToken: token }, { noToken: true }); r = { status: x.status, body: x.body || {} }; }
       if (my !== knockGen) return;
-      if (r.ok && r.body && r.body.cohostToken) {
+      if (r.status === 200 && r.body && r.body.cohostToken) {
         vanished = false;
         token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || joinRole; persist();
-        if (r.body.knockId) { screen("knockScreen"); return watchKnock(false); }
         return enter();
       }
-      if (!R.vanishedStillWaiting(until, Date.now()) || (r.status !== 404 && r.status !== 0 && r.status !== 429 && r.status < 500)) break;
+      if (!R.vanishedStillWaiting(until, Date.now()) || (r.status !== 404 && r.status !== 409 && r.status !== 0 && r.status !== 429 && r.status < 500)) break;
       await sleep(R.vanishRetryMs);
     }
     if (my !== knockGen) return;
@@ -290,7 +339,7 @@
     if (gen !== streamGen || dead) return;
     const k = r.status === 0 ? "retry" : R.failKind(r.status);
     if (k === "ended") return roomVanished();
-    if (k === "gone") { const mine = ownerMe(); forget(); const b = R.byeMessage("removed", mine); return mine ? endScreen(b.title, b.text, false) : endScreen("You are no longer on the crew", "The host removed you or made a new code. Ask them for the code.", false); }
+    if (k === "gone") { const mine = ownerMe(); forget(); const b = R.byeMessage("removed", mine); return mine ? endScreen(b.title, b.text, false) : endScreen("You are no longer on the crew", "The host removed you. Ask them to invite you again.", false); }
     if (!r.ok || !r.body) { if (r.status !== 429) setConn("problem"); return; }
     setConn("live", "Connected (slow link)");
     if (Date.now() - lastCatch > 2500) { catchUp(); flushOutbox(); }
@@ -384,6 +433,7 @@
       signinMsg("");
     } catch (_) { signinMsg("Couldn\u2019t load the sign-in form. Check your connection.", true); }
   }
+  const loadScript = (src) => new Promise((ok, no) => { const e = document.createElement("script"); e.src = src + "?t=" + Date.now(); e.onload = ok; e.onerror = no; document.body.appendChild(e); });
   function loadSignin() {
     if (window.GreenroomSignin) return Promise.resolve(window.GreenroomSignin);
     return new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/shared/signin.js?t=" + Date.now(); s.onload = () => ok(window.GreenroomSignin); s.onerror = no; document.body.appendChild(s); });
@@ -564,7 +614,7 @@
       await sleep(700);                    // same id again: the server queues it once
     }
     if (!pending.has(id)) return true;
-    if (!r.ok) { if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false); if (R.isSigninRefusal(r.status, r.body)) { knownSigned = false; fail(id, R.NEEDS_SIGNIN); showSignin(false); return false; } if (r.status === 403 && r.body && r.body.error === R.NEEDS_OPERATOR) { fail(id, R.NEEDS_OPERATOR); return false; } if (r.status === 403) { forget(); return endScreen("You are no longer on the crew", "Ask the host for the code.", false); } fail(id, R.failText(r.status, r.body && r.body.error)); return false; }
+    if (!r.ok) { if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false); if (R.isSigninRefusal(r.status, r.body)) { knownSigned = false; fail(id, R.NEEDS_SIGNIN); showSignin(false); return false; } if (r.status === 403 && r.body && r.body.error === R.NEEDS_OPERATOR) { fail(id, R.NEEDS_OPERATOR); return false; } if (r.status === 403) { forget(); return endScreen("You are no longer on the crew", "Ask the host to invite you again.", false); } fail(id, R.failText(r.status, r.body && r.body.error)); return false; }
     checkAfterPost();
     const p = pending.get(id); if (p && p.ack) p.ack = R.ackStart(Date.now());   // the 5 s and 20 s clocks run from here (ticked below), never as a per-button timer
     return true;
@@ -1895,10 +1945,9 @@
   window.addEventListener("resize", refit); window.addEventListener("orientationchange", refit);
   ["(horizontal-viewport-segments: 2)", "(vertical-viewport-segments: 2)"].forEach((q) => { try { matchMedia(q).addEventListener("change", refit); } catch (_) {} });
   if (window.viewport && window.viewport.addEventListener) { try { window.viewport.addEventListener("segmentschange", refit); } catch (_) {} }
-  $("joinForm").addEventListener("submit", join);
   $("signinSkip").addEventListener("click", () => { if (signinOpen && signinOptional) leaveSignin(); });
-  $("knockCancel").addEventListener("click", () => { knockGen++; forget(); showJoin(); });
-  $("endAgain").addEventListener("click", () => { dead = false; forget(); showJoin(); });
+  $("knockCancel").addEventListener("click", () => { knockGen++; forget(); showGate(); });
+  $("endAgain").addEventListener("click", () => { dead = false; forget(); showGate(); });
 
   boot();
   }

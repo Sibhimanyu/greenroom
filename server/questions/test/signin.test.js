@@ -82,3 +82,10 @@ test('page rules: only an operator who is known to be signed out is asked', () =
   assert.strictEqual(R.isSigninRefusal(401, { code: A.SIGNIN_CODE }), false);
   assert.strictEqual(R.isSigninRefusal(403, null), false);
 });
+
+test('a presenter invite join answer is kept the way /present/ keeps an allowed knock, and carries on in this tab', () => {
+  const mem = {}; const st = { setItem: (k, v) => { mem[k] = v; } };
+  assert.strictEqual(S.savePresenter(st, { presenterCode: '205236', presenterToken: 'tok', path: '/present/' }), '/present/');
+  assert.deepStrictEqual(JSON.parse(mem['gr.ptoken']), { code: '205236', token: 'tok' });
+  assert.strictEqual(mem['gr.intab'], '1');
+});

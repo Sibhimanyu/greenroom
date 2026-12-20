@@ -13,7 +13,7 @@
   function draw(...kids) { box.replaceChildren(mark, ...kids.filter(Boolean)); const h = box.querySelector("h1"); if (h) h.focus({ preventScroll: true }); }
   const head = (text) => el("h1", { tabindex: "-1" }, text);
   const lede = (text) => el("p", { class: "lede" }, text);
-  const what = (info) => el("div", { class: "what" }, el("b", null, info.title), info.plannedAt ? el("span", null, window.PlanCountdown.absolute(info.plannedAt), info.state === "planned" || info.state === "live" ? el("b", { class: "cd" }, " · " + window.PlanCountdown.countdown(info.plannedAt, Date.now(), info.state)) : null) : null, info.ownerName ? el("span", null, "Hosted by " + info.ownerName) : null, el("span", { class: "role" }, "Your role: " + (info.role === "operator" ? "Operator" : "Moderator")));
+  const what = (info) => el("div", { class: "what" }, el("b", null, info.title), info.plannedAt ? el("span", null, window.PlanCountdown.absolute(info.plannedAt), info.state === "planned" || info.state === "live" ? el("b", { class: "cd" }, " · " + window.PlanCountdown.countdown(info.plannedAt, Date.now(), info.state)) : null) : null, info.ownerName ? el("span", null, "Hosted by " + info.ownerName) : null, el("span", { class: "role" }, "Your role: " + R.roleName(info.role)));
   const status = (text, kind) => el("p", { class: "status " + kind, role: "status" }, text);
   const button = (text, cls, fn) => { const b = el("button", { class: "btn " + (cls || ""), type: "button" }, text); b.addEventListener("click", fn); return b; };
 
@@ -43,10 +43,10 @@
   function showError(text, again) { draw(head("Couldn’t join"), lede(text), el("div", { class: "acts" }, button("Try again", "primary", again))); }
   function showWrong(info, me, body) {
     const signOut = button("Sign out and use another email", "primary", async () => { signOut.disabled = true; if (demo) return; try { await S.signOut(here); } catch (_) { signOut.disabled = false; } });
-    const knock = R.knockHref(body.knockCode);
+    const knock = R.knockHref(body.knockCode, body.knockPath);
     draw(head("This invite is for " + (body.emailHint || info.emailHint)), lede("You are signed in as " + (me.email || "another account") + ". Sign in with the invited email to walk straight in."), what(info),
-      el("div", { class: "acts" }, signOut, knock ? el("a", { class: "btn", href: knock }, "Knock instead") : null),
-      el("p", { class: "fine hint" }, knock ? "Knocking asks the host to let you in. Operators still sign in first." : "The session is not open for knocking yet."));
+      el("div", { class: "acts" }, signOut, knock ? el("a", { class: "btn", href: knock }, "Ask to present instead") : null),
+      el("p", { class: "fine hint" }, knock ? "Knocking asks the host to let you in. You will not need to sign in." : "Crew join by invite. Ask the host to add the email you are signed in with."));
   }
   function showFull(info, a) {
     draw(head("You are in as a moderator"), el("div", { class: "note", role: "status" }, a.notice), what({ ...info, role: "moderator" }), el("div", { class: "acts" }, el("a", { class: "btn primary", href: "/cohost/" }, "Open the crew page")), el("p", { class: "fine hint" }, "The host can make you an operator when a seat is free."));
@@ -58,6 +58,10 @@
     let r;
     if (demo) r = demoJoin(); else r = await S.api("/api/invite/" + token + "/join", "POST", {});
     busy = false;
+    if (r.status === 200 && r.body.presenterToken) {   // a presenter invite: admitted into the presenter page, no code, no knock
+      try { location.replace(S.savePresenter(sessionStorage, r.body)); } catch (_) { location.replace("/present/"); }
+      return;
+    }
     if (r.status === 200 && r.body.cohostToken) {
       try { sessionStorage.setItem(R.SAVED, R.savedCohost(r.body)); } catch (_) {}
       if (r.body.notice) return showFull(info, r.body);

@@ -44,15 +44,29 @@
   Rules.isCode = (s) => /^[0-9]{6}$/.test(String(s || ""));
 
   // A code arriving in the address is checked with the server (GET /api/questions/code/:code) before the page uses it. `wanted` is the
-  // kind this page takes ("team" for Present and Co-host, "audience" for Ask). "" when the code fits; else the short error to show.
+  // kind this page takes ("presenter" for Present, "audience" for Ask; the server's old word "team" counts as "presenter" for one release). "" when the code fits; else the short error to show.
+  // (The crew page no longer takes a code; the copy stays because the three pages share one test.)
   Rules.codeProblem = (wanted, status, body) => {
     if (status === 429) return "Too many tries. Wait a minute, then try again.";
     if (body && body.ended) return "That session has ended. Ask the host for the new code.";
     if (status !== 200 || !body) return "That code is not valid. Check it in Greenroom.";
-    if (body.kind === wanted) return "";
-    return body.kind === "audience" ? "That code is for asking questions. Use the team code from Greenroom." : "That code is for the team. Use the audience code to ask a question.";
+    const kind = body.kind === "team" ? "presenter" : body.kind, want = wanted === "team" ? "presenter" : wanted;
+    if (kind === want) return "";
+    return kind === "audience" ? "That code is for asking questions. Use the presenter code from Greenroom." : "That code is for presenters. Use the audience code to ask a question.";
   };
-  // The link a presenter's laptop reads from the QR on the co-host's screen: the TEAM code, as the home page and /present/ take it.
+  // The crew gate (crew-signin-only.md): GET /api/plans `invitedTo` split into what the crew page shows. Crew roles only (operator, moderator): `live` first
+  // (Join), then `soon` (planned, by time); `presenter` is true when the account has a live presenter invite (the page points at /present/).
+  Rules.crewInvites = (list) => {
+    const rows = Array.isArray(list) ? list : [];
+    const crew = rows.filter((x) => x && (x.role === "operator" || x.role === "moderator"));
+    return {
+      live: crew.filter((x) => x.state === "live"),
+      soon: crew.filter((x) => x.state === "planned").sort((a, b) => a.plannedAt - b.plannedAt),
+      presenter: rows.some((x) => x && x.role === "presenter" && x.state === "live"),
+    };
+  };
+  Rules.roleName = (role) => (role === "operator" ? "Operator" : role === "presenter" ? "Presenter" : "Moderator");
+  // The link a presenter's laptop reads from the QR on the co-host's screen: the presenter code (the old team code), as the home page and /present/ take it.
   // "" when the code is not six digits.
   Rules.PRESENT_ORIGIN = "https://greenroom.catalystappsail.in";
   // `origin` is the site's address as the page knows it (GreenroomApi.SITE); production when omitted.

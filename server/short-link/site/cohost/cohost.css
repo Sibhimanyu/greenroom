@@ -1149,3 +1149,17 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #sheet .secpick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 #sheet .secpick .b { min-height: 40px; }
 @media (max-width: 639px) { #console .secnow { display: none; } }
+
+/* The crew gate (crew-signin-only.md): sign in, or the invites the signed-in account has. */
+.crewlist { list-style: none; margin: 8px auto 0; padding: 0; display: grid; gap: 10px; max-width: 420px; text-align: left; }
+.crewitem { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1.5px solid var(--line-strong); border-radius: 12px; background: var(--bg); }
+.crewitem.live { border-color: var(--green-text); }
+.crewitem .ci-main { display: grid; gap: 2px; min-width: 0; }
+.crewitem .ci-main b { color: var(--ink); font-size: 16px; overflow-wrap: anywhere; }
+.crewitem .ci-when, .crewitem .ci-who { color: var(--body); font-size: 14px; }
+.crewitem .cd { font-style: normal; font-weight: 700; color: var(--ink); }
+.crewitem.live .cd { color: var(--green-text); }
+.crewitem .btn { flex: none; }
+.crewask { display: grid; gap: 10px; justify-items: center; margin: 4px auto 0; }
+.crewask-email { margin: 0; padding: 12px 16px; border: 1.5px dashed var(--line-strong); border-radius: 12px; color: var(--ink); font-size: 17px; overflow-wrap: anywhere; }
+.lede.small { font-size: 14.5px; margin-top: 20px; }

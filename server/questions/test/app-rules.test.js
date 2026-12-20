@@ -142,9 +142,10 @@ test('reaction bars: one per 10 s from the start, folded when long, peak found',
   assert.equal(R.reactionBars(null, s, 0).bars.length, 1, 'a session with no end still draws');
 });
 
-test('a code typed on Home: audience, team, or nothing', () => {
+test('a code typed on Home: audience, presenter (the old word team still read), or nothing', () => {
   assert.equal(R.codeHint('audience'), 'ask');
-  assert.equal(R.codeHint('team'), 'team');
+  assert.equal(R.codeHint('presenter'), 'present');
+  assert.equal(R.codeHint('team'), 'present');
   assert.equal(R.codeHint('x'), 'none');
 });
 

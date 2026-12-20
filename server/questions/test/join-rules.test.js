@@ -41,12 +41,17 @@ test('what the page does next', () => {
 test('what is kept for the crew page, and the knock link', () => {
   const saved = JSON.parse(J.savedCohost({ code: '205236', id: 'abc', cohostToken: 'tok', role: 'moderator', notice: 'x' }));
   assert.deepEqual(saved, { code: '205236', token: 'tok', id: 'abc', role: 'moderator' });
+  assert.deepEqual(JSON.parse(J.savedCohost({ code: '205236', id: 'abc', cohostToken: 'tok', role: 'moderator', invite: '77' })).inv, '77');   // the invite it came from, to join again after a restart
   assert.equal(J.SAVED, 'gr.cohost');
-  assert.equal(J.knockHref('205236'), '/cohost/#205236');
-  assert.equal(J.knockHref(''), '');
-  assert.equal(J.knockHref('12<script>'), '');
+  assert.equal(J.knockHref('205236', '/present/'), '/present/#205236');   // only a presenter invite is offered a knock
+  assert.equal(J.knockHref('205236'), '');
+  assert.equal(J.knockHref('205236', '/cohost/'), '');
+  assert.equal(J.knockHref('', '/present/'), '');
+  assert.equal(J.knockHref('12<script>', '/present/'), '');
   assert.equal(J.roleWords('operator'), 'an operator');
   assert.equal(J.roleWords('moderator'), 'a moderator');
+  assert.equal(J.roleWords('presenter'), 'a presenter');
+  assert.equal(J.roleName('presenter'), 'Presenter');
 });
 
 test('demo states exist on localhost only', () => {

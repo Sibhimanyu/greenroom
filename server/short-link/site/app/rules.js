@@ -21,7 +21,7 @@
   // ---- planned sessions and crew invites (docs/specs/crew-invites.md I1 to I30)
   // The tag on a plan: planned (waiting for its date or for the host to start), live, ended, cancelled; a planned one past its seven days says so.
   R.planTag = (p) => (p.state === "live" ? { label: "Live", tone: "live" } : p.state === "ended" ? { label: "Ended", tone: "quiet" } : p.state === "canceled" ? { label: "Cancelled", tone: "quiet" } : p.expired ? { label: "Expired", tone: "warn" } : { label: "Scheduled", tone: "plain" });
-  R.roleName = (role) => (role === "operator" ? "Operator" : "Moderator");
+  R.roleName = (role) => (role === "operator" ? "Operator" : role === "presenter" ? "Presenter" : "Moderator");
   // One invite, in words: what happened to it, whether the owner needs to copy the link, and the tone for the badge.
   R.inviteLine = (i) => {
     if (i.state === "joined") return { label: "Joined", tone: "ok", copy: false };
@@ -83,7 +83,7 @@
     const part = h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : "Good evening";
     return name ? part + ", " + name : part;
   };
-  R.ROLE_LABELS = { owner: "Owner", crew: "Crew", invited: "Can view", editor: "Can edit", operator: "Operator", moderator: "Moderator" };
+  R.ROLE_LABELS = { owner: "Owner", crew: "Crew", invited: "Can view", editor: "Can edit", operator: "Operator", moderator: "Moderator", presenter: "Presenter" };
   R.roleLabel = (role) => R.ROLE_LABELS[role] || "Can view";
   // What the signed-in reader may do with a session (server rules, W150): the owner and anyone with Can edit invite (the server's canShare says so; this
   // page never decides it), only the owner removes people or changes a role.
@@ -186,7 +186,7 @@
   R.isLive = (s) => !!s && s.open === true && !s.endedUnexpectedly;
   // The owner's own live sessions and the live ones the person is on the crew list of; newest first. A person who was only given view or edit access does not get a Live card.
   R.liveNow = (list) => (list || []).filter((s) => R.isLive(s) && (s.mine || s.role === "crew")).sort((a, b) => b.started - a.started);
-  // The one button of a Live card: the owner opens the console (the crew page, which asks the server; no code), crew join the normal way (code and knock).
+  // The one button of a Live card: the owner opens the console (the crew page, which asks the server; no code), crew join from the crew page (signed in, by invite; no code).
   // The owner of a session that has no room (a plain recording) has no console to open: no button, the card says it is recording on the Mac.
   R.liveAction = (s) => (!R.isLive(s) ? null : s.mine ? (s.canConsole ? { kind: "console", label: "Open console", href: "/cohost/#console=" + encodeURIComponent(s.id) } : null) : s.role === "crew" ? { kind: "join", label: "Join as crew", href: "/cohost/" } : null);
   // "Running for 12 min", "Running for 1 h 5 min"; "Just started" under a minute.
@@ -273,7 +273,7 @@
   };
 
   // ---- a code typed on Home: what the server says it is -> what to offer (the same rules as the site home, home/rules.js)
-  R.codeHint = (kind) => (kind === "audience" ? "ask" : kind === "team" ? "team" : "none");
+  R.codeHint = (kind) => (kind === "audience" ? "ask" : kind === "presenter" || kind === "team" ? "present" : "none");   // the old word "team" is still read for one release
 
   // ---- sharing
   // "ada@x.org, bo@x.org\ncy@x.org" -> {valid: [...unique, lower case], invalid: [...]}.

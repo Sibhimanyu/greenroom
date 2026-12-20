@@ -124,11 +124,6 @@ select.field { padding-right: 28px; }
 .boxes.bad input { border-color: var(--danger); }
 .joinmsg { grid-column: 1 / -1; min-height: 0; }
 .joinmsg:empty { display: none; }
-.picks { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.pick { display: grid; gap: 2px; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); text-decoration: none; }
-.pick:hover { border-color: var(--line-strong); }
-.pick b { font-size: 16px; }
-.pick span { color: var(--body); font-size: 14px; }
 
 /* session cards and rows */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
@@ -404,7 +399,6 @@ dialog::backdrop { background: var(--scrim); }
   .join { grid-template-columns: 1fr; gap: 14px; }
   .joinform { flex-wrap: wrap; }
   .boxes input { width: 40px; height: 50px; }
-  .picks { grid-template-columns: 1fr; }
   .grid { grid-template-columns: 1fr; gap: 12px; }
   .scard { flex-direction: row; align-items: stretch; }
   .scard .thumb { width: 128px; aspect-ratio: auto; flex: none; border-bottom: 0; border-right: 1px solid var(--line); }

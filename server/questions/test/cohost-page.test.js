@@ -983,3 +983,17 @@ test('sections: only operators and the host start one; the key is S outside text
   assert.deepEqual(R.sectionPresenters({ slideCards: [{ id: 'a', title: 'Asha screen', isPresenter: true, slot: 1 }, { id: 'b', title: 'Slide', isPresenter: false }] }), [{ name: 'Asha', slot: 1 }]);
   assert.ok(!R.CAPS.operator.includes('section'), 'the server’s caps list is the one the page mirrors; sections have their own check');
 });
+
+test('crew gate (crew-signin-only.md): live crew invites first, then the ones to come by time; presenter invites are not crew', () => {
+  const list = [
+    { id: '1', role: 'moderator', state: 'planned', plannedAt: 300 }, { id: '2', role: 'operator', state: 'live', plannedAt: 50 },
+    { id: '3', role: 'operator', state: 'planned', plannedAt: 100 }, { id: '4', role: 'presenter', state: 'live', plannedAt: 10 }, null,
+  ];
+  const g = R.crewInvites(list);
+  assert.deepStrictEqual(g.live.map((x) => x.id), ['2']);
+  assert.deepStrictEqual(g.soon.map((x) => x.id), ['3', '1']);
+  assert.strictEqual(g.presenter, true);
+  assert.deepStrictEqual(R.crewInvites(undefined), { live: [], soon: [], presenter: false });
+  assert.strictEqual(R.crewInvites([{ role: 'presenter', state: 'planned' }]).presenter, false);
+  assert.deepStrictEqual([R.roleName('operator'), R.roleName('moderator'), R.roleName('presenter')], ['Operator', 'Moderator', 'Presenter']);
+});

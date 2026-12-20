@@ -1620,6 +1620,34 @@
 
   window.addEventListener("pagehide", () => { if (!ended && token) { byeNow(); } });
   screen("code");
+  // Invited as a presenter (crew-signin-only.md): a signed-in visitor whose email is on a live presenter invite joins with no code and no knock. The server lets
+  // them in like an allowed knock and answers with the token; the page keeps it the way it does after Allow and reloads, which resumes in this tab.
+  (function offerInvite() {
+    if (!window.fetch) return;
+    const box = $("inviteBox"); if (!box) return;
+    const sayInv = (t, bad) => { $("inviteMsg").textContent = t || ""; $("inviteMsg").className = "msg" + (bad ? " err" : ""); };
+    fetch("/api/account/me", { cache: "no-store", credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then((me) => {
+      if (!me || !me.signedIn) return null;
+      return fetch("/api/plans", { cache: "no-store", credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+        const x = d && (d.invitedTo || []).find((i) => i.role === "presenter" && i.state === "live");
+        if (!x) return;
+        $("inviteLine").textContent = "You are invited to present in \u201C" + x.title + "\u201D" + (x.ownerName ? ", hosted by " + x.ownerName : "") + ".";
+        box.hidden = false;
+        $("inviteBtn").addEventListener("click", () => {
+          busy($("inviteBtn"), true); sayInv("");
+          fetch("/api/plans/invited/" + encodeURIComponent(x.id) + "/join", { method: "POST", cache: "no-store", credentials: "include", headers: { "X-Greenroom": "1", "Content-Type": "text/plain;charset=UTF-8" }, body: "{}" })
+            .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
+            .then((r) => {
+              if (r.status === 200 && r.body.presenterToken) {
+                store.set("gr.ptoken", JSON.stringify({ code: String(r.body.presenterCode || r.body.code), token: String(r.body.presenterToken) })); store.set("gr.intab", "1"); store.del("gr.pcode");
+                location.reload(); return;
+              }
+              busy($("inviteBtn"), false); sayInv((r.body && r.body.error) || "Couldn\u2019t join. Try again.", true);
+            }).catch(() => { busy($("inviteBtn"), false); sayInv("Couldn\u2019t reach Greenroom. Check your connection.", true); });
+        });
+      });
+    }).catch(() => { /* signed out or offline: the code form is all there is */ });
+  })();
   // A valid code (the address /present/#CODE, else the one this tab remembers): never the editable form (rules.js startScreen). An own window
   // asks the host at once; a tab shows "Present on the big screen" with Start, which opens the own window.
   function knockOwn(given) {

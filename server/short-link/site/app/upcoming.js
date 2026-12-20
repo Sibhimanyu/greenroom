@@ -37,12 +37,13 @@
 
   // A plan someone else made that I am invited to: my role, and Open once it is live.
   U.invitedCard = (x) => {
-    const open = x.state === "live" ? el("button", { class: "btn primary", type: "button" }, "Open") : null;
+    const open = x.state === "live" ? el("button", { class: "btn primary", type: "button" }, x.role === "presenter" ? "Join as presenter" : "Open") : null;
     if (open) open.addEventListener("click", async () => {
       open.disabled = true;
       const r = await S.api("/api/plans/invited/" + encodeURIComponent(x.id) + "/join", "POST", {});
+      if (r.status === 200 && r.body.presenterToken) { try { location.href = S.savePresenter(sessionStorage, r.body); } catch (_) { location.href = "/present/"; } return; }   // a presenter invite: into the presenter page, admitted
       if (r.status !== 200 || !r.body.cohostToken) { open.disabled = false; return Sh.toast((r.body && r.body.error) || "Couldn’t open it. Try again.", true); }
-      try { sessionStorage.setItem("gr.cohost", JSON.stringify({ code: String(r.body.code), token: String(r.body.cohostToken), id: String(r.body.id), role: r.body.role || null })); } catch (_) {}
+      try { sessionStorage.setItem("gr.cohost", JSON.stringify({ code: String(r.body.code), token: String(r.body.cohostToken), id: String(r.body.id), role: r.body.role || null, inv: String(x.id) })); } catch (_) {}
       if (r.body.notice) { Sh.toast(r.body.notice); setTimeout(() => { location.href = "/cohost/"; }, 2200); } else location.href = "/cohost/";
     });
     return el("li", { class: "up invited" + (x.state === "live" ? " live" : ""), "data-invite": x.id },

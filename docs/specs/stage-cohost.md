@@ -18,12 +18,14 @@ console."
 
 ## C2 Joining and safety
 
-- C2.1 (owner, 2026-12-15, replaces the private invite link) A co-host joins with the same session code as the audience and
-  the presenter: six digits, shown "483 920", typed with or without spaces. The page greenroom.catalystappsail.in/cohost/ asks for the code and a
-  name. Knowing the code is not enough to get in: every co-host knocks and the host must Allow (so there is no private token, no
-  `#fragment`, no QR for it). The code is also what the host shares for co-hosting.
-- C2.2 The page asks for the code and a name, then knocks. The host allows or declines on the Mac (like the
-  presenter knock). Allowed co-hosts rejoin after a reload without knocking again.
+- C2.1 (owner, 2026-12-20, replaces 2026-12-15's code and knock; plan `crew-signin-only`) The crew (operator, moderator) joins by SIGN-IN and INVITE only. There is no
+  crew code and no knock: `POST /api/cohost/join` with a code and no token that was already allowed answers 410 `{code: 'invite_only', error: 'The crew joins by invite now. Ask
+  the host to add your email.'}` (whatever the code, so it tells nothing about codes). The only ways in are an invite (crew-invites.md: the link, or Join on the crew page, both
+  `joinInvited`) and the owner's own console (L11). The former team code is now the PRESENTER code (stage-mode S9.14): it opens `/present/` and nothing else.
+- C2.2 `/cohost/` takes no code and no name. Signed out: "Sign in to join the crew". Signed in: the account's live crew invites (Join), then the ones still to come with a countdown;
+  none: "Ask the host to add <email>" with a Copy email button. A `#CODE` or `?code=` on an old link or QR changes nothing. A token that was ALLOWED before this change keeps
+  rejoining by code (`POST /join {code, cohostToken}`) until its session ends, so a live session survives the deploy; `/admit` for an old pending knock still works, but nothing new
+  can create one. Server option `legacyKnock` (default off) turns the old knock back on for the tests of the admit side only.
 - C2.3 The console shows who is co-hosting ("Ravi · phone") with Remove. "New code" (rotating the session code) ends every co-host: they hear `bye` `rotated`, their tokens die, and the old code opens nothing.
 - C2.4 Every co-host action is written to the session log with the co-host's name.
 - C2.5 Stop recording and End session ask "Are you sure?" on the co-host's screen too.

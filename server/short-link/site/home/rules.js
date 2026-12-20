@@ -17,24 +17,24 @@
   };
   Rules.groupCode = (s) => { const c = Rules.cleanCode(s); return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c; };
 
-  // The ways in. `needsName` is true only where the page cannot go on without one (the co-host page: the host must know who knocks).
+  // The ways in a code opens (crew-signin-only.md): Ask for the audience code, Present for the presenter code (the old team code). The crew has no code:
+  // it joins by invite, signed in, at /cohost/ (CREW_PATH).
   Rules.OPTIONS = {
-    ask:    { id: "ask",    title: "Ask a question", line: "Send a question to the speaker from your phone or laptop.", path: "/ask/",    needsName: false },
-    present:{ id: "present",title: "Present",        line: "Show your laptop on the room screen, with audience questions on top.", path: "/present/", needsName: false },
-    cohost: { id: "cohost", title: "Join the crew", line: "Help run the session: layouts, slides, questions and recording.", path: "/cohost/", needsName: true },
+    ask:    { id: "ask",    title: "Ask a question", line: "Send a question to the speaker from your phone or laptop.", path: "/ask/" },
+    present:{ id: "present",title: "Present",        line: "Show your laptop on the room screen, with audience questions on top.", path: "/present/" },
   };
+  Rules.CREW_PATH = "/cohost/";
 
-  // What the server says a code is for (GET /api/questions/code/:code -> kind) and the ways in it allows: the audience's code
-  // opens Ask only; the team's code opens Present and Join the crew only. Anything else opens nothing.
-  Rules.optionsFor = (kind) => (kind === "audience" ? [Rules.OPTIONS.ask] : kind === "team" ? [Rules.OPTIONS.present, Rules.OPTIONS.cohost] : []);
+  // What the server says a code is for (GET /api/questions/code/:code -> kind) and the way in it allows: the audience's code opens Ask; the presenter's
+  // code goes straight to Present (the server's old word for it, "team", is still read for one release). Anything else opens nothing.
+  Rules.optionsFor = (kind) => (kind === "audience" ? [Rules.OPTIONS.ask] : kind === "presenter" || kind === "team" ? [Rules.OPTIONS.present] : []);
   Rules.pathFor = (option, code) => option.path + "#" + Rules.cleanCode(code);
 
-  // After a code is checked: exactly one way in goes straight there; more than one shows the choice; none is an error.
+  // After a code is checked: its one way in goes straight there; none is an error. (No choice screen any more.)
   Rules.next = (kind, code) => {
     const options = Rules.optionsFor(kind);
     if (options.length === 0) return { step: "none" };
-    if (options.length === 1) return { step: "go", option: options[0], path: Rules.pathFor(options[0], code) };
-    return { step: "choose", options };
+    return { step: "go", option: options[0], path: Rules.pathFor(options[0], code) };
   };
 
   // The words under the box for a failed check.
@@ -70,24 +70,25 @@
     return six(u.hash.replace(/^#/, "")) || six(u.searchParams.get("team")) || six(u.searchParams.get("c")) || six(m[1]);
   };
 
-  // What a scan means for the page: the code, and `path` when the link names a page that takes only the team code (/present/ or /cohost/),
-  // so the home page goes there after the usual check (kind must be team) with no Present / Co-host choice. null path: the usual flow.
+  // What a scan means for the page: the code, and `path` when the link names a page that takes the presenter code (/present/#CODE) or is an old crew link
+  // (/cohost/: the crew page takes no code now, so the path carries none), so the home page goes there after the usual check. null path: the usual flow.
   Rules.scanTarget = (text, hosts) => {
     const code = Rules.codeFromScan(text, hosts);
     if (!code) return { code: "", path: null };
     let page = null;
     try { const m = /^\/(present|cohost)\/?$/.exec(new URL(String(text).trim()).pathname); page = m ? m[1] : null; } catch (e) { /* a bare code */ }
-    return { code, path: page ? Rules.pathFor(Rules.OPTIONS[page], code) : null };
+    return { code, path: page === "present" ? Rules.pathFor(Rules.OPTIONS.present, code) : page === "cohost" ? Rules.CREW_PATH : null };
   };
 
   // A code arriving in the address is checked with the server (GET /api/questions/code/:code) before the page uses it. `wanted` is the
-  // kind this page takes ("team" for Present and Co-host, "audience" for Ask). "" when the code fits; else the short error to show.
+  // kind this page takes ("presenter" for Present, "audience" for Ask; the server's old word "team" counts as "presenter" for one release). "" when the code fits; else the short error to show.
   Rules.codeProblem = (wanted, status, body) => {
     if (status === 429) return "Too many tries. Wait a minute, then try again.";
     if (body && body.ended) return "That session has ended. Ask the host for the new code.";
     if (status !== 200 || !body) return "That code is not valid. Check it in Greenroom.";
-    if (body.kind === wanted) return "";
-    return body.kind === "audience" ? "That code is for asking questions. Use the team code from Greenroom." : "That code is for the team. Use the audience code to ask a question.";
+    const kind = body.kind === "team" ? "presenter" : body.kind, want = wanted === "team" ? "presenter" : wanted;
+    if (kind === want) return "";
+    return kind === "audience" ? "That code is for asking questions. Use the presenter code from Greenroom." : "That code is for presenters. Use the audience code to ask a question.";
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;

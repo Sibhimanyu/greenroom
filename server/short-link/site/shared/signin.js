@@ -23,6 +23,14 @@
     return u.pathname + u.search + u.hash;
   };
 
+  // A presenter invite's join answer ({presenterCode, presenterToken, ...}, crew-signin-only.md) becomes what /present/ keeps after the host's Allow: the token for
+  // this visit, and "carry on in this tab". Returns the page to go to. `storage` is sessionStorage (passed in so this runs under node too).
+  S.savePresenter = (storage, a) => {
+    storage.setItem("gr.ptoken", JSON.stringify({ code: String(a.presenterCode || a.code), token: String(a.presenterToken) }));
+    storage.setItem("gr.intab", "1");
+    return "/present/";
+  };
+
   // The address a page asks for sign-in at: /app/signin/?next=<where to come back to>.
   S.signinUrl = (next) => S.SIGNIN + "?next=" + encodeURIComponent(S.safeNext(next));
   // The Catalyst form's config: the provider-only form, our stylesheet, and where Catalyst sends the browser after sign-in (our landing, which forwards to ?next=).

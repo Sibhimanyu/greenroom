@@ -406,3 +406,7 @@ html { background: var(--bg); }
 #start .startcode { font-size: clamp(20px, min(2vw, 3.4vh), 30px); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .02em; margin-bottom: clamp(14px, 2.4vh, 22px); }
 #start .namefield { margin-bottom: 8px; }
 #trouble .lede { max-width: 38ch; }
+
+/* Invited as a presenter (crew-signin-only.md): a signed-in visitor joins without the code. */
+.invitebox { margin: 24px auto 0; padding-top: 20px; border-top: 1px solid var(--line); max-width: 360px; }
+.invitebox .lede { font-size: 15.5px; margin: 0 0 12px; }

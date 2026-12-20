@@ -13,7 +13,7 @@
 //   POST /api/plans/invited/<inviteId>/join   (signed in; the invited account only)  -> the same answer as the link's join (I32)
 //   Anyone with the link:
 //   GET  /api/invite/<token>                                   -> {state, title, plannedAt, ownerName, role, emailHint}   no sign-in (I14)
-//   POST /api/invite/<token>/join   (signed in)                -> crew: {code, id, cohostToken, role, signedIn, needsSignIn, notice?}  |  presenter: {code, presenterCode, presenterToken, mode, slot, role:'presenter', path:'/present/', signedIn, needsSignIn}
+//   POST /api/invite/<token>/join   (signed in)                -> crew: {code, id, cohostToken, role, invite, signedIn, needsSignIn, notice?}  |  presenter: {code, presenterCode, presenterToken, mode, slot, role:'presenter', path:'/present/', invite, signedIn, needsSignIn}
 //                                                                 | 403 wrong_email {emailHint, knockCode?, knockPath?: '/present/' (presenter invites only, room open)} | 409 {state}   (I17 to I24; crew-signin-only.md)
 //   endBound({lib, me, key, now})   End session: the live plans bound to that room end (I29); library.js calls it.
 // makePlans({ auth, libFor, joinInvited, codeOfKey, mail, mailFrom, origin, clock, randomBytes })
@@ -160,14 +160,14 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
       const p = joinPresenter({ key: plan.session_key, user: me, now });
       if (!p.ok) return err(p.status, p.error, { state: 'live' });
       if (row.state !== 'joined') await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now });   // I23
-      return out(200, { code: p.code, presenterCode: p.presenterCode, presenterToken: p.presenterToken, mode: p.mode, slot: p.slot, role: 'presenter', path: '/present/', signedIn: true, needsSignIn: false });
+      return out(200, { code: p.code, presenterCode: p.presenterCode, presenterToken: p.presenterToken, mode: p.mode, slot: p.slot, role: 'presenter', path: '/present/', invite: String(row.id), signedIn: true, needsSignIn: false });
     }
     if (!joinInvited) return err(404, 'not found');
     const r = joinInvited({ key: plan.session_key, user: me, role: row.role, now });
     if (!r.ok) return err(r.status, r.error, { state: 'live' });
     if (row.state !== 'joined') await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now });   // I23
     const { ok, ...answer } = r;
-    return out(200, answer);
+    return out(200, { ...answer, invite: String(row.id) });   // the invite's own id: the page joins again through it after a server restart
   }
 
   // I12 / I35: who the mail comes from. 1. the inviter's own Zoho Mail (their token has the Mail scopes): 'sent' + the address.

@@ -21,13 +21,6 @@ main { flex: 1; display: flex; width: 100%; max-width: 420px; margin: 0 auto; pa
 .mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
 h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; }
 .lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
-.picks { display: grid; gap: 12px; text-align: left; }
-.pick { display: grid; gap: 2px; padding: 16px 18px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1.5px solid var(--line); border-radius: 14px; min-height: 72px; touch-action: manipulation; }
-.pick:hover { border-color: var(--line-strong); }
-.pick:active { transform: translateY(1px); }
-.pt { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
-.pl { color: var(--body); font-size: 15px; line-height: 1.45; }
-@media (prefers-reduced-motion: no-preference) { .pick { transition: border-color .15s; } }
 
 .hform { display: grid; gap: 16px; justify-items: center; margin: 0 0 8px; }
 .boxes { display: flex; gap: 8px; justify-content: center; max-width: 100%; }
@@ -58,7 +51,6 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 .hmsg { min-height: 1.5em; margin: 0 0 8px; color: var(--body); font-size: 15px; }
 .hmsg.err { color: var(--danger); }
 /* The team view replaces the code box and the full list: only what a team code opens. */
-.back { font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: none; border: 0; min-height: 44px; padding: 8px 12px; margin: 4px auto 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 h1:focus { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }

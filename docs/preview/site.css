@@ -1062,3 +1062,7 @@ html{scroll-behavior:smooth}
 .bx2 .bv{width:62%}
 @media(min-width:900px){.bento{grid-template-columns:1.2fr 1fr}}
 @media(prefers-reduced-motion:reduce){.scn{height:auto !important;--p:1 !important}.scn-pin{position:relative !important;height:auto !important}}
+/* flex-column children with auto margins shrink to fit, which collapses container-sized screens */
+.scn-pin>*{width:100%;box-sizing:border-box}
+.wipe-foot{margin-left:auto;margin-right:auto}
+.wtag{white-space:nowrap}

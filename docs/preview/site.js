@@ -10,6 +10,9 @@
   // hero entrance
   const ui = document.querySelector('.stagef.anim');
   if (ui) { if (reduce) ui.classList.remove('pre'); else setTimeout(() => ui.classList.remove('pre'), 350); }
+  // home hero: fade in the floating pieces
+  const hh = document.querySelector('.hh');
+  if (hh) requestAnimationFrame(() => hh.classList.add('up'));
   // cycling note in the home hero
   const tt = document.getElementById('toast-t');
   if (tt && !reduce) { const m = ['Maya raised a hand', 'Arjun asked a question', '18 people joined']; let k = 0; setInterval(() => { k = (k + 1) % m.length; tt.textContent = m[k]; }, 4000); }

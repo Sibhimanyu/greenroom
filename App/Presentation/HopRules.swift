@@ -34,8 +34,8 @@ enum HopRules {
         var help: String {
             switch self {
             case .presenterLaptop: return "The presenter plugs their laptop into the room screen. This Mac only records."
-            case .thisMac: return "The room screen is plugged into this Mac. Presenters just share their screen."
-            case .hopDevice: return "A laptop at the room screen shows it over Wi-Fi. Presenters just share their screen."
+            case .thisMac: return "This Mac drives the room screen; the presenter shares from any browser."
+            case .hopDevice: return "A hop device on the room screen shows the presenter\u{2019}s share."
             }
         }
         /// The presenter is taken through Share only (no HDMI steps): the Projector, here or on a hop device, draws the room screen.

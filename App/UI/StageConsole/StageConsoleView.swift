@@ -239,6 +239,44 @@ extension View {
     }
 }
 
+/// One choice in the Room screen list: a hollow ring (a clear stroke) or, selected, a Brand.green ring with a solid dot, the label,
+/// and its own one-line explanation beneath. The whole row is the button; hover tints it; keyboard focus draws a ring.
+private struct RoomPlaceRow: View {
+    let place: HopRules.Place
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                ZStack {
+                    Circle().strokeBorder(selected ? AnyShapeStyle(Brand.green) : AnyShapeStyle(Color.primary.opacity(0.55)), lineWidth: 1.5)
+                    if selected { Circle().fill(Brand.green).padding(4) }
+                }
+                .frame(width: 16, height: 16).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(place.title).font(.system(size: 13, weight: .semibold))
+                    Text(place.help).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6).padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(hovering ? 0.08 : (selected ? 0.05 : 0))))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.green, lineWidth: 2).opacity(focused ? 1 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .onHover { hovering = $0 }
+        .help(place.help)
+        .accessibilityLabel(place.title)
+        .accessibilityHint(place.help)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
 /// One card on the window's backdrop: the console surface, 14pt panel radius unless given.
 private struct ConsoleCard<Content: View>: View {
     var radius: CGFloat = 14
@@ -618,14 +656,14 @@ struct StageConsoleSidebar: View {
             ConsoleEyebrow(title: HopRules.sectionTitle) {}
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Picker(HopRules.pickerLabel, selection: Binding(get: { model.hopPlace }, set: { model.actions.setProjectorPlace($0) })) {
-                        ForEach(HopRules.Place.allCases) { Text($0.title).tag($0) }
+                    // Three titles never fit one segmented row in a rail 280pt wide: a list does, drawn by hand so the ring reads on the dark card.
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(HopRules.Place.allCases) { place in
+                            RoomPlaceRow(place: place, selected: model.hopPlace == place) { model.actions.setProjectorPlace(place) }
+                        }
                     }
-                    // Three titles never fit one segmented row in a rail 280pt wide (they widened the whole column and clipped it): a list does.
-                    .pickerStyle(.radioGroup).labelsHidden().controlSize(.small)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(model.hopPlace.help)
-                    Text(model.hopPlace.help).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(HopRules.pickerLabel)
                     if let note {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(note.text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)

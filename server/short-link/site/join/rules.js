@@ -19,9 +19,9 @@
   R.plain = (state) => ({
     planned: { title: "Not started yet", lede: "This page opens by itself when the host starts the session. You can leave it open.", tone: "wait", wait: true },
     live: { title: "You are invited", lede: "", tone: "ok" },
-    ended: { title: "This session has ended", lede: "The host ended it, so this invite is used up. Ask the host to plan another one.", tone: "closed" },
-    canceled: { title: "This plan was cancelled", lede: "The host cancelled it, so this invite no longer works.", tone: "closed" },
-    expired: { title: "This invite has expired", lede: "Invites last for 7 days after the day planned. Ask the host for a new one.", tone: "closed" },
+    ended: { title: "This session has ended", lede: "The host ended it, so this invite is used up. Ask the host to schedule another one.", tone: "closed" },
+    canceled: { title: "This scheduled session was cancelled", lede: "The host cancelled it, so this invite no longer works.", tone: "closed" },
+    expired: { title: "This invite has expired", lede: "Invites last for 7 days after the day it was scheduled. Ask the host for a new one.", tone: "closed" },
     revoked: { title: "This invite was withdrawn", lede: "The host took it back. Ask the host if you should have one.", tone: "closed" },
     missing: { title: "This link does not work", lede: "It may be mistyped or an older link. Ask the host to send it again.", tone: "closed" },
   }[state] || { title: "This link does not work", lede: "Ask the host to send it again.", tone: "closed" });

@@ -25,7 +25,7 @@ test('every state has words, none with an em dash', () => {
   assert.equal(J.plain('planned').title, 'Not started yet');
   assert.equal(J.plain('planned').wait, true);
   assert.equal(J.plain('ended').title, 'This session has ended');
-  assert.equal(J.plain('canceled').title, 'This plan was cancelled');
+  assert.equal(J.plain('canceled').title, 'This scheduled session was cancelled');
 });
 
 test('what the page does next', () => {

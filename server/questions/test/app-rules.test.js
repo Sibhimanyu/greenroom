@@ -8,7 +8,7 @@ const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
 const NOW = at(2026, 12, 18, 15, 0);
 
 test('the sidebar has Home, Sessions, Planned and Shared with me; a session lights the list it came from', () => {
-  assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Planned', 'Shared with me']);
+  assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Scheduled', 'Shared with me']);
   assert.ok(R.NAV.every((n) => n.href.startsWith('/app/')), 'nothing leaves the app');
   assert.equal(R.activeNav('session', true), 'sessions');
   assert.equal(R.activeNav('session', false), 'shared');
@@ -599,7 +599,7 @@ test('share scope: the line, the body, the error, and only Can view takes one', 
 test('crew invites: plan tags, invite lines, actions and the order of the page', () => {
   assert.deepEqual(R.planTag({ state: 'live' }), { label: 'Live', tone: 'live' });
   assert.equal(R.planTag({ state: 'planned', expired: true }).label, 'Expired');
-  assert.equal(R.planTag({ state: 'planned' }).label, 'Planned');
+  assert.equal(R.planTag({ state: 'planned' }).label, 'Scheduled');
   assert.equal(R.planTag({ state: 'canceled' }).label, 'Cancelled');
   assert.equal(R.planTag({ state: 'ended' }).label, 'Ended');
   assert.deepEqual(R.inviteLine({ state: 'joined', mail: 'sent' }), { label: 'Joined', tone: 'ok', copy: false });

@@ -452,7 +452,7 @@ test('I34 I35 a plan has a Host: default the planner, set by email, the host is 
   const m = c.mails.at(-1);
   assert.equal(m.to, 'meera@zoho.com');
   assert.equal(m.subject, 'Ada Lovelace asked you to host Hosted on Greenroom');
-  assert.match(m.text, /https:\/\/gr\.test\/app\/planned\//);
+  assert.match(m.text, /https:\/\/gr\.test\/app\/scheduled\//);
   assert.ok(!/\u2014/.test(m.text + m.subject));
   // soft: no sender set up
   const d = await setup({ mailFrom: '' });

@@ -713,6 +713,7 @@ footer a{text-decoration:none}footer a:hover{text-decoration:underline}
 .rx-main .mw-body{transition:opacity .28s ease}
 .rx-main .mw-body.fading{opacity:0}
 .mw-logo .mark{--mark-a:#6fbf44;--mark-b:#b8f07a}
+.mw .mseg b{cursor:default}
 
 /* current page in nav */
 .links a[aria-current=page]{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06)}
@@ -1292,3 +1293,4 @@ html{scroll-behavior:smooth}
  .fx-grad{inset:-2% -4% -4%}
 }
 @media(min-width:900px) and (max-height:820px){.cloud-map{height:72vh}}
+@media(max-width:899px){.hh-photo .slot img{object-position:74% 50%}}

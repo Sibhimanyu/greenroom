@@ -14,9 +14,9 @@
     { id: "shared", label: "Shared with me", href: "/app/shared/", icon: "people" },
   ];
   R.ACCOUNT = { id: "account", label: "Account", href: "/app/account/", icon: "gear" };
-  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", planned: "Scheduled sessions", session: "Session", account: "Account" };
+  R.TITLES = { home: "Home", sessions: "Sessions", shared: "Shared with me", planned: "Scheduled sessions", session: "Session", deleted: "Recently deleted", account: "Account" };
   // Which nav item is lit for a page; a session you own sits under Sessions, one shared with you under Shared with me.
-  R.activeNav = (page, mine) => (page === "session" ? (mine === false ? "shared" : "sessions") : page);
+  R.activeNav = (page, mine) => (page === "session" ? (mine === false ? "shared" : "sessions") : page === "deleted" ? "sessions" : page);
 
   // ---- planned sessions and crew invites (docs/specs/crew-invites.md I1 to I30)
   // The tag on a plan: planned (waiting for its date or for the host to start), live, ended, cancelled; a planned one past its seven days says so.
@@ -755,6 +755,31 @@
   };
   // The choice to send: nothing when it is the default the server already picks (the upload then follows what plays, and a menu left alone changes nothing).
   R.videoSourceToSend = (choice, selectedAtStart) => (choice && choice !== selectedAtStart ? choice : "");
+
+  // ---- rename, delete and Recently deleted (docs/specs/session-ledger.md L13 to L24)
+  R.DELETE_WORDS = "Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too.";
+  R.PURGE_WORDS = "Delete this session for good? Its recording, questions, notes and chat are removed now, on every Mac too. This cannot be undone.";
+  R.canRename = (s) => !!s && (s.mine === true || s.canEdit === true);
+  R.canDelete = (s) => !!s && s.mine === true;
+  // "Deletes on 19 Jan 2027" for a session in Recently deleted; with how long is left once it is close.
+  R.deletesOn = (purgeAt, now) => {
+    const t = Date.parse(purgeAt);
+    if (!(t > 0)) return "";
+    const left = Math.ceil((t - now) / 86400000);
+    const day = new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    return "Deletes on " + day + (left <= 1 ? " (today or tomorrow)" : left <= 7 ? " (in " + left + " days)" : "");
+  };
+  // What a rename answer means: {ok, title, rev} took it; a conflict takes the other title; anything else is a failure with words.
+  R.renameOutcome = (status, body) => {
+    const b = body || {};
+    if (status === 200) return { kind: "ok", title: b.title || "", rev: Number(b.rev) || 0 };
+    if (status === 409 && b.error === "conflict") return { kind: "conflict", title: b.title || "", rev: Number(b.rev) || 0, message: "Renamed elsewhere to \u201c" + (b.title || "") + "\u201d" };
+    if (status === 404) return { kind: "gone", message: "This session is no longer here." };
+    if (status === 403) return { kind: "denied", message: "Only the owner and people who can edit can rename a session." };
+    return { kind: "failed", message: (b.error && status !== 0 && status < 500 ? b.error : "") || "Couldn\u2019t rename. Check your connection and try again." };
+  };
+  // A client id for one write (the server repeats the answer to a repeated id): at most 40 characters.
+  R.cid = () => "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
   if (typeof module !== "undefined" && module.exports) module.exports = R;
   else root.AppRules = R;

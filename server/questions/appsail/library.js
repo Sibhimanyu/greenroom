@@ -5,7 +5,13 @@
 //   POST   /api/library/sessions with {key, title, started, ended?, mode?: 'meeting'|'record'} and no code: a roomless session (Meeting or Record), key `l:<key>`, idempotent by key; the answer is the row id (L12)
 //   POST   /api/library/sessions/<id>/discard       {}   the owner's empty roomless session (nothing recorded, no events, not shared) takes its row back (L12)
 //   POST   /api/library/sessions/<id>/event          {cid, kind: chat|zreaction|clip, at?, take_ms?, take_no?, end_ms?, data}   the owner's Mac writes a ledger event of the session (L12; for a room session the same events also go through /api/cohost/<code>/event)
-//   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email (each with `mode`)
+//   GET    /api/library/sessions                     -> {sessions: [...]}   mine plus shared with my email (each with `mode`, `rev`); sessions in Recently deleted are not listed (L13)
+//   GET    /api/library/sessions?trashed=1           -> {sessions: [...]}   my own sessions in Recently deleted, newest first, each with `trashed` and `purgeAt` (L14)
+//   PATCH  /api/library/sessions/<id>                {title, baseRev, cid?}   rename, owner or can edit: 200 {id, title, rev}, or 409 {error: 'conflict', title, rev} when the title was renamed since baseRev (L15)
+//   POST   /api/library/sessions/<id>/trash          {cid?}   owner: into Recently deleted for 30 days -> {id, trashed, purgeAt, rev}; everyone else gets 404 from then on (L13)
+//   POST   /api/library/sessions/<id>/restore        {cid?}   owner: out of Recently deleted -> {id, rev}
+//   DELETE /api/library/sessions/<id>                owner: a session in Recently deleted goes for good now (409 not_trashed otherwise), the same purge that runs after 30 days (L17)
+//   POST   /api/library/merge-duplicates             {}   the caller's own package-only rows merge into the session they duplicate -> {merged: [{from, into}]} (L18)
 //   GET    /api/library/sessions/<id>                -> {session, notes, questions, reactions, messages, people?}
 //   POST   /api/library/sessions/<id>/share          {email}   the host (owner) and the session's operators
 //   POST   /api/library/sessions/<id>/unshare        {email}   the host only (also DELETE /api/library/sessions/<id>/share/<email>)
@@ -34,6 +40,7 @@ const { makeCloudCopies } = require('./cloud-copies');
 const LR = require('./ledger-rules');
 const { seqCmp, sessionKey, isKey: isLedgerKey, QUESTION_KINDS: LEDGER_QUESTION_KINDS } = LR;
 const { makeLibrarySections, ledgerKeyOf } = require('./library-sections');   // sections.md: scope cuts, the sections routes
+const LS = require('./library-sync-rules');   // L13 to L24: rev, trash, purge, merge plan, cid cache
 const { isKey } = require('./packages-rules');   // a seq is a decimal string (a ROWID is past 2^53)
 
 const MAX_CREW = 30;
@@ -69,7 +76,8 @@ const OPEN_MAX_MS = 12 * 3600 * 1000;   // a session with no end that began long
 function summary(row, mine, role, now = 0) {
   const open = num(row.ended) === 0 && num(row.started) > 0;
   return {
-    id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row),
+    id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row), rev: LS.revOf(row),
+    ...(mine && LS.isTrashed(row) ? LS.trashedView(row) : {}),
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
     ...(open ? (now && now - num(row.started) > OPEN_MAX_MS ? { endedUnexpectedly: true } : { open: true }) : {}),
     ...(open && !(now && now - num(row.started) > OPEN_MAX_MS) && mine && /^[0-9a-z]{1,13}$/.test(row.session_key || '') ? { canConsole: true } : {}),   // L11: a live room can be opened from the web (not a roomless session: its key is 'l:...')
@@ -127,6 +135,7 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
       id = have.id;
       // An ended row never goes back to open (a late start retry), and a title the person set stays when the Mac sends none.
       const patch = { ...row, youtube_id: yt || have.youtube_id || '' };
+      if (LS.revOf(have) > 0) delete patch.title;   // renamed since: End session never takes the title back (L15)
       if (open && num(have.ended) > 0) { delete patch.ended; delete patch.started; }
       await lib.update('LibSession', id, patch);
     } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
@@ -143,18 +152,18 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
     // The recording's clips and question spans (T3): a separate write, so a Data Store without the `timeline` column never stops the save above.
     const rec = TL.cleanRecording(body.recording);
     if (rec) { try { await lib.update('LibSession', id, { timeline: JSON.stringify(rec) }); } catch (e) { console.error('library timeline not saved', e && e.message ? e.message : String(e)); } }
-    return out(200, { id, open, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
+    return out(200, { id, open, rev: have ? LS.revOf(have) : 0, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
   async function list({ lib, access, copies, me, store, now }) {
-    const mine = await lib.select('LibSession', { owner_id: me.userId });
+    const mine = (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => !LS.isTrashed(r));
     const rows = mine.map((r) => summary(r, true, 'owner', now));
     const raw = new Map(mine.map((r) => [String(r.id), r]));
     const scoped = new Map();   // session id -> a sections scope (sections.md SC12)
     for (const g of await access.grantedTo(me)) {
       if (rows.some((r) => r.id === String(g.session)) || !ID_RE.test(String(g.session))) continue;
       const r = (await lib.select('LibSession', { id: g.session }))[0];
-      if (r) { rows.push(summary(r, false, g.role, now)); raw.set(String(r.id), r); if (g.scope) scoped.set(String(r.id), g.scope); }
+      if (r && !LS.isTrashed(r)) { rows.push(summary(r, false, g.role, now)); raw.set(String(r.id), r); if (g.scope) scoped.set(String(r.id), g.scope); }
     }
     for (const r of rows) {
       const v = await copies.view(raw.get(String(r.id)), { mine: r.mine, me, now, canEdit: canEditRole(r.role) });
@@ -302,17 +311,139 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
     return out(200, { code: r.code, id: r.id, cohostToken: r.cohostToken, role: r.role, owner: true });
   }
 
+  // ---- L13 to L24: rename with a rev, Recently deleted, purge, merge
+  const cids = LS.makeCidCache();
+  let lastSweep = 0, sweeping = false;
+  const rowOf = async (lib, id) => (await lib.select('LibSession', { id: String(id) }))[0] || null;
+  // Writes that may hit a column the Data Store does not have yet are made one at a time (a missing column drops the whole write), like `mode`.
+  const tryUpdate = async (lib, id, patch) => { try { await lib.update('LibSession', id, patch); } catch (e) { console.error('library column not saved', e && e.message ? e.message : String(e)); } };
+  const bump = async (lib, row, now) => { const rev = LS.revOf(row) + 1; await tryUpdate(lib, row.id, { rev }); await tryUpdate(lib, row.id, { updated: now }); return rev; };
+  const NOT_READY = () => out(503, { error: "Greenroom can't move sessions to Recently deleted yet (the LibSession table needs its trashed column).", code: 'not_ready' });
+  const dsTime = (ms) => new Date(ms).toISOString().replace('T', ' ').replace('Z', '').replace('.', ':');
+
+  async function rename({ lib, me, row, grant, body, now }) {
+    if (!grant.canEdit) return err(403, 'Only the owner and people who can edit can rename a session.');
+    if (LS.isTrashed(row)) return err(404, 'not found');
+    const title = clean(body.title, 80);
+    if (!title) return err(400, 'Give the session a name.');
+    const c = LS.revCheck(row, body.baseRev);
+    if (!c.ok) return out(409, { error: 'conflict', title: row.title || 'Untitled session', rev: c.rev });
+    await lib.update('LibSession', row.id, { title });
+    const rev = await bump(lib, row, now);
+    return out(200, { id: String(row.id), title, rev });
+  }
+
+  async function trash({ lib, me, row, now }) {
+    if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can delete a session.');
+    if (LS.isTrashed(row)) return out(200, { id: String(row.id), ...LS.trashedView(row), rev: LS.revOf(row) });
+    let stored = false;
+    for (const v of [new Date(now).toISOString(), dsTime(now)]) {
+      try { await lib.update('LibSession', row.id, { trashed: v }); } catch (_) { continue; }
+      if (LS.isTrashed(await rowOf(lib, row.id))) { stored = true; break; }
+    }
+    if (!stored) return NOT_READY();
+    const rev = await bump(lib, row, now);
+    const back = await rowOf(lib, row.id);
+    return out(200, { id: String(row.id), ...LS.trashedView(back), rev });
+  }
+
+  async function restore({ lib, me, row, now }) {
+    if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can restore a session.');
+    if (!LS.isTrashed(row)) return out(200, { id: String(row.id), rev: LS.revOf(row) });
+    await lib.update('LibSession', row.id, { trashed: null });
+    if (LS.isTrashed(await rowOf(lib, row.id))) { await lib.update('LibSession', row.id, { trashed: '' }); if (LS.isTrashed(await rowOf(lib, row.id))) return NOT_READY(); }
+    return out(200, { id: String(row.id), rev: await bump(lib, row, now) });
+  }
+
+  // L17: everything of a session, for good. WorkDrive first (it can fail: then nothing else is touched and the purge is tried again).
+  async function purgeRow({ lib, row, store, req }) {
+    if (packages && packages.purgeCopy) { const bad = await packages.purgeCopy({ lib, row, req }); if (bad) return bad; }
+    else for (const t of ['LibVersion', 'LibRender', 'LibPackage']) for (const r of await lib.select(t, { session: String(row.id) })) await lib.remove(t, r.id);
+    for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
+    for (const g of await lib.select('LibGrant', { session: String(row.id) })) await lib.remove('LibGrant', g.id);
+    // The ledger and the notes belong to the room, and a room's key is shared by every visit of it: they go only when no other session row uses them.
+    const sharing = row.code ? (await lib.select('LibSession', { code: row.code })).filter((r) => String(r.id) !== String(row.id)).length : 0;
+    if (!sharing && store) {
+      try {
+        const key = await ledgerKeyOf({ store, row });
+        if (key && isLedgerKey(key) && typeof store.deleteSessionLedger === 'function') await store.deleteSessionLedger(key);
+        if (row.code && typeof store.deleteCrewRecords === 'function') await store.deleteCrewRecords(row.code);
+      } catch (e) { console.error('library purge: ledger not removed', e && e.message ? e.message : String(e)); }
+    }
+    await lib.remove('LibSession', row.id);
+    return null;
+  }
+
+  async function purgeNow({ lib, me, row, store, req }) {
+    if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can delete a session for good.');
+    if (!LS.isTrashed(row)) return err(409, 'not_trashed');
+    const bad = await purgeRow({ lib, row, store, req });
+    return bad && bad.status >= 400 ? err(503, 'The cloud copy could not be removed yet. Try again.') : out(200, { ok: true, id: String(row.id) });
+  }
+
+  // Trashed more than 30 days ago: purged, a few at a time, never stopping the caller.
+  async function purgeDueOf({ lib, rows, store, req, now, max = 5 }) {
+    let n = 0;
+    for (const r of rows) {
+      if (n >= max) break;
+      if (!LS.purgeDue(r, now)) continue;
+      n++;
+      try { await purgeRow({ lib, row: r, store, req }); } catch (e) { console.error('library purge failed', e && e.message ? e.message : String(e)); }
+    }
+    return n;
+  }
+  async function sweep(req, store) {
+    const now = clock();
+    if (sweeping || now - lastSweep < 3600000) return;
+    lastSweep = now; sweeping = true;
+    try { const lib = libFor(req); await purgeDueOf({ lib, rows: (await lib.select('LibSession', {})).filter((r) => LS.isTrashed(r)), store, req, now, max: 10 }); } finally { sweeping = false; }
+  }
+
+  async function listTrashed({ lib, me, store, req, now }) {
+    const trashedOf = async () => (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => LS.isTrashed(r));
+    let rows = await trashedOf();
+    if (await purgeDueOf({ lib, rows, store, req, now })) rows = await trashedOf();
+    rows.sort((a, b) => LS.trashedAt(b.trashed) - LS.trashedAt(a.trashed));
+    return out(200, { sessions: rows.map((r) => summary(r, true, 'owner', now)) });
+  }
+
+  // L18: the caller's own rows only.
+  async function mergeDuplicates({ lib, me }) {
+    const mine = await lib.select('LibSession', { owner_id: me.userId });
+    const pk = new Set((await lib.select('LibPackage', { owner_id: me.userId })).map((p) => String(p.session)));
+    const plan = LS.mergePlan(mine.map((r) => ({ id: String(r.id), code: r.code || '', session_key: r.session_key || '', started: num(r.started), ended: num(r.ended), hasPackage: pk.has(String(r.id)), trashed: r.trashed })));
+    const merged = [];
+    for (const { from, into } of plan) {
+      const dup = mine.find((r) => String(r.id) === from), target = mine.find((r) => String(r.id) === into);
+      for (const t of ['LibPackage', 'LibVersion', 'LibRender']) for (const r of await lib.select(t, { session: from })) await lib.update(t, r.id, { session: into });
+      const have = new Set((await lib.select('LibAccess', { session: into })).map((a) => a.email));
+      for (const a of await lib.select('LibAccess', { session: from })) { if (have.has(a.email)) await lib.remove('LibAccess', a.id); else { await lib.update('LibAccess', a.id, { session: into }); have.add(a.email); } }
+      const gHave = new Set((await lib.select('LibGrant', { session: into })).map((g) => g.email));
+      for (const g of await lib.select('LibGrant', { session: from })) { if (gHave.has(g.email)) await lib.remove('LibGrant', g.id); else { await lib.update('LibGrant', g.id, { session: into }); gHave.add(g.email); } }
+      if (dup && target && dup.youtube_id && !target.youtube_id) await lib.update('LibSession', into, { youtube_id: dup.youtube_id });
+      await lib.remove('LibSession', from);
+      merged.push({ from, into });
+    }
+    return out(200, { merged });
+  }
+
   async function writeGate(me, headers) { return me.deviceId || fromOurPage(headers) ? null : err(403, 'forbidden'); }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, store, now = clock() }) {
     const isPk = /^\/api\/library\/packages\/?$/.test(path || '');
-    const m = isPk ? [null, ''] : /^\/api\/library\/sessions(?:\/(.*?))?\/?$/.exec(path || '');
+    const isMerge = /^\/api\/library\/merge-duplicates\/?$/.test(path || '');
+    const m = isPk || isMerge ? [null, ''] : /^\/api\/library\/sessions(?:\/(.*?))?\/?$/.exec(path || '');
     if (!m) return null;
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
     const lib = libFor(req);
     const access = makeSessionAccess({ lib, onChange: grants ? grants.changed(req) : null });
     const copies = makeCloudCopies({ lib, thumbFor: packages && packages.thumbFor });
+    if (isMerge) {
+      if (method !== 'POST') return err(405, 'method not allowed');
+      const g = await writeGate(me, headers); if (g) return g;
+      try { return await mergeDuplicates({ lib, me }); } catch (e) { console.error('library error', e && e.message ? e.message : String(e)); return err(503, 'That did not work. Try again.'); }
+    }
     if (isPk) {
       if (!packages) return err(404, 'not found');
       if (method === 'POST') return await packages.create({ lib, me, body: body || {}, headers, now });
@@ -322,6 +453,7 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
     const parts = (m[1] || '').split('/').filter(Boolean);
     try {
       if (parts.length === 0) {
+        if (method === 'GET' && query && String(query.trashed) === '1') return await listTrashed({ lib, me, store, req, now });
         if (method === 'GET') return await list({ lib, access, copies, me, store, now });
         if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, access, me, body: body || {}, headers, store, now }); }
         return err(405, 'method not allowed');
@@ -332,7 +464,28 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
       const grant = row ? await access.grantFor(row, me) : null;
       // A session the reader may not see is the same answer as one that is not there.
       if (!row || !grant) return err(404, 'not found');
-      if (parts.length === 1) return method === 'GET' ? await detail({ lib, access, copies, me, row, grant, store, now }) : err(405, 'method not allowed');
+      if (parts.length === 1) {
+        if (method === 'GET') return await detail({ lib, access, copies, me, row, grant, store, now });
+        if (method === 'PATCH' || method === 'DELETE') {
+          const g = await writeGate(me, headers); if (g) return g;
+          if (method === 'DELETE') return await purgeNow({ lib, me, row, store, req });
+          const cid = LS.cidOf((body || {}).cid), ck = me.userId + ':' + id + ':patch';
+          const seen = cid && cids.get(ck, cid); if (seen) return seen;
+          const r = await rename({ lib, me, row, grant, body: body || {}, now });
+          if (cid) cids.set(ck, cid, r);
+          return r;
+        }
+        return err(405, 'method not allowed');
+      }
+      if ((parts[1] === 'trash' || parts[1] === 'restore') && parts.length === 2) {
+        if (method !== 'POST') return err(405, 'method not allowed');
+        const g = await writeGate(me, headers); if (g) return g;
+        const cid = LS.cidOf((body || {}).cid), ck = me.userId + ':' + id + ':' + parts[1];
+        const seen = cid && cids.get(ck, cid); if (seen) return seen;
+        const r = parts[1] === 'trash' ? await trash({ lib, me, row, now }) : await restore({ lib, me, row, now });
+        if (cid) cids.set(ck, cid, r);
+        return r;
+      }
       if (parts[1] === 'preview' && parts.length === 2) return method === 'GET' && packages ? await packages.preview({ lib, me, row, grant, req, now, query }) : err(405, 'method not allowed');
       if (parts[1] === 'sections') {
         if (method === 'POST') { const g = await writeGate(me, headers); if (g) return g; }
@@ -382,7 +535,7 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
       return err(503, 'That did not work. Try again.');
     }
   }
-  return { handle };
+  return { handle, sweep };
 }
 
 module.exports = { makeLibrary, youtubeId, normEmail, EMAIL_RE };

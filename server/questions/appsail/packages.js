@@ -35,6 +35,7 @@ const { makeCloudCopies } = require('./cloud-copies');
 const { WdError } = require('./workdrive');
 const RR = require('./renders-rules');
 const TM = require('./timemap-rules');
+const LS = require('./library-sync-rules');   // L13 to L24: trashed rows, rev
 const { makeRenders } = require('./renders');
 const SR = require('./section-rules');   // sections.md: scoped readers, section clips
 const { makeSectionClips } = require('./section-clips');
@@ -214,13 +215,32 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const have = (await lib.select('LibPackage', { owner_id: me.userId, pkg_key: key }))[0];
     if (have) {
       const t = clean(body.title, 80);
-      if (t) { await lib.update('LibPackage', have.id, { title: t }); await lib.update('LibSession', have.session, { title: t }); }
+      const srow = t ? (await lib.select('LibSession', { id: String(have.session) }))[0] : null;
+      if (t) { await lib.update('LibPackage', have.id, { title: t }); if (!srow || LS.revOf(srow) === 0) await lib.update('LibSession', have.session, { title: t }); }   // a title renamed since stays (L15)
       return out(200, { id: String(have.session), existing: true });
     }
     // The Mac may say when the session happened (a plausible past time), so the web shows a real date and length.
     const at = Math.floor(num(body.started));
     const started = at > 0 && at <= now + HOUR ? at : now;
     const len = Math.max(0, Math.floor(num(body.lengthSeconds)));
+    // L16: the copy attaches to the session's own row: the one the Mac names (its own, not in Recently deleted), else the owner's row with this key.
+    let target = null;
+    const sid = typeof body.sessionId === 'string' || typeof body.sessionId === 'number' ? String(body.sessionId) : '';
+    if (sid) {
+      if (!ID_RE.test(sid)) return err(404, 'not found');
+      const r = (await lib.select('LibSession', { id: sid }))[0];
+      if (!r || String(r.owner_id) !== String(me.userId) || LS.isTrashed(r)) return err(404, 'not found');
+      target = r;
+    } else {
+      target = (await lib.select('LibSession', { owner_id: me.userId })).find((r) => r.session_key === 'l:' + key && !LS.isTrashed(r)) || null;
+    }
+    if (target) {
+      const there = await copiesOf(lib).of(target.id);
+      if (there) return out(200, { id: String(target.id), existing: true });   // one cloud copy per session
+      const ttl = LS.revOf(target) > 0 ? (target.title || title) : title;
+      await lib.insert('LibPackage', { session: target.id, owner_id: me.userId, pkg_key: key, title: ttl, folder_id: '', dc: '', size: 0, length_s: len, updated: now, created: now, state: 'pending', committed: 0, up_done: 0, up_total: 0, up_at: now, poster_id: '' });
+      return out(200, { id: String(target.id), existing: false, attached: true });
+    }
     const s = await lib.insert('LibSession', { code: '', owner_id: me.userId, owner_name: clean(me.name, 80), owner_email: normEmail(me.email), title, started, ended: started + len * 1000, youtube_id: '', crew: '[]' });
     await makeSessionAccess({ lib }).seedCrew(s.id, normEmail(me.email), [], me.userId);   // the owner's own access row
     await lib.insert('LibPackage', { session: s.id, owner_id: me.userId, pkg_key: key, title, folder_id: '', dc: '', size: 0, length_s: len, updated: now, created: now, state: 'pending', committed: 0, up_done: 0, up_total: 0, up_at: now, poster_id: '' });
@@ -232,7 +252,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   async function dropRow(lib, row, pkg) {
     for (const v of await lib.select('LibVersion', { session: String(row.id) })) await lib.remove('LibVersion', v.id);
     await lib.remove('LibPackage', pkg.id);
-    if (!row.code) {   // a package-only session has nothing else in it
+    if (!row.code && !row.session_key) {   // a package-only session has nothing else in it (a roomless Record row has its key: it stays)
       await makeSessionAccess({ lib }).revokeAll(row.id);
       await lib.remove('LibSession', row.id);
     }
@@ -268,8 +288,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       r = S.apply(pkg, 'commit', now, { folder_id: b.folderId, dc: t.dc, size: Math.max(0, Math.floor(num(b.size))), length_s: Math.max(0, Math.floor(num(b.lengthSeconds))), poster_id: v.posterId });
       const title = clean(b.title, 80);
       const sessionPatch = {};
-      if (title) { r.patch.title = title; sessionPatch.title = title; }
-      if (!row.code && r.patch.length_s > 0) sessionPatch.ended = num(row.started) + r.patch.length_s * 1000;
+      if (title) { r.patch.title = title; if (LS.revOf(row) === 0) sessionPatch.title = title; }   // a renamed session keeps its title (L15)
+      if (!row.code && r.patch.length_s > 0 && (!row.session_key || !num(row.ended))) sessionPatch.ended = num(row.started) + r.patch.length_s * 1000;
       if (Object.keys(sessionPatch).length) await lib.update('LibSession', row.id, sessionPatch);
       trees.delete(b.folderId);
     }
@@ -668,6 +688,21 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     try { const m = JSON.parse(v.media || '[]'); if (Array.isArray(m)) media = m; } catch (_) { /* none */ }
     return out(200, { name: v.name, by: v.by_name || v.by_email || '', at: num(v.saved), text: await downloadText(t, v.file_id), media });
   }
+  // L17: the cloud copy of a session going away for good: the WorkDrive folder (status 51, same call as remove), then LibPackage, LibVersion, LibRender.
+  // Throws when WorkDrive cannot be reached, so the session is kept and the purge tried again.
+  async function purgeCopy({ lib, row, req }) {
+    const pkg = await copiesOf(lib).of(row.id);
+    if (pkg && pkg.folder_id) {
+      const t = await owner(row, req);
+      try { await wdJson(t, 'PATCH', `files/${pkg.folder_id}`, { data: { attributes: { status: '51' }, type: 'files' } }); } catch (e) {
+        if (!(e instanceof PkgError && e.res.status === 404)) throw e;
+      }
+      trees.delete(pkg.folder_id); versionDirs.delete(pkg.folder_id);
+    }
+    for (const v of await lib.select('LibVersion', { session: String(row.id) })) await lib.remove('LibVersion', v.id);
+    for (const r of await lib.select('LibRender', { session: String(row.id) })) await lib.remove('LibRender', r.id);
+    for (const p of await lib.select('LibPackage', { session: String(row.id) })) await lib.remove('LibPackage', p.id);
+  }
   async function remove({ lib, me, row, body, headers, req }) {
     const g = writeGate(me, headers); if (g) return g;
     const pkg = await copiesOf(lib).of(row.id);
@@ -740,7 +775,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   async function handleSectionClips(method, parts, ctx) {
     try { return await sectionClips.handle(method, parts, ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; }
   }
-  return { videoFor, renderViews, renders: handleRenders, sectionClips: handleSectionClips, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
+  return { videoFor, renderViews, renders: handleRenders, sectionClips: handleSectionClips, play: async (ctx) => { try { return await setPlay(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, preview: async (ctx) => { try { return await preview(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, stream, thumb, thumbFor, mine: async (ctx) => await mine(ctx), purgeCopy: async (ctx) => { try { await purgeCopy(ctx); return null; } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, create: async (ctx) => { try { return await create(ctx); } catch (e) { if (e instanceof PkgError) return e.res; throw e; } }, handle };
 }
 
 module.exports = { makePackages };

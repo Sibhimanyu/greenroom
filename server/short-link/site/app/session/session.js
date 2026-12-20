@@ -292,6 +292,21 @@
     if (group.children.length) acts.append(group);
     if (plan.askEdit) acts.append(el("p", { class: "askedit" }, plan.askEdit));
     const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title, R.modeLabel(s) ? el("span", { class: "badge mode", style: "margin-left:10px;vertical-align:middle" }, R.modeLabel(s)) : null);
+    // Rename (the owner and people who can edit) and Delete (the owner), L13 to L24.
+    const ownerSees = R.canRename({ mine: s.you.role === "owner", canEdit: s.canEdit }) && !R.viewerScope(d);
+    if (ownerSees) {
+      const rn = el("button", { class: "btn ghost small renamebtn", type: "button", "aria-label": "Rename this session" }, ctx.icon("note"), "Rename");
+      rn.addEventListener("click", () => renameInline(h1, rn));
+      h1.append(rn);
+    }
+    if (R.canDelete({ mine: s.you.role === "owner" })) {
+      const del = el("button", { class: "btn danger", type: "button" }, "Delete");
+      del.addEventListener("click", () => Sh.deleteDialog({ id: s.id, title: s.title }, del, () => {
+        try { sessionStorage.setItem("gr.deleted", JSON.stringify({ id: s.id, title: s.title })); } catch (_) { /* the list just shows no toast */ }
+        location.href = "/app/sessions/";
+      }));
+      acts.append(del);
+    }
     return el("div", null,
       el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, el("a", { href: s.mine ? "/app/sessions/" : "/app/shared/" }, s.mine ? "Sessions" : "Shared with me"), ctx.icon("chev"), el("span", null, "Session")),
       el("div", { class: "shead" }, el("div", { class: "t" }, h1, meta), acts));
@@ -433,11 +448,34 @@
     }
     return box;
   }
+  // Inline rename: the title becomes a field; Enter saves (with the rev this page has), Esc cancels. A conflict takes the newer title and says so.
+  function renameInline(h1, opener) {
+    const s = d.session;
+    const input = el("input", { class: "field", type: "text", maxlength: "80", value: s.title, "aria-label": "Session name" });
+    const save = el("button", { class: "btn primary small", type: "submit" }, "Save"), cancel = el("button", { class: "btn small", type: "button" }, "Cancel");
+    const msg = el("p", { class: "msg", role: "status" });
+    const form = el("form", { class: "renameform", novalidate: true }, input, save, cancel, msg);
+    const back = () => render();
+    cancel.addEventListener("click", back);
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); back(); } });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const t = input.value.trim();
+      if (!t) { msg.textContent = "Give the session a name."; msg.className = "msg err"; return; }
+      if (t === s.title) { back(); return; }
+      save.disabled = true;
+      const o = await Sh.rename({ id: s.id, rev: s.rev }, t);
+      if (o.kind === "ok" || o.kind === "conflict") { s.title = o.title || s.title; s.rev = o.rev; if (o.kind === "ok") Sh.toast("Renamed."); render(); const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true }); return; }
+      save.disabled = false; msg.textContent = o.message; msg.className = "msg err";
+    });
+    h1.replaceChildren(form);
+    input.focus(); input.select();
+  }
   function removeDialog(opener) {
     const only = cloudOnly();
-    Sh.dialog(only ? "Delete from the cloud" : "Delete the cloud copy", (body, close) => {
+    Sh.dialog("Remove the cloud video", (body, close) => {
       const msg = el("p", { class: "msg", role: "status" });
-      const go = el("button", { class: "btn danger", type: "button" }, only ? "Delete from the cloud" : "Delete the cloud copy");
+      const go = el("button", { class: "btn danger", type: "button" }, "Remove the cloud video");
       const cancel = el("button", { class: "btn", type: "button" }, "Cancel");
       cancel.addEventListener("click", close);
       go.addEventListener("click", async () => {
@@ -445,9 +483,9 @@
         const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/package/remove", "POST", { deleteCopy: true });
         if (r.status !== 200) { go.disabled = false; msg.textContent = (r.body && r.body.error) || "Couldn’t delete. Try again."; msg.className = "msg err"; return; }
         if (only) { location.href = "/app/sessions/"; return; }
-        close(); versions = null; await reload(); render(); Sh.toast("The cloud copy is deleted.");
+        close(); versions = null; await reload(); render(); Sh.toast("The cloud video is removed.");
       });
-      body.append(el("p", null, only ? "This deletes the saved copy from your WorkDrive and everyone’s access. The session on your Mac is not touched." : "This deletes the saved copy from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here."), msg, el("div", { class: "row" }, cancel, go));
+      body.append(el("p", null, only ? "This removes the saved copy from your WorkDrive and everyone’s access. The session on your Mac is not touched." : "This removes the video from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here. To delete the whole session, use Delete at the top."), msg, el("div", { class: "row" }, cancel, go));
       setTimeout(() => cancel.focus(), 0);
     }, opener);
   }
@@ -468,7 +506,7 @@
     if (info.ready && canEditInApp()) acts.append(editButton("btn primary"));
     else if (!info.ready && s.mine && info.state !== "uploading") acts.append(el("a", { class: "btn primary", href: R.openInMacLink(s.id), "data-edit": "greenroom" }, "Open Greenroom to try again"));
     if (s.mine) {
-      const del = el("button", { class: "btn danger", type: "button" }, cloudOnly() ? "Delete from the cloud" : "Delete the cloud copy");
+      const del = el("button", { class: "btn danger", type: "button" }, "Remove the cloud video");
       del.addEventListener("click", () => removeDialog(del)); acts.append(del);
     }
     return el("section", { class: "panel cloudcard", "aria-label": "Cloud copy" }, el("h2", null, info.storedIn), dl, acts,

@@ -26,6 +26,8 @@
     { id: "501", title: "Launch keynote: Asha’s talk", started: now - 7 * D, ended: now - 7 * D + 90000, owner: { name: "Ada Lovelace" }, mine: false, role: "invited", youtubeId: "", crew: [], crewCount: 0, hasPackage: true, canEdit: false, scoped: true, scopeVideo: "part", cloud: { key: "", folderId: "", ready: true, state: "ready", percent: null, thumb: "/app/demo-thumbs/workshop.svg", size: 150156, lengthSeconds: 90, updated: now - 2 * D, versions: 0 } },
     { id: "502", title: "Launch keynote: the middle talks", started: now - 7 * D, ended: now - 7 * D + 90000, owner: { name: "Ada Lovelace" }, mine: false, role: "invited", youtubeId: "", crew: [], crewCount: 0, hasPackage: true, canEdit: false, scoped: true, scopeVideo: "whole", cloud: { key: "", folderId: "", ready: true, state: "ready", percent: null, thumb: "/app/demo-thumbs/workshop.svg", size: 150156, lengthSeconds: 90, updated: now - 2 * D, versions: 0 } },
     { id: "503", title: "Launch keynote: Ben’s talk (not cut yet)", started: now - 7 * D, ended: now - 7 * D + 90000, owner: { name: "Ada Lovelace" }, mine: false, role: "invited", youtubeId: "", crew: [], crewCount: 0, hasPackage: true, canEdit: false, scoped: true, scopeVideo: "part", cloud: { key: "", folderId: "", ready: true, state: "ready", percent: null, thumb: "/app/demo-thumbs/workshop.svg", size: 150156, lengthSeconds: 90, updated: now - 2 * D, versions: 0 } },
+    { id: "601", title: "Offsite recap: draft cut", started: now - 15 * D, ended: now - 15 * D + 44 * 60000, trashed: now - 3 * D, owner: { name: "Ada Lovelace" }, mine: true, role: "owner", youtubeId: "", crew: [], crewCount: 0, hasPackage: false, canEdit: true },
+    { id: "602", title: "Interview: second take", started: now - 28 * D, ended: now - 28 * D + 31 * 60000, trashed: now - 26 * D, owner: { name: "Ada Lovelace" }, mine: true, role: "owner", youtubeId: "", crew: [{ name: "Tomas Berg", role: "moderator" }], crewCount: 1, hasPackage: false, canEdit: true },
     { id: "202", title: "Security briefing", started: now - 20 * D, ended: now - 20 * D + 35 * 60000, owner: { name: "Jon Ames" }, mine: false, role: "invited", youtubeId: "", crew: [], crewCount: 0, hasPackage: false, canEdit: false },
   ];
   const people = { 101: [{ email: "ada@example.org", role: "owner", canEdit: true }, { email: "meera@example.org", role: "crew", canEdit: false }, { email: "tomas@example.org", role: "editor", canEdit: true }, { email: "ines@example.org", role: "invited", canEdit: false }] };
@@ -158,7 +160,26 @@
   S.api = async (path, method, data) => {
     await new Promise((r) => setTimeout(r, 60));
     const p = path.split("?")[0];
-    if (p === "/api/library/sessions") return ok({ sessions: sessions.map((s) => ({ ...s })) });
+    // Rename, Delete, Recently deleted (docs/specs/session-ledger.md L13 to L24): the same answers as the server.
+    const live = () => sessions.filter((s) => !s.trashed);
+    if (p === "/api/library/sessions" && /trashed=1/.test(path)) return ok({ sessions: sessions.filter((s) => s.trashed && s.mine).sort((x, y) => y.trashed - x.trashed).map((s) => ({ ...s, rev: s.rev || 0, trashed: new Date(s.trashed).toISOString(), purgeAt: new Date(s.trashed + 30 * D).toISOString() })) });
+    if (p === "/api/library/sessions") return ok({ sessions: live().map((s) => ({ ...s, rev: s.rev || 0 })) });
+    const tm = /^\/api\/library\/sessions\/(\d+)(?:\/(trash|restore))?$/.exec(p);
+    if (tm && (method === "PATCH" || method === "DELETE" || (method === "POST" && tm[2]))) {
+      const s = sessions.find((x) => x.id === tm[1]);
+      if (!s) return { status: 404, body: { error: "not found" } };
+      if (method === "PATCH") {
+        if (s.trashed) return { status: 404, body: { error: "not found" } };
+        if ((s.rev || 0) !== Number(data.baseRev)) return { status: 409, body: { error: "conflict", title: s.title, rev: s.rev || 0 } };
+        s.title = String(data.title || "").trim().slice(0, 80) || s.title; s.rev = (s.rev || 0) + 1;
+        return ok({ id: s.id, title: s.title, rev: s.rev });
+      }
+      if (!s.mine) return { status: 403, body: { error: "Only the owner can do that." } };
+      if (method === "DELETE") { if (!s.trashed) return { status: 409, body: { error: "not_trashed" } }; sessions.splice(sessions.indexOf(s), 1); return ok({ ok: true, id: s.id }); }
+      if (tm[2] === "trash") { if (!s.trashed) { s.trashed = Date.now(); s.rev = (s.rev || 0) + 1; } return ok({ id: s.id, trashed: new Date(s.trashed).toISOString(), purgeAt: new Date(s.trashed + 30 * D).toISOString(), rev: s.rev || 0 }); }
+      if (s.trashed) { delete s.trashed; s.rev = (s.rev || 0) + 1; }
+      return ok({ id: s.id, rev: s.rev || 0 });
+    }
     let m = /^\/api\/library\/sessions\/(\d+)(?:\/(\w+))?$/.exec(p);
     const sm = /^\/api\/library\/sessions\/(\d+)\/sections$/.exec(p);
     if (sm) {

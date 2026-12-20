@@ -90,7 +90,7 @@ reactions.attach({ takeFor: cohost.takeFor, crew: cohost.reactionsEvent, mac: co
 // appsail-crossorigin.md). If that is ever wanted, delete this function first.
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Host-Key, X-Presenter-Token, X-Cohost-Token, Last-Event-ID');
   res.setHeader('Access-Control-Max-Age', '600');
 }
@@ -134,6 +134,7 @@ async function thumbStream(req, res, url, id) {
 async function api(req, res, url) {
   lastReq = req;
   publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
+  library.sweep(req, storeFor(req)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
   grants.sweep(req).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
   const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
   if (pv) return previewStream(req, res, url, pv[1]);
@@ -161,7 +162,7 @@ async function api(req, res, url) {
   if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/') || url.pathname.startsWith('/api/connections/youtube/')) {
     // A saved edit version is the one big body (up to 2,000,000 characters of JSON text).
     const big = /^\/api\/library\/sessions\/[0-9m]+\/package\/versions\/?$/.test(url.pathname);
-    const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req, big ? 3000000 : 20000) : {};
+    const body = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' ? await readBody(req, big ? 3000000 : 20000) : {};
     if (body === null) return json(res, 400, { error: 'bad request' });
     try {
       const kind = url.pathname.startsWith('/api/account/') ? 'account' : url.pathname.startsWith('/api/workdrive/') ? 'workdrive' : 'library';

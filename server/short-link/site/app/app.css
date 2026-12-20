@@ -160,7 +160,9 @@ select.field { padding-right: 28px; }
 .seg button[aria-pressed="true"] { background: var(--soft); color: var(--ink); box-shadow: 0 1px 2px rgba(16, 24, 40, .1); }
 .tools .field { width: 240px; }
 .tools .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-.table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; }
+.table thead th:first-child { border-top-left-radius: 13px; } .table thead th:last-child { border-top-right-radius: 13px; }
+.table tbody tr:last-child td:first-child { border-bottom-left-radius: 13px; } .table tbody tr:last-child td:last-child { border-bottom-right-radius: 13px; }
 .table th { text-align: left; font-size: 12.5px; font-weight: 700; color: var(--faint); padding: 10px 16px; background: var(--band); border-bottom: 1px solid var(--line); white-space: nowrap; }
 .table th button { border: 0; background: none; font-weight: 700; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 4px; }
 .table th button:hover { color: var(--ink); }
@@ -633,3 +635,21 @@ a.up-name:hover { text-decoration: underline; }
 @media (max-width: 639px) { .uplist { grid-template-columns: 1fr; } }
 .pl-form .msg:empty { display: none; }
 .up-note { margin: 2px 0 0; font-size: 13.5px; font-weight: 700; color: var(--green-text); }
+
+/* ---- rename, delete, Recently deleted (docs/specs/session-ledger.md L13 to L24) */
+.rowmenu { position: relative; display: inline-block; }
+.rowmenu .menu { right: 0; top: calc(100% + 4px); min-width: 170px; }
+.menu .danger { color: var(--danger); }
+.table td.act { width: 1%; text-align: right; padding-left: 4px; }
+.toastbtn { margin-left: 14px; padding: 2px 10px; min-height: 28px; border: 1.5px solid currentColor; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.toastbtn:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.renamebtn { margin-left: 6px; vertical-align: middle; }
+.renameform { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.renameform .field { font-size: 22px; font-weight: 800; min-height: 44px; max-width: 520px; }
+.binlink { margin: 28px 0 8px; }
+.binlink a { display: inline-flex; align-items: center; gap: 8px; color: var(--body); font-weight: 600; text-decoration: none; }
+.binlink a:hover { color: var(--ink); text-decoration: underline; }
+.binrow .btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.binrow .when { color: var(--warn-text); font-weight: 600; font-size: 13.5px; }
+.binrow + .binrow td { border-top: 1px solid var(--line); }
+.page > .sub + div { margin-top: 16px; }

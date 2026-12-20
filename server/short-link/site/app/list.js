@@ -21,7 +21,9 @@
     const liveBox = el("section", { class: "livenow", "aria-labelledby": "livenow-h" });
     liveBox.hidden = true;
     const upBox = el("div", { class: "upbox" });
-    c.append(liveBox, upBox, tools, out); c.focus({ preventScroll: true });
+    const binBox = el("p", { class: "binlink" });
+    let binCount = 0;
+    c.append(liveBox, upBox, tools, out, binBox); c.focus({ preventScroll: true });
     if (view === "mine") window.GreenroomUpcoming.load().then((d) => { const sec = window.GreenroomUpcoming.section(d); if (sec) upBox.replaceChildren(sec); });   // Upcoming sits under Live now, above the past sessions
     tools.hidden = true;
 
@@ -43,6 +45,28 @@
           a ? el("a", { class: "btn primary", href: a.href, "data-live-action": a.kind }, a.label) : null);
       });
       liveBox.replaceChildren(el("h2", { id: "livenow-h", class: "lc-h" }, "Live now"), el("ul", { class: "livelist" }, ...cards));
+    }
+
+    // L13 to L24: a row's menu: Rename (the owner and people who can edit), Delete (the owner).
+    function rowMenu(s) {
+      const items = [];
+      if (R.canRename(s)) items.push({ label: "Rename", run: (b, opener) => Sh.renameDialog(s, opener, (o) => { s.title = o.title || s.title; s.rev = o.rev; draw(); if (o.kind === "ok") Sh.toast("Renamed."); }) });
+      if (R.canDelete(s)) items.push({ label: "Delete", danger: true, run: (b, opener) => Sh.deleteDialog(s, opener, () => { all = all.filter((x) => x.id !== s.id); binCount++; draw(); drawBin(); Sh.undoToast(s, () => reloadAll()); }) });
+      return items.length ? Sh.rowMenu("Actions for " + s.title, items) : null;
+    }
+    function drawBin() {
+      if (view !== "mine") { binBox.hidden = true; return; }
+      binBox.replaceChildren(el("a", { href: "/app/deleted/" }, Sh.icon("clock"), "Recently deleted" + (binCount > 0 ? " (" + binCount + ")" : "")));
+    }
+    async function reloadAll() {
+      const r2 = await S.api("/api/library/sessions");
+      if (r2.status === 200) { all = r2.body.sessions || []; draw(); }
+      await loadBin();
+    }
+    async function loadBin() {
+      if (view !== "mine") return;
+      const b = await S.api("/api/library/sessions?trashed=1");
+      if (b.status === 200) { binCount = (b.body.sessions || []).length; drawBin(); }
     }
 
     function draw() {
@@ -71,7 +95,7 @@
         return;
       }
       const th = (t, extra) => el("th", { scope: "col", class: extra || "" }, t);
-      const head = el("tr", null, th("Session"), th("Date"), th("Length", "hide-sm"), th("People", "hide-sm"), th(view === "shared" ? "Access" : "Activity", "hide-sm"));
+      const head = el("tr", null, th("Session"), th("Date"), th("Length", "hide-sm"), th("People", "hide-sm"), th(view === "shared" ? "Access" : "Activity", "hide-sm"), el("th", { scope: "col" }, el("span", { class: "sr" }, "Actions")));
       const body = el("tbody");
       for (const s of rows) {
         const people = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
@@ -96,14 +120,18 @@
           el("td", { class: "num" }, R.dayLabel(s.started, now), el("span", { class: "muted" }, " · " + R.timeOf(s.started))),
           el("td", { class: "num hide-sm" }, R.lengthLabel(s.started, s.ended) || "–"),
           el("td", { class: "hide-sm" }, Sh.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", "))),
-          el("td", { class: "hide-sm" }, act)));
+          el("td", { class: "hide-sm" }, act),
+          el("td", { class: "act" }, rowMenu(s))));
       }
       out.replaceChildren(el("table", { class: "table" }, el("caption", { class: "sr" }, view === "shared" ? "Sessions shared with me" : "My sessions"), el("thead", null, head), body));
     }
 
     const r = await S.api("/api/library/sessions");
     if (r.status !== 200) { out.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
-    all = r.body.sessions || []; draw();
+    all = r.body.sessions || []; draw(); drawBin();
+    await loadBin();
+    // A delete made on the session page: its Undo comes here (the page it went back to).
+    try { const k = sessionStorage.getItem("gr.deleted"); if (k) { sessionStorage.removeItem("gr.deleted"); const j = JSON.parse(k); if (j && j.id) Sh.undoToast({ id: j.id, title: j.title || "Session" }, () => reloadAll()); } } catch (_) { /* no toast */ }
   }
   start();
 })();

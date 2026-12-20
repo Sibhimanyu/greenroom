@@ -767,3 +767,23 @@ test('mapBuckets: reaction buckets follow the map; one in a cut loses its place'
   assert.deepEqual(R.mapBuckets([{ take: 5, n: 1 }, { take: 1, n: 2 }, { take: null, n: 3 }], MAPS.cutStart), [{ take: 3, n: 1 }, { take: null, n: 2 }, { take: null, n: 3 }]);
   const same = [{ take: 5, n: 1 }]; assert.equal(R.mapBuckets(same, null), same);
 });
+
+test('rename and delete: who may, the words, what a rename answer means, Recently deleted dates', () => {
+  assert.equal(R.canRename({ mine: true }), true);
+  assert.equal(R.canRename({ mine: false, canEdit: true }), true);
+  assert.equal(R.canRename({ mine: false, canEdit: false }), false);
+  assert.equal(R.canDelete({ mine: true }), true);
+  assert.equal(R.canDelete({ mine: false, canEdit: true }), false, 'only the owner deletes');
+  assert.match(R.DELETE_WORDS, /Recently deleted for 30 days.*on every Mac too/);
+  assert.deepEqual(R.renameOutcome(200, { title: 'A', rev: 2 }), { kind: 'ok', title: 'A', rev: 2 });
+  const c = R.renameOutcome(409, { error: 'conflict', title: 'Theirs', rev: 3 });
+  assert.equal(c.kind, 'conflict'); assert.equal(c.message, 'Renamed elsewhere to \u201cTheirs\u201d'); assert.equal(c.rev, 3);
+  assert.equal(R.renameOutcome(404, {}).kind, 'gone');
+  assert.equal(R.renameOutcome(0, {}).kind, 'failed');
+  assert.ok(R.cid().length <= 40);
+  assert.equal(R.activeNav('deleted'), 'sessions');
+  const now = Date.parse('2027-01-10T10:00:00Z');
+  assert.match(R.deletesOn('2027-02-09T10:00:00Z', now), /^Deletes on 9 Feb 2027$/);
+  assert.match(R.deletesOn('2027-01-14T10:00:00Z', now), /in 4 days/);
+  assert.equal(R.deletesOn('junk', now), '');
+});

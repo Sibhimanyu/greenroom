@@ -27,6 +27,7 @@
 //   makeSessionAccess({ lib, onChange }): onChange(sessionId, email|null) is awaited after share, unshare, a role change and seedCrew (grants.js checks WorkDrive; it never throws)
 const GR = require('./grant-rules');
 const SR = require('./section-rules');   // the share scope (sections.md SC12 to SC14, SC23)
+const LS = require('./library-sync-rules');   // L13: a trashed session reads as not found to everyone but its owner
 const MAX_PEOPLE = 50;
 const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
 const normEmail = (e) => (typeof e === 'string' && EMAIL_RE.test(e.trim()) ? e.trim().toLowerCase() : '');
@@ -52,6 +53,7 @@ function makeSessionAccess({ lib, onChange = null }) {
     let role = null, a_ = null;
     if (String(row.owner_id) === String(who.userId)) role = 'owner';
     else {
+      if (LS.isTrashed(row)) return null;   // L13: in Recently deleted, only the owner can see it
       const email = normEmail(who.email);
       if (!email) return null;
       const a = (await lib.select('LibAccess', { session: row.id, email }))[0];

@@ -35,6 +35,7 @@
     cloud: "M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 8.5z",
     video: "M4 7h10v10H4z|M14 11l6-3v8l-6-3",
     key: "M14.5 9.5a4 4 0 1 0-3.7 5.5|M11 13l8 8|M17 19l2-2",
+    more: "M5 12h.01|M12 12h.01|M19 12h.01",
     mic: "M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3z|M6 11a6 6 0 0 0 12 0|M12 17v4",
   };
   Shell.icon = (name) => {
@@ -61,20 +62,27 @@
   };
 
   let toastTimer = 0, toastEl = null;
-  Shell.toast = (text, bad) => {
+  // Shell.toast(text, bad, action?) : action = {label, run} adds one button (Undo) and keeps the toast longer.
+  Shell.toast = (text, bad, action) => {
     if (!toastEl) { toastEl = el("div", { class: "toast", role: "status", "aria-live": "polite" }); document.body.append(toastEl); }
-    toastEl.textContent = text; toastEl.className = "toast" + (bad ? " err" : ""); toastEl.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, bad ? 6000 : 3500);
+    toastEl.replaceChildren(text);
+    if (action) {
+      const b = el("button", { class: "toastbtn", type: "button" }, action.label);
+      b.addEventListener("click", () => { toastEl.hidden = true; clearTimeout(toastTimer); action.run(); });
+      toastEl.append(b);
+    }
+    toastEl.className = "toast" + (bad ? " err" : ""); toastEl.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, action ? 10000 : bad ? 6000 : 3500);
   };
 
   const script = (src) => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src)); document.head.append(s); });
 
   // A menu button: `build(menu)` is called each time it opens. Arrow keys move, Esc closes and gives the focus back.
-  function menuFor(trigger, host, fill) {
+  function menuFor(trigger, host, fill, label) {
     let menu = null;
     const close = (back) => { if (!menu) return; menu.remove(); menu = null; trigger.setAttribute("aria-expanded", "false"); if (back) trigger.focus(); };
     const open = () => {
-      menu = el("div", { class: "menu", role: "menu", "aria-label": "Account menu" }); fill(menu);
+      menu = el("div", { class: "menu", role: "menu", "aria-label": label || "Account menu" }); fill(menu);
       for (const i of menu.querySelectorAll("a,button")) i.setAttribute("role", "menuitem");
       host.append(menu); trigger.setAttribute("aria-expanded", "true");
       const first = menu.querySelector("[role=menuitem]"); if (first) first.focus();
@@ -188,6 +196,69 @@
     document.body.append(dlg); dlg.showModal();
     return dlg;
   };
+
+  // A small menu on a button (a row's "..."): Shell.rowMenu(label, [{label, run, danger?}]) -> the host element to put in a cell.
+  Shell.rowMenu = (label, items) => {
+    const host = el("div", { class: "rowmenu" });
+    const btn = el("button", { class: "btn ghost small", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label }, icon("more"));
+    host.append(btn);
+    let m = null;
+    m = menuFor(btn, host, (menu) => {
+      for (const it of items) {
+        const b = el("button", { type: "button", class: it.danger ? "danger" : "" }, it.label);
+        b.addEventListener("click", () => { m.close(false); it.run(b, btn); });
+        menu.append(b);
+      }
+    }, label);
+    return host;
+  };
+
+  // Rename: one write with the rev the page last saw and a client id. Resolves R.renameOutcome (+ the toast for a conflict).
+  Shell.rename = async (s, title) => {
+    const r = await S.api("/api/library/sessions/" + encodeURIComponent(s.id), "PATCH", { title, baseRev: Number(s.rev) || 0, cid: R.cid() });
+    const o = R.renameOutcome(r.status, r.body);
+    if (o.kind === "conflict") Shell.toast(o.message, true);
+    return o;
+  };
+  Shell.renameDialog = (s, opener, done) => Shell.dialog("Rename session", (body, close) => {
+    const input = el("input", { class: "field", type: "text", maxlength: "80", value: s.title || "", "aria-label": "Session name" });
+    const msg = el("p", { class: "msg", role: "status" });
+    const go = el("button", { class: "btn primary", type: "submit" }, "Rename"), cancel = el("button", { class: "btn", type: "button" }, "Cancel");
+    cancel.addEventListener("click", close);
+    const form = el("form", { novalidate: true }, el("label", { class: "label" }, "Name"), input, msg, el("div", { class: "row" }, cancel, go));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const t = input.value.trim();
+      if (!t) { msg.textContent = "Give the session a name."; msg.className = "msg err"; return; }
+      if (t === s.title) { close(); return; }
+      go.disabled = true;
+      const o = await Shell.rename(s, t);
+      if (o.kind === "ok" || o.kind === "conflict") { close(); done(o); return; }
+      go.disabled = false; msg.textContent = o.message; msg.className = "msg err";
+    });
+    body.append(form);
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+  }, opener);
+
+  // Delete (the owner's only delete): confirm in plain words, move it to Recently deleted, then done(). The toast with Undo is Shell.undoToast.
+  Shell.deleteDialog = (s, opener, done) => Shell.dialog("Delete this session?", (body, close) => {
+    const msg = el("p", { class: "msg", role: "status" });
+    const go = el("button", { class: "btn danger", type: "button" }, "Delete"), cancel = el("button", { class: "btn", type: "button" }, "Cancel");
+    cancel.addEventListener("click", close);
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      const r = await S.api("/api/library/sessions/" + encodeURIComponent(s.id) + "/trash", "POST", { cid: R.cid() });
+      if (r.status !== 200) { go.disabled = false; msg.textContent = r.status === 403 ? "Only the owner can delete a session." : (r.body && r.body.error) || "Couldn\u2019t delete. Check your connection and try again."; msg.className = "msg err"; return; }
+      close(); done();
+    });
+    body.append(el("p", null, R.DELETE_WORDS), msg, el("div", { class: "row" }, cancel, go));
+    setTimeout(() => cancel.focus(), 0);
+  }, opener);
+  // "Deleted. Undo" after a delete; Undo restores it and calls back.
+  Shell.undoToast = (s, restored) => Shell.toast("\u201c" + s.title + "\u201d moved to Recently deleted.", false, { label: "Undo", run: async () => {
+    const r = await S.api("/api/library/sessions/" + encodeURIComponent(s.id) + "/restore", "POST", { cid: R.cid() });
+    if (r.status === 200) { Shell.toast("Restored."); if (restored) restored(); } else Shell.toast("Couldn\u2019t restore. Open Recently deleted to try again.", true);
+  } });
 
   // The empty-state block: an icon, a line that teaches, optional action elements.
   Shell.empty = (iconName, head, text, ...actions) => el("div", { class: "empty" }, el("div", { class: "art" }, icon(iconName)), el("h3", null, head), el("p", null, text), ...actions);

@@ -15,7 +15,7 @@
 //   GET  /api/invite/<token>                                   -> {state, title, plannedAt, ownerName, role, emailHint}   no sign-in (I14)
 //   POST /api/invite/<token>/join   (signed in)                -> crew: {code, id, cohostToken, role, invite, signedIn, needsSignIn, notice?}  |  presenter: {code, presenterCode, presenterToken, mode, slot, role:'presenter', path:'/present/', invite, signedIn, needsSignIn}
 //                                                                 | 403 wrong_email {emailHint, knockCode?, knockPath?: '/present/' (presenter invites only, room open)} | 409 {state}   (I17 to I24; crew-signin-only.md)
-//   endBound({lib, me, key, now})   End session: the live plans bound to that room end (I29); library.js calls it.
+//   endBound({lib, me, key, now})   End session: the live plans bound to that room end (I29); library.js calls it. {server:true} (no `me`): the server ended a lost session (10 min), every live plan bound to it ends.
 // makePlans({ auth, libFor, joinInvited, codeOfKey, mail, mailFrom, origin, clock, randomBytes })
 //   joinInvited({key, user, role, now})  cohost.joinInvited;   codeOfKey(key) cohost.codeOfKey
 //   joinPresenter({key, user, now})  stage.admitInvited (role presenter);   presenterCodeOfKey(key) stage.codeOfKey
@@ -331,14 +331,16 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
 
   // End session (I29): every live plan bound to that room ends (the saver is the planner, its host, or whoever started it), and its links say so.
   // I37: when the session was started by someone other than the planner, the planner gets Can edit on the saved session.
-  async function endBound({ lib, me, key, now = clock(), sessionId = null, access = null }) {
+  // `server: true` (the host was silent for 10 minutes and the server ended the session): no person is saving, so every live plan bound to the room
+  // ends, with no planner grant. The plan ends at the host's last call (`now`), as the library row does.
+  async function endBound({ lib, me, key, now = clock(), sessionId = null, access = null, server = false }) {
     if (!key) return 0;
     let n = 0;
     for (const p of await lib.select('CrewPlan', { session_key: key })) {
-      if (!live(p) || !(R.isPlanner(p, me) || R.isHost(p, me) || String(p.started_by) === String(me.userId))) continue;
+      if (!live(p) || !(server || R.isPlanner(p, me) || R.isHost(p, me) || String(p.started_by) === String(me.userId))) continue;
       await lib.update('CrewPlan', p.id, { state: 'ended', ended: now, updated: now });
       n++;
-      if (!R.isPlanner(p, me) && access && sessionId && R.normEmail(p.owner_email)) {
+      if (!server && !R.isPlanner(p, me) && access && sessionId && R.normEmail(p.owner_email)) {
         try {
           const row = (await lib.select('LibSession', { id: sessionId }))[0];
           const grant = row && await access.grantFor(row, me);

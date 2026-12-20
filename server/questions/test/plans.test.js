@@ -62,7 +62,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = n
   const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
   const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited({ ...o, now: ROOM_NOW }), presenterCodeOfKey: (k) => stage.codeOfKey(k, ROOM_NOW), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
   removed = (o) => plans.onRemoved({ ...o, lib });
-  const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o) });
+  const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o) });
   const T = Date.now();
   const pcall = (user, method, path, body = {}, o = {}) => plans.handle({ method, path, req: { user, headers: {} }, headers: o.headers || PAGE, query: o.query || {}, body, store, ip: o.ip || '9.9.9.9', limits: o.limits || null, now: o.now || T });
   const lcall = (user, method, path, body = {}, headers = PAGE) => library.handle({ method, path, req: { user, headers: {} }, headers, body, store, now: T });
@@ -70,7 +70,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = n
   const startRoom = async (title = 'Optics', user = ADA) => (await pcall(user, 'POST', '/api/plans', { title, live: { code: aud } }, { headers: { ...PAGE, ...mac } })).body.plan;
   const tokenOf = (link) => /#i=([0-9a-f]{64})$/.exec(link)[1];
   const invite = async (planId, email, role = 'operator', user = ADA) => (await pcall(user, 'POST', `/api/plans/${planId}/invites`, { email, role, send: true })).body.invite;
-  return { stage, scall, store, cohost, call, code, aud, host, hostKey, lib, plans, pcall, lcall, mails, T, mac, startRoom, tokenOf, invite };
+  return { library, stage, scall, store, cohost, call, code, aud, host, hostKey, lib, plans, pcall, lcall, mails, T, mac, startRoom, tokenOf, invite };
 }
 async function knocked(c, name, role) {
   const j = await c.call('POST', '/join', { body: { code: c.code, name } });
@@ -735,4 +735,24 @@ test('presenter invite: a presenter the host let in by knock keeps slot 1; the i
   const kick = await c.scall('POST', `/${c.code}/kick`, { headers: c.host, body: { role: 'presenter2' } });
   assert.equal(kick.body.removed, true);
   assert.equal((await c.scall('GET', `/${c.code}/knock`, { query: { t: j.body.presenterToken } })).body.state, 'expired');
+});
+
+test('I29 the server ending a lost session (host silent 10 min) ends the bound plan too', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com');
+  const tok = c.tokenOf(inv.link);
+  await join(c, MAYA, tok);
+  const started = c.T - 3600000;
+  assert.equal((await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started }, { ...PAGE, ...c.mac })).status, 200);
+  assert.equal((await look(c, tok)).body.state, 'live');
+  const row = (await c.lib.select('LibSession', {}))[0];
+  const planRow = (await c.lib.select('CrewPlan', {}))[0];
+  assert.ok(row.session_key && planRow.session_key === row.session_key);
+  assert.equal(await c.library.endedByServer({ key: row.session_key, at: c.T - 1000, lib: c.lib }), 1);
+  assert.equal((await look(c, tok)).body.state, 'ended');
+  const p = (await c.pcall(ADA, 'GET', '/api/plans')).body.plans[0];
+  assert.equal(p.state, 'ended');
+  assert.equal((await c.lib.select('CrewPlan', {}))[0].ended, c.T - 1000);
+  assert.equal((await join(c, MAYA, tok)).status, 409);
 });

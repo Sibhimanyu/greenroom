@@ -88,7 +88,7 @@ function summary(row, mine, role, now = 0) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, clock = Date.now }) {
+function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, clock = Date.now }) {
   const sec = makeLibrarySections({ appendSection, packages });
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
@@ -167,6 +167,8 @@ function makeLibrary({ ledger = null, auth, libFor, crewFor = () => [], ownerCon
       try { await lib.update('LibSession', r.id, { ended_by: 'lost' }); } catch (e) { console.error('library ended_by not saved', e && e.message ? e.message : String(e)); }
       n++;
     }
+    // The plan bound to this room ends the same way End session ends it (crew-invites.md I29), so its links say the session has ended. Never stops the rest.
+    if (onServerEnded) { try { await onServerEnded({ lib, key, now: Math.floor(num(at)) || clock(), server: true }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     return n;
   }
 

@@ -1,0 +1,32 @@
+/* Styles the Catalyst sign-in form that /app/signin/ (and the crew page) embeds in a frame (Catalyst config key css_url).
+   FOUND ON DEVELOPMENT (2026-12-18): giving css_url makes Catalyst drop Zoho's own main stylesheet for the form, so this file has to style
+   the whole provider-only form itself. It keeps only the provider buttons (Zoho now, Google when the console gets it) and hides every other part of
+   Catalyst's markup (the "Sign in using" line, email box, recovery, MFA, password-expiry steps). The frame keeps Zoho's icon font.
+   FOUND 2026-12-19: the frame is same-origin with our pages, and each provider is `.fed_div[value=zoho|google]` holding only an icon,
+   so the button's label comes from ::after here. A frame whose color-scheme differs from the page around it gets an opaque white canvas
+   (the "white rectangle" in dark mode), so the frame declares `color-scheme: light dark` like our pages and stays transparent.
+   Our CSS custom properties do not reach the frame: the values are DESIGN.md's tokens written out
+   (light: ink #101828, line #D0D5DD, green text #2F6118; dark: ink #F2F4F7, raised #1F232B, line #3A404B, green text #8FD14F). */
+:root { color-scheme: light dark; --ink: #101828; --btn: #FFFFFF; --btn-hover: #F9FAFB; --line: #D0D5DD; --line-hover: #98A2B3; --focus: #2F6118; }
+@media (prefers-color-scheme: dark) { :root { --ink: #F2F4F7; --btn: #1F232B; --btn-hover: #272C36; --line: #3A404B; --line-hover: #667085; --focus: #8FD14F; } }
+html, body { margin: 0; padding: 0; background: transparent !important; color: var(--ink); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-text-size-adjust: 100%; overflow: hidden; }
+/* Only the provider row survives. */
+body > :not(.signin_container) { display: none !important; }
+.signin_container > :not(#signin_flow) { display: none !important; }
+#signin_flow > :not(#signin_div) { display: none !important; }
+#signin_div > :not(#login) { display: none !important; }
+#login > :not(.fed_2show) { display: none !important; }
+.signin_container, #signin_flow, #signin_div, #login { margin: 0; padding: 0; min-height: 0 !important; max-width: none !important; width: auto !important; visibility: visible !important; background: transparent !important; box-shadow: none !important; border: 0 !important; }
+.fed_2show { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 6px; }
+.signin_fed_text { display: none !important; }
+#fed_signin_options { display: contents; }
+/* One full-width, labelled button per provider. The icon sits left, the label is centred on the whole button. */
+.fed_div { float: none !important; position: relative; display: flex !important; align-items: center; justify-content: center; box-sizing: border-box; width: 100% !important; height: 48px !important; min-height: 48px; margin: 0 !important; padding: 0 48px !important; border: 1.5px solid var(--line) !important; border-radius: 12px !important; background: var(--btn) !important; color: var(--ink) !important; line-height: 1 !important; cursor: pointer; font-weight: 650; font-size: 15px; letter-spacing: .005em; touch-action: manipulation; user-select: none; -webkit-user-select: none; transition: background-color .15s, border-color .15s; }
+.fed_div:hover { background: var(--btn-hover) !important; border-color: var(--line-hover) !important; }
+.fed_div:active { background: var(--btn-hover) !important; }
+.fed_div:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.fed_div::after { content: "Continue with " attr(value); white-space: nowrap; }
+.fed_div[value="zoho"]::after { content: "Continue with Zoho"; }
+.fed_div[value="google"]::after { content: "Continue with Google"; }
+.fed_center, .fed_div > div { position: absolute !important; left: 16px !important; top: 0 !important; bottom: 0 !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center; justify-content: center; width: 24px; font-size: 24px; line-height: 1; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

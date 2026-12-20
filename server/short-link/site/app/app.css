@@ -624,3 +624,4 @@ a.up-name:hover { text-decoration: underline; }
 .up-none { color: var(--faint); font-size: 13.5px; }
 @media (max-width: 639px) { .uplist { grid-template-columns: 1fr; } }
 .pl-form .msg:empty { display: none; }
+.up-note { margin: 2px 0 0; font-size: 13.5px; font-weight: 700; color: var(--green-text); }

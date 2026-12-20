@@ -21,7 +21,16 @@
     const tag = R.planTag(p);
     const people = p.invites.length ? el("div", { class: "up-people" }, ...p.invites.slice(0, 4).map(personChip), p.invites.length > 4 ? el("span", { class: "muted" }, "+" + (p.invites.length - 4)) : null) : null;
     return el("li", { class: "up" + (p.state === "live" ? " live" : ""), "data-plan": p.id },
-      el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), U.when(p.plannedAt, p.state)), el("a", { class: "name up-name", href: "/app/planned/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites))),
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), U.when(p.plannedAt, p.state)), el("a", { class: "name up-name", href: "/app/planned/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites) + (R.hostLine(p) ? " · " + R.hostLine(p) : ""))),
+      people);
+  };
+
+  // A plan someone else made that names me as its Host: I start it from the Mac; here I see who is coming.
+  U.hostingCard = (h) => {
+    const people = h.invites.length ? el("div", { class: "up-people" }, ...h.invites.slice(0, 4).map(personChip), h.invites.length > 4 ? el("span", { class: "muted" }, "+" + (h.invites.length - 4)) : null) : null;
+    return el("li", { class: "up hosting" + (h.state === "live" ? " live" : ""), "data-hosting": h.id },
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, el("span", { class: "badge pl-plain" }, "You’re hosting"), U.when(h.plannedAt, h.state)), el("a", { class: "name up-name", href: "/app/planned/" }, h.title), el("div", { class: "facts" }, "Planned by " + (h.ownerName || "someone") + " · " + R.inviteSummary(h.invites)),
+        h.canStart ? el("p", { class: "up-note" }, "Start it from Greenroom on your Mac") : null),
       people);
   };
 
@@ -43,12 +52,12 @@
   // The whole section, or null when there is nothing to show. `data` is GET /api/plans: {plans, invitedTo}.
   U.section = (data, opts) => {
     const own = R.planOrder((data.plans || []).filter((p) => p.state === "live" || (p.state === "planned" && !p.expired)));
-    const inv = data.invitedTo || [];
-    if (!own.length && !inv.length) return null;
+    const inv = data.invitedTo || [], host = R.planOrder((data.hosting || []).map((h) => ({ ...h })));
+    if (!own.length && !inv.length && !host.length) return null;
     const head = el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming"), el("a", { href: "/app/planned/" }, "Plan a session"));
-    return el("section", { class: "upcoming", "aria-labelledby": "up-h" }, head, el("ul", { class: "uplist" }, ...own.map(U.ownCard), ...inv.map(U.invitedCard)));
+    return el("section", { class: "upcoming", "aria-labelledby": "up-h" }, head, el("ul", { class: "uplist" }, ...own.map(U.ownCard), ...host.map(U.hostingCard), ...inv.map(U.invitedCard)));
   };
 
-  U.load = async () => { const r = await S.api("/api/plans?upcoming=1"); return r.status === 200 ? r.body : { plans: [], invitedTo: [] }; };
+  U.load = async () => { const r = await S.api("/api/plans?upcoming=1"); return r.status === 200 ? r.body : { plans: [], invitedTo: [], hosting: [] }; };
   window.GreenroomUpcoming = U;
 })();

@@ -46,7 +46,8 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false } = {}) 
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
   store.sessions[aud].is_open = true; store.sessions[aud].everyone_sees = false;
-  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true, clock: () => ROOM_NOW });
+  const cohost = makeCohost({ randomBytes: crypto.randomBytes, setInterval: noTimers, startSeq: 0, requireSignIn: true, clock: () => ROOM_NOW, onRemoved: (o) => removed(o) });
+  let removed = async () => 0;
   const call = (method, path, o = {}) => cohost.handle({ method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: null, store, now: ROOM_NOW, ip: '1.1.1.1', limits: null, cache, notify: () => {}, user: o.user || (async () => null) });
   const host = { 'x-host-key': hostKey };
   await call('POST', `/${code}/open`, { headers: host, body: {} });
@@ -55,6 +56,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false } = {}) 
   const mails = [];
   const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
   const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), codeOfKey: (k) => cohost.codeOfKey(k), mail, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
+  removed = (o) => plans.onRemoved({ ...o, lib });
   const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o) });
   const T = Date.now();
   const pcall = (user, method, path, body = {}, o = {}) => plans.handle({ method, path, req: { user, headers: {} }, headers: o.headers || PAGE, query: o.query || {}, body, store, ip: o.ip || '9.9.9.9', limits: o.limits || null, now: o.now || T });
@@ -78,7 +80,7 @@ test('I1 I2 I6 a plan: made, listed for its owner only, upcoming leaves out the 
   const c = await setup();
   const made = await c.pcall(ADA, 'POST', '/api/plans', { title: '  Optics  ', plannedAt: c.T + 3600000 });
   assert.equal(made.status, 200);
-  assert.deepEqual({ ...made.body.plan, id: 'x' }, { id: 'x', title: 'Optics', plannedAt: c.T + 3600000, state: 'planned', invites: [] });
+  assert.deepEqual({ ...made.body.plan, id: 'x' }, { id: 'x', title: 'Optics', plannedAt: c.T + 3600000, state: 'planned', host: null, invites: [] });
   const mine = await c.pcall(ADA, 'GET', '/api/plans');
   assert.equal(mine.body.plans.length, 1);
   assert.equal((await c.pcall(MAYA, 'GET', '/api/plans')).body.plans.length, 0);
@@ -185,7 +187,7 @@ test('I26 starting binds the plan to the room: the Mac proves the room with its 
   assert.equal(s.body.plan.invites[0].state, 'pending');
   assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac } })).status, 200);   // a retry
   assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'live');
-  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac } })).status, 404);   // someone else's plan
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${p.id}/start`, { code: c.aud }, { headers: { ...PAGE, ...c.mac } })).status, 403);   // someone else's plan (I36)
 });
 
 test('I27 the live-console invite makes a plan bound to the room, once', async () => {
@@ -387,7 +389,7 @@ test('I32 invitedTo: the plans someone else made that I am invited to, and my ow
   const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
   await c.invite(room.id, 'raj@zoho.com', 'moderator');
   const mine = (await c.pcall(ADA, 'GET', '/api/plans')).body;
-  assert.deepEqual(mine.invitedTo, []);   // the owner's own plans are in `plans`
+  assert.deepEqual(mine.invitedTo, []); assert.deepEqual(mine.hosting, []);   // the owner's own plans are in `plans`
   const got = (await c.pcall(MAYA, 'GET', '/api/plans')).body;
   assert.deepEqual(got.plans, []);
   assert.deepEqual(got.invitedTo.map((x) => [x.title, x.state, x.role, x.inviteState, x.ownerName]), [['Live one', 'live', 'operator', 'pending', 'Ada Lovelace'], ['Later', 'planned', 'moderator', 'pending', 'Ada Lovelace']]);
@@ -405,4 +407,153 @@ test('I32 invitedTo: the plans someone else made that I am invited to, and my ow
   await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'x', started: c.T - 5000, ended: c.T }, { ...PAGE, ...c.mac });
   assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo, []);
   assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans', {}, { now: c.T })).body.invitedTo, []);
+});
+
+test('I33 a person the host removed cannot come back through their invite; a new invite can', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  const other = await c.invite(room.id, 'raj@zoho.com', 'moderator');
+  const j = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(j.status, 200);
+  const rm = await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: j.body.id } });
+  assert.equal(rm.status, 200);
+  await new Promise((r) => setImmediate(r));
+  const again = await join(c, MAYA, c.tokenOf(inv.link));
+  assert.equal(again.status, 403); assert.equal(again.body.error, 'The host removed you from this session.');
+  const byId = await c.pcall(MAYA, 'POST', `/api/plans/invited/${inv.id}/join`);
+  assert.equal(byId.status, 403); assert.equal(byId.body.error, 'The host removed you from this session.');
+  assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'revoked');
+  assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body.cohosts.length, 0);
+  assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo, []);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 409);
+  // the other invitee is untouched
+  assert.equal((await join(c, RAJ, c.tokenOf(other.link))).status, 200);
+  // the host invites Maya again: a new invite, a new link, and she is in
+  const fresh = await c.invite(room.id, 'maya@zoho.com', 'moderator');
+  assert.notEqual(fresh.id, inv.id);
+  assert.equal((await join(c, MAYA, c.tokenOf(fresh.link))).status, 200);
+});
+
+// ---- I34 to I37: the planner picks a Host
+const MEERA = { user_id: 9, email_id: 'meera@zoho.com', first_name: 'Meera', last_name: 'Iyer' };
+const withHost = async (c, host = 'meera@zoho.com', extra = {}) => (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Hosted', plannedAt: c.T, host, ...extra })).body;
+const macHeaders = (c) => ({ ...PAGE, ...c.mac });
+
+test('I34 I35 a plan has a Host: default the planner, set by email, the host is told by mail', async () => {
+  const c = await setup();
+  const plain = (await c.pcall(ADA, 'POST', '/api/plans', { title: 'Mine', plannedAt: c.T })).body;
+  assert.equal(plain.plan.host, null); assert.ok(!('hostMail' in plain));
+  assert.equal((await c.pcall(ADA, 'POST', '/api/plans', { title: 'x', host: 'ada@x.org' })).body.plan.host, null, 'the planner as host is no host');
+  assert.equal((await c.pcall(ADA, 'POST', '/api/plans', { title: 'x', host: 'nope' })).status, 400);
+  const made = await withHost(c, { email: 'Meera@Zoho.com', name: 'Meera' });
+  assert.deepEqual(made.plan.host, { email: 'meera@zoho.com', name: 'Meera' });
+  assert.equal(made.hostMail, 'sent');
+  const m = c.mails.at(-1);
+  assert.equal(m.to, 'meera@zoho.com');
+  assert.equal(m.subject, 'Ada Lovelace asked you to host Hosted on Greenroom');
+  assert.match(m.text, /https:\/\/gr\.test\/app\/planned\//);
+  assert.ok(!/\u2014/.test(m.text + m.subject));
+  // soft: no sender set up
+  const d = await setup({ mailFrom: '' });
+  assert.equal((await withHost(d)).hostMail, 'not_set_up');
+  const e = await setup({ mailThrows: true });
+  const soft = await withHost(e);
+  assert.equal(soft.hostMail, 'failed'); assert.equal(soft.plan.host.email, 'meera@zoho.com');
+  // the planner's list carries host, and changing it on a planned plan tells the new host
+  const id = made.plan.id;
+  const ren = await c.pcall(ADA, 'POST', `/api/plans/${id}/rename`, { host: 'raj@zoho.com' });
+  assert.equal(ren.status, 200); assert.equal(ren.body.plan.host.email, 'raj@zoho.com'); assert.equal(ren.body.hostMail, 'sent');
+  assert.equal(c.mails.at(-1).to, 'raj@zoho.com');
+  const same = await c.pcall(ADA, 'POST', `/api/plans/${id}/rename`, { title: 'Hosted too' });
+  assert.equal(same.body.plan.host.email, 'raj@zoho.com'); assert.ok(!('hostMail' in same.body));
+  const clear = await c.pcall(ADA, 'POST', `/api/plans/${id}/rename`, { host: '' });
+  assert.equal(clear.body.plan.host, null);
+});
+
+test('I36 the host sees it under hosting, starts it, and a stranger cannot', async () => {
+  const c = await setup();
+  const made = (await withHost(c)).plan;
+  const inv = await c.invite(made.id, 'maya@zoho.com', 'operator');
+  const got = (await c.pcall(MEERA, 'GET', '/api/plans')).body;
+  assert.deepEqual(got.plans, []);
+  assert.equal(got.hosting.length, 1);
+  const h = got.hosting[0];
+  assert.deepEqual({ ...h, invites: undefined }, { id: made.id, title: 'Hosted', plannedAt: c.T, state: 'planned', ownerName: 'Ada Lovelace', invites: undefined, canStart: true });
+  assert.deepEqual(h.invites.map((i) => [i.email, i.role, i.state]), [['maya@zoho.com', 'operator', 'pending']]);
+  assert.ok(!('link' in h.invites[0]));
+  assert.deepEqual((await c.pcall(ADA, 'GET', '/api/plans')).body.hosting, []);
+  assert.equal((await c.pcall(RAJ, 'GET', '/api/plans')).body.hosting.length, 0);
+  // a stranger: no start (403), no view
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/${made.id}/start`, { code: c.aud }, { headers: macHeaders(c) })).status, 403);
+  assert.equal((await c.pcall(RAJ, 'GET', `/api/plans/${made.id}`)).status, 404);
+  // the host starts it, from the Mac
+  const s = await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/start`, { code: c.aud }, { headers: macHeaders(c) });
+  assert.equal(s.status, 200); assert.equal(s.body.plan.state, 'live');
+  const row = (await c.lib.select('CrewPlan', { id: made.id }))[0];
+  assert.equal(row.started_by, '9'); assert.equal(row.host_name, 'Meera Iyer');
+  assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'live');
+  const live = (await c.pcall(MEERA, 'GET', '/api/plans')).body.hosting[0];
+  assert.equal(live.state, 'live'); assert.equal(live.canStart, false);
+  // the planner can start too, and records started_by
+  const p2 = (await withHost(c)).plan;
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${p2.id}/start`, { code: c.aud }, { headers: macHeaders(c) })).status, 200);
+  assert.equal((await c.lib.select('CrewPlan', { id: p2.id }))[0].started_by, '1');
+});
+
+test('I36 the host invites, resends and revokes, but cannot cancel, edit or change the host', async () => {
+  const c = await setup();
+  const made = (await withHost(c)).plan;
+  const inv = (await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites`, { email: 'maya@zoho.com', role: 'moderator', send: true }));
+  assert.equal(inv.status, 200);
+  assert.equal(c.mails.at(-1).subject, 'Meera Iyer invited you to run Hosted on Greenroom');
+  const id = inv.body.invite.id;
+  assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites/${id}/resend`)).status, 200);
+  assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites/${id}/revoke`)).status, 200);
+  assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/cancel`)).status, 403);
+  assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/rename`, { title: 'Mine now' })).status, 403);
+  assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/rename`, { host: 'raj@zoho.com' })).status, 403);
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/${made.id}/invites`, { email: 'x@y.org' })).status, 404);
+  assert.equal((await c.pcall(ADA, 'GET', '/api/plans')).body.plans[0].status, undefined);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${made.id}/cancel`)).status, 200);   // the planner still can
+});
+
+test('I36 changing the host on a live plan is refused', async () => {
+  const c = await setup();
+  const made = (await withHost(c)).plan;
+  await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/start`, { code: c.aud }, { headers: macHeaders(c) });
+  const r = await c.pcall(ADA, 'POST', `/api/plans/${made.id}/rename`, { host: 'raj@zoho.com' });
+  assert.equal(r.status, 409);
+  assert.equal((await c.lib.select('CrewPlan', { id: made.id }))[0].host_email, 'meera@zoho.com');
+});
+
+test('I37 after the host\'s session ends, the planner can edit it, and the plan ends', async () => {
+  const c = await setup();
+  const made = (await withHost(c)).plan;
+  const inv = await c.invite(made.id, 'maya@zoho.com');
+  await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/start`, { code: c.aud }, { headers: macHeaders(c) });
+  const started = c.T - 600000;
+  assert.equal((await c.lcall(MEERA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Hosted', started }, macHeaders(c))).status, 200);
+  assert.equal((await c.lib.select('LibAccess', {})).filter((a) => a.email === 'ada@x.org').length, 0, 'nothing yet: the session is still open');
+  const end = await c.lcall(MEERA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Hosted', started, ended: c.T }, macHeaders(c));
+  assert.equal(end.status, 200);
+  assert.equal((await c.lib.select('CrewPlan', { id: made.id }))[0].state, 'ended');
+  assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'ended');
+  const access = await c.lib.select('LibAccess', { session: end.body.id });
+  const ada = access.find((a) => a.email === 'ada@x.org');
+  assert.ok(ada, 'the planner has a row'); assert.equal(ada.role, 'editor');
+  // and the library says she can edit it
+  const detail = await c.lcall(ADA, 'GET', `/api/library/sessions/${end.body.id}`, {}, PAGE);
+  assert.equal(detail.status, 200); assert.equal(detail.body.session.canEdit, true);
+});
+
+test('I37 a planner who starts their own session gets no extra row', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const started = c.T - 1000;
+  const end = await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'x', started, ended: c.T }, macHeaders(c));
+  const rows = await c.lib.select('LibAccess', { session: end.body.id });
+  assert.equal(rows.filter((a) => a.email === 'ada@x.org').length, 1);
+  assert.equal(rows.find((a) => a.email === 'ada@x.org').role, 'owner');
+  assert.equal((await c.lib.select('CrewPlan', { id: room.id }))[0].state, 'ended');
 });

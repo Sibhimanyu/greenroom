@@ -64,8 +64,12 @@ const canStart = (plan, now) => !!plan && plan.state === 'planned' && now <= exp
 const canCancel = (plan) => !!plan && plan.state === 'planned';                                    // I4
 
 const out = (status, body) => ({ ok: false, status, body });
+// I33: the host removed this person from the room. The invite is `revoked` and carries this mark (no new column: `mail_state` is spent once it has joined).
+const REMOVED = 'The host removed you from this session.';
+const wasRemoved = (i) => !!i && i.state === 'revoked' && i.mail_state === 'removed';
 // I17 to I19: may this account come in, as this invite? (The seat is the room's to give: cohost.joinInvited.)
 function joinDecision({ plan, invite, user, now, knockCode = '' }) {
+  if (wasRemoved(invite)) return out(403, { error: REMOVED, code: 'removed' });   // I33
   const state = stateFor(plan, invite, now);
   if (state !== 'live') return out(409, { state, error: state === 'planned' ? 'This session has not started yet.' : state === 'ended' ? 'This session has ended.' : 'This invite no longer works.' });
   const mine = normEmail(user && user.email), theirs = normEmail(invite.email);
@@ -105,6 +109,19 @@ function countdown(plannedAt, now, state, tzOffsetMin) {
   return 'In ' + days + ' days';
 }
 
+// I34: the Host a planner picks. Absent, empty or the planner's own address means the planner hosts (`{email:'', name:''}`); null for an address that is not one.
+function cleanHost(v, plannerEmail) {
+  if (v === undefined || v === null || v === '') return { email: '', name: '' };
+  const email = normEmail(typeof v === 'string' ? v : v && v.email);
+  if (typeof v === 'object' && v && (v.email === '' || v.email === null)) return { email: '', name: '' };
+  if (!email) return null;
+  if (email === normEmail(plannerEmail)) return { email: '', name: '' };
+  const name = typeof v === 'object' && typeof v.name === 'string' ? v.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  return { email, name };
+}
+const isHost = (plan, user) => !!plan && !!plan.host_email && normEmail(plan.host_email) === normEmail(user && user.email);
+const isPlanner = (plan, user) => !!plan && String(plan.owner_id) === String(user && user.userId);
+
 const mailState = (v) => (v === 'sent' || v === 'failed' ? v : 'not_set_up');
 // What a route says about one invite. `live` (a plan that is running) adds the state words the Mac shows ("joined").
 function publicInvite(row, { link = null } = {}) {
@@ -119,6 +136,7 @@ function publicPlan(plan, invites = [], links = {}) {
   return {
     id: String(plan.id), title: plan.title, plannedAt: num(plan.planned_at), state: plan.state,
     ...(plan.session_code ? { sessionCode: plan.session_code } : {}),
+    host: plan.host_email ? { email: plan.host_email, name: plan.host_name || '' } : null,   // I34
     invites: invites.map((r) => publicInvite(r, { link: links[String(r.id)] || null })),
   };
 }
@@ -154,8 +172,18 @@ function mailFor({ ownerName, title, plannedAt, role, link }) {
   return { subject, text: lines.join('\n'), html };
 }
 
+// I35: what the host is told. Plain words, an Open link to the Planned page.
+function hostMailFor({ plannerName, title, plannedAt, link }) {
+  const who = (plannerName || 'Someone').replace(/[\r\n]+/g, ' ').slice(0, 80);
+  const subject = who + ' asked you to host ' + title.replace(/[\r\n]+/g, ' ') + ' on Greenroom';
+  const lines = [who + ' asked you to host a session on Greenroom.', '', 'Session: ' + title, 'When: ' + whenText(plannedAt), '',
+    'Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming here:', link, '', 'If you were not expecting this, you can ignore it.'];
+  const html = '<p>' + esc(lines[0]) + '</p><p><b>Session:</b> ' + esc(title) + '<br><b>When:</b> ' + esc(whenText(plannedAt)) + '</p><p>Start it from Greenroom on your Mac, signed in with this email address. You can invite the crew and see who is coming here:</p><p><a href="' + esc(link) + '">Open the plan</a></p><p>If you were not expecting this, you can ignore it.</p>';
+  return { subject, text: lines.join('\n'), html };
+}
+
 module.exports = {
   DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_PLANS, MAX_INVITES, ROLES, PLAN_STATES, ID_RE, EMAIL_RE,
   cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, expiresAt, stateFor, canStart, canCancel,
-  joinDecision, countdown, publicInvite, publicPlan, mailFor, whenText,
+  joinDecision, cleanHost, isHost, isPlanner, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText,
 };

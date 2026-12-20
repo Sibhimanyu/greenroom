@@ -123,7 +123,7 @@ function makeLibrary({ auth, libFor, crewFor = () => [], ownerConsole = null, pa
       await lib.update('LibSession', id, patch);
     } else { const r = await lib.insert('LibSession', row); id = r.id; stored = r.stored; }
     // End session ends the plan bound to this room (crew-invites.md I29): its invites' links then say the session has ended. Never stops the save.
-    if (!open && onSessionEnded && skey) { try { await onSessionEnded({ lib, me, key: skey, now }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
+    if (!open && onSessionEnded && skey) { try { await onSessionEnded({ lib, access, me, key: skey, sessionId: id, now }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     // The session key: a separate write, so a Data Store without the `session_key` column never stops the save above.
     if (skey && (!have || have.session_key !== skey)) { try { await lib.update('LibSession', id, { session_key: skey }); } catch (e) { console.error('library session_key not saved', e && e.message ? e.message : String(e)); } }
     // Access: the owner and every signed-in crew member (session-access.js seedCrew).

@@ -17,7 +17,7 @@
   async function load() {
     const r = await S.api("/api/plans");
     if (r.status !== 200) { box.replaceChildren(Sh.empty("clock", "Couldn’t load your plans", "Check your connection, then try again.", Object.assign(el("button", { class: "btn", type: "button" }, "Reload"), {}))); box.querySelector("button").addEventListener("click", () => location.reload()); return; }
-    plans = r.body.plans || [];
+    plans = (r.body.plans || []).concat((r.body.hosting || []).map((h) => ({ ...h, hostingFor: true })));
     draw();
   }
 
@@ -58,7 +58,7 @@
     const n = p.invites.length;
     const who = n ? el("ul", { class: "list pl-people" }, ...p.invites.map((i) => inviteRow(p, i))) : el("p", { class: "pl-none" }, can.invite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
     return el("section", { class: "card pl" + (p.state === "live" ? " live" : ""), "aria-label": p.title },
-      el("div", { class: "pl-head" }, el("div", { class: "pl-t" }, el("h2", null, p.title), el("p", { class: "facts" }, U.when(p.plannedAt, p.state), n ? " · " + R.inviteSummary(p.invites) : "")), badge(tag.label, tag.tone), acts), who);
+      el("div", { class: "pl-head" }, el("div", { class: "pl-t" }, el("h2", null, p.title), el("p", { class: "facts" }, U.when(p.plannedAt, p.state), n ? " · " + R.inviteSummary(p.invites) : "", R.hostLine(p) ? " · " + R.hostLine(p) : "", p.hostingFor ? " · You’re hosting, planned by " + (p.ownerName || "someone") : "")), badge(tag.label, tag.tone), acts), who);
   }
 
   function draw() {
@@ -78,10 +78,11 @@
       const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
       const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
       const at = el("input", { class: "field", id: "pa", type: "datetime-local", value: R.toLocalInput(p && p.plannedAt ? p.plannedAt : day.getTime()) });
+      const host = el("input", { class: "field", id: "ph", type: "email", value: p && p.host ? p.host.email : "", placeholder: "You", autocomplete: "off", spellcheck: "false" });
       const msg = el("p", { class: "msg", role: "status" });
       const go = el("button", { class: "btn primary", type: "submit" }, p ? "Save" : "Create plan");
       const form = el("form", { class: "pl-form", novalidate: true },
-        el("div", null, el("label", { class: "label", for: "pt" }, "Name"), title), el("div", null, el("label", { class: "label", for: "pa" }, "Date and time"), at), msg,
+        el("div", null, el("label", { class: "label", for: "pt" }, "Name"), title), el("div", null, el("label", { class: "label", for: "pa" }, "Date and time"), at), el("div", null, el("label", { class: "label", for: "ph" }, "Host"), host, el("p", { class: "pl-help" }, "Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.")), msg,
         el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "px" }, "Not now"), go));
       form.querySelector("#px").addEventListener("click", close);
       form.addEventListener("submit", async (e) => {
@@ -89,7 +90,7 @@
         const ms = R.fromLocalInput(at.value);
         if (!ms) { msg.textContent = "Pick a date and time."; msg.className = "msg err"; return; }
         go.disabled = true; msg.textContent = ""; msg.className = "msg";
-        const r = p ? await S.api("/api/plans/" + p.id + "/rename", "POST", { title: title.value, plannedAt: ms }) : await S.api("/api/plans", "POST", { title: title.value, plannedAt: ms });
+        const r = p ? await S.api("/api/plans/" + p.id + "/rename", "POST", { title: title.value, plannedAt: ms, host: host.value.trim() }) : await S.api("/api/plans", "POST", { title: title.value, plannedAt: ms, host: host.value.trim() });
         if (r.status !== 200) { go.disabled = false; msg.textContent = (r.body && r.body.error) || "Couldn’t save. Try again."; msg.className = "msg err"; return; }
         close(); await load();
         if (!p) { Sh.toast("Plan made. Now invite your crew."); const made = plans.find((x) => x.id === r.body.plan.id); if (made) inviteDialog(made, null); }
@@ -153,7 +154,7 @@
     await load();
     // Localhost demo only: #demo&dialog=new | edit | invite opens that dialog, for looking at it.
     const dlg = /[#&]dialog=(new|edit|invite)/.exec(location.hash);
-    if (dlg && R.isLocal(location.hostname)) { const next = plans.find((p) => p.state === "planned" && !p.expired); if (dlg[1] === "new") planDialog(null, add); else if (next) (dlg[1] === "edit" ? planDialog : inviteDialog)(next, add); }
+    if (dlg && R.isLocal(location.hostname)) { const next = plans.find((p) => p.state === "planned" && !p.expired && !p.hostingFor); if (dlg[1] === "new") planDialog(null, add); else if (next) (dlg[1] === "edit" ? planDialog : inviteDialog)(next, add); }
     setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) load(); }, 20000);   // "Joined" shows up by itself
   }
   start();

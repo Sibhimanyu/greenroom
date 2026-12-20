@@ -625,3 +625,12 @@ test('crew invites: the date box round-trips in local time', () => {
   assert.equal(R.fromLocalInput(''), null);
   assert.equal(R.fromLocalInput('tomorrow'), null);
 });
+
+test('crew invites: the host line and what a hosting plan can do', () => {
+  assert.equal(R.hostLine({ host: { email: 'meera@zoho.com', name: 'Meera' } }), 'Host: Meera');
+  assert.equal(R.hostLine({ host: { email: 'meera@zoho.com', name: '' } }), 'Host: meera');
+  assert.equal(R.hostLine({ host: null }), '');
+  assert.equal(R.hostLine({}), '');
+  assert.deepEqual(R.planActions({ state: 'planned', hostingFor: true }), { invite: true, cancel: false, edit: false });
+  assert.deepEqual(R.planActions({ state: 'live', hostingFor: true }), { invite: true, cancel: false, edit: false });
+});

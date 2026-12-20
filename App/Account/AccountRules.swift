@@ -174,6 +174,8 @@ enum AccountRules {
         var isOpen = false
         /// It never ended: the Mac went away without saying (the service marks an open session this old).
         var endedUnexpectedly = false
+        /// The service has no live room for it (restart, host lost) yet it is not marked ended: still open in the account (live-truth.md LT24).
+        var notEnded = false
         /// The Mac's own key for a session added from this Mac without a room (the service's `l:` prefix removed); "" for the rest.
         var localKey = ""
         /// Meeting, Stage or Recording (the service's `mode`); nil from a service that does not say.
@@ -215,6 +217,7 @@ enum AccountRules {
                        isOpen: r["open"] as? Bool ?? false, endedUnexpectedly: r["endedUnexpectedly"] as? Bool ?? false,
                        localKey: ((r["sessionKey"] as? String) ?? "").hasPrefix("l:") ? String(((r["sessionKey"] as? String) ?? "").dropFirst(2)) : "",
                        mode: SessionLibraryRules.Mode.ofRow(r["mode"] as? String))
+            row.notEnded = r["notEnded"] as? Bool ?? false
             row.rev = (r["rev"] as? Int) ?? Int((r["rev"] as? Double) ?? 0)
             row.trashed = LibrarySyncRules.isoDate(r["trashed"])
             row.purgeAt = LibrarySyncRules.isoDate(r["purgeAt"])

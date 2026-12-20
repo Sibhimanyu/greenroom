@@ -207,8 +207,31 @@ final class SessionLibrary: ObservableObject {
                 && SessionMetadata.load(in: URL(fileURLWithPath: $0.path)).localOnly != true }
             saveQueue()
             resumeOutboxes()
+            await closeOrphans()
             sheetUp = SessionLibraryRules.offersSheet(signedIn: AccountStore.shared.isSignedIn, queue: pending)
         }
+    }
+
+    /// Rows of this Mac that are still open while it runs no session (the app was quit, crashed or the service restarted): closed with the end of the
+    /// folder's last take (live-truth.md LT25). Runs at launch and at sign-in, after the lists are fresh.
+    func closeOrphans() async {
+        guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded else { return }
+        let root = SessionFolders.recordingsDirectory
+        let dirs = ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        let facts = dirs.map { SessionLibraryRules.FolderFacts(path: $0.path, linkID: SessionMetadata.load(in: $0).library?.id, lastTakeEnd: Self.lastTakeEnd(in: $0)) }
+        let running = CoordinatorController.shared?.isRunning ?? false
+        let list = SessionLibraryRules.orphans(rows: LibraryClient.shared.rows, folders: facts, runningPaths: folder.map { [$0.path] } ?? [], sessionRunning: running || folder != nil)
+        guard !list.isEmpty else { return }
+        for o in list { _ = await LibraryClient.shared.closeRow(id: o.id, ended: o.ended) }
+        await LibraryClient.shared.refresh()
+    }
+
+    /// The newest modification time among a folder's recordings: when the last take stopped writing.
+    private static func lastTakeEnd(in folder: URL) -> Date? {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { ["mp4", "mov", "m4a", "wav"].contains($0.pathExtension.lowercased()) }
+            .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
     }
 
     private func resumeOutboxes() {

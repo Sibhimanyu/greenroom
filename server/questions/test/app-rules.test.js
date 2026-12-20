@@ -787,3 +787,12 @@ test('rename and delete: who may, the words, what a rename answer means, Recentl
   assert.match(R.deletesOn('2027-01-14T10:00:00Z', now), /in 4 days/);
   assert.equal(R.deletesOn('junk', now), '');
 });
+
+test('LT24: a row the server calls Not ended or Ended unexpectedly is not Live and has no console button; the row says so', () => {
+  const a = { id: 'a', open: true, mine: true, canConsole: true, started: 1 };
+  const b = { id: 'b', notEnded: true, mine: true, started: 2 };
+  const c = { id: 'c', endedUnexpectedly: true, mine: true, started: 3 };
+  assert.deepEqual(R.liveNow([a, b, c]).map((s) => s.id), ['a']);
+  assert.equal(R.liveAction(b), null); assert.equal(R.liveAction(c), null);
+  assert.equal(R.endWord(b), 'Not ended'); assert.equal(R.endWord(c), 'Ended unexpectedly'); assert.equal(R.endWord(a), '');
+});

@@ -189,6 +189,13 @@ final class QuestionsService: ObservableObject {
         wanted = false
         kick.detach()
         let closing = (code, hostKey)
+        // A normal quit counts as End session (live-truth.md LT25): the account's row gets its end too, or it would stay Live until the service gives up.
+        if let code = closing.0, let key = closing.1, let started = openedAt, AccountStore.shared.isSignedIn {
+            let crew = CoHostService.shared.panel.people.map { AccountRules.CrewName(name: $0.name, role: $0.role) }
+            await LibraryClient.shared.saveEnded(code: code, hostKey: key, title: title, started: started, ended: Date(), crew: crew, recording: recordingFacts, retryDelay: 200_000_000)
+        }
+        recordingFacts = nil
+        openedAt = nil
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
         await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)

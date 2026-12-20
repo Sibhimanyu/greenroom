@@ -185,6 +185,8 @@
   // ---- Live now (session-ledger.md L11): sessions in progress (the library row is open: no end, not "ended unexpectedly"; the server sets `open`)
   R.isLive = (s) => !!s && s.open === true && !s.endedUnexpectedly;
   // The owner's own live sessions and the live ones the person is on the crew list of; newest first. A person who was only given view or edit access does not get a Live card.
+  // LT24: a row the server does not call live: "Not ended" (its host has not been heard since the server started, 10 min grace) or "Ended unexpectedly".
+  R.endWord = (s) => (!s ? "" : s.endedUnexpectedly ? "Ended unexpectedly" : s.notEnded ? "Not ended" : "");
   R.liveNow = (list) => (list || []).filter((s) => R.isLive(s) && (s.mine || s.role === "crew")).sort((a, b) => b.started - a.started);
   // The one button of a Live card: the owner opens the console (the crew page, which asks the server; no code), crew join from the crew page (signed in, by invite; no code).
   // The owner of a session that has no room (a plain recording) has no console to open: no button, the card says it is recording on the Mac.

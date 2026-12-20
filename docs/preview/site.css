@@ -1259,3 +1259,10 @@ html{scroll-behavior:smooth}
 @media(max-width:899px){.fx-grad{inset:-14px -14px -14px -36px;border-radius:22px}}
 
 @media(min-width:900px) and (max-width:1180px){.fb-notes{grid-template-columns:1fr 1fr}}
+@media(min-width:900px){
+ .cloud-map{height:min(80vh,740px)}
+ .cn.hub{top:40%}
+ .n4{left:50%!important;bottom:2%!important;width:24%!important;transform:translateX(-50%) translateY(calc((1 - var(--a)) * 16px))}
+ .fx-grad{inset:-2% -4% -4%}
+}
+@media(min-width:900px) and (max-height:820px){.cloud-map{height:72vh}}

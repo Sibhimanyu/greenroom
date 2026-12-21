@@ -19,3 +19,24 @@
 .join-page .acts .btn.link:hover:not(:disabled) { background: var(--soft2); border-color: transparent; }
 .join-page .hint { font-weight: 400; }
 .join-page .what .cd { color: var(--green-text); font-weight: 800; }
+
+/* Invite states retain their live routing and sign-in behavior. */
+.join-header { max-width: 1440px; margin: auto; height: 68px; padding: 20px 28px; }
+.join-header img { display: block; width: auto; height: 28px; }
+.gate.signin-page.join-page { max-width: 1440px; min-height: calc(100vh - 68px); margin: auto; padding: 10px 28px 36px; display: grid; grid-template-columns: minmax(0,1.02fr) minmax(0,.98fr); gap: 28px; align-items: stretch; background: var(--bg); }
+.join-page .card-wrap { align-self: center; width: min(580px,100%); padding: 44px 40px 28px 12px; }
+.gate.signin-page.join-page .box { width: 100%; padding: 0; border: 0; box-shadow: none; background: transparent; text-align: left; }
+.join-page .box > picture { display: none; }
+.join-page .box::before { content: "Crew invite"; color: var(--net-text); font-size: 13px; font-weight: 600; }
+.join-page .box::before { display: block; }
+.gate.signin-page.join-page .box h1 { margin: 14px 0 12px; font-size: clamp(30px,3.4vw,44px); line-height: 1.04; letter-spacing: -.035em; font-weight: 560; }
+.join-page .what { margin-top: 22px; padding: 20px 22px; border: 0; border-radius: 24px; background: #F1DBAB; }
+.join-page .what b { font-size: 19px; font-weight: 620; }
+.join-page .acts .btn { min-height: 54px; border-radius: 99px; }
+.join-page .fbkrow { text-align: left; margin-top: 12px; } .join-page .fbk { padding-left: 0; }
+.join-photo { position: relative; min-height: 560px; border-radius: 32px; overflow: hidden; }
+.join-photo img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; }
+.join-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg,transparent 35%,rgba(8,24,14,.7)); }
+.join-photo div { position: absolute; z-index: 1; left: 34px; right: 34px; bottom: 32px; color: #fff; }
+.join-photo span { font-size: 13px; } .join-photo p { margin: 10px 0 0; max-width: 11ch; font-size: clamp(36px,4.6vw,60px); font-weight: 560; letter-spacing: -.04em; line-height: 1; }
+@media(max-width: 860px) { .join-header { height: 60px; padding: 16px; } .gate.signin-page.join-page { display: block; min-height: 0; padding: 4px 16px 32px; } .join-page .card-wrap { width: 100%; padding: 16px 2px 0; } .join-photo { display: none; } .join-page .tag { display: block; margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--line); text-align: left; } }

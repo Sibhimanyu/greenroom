@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recently deleted · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom web app's Recently deleted page: your deleted sessions with the day each one goes for good, Restore and Delete now, the 30-day note, the Delete now dialog and the empty state. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+[hidden]{display:none!important}
+.phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:34px}
+.phead p{margin-top:8px;max-width:60ch}
+.crumbs{display:flex;align-items:center;gap:6px;margin-top:22px;font-size:13.5px;color:var(--mute)}
+.crumbs a:hover{color:var(--ink)}
+.crumbs+.phead{margin-top:10px}
+.mute{color:var(--mute)}
+.seg [aria-pressed=true]{background:var(--deep);color:#fff}
+.seg [aria-pressed=true] .count{background:rgba(255,255,255,.2)}
+.menu .danger,.menu .danger .ic{color:var(--live)}
+.rmenu{width:210px;z-index:20}
+.pchip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px 0 3px;border-radius:99px;background:var(--soft);font-size:12.5px;font-weight:560;color:var(--ink)}
+.pchip .av{box-shadow:none}
+.pchip em{font-style:normal;color:var(--mute);font-weight:500}
+.pchip.warn{background:var(--wheat)}
+.pchip.warn em{color:var(--clay)}
+.pchip.ok em{color:var(--deep)}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:52px 24px;border-radius:var(--r-l);background:var(--sand)}
+.empty .art{width:64px;height:64px;border-radius:20px;background:#fff;display:grid;place-items:center;color:var(--deep);margin-bottom:6px;box-shadow:var(--shadow-s)}
+.empty .art .ic{width:28px;height:28px}
+.empty p{max-width:46ch;color:var(--mute)}
+.empty .btn{margin-top:8px}
+.sk{display:block;border-radius:10px;background:linear-gradient(90deg,var(--soft) 25%,var(--sand-2) 50%,var(--soft) 75%);background-size:200% 100%;animation:sh 1.4s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.toast[hidden]{display:none}
+.toast.err::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--honey);flex:none;margin-right:-4px}
+.msg{font-size:13.5px;color:var(--mute);min-height:0}
+.msg:empty{display:none}
+.msg.err{color:var(--clay);font-weight:560}
+.dialog .lede{color:var(--ink-2);font-size:15px;line-height:1.5}
+.foot a:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:860px){
+  .phead{margin-top:14px;gap:12px}
+  .phead .h1{font-size:30px}
+  .crumbs{margin-top:10px}
+  .phead>.btn{width:100%}
+  .empty{padding:36px 18px}
+}
+.binnote{display:flex;gap:14px;align-items:flex-start;margin-top:22px;padding:18px 20px;border-radius:var(--r-l);max-width:860px}
+.binnote .ic{margin-top:2px;flex:none}
+.bin{width:100%;border-collapse:collapse;margin-top:24px}
+.bin th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mute);padding:10px 12px;border-bottom:1px solid var(--line)}
+.bin td{padding:16px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px}
+.bin tr[hidden],.bin[hidden]{display:none}
+.bin .nm{display:block}
+.bin .when b{display:block;font-weight:560}
+.bin .soon{color:var(--clay);font-weight:600}
+.btns{display:flex;gap:8px;justify-content:flex-end}
+@media(max-width:860px){
+  .bin thead{display:none}
+  .bin,.bin tbody,.bin tr,.bin td{display:block}
+  .bin tr{padding:14px 0;border-bottom:1px solid var(--line)}
+  .bin td{border:0;padding:0}
+  .bin .when{margin-top:6px;font-size:13px}
+  .btns{justify-content:stretch;margin-top:12px}
+  .btns .btn{flex:1;height:44px}
+}
+.bin .tiny,.bin .when .small{display:block;margin-top:2px}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="home.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a>
+    <nav class="seg" aria-label="Main">
+      <a href="home.html">Home</a>
+      <a href="sessions.html" aria-current="page"><svg class="ic s" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+      <a href="scheduled.html">Scheduled</a>
+      <a href="shared.html">Shared with me</a>
+    </nav>
+    <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
+    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <div class="pos">
+      <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="menu" id="acct">
+        <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
+        <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+        <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <hr>
+        <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+      </div>
+    </div>
+    <div class="pos">
+      <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="menu navsheet" id="nav" aria-label="Pages">
+        <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+        <hr>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="sessions.html">Sessions</a><svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg><span aria-current="page">Recently deleted</span></nav>
+  <div class="phead">
+    <h1 class="h1">Recently deleted</h1>
+    <a class="btn dt-only" href="sessions.html"><svg class="ic s" aria-hidden="true"><use href="#i-left"/></svg>Back to Sessions</a>
+  </div>
+  <p class="binnote t-wheat tinted"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><span>A deleted session stays here for 30 days. Restore it and it comes back for everyone it was shared with. After that it is gone for good, with its recording, questions, notes and chat, on every Mac too.</span></p>
+
+  <table class="bin">
+    <caption class="sr">Recently deleted sessions</caption>
+    <thead><tr><th scope="col">Session</th><th scope="col">When</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="nm">Offsite recap: draft cut</span><span class="tiny">5 Dec · 44 min · Recording</span></td>
+        <td class="when num"><b>Deleted 17 Dec</b><span class="small">Deletes on 16 Jan 2027</span></td>
+        <td><div class="btns"><button class="btn sm" type="button" data-restore>Restore</button><button class="btn sm danger" type="button" data-purge>Delete now</button></div></td>
+      </tr>
+      <tr>
+        <td><span class="nm">Interview: second take</span><span class="tiny">22 Nov · 31 min · Recording</span></td>
+        <td class="when num"><b>Deleted 24 Nov</b><span class="small soon">Deletes on 24 Dec 2026 (in 4 days)</span></td>
+        <td><div class="btns"><button class="btn sm" type="button" data-restore>Restore</button><button class="btn sm danger" type="button" data-purge>Delete now</button></div></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="empty" id="empty" hidden style="margin-top:24px"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></div><h2 class="h3">Nothing deleted</h2><p>A session you delete moves here for 30 days.</p><a class="btn" href="sessions.html">Back to Sessions</a></div>
+
+  <footer class="foot">
+    <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
+    <span class="small" style="display:flex;gap:18px"><a href="#">App feedback</a><a href="#">Download Greenroom for Mac</a></span>
+  </footer>
+</main>
+
+<!-- Delete now dialog (purgeDialog) -->
+<div class="scrim" id="purge">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pg-h" style="width:min(480px,100%)">
+    <div class="dh"><h2 class="h2" id="pg-h">Delete now?</h2><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <p class="lede">Delete this session for good? Its recording, questions, notes and chat are removed now, on every Mac too. This cannot be undone.</p>
+    <p class="msg" role="status"></p>
+    <div class="df"><button class="btn" type="button" id="pg-cancel" data-close>Cancel</button><button class="btn danger" type="button" id="pg-go"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg>Delete for good</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function(){
+  var $=function(q){return document.querySelector(q)},$$=function(q){return [].slice.call(document.querySelectorAll(q))};
+  var toastEl=$('#toast'),timer=0,cur=null;
+  function toast(t,bad){toastEl.textContent=t;toastEl.className='toast'+(bad?' err':'');toastEl.hidden=false;clearTimeout(timer);timer=setTimeout(function(){toastEl.hidden=true},bad?6000:3500)}
+  function hideRow(r){r.hidden=true;if(!$$('.bin tbody tr').some(function(x){return !x.hidden})){$('.bin').hidden=true;$('#empty').hidden=false}}
+  $$('[data-restore]').forEach(function(b){b.addEventListener('click',function(){var r=b.closest('tr');hideRow(r);toast('\u201c'+r.querySelector('.nm').textContent+'\u201d is back in Sessions.')})});
+  $$('[data-purge]').forEach(function(b){b.addEventListener('click',function(){cur=b.closest('tr');$('#purge').classList.add('open');setTimeout(function(){$('#pg-cancel').focus()},0)})});
+  $('#pg-go').addEventListener('click',function(){$('#purge').classList.remove('open');hideRow(cur);toast('Deleted for good.')});
+})();
+</script>
+
+<div class="mockbar" aria-label="Mock navigation">Recently deleted<a href="index.html">All mocks</a><a href="library-states.html">States</a></div>
+</body>
+</html>

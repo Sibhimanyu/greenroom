@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overview · Moderator · Crew console · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom crew console for a moderator: an Overview of six equal cards (Live, Questions, Feedback with quick add, Messages, Crew, Audience) and a read-only recording status. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:var(--paper)}
+.app{display:grid;grid-template-columns:268px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;padding:18px 14px;display:flex;flex-direction:column;gap:14px;background:var(--sand);border-right:1px solid var(--line)}
+.sess{padding:4px 8px 12px;border-bottom:1px solid var(--line)}
+.sess .brand{font-size:15px;margin-bottom:14px}
+.sess h1{font-size:17px;font-weight:620;letter-spacing:-.015em;line-height:1.25;display:flex;gap:6px;align-items:flex-start}
+.sess h1 button{border:0;background:none;color:var(--mute);padding:2px;border-radius:8px}
+.codechip{display:inline-flex;align-items:center;gap:8px;margin-top:10px;height:32px;padding:0 6px 0 12px;border-radius:99px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);font-weight:650;font-size:14px;letter-spacing:.06em}
+.codechip button{border:0;background:var(--soft);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
+.nav{display:grid;gap:2px}
+.nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:14px;font-size:14.5px;font-weight:540;color:var(--ink-2)}
+.nav a:hover{background:rgba(255,255,255,.7)}
+.nav a[aria-current=page]{background:var(--deep);color:#fff}
+.nav .n{margin-left:auto;font-size:11.5px;font-weight:650;border-radius:99px;padding:2px 8px;background:#fff;color:var(--ink-2)}
+.nav .n.new{background:var(--lime);color:var(--ink)}
+.nav a[aria-current=page] .n{background:rgba(255,255,255,.2);color:#fff}
+.dm h2{font-size:12px;font-weight:650;color:var(--mute);padding:0 12px;margin-bottom:4px;letter-spacing:.02em}
+.dm a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:12px;font-size:14px}
+.dm a:hover{background:rgba(255,255,255,.7)}
+.dm a[aria-current=true]{background:#fff}
+.dm em{font-style:normal;font-size:11.5px;color:var(--mute);margin-left:auto}
+.dm .ud{width:8px;height:8px;border-radius:50%;background:var(--lime);margin-left:auto}
+.mecard{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:18px;background:#fff;box-shadow:var(--shadow-s)}
+.mecard b{display:block;font-size:14px}
+.main{padding:0 26px 40px}
+.bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:72px;background:rgba(252,250,246,.88);backdrop-filter:blur(12px);margin:0 -26px;padding:0 26px}
+.bar h2{font-size:24px;font-weight:580;letter-spacing:-.03em}
+.bar .sub{font-size:13px;color:var(--mute)}
+.bar .r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.air{display:flex;align-items:center;background:var(--ink);color:#fff;border-radius:99px;padding:4px;gap:4px}
+.air .st{display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:14px;font-weight:600}
+.air .st s{text-decoration:none;font-variant-numeric:tabular-nums;opacity:.85;font-weight:500}
+.air button{height:36px;border:0;border-radius:99px;background:rgba(255,255,255,.12);color:#fff;padding:0 14px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px}
+.air button:hover{background:rgba(255,255,255,.22)}
+.air button.ic-only{width:36px;padding:0;justify-content:center}
+.air .menu button{height:auto;width:100%;justify-content:flex-start;background:none;color:var(--ink);font-weight:450;font-size:14.5px;padding:10px 12px;border-radius:12px}
+.air .menu button:hover{background:var(--soft)}
+.air .menu button.dng{color:var(--live)}
+@media(max-width:860px){.air .menu button{padding:13px 12px;font-size:16px}}
+.air.ro{height:44px}.air.ro .st{padding:0 14px 0 12px}
+@media(max-width:1200px){.app{grid-template-columns:80px minmax(0,1fr)}.rail .lbl,.sess h1,.codechip,.dm,.mecard div{display:none}.nav a{justify-content:center;position:relative}.nav .n{position:absolute;margin:-24px 0 0 26px}}
+@media(max-width:760px){.app{grid-template-columns:1fr}.rail{display:none}.main{padding:0 14px 40px}.bar{margin:0 -14px;padding:0 14px}.bar .hide-s{display:none}}
+.macph,.cnav{display:none}
+.cnav a{display:inline-flex;align-items:center;gap:6px;flex:none;height:38px;padding:0 14px;border-radius:99px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);font-size:14.5px;font-weight:560}
+.cnav a[aria-current=page]{background:var(--deep);color:#fff;box-shadow:none}
+.cnav .n{font-size:11.5px;font-weight:650;background:var(--lime);color:var(--ink);border-radius:99px;padding:1px 7px}
+@media(max-width:760px){
+  .bar{height:60px}
+  .bar h2{font-size:20px}
+  .air .st{padding:0 8px;font-size:13px}
+  .air>button:not(.ic-only){width:36px;padding:0;justify-content:center;font-size:0;gap:0}
+  .air .menu{right:0}
+  .cnav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:60px;z-index:15;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);margin:0 -14px 12px;padding:6px 14px 10px}
+  .bar h2+.sub{display:none}
+  .macph{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--deep);background:var(--lime-soft);border-radius:99px;padding:5px 10px}
+}
+@media(max-width:420px){
+  .bar>div:first-child{flex:1;min-width:0}
+  .bar h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:18px}
+  .bar .r{margin-left:0;gap:6px}
+  .air .st .w{display:none}
+  .macph{font-size:0!important;gap:0!important;padding:6px!important}
+}
+.acts:has(.menu.open),.nmore:has(.menu.open),.pos:has(>.menu.open){z-index:40}
+/* shared by the crew pages */
+.menu .mclock{display:flex;align-items:center;gap:8px;padding:10px 12px 12px;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line);margin-bottom:6px}
+.menu .sw-row{display:flex;align-items:flex-start;gap:12px;padding:10px 12px}
+.menu .sw-row .t{flex:1}.menu .sw-row b{display:block;font-size:14.5px;font-weight:560}.menu .sw-row small{display:block;font-size:12.5px;color:var(--mute);line-height:1.35}
+.menu .dng{color:var(--live)}
+.vt{display:grid;place-items:center;align-content:center;gap:0;width:44px;height:48px;border-radius:14px;background:var(--soft);font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink-2);flex:none}
+.vt .ic{width:14px;height:14px}
+.empty{display:grid;justify-items:center;text-align:center;gap:8px;padding:48px 20px;color:var(--mute)}
+.empty .eic{width:52px;height:52px;border-radius:18px;display:grid;place-items:center;background:var(--sand);color:var(--deep);margin-bottom:4px}
+.empty b{font-size:16px;font-weight:620;color:var(--ink)}
+.empty p{max-width:34ch;font-size:14px}
+.tb{font-size:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.badge-ed{background:var(--wheat);color:var(--ink-2)}
+.pend{font-size:12.5px;color:var(--mute);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pend.bad span{color:var(--live);font-weight:600}
+.lk{border:0;background:none;padding:6px 2px;font-size:12.5px;font-weight:620;color:var(--deep);text-decoration:underline;text-underline-offset:3px}
+/* the floating live preview (operators, big screens, pages other than Stage) */
+.pip{position:fixed;right:20px;top:88px;z-index:25;width:260px;background:#fff;border-radius:22px;box-shadow:var(--shadow);padding:8px}
+.pip-h{display:flex;align-items:center;gap:2px;padding:0 0 8px 8px;cursor:grab}
+.pip-h b{font-size:13px;font-weight:650;margin-right:auto}
+.pip-f{display:flex;justify-content:space-between;gap:8px;padding:8px 6px 2px;font-size:12px;color:var(--mute)}
+.pip.mini{width:200px}.pip.mini .pip-f{display:none}
+@media(max-width:760px){.pip{display:none!important}}
+.shot{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:var(--deep);color:#fff;padding:6% 7%}
+.shot small{display:block;font-size:8px;letter-spacing:.06em;color:var(--lime);font-weight:650}
+.shot strong{display:block;font-size:14px;font-weight:580;letter-spacing:-.02em;margin-top:3px;max-width:62%;line-height:1.15}
+.shot i{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin-top:6px;width:44%}
+.shot i+i{width:34%}
+.shot .bb{position:absolute;right:5%;bottom:8%;width:22%;aspect-ratio:1;border-radius:30%;overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.shot .bb img{width:100%;height:100%;object-fit:cover}
+/* hold to confirm */
+.hbtn{position:relative;overflow:hidden;width:100%;height:64px;border:0;border-radius:99px;background:var(--lime-soft);color:var(--deep);font-size:16px;font-weight:620;isolation:isolate;margin-top:18px;touch-action:none;user-select:none;-webkit-user-select:none}
+.hbtn::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(120,192,0,.5);transform-origin:left;transform:scaleX(var(--p,0))}
+.hbtn.danger{background:var(--live-soft);color:var(--ink);box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.35)}
+.hbtn.danger::before{background:rgba(217,45,32,.26)}
+.hbtn.done{background:var(--deep);color:#fff}.hbtn.danger.done{background:var(--live);color:#fff}
+.hbtn.done::before{display:none}
+.hbtn.armed{box-shadow:inset 0 0 0 2px currentColor}
+.hint{font-size:12.5px;color:var(--mute);text-align:center;margin-top:10px}
+.dialog.hold{width:min(460px,100%)}
+.dialog.hold .df .btn{flex:1}
+.hold-lead{font-size:16px;color:var(--ink-2)}
+@media(max-width:760px){.dialog .dh{position:sticky}}
+
+.pline{font-size:15px;color:var(--mute);margin:4px 0 18px}
+.ogrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.oc{background:#fff;border-radius:24px;box-shadow:var(--shadow-s);padding:20px;display:flex;flex-direction:column;gap:12px}
+.oc-h{display:flex;align-items:center;gap:8px}
+.oc-h h3{font-size:17px;font-weight:620;letter-spacing:-.015em}
+.oc-h .go{margin-left:auto;display:inline-flex;align-items:center;gap:2px;font-size:14px;font-weight:600;color:var(--deep);height:36px;padding:0 4px 0 10px;border-radius:99px}
+.oc-h .go:hover{background:var(--soft)}
+.stat{display:flex;align-items:baseline;gap:8px}
+.stat b{font-size:34px;font-weight:560;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.stat span{font-size:14px;color:var(--mute)}
+.stat .num{font-size:18px;color:var(--ink-2);font-weight:560}
+.lr{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.lr .tx{flex:1}
+.lr .tx b{display:block;font-size:14px;font-weight:600}
+.lr .tx span{display:block;font-size:13px;color:var(--mute);line-height:1.35}
+a.lr:hover .tx b{text-decoration:underline;text-underline-offset:3px}
+.lr .vt{width:40px;height:44px}
+.lr .xr{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;border-radius:99px;background:var(--soft);font-size:12.5px;font-weight:650}
+.onq{border-radius:18px;padding:14px;display:grid;gap:6px}
+.onq p{font-size:15px;font-weight:600;line-height:1.35}
+.act{list-style:none;padding:0;display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.act li{display:flex;justify-content:space-between;gap:10px}
+.act time{font-variant-numeric:tabular-nums}
+.ofoot{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);border-top:1px solid var(--line);padding-top:12px}
+.qadd{display:flex;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.qadd .input{flex:1}
+.srow{display:flex;align-items:center;gap:12px}
+.srow .tx{flex:1}.srow .tx b{display:block;font-size:14px;font-weight:600}.srow .tx span{display:block;font-size:12.5px;color:var(--mute)}
+.emos{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.emos span{display:grid;place-items:center;gap:2px;padding:8px 0;border-radius:14px;background:rgba(255,255,255,.6);font-size:20px}
+.emos span b{font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.emos span.hot{background:#fff;box-shadow:0 0 0 1.5px var(--deep)}
+.slots{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.slots button{height:44px;border:0;border-radius:14px;background:rgba(255,255,255,.6);font-size:20px}
+.slots button:hover{background:#fff}
+@media(max-width:1360px){.ogrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.ogrid{grid-template-columns:1fr;gap:14px}.oc{padding:16px}.qadd .input{font-size:16px}.pline{font-size:14px;margin-bottom:12px}}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<div class="app">
+  <aside class="rail" aria-label="Crew console">
+    <div class="sess">
+      <div class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span class="lbl">Crew</span></div>
+      <h1>Intro to Rust, Evening Class</h1>
+      <span class="codechip num">483 920<button type="button" aria-label="Copy the audience link"><svg class="ic s" aria-hidden="true"><use href="#i-copy"/></svg></button></span>
+    </div>
+    <nav class="nav" aria-label="Pages"><a href="crew-mod.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span class="lbl">Overview</span></a><a href="crew-questions.html"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg><span class="lbl">Questions</span><span class="n new">3 new</span></a><a href="crew-feedback.html"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg><span class="lbl">Feedback</span><span class="n">6</span></a><a href="crew-messages.html"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="lbl">Messages</span><span class="n new">1</span></a><a href="crew-team.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg><span class="lbl">Crew</span><span class="n">4</span></a></nav>
+    <div class="dm"><h2>Direct messages</h2><a href="crew-messages.html"><span class="av sm a2">MS</span><b style="font-weight:620">Meera S</b><span class="ud" aria-label="Unread"></span></a><a href="crew-messages.html"><span class="av sm a3">RK</span>Ravi K</a><a href="crew-messages.html"><span class="av sm a6">AP</span>Arjun P</a></div>
+    <div class="mecard"><span class="av a5">DN</span><div><b>Divya N</b><span class="tiny">Moderator · <a href="#" style="text-decoration:underline">App feedback</a></span></div></div>
+  </aside>
+  <main class="main">
+    <div class="bar">
+      <div><h2>Overview</h2><div class="sub">Intro to Rust, Evening Class</div></div>
+      <div class="r">
+        <span class="chip green hide-s"><span class="dot"></span>Mac connected</span>
+        
+        <span class="macph" title="Mac connected"><span class="dot"></span>Mac</span>
+        <span class="air ro" role="status" title="Only operators control the recording"><span class="st"><span class="dot live"></span><span class="w">Recording </span><s>12:04</s></span></span>
+      </div>
+    </div>
+    <nav class="cnav" aria-label="Pages"><a href="crew-mod.html" aria-current="page">Overview</a><a href="crew-questions.html">Questions <span class="n">3 new</span></a><a href="crew-feedback.html">Feedback <span class="n">6</span></a><a href="crew-messages.html">Messages <span class="n">1</span></a><a href="crew-team.html">Crew</a></nav>
+
+<p class="pline">Intro to Rust, Evening Class · code <span class="num" style="font-weight:620;color:var(--ink)">483 920</span></p>
+<div class="ogrid">
+  <section class="oc" aria-labelledby="o-live">
+    <div class="oc-h"><h3 id="o-live">Live</h3><span class="chip green" style="margin-left:auto"><span class="dot"></span>Mac connected</span></div>
+    <div class="stat"><span class="dot live" style="align-self:center"></span><b style="font-size:26px">Recording</b><span class="num">12:04</span></div>
+    <div class="lr"><div class="tx"><b>Layout</b><span>Screen and you</span></div></div>
+    <div class="lr"><div class="tx"><b>Presenting</b><span>Priya’s MacBook, on the room screen</span></div></div>
+    <div class="onq t-sage tinted"><span class="eyebrow">Question on screen</span><p>How does the borrow checker decide a reference is still alive?</p><span class="small">Shown by Arjun P · 18:39</span></div>
+    <ul class="act" aria-label="Recent activity"><li><span>Arjun showed a question</span><time>18:39</time></li><li><span>Divya showed the join card</span><time>18:28</time></li></ul>
+    <div class="ofoot"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>The picture is for operators only.</div>
+  </section>
+
+  <section class="oc" aria-labelledby="o-q">
+    <div class="oc-h"><h3 id="o-q">Questions</h3><span class="chip green">3 new</span><a class="go" href="crew-questions.html">Open<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></a></div>
+    <div class="stat"><b>4</b><span>open</span></div>
+    <div class="srow"><div class="tx"><b>Join card</b><span>Shown by Divya N · 18:28</span></div><button class="sw" aria-checked="true" aria-label="Join card"></button></div>
+    <a class="lr" href="crew-questions.html"><span class="vt"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg>6</span><div class="tx"><b>Whats the diffrence between a Box and an Rc, and when whould I pick one?</b><span>Neha · 6 votes · 9 min ago</span></div></a>
+    <a class="lr" href="crew-questions.html"><span class="vt"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg>4</span><div class="tx"><b>Can we see a real example of lifetimes in a struct?</b><span>Imran · 4 votes · 7 min ago</span></div></a>
+    <a class="lr" href="crew-questions.html"><span class="vt"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg>2</span><div class="tx"><b>Is async Rust worth learning as a first project?</b><span>2 votes · 4 min ago</span></div></a>
+  </section>
+
+  <section class="oc" aria-labelledby="o-f">
+    <div class="oc-h"><h3 id="o-f">Feedback</h3><a class="go" href="crew-feedback.html">Open<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></a></div>
+    <div class="lr"><span class="av sm a2">MS</span><div class="tx"><b>Meera S <span class="tb">18:41</span></b><span>Yes, clip the last 2 min once the borrow checker example ends.</span></div><span class="xr" title="Arjun P, Ravi K, Meera S">👍 3</span></div>
+    <div class="lr"><span class="av sm a6">AP</span><div class="tx"><b>Arjun P <span class="tb">18:41</span></b><span>Neha’s question about Box and Rc is a good one. Worth answering on screen.</span></div><span class="xr" title="Meera S">❗ 1</span></div>
+    <div class="lr"><span class="av sm a6">AP</span><div class="tx"><b>Arjun P <span class="tb">18:42</span></b><span>Imran’s lifetimes question could go right after it.</span></div></div>
+    <form class="qadd" onsubmit="return false"><label class="sr" for="qn">Add feedback for the crew</label><input id="qn" class="input" placeholder="Add feedback for the crew" maxlength="2000"><button class="btn" type="submit" data-toast="Feedback added">Add</button></form>
+  </section>
+
+  <section class="oc" aria-labelledby="o-m">
+    <div class="oc-h"><h3 id="o-m">Messages</h3><span class="chip green">1 unread</span><a class="go" href="crew-messages.html">Open<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></a></div>
+    <a class="lr" href="crew-messages.html"><span class="av sm a2">MS</span><div class="tx"><b>Meera S</b><span>Perfect, I’ll watch for it.</span></div><span class="dot" aria-label="Unread" style="width:10px;height:10px"></span></a>
+    <a class="lr" href="crew-messages.html"><span class="av sm a6">AP</span><div class="tx"><b>Arjun P</b><span>Sure. Give me a minute and I’ll do it.</span></div></a>
+  </section>
+
+  <section class="oc" aria-labelledby="o-c">
+    <div class="oc-h"><h3 id="o-c">Crew</h3><a class="go" href="crew-team.html">Open<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></a></div>
+    <div class="stat"><b>4</b><span>here now</span></div>
+    <p class="small">Host Meera S · 2 operators · 1 moderator</p>
+    <div class="stack" style="margin-top:4px"><span class="av lg a2">MS</span><span class="av lg a3">RK</span><span class="av lg a6">AP</span><span class="av lg a5">DN</span></div>
+  </section>
+
+  <section class="oc t-wheat tinted" aria-labelledby="o-a" style="box-shadow:none">
+    <div class="oc-h"><h3 id="o-a">Audience</h3></div>
+    <div class="srow"><div class="tx"><b>Reactions right now</b></div><span class="tiny">last 10 s</span></div>
+    <div class="emos" role="group" aria-label="Audience reactions in the last 10 seconds"><span class="hot" title="Last 10 s: 6. Total: 48">❤️<b>6</b></span><span title="Last 10 s: 2. Total: 21">👍<b>2</b></span><span class="hot" title="Last 10 s: 9. Total: 63">👏<b>9</b></span><span title="Last 10 s: 0. Total: 7">😂<b>0</b></span><span title="Last 10 s: 1. Total: 12">🤔<b>1</b></span></div>
+    <div class="srow" style="margin-top:4px"><div class="tx"><b>Audience reactions</b><span>People on the ask page can send them</span></div><button class="sw" aria-checked="true" aria-label="Audience reactions"></button></div>
+    <div class="slots" role="group" aria-label="The five reactions"><button type="button" aria-label="Reaction 1, ❤️. Change it">❤️</button><button type="button" aria-label="Reaction 2, 👍. Change it">👍</button><button type="button" aria-label="Reaction 3, 👏. Change it">👏</button><button type="button" aria-label="Reaction 4, 😂. Change it">😂</button><button type="button" aria-label="Reaction 5, 🤔. Change it">🤔</button></div>
+  </section>
+</div>
+  </main>
+</div>
+<script>
+(function(){
+  var pip=document.getElementById('pip'),eye=document.querySelector('[data-piptoggle]');
+  function setPip(on){if(!pip)return;pip.hidden=!on;if(eye){eye.setAttribute('aria-pressed',on);eye.setAttribute('aria-label',(on?'Hide':'Show')+' the live preview')}}
+  if(eye)eye.addEventListener('click',function(){setPip(pip.hidden)});
+  document.querySelectorAll('[data-piphide]').forEach(function(b){b.addEventListener('click',function(){setPip(false)})});
+  document.querySelectorAll('[data-pipmini]').forEach(function(b){b.addEventListener('click',function(){var m=pip.classList.toggle('mini');b.setAttribute('aria-label',m?'Enlarge preview':'Shrink preview')})});
+  if(pip&&pip.dataset.start==='on'&&innerWidth>=1280)setPip(true);
+  // hold to confirm: hold the button, or press it twice
+  document.querySelectorAll('[data-hold]').forEach(function(b){
+    var ms=+b.dataset.ms||1000,verb=b.dataset.verb,done=b.dataset.done,t0=0,raf=0,armT=0,earlyT=0,lab=b.querySelector('span');
+    function set(ph,text,p){b.classList.remove('holding','early','armed','done');if(ph)b.classList.add(ph);lab.textContent=text;b.style.setProperty('--p',p||0)}
+    function idle(){set('','Hold to '+verb,0)}
+    function finish(){cancelAnimationFrame(raf);set('done',done,1);setTimeout(function(){var s=b.closest('.scrim');if(s)s.classList.remove('open');idle()},650)}
+    function tick(){var p=Math.min(1,(Date.now()-t0)/ms);b.style.setProperty('--p',p);if(p>=1)finish();else raf=requestAnimationFrame(tick)}
+    b.addEventListener('pointerdown',function(e){if(e.button)return;clearTimeout(earlyT);t0=Date.now();set('holding','Keep holding\u2026',0);raf=requestAnimationFrame(tick)});
+    function up(){if(!b.classList.contains('holding'))return;cancelAnimationFrame(raf);set('early','Keep holding',0);earlyT=setTimeout(idle,1200)}
+    b.addEventListener('pointerup',up);b.addEventListener('pointerleave',up);
+    b.addEventListener('click',function(e){if(e.detail!==0)return;if(b.classList.contains('armed')){clearTimeout(armT);finish()}else{set('armed','Press again to '+verb,0);armT=setTimeout(idle,3000)}});
+  });
+  // toasts
+  var tw=null;
+  document.querySelectorAll('[data-toast]').forEach(function(b){b.addEventListener('click',function(){
+    if(!tw){tw=document.createElement('div');tw.className='toast';tw.setAttribute('role','status');document.body.appendChild(tw)}
+    tw.textContent=b.dataset.toast;tw.style.display='';clearTimeout(tw._t);tw._t=setTimeout(function(){tw.style.display='none'},2500)})});
+})();
+</script>
+<div class="mockbar" aria-label="Mock navigation">Crew · Moderator<a href="index.html">All mocks</a></div>
+</body>
+</html>

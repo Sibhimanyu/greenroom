@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Show the Projector here · Greenroom</title>
+<meta name="claude:search" content="A mock of the Hop device page: a laptop plugged into the room screen enters the code from Greenroom, the host lets it in, and it shows the Mac's Projector picture full screen, with Go full screen and a Reconnecting veil. Ended and error states are in the entry states gallery. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
+.intro{padding:34px 0 10px;max-width:760px}
+.intro .display{margin:12px 0 10px}
+.flow{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:46px}
+.st{display:grid;grid-template-columns:250px minmax(0,1fr);gap:30px;align-items:start}
+.rail{position:sticky;top:88px;display:grid;gap:8px}
+.rail .n{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--clay)}
+.rail .n b{width:26px;height:26px;border-radius:9px;background:var(--deep);color:#fff;display:grid;place-items:center;font-size:12.5px}
+.rail p{font-size:14px;color:var(--mute)}
+.rail .auto{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--deep);background:var(--lime-soft);border-radius:99px;padding:4px 10px;justify-self:start}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.win{background:#fff;border-radius:18px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
+.wbar{display:flex;align-items:center;gap:7px;height:38px;padding:0 12px;background:var(--soft);border-bottom:1px solid var(--line)}
+.wbar i{width:10px;height:10px;border-radius:50%;background:var(--line-2)}
+.wbar .url{margin-left:12px;flex:1;max-width:420px;height:24px;border-radius:99px;background:#fff;display:flex;align-items:center;gap:6px;padding:0 10px;font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden}
+.pgtop{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px}
+.pgtop .brand{font-size:15px}.pgtop .brand .mark{width:17px}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:18px 28px 34px;gap:10px;min-height:390px}
+.center .mk{width:48px;height:auto;margin-bottom:6px}
+.big{font-size:32px;line-height:1.06;letter-spacing:-.03em;font-weight:560}
+.line{font-size:16px;color:var(--mute);max-width:44ch}
+.form{display:grid;gap:12px;width:100%;max-width:380px;margin-top:10px}
+.codebox{height:72px;border-radius:18px;font-size:34px;font-weight:620;text-align:center;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.wide{width:100%;height:52px;font-size:16px}
+.textbtn{border:0;background:none;font-size:14.5px;font-weight:560;color:var(--deep);text-decoration:underline;text-underline-offset:3px;padding:8px}
+.quiet{font-size:14px;color:var(--mute)}
+.mono{font-variant-numeric:tabular-nums;font-weight:650;letter-spacing:.04em;color:var(--ink)}
+.pulse{animation:breathe 2.2s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.45;transform:scale(.94)}}
+/* the stage: black, the Projector's picture fitted */
+.stage{position:relative;background:var(--ink);aspect-ratio:16/10;container-type:inline-size;display:grid;place-items:center}
+.pic{position:relative;width:100%;aspect-ratio:16/9;background:#fff;overflow:hidden}
+.pic .k{position:absolute;left:7cqw;top:7cqw;font-size:1.5cqw;font-weight:650;color:var(--clay)}
+.pic h3{position:absolute;left:7cqw;top:10cqw;font-size:5.2cqw;letter-spacing:-.04em;font-weight:560;color:var(--deep)}
+.pic ul{position:absolute;left:7.5cqw;top:20cqw;list-style:none;padding:0;display:grid;gap:1.6cqw;font-size:2.2cqw;color:var(--ink-2)}
+.pic li::before{content:"";display:inline-block;width:1cqw;height:1cqw;border-radius:50%;background:var(--sage);margin-right:1.2cqw;vertical-align:middle}
+.pic .jn{position:absolute;right:3cqw;bottom:3cqw;background:var(--deep);color:#fff;border-radius:1.4cqw;padding:1.4cqw 1.8cqw;font-size:1.5cqw;line-height:1.4}
+.pic .jn b{display:block;font-size:1.7cqw}
+.fsbtn{position:absolute;right:2.4cqw;bottom:2.4cqw;height:44px}
+.veil{position:absolute;inset:0;background:rgba(14,36,22,.55);display:grid;place-items:center}
+.veil p{display:inline-flex;align-items:center;gap:10px;background:rgba(14,36,22,.85);color:#fff;border-radius:99px;padding:12px 20px;font-weight:600;font-size:16px}
+.spin{width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.3);border-top-color:var(--lime);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media(max-width:1100px){.st{grid-template-columns:1fr;gap:14px}.rail{position:static}}
+@media(max-width:860px){.intro .display{font-size:34px}.duo{grid-template-columns:1fr}.wbar .url{display:none}.center{min-height:0;padding:12px 18px 26px}.big{font-size:27px}.flow{gap:34px}.codebox{font-size:30px}}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="top"><div class="in"><a class="brand" href="code.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a></div></header>
+<main class="wrap">
+  <div class="intro">
+    <span class="eyebrow">Hop device</span>
+    <h1 class="display">Show the Projector here</h1>
+    <p class="lead">A laptop plugged into the room screen shows what the Mac's Projector shows. Nothing to install: open the link from Greenroom, the host lets it in, and it goes full screen.</p>
+  </div>
+  <ol class="flow">
+    <li class="st">
+      <div class="rail"><span class="n"><b>1</b>Code</span><h2 class="h3">Enter the code</h2><p>From the link the code is already there, so the page asks only to be let in.</p></div>
+      <div class="duo">
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/hop/</span></div>
+          <div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
+          <form class="center" onsubmit="return false">
+            <svg class="mk" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+            <h3 class="big">Show the Projector here</h3>
+            <p class="line">Enter the code from Greenroom. This laptop then shows what the room sees.</p>
+            <div class="form">
+              <input class="input codebox" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off" placeholder="000 000" aria-label="Code, six digits" enterkeyhint="go" value="483 920">
+              <button class="btn primary wide" type="submit">Ask to show it</button>
+            </div>
+            <p class="quiet" role="status"></p>
+          </form>
+        </div>
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/hop/#483920</span></div>
+          <div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
+          <div class="center">
+            <svg class="mk" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+            <h3 class="big">Show the Projector here</h3>
+            <p class="line">Code <span class="mono">483 920</span>. This laptop will show what the room sees.</p>
+            <div class="form"><button class="btn primary wide" type="button">Ask to show it</button><button class="textbtn" type="button">Use a different code</button></div>
+            <p class="quiet"><svg class="ic s" aria-hidden="true" style="vertical-align:-3px"><use href="#i-projector"/></svg> Plug this laptop into the room screen first. Nothing to install.</p>
+          </div>
+        </div>
+      </div>
+    </li>
+    <li class="st">
+      <div class="rail"><span class="n"><b>2</b>The host decides</span><h2 class="h3">Let in, then connect</h2><p>The host sees "Chrome 131 on Windows" on the Mac and presses Allow. Both need to be on the same Wi-Fi.</p><span class="auto"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Moves on by itself</span></div>
+      <div class="duo">
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/hop/#483920</span></div>
+          <div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip warn"><span class="dot off"></span>Waiting for the host</span></div>
+          <div class="center">
+            <svg class="mk pulse" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+            <h3 class="big">Waiting for the host to let this device in…</h3>
+            <p class="quiet"><span class="mono">483 920</span></p>
+            <button class="textbtn" type="button">Cancel</button>
+          </div>
+        </div>
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/hop/#483920</span></div>
+          <div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip"><span class="dot off"></span>Connecting</span></div>
+          <div class="center">
+            <svg class="mk pulse" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+            <h3 class="big">Connecting to the Mac…</h3>
+            <p class="line">Both need to be on the same Wi-Fi.</p>
+            <button class="textbtn" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </li>
+    <li class="st">
+      <div class="rail"><span class="n"><b>3</b>Showing</span><h2 class="h3">The room picture</h2><p>Black around the picture, fitted to the screen. Go full screen shows until the page is full screen; after that there is no button and no pointer on the room screen.</p></div>
+      <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/hop/#483920</span></div>
+        <div class="stage">
+          <div class="pic"><span class="k">Quarterly review</span><h3>Quarterly results</h3><ul><li>Revenue up 12 percent</li><li>Two new regions opened</li><li>Hiring plan for next quarter</li></ul><div class="jn"><b>Join: greenroom.catalystappsail.in</b>Code 483 920</div></div>
+          <button class="btn primary fsbtn" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-external"/></svg>Go full screen</button>
+        </div>
+      </div>
+    </li>
+    <li class="st">
+      <div class="rail"><span class="n"><b>4</b>A blip</span><h2 class="h3">Reconnecting</h2><p>If the link to the Mac drops, the last picture stays, dimmed, while the page reconnects by itself.</p><span class="auto"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Rejoins by itself</span></div>
+      <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/hop/#483920</span></div>
+        <div class="stage">
+          <div class="pic"><span class="k">Quarterly review</span><h3>Quarterly results</h3><ul><li>Revenue up 12 percent</li><li>Two new regions opened</li><li>Hiring plan for next quarter</li></ul><div class="jn"><b>Join: greenroom.catalystappsail.in</b>Code 483 920</div></div>
+          <div class="veil"><p role="status"><span class="spin" aria-hidden="true"></span>Reconnecting…</p></div>
+        </div>
+      </div>
+    </li>
+  </ol>
+  <p class="small" style="margin:48px 0 70px">Ended, removed and error screens are in the <a href="entry-states.html#hop" style="color:var(--deep);font-weight:600;text-decoration:underline">entry states gallery</a>.</p>
+</main>
+<div class="mockbar" aria-label="Mock navigation">Hop device<a href="index.html">All mocks</a><a href="entry-states.html#hop">States</a></div>
+</body>
+</html>

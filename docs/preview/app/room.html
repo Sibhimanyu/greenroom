@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The room screen · Greenroom</title>
+<meta name="claude:search" content="A mock of what the big room screen shows while someone presents: the full-bleed slide, the Question card at the top, the Join card with QR code, address and code, both together, the plain title and body card, and the exit bar that shows on mouse move. Drawn as framed 16:9 screens. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:var(--paper)}
+.intro{padding:34px 0 6px;max-width:760px}
+.intro .display{margin:12px 0 10px}
+.shots{display:grid;gap:44px;margin:30px 0 80px}
+.shot h2{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.shot p.small{margin-bottom:14px;max-width:70ch}
+.tv{background:var(--ink);border-radius:24px;padding:14px;box-shadow:var(--shadow);max-width:1180px}
+.screen{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--ink);container-type:inline-size;isolation:isolate}
+/* the presenter's slide (the shared laptop screen) */
+.slide{position:absolute;inset:0;background:#fff;padding:7cqw 8cqw;transform-origin:50% 0;transition:transform .4s var(--ease)}
+.slide .k{font-size:1.5cqw;font-weight:650;color:var(--clay);display:flex;align-items:center;gap:.8cqw}
+.slide .k::before{content:"";width:1cqw;height:1cqw;border-radius:.25cqw;background:var(--lime)}
+.slide h3{font-size:5.4cqw;line-height:1.02;letter-spacing:-.04em;font-weight:560;color:var(--deep);margin:1.6cqw 0 3cqw;max-width:16ch}
+.slide ul{list-style:none;padding:0;display:grid;gap:1.6cqw;font-size:2.3cqw;color:var(--ink-2)}
+.slide li{display:flex;gap:1.4cqw;align-items:center}.slide li::before{content:"";width:1.1cqw;height:1.1cqw;border-radius:50%;background:var(--sage);flex:none}
+.slide .snip{position:absolute;right:7cqw;top:9cqw;width:30cqw;border-radius:1.6cqw;background:var(--ink);padding:2.2cqw;display:grid;gap:.9cqw}
+.slide .snip i{display:block;height:1cqw;border-radius:1cqw;background:rgba(255,255,255,.22)}
+.slide .snip i.l{background:var(--lime);width:60%}
+.slide .pg{position:absolute;right:3cqw;bottom:2.4cqw;font-size:1.2cqw;color:var(--mute)}
+.room-q .slide{transform:translateY(32%) scale(.66)}
+.dim::after{content:"";position:absolute;inset:0;background:rgba(14,36,22,.55);z-index:1}
+.dim.light::after{background:rgba(14,36,22,.32)}
+/* cards */
+.qcard,.jcard,.ocard{position:absolute;z-index:2}
+.qcard{left:18%;width:64%;top:3%;background:#fff;border-radius:1.4cqw;padding:2cqw 2cqw 2cqw 2.6cqw;box-shadow:0 2cqw 4cqw -2cqw rgba(0,0,0,.5);overflow:hidden}
+.qcard .qbar{position:absolute;left:0;top:0;bottom:0;width:.6cqw;background:var(--lime)}
+.qhead{display:flex;align-items:center;gap:.9cqw;margin-bottom:1cqw}
+.qhead .mark{width:1.9cqw;height:auto}
+.qpill{height:1.9cqw;line-height:1.9cqw;padding:0 .8cqw;border-radius:99px;background:var(--lime);color:var(--ink);font-size:1.15cqw;font-weight:700;letter-spacing:.02em}
+.qtext p{font-size:2.4cqw;font-weight:600;line-height:1.3;color:var(--ink);letter-spacing:-.01em}
+.qname{margin-top:.6cqw;font-size:1.4cqw;color:var(--mute);font-weight:500}
+.qname::before{content:"\2014\00a0"}
+.jcard{--u:1cqw;left:34%;top:50%;transform:translateY(-50%);width:calc(32*var(--u));background:#fff;border-radius:calc(1.6*var(--u));padding:calc(2.4*var(--u));box-shadow:0 2cqw 4cqw -2cqw rgba(0,0,0,.5)}
+.jhead{display:flex;align-items:center;gap:calc(.9*var(--u));font-size:calc(1.9*var(--u));font-weight:650;color:var(--ink);letter-spacing:-.01em}
+.jhead .mark{width:calc(2.2*var(--u));height:auto}
+.jcard .qr{display:block;width:100%;height:auto;margin:calc(1.2*var(--u)) 0 calc(.8*var(--u))}
+.jaddr{font-size:calc(1.5*var(--u));color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:calc(.4*var(--u))}
+.jcode{font-size:calc(4.2*var(--u));line-height:1.1;font-weight:700;letter-spacing:.08em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.both .qcard{left:3%}
+.both .jcard{--u:calc(1cqw*26/32);left:71%;top:auto;bottom:5%;transform:none}
+.ocard{left:50%;bottom:6%;transform:translateX(-50%);max-width:80%;background:rgba(14,36,22,.9);color:#fff;border-radius:1.6cqw;padding:2.2cqw 2.6cqw;border:1px solid rgba(255,255,255,.18)}
+.ocard h4{font-size:2.6cqw;font-weight:600;letter-spacing:-.02em;margin-bottom:.5cqw}
+.ocard p{font-size:2.1cqw;line-height:1.35;color:rgba(255,255,255,.88)}
+.exitbar{position:absolute;z-index:3;left:50%;bottom:5%;transform:translateX(-50%);display:flex;gap:.5cqw;padding:.6cqw;border-radius:99px;background:rgba(14,36,22,.86);box-shadow:0 1cqw 3cqw -1cqw rgba(0,0,0,.6)}
+.xb{border:0;border-radius:99px;padding:0 1.6cqw;height:3.4cqw;font-size:1.35cqw;font-weight:600;color:#fff;background:rgba(255,255,255,.12);display:inline-flex;align-items:center;gap:.6cqw;white-space:nowrap}
+.xb.stop{background:#fff;color:var(--ink)}
+.xb.lit{background:var(--lime);color:var(--ink)}
+.xb .ic{width:1.6cqw;height:1.6cqw}
+.cursor{position:absolute;z-index:4;left:58%;top:78%;width:2.2cqw;height:auto}
+.hostslide{position:absolute;inset:0;background:var(--deep);display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4cqw;padding:6cqw 7cqw;color:#fff}
+.hostslide img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:2cqw}
+.hostslide h3{font-size:5cqw;line-height:1.02;letter-spacing:-.04em;font-weight:560}
+.hostslide p{font-size:2cqw;color:rgba(255,255,255,.8);margin-top:1.6cqw}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+@media(max-width:860px){.intro .display{font-size:34px}.tv{border-radius:14px;padding:7px}.screen{border-radius:6px}.shots{gap:32px}}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="top"><div class="in"><a class="brand" href="code.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a><a class="btn sm" href="present.html" style="margin-left:auto"><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>The presenter's laptop</a></div></header>
+<main class="wrap">
+  <div class="intro">
+    <span class="eyebrow">The big room screen</span>
+    <h1 class="display">What the room sees</h1>
+    <p class="lead">The slide fills the screen. Greenroom's cards come and go on top, sized for the back row. Nothing from the laptop's controls ever shows here.</p>
+  </div>
+
+  <div class="shots">
+    <section class="shot" aria-labelledby="s1">
+      <h2 class="h2" id="s1">Presenting</h2>
+      <p class="small">The shared laptop screen, full bleed, no frame and no cursor.</p>
+      <div class="tv"><div class="screen">
+        <div class="slide"><span class="k">Intro to Rust · Evening Class</span><h3>Ownership and borrowing</h3><ul><li>Every value has one owner</li><li>Borrow with &amp; to read, &amp;mut to change</li><li>The borrow ends when the reference is last used</li></ul><div class="snip"><i class="l"></i><i></i><i style="width:80%"></i><i style="width:50%"></i><i></i></div><span class="pg">12 / 30</span></div>
+      </div></div>
+    </section>
+
+    <section class="shot" aria-labelledby="s2">
+      <h2 class="h2" id="s2">Question card</h2>
+      <p class="small">A lone question sits at the top, wide, so the back rows can read it. The slide shrinks below it and dims.</p>
+      <div class="tv"><div class="screen room-q dim">
+        <div class="slide"><span class="k">Intro to Rust · Evening Class</span><h3>Ownership and borrowing</h3><ul><li>Every value has one owner</li><li>Borrow with &amp; to read, &amp;mut to change</li><li>The borrow ends when the reference is last used</li></ul><div class="snip"><i class="l"></i><i></i><i style="width:80%"></i><i style="width:50%"></i><i></i></div><span class="pg">12 / 30</span></div>
+        <div class="qcard" role="status"><i class="qbar" aria-hidden="true"></i><div class="qhead"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span class="qpill">Question</span></div><div class="qtext"><p>How does the borrow checker decide a reference is still alive?</p><div class="qname">Arjun</div></div></div>
+      </div></div>
+    </section>
+
+    <section class="shot" aria-labelledby="s3">
+      <h2 class="h2" id="s3">Join card</h2>
+      <p class="small">On its own the join card sits in the middle: scan the QR, or type the address and the code.</p>
+      <div class="tv"><div class="screen dim">
+        <div class="slide"><span class="k">Intro to Rust · Evening Class</span><h3>Ownership and borrowing</h3><ul><li>Every value has one owner</li><li>Borrow with &amp; to read, &amp;mut to change</li><li>The borrow ends when the reference is last used</li></ul><div class="snip"><i class="l"></i><i></i><i style="width:80%"></i><i style="width:50%"></i><i></i></div><span class="pg">12 / 30</span></div>
+        <div class="jcard"><div class="jhead"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Ask a question</div><svg class="qr" viewBox="-2 -2 29 29" role="img" aria-label="QR code to join"><rect x="-2" y="-2" width="29" height="29" fill="#fff"/><path fill="var(--ink)" d="M0 0h7v1h-7zM9 0h1v1h-1zM12 0h3v1h-3zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM11 1h1v1h-1zM14 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h2v1h-2zM11 3h1v1h-1zM13 3h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h4v1h-4zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM10 5h1v1h-1zM12 5h3v1h-3zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM8 7h4v1h-4zM1 8h1v1h-1zM3 8h2v1h-2zM6 8h2v1h-2zM14 8h2v1h-2zM17 8h4v1h-4zM23 8h2v1h-2zM0 9h3v1h-3zM8 9h1v1h-1zM10 9h2v1h-2zM15 9h3v1h-3zM23 9h1v1h-1zM4 10h1v1h-1zM6 10h2v1h-2zM12 10h1v1h-1zM16 10h1v1h-1zM21 10h1v1h-1zM24 10h1v1h-1zM2 11h1v1h-1zM5 11h1v1h-1zM7 11h3v1h-3zM17 11h1v1h-1zM20 11h1v1h-1zM22 11h2v1h-2zM0 12h1v1h-1zM2 12h8v1h-8zM12 12h1v1h-1zM16 12h1v1h-1zM22 12h3v1h-3zM0 13h1v1h-1zM3 13h1v1h-1zM7 13h2v1h-2zM19 13h2v1h-2zM22 13h2v1h-2zM1 14h1v1h-1zM6 14h1v1h-1zM9 14h2v1h-2zM13 14h2v1h-2zM21 14h2v1h-2zM5 15h1v1h-1zM8 15h1v1h-1zM12 15h2v1h-2zM16 15h2v1h-2zM19 15h3v1h-3zM0 16h1v1h-1zM3 16h1v1h-1zM5 16h5v1h-5zM11 16h2v1h-2zM15 16h6v1h-6zM22 16h3v1h-3zM8 17h1v1h-1zM11 17h1v1h-1zM14 17h3v1h-3zM20 17h1v1h-1zM22 17h3v1h-3zM0 18h7v1h-7zM8 18h1v1h-1zM10 18h2v1h-2zM14 18h3v1h-3zM18 18h1v1h-1zM20 18h3v1h-3zM0 19h1v1h-1zM6 19h1v1h-1zM10 19h1v1h-1zM12 19h1v1h-1zM16 19h1v1h-1zM20 19h1v1h-1zM22 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM8 20h2v1h-2zM12 20h1v1h-1zM14 20h1v1h-1zM16 20h6v1h-6zM23 20h1v1h-1zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM10 21h1v1h-1zM12 21h1v1h-1zM16 21h3v1h-3zM20 21h2v1h-2zM24 21h1v1h-1zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM17 22h2v1h-2zM0 23h1v1h-1zM6 23h1v1h-1zM9 23h1v1h-1zM16 23h2v1h-2zM22 23h2v1h-2zM0 24h7v1h-7zM8 24h3v1h-3zM17 24h1v1h-1zM21 24h4v1h-4z"/></svg><div class="jaddr">greenroom.catalystappsail.in</div><div class="jcode">483 920</div></div>
+      </div></div>
+    </section>
+
+    <section class="shot" aria-labelledby="s4">
+      <h2 class="h2" id="s4">Question and join together</h2>
+      <p class="small">Side by side, bottom aligned: the question on the left, a compact join panel on the right. The dimming is lighter so the room still reads.</p>
+      <div class="tv"><div class="screen both room-q dim light">
+        <div class="slide"><span class="k">Intro to Rust · Evening Class</span><h3>Ownership and borrowing</h3><ul><li>Every value has one owner</li><li>Borrow with &amp; to read, &amp;mut to change</li><li>The borrow ends when the reference is last used</li></ul><span class="pg">12 / 30</span></div>
+        <div class="qcard"><i class="qbar" aria-hidden="true"></i><div class="qhead"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span class="qpill">Question</span></div><div class="qtext"><p>When should I use Box and when should I use Rc?</p><div class="qname">Neha</div></div></div>
+        <div class="jcard"><div class="jhead"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Ask a question</div><svg class="qr" viewBox="-2 -2 29 29" role="img" aria-label="QR code to join"><rect x="-2" y="-2" width="29" height="29" fill="#fff"/><path fill="var(--ink)" d="M0 0h7v1h-7zM9 0h1v1h-1zM12 0h3v1h-3zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM11 1h1v1h-1zM14 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h2v1h-2zM11 3h1v1h-1zM13 3h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h4v1h-4zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM10 5h1v1h-1zM12 5h3v1h-3zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM8 7h4v1h-4zM1 8h1v1h-1zM3 8h2v1h-2zM6 8h2v1h-2zM14 8h2v1h-2zM17 8h4v1h-4zM23 8h2v1h-2zM0 9h3v1h-3zM8 9h1v1h-1zM10 9h2v1h-2zM15 9h3v1h-3zM23 9h1v1h-1zM4 10h1v1h-1zM6 10h2v1h-2zM12 10h1v1h-1zM16 10h1v1h-1zM21 10h1v1h-1zM24 10h1v1h-1zM2 11h1v1h-1zM5 11h1v1h-1zM7 11h3v1h-3zM17 11h1v1h-1zM20 11h1v1h-1zM22 11h2v1h-2zM0 12h1v1h-1zM2 12h8v1h-8zM12 12h1v1h-1zM16 12h1v1h-1zM22 12h3v1h-3zM0 13h1v1h-1zM3 13h1v1h-1zM7 13h2v1h-2zM19 13h2v1h-2zM22 13h2v1h-2zM1 14h1v1h-1zM6 14h1v1h-1zM9 14h2v1h-2zM13 14h2v1h-2zM21 14h2v1h-2zM5 15h1v1h-1zM8 15h1v1h-1zM12 15h2v1h-2zM16 15h2v1h-2zM19 15h3v1h-3zM0 16h1v1h-1zM3 16h1v1h-1zM5 16h5v1h-5zM11 16h2v1h-2zM15 16h6v1h-6zM22 16h3v1h-3zM8 17h1v1h-1zM11 17h1v1h-1zM14 17h3v1h-3zM20 17h1v1h-1zM22 17h3v1h-3zM0 18h7v1h-7zM8 18h1v1h-1zM10 18h2v1h-2zM14 18h3v1h-3zM18 18h1v1h-1zM20 18h3v1h-3zM0 19h1v1h-1zM6 19h1v1h-1zM10 19h1v1h-1zM12 19h1v1h-1zM16 19h1v1h-1zM20 19h1v1h-1zM22 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM8 20h2v1h-2zM12 20h1v1h-1zM14 20h1v1h-1zM16 20h6v1h-6zM23 20h1v1h-1zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM10 21h1v1h-1zM12 21h1v1h-1zM16 21h3v1h-3zM20 21h2v1h-2zM24 21h1v1h-1zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM17 22h2v1h-2zM0 23h1v1h-1zM6 23h1v1h-1zM9 23h1v1h-1zM16 23h2v1h-2zM22 23h2v1h-2zM0 24h7v1h-7zM8 24h3v1h-3zM17 24h1v1h-1zM21 24h4v1h-4z"/></svg><div class="jaddr">greenroom.catalystappsail.in</div><div class="jcode">483 920</div></div>
+      </div></div>
+    </section>
+
+    <section class="shot" aria-labelledby="s5">
+      <h2 class="h2" id="s5">Title and body card</h2>
+      <p class="small">The plain card the host can put up: a title and a body, fading in at the bottom.</p>
+      <div class="tv"><div class="screen">
+        <div class="slide"><span class="k">Intro to Rust · Evening Class</span><h3>Ownership and borrowing</h3><ul><li>Every value has one owner</li><li>Borrow with &amp; to read, &amp;mut to change</li></ul><div class="snip"><i class="l"></i><i></i><i style="width:80%"></i><i style="width:50%"></i><i></i></div><span class="pg">12 / 30</span></div>
+        <div class="ocard"><h4>Short break</h4><p>Back at 8:15. Keep asking questions on your phone.</p></div>
+      </div></div>
+    </section>
+
+    <section class="shot" aria-labelledby="s6">
+      <h2 class="h2" id="s6">Exit bar</h2>
+      <p class="small">Shows only when the presenter's own mouse moves on this screen, and hides after 2.5 seconds. It is page markup on the big screen, never part of the shared picture. Open controls is lit when the laptop controls window is closed. S stops presenting while the bar shows.</p>
+      <div class="tv"><div class="screen">
+        <div class="slide"><span class="k">Intro to Rust · Evening Class</span><h3>Ownership and borrowing</h3><ul><li>Every value has one owner</li><li>Borrow with &amp; to read, &amp;mut to change</li><li>The borrow ends when the reference is last used</li></ul><div class="snip"><i class="l"></i><i></i><i style="width:80%"></i><i style="width:50%"></i><i></i></div><span class="pg">12 / 30</span></div>
+        <div class="exitbar" role="toolbar" aria-label="Presenting controls">
+          <button class="xb stop" type="button"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop presenting</button>
+          <button class="xb" type="button"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Exit full screen</button>
+          <button class="xb lit" type="button"><svg class="ic" aria-hidden="true"><use href="#i-sidebar"/></svg>Open controls</button>
+        </div>
+        <svg class="cursor" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 1.5L10 19z" fill="#fff" stroke="var(--ink)" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </div></div>
+      <div class="legend"><span class="chip white"><kbd>S</kbd>Stop presenting</span></div>
+    </section>
+
+    <section class="shot" aria-labelledby="s7">
+      <h2 class="h2" id="s7">The host's slide</h2>
+      <p class="small">When the host puts one of their own slides on air from the Mac, it replaces the shared picture until they take it off.</p>
+      <div class="tv"><div class="screen">
+        <div class="hostslide"><div><h3>Thanks for coming</h3><p>Slides and the recording will be shared after class.</p></div><img src="img/p5.jpg" alt=""></div>
+      </div></div>
+    </section>
+  </div>
+</main>
+<div class="mockbar" aria-label="Mock navigation">Room screen<a href="index.html">All mocks</a><a href="present.html">Presenter</a></div>
+</body>
+</html>

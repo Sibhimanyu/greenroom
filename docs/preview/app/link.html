@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Link this Mac · Greenroom</title>
+<meta name="claude:search" content="A mock of the Link this Mac page that the Greenroom Mac app opens in the browser: who is signed in, the Mac's name, the code the Mac shows, and one Link button that turns into Linked. Expired and error states are in the entry states gallery. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:linear-gradient(180deg,#fff 0,var(--sand) 70%)}
+.lk{max-width:620px;margin:20px auto 60px;padding:0 20px}
+.lcard{background:#fff;border-radius:var(--r-xl);box-shadow:var(--shadow);padding:36px}
+.ill{border-radius:24px;padding:22px 18px 10px;margin-bottom:26px}
+.ill svg{display:block;width:100%;height:auto;max-height:190px}
+.lcard .h1{margin:12px 0 8px}
+.who{display:flex;align-items:center;gap:10px;font-size:14.5px;color:var(--ink-2)}
+.ask{margin-top:22px;border-radius:var(--r-l);padding:22px;display:grid;gap:12px}
+.ask .h2{font-size:21px}
+.bigcode{display:inline-block;font-size:26px;font-weight:650;letter-spacing:.08em;font-variant-numeric:tabular-nums;background:#fff;border-radius:12px;padding:4px 12px;margin:2px 2px 0;color:var(--ink)}
+.ask .btn{height:54px;font-size:16px;margin-top:6px}
+.msg{min-height:20px;font-size:14px;margin-top:12px;color:var(--mute)}
+.msg.err{color:var(--clay);font-weight:560}
+.fine{margin-top:18px;font-size:14px}
+.fine a{color:var(--deep);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.done{display:none;align-items:center;gap:10px;margin-top:20px;font-weight:600;color:var(--deep)}
+.done .tick{width:34px;height:34px;border-radius:50%;background:var(--lime);display:grid;place-items:center;color:var(--ink)}
+.linked .ask,.linked .who{display:none}.linked .done{display:flex}
+@media(max-width:860px){.lk{margin:4px auto 40px;padding:0 16px}.lcard{padding:22px 18px;border-radius:var(--r-l)}.lcard .h1{font-size:30px}.ask{padding:18px}.bigcode{font-size:22px}}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="top"><div class="in"><a class="brand" href="code.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a></div></header>
+
+<main class="lk">
+  <div class="lcard" id="lcard">
+    <div class="ill t-sand" aria-hidden="true">
+      <svg viewBox="0 0 440 170">
+        <rect x="20" y="22" width="190" height="120" rx="12" fill="var(--ink)"/>
+        <rect x="28" y="30" width="174" height="104" rx="6" fill="#fff"/>
+        <rect x="6" y="142" width="218" height="12" rx="6" fill="var(--oat)"/>
+        <rect x="44" y="50" width="70" height="8" rx="4" fill="var(--line-2)"/>
+        <rect x="44" y="70" width="142" height="40" rx="10" fill="var(--lime-soft)"/>
+        <text x="115" y="97" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="19" font-weight="650" letter-spacing="2" fill="var(--deep)">RKJW-7TQP</text>
+        <path d="M226 82h70" stroke="var(--lime)" stroke-width="4" stroke-dasharray="2 9" stroke-linecap="round"/>
+        <circle cx="262" cy="82" r="15" fill="var(--deep)"/>
+        <path d="M256 82l4 4 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="306" y="34" width="116" height="104" rx="18" fill="#fff"/>
+        <circle cx="364" cy="72" r="20" fill="var(--lime)"/>
+        <text x="364" y="78" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="15" font-weight="650" fill="var(--ink)">AL</text>
+        <rect x="330" y="104" width="68" height="8" rx="4" fill="var(--line-2)"/>
+        <rect x="340" y="118" width="48" height="6" rx="3" fill="var(--line)"/>
+      </svg>
+    </div>
+    <span class="eyebrow">Greenroom for Mac</span>
+    <h1 class="h1" id="title" tabindex="-1">Link this Mac</h1>
+    <p class="who" id="lede"><span class="av sm a3">AL</span>Signed in as Ada Lovelace (ada@example.org).</p>
+    <div class="ask t-oat tinted" id="ask">
+      <p class="h2">Link “Ada’s MacBook Pro” to your account?</p>
+      <p class="small" style="font-size:15px">Greenroom on your Mac shows the code <span class="bigcode">RKJW-7TQP</span>.</p>
+      <button id="link" class="btn primary" type="button">Link this Mac</button>
+    </div>
+    <p class="done"><span class="tick"><svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg></span><span id="doneline">This Mac is signed in now. You can close this tab.</span></p>
+    <p class="msg" role="status"></p>
+    <p class="fine"><a href="home.html">Open your sessions</a></p>
+  </div>
+</main>
+<script>
+document.getElementById('link').addEventListener('click',function(){
+  var b=this;b.disabled=true;
+  setTimeout(function(){var c=document.getElementById('lcard');c.classList.add('linked');document.getElementById('title').textContent='Linked';},600);
+});
+</script>
+<div class="mockbar" aria-label="Mock navigation">Link this Mac<a href="index.html">All mocks</a><a href="entry-states.html#link">States</a></div>
+</body>
+</html>

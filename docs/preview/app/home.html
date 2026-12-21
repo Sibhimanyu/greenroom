@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home · Greenroom</title>
+<meta name="claude:search" content="A mock of the signed-in Greenroom web app home: a greeting over a warm photo, a card to join a session with a six-digit code, upcoming sessions with countdowns and crew invites, and recent and shared sessions as photo cards. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:stretch;margin-top:26px}
+.hello{position:relative;border-radius:var(--r-xl);overflow:hidden;min-height:330px;padding:34px;display:flex;flex-direction:column;justify-content:flex-end;color:#fff;isolation:isolate}
+.hello img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;filter:saturate(1.05)}
+.hello::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(8,24,14,.05) 20%,rgba(8,24,14,.66))}
+.hello .eyebrow{color:rgba(255,255,255,.9)}
+.hello .display{margin:12px 0 10px;max-width:12ch}
+.hello p{color:rgba(255,255,255,.86);font-size:17px}
+.join{border-radius:var(--r-xl);padding:30px;display:flex;flex-direction:column;gap:18px;justify-content:space-between}
+.join .code input{width:100%;max-width:58px}
+.join .code{gap:8px}
+.join-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.join-foot .small{flex:1;min-width:200px}
+.up{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.upc{border-radius:var(--r-l);padding:22px;display:flex;flex-direction:column;gap:12px;min-height:250px}
+.upc .when{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.upc .when b{font-size:28px;font-weight:580;letter-spacing:-.03em;line-height:1}
+.upc .people{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.pchip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px 0 3px;border-radius:99px;background:rgba(255,255,255,.62);font-size:12.5px;font-weight:560}
+.pchip .av{box-shadow:none}
+.pchip em{font-style:normal;color:rgba(42,28,16,.66);font-weight:500}
+.pchip.warn em{color:var(--clay)}
+.note{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;background:rgba(255,255,255,.5);border-radius:12px;padding:8px 10px;color:var(--ink-2)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 20px}
+.sc{display:flex;flex-direction:column;gap:10px;border-radius:var(--r-l);padding:10px 10px 14px;transition:background .2s}
+.sc:hover{background:var(--sand)}
+.thumb{position:relative;aspect-ratio:16/10;border-radius:18px;overflow:hidden;background:var(--sand-2);display:grid;place-items:center;color:var(--mute)}
+.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.thumb .chip{position:absolute}
+.thumb .tl{left:10px;top:10px}.thumb .br{right:10px;bottom:10px}
+.thumb.empty .ic{width:34px;height:34px;stroke-width:1.4}
+.sc .t{padding:0 4px;font-size:16.5px;font-weight:600;letter-spacing:-.01em;line-height:1.25}
+.sc .f{padding:0 4px;font-size:13px;color:var(--mute)}
+.sc .row{padding:0 4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sc .row .stack{margin-right:4px}
+.bar{height:5px;border-radius:9px;background:rgba(255,255,255,.45);overflow:hidden;position:absolute;left:12px;right:12px;bottom:12px}
+.bar i{display:block;height:100%;background:#fff;border-radius:9px}
+.shared{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.shc{display:grid;grid-template-columns:120px 1fr;gap:14px;align-items:center;padding:10px;border-radius:20px;background:var(--sand)}
+.shc:hover{background:var(--sand-2)}
+.shc .thumb{aspect-ratio:4/3;border-radius:14px}
+.shc b{display:block;font-size:15px;font-weight:600;line-height:1.25;margin-bottom:4px}
+@media(max-width:1080px){.up,.grid3,.shared{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){
+  .hero{grid-template-columns:1fr;gap:14px;margin-top:10px}
+  .hello{min-height:250px;padding:24px}
+  .join{padding:22px}
+  .up,.grid3,.shared{grid-template-columns:1fr}
+  .upc{min-height:0}
+  .join .code input{height:54px;font-size:22px}
+}
+.lives{display:grid;gap:10px;margin-top:22px}
+@media(max-width:860px){
+  .lives{margin-top:8px}
+  .livebar{padding:12px;gap:10px;flex-wrap:wrap}
+  .livebar>div:nth-child(2){flex:1;min-width:0}
+  .livebar .r{width:100%}.livebar .r .btn{flex:1;height:44px}
+  .hero{display:flex;flex-direction:column}
+  .join{order:-1}
+  .hello{display:none}
+  .phello{margin:14px 2px 4px;font-size:28px;font-weight:560;letter-spacing:-.03em;line-height:1.1}
+  .grid3{gap:4px}
+  .sc{display:grid;grid-template-columns:112px 1fr;gap:4px 12px;padding:8px;align-items:center}
+  .sc .thumb{grid-row:1/4;aspect-ratio:1;border-radius:16px}
+  .sc .thumb .tl{display:none}
+  .sc .t,.sc .f,.sc .row{padding:0}
+  .sc .row .stack,.sc .row .chip:not(.green):not(.warn){display:none}
+  .shc{grid-template-columns:88px 1fr}
+}
+</style>
+</head>
+<body class="has-tabs">
+<script src="gr.js"></script>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="home.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a>
+    <nav class="seg" aria-label="Main">
+      <a href="home.html" aria-current="page"><svg class="ic s" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+      <a href="sessions.html">Sessions</a>
+      <a href="scheduled.html">Scheduled</a>
+      <a href="shared.html">Shared with me</a>
+    </nav>
+    <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
+    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <div class="pos">
+      <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="menu" id="acct">
+        <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <hr>
+        <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+      </div>
+    </div>
+    <div class="pos">
+      <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="menu navsheet" id="nav" aria-label="Pages">
+        <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+        <hr>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="phello ph-only">Good evening, Ada.</p>
+  <section class="lives" aria-label="Live now">
+    <div class="livebar">
+      <span class="chip live"><span class="dot live"></span>Live</span>
+      <div><b>Studio session: launch Q&amp;A</b><div class="tiny">Running for 42 min · 2 people on the crew · recording on your Mac</div></div>
+      <div class="r"><span class="stack dt-only"><span class="av sm a3">AL</span><span class="av sm a2">MI</span><span class="av sm a1">TB</span></span><a class="btn sm primary" href="crew.html">Open console</a></div>
+    </div>
+    <div class="livebar">
+      <span class="chip live"><span class="dot live"></span>Live</span>
+      <div><b>Design critique: week 4</b><div class="tiny">Running for 1 h 15 min · run by Meera Iyer</div></div>
+      <div class="r"><a class="btn sm" href="crew.html">Join as crew</a></div>
+    </div>
+  </section>
+  <section class="hero" aria-label="Welcome">
+    <div class="hello">
+      <img src="img/p1-hero.jpg" alt="">
+      <span class="eyebrow">Sunday, 20 December</span>
+      <h1 class="display">Good evening, Ada.</h1>
+      <p>Here is what is happening in your Greenroom.</p>
+    </div>
+    <form class="join t-honey tinted" onsubmit="return false">
+      <div>
+        <h2 class="h1" style="font-size:32px">Join a session</h2>
+        <p class="small" style="margin-top:8px;font-size:15px;max-width:42ch">Type the six-digit code shown in Greenroom. No account needed.</p>
+      </div>
+      <fieldset style="border:0;padding:0">
+        <legend class="sr">Six-digit code</legend>
+        <div class="code">
+          <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1" maxlength="1" value="2">
+          <input inputmode="numeric" aria-label="Digit 2" maxlength="1" value="0">
+          <input inputmode="numeric" aria-label="Digit 3" maxlength="1" value="5">
+          <span class="gap"></span>
+          <input inputmode="numeric" aria-label="Digit 4" maxlength="1">
+          <input inputmode="numeric" aria-label="Digit 5" maxlength="1">
+          <input inputmode="numeric" aria-label="Digit 6" maxlength="1">
+        </div>
+      </fieldset>
+      <div class="join-foot">
+        <p class="small">The crew joins from Upcoming, with an invite.</p>
+        <button class="btn primary" type="submit">Continue<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></button>
+      </div>
+    </form>
+  </section>
+
+  <section class="sec" aria-labelledby="up-h">
+    <div class="sec-h">
+      <h2 class="h2" id="up-h">Upcoming</h2>
+      <a class="more" href="#"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Schedule a session</a>
+    </div>
+    <div class="up">
+      <article class="upc t-wheat tinted">
+        <div style="display:flex;justify-content:space-between;align-items:center"><span class="chip white">Scheduled</span><button class="btn ghost xs icon" aria-label="More for Optics, week 3"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+        <div class="when"><b class="num">In 25 min</b><span class="small">Sun 20 Dec, 9:55 PM</span></div>
+        <div><a href="#" class="h3">Optics, week 3</a><p class="small">2 invited, 1 joined · Host: Meera</p></div>
+        <div class="people">
+          <span class="pchip"><span class="av sm a2">MI</span>Meera<em>Operator · Joined</em></span>
+          <span class="pchip warn"><span class="av sm a1">TB</span>Tomas<em>Moderator · Email not sent</em></span>
+        </div>
+        <p class="note"><svg class="ic s" aria-hidden="true"><use href="#i-feedback"/></svg>Some invites were not emailed. Allow Greenroom to send from your Zoho Mail.</p>
+      </article>
+      <article class="upc t-sage tinted">
+        <div><span class="chip white">You're hosting</span></div>
+        <div class="when"><b class="num">In 3 hours</b><span class="small">Mon 21 Dec, 12:30 AM</span></div>
+        <div><a href="#" class="h3">Product walkthrough</a><p class="small">Planned by Tomas Berg · 3 invited</p></div>
+        <p class="small" style="display:flex;gap:8px;align-items:center"><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Start it from Greenroom on your Mac</p>
+        <div class="people">
+          <span class="pchip"><span class="av sm a5">PN</span>Priya<em>Operator · Sent</em></span>
+          <span class="pchip"><span class="av sm a6">LV</span>Lena<em>Moderator · Sent</em></span>
+          <span class="pchip">+1</span>
+        </div>
+      </article>
+      <article class="upc t-oat tinted">
+        <div><span class="chip white">Invited</span></div>
+        <div class="when"><b class="num">Tomorrow</b><span class="small">Mon 21 Dec, 4:00 PM</span></div>
+        <div><a href="#" class="h3">Security briefing, Q1</a><p class="small">You're invited as Operator, hosted by Jon Ames</p></div>
+        <div class="stack"><span class="av a4">JA</span><span class="av a1">RM</span><span class="av a6">MS</span></div>
+        <p class="small" style="margin-top:auto">The Open button shows here when Jon starts it.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="rec-h">
+    <div class="sec-h">
+      <h2 class="h2" id="rec-h">Recent sessions</h2>
+      <a class="more" href="#">See all 14<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></a>
+    </div>
+    <div class="grid3">
+      <a class="sc" href="session.html">
+        <div class="thumb"><img src="img/p4.jpg" alt=""><span class="chip white tl">Stage</span><span class="chip dark br num">58 min</span></div>
+        <div class="t">Launch keynote edit</div>
+        <div class="f">Yesterday · 58 min</div>
+        <div class="row"><span class="stack"><span class="av sm a3">AL</span><span class="av sm a2">AR</span><span class="av sm a1">BO</span></span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg>8</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg>5</span><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud</span></div>
+      </a>
+      <a class="sc" href="session.html">
+        <div class="thumb"><img src="img/p2.jpg" alt=""><span class="chip white tl">Meeting</span><span class="chip dark br num">1h 12m</span></div>
+        <div class="t">Quarterly product review</div>
+        <div class="f">Today · 1 h 12 min</div>
+        <div class="row"><span class="stack"><span class="av sm a3">AL</span><span class="av sm a2">MI</span><span class="av sm a1">TB</span><span class="av sm more">+2</span></span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg>6</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg>9</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg>YouTube</span></div>
+      </a>
+      <a class="sc" href="session.html">
+        <div class="thumb"><img src="img/p1-hero.jpg" alt=""><span class="chip white tl">Stage</span><span class="chip dark br num">1h 35m</span></div>
+        <div class="t">All-hands, December</div>
+        <div class="f">Fri 18 Dec · 1 h 35 min</div>
+        <div class="row"><span class="stack"><span class="av sm a3">AL</span><span class="av sm a5">PN</span></span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg>12</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg>21</span><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud</span></div>
+      </a>
+      <a class="sc" href="session.html">
+        <div class="thumb"><img src="img/p3.jpg" alt=""><span class="chip white tl">Studio</span><span class="chip dark br num">24 min</span></div>
+        <div class="t">Studio rehearsal: take 2</div>
+        <div class="f">Thu 17 Dec · 24 min</div>
+        <div class="row"><span class="stack"><span class="av sm a3">AL</span></span><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Saved in Greenroom</span></div>
+      </a>
+      <a class="sc" href="session.html">
+        <div class="thumb empty t-sand"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg><span class="chip white tl">Meeting</span><span class="chip dark br num">31 min</span></div>
+        <div class="t">Weekly standup</div>
+        <div class="f">Wed 16 Dec · 31 min</div>
+        <div class="row"><span class="stack"><span class="av sm a3">AL</span><span class="av sm a6">RM</span></span><span class="chip warn"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Uploading 42%</span></div>
+      </a>
+      <a class="sc" href="session.html">
+        <div class="thumb"><img src="img/p5.jpg" alt=""><span class="chip white tl">Stage</span><span class="chip dark br num">47 min</span></div>
+        <div class="t">Customer panel: retail</div>
+        <div class="f">Mon 14 Dec · 47 min</div>
+        <div class="row"><span class="stack"><span class="av sm a3">AL</span><span class="av sm a4">IO</span></span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg>14</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Upload didn't finish</span></div>
+      </a>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="sh-h">
+    <div class="sec-h">
+      <h2 class="h2" id="sh-h">Shared with me</h2>
+      <a class="more" href="#">See all 3<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></a>
+    </div>
+    <div class="shared">
+      <a class="shc" href="session.html"><div class="thumb"><img src="img/p2.jpg" alt=""></div><div><b>Design critique with the Lisbon team</b><p class="tiny">Today · 52 min · by Meera Iyer</p><span class="chip green" style="margin-top:8px">Can edit</span></div></a>
+      <a class="shc" href="session.html"><div class="thumb"><img src="img/p1-hero.jpg" alt=""></div><div><b>Security briefing</b><p class="tiny">Tue 15 Dec · 40 min · by Jon Ames</p><span class="chip white" style="margin-top:8px">Can view</span></div></a>
+      <a class="shc" href="session.html"><div class="thumb empty t-wheat"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg></div><div><b>Design critique: week 3</b><p class="tiny">Fri 11 Dec · 1 h 4 min · by Meera Iyer</p><span class="chip white" style="margin-top:8px">Can view</span></div></a>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
+    <span class="small" style="display:flex;gap:18px"><a href="#">App feedback</a><a href="#">Download Greenroom for Mac</a></span>
+  </footer>
+</main>
+
+
+<div class="mockbar" aria-label="Mock navigation">Mock 1 of 4<a href="index.html">All mocks</a><a href="session.html">Next</a></div>
+</body>
+</html>

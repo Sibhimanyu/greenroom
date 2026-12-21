@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Account · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom web app's Account page: who is signed in with Sign out, the Macs signed in to the account with Remove, and the Connections for WorkDrive (with sending invites from your Zoho Mail), Zoom and YouTube, including the folded form for your own app's details. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+[hidden]{display:none!important}
+.phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:34px}
+.phead p{margin-top:8px;max-width:60ch}
+.crumbs{display:flex;align-items:center;gap:6px;margin-top:22px;font-size:13.5px;color:var(--mute)}
+.crumbs a:hover{color:var(--ink)}
+.crumbs+.phead{margin-top:10px}
+.mute{color:var(--mute)}
+.seg [aria-pressed=true]{background:var(--deep);color:#fff}
+.seg [aria-pressed=true] .count{background:rgba(255,255,255,.2)}
+.menu .danger,.menu .danger .ic{color:var(--live)}
+.rmenu{width:210px;z-index:20}
+.pchip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px 0 3px;border-radius:99px;background:var(--soft);font-size:12.5px;font-weight:560;color:var(--ink)}
+.pchip .av{box-shadow:none}
+.pchip em{font-style:normal;color:var(--mute);font-weight:500}
+.pchip.warn{background:var(--wheat)}
+.pchip.warn em{color:var(--clay)}
+.pchip.ok em{color:var(--deep)}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:52px 24px;border-radius:var(--r-l);background:var(--sand)}
+.empty .art{width:64px;height:64px;border-radius:20px;background:#fff;display:grid;place-items:center;color:var(--deep);margin-bottom:6px;box-shadow:var(--shadow-s)}
+.empty .art .ic{width:28px;height:28px}
+.empty p{max-width:46ch;color:var(--mute)}
+.empty .btn{margin-top:8px}
+.sk{display:block;border-radius:10px;background:linear-gradient(90deg,var(--soft) 25%,var(--sand-2) 50%,var(--soft) 75%);background-size:200% 100%;animation:sh 1.4s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.toast[hidden]{display:none}
+.toast.err::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--honey);flex:none;margin-right:-4px}
+.msg{font-size:13.5px;color:var(--mute);min-height:0}
+.msg:empty{display:none}
+.msg.err{color:var(--clay);font-weight:560}
+.dialog .lede{color:var(--ink-2);font-size:15px;line-height:1.5}
+.foot a:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:860px){
+  .phead{margin-top:14px;gap:12px}
+  .phead .h1{font-size:30px}
+  .crumbs{margin-top:10px}
+  .phead>.btn{width:100%}
+  .empty{padding:36px 18px}
+}
+.acct{display:grid;grid-template-columns:220px minmax(0,760px);gap:48px;margin-top:28px;align-items:start}
+.anav{position:sticky;top:92px;display:grid;gap:2px}
+.anav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;font-size:14.5px;font-weight:520;color:var(--ink-2)}
+.anav a:hover{background:var(--soft)}
+.anav a[aria-current=true]{background:var(--soft);color:var(--ink);font-weight:620}
+.asec{scroll-margin-top:88px}
+.asec+.asec{margin-top:44px}
+.asec>.h2{margin-bottom:6px}
+.asec>.small{margin-bottom:16px;max-width:62ch}
+.prof{display:flex;align-items:center;gap:18px;padding:24px;border-radius:var(--r-xl)}
+.prof .av{width:64px;height:64px;font-size:22px;box-shadow:0 0 0 3px #fff}
+.prof .grow{flex:1}
+.macs{list-style:none;padding:0;border-radius:var(--r-l);background:#fff;box-shadow:var(--shadow-s)}
+.mac{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--line)}
+.mac:first-child{border-top:0}
+.tile{width:44px;height:44px;border-radius:14px;background:var(--sand);display:grid;place-items:center;color:var(--deep);flex:none}
+.mac .grow{flex:1}
+.mac b{display:block;font-weight:600}
+.anote{font-size:13px;color:var(--mute);margin-top:10px}
+.conns{display:grid;gap:14px}
+.conn{padding:20px;display:grid;gap:14px}
+.chead{display:flex;align-items:flex-start;gap:14px}
+.chead .grow{flex:1}
+.conn .blurb{font-size:14px;color:var(--ink-2);max-width:62ch}
+.crow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sub{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:18px;background:var(--sand)}
+.sub .grow{flex:1}
+.sub b{display:block;font-size:14px;font-weight:620}
+.own{border-radius:18px;box-shadow:inset 0 0 0 1px var(--line)}
+.own summary{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;list-style:none;font-weight:600;font-size:14.5px}
+.own summary::-webkit-details-marker{display:none}
+.own summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);margin-left:auto;transition:transform .2s}
+.own[open] summary::after{transform:rotate(-135deg)}
+.own summary .small{font-weight:500}
+.oform{display:grid;gap:14px;padding:4px 16px 16px}
+.oform.open{padding:0}
+.saved{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px}
+.ofoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}
+.ofoot .small{margin-left:auto}
+.removed{font-size:13.5px;color:var(--clay);min-height:44px;display:flex;align-items:center}
+@media(max-width:860px){
+  .acct{grid-template-columns:1fr;margin-top:14px;gap:0}
+  .anav{position:static;display:flex;overflow-x:auto;scrollbar-width:none;gap:6px;margin:0 -16px 18px;padding:0 16px}
+  .anav a{flex:none;background:var(--soft);border-radius:99px;padding:9px 14px;font-size:14px}
+  .asec+.asec{margin-top:34px}
+  .prof{flex-wrap:wrap;padding:20px}
+  .prof .btn{width:100%}
+  .mac{flex-wrap:wrap}
+  .mac .btn{height:44px}
+  .conn{padding:16px}
+  .sub{flex-wrap:wrap}
+  .sub .btn{width:100%;height:44px}
+  .crow .btn{width:100%;height:44px}
+  .ofoot .btn{flex:1;height:44px}
+  .ofoot .small{margin-left:0;width:100%}
+}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="home.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a>
+    <nav class="seg" aria-label="Main">
+      <a href="home.html">Home</a>
+      <a href="sessions.html">Sessions</a>
+      <a href="scheduled.html">Scheduled</a>
+      <a href="shared.html">Shared with me</a>
+    </nav>
+    <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
+    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <div class="pos">
+      <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="menu" id="acct">
+        <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
+        <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+        <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <hr>
+        <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+      </div>
+    </div>
+    <div class="pos">
+      <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="menu navsheet" id="nav" aria-label="Pages">
+        <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+        <hr>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="phead"><h1 class="h1">Account</h1></div>
+  <div class="acct">
+    <nav class="anav" aria-label="On this page">
+      <a href="#profile" aria-current="true"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Profile</a>
+      <a href="#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+      <a href="#connections"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Connections</a>
+    </nav>
+    <div>
+      <section class="asec" id="profile" aria-labelledby="prof-h">
+        <div class="prof t-honey tinted">
+          <span class="av a3" aria-hidden="true">AL</span>
+          <div class="grow"><h2 class="h2" id="prof-h">Ada Lovelace</h2><p class="small">ada@example.org</p></div>
+          <button class="btn" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+        </div>
+      </section>
+
+      <section class="asec" id="macs" aria-labelledby="macs-h">
+        <h2 class="h2" id="macs-h">Signed-in Macs</h2>
+        <ul class="macs">
+          <li class="mac"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg></span><div class="grow"><b>Ada’s MacBook Pro</b><span class="small">Last used today</span></div><button class="btn sm" type="button" data-remove-mac aria-label="Remove Ada’s MacBook Pro">Remove</button></li>
+          <li class="mac"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg></span><div class="grow"><b>Studio Mac mini</b><span class="small">Last used 15 Dec</span></div><button class="btn sm" type="button" data-remove-mac aria-label="Remove Studio Mac mini">Remove</button></li>
+        </ul>
+        <p class="anote">A removed Mac is signed out the next time it connects.</p>
+      </section>
+
+      <section class="asec" id="connections" aria-labelledby="conn-h">
+        <h2 class="h2" id="conn-h">Connections</h2>
+        <p class="small">Connect once. Every Mac signed in to your Greenroom account uses the same connections, and disconnecting here disconnects them everywhere.</p>
+        <div class="conns">
+          <section class="card conn" aria-label="WorkDrive">
+            <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg></span><div class="grow"><h3 class="h3">WorkDrive</h3><p class="tiny">Zoho WorkDrive · IN · since 11 Dec 2026, 21:30</p></div><span class="chip green"><span class="dot"></span>Connected</span></div>
+            <p class="blurb">Sessions you share with Can edit are kept in your own WorkDrive, and only the people you share with can get to them.</p>
+            <div class="sub"><div class="grow"><b>Send invites from my Zoho Mail</b><span class="small">Crew invites and host emails would go out from your own address, not a Greenroom one.</span></div><a class="btn sm primary" href="#" target="_blank" rel="noopener">Allow<svg class="ic s" aria-hidden="true"><use href="#i-external"/></svg></a></div>
+            <div class="crow"><button class="btn sm" type="button" data-toast="WorkDrive was disconnected.">Disconnect</button></div>
+          </section>
+
+          <section class="card conn" aria-label="Zoom">
+            <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></span><div class="grow"><h3 class="h3">Zoom</h3></div><span class="chip green"><span class="dot"></span>Your own app is saved</span></div>
+            <p class="blurb">Greenroom’s own Zoom sign-in is waiting for Zoom’s review. Until then, Greenroom uses your own Zoom app.</p>
+            <div class="crow"><button class="btn sm" type="button" disabled>Sign in with Zoom</button><span class="small">Coming soon: waiting for Zoom’s review</span></div>
+            <details class="own">
+              <summary>Your own Zoom app <span class="chip green">2 of 5 saved</span><span class="small">Edit details</span></summary>
+              <form class="oform" autocomplete="off" novalidate>
+                <div class="field"><label for="z1">Meeting app: Client ID</label><input class="input" id="z1" type="text" value="demo-sdk-id" spellcheck="false"></div>
+                <div class="field"><label for="z2">Meeting app: Client Secret</label><div class="saved" data-for="z2"><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Saved</span><button class="btn sm" type="button" data-replace>Replace</button><button class="btn sm ghost" type="button" data-clear aria-label="Remove Meeting app: Client Secret">Remove</button></div></div>
+                <div class="field"><label for="z3">Hosting app: Account ID</label><input class="input" id="z3" type="text" spellcheck="false"></div>
+                <div class="field"><label for="z4">Hosting app: Client ID</label><input class="input" id="z4" type="text" spellcheck="false"></div>
+                <div class="field"><label for="z5">Hosting app: Client Secret</label><input class="input" id="z5" type="password" spellcheck="false"></div>
+                <div class="ofoot"><button class="btn sm primary" type="submit">Save</button><button class="btn sm ghost danger" type="button" data-toast="Your app was removed from your account.">Remove my app</button><span class="small">2 of 5 saved</span></div>
+              </form>
+            </details>
+          </section>
+
+          <section class="card conn" aria-label="YouTube">
+            <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg></span><div class="grow"><h3 class="h3">YouTube</h3></div><span class="chip"><span class="dot off"></span>Coming soon</span></div>
+            <p class="blurb">Coming soon: connect from the Mac app for now. Uploads use the YouTube sign-in on your Mac.</p>
+            <div class="crow"><button class="btn sm" type="button" disabled>Connect YouTube</button><span class="small">Coming soon: connect from the Mac app for now</span></div>
+            <details class="own">
+              <summary>Use your own app</summary>
+              <form class="oform" autocomplete="off" novalidate>
+                <div class="field"><label for="y1">Google OAuth client ID</label><input class="input" id="y1" type="text" spellcheck="false"></div>
+                <div class="field"><label for="y2">Google OAuth client secret</label><input class="input" id="y2" type="password" spellcheck="false"></div>
+                <div class="ofoot"><button class="btn sm primary" type="submit">Save</button></div>
+              </form>
+            </details>
+          </section>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
+    <span class="small" style="display:flex;gap:18px"><a href="#">App feedback</a><a href="#">Download Greenroom for Mac</a></span>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function(){
+  var $$=function(q,r){return [].slice.call((r||document).querySelectorAll(q))},toastEl=document.getElementById('toast'),timer=0;
+  function toast(t,bad){toastEl.textContent=t;toastEl.className='toast'+(bad?' err':'');toastEl.hidden=false;clearTimeout(timer);timer=setTimeout(function(){toastEl.hidden=true},bad?6000:3500)}
+  $$('[data-remove-mac]').forEach(function(b){b.addEventListener('click',function(){var li=b.closest('li');toast(li.querySelector('b').textContent+' was removed.');li.remove()})});
+  $$('[data-replace]').forEach(function(b){b.addEventListener('click',function(){var box=b.closest('.saved'),i=document.createElement('input');i.className='input';i.type='password';i.id=box.dataset.for;i.autocomplete='off';i.placeholder='Paste the new secret';box.replaceWith(i);i.focus()})});
+  $$('[data-clear]').forEach(function(b){b.addEventListener('click',function(){var box=b.closest('.saved'),p=document.createElement('p');p.className='removed';p.textContent='Will be removed when you save.';box.replaceWith(p)})});
+  $$('.oform').forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();toast('Saved to your Greenroom account.')})});
+  $$('[data-toast]').forEach(function(b){b.addEventListener('click',function(){toast(b.dataset.toast)})});
+  // the side nav follows the section in view
+  var links=$$('.anav a');
+  if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)links.forEach(function(a){a.setAttribute('aria-current',a.getAttribute('href')==='#'+e.target.id)})})},{rootMargin:'-40% 0px -55% 0px'});$$('.asec').forEach(function(s){io.observe(s)})}
+})();
+</script>
+
+<div class="mockbar" aria-label="Mock navigation">Account<a href="index.html">All mocks</a><a href="library-states.html">States</a></div>
+</body>
+</html>

@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Present on the big screen · Greenroom</title>
+<meta name="claude:search" content="A mock of the presenter's laptop flow, laid out top to bottom so every screen is visible: enter the code or join from an invite, wait to be let in, connect, the browser check, then the guided setup (plug in and extend, allow both screens, share the laptop screen, Go full screen), You're live, and the small controls window. Flat illustrations, no screen preview. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
+.intro{padding:34px 0 10px;max-width:760px}
+.intro .display{margin:12px 0 10px}
+.flow{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:46px}
+.st{display:grid;grid-template-columns:250px minmax(0,1fr);gap:30px;align-items:start}
+.rail{position:sticky;top:88px;display:grid;gap:8px}
+.rail .n{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--clay)}
+.rail .n b{width:26px;height:26px;border-radius:9px;background:var(--deep);color:#fff;display:grid;place-items:center;font-size:12.5px}
+.rail .n.pre b{background:var(--sand-2);color:var(--ink)}
+.rail .n.ok b{background:var(--lime);color:var(--ink)}
+.rail p{font-size:14px;color:var(--mute);line-height:1.45}
+.rail .auto{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--deep);background:var(--lime-soft);border-radius:99px;padding:4px 10px;justify-self:start}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.duo.lv{grid-template-columns:1.6fr 1fr}
+/* a laptop browser window */
+.win{background:#fff;border-radius:18px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
+.wbar{display:flex;align-items:center;gap:7px;height:38px;padding:0 12px;background:var(--soft);border-bottom:1px solid var(--line)}
+.wbar i{width:10px;height:10px;border-radius:50%;background:var(--line-2)}
+.wbar .url{margin-left:12px;flex:1;max-width:420px;height:24px;border-radius:99px;background:#fff;display:flex;align-items:center;gap:6px;padding:0 10px;font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden}
+.wbar .wt{margin-left:10px;font-size:12px;font-weight:600;color:var(--ink-2)}
+.pgtop{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px}
+.pgtop .brand{font-size:15px}.pgtop .brand .mark{width:17px}
+.pg{flex:1;display:flex;flex-direction:column}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:18px 28px 34px;gap:10px;min-height:380px}
+.center .mk{width:48px;height:auto;margin-bottom:6px}
+.big{font-size:32px;line-height:1.06;letter-spacing:-.03em;font-weight:560}
+.line{font-size:16px;color:var(--mute);max-width:46ch;line-height:1.45}
+.form{display:grid;gap:12px;width:100%;max-width:400px;margin-top:10px;text-align:left}
+.form .code input{flex:1;width:auto;height:58px;font-size:24px}
+.wide{width:100%;height:52px;font-size:16px}
+.textbtn{border:0;background:none;font-size:14.5px;font-weight:560;color:var(--deep);text-decoration:underline;text-underline-offset:3px;padding:8px}
+.quiet{font-size:14px;color:var(--mute)}
+.mono{font-variant-numeric:tabular-nums;font-weight:650;letter-spacing:.04em;color:var(--ink)}
+.fbk{display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:6px 0;font-size:13px;font-weight:560;color:var(--mute)}
+.invite{width:100%;max-width:400px;border-radius:var(--r-m);padding:16px;display:grid;gap:10px;text-align:left;margin-top:6px}
+.pulse{animation:breathe 2.2s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.45;transform:scale(.94)}}
+/* setup step: picture + words */
+.split{flex:1;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:26px;padding:8px 26px 30px;align-items:center;min-height:440px}
+.pic{border-radius:22px;padding:18px;display:grid;place-items:center;align-self:stretch}
+.pic svg{width:100%;height:auto;max-height:330px}
+.cap{display:grid;gap:12px;align-content:center}
+.steps{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 4px}
+.steps li{flex:1;display:grid;gap:5px;font-size:11.5px;font-weight:600;color:var(--mute)}
+.steps li::before{content:"";height:5px;border-radius:9px;background:var(--line)}
+.steps li.done::before{background:var(--lime)}
+.steps li.now{color:var(--ink)}.steps li.now::before{background:var(--deep)}
+.cap .btn.wide{margin-top:6px}
+.check{display:grid;gap:4px;border-radius:14px;background:var(--lime-soft);padding:12px 14px}
+.check .ct{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--deep)}
+.check .cl{font-size:13px;color:var(--ink-2)}
+.fix{display:grid;gap:6px;list-style:none;padding:12px 14px;border-radius:14px;background:var(--sand);font-size:13.5px;margin:0}
+.fix li{display:flex;gap:10px}.fix li b{width:20px;height:20px;border-radius:7px;background:#fff;display:grid;place-items:center;font-size:11px;flex:none}
+.livestatus{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ctlwin{max-width:380px;justify-self:center;width:100%}
+.ctl{padding:18px 22px 22px;display:grid;gap:10px}
+.ctl .big{font-size:26px}
+.conn{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink-2)}
+.fix[hidden]{display:none}
+@media(max-width:1100px){.st{grid-template-columns:1fr;gap:14px}.rail{position:static}}
+@media(max-width:860px){
+  .intro{padding:18px 0 0}.intro .display{font-size:34px}
+  .flow{gap:34px}
+  .duo,.duo.lv{grid-template-columns:1fr}
+  .wbar .url{display:none}
+  .split{grid-template-columns:1fr;padding:4px 16px 22px;min-height:0;gap:16px}
+  .pic svg{max-height:220px}
+  .center{min-height:0;padding:12px 18px 26px}
+  .big{font-size:27px}
+}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="top"><div class="in"><a class="brand" href="code.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a><a class="btn sm" href="room.html" style="margin-left:auto"><svg class="ic s" aria-hidden="true"><use href="#i-projector"/></svg>See the room screen</a></div></header>
+
+<main class="wrap">
+  <div class="intro">
+    <span class="eyebrow">The presenter's laptop</span>
+    <h1 class="display">Present on the big screen</h1>
+    <p class="lead">One link, one page. Every screen has one big line and one button, and moves on by itself once the step is done. There is never a picture of your own screen here.</p>
+  </div>
+
+  <ol class="flow">
+    <!-- 1 code -->
+    <li class="st">
+      <div class="rail"><span class="n pre"><b>A</b>Start</span><h2 class="h3">Ask to present</h2><p>The code and a name, so the host knows who is knocking. Signed in and invited? A second way in shows under the form.</p></div>
+      <div class="duo">
+        <div class="win">
+          <div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/present/</span></div>
+          <div class="pg">
+            <div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
+            <form class="center" onsubmit="return false">
+              <h3 class="big">Present on the big screen</h3>
+              <p class="line">Enter the code from Greenroom.</p>
+              <div class="form">
+                <fieldset style="border:0;padding:0"><legend class="sr">Code, six digits</legend><div class="code"><input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1" maxlength="1" value="4"><input inputmode="numeric" aria-label="Digit 2" maxlength="1" value="8"><input inputmode="numeric" aria-label="Digit 3" maxlength="1" value="3"><span class="gap"></span><input inputmode="numeric" aria-label="Digit 4" maxlength="1" value="9"><input inputmode="numeric" aria-label="Digit 5" maxlength="1" value="2"><input inputmode="numeric" aria-label="Digit 6" maxlength="1" value="0"></div></fieldset>
+                <div class="field"><label for="pn1">Your name</label><input id="pn1" class="input" maxlength="40" autocomplete="name" placeholder="So the host knows who is knocking" value="Neha Rao" required></div>
+                <button class="btn primary wide" type="submit">Ask to present</button>
+              </div>
+              <button type="button" class="fbk"><svg class="ic s" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</button>
+            </form>
+          </div>
+        </div>
+        <div class="win">
+          <div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/present/</span></div>
+          <div class="pg">
+            <div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="av sm a2">NR</span></div>
+            <div class="center">
+              <h3 class="big">Present on the big screen</h3>
+              <p class="line">Enter the code from Greenroom.</p>
+              <div class="form"><div class="code" aria-hidden="true"><input tabindex="-1"><input tabindex="-1"><input tabindex="-1"><span class="gap"></span><input tabindex="-1"><input tabindex="-1"><input tabindex="-1"></div></div>
+              <div class="invite t-sage tinted">
+                <p style="font-size:15px;font-weight:560">You are invited to present in “Optics, week 3”, hosted by Ada Lovelace.</p>
+                <button class="btn wide" type="button" style="background:#fff">Join as presenter</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- 2 start + own window -->
+    <li class="st">
+      <div class="rail"><span class="n pre"><b>B</b>From the link</span><h2 class="h3">Start</h2><p>Opened from the presenter link, the code is already known, so it shows as a line. Start opens Greenroom in a window of its own, so only that window moves to the big screen.</p></div>
+      <div class="duo">
+        <div class="win">
+          <div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/present/#483920</span></div>
+          <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
+            <div class="center">
+              <h3 class="big">Present on the big screen</h3>
+              <p class="line"><span class="mono" style="font-size:20px">Code 483 920</span></p>
+              <div class="form">
+                <div class="field"><label for="pn2">Your name</label><input id="pn2" class="input" maxlength="40" autocomplete="name" placeholder="So the host knows who is knocking" value="Neha Rao"></div>
+                <button class="btn primary wide" type="button">Start</button>
+                <button class="textbtn" type="button">Use a different code</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="win">
+          <div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/present/#483920</span></div>
+          <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
+            <div class="center">
+              <svg class="mk" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+              <h3 class="big">Greenroom is in its own window</h3>
+              <p class="line">So only that window moves to the big screen. Your other tabs stay here.</p>
+              <div class="form">
+                <button class="btn primary wide" type="button">Show the Greenroom window</button>
+                <button class="textbtn" type="button">Present from this tab instead</button>
+                <p class="quiet" style="text-align:center">Go will then move this whole window, with its tabs, to the big screen.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- 3 knock + connect -->
+    <li class="st">
+      <div class="rail"><span class="n pre"><b>C</b>The host decides</span><h2 class="h3">Waiting to be let in</h2><p>The host sees your name and browser on the Mac and presses Allow. Then the page connects to the Mac by itself.</p><span class="auto"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Moves on by itself</span></div>
+      <div class="duo">
+        <div class="win">
+          <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+          <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip warn"><span class="dot off"></span>Waiting for the host</span></div>
+            <div class="center">
+              <svg class="mk pulse" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+              <h3 class="big">Waiting for the host to let you in…</h3>
+              <p class="quiet"><span class="mono">483 920</span> · Neha Rao</p>
+              <button class="textbtn" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <div class="win">
+          <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+          <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip"><span class="dot off"></span>Connecting</span></div>
+            <div class="center">
+              <svg class="mk pulse" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+              <h3 class="big">Connecting to the Mac…</h3>
+              <p class="line" role="status"></p>
+              <button class="textbtn" type="button">Use a different code</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- browser check -->
+    <li class="st">
+      <div class="rail"><span class="n pre"><b><svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg></b>Before step 1</span><h2 class="h3">Browser check</h2><p>Ulaa, Chrome and Edge pass straight through and never see this screen. In Safari or Firefox the page says to open it in Chrome, with the link ready to copy. Nothing reaches the host until this passes.</p></div>
+      <div class="win">
+        <div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.catalystappsail.in/present/#483920</span></div>
+        <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
+          <div class="split">
+            <div class="pic t-sand" aria-hidden="true">
+              <svg viewBox="0 0 520 320">
+                <rect x="30" y="34" width="460" height="252" rx="18" fill="#fff"/>
+                <rect x="30" y="34" width="460" height="46" rx="18" fill="var(--sand-2)"/><rect x="30" y="62" width="460" height="18" fill="var(--sand-2)"/>
+                <circle cx="56" cy="57" r="6" fill="var(--line-2)"/><circle cx="76" cy="57" r="6" fill="var(--line-2)"/><circle cx="96" cy="57" r="6" fill="var(--line-2)"/>
+                <rect x="124" y="45" width="300" height="24" rx="12" fill="#fff"/>
+                <text x="140" y="62" font-family="Mona Sans,sans-serif" font-size="12" fill="var(--mute)">greenroom.catalystappsail.in/present/#483920</text>
+                <rect x="432" y="45" width="40" height="24" rx="12" fill="var(--lime)"/>
+                <rect x="444" y="51" width="11" height="11" rx="2" fill="none" stroke="var(--ink)" stroke-width="2"/><rect x="449" y="55" width="11" height="11" rx="2" fill="var(--lime)" stroke="var(--ink)" stroke-width="2"/>
+                <g font-family="Mona Sans,sans-serif" font-size="17" font-weight="620" fill="var(--ink)">
+                  <rect x="70" y="140" width="116" height="96" rx="20" fill="var(--lime-soft)"/><circle cx="128" cy="176" r="20" fill="var(--deep)"/><text x="128" y="222" text-anchor="middle">Ulaa</text>
+                  <rect x="202" y="140" width="116" height="96" rx="20" fill="var(--lime-soft)"/><circle cx="260" cy="176" r="20" fill="var(--deep)"/><text x="260" y="222" text-anchor="middle">Chrome</text>
+                  <rect x="334" y="140" width="116" height="96" rx="20" fill="var(--lime-soft)"/><circle cx="392" cy="176" r="20" fill="var(--deep)"/><text x="392" y="222" text-anchor="middle">Edge</text>
+                </g>
+                <path d="M120 176l6 6 10-11M252 176l6 6 10-11M384 176l6 6 10-11" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="cap">
+              <h3 class="big">Open this in Ulaa or Chrome</h3>
+              <p class="line">Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.</p>
+              <button class="btn primary wide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy link</button>
+              <p class="quiet">greenroom.catalystappsail.in/present/#483920</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- step 1 extend -->
+    <li class="st">
+      <div class="rail"><span class="n"><b>1</b>Step 1 of 4</span><h2 class="h3">Plug in the big screen</h2><p>Cable in, display set to Extend. The page watches for the second screen and moves on the moment it appears.</p><span class="auto"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Moves on by itself</span></div>
+      <div class="win">
+        <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+        <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
+          <div class="split">
+            <div class="pic t-sage" aria-hidden="true">
+              <svg viewBox="0 0 520 320">
+                <circle cx="372" cy="112" r="120" fill="var(--lime)" opacity=".18"/>
+                <rect x="250" y="30" width="250" height="152" rx="14" fill="var(--ink)"/>
+                <rect x="259" y="39" width="232" height="134" rx="7" fill="var(--lime-soft)"/>
+                <svg x="349" y="76" width="52" height="54" viewBox="0 0 965 1000"><use href="#gr-mark"/></svg>
+                <rect x="362" y="182" width="26" height="30" fill="var(--ink-2)"/><rect x="328" y="210" width="94" height="10" rx="5" fill="var(--ink-2)"/>
+                <rect x="34" y="132" width="186" height="122" rx="12" fill="var(--ink)"/>
+                <rect x="42" y="140" width="170" height="106" rx="6" fill="#fff"/>
+                <rect x="16" y="254" width="222" height="14" rx="7" fill="var(--oat)"/>
+                <rect x="58" y="160" width="62" height="40" rx="6" fill="var(--sand-2)"/><rect x="124" y="160" width="72" height="40" rx="6" fill="var(--lime)"/>
+                <rect x="90" y="214" width="76" height="20" rx="10" fill="var(--deep)"/>
+                <text x="128" y="228" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="11" font-weight="650" fill="#fff">Extended</text>
+                <path d="M238 236c40 0 52-10 64-30s30-28 50-24 30 4 30-12" fill="none" stroke="var(--ink-2)" stroke-width="7" stroke-linecap="round"/>
+                <rect x="232" y="228" width="18" height="16" rx="3" fill="var(--deep)"/>
+                <rect x="373" y="182" width="16" height="10" rx="2" fill="var(--deep)"/>
+                <rect x="276" y="250" width="56" height="24" rx="12" fill="#fff"/><text x="304" y="266" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12" font-weight="650" fill="var(--ink)">HDMI</text>
+              </svg>
+            </div>
+            <div class="cap">
+              <ol class="steps" aria-hidden="true"><li class="now">Plug in</li><li>Allow</li><li>Share</li><li>Go</li></ol>
+              <h3 class="big">Plug in the big screen as an extended display</h3>
+              <p class="line">If both screens show the same thing, open System Settings › Displays and choose Extended.</p>
+              <button class="textbtn" type="button" style="justify-self:start;padding-left:0" id="fixb" aria-expanded="false" aria-controls="fixm">Show me where</button>
+              <ol class="fix" id="fixm" hidden><li><b>1</b>Click Control Center</li><li><b>2</b>Screen Mirroring</li><li><b>3</b>Use As Separate Display (or Display Settings… › Extended)</li></ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- step 2 allow -->
+    <li class="st">
+      <div class="rail"><span class="n"><b>2</b>Step 2 of 4</span><h2 class="h3">Allow both screens</h2><p>One press, then the browser's own prompt. The picture points at it. If nothing happens for six seconds, a line says where to look.</p><span class="auto"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Moves on once allowed</span></div>
+      <div class="win">
+        <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+        <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
+          <div class="split">
+            <div class="pic t-wheat" aria-hidden="true">
+              <svg viewBox="0 0 520 320">
+                <rect x="24" y="24" width="472" height="272" rx="18" fill="#fff"/>
+                <rect x="24" y="24" width="472" height="44" rx="18" fill="var(--sand-2)"/><rect x="24" y="50" width="472" height="18" fill="var(--sand-2)"/>
+                <rect x="60" y="34" width="300" height="24" rx="12" fill="#fff"/><circle cx="76" cy="46" r="6" fill="var(--deep)"/>
+                <rect x="210" y="130" width="230" height="16" rx="8" fill="var(--line)"/><rect x="210" y="158" width="170" height="12" rx="6" fill="var(--line)"/><rect x="210" y="190" width="200" height="34" rx="17" fill="var(--line)"/>
+                <rect x="38" y="70" width="270" height="150" rx="16" fill="#fff" stroke="var(--line-2)" stroke-width="2"/>
+                <text x="58" y="98" font-family="Mona Sans,sans-serif" font-size="12.5" fill="var(--mute)">greenroom.catalystappsail.in wants to</text>
+                <rect x="58" y="112" width="18" height="14" rx="3" fill="none" stroke="var(--ink)" stroke-width="2"/><rect x="66" y="117" width="18" height="14" rx="3" fill="#fff" stroke="var(--ink)" stroke-width="2"/>
+                <text x="94" y="128" font-family="Mona Sans,sans-serif" font-size="14" font-weight="620" fill="var(--ink)">Manage windows on all</text>
+                <text x="94" y="146" font-family="Mona Sans,sans-serif" font-size="14" font-weight="620" fill="var(--ink)">your displays</text>
+                <rect x="120" y="170" width="76" height="34" rx="17" fill="#fff" stroke="var(--line-2)" stroke-width="2"/><text x="158" y="192" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="13.5" font-weight="600" fill="var(--ink)">Block</text>
+                <rect x="204" y="166" width="88" height="42" rx="21" fill="none" stroke="var(--lime)" stroke-width="4"/>
+                <rect x="208" y="170" width="80" height="34" rx="17" fill="var(--deep)"/><text x="248" y="192" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="13.5" font-weight="600" fill="#fff">Allow</text>
+                <path d="M384 262c-40 0-80-10-110-50" fill="none" stroke="var(--clay)" stroke-width="3.5" stroke-linecap="round"/><path d="M270 222l2-16 12 9z" fill="var(--clay)"/>
+                <circle cx="400" cy="262" r="16" fill="var(--lime)"/><text x="400" y="267" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="14" font-weight="700" fill="var(--ink)">1</text>
+                <text x="424" y="267" font-family="Mona Sans,sans-serif" font-size="14" font-weight="620" fill="var(--ink)">Allow</text>
+              </svg>
+            </div>
+            <div class="cap">
+              <ol class="steps" aria-hidden="true"><li class="done">Plug in</li><li class="now">Allow</li><li>Share</li><li>Go</li></ol>
+              <h3 class="big">Let Greenroom use both screens</h3>
+              <p class="line">When your browser asks, choose Allow. If you missed it, press the button again.</p>
+              <button class="btn primary wide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>Allow screens</button>
+              <p class="quiet">Don’t see it? Click the icon at the left of the address bar.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- step 3 share -->
+    <li class="st">
+      <div class="rail"><span class="n"><b>3</b>Step 3 of 4</span><h2 class="h3">Share the laptop screen</h2><p>Three numbered pointers walk through the browser's picker. While you pick, a short check says how good the link to the Mac is. It never blocks sharing.</p><span class="auto"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Moves on once the laptop screen is shared</span></div>
+      <div class="win">
+        <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+        <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
+          <div class="split">
+            <div class="pic t-oat" aria-hidden="true">
+              <svg viewBox="0 0 520 330">
+                <rect x="50" y="14" width="420" height="300" rx="18" fill="#fff"/>
+                <text x="74" y="46" font-family="Mona Sans,sans-serif" font-size="15" font-weight="620" fill="var(--ink)">Choose what to share</text>
+                <g font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="560" fill="var(--mute)"><text x="74" y="80">Chrome tab</text><text x="170" y="80">Window</text><text x="250" y="80" fill="var(--ink)">Entire screen</text></g>
+                <rect x="248" y="88" width="88" height="3" rx="1.5" fill="var(--deep)"/><rect x="70" y="91" width="380" height="1" fill="var(--line)"/>
+                <rect x="78" y="112" width="166" height="104" rx="12" fill="var(--lime-soft)" stroke="var(--deep)" stroke-width="3"/>
+                <rect x="98" y="128" width="126" height="70" rx="6" fill="#fff"/><rect x="108" y="140" width="60" height="8" rx="4" fill="var(--line-2)"/><rect x="108" y="156" width="96" height="6" rx="3" fill="var(--line)"/>
+                <text x="161" y="236" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="620" fill="var(--ink)">Your laptop</text>
+                <rect x="276" y="112" width="166" height="104" rx="12" fill="var(--soft)"/>
+                <rect x="296" y="128" width="126" height="70" rx="6" fill="var(--ink)"/>
+                <text x="359" y="236" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="560" fill="var(--mute)">Big screen</text>
+                <rect x="290" y="264" width="70" height="32" rx="16" fill="#fff" stroke="var(--line-2)" stroke-width="2"/><text x="325" y="285" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="600" fill="var(--ink)">Cancel</text>
+                <rect x="368" y="264" width="80" height="32" rx="16" fill="var(--deep)"/><text x="408" y="285" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="600" fill="#fff">Share</text>
+                <g font-family="Mona Sans,sans-serif" font-size="13" font-weight="700" fill="var(--ink)">
+                  <circle cx="358" cy="64" r="13" fill="var(--lime)"/><text x="358" y="69" text-anchor="middle">1</text>
+                  <circle cx="78" cy="112" r="13" fill="var(--lime)"/><text x="78" y="117" text-anchor="middle">2</text>
+                  <circle cx="460" cy="264" r="13" fill="var(--lime)"/><text x="460" y="269" text-anchor="middle">3</text>
+                </g>
+              </svg>
+            </div>
+            <div class="cap">
+              <ol class="steps" aria-hidden="true"><li class="done">Plug in</li><li class="done">Allow</li><li class="now">Share</li><li>Go</li></ol>
+              <h3 class="big">Share your laptop screen</h3>
+              <p class="line">In the list, pick your laptop screen, not the big screen, then press Share. Picked the wrong one? Press Share again.</p>
+              <div class="check" role="status"><span class="ct"><span class="dot"></span>Great connection — everything will look sharp</span><span class="cl">18 Mbps up · 12 ms · same Wi-Fi</span><button class="textbtn" type="button" style="justify-self:start;padding:4px 0">Check again</button></div>
+              <button class="btn primary wide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>Share screen</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- step 4 go -->
+    <li class="st">
+      <div class="rail"><span class="n"><b>4</b>Step 4 of 4</span><h2 class="h3">Go full screen on the big screen</h2><p>One tap sends this window full screen to the external display and opens a small controls window on the laptop. The instructions stay until the page really is full screen out there.</p></div>
+      <div class="win">
+        <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+        <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
+          <div class="split">
+            <div class="pic t-sage" aria-hidden="true">
+              <svg viewBox="0 0 520 320">
+                <rect x="250" y="30" width="250" height="152" rx="14" fill="var(--ink)"/>
+                <rect x="259" y="39" width="232" height="134" rx="7" fill="var(--deep)"/>
+                <svg x="349" y="80" width="52" height="54" viewBox="0 0 965 1000" style="--mark-a:#fff"><use href="#gr-mark"/></svg>
+                <rect x="362" y="182" width="26" height="30" fill="var(--ink-2)"/><rect x="328" y="210" width="94" height="10" rx="5" fill="var(--ink-2)"/>
+                <rect x="34" y="132" width="186" height="122" rx="12" fill="var(--ink)"/><rect x="42" y="140" width="170" height="106" rx="6" fill="#fff"/>
+                <rect x="16" y="254" width="222" height="14" rx="7" fill="var(--oat)"/>
+                <rect x="62" y="158" width="100" height="64" rx="8" fill="var(--sand)" stroke="var(--deep)" stroke-width="2" stroke-dasharray="5 5"/>
+                <path d="M150 150C190 70 250 60 300 70" fill="none" stroke="var(--lime)" stroke-width="7" stroke-linecap="round"/><path d="M298 56l22 16-24 10z" fill="var(--lime)"/>
+                <rect x="268" y="236" width="128" height="30" rx="15" fill="#fff"/><text x="332" y="256" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="13" font-weight="650" fill="var(--ink)">Full screen</text>
+              </svg>
+            </div>
+            <div class="cap">
+              <ol class="steps" aria-hidden="true"><li class="done">Plug in</li><li class="done">Allow</li><li class="done">Share</li><li class="now">Go</li></ol>
+              <h3 class="big">Put Greenroom on the big screen</h3>
+              <p class="line">One tap moves this page there. If nothing moves, press Go again.</p>
+              <button class="btn primary wide" type="button" style="height:60px;font-size:18px">Go<svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+
+    <!-- confirm + lost -->
+    <li class="st">
+      <div class="rail"><span class="n pre"><b>?</b>Only sometimes</span><h2 class="h3">When the page can't tell</h2><p>If both screens are the same size, the page asks once. If the cable comes out while live, a calm screen says so; the share keeps running.</p></div>
+      <div class="duo">
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+          <div class="pg"><div class="center">
+            <ol class="steps" aria-hidden="true" style="width:100%;max-width:360px"><li class="done">Plug in</li><li class="done">Allow</li><li class="done">Share</li><li class="now">Go</li></ol>
+            <h3 class="big">Is the slide on the big screen?</h3>
+            <div class="form" style="grid-template-columns:1fr 1fr"><button class="btn primary wide" type="button">Yes</button><button class="btn wide" type="button">No</button></div>
+          </div></div></div>
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+          <div class="pg"><div class="center">
+            <svg viewBox="0 0 300 150" style="width:220px;height:auto" aria-hidden="true"><rect x="150" y="10" width="140" height="88" rx="10" fill="var(--sand-2)"/><rect x="156" y="16" width="128" height="76" rx="5" fill="var(--soft)"/><rect x="10" y="60" width="110" height="70" rx="8" fill="var(--ink)"/><rect x="15" y="65" width="100" height="60" rx="4" fill="#fff"/><rect x="0" y="128" width="130" height="9" rx="4.5" fill="var(--oat)"/><path d="M128 118c20 0 26-8 32-18" fill="none" stroke="var(--ink-2)" stroke-width="5" stroke-linecap="round"/><rect x="156" y="92" width="12" height="12" rx="2" fill="var(--deep)"/><path d="M178 120l14 14M192 120l-14 14" stroke="var(--clay)" stroke-width="4" stroke-linecap="round"/></svg>
+            <h3 class="big">The big screen disconnected</h3>
+            <p class="line">Plug it back in, or turn AirPlay back on. Greenroom will be ready to go back on.</p>
+          </div></div></div>
+      </div>
+    </li>
+
+    <!-- live -->
+    <li class="st">
+      <div class="rail"><span class="n ok"><b><svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg></b>Done</span><h2 class="h3">You're live</h2><p>The laptop shows only controls, never a picture of the share. The small controls window sits top right on the laptop screen.</p></div>
+      <div class="duo lv">
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="wt">Live · Greenroom</span></div>
+          <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
+            <div class="center">
+              <svg viewBox="0 0 320 170" style="width:260px;height:auto" aria-hidden="true"><circle cx="160" cy="80" r="80" fill="var(--lime)" opacity=".2"/><rect x="40" y="10" width="240" height="140" rx="12" fill="var(--ink)"/><rect x="48" y="18" width="224" height="124" rx="6" fill="#fff"/><rect x="80" y="26" width="160" height="34" rx="8" fill="var(--sand)"/><rect x="88" y="34" width="34" height="10" rx="5" fill="var(--lime)"/><rect x="88" y="48" width="120" height="6" rx="3" fill="var(--ink-2)"/><rect x="96" y="72" width="128" height="10" rx="5" fill="var(--deep)"/><rect x="96" y="92" width="100" height="6" rx="3" fill="var(--line-2)"/><rect x="96" y="106" width="116" height="6" rx="3" fill="var(--line-2)"/><rect x="150" y="150" width="20" height="14" fill="var(--ink-2)"/></svg>
+              <p class="livestatus"><span class="chip live"><span class="dot live"></span>Streaming</span><span class="chip dark">On air</span></p>
+              <h3 class="big" style="font-size:40px">You’re live</h3>
+              <p class="line">The slides are on the big screen, with audience questions on top.</p>
+              <div class="form"><button class="btn wide stop" type="button"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop presenting</button><button class="textbtn" type="button">Open controls on this laptop</button></div>
+            </div>
+          </div></div>
+        <div class="win ctlwin" style="align-self:start"><div class="wbar"><i></i><i></i><i></i><span class="wt">Live · Greenroom controls</span></div>
+          <div class="ctl" role="status">
+            <span class="brand" style="font-size:15px"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true" style="width:17px"><use href="#gr-mark"/></svg>Greenroom</span>
+            <h3 class="big" style="margin-top:8px">You’re live</h3>
+            <p class="line" style="font-size:15px">Your slides are on the big screen.</p>
+            <p class="conn"><span class="dot"></span>Connected to Greenroom</p>
+            <button class="btn wide stop" type="button"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop presenting</button>
+            <p class="tiny">Audience questions show on the big screen.</p>
+          </div></div>
+      </div>
+    </li>
+
+    <!-- share-only -->
+    <li class="st">
+      <div class="rail"><span class="n pre"><b>+</b>Other flow</span><h2 class="h3">When the Mac draws the room screen</h2><p>If Greenroom's Projector is on at the Mac, the presenter only shares. No plugging in, no Allow, no Go, and Safari and Firefox work too.</p></div>
+      <div class="duo">
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
+          <div class="pg"><div class="center">
+            <svg class="mk" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>
+            <h3 class="big">Share your screen</h3>
+            <p class="line">Greenroom shows it on the room screen.</p>
+            <div class="form"><button class="btn primary wide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>Share screen</button></div>
+          </div></div></div>
+        <div class="win"><div class="wbar"><i></i><i></i><i></i><span class="wt">Live · Greenroom</span></div>
+          <div class="pg"><div class="center">
+            <p class="livestatus"><span class="chip live"><span class="dot live"></span>Streaming</span></p>
+            <h3 class="big">You’re on the room screen</h3>
+            <p class="line">Greenroom is showing your screen there, with audience questions on top.</p>
+            <div class="form"><button class="btn wide stop" type="button"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop sharing</button></div>
+          </div></div></div>
+      </div>
+    </li>
+  </ol>
+  <script>
+  (function(){var b=document.getElementById('fixb'),l=document.getElementById('fixm');b.addEventListener('click',function(){l.hidden=!l.hidden;b.textContent=l.hidden?'Show me where':'Hide';b.setAttribute('aria-expanded',!l.hidden)})})();
+  </script>
+  <p class="small" style="margin:48px 0 70px">Every error, knock answer and stopped state is in the <a href="entry-states.html#present" style="color:var(--deep);font-weight:600;text-decoration:underline">entry states gallery</a>.</p>
+</main>
+<div class="mockbar" aria-label="Mock navigation">Presenter<a href="index.html">All mocks</a><a href="room.html">Room screen</a></div>
+</body>
+</html>

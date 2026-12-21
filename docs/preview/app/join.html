@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join the crew · Greenroom</title>
+<meta name="claude:search" content="A mock of the crew invite link page (/join/#i=...): who invited you, the session, when it is, your role, and one Sign in to join button, under the tagline Run the session. Keep the record. Every other invite state is in the entry states gallery. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+.entry{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr);gap:28px;padding:10px 0 36px;min-height:calc(100vh - 68px)}
+.pane{padding:44px 40px 28px 12px;display:flex;flex-direction:column;justify-content:center;max-width:580px}
+.pane .h1{margin:14px 0 12px}
+.what{margin-top:22px;border-radius:var(--r-l);padding:20px 22px;display:grid;gap:6px;max-width:480px}
+.what b{font-size:19px;font-weight:620;letter-spacing:-.01em}
+.what .when{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:14px}
+.what .cd{font-weight:650}
+.what .chip{justify-self:start;margin-top:6px}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px;max-width:480px}
+.acts .btn{height:54px;font-size:16px;flex:1}
+.hint{margin-top:12px;font-size:14px;color:var(--mute);display:flex;gap:8px;align-items:center}
+.fbk{display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:8px 0;font-size:13.5px;font-weight:560;color:var(--mute)}
+.photo{position:relative;border-radius:var(--r-xl);overflow:hidden;min-height:560px;isolation:isolate}
+.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.photo::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(8,24,14,0) 35%,rgba(8,24,14,.7))}
+.ptxt{position:absolute;left:34px;right:34px;bottom:32px;color:#fff}
+.ptxt .display{max-width:11ch}
+.tag{display:none}
+@media(max-width:860px){
+  .entry{grid-template-columns:1fr;min-height:0;padding:4px 0 32px}
+  .photo{display:none}
+  .pane{padding:16px 2px 0;max-width:none}
+  .pane .h1{font-size:32px}
+  .what,.acts{max-width:none}
+  .tag{display:block;margin-top:30px;padding-top:18px;border-top:1px solid var(--line);font-size:17px;font-weight:600;letter-spacing:-.01em;color:var(--ink-2)}
+}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="top"><div class="in"><a class="brand" href="code.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a></div></header>
+<main class="wrap">
+  <div class="entry">
+    <section class="pane" aria-live="polite" aria-labelledby="jh">
+      <span class="eyebrow">Crew invite</span>
+      <h1 class="h1" id="jh" tabindex="-1">Sign in to join</h1>
+      <p class="lead">Ada Lovelace invited you as an operator. Sign in with the email this invite was sent to, m***@zoho.com.</p>
+      <div class="what t-wheat tinted">
+        <b>Optics, week 3</b>
+        <span class="when"><span>Mon 21 Dec, 4:00 PM</span><span class="cd">· Tomorrow, 4:00 PM</span></span>
+        <span class="small">Hosted by Ada Lovelace</span>
+        <span class="chip white"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Your role: Operator</span>
+      </div>
+      <div class="acts"><a class="btn primary" href="signin.html">Sign in to join</a></div>
+      <p class="hint"><svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg>You walk straight in. There is no code to type.</p>
+      <p class="tag">Run the session. Keep the record.</p>
+      <p style="margin-top:12px"><button type="button" class="fbk"><svg class="ic s" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</button></p>
+    </section>
+    <aside class="photo">
+      <img src="img/p2.jpg" alt="">
+      <div class="ptxt"><span class="eyebrow" style="color:rgba(255,255,255,.9)">Greenroom crew</span><p class="display" style="margin-top:10px">Run the session. Keep the record.</p></div>
+    </aside>
+  </div>
+</main>
+<div class="mockbar" aria-label="Mock navigation">Crew invite<a href="index.html">All mocks</a><a href="entry-states.html#join">States</a></div>
+</body>
+</html>

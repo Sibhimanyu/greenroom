@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Launch keynote edit · Greenroom</title>
+<meta name="claude:search" content="A mock of a Greenroom session page: a video player, actions to share, upload to YouTube, open in WorkDrive or edit in the Mac app, a side feed of questions, feedback, clips, messages and reactions, and cards for the cloud copy, renders and versions. Includes share and YouTube upload dialogs. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+.crumbs{display:flex;align-items:center;gap:6px;margin-top:22px;font-size:13.5px;color:var(--mute)}
+.crumbs a:hover{color:var(--ink)}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap;margin-top:14px}
+.head .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.title{display:flex;align-items:center;gap:10px}
+.meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:14px;color:var(--mute)}
+.meta i{width:3px;height:3px;border-radius:50%;background:var(--line-2)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px;margin-top:26px;align-items:start}
+.player{position:relative;border-radius:28px;overflow:hidden;background:#111;aspect-ratio:16/9;color:#fff;isolation:isolate}
+.player img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+.player::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(0,0,0,0) 60%,rgba(0,0,0,.55))}
+.bigplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:78px;height:78px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:var(--deep);display:grid;place-items:center;box-shadow:0 18px 40px -16px rgba(0,0,0,.6)}
+.bigplay .ic{width:30px;height:30px;margin-left:4px}
+.ctl{position:absolute;left:14px;right:14px;bottom:14px;display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:18px;background:rgba(14,20,16,.5);backdrop-filter:blur(12px)}
+.ctl .track{flex:1;height:6px;border-radius:9px;background:rgba(255,255,255,.25);position:relative}
+.ctl .track i{position:absolute;left:0;top:0;bottom:0;width:21%;background:#fff;border-radius:9px}
+.ctl .track b{position:absolute;left:21%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(120,192,0,.45)}
+.ctl button{border:0;background:none;color:#fff;display:grid;place-items:center;width:32px;height:32px;border-radius:10px}
+.ctl button:hover{background:rgba(255,255,255,.14)}
+.cut{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding:12px 16px;border-radius:18px;background:var(--wheat);color:var(--ink);font-size:14px}
+.cut b{font-weight:620}
+.cut .btn{margin-left:auto}
+.below{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+.box{border-radius:var(--r-l);padding:20px;display:flex;flex-direction:column;gap:12px}
+.box .h3{display:flex;align-items:center;gap:8px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13.5px}
+.kv dt{color:rgba(42,28,16,.66)}.kv dd{font-weight:560;text-align:right}
+.rrow{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:14px;background:rgba(255,255,255,.55)}
+.rrow b{display:block;font-size:13.5px;font-weight:600;line-height:1.3}
+.rrow small{display:block;font-size:12px;color:rgba(42,28,16,.7)}
+.side{position:sticky;top:84px;border-radius:28px;background:var(--sand);padding:16px;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 100px)}
+.side .seg{background:rgba(255,255,255,.65);overflow-x:auto;scrollbar-width:none;flex:none}
+.side .seg button{font-size:13.5px;padding:7px 11px}
+.feed{overflow:auto;display:flex;flex-direction:column;gap:6px;margin:0 -4px;padding:0 4px 4px}
+.it{display:grid;grid-template-columns:54px 1fr;gap:10px;padding:12px;border-radius:18px;background:#fff;box-shadow:0 0 0 1px rgba(120,80,40,.06)}
+.it.now{box-shadow:inset 0 0 0 1.5px var(--deep)}
+.ts{height:28px;border-radius:99px;border:0;background:var(--soft);font-size:12.5px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--deep)}
+.ts:hover{background:var(--lime-soft)}
+.it .k{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:620;color:var(--mute);margin-bottom:2px}
+.k i{width:8px;height:8px;border-radius:3px}
+.k.fb i{background:var(--honey)}.k.q i{background:var(--deep)}.k.cl i{background:var(--lime)}.k.msg i{background:var(--clay)}
+.it p{font-size:14.5px;line-height:1.4}
+.it .m{font-size:12px;color:var(--mute);margin-top:4px}
+.now-tag{font-size:11px;font-weight:650;color:var(--deep);background:var(--lime-soft);border-radius:99px;padding:1px 7px;margin-left:auto}
+.react{background:#fff;border-radius:18px;padding:16px}
+.bars{display:flex;align-items:end;gap:3px;height:120px;margin:10px 0 6px}
+.bars i{flex:1;background:var(--sage);border-radius:4px 4px 1px 1px;min-height:4px}
+.bars i.pk{background:var(--deep)}
+.emo{display:flex;gap:8px;margin-top:10px}
+.emo span{flex:1;text-align:center;background:var(--soft);border-radius:14px;padding:8px 0;font-size:13px;font-weight:600}
+/* share */
+.pf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:44px;padding:6px 8px;border-radius:14px;box-shadow:inset 0 0 0 2px var(--deep);flex:1}
+.pf input{border:0;outline:0;flex:1;min-width:120px;height:30px;background:none}
+.inv{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:16px;box-shadow:inset 0 0 0 1.5px var(--line);cursor:pointer}
+.opt:has(input:checked){box-shadow:inset 0 0 0 2px var(--deep);background:var(--paper)}
+.opt input{accent-color:var(--deep);margin-top:3px}
+.opt b{display:block;font-size:14px;font-weight:600}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.secs{display:grid;gap:4px;margin:10px 0 0 28px}
+.secs label{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 0}
+.secs input{accent-color:var(--deep);width:16px;height:16px}
+.secs span{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mute);font-size:12.5px}
+.ppl{display:grid;gap:2px;margin-top:6px}
+.prow{display:flex;align-items:center;gap:12px;padding:10px 4px;border-top:1px solid var(--line)}
+.prow:first-child{border-top:0}
+.prow b{display:block;font-size:14px;font-weight:600}
+.prow small{font-size:12.5px;color:var(--mute)}
+.prow .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+/* youtube */
+.vis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.vis .opt{flex-direction:column;gap:4px}
+.vis .opt input{position:absolute;opacity:0}
+.fine{font-size:12px;color:var(--mute);line-height:1.45;margin-top:14px}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}.side{position:static;max-height:none}.below{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.below,.opts,.vis{grid-template-columns:1fr}.acts .btn .lbl{display:none}.acts .btn{padding:0 12px}.player{border-radius:20px}}
+.macrow{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 10px 10px 14px;border-radius:16px;background:var(--sand);font-size:13.5px}
+.macrow span{flex:1}
+.ptabs{margin-top:14px}
+.ptabs button{flex:1;justify-content:center}
+.ptabs [aria-pressed=true]{background:var(--deep);color:#fff}
+@media(max-width:860px){
+  .crumbs{margin-top:8px}
+  .head{gap:12px;margin-top:8px}
+  .head .h1{font-size:26px}
+  .meta{gap:8px;font-size:13px}
+  .acts{width:100%}
+  .acts>.btn:first-child{flex:1}
+  .acts .btn .lbl{display:inline}
+  .layout{margin-top:14px;display:block}
+  .layout>div:first-child{display:contents}
+  .player{position:sticky;top:60px;z-index:10;border-radius:18px;box-shadow:0 18px 30px -22px rgba(0,0,0,.6)}
+  .bigplay{width:60px;height:60px}
+  .ctl{left:8px;right:8px;bottom:8px;padding:4px 8px;gap:8px}
+  .cut{font-size:13px}
+  .cut .btn{margin-left:0;width:100%}
+  .layout:not(.det) .below{display:none}
+  .layout.det .side{display:none}
+  .below{grid-template-columns:1fr}
+  .side{position:static;max-height:none;background:none;padding:12px 0 0}
+  .side .seg{background:var(--soft)}
+  .feed{overflow:visible}
+}
+</style>
+</head>
+<body class="has-tabs">
+<script src="gr.js"></script>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="home.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a>
+    <nav class="seg" aria-label="Main">
+      <a href="home.html">Home</a>
+      <a href="sessions.html" aria-current="page"><svg class="ic s" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+      <a href="scheduled.html">Scheduled</a>
+      <a href="shared.html">Shared with me</a>
+    </nav>
+    <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
+    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <button class="me" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+    <div class="pos">
+      <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="menu navsheet" id="nav" aria-label="Pages">
+        <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+        <hr>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="sessions.html">Sessions</a><svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg><span aria-current="page">Launch keynote edit</span></nav>
+
+  <div class="head">
+    <div>
+      <div class="chips"><span class="chip white">Stage</span><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud</span></div>
+      <div class="title"><h1 class="h1">Launch keynote edit</h1><button class="btn ghost sm icon" aria-label="Rename session" title="Rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg></button></div>
+      <div class="meta"><span>Yesterday, 14:05</span><i></i><span>58 min</span><i></i><span>by Ada Lovelace</span><span class="stack"><span class="av sm a3">AL</span><span class="av sm a2">AR</span><span class="av sm a1">BO</span><span class="av sm a5">MI</span><span class="av sm a6">TB</span></span></div>
+    </div>
+    <div class="acts">
+      <button class="btn" data-open="share"><svg class="ic s" aria-hidden="true"><use href="#i-share"/></svg><span class="lbl">Share</span></button>
+      <button class="btn dt-only" data-open="yt"><svg class="ic s" aria-hidden="true"><use href="#i-youtube"/></svg><span class="lbl">Upload to YouTube</span></button>
+      <a class="btn dt-only" href="#"><svg class="ic s" aria-hidden="true"><use href="#i-external"/></svg><span class="lbl">Open in WorkDrive</span></a>
+      <a class="btn primary dt-only" href="#"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg>Edit in Greenroom</a>
+      <div class="pos">
+        <button class="btn icon" data-menu="more" aria-label="More actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+        <div class="menu sheet-ph" id="more">
+          <button class="ph-only" data-open="yt"><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg>Upload to YouTube</button>
+          <a class="ph-only" href="#"><svg class="ic" aria-hidden="true"><use href="#i-external"/></svg>Open in WorkDrive</a>
+          <button><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button>
+          <button><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg>Change video</button>
+          <hr>
+          <button style="color:var(--live)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div class="player">
+        <img src="img/p4.jpg" alt="">
+        <button class="bigplay" aria-label="Play"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
+        <div class="ctl">
+          <button aria-label="Play"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
+          <span class="num" style="font-size:13px;font-weight:600">12:14</span>
+          <div class="track" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="3480" aria-valuenow="734" tabindex="0"><i></i><b></b></div>
+          <span class="num" style="font-size:13px;opacity:.8">58:00</span>
+          <button aria-label="Sound"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg></button>
+          <button aria-label="Full screen"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg></button>
+        </div>
+      </div>
+      <div class="cut"><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg><span><b>3 items were cut from this version.</b></span><button class="btn sm">Watch in the recording</button></div>
+
+      <div class="macrow ph-only"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg><span>Editing happens in Greenroom on your Mac.</span><button class="btn xs">Copy link</button></div>
+      <div class="seg ptabs ph-only" role="group" aria-label="Show">
+        <button type="button" data-ptab="act" aria-pressed="true">Activity <span class="count">18</span></button>
+        <button type="button" data-ptab="det" aria-pressed="false">Video details</button>
+      </div>
+      <div class="below">
+        <section class="box t-sage tinted" aria-labelledby="c-h">
+          <h2 class="h3" id="c-h"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Stored in your WorkDrive</h2>
+          <dl class="kv"><dt>Size</dt><dd>2.1 GB</dd><dt>Last updated</dt><dd>Today, 15:20</dd><dt>Versions</dt><dd>3</dd><dt>Sharing</dt><dd>Shared with 3 people</dd></dl>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto"><button class="btn sm">Edit in Greenroom</button><button class="btn sm ghost danger">Remove the cloud video</button></div>
+        </section>
+        <section class="box t-wheat tinted" aria-labelledby="r-h">
+          <h2 class="h3" id="r-h"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Renders</h2>
+          <div class="rrow"><span class="av sm a2">MI</span><div style="flex:1"><b>Meera Iyer</b><small>Today, 16:12 · 5.2 MB · 1:30</small></div><span class="chip green">Plays now</span></div>
+          <div class="rrow"><span class="av sm a3">AL</span><div style="flex:1"><b>Your export</b><small>Today, 11:02 · 1.8 GB · 58:00</small></div><button class="btn xs">Use this</button></div>
+          <p class="tiny">The newest render plays, then your export, then the recording. <a href="#" style="text-decoration:underline">Back to automatic</a></p>
+        </section>
+        <section class="box t-sand" aria-labelledby="v-h">
+          <h2 class="h3" id="v-h"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>Versions</h2>
+          <div class="rrow" style="background:#fff"><span class="av sm a2">MI</span><div><b>Trim intro, fix camera two</b><small>Meera Iyer saved · Today, 15:20</small></div></div>
+          <div class="rrow" style="background:#fff"><span class="av sm a6">TB</span><div><b>Captions added</b><small>Tomas Berg saved · Today, 12:41</small></div></div>
+          <div class="rrow" style="background:#fff"><span class="av sm a3">AL</span><div><b>First cut</b><small>You saved · Yesterday, 18:10</small></div></div>
+        </section>
+      </div>
+    </div>
+
+    <aside class="side" aria-label="What happened in the session">
+      <div class="seg" role="tablist" aria-label="Show">
+        <button role="tab" aria-selected="true" aria-controls="p-all">All <span class="count">18</span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" aria-controls="p-q">Questions <span class="count">5</span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" aria-controls="p-f">Feedback <span class="count">8</span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" aria-controls="p-c">Clips <span class="count">3</span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" aria-controls="p-m">Messages <span class="count">2</span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" aria-controls="p-r">Reactions</button>
+      </div>
+
+      <div class="feed" id="p-all" role="tabpanel">
+        <div class="it"><button class="ts" aria-label="Jump to 0:42">0:42</button><div><div class="k fb"><i></i>Feedback</div><p>Intro landed well. Slides in sync.</p><div class="m">Tomas Berg (moderator) · 👍 2</div></div></div>
+        <div class="it"><button class="ts" aria-label="Jump to 4:10">4:10</button><div><div class="k q"><i></i>Question</div><p>Will the new tier include audience polls?</p><div class="m">Sam · 3 votes · answered</div></div></div>
+        <div class="it"><button class="ts" aria-label="Jump to 9:02">9:02</button><div><div class="k fb"><i></i>Feedback section · 9:02 to 11:40</div><p>Pricing section: pause on the tiers slide until the questions are done.</p><div class="m">Meera Iyer (operator)</div></div></div>
+        <div class="it now"><button class="ts" aria-label="Jump to 12:10">12:10</button><div><div class="k cl"><i></i>Clip<span class="now-tag">Playing</span></div><p>Roadmap answer, reuse for the highlights.</p><div class="m">Ada Lovelace · 2 min</div></div></div>
+        <div class="it"><button class="ts" aria-label="Jump to 14:55">14:55</button><div><div class="k q"><i></i>Question</div><p>How do crew members get in?</p><div class="m">Priya · 2 votes</div></div></div>
+        <div class="it"><button class="ts" aria-label="Jump to 21:30">21:30</button><div><div class="k fb"><i></i>Feedback</div><p>Camera two is soft here.</p><div class="m">Tomas Berg (moderator) · ❗ 1</div></div></div>
+        <div class="it"><button class="ts" style="font-size:11px" aria-label="Sent at 14:31">14:31</button><div><div class="k msg"><i></i>Message · Meera Iyer to Ada Lovelace</div><p>Go ahead and start the stage.</p></div></div>
+        <div class="it"><button class="ts" aria-label="Jump to 52:20">52:20</button><div><div class="k fb"><i></i>Feedback</div><p>Wrap-up: three action items, owners named.</p><div class="m">Ada Lovelace</div></div></div>
+      </div>
+      <div class="feed" id="p-q" role="tabpanel" hidden>
+        <div class="it"><button class="ts">4:10</button><div><div class="k q"><i></i>Question</div><p>Will the new tier include audience polls?</p><div class="m">Sam · 3 votes · answered</div></div></div>
+        <div class="it"><button class="ts">14:55</button><div><div class="k q"><i></i>Question</div><p>How do crew members get in?</p><div class="m">Priya · 2 votes</div></div></div>
+        <div class="it"><button class="ts">27:08</button><div><div class="k q"><i></i>Question</div><p>Can we use our own logo on the stage?</p><div class="m">Anonymous · 1 vote</div></div></div>
+        <div class="it"><button class="ts">40:44</button><div><div class="k q"><i></i>Question</div><p>What happens if the Wi-Fi drops mid-session?</p><div class="m">Ines · 4 votes · answered</div></div></div>
+        <div class="it"><button class="ts" style="font-size:11px">15:02</button><div><div class="k q"><i></i>Question</div><p>Does it work with Teams?</p><div class="m">No place in the video: asked before recording started</div></div></div>
+      </div>
+      <div class="feed" id="p-f" role="tabpanel" hidden>
+        <div class="it"><button class="ts">0:42</button><div><div class="k fb"><i></i>Feedback</div><p>Intro landed well. Slides in sync.</p><div class="m">Tomas Berg (moderator) · 👍 2</div></div></div>
+        <div class="it"><button class="ts">9:02</button><div><div class="k fb"><i></i>Feedback section · 9:02 to 11:40</div><p>Pricing section: pause on the tiers slide until the questions are done.</p><div class="m">Meera Iyer (operator)</div></div></div>
+        <div class="it"><button class="ts">21:30</button><div><div class="k fb"><i></i>Feedback</div><p>Camera two is soft here.</p><div class="m">Tomas Berg (moderator) · ❗ 1</div></div></div>
+      </div>
+      <div class="feed" id="p-c" role="tabpanel" hidden>
+        <div class="it now"><button class="ts">12:10</button><div><div class="k cl"><i></i>Clip<span class="now-tag">Playing</span></div><p>Roadmap answer, reuse for the highlights.</p><div class="m">Ada Lovelace · 2 min</div></div></div>
+        <div class="it"><button class="ts">33:40</button><div><div class="k cl"><i></i>Clip</div><p>Ben's demo, the part that worked first time.</p><div class="m">Meera Iyer · 1 min</div></div></div>
+      </div>
+      <div class="feed" id="p-m" role="tabpanel" hidden>
+        <p class="tiny" style="padding:0 6px">Only the chats you were in.</p>
+        <div class="it"><button class="ts" style="font-size:11px">14:02</button><div><div class="k msg"><i></i>Message · Meera Iyer to Ada Lovelace</div><p>Ready when you are. Chat is quiet so far.</p></div></div>
+        <div class="it"><button class="ts" style="font-size:11px">14:31</button><div><div class="k msg"><i></i>Message · Meera Iyer to Ada Lovelace</div><p>Go ahead and start the stage.</p></div></div>
+      </div>
+      <div id="p-r" role="tabpanel" hidden>
+        <div class="react">
+          <b class="h3">Reactions</b>
+          <div class="bars" aria-hidden="true"><i style="height:10%"></i><i style="height:22%"></i><i style="height:15%"></i><i style="height:40%"></i><i style="height:28%"></i><i style="height:55%"></i><i class="pk" style="height:100%"></i><i style="height:62%"></i><i style="height:30%"></i><i style="height:18%"></i><i style="height:24%"></i><i style="height:12%"></i><i style="height:34%"></i><i style="height:48%"></i><i style="height:20%"></i><i style="height:9%"></i><i style="height:16%"></i><i style="height:70%"></i><i style="height:38%"></i><i style="height:14%"></i></div>
+          <div style="display:flex;justify-content:space-between" class="tiny num"><span>0:00</span><span>58:00</span></div>
+          <p class="small" style="margin-top:8px">One bar for every 10 seconds. Busiest at 1:05. Click a bar to jump there.</p>
+          <div class="emo"><span>👏 64</span><span>❤️ 31</span><span>👍 22</span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="foot">
+    <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
+    <span class="small"><a href="#">App feedback</a></span>
+  </footer>
+</main>
+
+<!-- Share dialog -->
+<div class="scrim" id="share">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="share-h">
+    <div class="dh"><div><span class="eyebrow">Share</span><h2 class="h2" id="share-h" style="margin-top:6px">“Launch keynote edit”</h2></div><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="inv">
+      <label class="pf"><span class="chip green">asha.rao@example.org<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span><input placeholder="Add people by name or email" aria-label="Add people by name or email"></label>
+      <select class="select" style="width:130px" aria-label="Access"><option>Can view</option><option>Can edit</option></select>
+      <button class="btn primary">Share</button>
+    </div>
+    <fieldset style="border:0;padding:0;margin-top:18px">
+      <legend class="flabel" style="margin-bottom:8px">What they see</legend>
+      <div class="opts">
+        <label class="opt"><input type="radio" name="scope"><span><b>Whole session</b><span class="tiny">Every section and all the feedback</span></span></label>
+        <label class="opt"><input type="radio" name="scope" checked><span><b>Only some sections</b><span class="tiny">Pick the parts below</span></span></label>
+      </div>
+      <div class="secs">
+        <label><input type="checkbox">Opening<span>0:00</span></label>
+        <label><input type="checkbox" checked>Asha's talk<span>12:40</span></label>
+        <label><input type="checkbox">Ben's talk<span>31:05</span></label>
+        <label><input type="checkbox">Wrap-up<span>52:10</span></label>
+      </div>
+      <div class="flabel" style="margin:12px 0 8px">What plays</div>
+      <div class="opts">
+        <label class="opt"><input type="radio" name="plays" checked><span><b>Only their part</b></span></label>
+        <label class="opt"><input type="radio" name="plays"><span><b>Whole video, their feedback</b></span></label>
+      </div>
+      <p class="tiny" style="margin-top:8px">Can edit people see the whole session.</p>
+    </fieldset>
+    <div class="flabel" style="margin-top:20px">People with access</div>
+    <div class="ppl">
+      <div class="prow"><span class="av a3">AL</span><div><b>Ada Lovelace (you)</b><small>ada@example.org</small></div><div class="r"><span class="chip">Owner</span></div></div>
+      <div class="prow"><span class="av a2">MI</span><div><b>Meera Iyer</b><small>meera@example.org</small></div><div class="r"><span class="chip green">Can edit</span><button class="btn xs ghost">Change</button><button class="btn xs ghost danger">Remove</button></div></div>
+      <div class="prow"><span class="av a1">AR</span><div><b>Asha Rao</b><small>Shared: Asha's talk · only their part</small></div><div class="r"><span class="chip">Can view</span><button class="btn xs ghost">Change</button><button class="btn xs ghost danger">Remove</button></div></div>
+    </div>
+    <p class="fine">They see it when they sign in to Greenroom with that email. Can edit lets them save new versions from the Mac app.</p>
+  </div>
+</div>
+
+<!-- YouTube dialog -->
+<div class="scrim" id="yt">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="yt-h">
+    <div class="dh"><div><span class="eyebrow">YouTube</span><h2 class="h2" id="yt-h" style="margin-top:6px">Upload to YouTube</h2></div><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div style="display:grid;gap:14px">
+      <div class="field"><label for="ch">Channel</label><select id="ch" class="select"><option>School channel</option><option>Biology class</option></select><span class="tiny">Need another channel? <a href="#" style="color:var(--deep);font-weight:600">Connect another</a></span></div>
+      <div class="field"><label for="vd">Video</label><select id="vd" class="select"><option>Meera's render · 4:12 pm</option><option>Your export</option><option>The recording</option></select><span class="tiny">The one that plays on the session page is already chosen.</span></div>
+      <div class="field"><label for="tt">Title <span class="tiny" style="float:right;font-weight:500">19 / 100</span></label><input id="tt" class="input" value="Launch keynote edit"></div>
+      <div class="field"><label for="ds">Description <span class="tiny" style="float:right;font-weight:500">0 / 5000</span></label><textarea id="ds" class="textarea" rows="3" placeholder="Tell viewers about the video"></textarea></div>
+      <fieldset style="border:0;padding:0"><legend class="flabel" style="margin-bottom:8px">Visibility</legend>
+        <div class="vis">
+          <label class="opt"><input type="radio" name="v" checked><b>Unlisted</b><span class="tiny">Anyone with the link can watch.</span></label>
+          <label class="opt"><input type="radio" name="v"><b>Private</b><span class="tiny">Only you can watch.</span></label>
+          <label class="opt"><input type="radio" name="v"><b>Public</b><span class="tiny">Anyone can find and watch it.</span></label>
+        </div>
+      </fieldset>
+      <fieldset style="border:0;padding:0"><legend class="flabel" style="margin-bottom:8px">Is this video made for kids?</legend>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="k" checked><span><b>No, it's not made for kids</b></span></label>
+          <label class="opt"><input type="radio" name="k"><span><b>Yes, it's made for kids</b></span></label>
+        </div>
+        <p class="tiny" style="margin-top:6px">YouTube requires this answer. <a href="#" style="text-decoration:underline">What does made for kids mean?</a></p>
+      </fieldset>
+    </div>
+    <p class="fine">By clicking ‘Upload,’ you certify that the content you are uploading complies with the YouTube Terms of Service.</p>
+    <div class="df"><button class="btn" data-close>Cancel</button><button class="btn primary"><svg class="ic s" aria-hidden="true"><use href="#i-share"/></svg>Upload</button></div>
+  </div>
+</div>
+
+
+<script>
+document.querySelectorAll('[data-ptab]').forEach(function(b){b.addEventListener('click',function(){
+  document.querySelectorAll('[data-ptab]').forEach(function(x){x.setAttribute('aria-pressed',x===b)});
+  document.querySelector('.layout').classList.toggle('det',b.dataset.ptab==='det');
+})});
+</script>
+<div class="mockbar" aria-label="Mock navigation">Mock 2 of 4 · try Share and Upload to YouTube<a href="index.html">All mocks</a><a href="crew.html">Next</a></div>
+</body>
+</html>

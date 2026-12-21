@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone view · Greenroom web app mocks</title>
+<meta name="claude:search" content="A viewer that shows any page of the Greenroom web app redesign at iPhone width, as it would sit in Safari. Pick a page from the list to load it in a phone frame. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:linear-gradient(180deg,#fff,var(--sand) 50%)}
+.pv{display:grid;grid-template-columns:300px auto;gap:40px;justify-content:center;align-items:start;padding:36px 24px 60px}
+.pick{position:sticky;top:90px;display:grid;gap:14px}
+.pick .lead{font-size:15px}
+.dev{width:410px;border-radius:56px;background:var(--ink);padding:10px;box-shadow:0 50px 90px -40px rgba(92,54,22,.55)}
+.safari{border-radius:46px;overflow:hidden;background:#fff;display:flex;flex-direction:column;height:844px}
+.sb{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 28px;font-size:14px;font-weight:650}
+.dev iframe{flex:1;width:390px;border:0;display:block}
+.tb{flex:none;display:grid;gap:8px;padding:8px 14px 18px;background:#f6f6f6;border-top:1px solid #e6e6e6}
+.url{height:38px;border-radius:12px;background:#e9e9eb;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;color:var(--ink-2)}
+.tbi{display:flex;justify-content:space-around;color:var(--mute)}
+@media(max-width:860px){.pv{grid-template-columns:1fr}.dev{display:none}.pick{position:static}}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="top"><div class="in"><a class="brand" href="index.html" aria-label="All mocks"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a><span class="chip" style="margin-left:auto">Phone view</span></div></header>
+<main class="pv">
+  <div class="pick">
+    <span class="eyebrow">iPhone, in Safari</span>
+    <h1 class="h1">Every page at phone size</h1>
+    <p class="lead">The real pages at 390 wide, with Safari's address bar and toolbar drawn around them, so you can see that nothing fights the browser.</p>
+    <div class="field"><label for="pg">Page</label><select id="pg" class="select"><optgroup label="Signed-in web app"><option value="home">Home</option><option value="sessions">Sessions</option><option value="session">Session page</option><option value="shared">Shared with me</option><option value="scheduled">Scheduled</option><option value="account">Account</option><option value="deleted">Recently deleted</option><option value="app-states">States: Home and Session</option><option value="library-states">States: library</option></optgroup><optgroup label="Crew console"><option value="crew">Stage (operator)</option><option value="crew-questions">Questions</option><option value="crew-feedback">Feedback</option><option value="crew-messages">Messages</option><option value="crew-team">Crew</option><option value="crew-mod">Overview (moderator)</option><option value="crew-states">States: crew console</option></optgroup><optgroup label="Joining and presenting"><option value="code">Code entry</option><option value="ask">Ask a question</option><option value="signin">Sign in</option><option value="link">Link this Mac</option><option value="join">Crew invite</option><option value="present">Presenter setup</option><option value="room">Room screen</option><option value="hop">Hop device</option><option value="entry-states">States: joining and presenting</option></optgroup></select></div>
+    <a class="btn" id="open" href="home.html">Open full size</a>
+    <p class="small ph-only">You're on a phone already: open any page from <a href="index.html" style="color:var(--deep);font-weight:600">All mocks</a> to see it for real.</p>
+  </div>
+  <div class="dev" aria-label="Phone frame">
+    <div class="safari">
+      <div class="sb"><span>9:41</span><span aria-hidden="true">●●●</span></div>
+      <iframe id="fr" src="home.html#phone" title="Page at phone size"></iframe>
+      <div class="tb" aria-hidden="true"><div class="url"><svg class="ic s"><use href="#i-search"/></svg>greenroom.catalystappsail.in</div><div class="tbi"><svg class="ic"><use href="#i-left"/></svg><svg class="ic"><use href="#i-right"/></svg><svg class="ic"><use href="#i-share"/></svg><svg class="ic"><use href="#i-layers"/></svg><svg class="ic"><use href="#i-copy"/></svg></div></div>
+    </div>
+  </div>
+</main>
+<div class="mockbar" aria-label="Mock navigation">Phone view<a href="index.html">All mocks</a></div>
+<script>
+{
+const sel=document.getElementById('pg'),fr=document.getElementById('fr'),op=document.getElementById('open');
+const ok=[...sel.options].map(o=>o.value);
+function show(k){if(!ok.includes(k))k='home';sel.value=k;fr.src=k+'.html#phone';op.href=k+'.html';}
+sel.addEventListener('change',()=>{location.hash=sel.value;});
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+show(location.hash.slice(1));
+}
+</script>
+</body>
+</html>

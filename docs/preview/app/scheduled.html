@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scheduled sessions · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom web app's Scheduled sessions page: planned sessions with live countdowns, each with its invited crew and where every invite stands (Joined, Sent, Email did not send, Email not sent, Email not set up, Expired), plus the Schedule, Edit, Invite and Cancel dialogs with the people picker. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+[hidden]{display:none!important}
+.phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:34px}
+.phead p{margin-top:8px;max-width:60ch}
+.crumbs{display:flex;align-items:center;gap:6px;margin-top:22px;font-size:13.5px;color:var(--mute)}
+.crumbs a:hover{color:var(--ink)}
+.crumbs+.phead{margin-top:10px}
+.mute{color:var(--mute)}
+.seg [aria-pressed=true]{background:var(--deep);color:#fff}
+.seg [aria-pressed=true] .count{background:rgba(255,255,255,.2)}
+.menu .danger,.menu .danger .ic{color:var(--live)}
+.rmenu{width:210px;z-index:20}
+.pchip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px 0 3px;border-radius:99px;background:var(--soft);font-size:12.5px;font-weight:560;color:var(--ink)}
+.pchip .av{box-shadow:none}
+.pchip em{font-style:normal;color:var(--mute);font-weight:500}
+.pchip.warn{background:var(--wheat)}
+.pchip.warn em{color:var(--clay)}
+.pchip.ok em{color:var(--deep)}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:52px 24px;border-radius:var(--r-l);background:var(--sand)}
+.empty .art{width:64px;height:64px;border-radius:20px;background:#fff;display:grid;place-items:center;color:var(--deep);margin-bottom:6px;box-shadow:var(--shadow-s)}
+.empty .art .ic{width:28px;height:28px}
+.empty p{max-width:46ch;color:var(--mute)}
+.empty .btn{margin-top:8px}
+.sk{display:block;border-radius:10px;background:linear-gradient(90deg,var(--soft) 25%,var(--sand-2) 50%,var(--soft) 75%);background-size:200% 100%;animation:sh 1.4s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.toast[hidden]{display:none}
+.toast.err::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--honey);flex:none;margin-right:-4px}
+.msg{font-size:13.5px;color:var(--mute);min-height:0}
+.msg:empty{display:none}
+.msg.err{color:var(--clay);font-weight:560}
+.dialog .lede{color:var(--ink-2);font-size:15px;line-height:1.5}
+.foot a:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:860px){
+  .phead{margin-top:14px;gap:12px}
+  .phead .h1{font-size:30px}
+  .crumbs{margin-top:10px}
+  .phead>.btn{width:100%}
+  .empty{padding:36px 18px}
+}
+.pfw{position:relative}
+.pf-list{list-style:none;margin:6px 0 0;padding:6px;position:absolute;left:0;right:0;top:100%;z-index:5;background:#fff;border-radius:18px;box-shadow:0 24px 48px -24px rgba(92,54,22,.5),0 0 0 1px rgba(120,80,40,.1);max-height:300px;overflow:auto}
+.pf-list[hidden]{display:none}
+.pf-list.static{position:static;margin-top:6px}
+.pf-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;cursor:pointer;font-size:14px}
+.pf-row:hover,.pf-row.on{background:var(--soft)}
+.pf-row .av{box-shadow:none}
+.pf-row b{display:block;font-weight:600;line-height:1.25}
+.pf-row small{display:block;font-size:12.5px;color:var(--mute)}
+.pf-row .chip{margin-left:auto;height:22px;font-size:11.5px}
+.pf-row.add .plus{width:30px;height:30px;border-radius:50%;background:var(--lime-soft);color:var(--deep);display:grid;place-items:center}
+.pf-row.hint{color:var(--mute);cursor:default}
+.pf-row.hint:hover{background:none}
+.pf-row.connect a{color:var(--deep);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.pf-box{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:44px;padding:6px 8px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--line-2)}
+.pf-box:focus-within{box-shadow:inset 0 0 0 2px var(--deep)}
+.pf-box input{border:0;outline:0;flex:1;min-width:140px;height:30px;background:none}
+.pf-chip{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 4px 0 12px;border-radius:99px;background:var(--lime-soft);color:var(--deep);font-size:13px;font-weight:600}
+.pf-chip button{border:0;background:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--deep)}
+.pf-chip button:hover{background:rgba(0,64,28,.1)}
+@media(max-width:860px){.pf-box input{font-size:16px}}
+.groups{display:grid;gap:34px;margin-top:30px}
+.ghd{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.ghd .count{font-size:12px;font-weight:650;background:var(--soft);border-radius:99px;padding:2px 8px;color:var(--ink-2)}
+.plans{display:grid;gap:14px}
+.plan{padding:22px;display:grid;gap:16px}
+.pl-head{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:18px;align-items:start}
+.pl-date{border-radius:18px;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.pl-date b{font-size:26px;font-weight:600;letter-spacing:-.03em}
+.pl-date .tiny{font-weight:600}
+.pl-date.livet{background:var(--live-soft);color:var(--live)}
+.pl-tags{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.pl-tags b{font-size:15px;font-weight:620}
+.pl-tags b.on{color:var(--live)}
+.pl-acts{display:flex;gap:8px;align-items:center}
+.who{list-style:none;padding:0;border-radius:18px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
+.pp{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 12px;border-top:1px solid var(--line)}
+.pp:first-child{border-top:0}
+.pp b{display:block;font-size:14px;font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp .tiny{display:block}
+.pp-a{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+.pl-none{padding:14px 16px;border-radius:18px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;color:var(--mute)}
+.plan.past{background:var(--sand);box-shadow:none}
+.plan.past .who,.plan.past .pl-none{background:rgba(255,255,255,.6)}
+.plan.past .h2{color:var(--ink-2)}
+.plan.live{box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.3),var(--shadow-s)}
+.form{display:grid;gap:16px}
+.help{font-size:13px;color:var(--mute);line-height:1.45}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:12px}
+.check{display:flex;gap:10px;align-items:center;font-size:14.5px;font-weight:520;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--deep)}
+.result{display:grid;gap:10px;padding:16px;border-radius:18px;background:var(--lime-soft);margin-top:4px}
+.result[hidden]{display:none}
+.result b{font-weight:620}
+.linkrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.linkrow .input{flex:1;min-width:200px;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--ink-2)}
+@media(max-width:860px){
+  .groups{margin-top:20px;gap:26px}
+  .plan{padding:16px;gap:14px}
+  .pl-head{grid-template-columns:56px minmax(0,1fr);gap:12px}
+  .pl-date{height:60px;border-radius:14px}
+  .pl-date b{font-size:20px}
+  .pl-acts{grid-column:1/3}
+  .pl-acts>.btn.primary{flex:1;height:44px}
+  .pl-acts .btn.icon{width:44px;height:44px}
+  .pp{grid-template-columns:auto minmax(0,1fr) auto;row-gap:6px}
+  .pp>.chip{grid-column:2;grid-row:2;justify-self:start}
+  .pp-a{grid-column:3;grid-row:1/3}
+  .pp-a .btn.xs:not(.icon){display:none}
+  .pp-a .btn.icon{width:44px;height:44px}
+  .row2{grid-template-columns:1fr}
+  .linkrow .btn{flex:1;height:44px}
+}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="home.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a>
+    <nav class="seg" aria-label="Main">
+      <a href="home.html">Home</a>
+      <a href="sessions.html">Sessions</a>
+      <a href="scheduled.html" aria-current="page"><svg class="ic s" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+      <a href="shared.html">Shared with me</a>
+    </nav>
+    <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
+    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <div class="pos">
+      <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="menu" id="acct">
+        <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
+        <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+        <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <hr>
+        <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+      </div>
+    </div>
+    <div class="pos">
+      <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="menu navsheet" id="nav" aria-label="Pages">
+        <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+        <hr>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="phead">
+    <div><h1 class="h1">Scheduled sessions</h1><p class="lead">Schedule a session and invite your crew by email. They sign in and walk straight in with their role when you start it.</p></div>
+    <button class="btn primary" type="button" data-open="plan"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Schedule a session</button>
+  </div>
+
+  <div class="groups">
+    <section aria-labelledby="g-live">
+      <div class="ghd"><h2 class="h3" id="g-live">Live now</h2></div>
+      <div class="plans">
+<article class="card plan live" aria-label="Studio session: launch Q&amp;A">
+        <div class="pl-head">
+          <div class="pl-date livet"><span class="dot live"></span><span class="tiny" style="margin-top:6px">Live</span></div>
+          <div><div class="pl-tags"><span class="chip live"><span class="dot live"></span>Live</span><b class="num on">Live now</b></div><h3 class="h2">Studio session: launch Q&amp;A</h3><p class="small" style="margin-top:4px">2 invited, 1 joined</p></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Studio session: launch Q&amp;A"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a2" aria-hidden="true">M</span><div><b title="meera@example.org">meera@example.org</b><span class="tiny">Operator</span></div><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Joined</span><div class="pp-a"><div class="pos"><button class="btn ghost xs icon" data-menu="pm1" aria-label="More for meera@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm1"><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for meera@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+          <li class="pp"><span class="av sm a1" aria-hidden="true">T</span><div><b title="tomas@example.org">tomas@example.org</b><span class="tiny">Moderator</span></div><span class="chip ">Sent</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Resend</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm2" aria-label="More for tomas@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm2"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Resend</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for tomas@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      </div>
+    </section>
+    <section aria-labelledby="g-up">
+      <div class="ghd"><h2 class="h3" id="g-up">Coming up</h2><span class="count">7</span></div>
+      <div class="plans">
+<article class="card plan" aria-label="Rehearsal that did not start">
+        <div class="pl-head">
+          <div class="pl-date t-wheat tinted"><span class="tiny">Sun</span><b class="num">20</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip white">Scheduled</span><b class="num">Due 20 min ago</b><span class="small">Sun 20 Dec, 9:10 PM</span></div><h3 class="h2">Rehearsal that did not start</h3><p class="small" style="margin-top:4px">1 invited</p></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Rehearsal that did not start"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button><button class="btn sm dt-only" type="button" data-open="edit">Edit</button><button class="btn sm ghost danger dt-only" type="button" data-open="cancel" data-plan="Rehearsal that did not start" data-n="1">Cancel session</button><div class="pos ph-only"><button class="btn icon" data-menu="pap8" aria-label="More for Rehearsal that did not start"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pap8"><button type="button" data-open="edit"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button" class="danger" data-open="cancel" data-plan="Rehearsal that did not start" data-n="1"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Cancel session</button></div></div></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a2" aria-hidden="true">M</span><div><b title="meera@example.org">meera@example.org</b><span class="tiny">Operator</span></div><span class="chip ">Sent</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Resend</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm3" aria-label="More for meera@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm3"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Resend</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for meera@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      <article class="card plan" aria-label="Optics, week 3">
+        <div class="pl-head">
+          <div class="pl-date t-oat tinted"><span class="tiny">Sun</span><b class="num">20</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip white">Scheduled</span><b class="num">In 25 min</b><span class="small">Sun 20 Dec, 9:55 PM</span></div><h3 class="h2">Optics, week 3</h3><p class="small" style="margin-top:4px">3 invited · Host: Meera</p></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Optics, week 3"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button><button class="btn sm dt-only" type="button" data-open="edit">Edit</button><button class="btn sm ghost danger dt-only" type="button" data-open="cancel" data-plan="Optics, week 3" data-n="3">Cancel session</button><div class="pos ph-only"><button class="btn icon" data-menu="pap2" aria-label="More for Optics, week 3"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pap2"><button type="button" data-open="edit"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button" class="danger" data-open="cancel" data-plan="Optics, week 3" data-n="3"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Cancel session</button></div></div></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a4" aria-hidden="true">M</span><div><b title="maya@zoho.com">maya@zoho.com</b><span class="tiny">Operator</span></div><span class="chip ">Sent</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Resend</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm4" aria-label="More for maya@zoho.com"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm4"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Resend</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for maya@zoho.com"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+          <li class="pp"><span class="av sm a6" aria-hidden="true">R</span><div><b title="raj@example.org">raj@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Email not set up</span><div class="pp-a"><button class="btn xs" type="button" data-copy><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm5" aria-label="More for raj@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm5"><button type="button" class="ph-only" data-copy><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button><button type="button" data-renew><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>New link</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for raj@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+          <li class="pp"><span class="av sm a5" aria-hidden="true">I</span><div><b title="ines@example.org">ines@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Email did not send</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Get a new link</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm6" aria-label="More for ines@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm6"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Get a new link</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for ines@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      <article class="card plan" aria-label="Product walkthrough">
+        <div class="pl-head">
+          <div class="pl-date t-sage tinted"><span class="tiny">Sun</span><b class="num">20</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip white">Scheduled</span><b class="num">In 50 min</b><span class="small">Sun 20 Dec, 10:20 PM</span></div><h3 class="h2">Product walkthrough</h3><p class="small" style="margin-top:4px">2 invited · You’re hosting, planned by Tomas Berg</p></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Product walkthrough"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a5" aria-hidden="true">A</span><div><b title="asha@example.org">asha@example.org</b><span class="tiny">Operator</span></div><span class="chip ">Sent</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Resend</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm7" aria-label="More for asha@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm7"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Resend</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for asha@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+          <li class="pp"><span class="av sm a6" aria-hidden="true">B</span><div><b title="ben@example.org">ben@example.org</b><span class="tiny">Moderator</span></div><span class="chip ">Sent</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Resend</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm8" aria-label="More for ben@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm8"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Resend</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for ben@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      <article class="card plan" aria-label="Staff briefing">
+        <div class="pl-head">
+          <div class="pl-date t-oat tinted"><span class="tiny">Mon</span><b class="num">21</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip white">Scheduled</span><b class="num">In 3 hours</b><span class="small">Mon 21 Dec, 12:30 AM</span></div><h3 class="h2">Staff briefing</h3><p class="small" style="margin-top:4px">1 invited</p></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Staff briefing"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button><button class="btn sm dt-only" type="button" data-open="edit">Edit</button><button class="btn sm ghost danger dt-only" type="button" data-open="cancel" data-plan="Staff briefing" data-n="1">Cancel session</button><div class="pos ph-only"><button class="btn icon" data-menu="pap6" aria-label="More for Staff briefing"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pap6"><button type="button" data-open="edit"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button" class="danger" data-open="cancel" data-plan="Staff briefing" data-n="1"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Cancel session</button></div></div></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a5" aria-hidden="true">P</span><div><b title="priya@example.org">priya@example.org</b><span class="tiny">Operator</span></div><span class="chip ">Sent</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Resend</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm9" aria-label="More for priya@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm9"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Resend</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for priya@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      <article class="card plan" aria-label="Design critique with the Lisbon team">
+        <div class="pl-head">
+          <div class="pl-date t-honey tinted"><span class="tiny">Mon</span><b class="num">21</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip white">Scheduled</span><b class="num">Tomorrow, 11:30 PM</b><span class="small">Mon 21 Dec, 11:30 PM</span></div><h3 class="h2">Design critique with the Lisbon team</h3></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Design critique with the Lisbon team"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button><button class="btn sm dt-only" type="button" data-open="edit">Edit</button><button class="btn sm ghost danger dt-only" type="button" data-open="cancel" data-plan="Design critique with the Lisbon team" data-n="0">Cancel session</button><div class="pos ph-only"><button class="btn icon" data-menu="pap3" aria-label="More for Design critique with the Lisbon team"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pap3"><button type="button" data-open="edit"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button" class="danger" data-open="cancel" data-plan="Design critique with the Lisbon team" data-n="0"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Cancel session</button></div></div></div>
+        </div>
+        <p class="pl-none">Nobody invited yet. Invite the people who will run this with you.</p>
+      </article>
+      <article class="card plan" aria-label="Town hall rehearsal">
+        <div class="pl-head">
+          <div class="pl-date t-oat tinted"><span class="tiny">Wed</span><b class="num">23</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip white">Scheduled</span><b class="num">In 3 days</b><span class="small">Wed 23 Dec, 12:30 AM</span></div><h3 class="h2">Town hall rehearsal</h3><p class="small" style="margin-top:4px">You’re hosting, planned by Priya Nair</p></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Town hall rehearsal"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button></div>
+        </div>
+        <p class="pl-none">Nobody invited yet. Invite the people who will run this with you.</p>
+      </article>
+      <article class="card plan" aria-label="Workshop: week 5">
+        <div class="pl-head">
+          <div class="pl-date t-honey tinted"><span class="tiny">Thu</span><b class="num">24</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip white">Scheduled</span><b class="num">In 4 days</b><span class="small">Thu 24 Dec, 9:30 PM</span></div><h3 class="h2">Workshop: week 5</h3><p class="small" style="margin-top:4px">1 invited</p></div>
+          <div class="pl-acts"><button class="btn sm primary" type="button" data-open="invite" data-plan="Workshop: week 5"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Invite</button><button class="btn sm dt-only" type="button" data-open="edit">Edit</button><button class="btn sm ghost danger dt-only" type="button" data-open="cancel" data-plan="Workshop: week 5" data-n="1">Cancel session</button><div class="pos ph-only"><button class="btn icon" data-menu="pap7" aria-label="More for Workshop: week 5"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pap7"><button type="button" data-open="edit"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button" class="danger" data-open="cancel" data-plan="Workshop: week 5" data-n="1"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Cancel session</button></div></div></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a4" aria-hidden="true">J</span><div><b title="jon@example.org">jon@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Email not sent</span><div class="pp-a"><button class="btn xs" type="button" data-renew>Get a new link</button><div class="pos"><button class="btn ghost xs icon" data-menu="pm10" aria-label="More for jon@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm10"><button type="button" class="ph-only" data-renew><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Get a new link</button><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for jon@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      </div>
+    </section>
+    <section aria-labelledby="g-past">
+      <div class="ghd"><h2 class="h3" id="g-past">Earlier</h2><span class="count">2</span></div>
+      <div class="plans">
+<article class="card plan past" aria-label="Customer panel: retail">
+        <div class="pl-head">
+          <div class="pl-date t-sand tinted"><span class="tiny">Sat</span><b class="num">19</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip warn">Expired</span><b class="num">Missed</b><span class="small">Sat 19 Dec, 3:30 PM</span></div><h3 class="h2">Customer panel: retail</h3><p class="small" style="margin-top:4px">1 invited</p></div>
+          <div class="pl-acts"><button class="btn sm dt-only" type="button" data-open="edit">Edit</button><button class="btn sm ghost danger dt-only" type="button" data-open="cancel" data-plan="Customer panel: retail" data-n="1">Cancel session</button><div class="pos ph-only"><button class="btn icon" data-menu="pap4" aria-label="More for Customer panel: retail"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pap4"><button type="button" data-open="edit"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button" class="danger" data-open="cancel" data-plan="Customer panel: retail" data-n="1"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Cancel session</button></div></div></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a5" aria-hidden="true">P</span><div><b title="priya@example.org">priya@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Expired</span><div class="pp-a"><div class="pos"><button class="btn ghost xs icon" data-menu="pm11" aria-label="More for priya@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm11"><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for priya@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      <article class="card plan past" aria-label="All-hands, December">
+        <div class="pl-head">
+          <div class="pl-date t-sand tinted"><span class="tiny">Mon</span><b class="num">14</b><span class="tiny">Dec</span></div>
+          <div><div class="pl-tags"><span class="chip ">Ended</span><b class="num">Ended</b><span class="small">Mon 14 Dec, 9:30 PM</span></div><h3 class="h2">All-hands, December</h3><p class="small" style="margin-top:4px">1 invited, 1 joined</p></div>
+          <div class="pl-acts"></div>
+        </div>
+        <ul class="who">
+          <li class="pp"><span class="av sm a2" aria-hidden="true">M</span><div><b title="meera@example.org">meera@example.org</b><span class="tiny">Operator</span></div><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Joined</span><div class="pp-a"><div class="pos"><button class="btn ghost xs icon" data-menu="pm12" aria-label="More for meera@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="pm12"><button type="button" class="danger" data-revoke aria-label="Withdraw the invite for meera@example.org"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div></div></div></li>
+        </ul>
+      </article>
+      </div>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
+    <span class="small" style="display:flex;gap:18px"><a href="#">App feedback</a><a href="#">Download Greenroom for Mac</a></span>
+  </footer>
+</main>
+
+<!-- Schedule a session (planDialog, new) -->
+<div class="scrim" id="plan">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="plan-h" style="width:min(560px,100%)">
+    <div class="dh"><h2 class="h2" id="plan-h">Schedule a session</h2><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <form class="form" id="plan-form" novalidate>
+      <div class="field"><label for="pt">Name</label><input class="input" id="pt" type="text" maxlength="120" placeholder="Optics, week 3" autocomplete="off"></div>
+      <div class="field"><label for="pa">Date and time</label><input class="input" id="pa" type="datetime-local" value="2026-12-21T22:00"></div>
+      <div class="field"><label for="ph">Host</label>
+        <div class="pfw"><input class="input pf-in" id="ph" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ph-list" placeholder="You, or type a name" autocomplete="off" spellcheck="false">
+          <ul class="pf-list" id="ph-list" role="listbox" aria-label="People" hidden>
+            <li class="pf-row" role="option" data-email="meera@example.org"><span class="av sm a2">MI</span><span><b>Meera Iyer</b><small>meera@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="tomas@example.org"><span class="av sm a1">TB</span><span><b>Tomas Berg</b><small>tomas@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="ines@example.org"><span class="av sm a5">ID</span><span><b>Ines Duarte</b><small>ines@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="asha@example.org"><span class="av sm a5">AR</span><span><b>Asha Rao</b><small>asha@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="ben@example.org"><span class="av sm a6">BO</span><span><b>Ben Okafor</b><small>ben@example.org</small></span><span class="chip">Recent</span></li>
+          </ul></div>
+        <p class="help">Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.</p>
+      </div>
+      <p class="msg" id="plan-msg" role="status"></p>
+      <div class="df" style="margin-top:4px"><button class="btn ghost" type="button" data-close>Not now</button><button class="btn primary" type="submit">Schedule</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit (planDialog, existing plan) -->
+<div class="scrim" id="edit">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-h" style="width:min(560px,100%)">
+    <div class="dh"><div><span class="eyebrow">Optics, week 3</span><h2 class="h2" id="edit-h" style="margin-top:6px">Edit</h2></div><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <form class="form" id="edit-form" novalidate>
+      <div class="field"><label for="et">Name</label><input class="input" id="et" type="text" maxlength="120" value="Optics, week 3" autocomplete="off"></div>
+      <div class="field"><label for="ea">Date and time</label><input class="input" id="ea" type="datetime-local" value="2026-12-20T21:55"></div>
+      <div class="field"><label for="eh">Host</label>
+        <div class="pfw"><input class="input pf-in" id="eh" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="eh-list" placeholder="You, or type a name" value="meera@example.org" autocomplete="off" spellcheck="false">
+          <ul class="pf-list" id="eh-list" role="listbox" aria-label="People" hidden>
+            <li class="pf-row" role="option" data-email="meera@example.org"><span class="av sm a2">MI</span><span><b>Meera Iyer</b><small>meera@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="tomas@example.org"><span class="av sm a1">TB</span><span><b>Tomas Berg</b><small>tomas@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="ines@example.org"><span class="av sm a5">ID</span><span><b>Ines Duarte</b><small>ines@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="asha@example.org"><span class="av sm a5">AR</span><span><b>Asha Rao</b><small>asha@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="ben@example.org"><span class="av sm a6">BO</span><span><b>Ben Okafor</b><small>ben@example.org</small></span><span class="chip">Recent</span></li>
+          </ul></div>
+        <p class="help">Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.</p>
+      </div>
+      <p class="msg" role="status"></p>
+      <div class="df" style="margin-top:4px"><button class="btn ghost" type="button" data-close>Not now</button><button class="btn primary" type="submit">Save</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- Invite (inviteDialog) -->
+<div class="scrim" id="invite">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="inv-h" style="width:min(600px,100%)">
+    <div class="dh"><h2 class="h2" id="inv-h">Invite to Optics, week 3</h2><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <form class="form" id="inv-form" novalidate>
+      <div class="row2">
+        <div class="field"><label for="ie">Email</label>
+          <div class="pfw"><input class="input pf-in" id="ie" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ie-list" placeholder="Add people by name or email" autocomplete="off" spellcheck="false">
+            <ul class="pf-list" id="ie-list" role="listbox" aria-label="People" hidden>
+              <li class="pf-row" role="option" data-email="meera@example.org"><span class="av sm a2">MI</span><span><b>Meera Iyer</b><small>meera@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="tomas@example.org"><span class="av sm a1">TB</span><span><b>Tomas Berg</b><small>tomas@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="ines@example.org"><span class="av sm a5">ID</span><span><b>Ines Duarte</b><small>ines@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="asha@example.org"><span class="av sm a5">AR</span><span><b>Asha Rao</b><small>asha@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option" data-email="ben@example.org"><span class="av sm a6">BO</span><span><b>Ben Okafor</b><small>ben@example.org</small></span><span class="chip">Recent</span></li>
+            </ul></div></div>
+        <div class="field"><label for="ir">Role</label><select class="select" id="ir"><option value="operator">Operator</option><option value="moderator">Moderator</option><option value="presenter">Presenter</option></select></div>
+      </div>
+      <p class="help">An operator runs the show with you (two at most). A moderator looks after questions and notes. A presenter shows their screen and is not part of the crew. They sign in with this email and walk straight in.</p>
+      <label class="check"><input type="checkbox" id="is" checked>Email them the link</label>
+      <p class="msg" id="inv-msg" role="status"></p>
+      <div class="df" style="margin-top:0"><button class="btn ghost" type="button" data-close>Done</button><button class="btn primary" type="submit"><svg class="ic s" aria-hidden="true"><use href="#i-send"/></svg>Send invite</button></div>
+    </form>
+    <div class="result" id="inv-result" hidden>
+      <b id="inv-who">maya.chen@example.org · Operator</b>
+      <span class="small" style="color:var(--ink-2)">Copy the link and send it yourself, or allow Greenroom to send invites from your Zoho Mail.</span>
+      <div class="linkrow"><input class="input" readonly value="https://greenroom.example/join/#i=7f3a…c21e" aria-label="Invite link"><button class="btn sm" type="button" data-copy><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button><a class="btn sm" href="#">Allow Zoho Mail</a></div>
+    </div>
+  </div>
+</div>
+
+<!-- Cancel (cancelDialog) -->
+<div class="scrim" id="cancel">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cx-h" style="width:min(480px,100%)">
+    <div class="dh"><h2 class="h2" id="cx-h">Cancel this scheduled session?</h2><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <p class="lede" id="cx-text">“Optics, week 3” will not start, and the 3 invite links will say it was cancelled.</p>
+    <div class="df"><button class="btn ghost" type="button" data-close>Keep it</button><button class="btn danger" type="button" id="cx-go">Cancel session</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function(){
+  var $=function(q){return document.querySelector(q)},$$=function(q,r){return [].slice.call((r||document).querySelectorAll(q))};
+  var toastEl=$('#toast'),timer=0;
+  function toast(t,bad){toastEl.textContent=t;toastEl.className='toast'+(bad?' err':'');toastEl.hidden=false;clearTimeout(timer);timer=setTimeout(function(){toastEl.hidden=true},bad?6000:3500)}
+  function shut(id){document.getElementById(id).classList.remove('open')}
+  function closeMenus(){$$('.menu.open').forEach(function(m){m.classList.remove('open')})}
+  // people field: recent people when the box is focused, pick with a click or the arrow keys and Enter
+  $$('.pf-in').forEach(function(inp){
+    var list=document.getElementById(inp.getAttribute('aria-controls')),rows=$$('.pf-row',list),on=-1;
+    function show(v){list.hidden=!v;inp.setAttribute('aria-expanded',v)}
+    function filter(){var t=inp.value.toLowerCase();rows.forEach(function(r){r.hidden=t&&r.textContent.toLowerCase().indexOf(t)<0});}
+    function mark(i){var vis=rows.filter(function(r){return !r.hidden});if(!vis.length)return;on=(i+vis.length)%vis.length;vis.forEach(function(r,j){r.classList.toggle('on',j===on);r.setAttribute('aria-selected',j===on)})}
+    inp.addEventListener('focus',function(){filter();show(true)});
+    inp.addEventListener('input',function(){filter();on=-1;show(true)});
+    inp.addEventListener('blur',function(){setTimeout(function(){show(false)},120)});
+    inp.addEventListener('keydown',function(e){
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();show(true);mark(on+(e.key==='ArrowDown'?1:-1))}
+      else if(e.key==='Enter'&&!list.hidden&&on>=0){e.preventDefault();var r=rows.filter(function(x){return !x.hidden})[on];inp.value=r.dataset.email;show(false)}
+      else if(e.key==='Escape'&&!list.hidden){e.preventDefault();e.stopPropagation();show(false)}
+    });
+    rows.forEach(function(r){r.addEventListener('mousedown',function(e){e.preventDefault()});r.addEventListener('click',function(){inp.value=r.dataset.email;show(false)})});
+  });
+  $$('[data-open]').forEach(function(b){b.addEventListener('click',function(){
+    closeMenus();var t=b.dataset.plan;if(!t)return;
+    if(b.dataset.open==='invite'){$('#inv-h').textContent='Invite to '+t;$('#inv-result').hidden=true;$('#inv-msg').textContent=''}
+    if(b.dataset.open==='cancel'){var n=+b.dataset.n;$('#cx-text').textContent='\u201c'+t+'\u201d will not start, and the '+n+' invite '+(n===1?'link':'links')+' will say it was cancelled.'}
+  })});
+  $('#plan-form').addEventListener('submit',function(e){
+    e.preventDefault();var m=$('#plan-msg');
+    if(!$('#pa').value){m.textContent='Pick a date and time.';m.className='msg err';return}
+    shut('plan');toast('Session scheduled. Now invite your crew.');
+    $('#inv-h').textContent='Invite to '+($('#pt').value.trim()||'Untitled session');$('#inv-result').hidden=true;
+    setTimeout(function(){document.getElementById('invite').classList.add('open');$('#ie').focus()},400);
+  });
+  $('#edit-form').addEventListener('submit',function(e){e.preventDefault();shut('edit')});
+  $('#inv-form').addEventListener('submit',function(e){
+    e.preventDefault();var m=$('#inv-msg'),v=$('#ie').value.trim();
+    if(!v){m.textContent='Type an email address.';m.className='msg err';$('#ie').focus();return}
+    m.textContent='';$('#inv-who').textContent=v+' \u00b7 '+$('#ir').selectedOptions[0].text;$('#inv-result').hidden=false;$('#ie').value='';$('#ie').focus();
+  });
+  $('#cx-go').addEventListener('click',function(){shut('cancel');toast('Scheduled session cancelled. Its invite links stopped working.')});
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-copy],[data-renew],[data-revoke]');if(!b)return;closeMenus();
+    if(b.hasAttribute('data-copy'))toast('Link copied.');
+    else if(b.hasAttribute('data-renew'))toast('New link made. The old one stopped working.');
+    else{var li=b.closest('.pp');if(li)li.remove()}
+  });
+})();
+</script>
+
+<div class="mockbar" aria-label="Mock navigation">Scheduled<a href="index.html">All mocks</a><a href="library-states.html">States</a></div>
+</body>
+</html>

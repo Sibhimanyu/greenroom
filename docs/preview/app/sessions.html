@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sessions · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom web app's Sessions page: sessions live now with Open console and Join as crew, upcoming scheduled sessions and crew invites, and a searchable, sortable list of your sessions with Rename and Delete in each row's menu, plus the Rename and Delete dialogs and the undo toast. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+[hidden]{display:none!important}
+.phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:34px}
+.phead p{margin-top:8px;max-width:60ch}
+.crumbs{display:flex;align-items:center;gap:6px;margin-top:22px;font-size:13.5px;color:var(--mute)}
+.crumbs a:hover{color:var(--ink)}
+.crumbs+.phead{margin-top:10px}
+.mute{color:var(--mute)}
+.seg [aria-pressed=true]{background:var(--deep);color:#fff}
+.seg [aria-pressed=true] .count{background:rgba(255,255,255,.2)}
+.menu .danger,.menu .danger .ic{color:var(--live)}
+.rmenu{width:210px;z-index:20}
+.pchip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px 0 3px;border-radius:99px;background:var(--soft);font-size:12.5px;font-weight:560;color:var(--ink)}
+.pchip .av{box-shadow:none}
+.pchip em{font-style:normal;color:var(--mute);font-weight:500}
+.pchip.warn{background:var(--wheat)}
+.pchip.warn em{color:var(--clay)}
+.pchip.ok em{color:var(--deep)}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:52px 24px;border-radius:var(--r-l);background:var(--sand)}
+.empty .art{width:64px;height:64px;border-radius:20px;background:#fff;display:grid;place-items:center;color:var(--deep);margin-bottom:6px;box-shadow:var(--shadow-s)}
+.empty .art .ic{width:28px;height:28px}
+.empty p{max-width:46ch;color:var(--mute)}
+.empty .btn{margin-top:8px}
+.sk{display:block;border-radius:10px;background:linear-gradient(90deg,var(--soft) 25%,var(--sand-2) 50%,var(--soft) 75%);background-size:200% 100%;animation:sh 1.4s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.toast[hidden]{display:none}
+.toast.err::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--honey);flex:none;margin-right:-4px}
+.msg{font-size:13.5px;color:var(--mute);min-height:0}
+.msg:empty{display:none}
+.msg.err{color:var(--clay);font-weight:560}
+.dialog .lede{color:var(--ink-2);font-size:15px;line-height:1.5}
+.foot a:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:860px){
+  .phead{margin-top:14px;gap:12px}
+  .phead .h1{font-size:30px}
+  .crumbs{margin-top:10px}
+  .phead>.btn{width:100%}
+  .empty{padding:36px 18px}
+}
+.lgrid{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:14px}
+.lcard{display:flex;flex-direction:column;gap:6px;padding:18px 18px 16px;border-radius:var(--r-l);background:#fff;box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.3),var(--shadow-s)}
+.lcard .lt{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.lcard .h3:hover{text-decoration:underline;text-underline-offset:3px}
+.lcard .lf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:10px;min-height:46px}
+.agenda{list-style:none;padding:8px;border-radius:var(--r-l);background:var(--sand);display:grid;gap:6px}
+.agenda .grp{padding:8px 10px 2px;font-size:12.5px;font-weight:620;color:var(--clay)}
+.ag{display:grid;grid-template-columns:190px minmax(0,1fr) auto;gap:20px;align-items:center;padding:14px 16px;border-radius:18px;background:#fff}
+.ag-when b{display:block;font-size:19px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.ag-when b.on{color:var(--live)}
+.ag-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ag-t a:hover{text-decoration:underline;text-underline-offset:3px}
+.ag-ppl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ag-note{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;color:var(--ink-2)}
+.ag-note a{color:var(--deep);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.tools .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.lib{width:100%;border-collapse:collapse}
+.lib th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mute);padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.lib td{padding:12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px}
+.lib tbody tr{transition:background .2s}
+.lib tbody tr:hover{background:var(--paper)}
+.lib tr[hidden]{display:none}
+.lib .rm{width:56px;text-align:right}
+.ttl{display:flex;align-items:center;gap:14px}
+.ttl .tiny{margin-top:2px;display:flex;gap:8px;align-items:center}
+.th{position:relative;width:96px;aspect-ratio:16/10;border-radius:12px;overflow:hidden;background:var(--sand-2);display:grid;place-items:center;color:var(--mute);flex:none}
+.th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.th .len{position:absolute;right:5px;bottom:5px;font-size:10.5px;font-weight:650;color:#fff;background:rgba(14,36,22,.72);border-radius:99px;padding:1px 6px}
+.nm{font-weight:600;font-size:15px;letter-spacing:-.01em;line-height:1.3}
+.nm:hover{text-decoration:underline;text-underline-offset:3px}
+.act{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--ink-2)}
+.binlink{display:inline-flex;align-items:center;gap:8px;margin-top:24px;font-size:14px;font-weight:560;color:var(--ink-2)}
+.binlink:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.chip.live .dot{width:7px;height:7px}
+@media(max-width:1100px){.lib .c-p{display:none}}
+@media(max-width:860px){
+  .lcard .lf .btn{flex:1;height:44px}
+  .ag{grid-template-columns:1fr;gap:4px;padding:14px}
+  .ag-when{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+  .ag-when b{display:inline;font-size:16px}
+  .ag-act .btn{width:100%;height:44px;margin-top:8px}
+  .tools{gap:10px}
+  .tools .search{width:100%}
+  .tools .r{margin-left:auto}
+  .lib thead{display:none}
+  .lib,.lib tbody{display:block}
+  .lib tr{position:relative;display:grid;grid-template-columns:1fr auto;column-gap:8px;padding:12px 0 12px 78px;min-height:90px;border-bottom:1px solid var(--line)}
+  .lib tbody tr:hover{background:none}
+  .lib td{border:0;padding:0}
+  .lib .th{position:absolute;left:0;top:12px;width:66px;aspect-ratio:1;border-radius:14px}
+  .lib .th .len{display:none}
+  .lib .c-s{grid-column:1;grid-row:1}
+  .lib .rm{grid-column:2;grid-row:1/3;width:auto}
+  .lib .rm .btn{width:44px;height:44px}
+  .lib .c-d{grid-column:1;font-size:13px;color:var(--mute)}
+  .lib .c-len,.lib .c-p{display:none}
+  .lib .c-a{grid-column:1/3;margin-top:8px}
+  .ttl .tiny{display:none}
+}
+</style>
+</head>
+<body data-bin="2">
+<script src="gr.js"></script>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="home.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a>
+    <nav class="seg" aria-label="Main">
+      <a href="home.html">Home</a>
+      <a href="sessions.html" aria-current="page"><svg class="ic s" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+      <a href="scheduled.html">Scheduled</a>
+      <a href="shared.html">Shared with me</a>
+    </nav>
+    <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
+    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <div class="pos">
+      <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="menu" id="acct">
+        <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
+        <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+        <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <hr>
+        <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+      </div>
+    </div>
+    <div class="pos">
+      <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="menu navsheet" id="nav" aria-label="Pages">
+        <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+        <hr>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="phead">
+    <h1 class="h1">Sessions</h1>
+  </div>
+
+<section class="sec" aria-labelledby="ln-h" style="margin-top:28px">
+    <div class="sec-h"><h2 class="h2" id="ln-h">Live now</h2></div>
+    <ul class="lgrid">
+      <li class="lcard">
+        <div class="lt"><span class="chip live"><span class="dot live"></span>Live</span><span class="small num">Running for 6 min</span></div>
+        <a class="h3" href="session.html">Rehearsal</a>
+        <p class="small">Recording on your Mac</p>
+        <div class="lf"><span class="stack" role="img" aria-label="People: Ada Lovelace"><span class="av sm a3">AL</span></span></div>
+      </li>
+      <li class="lcard">
+        <div class="lt"><span class="chip live"><span class="dot live"></span>Live</span><span class="small num">Running for 42 min</span></div>
+        <a class="h3" href="session.html">Studio session: launch Q&amp;A</a>
+        <p class="small">2 people on the crew</p>
+        <div class="lf"><span class="stack" role="img" aria-label="People: Ada Lovelace, Meera Iyer, Tomas Berg"><span class="av sm a3">AL</span><span class="av sm a2">MI</span><span class="av sm a1">TB</span></span><a class="btn sm primary" href="crew.html">Open console</a></div>
+      </li>
+      <li class="lcard">
+        <div class="lt"><span class="chip live"><span class="dot live"></span>Live</span><span class="small num">Running for 1 h 15 min</span></div>
+        <a class="h3" href="session.html">Design critique: week 4</a>
+        <p class="small">Run by Meera Iyer</p>
+        <div class="lf"><span class="stack" role="img" aria-label="People: Meera Iyer, Ada Lovelace"><span class="av sm a2">MI</span><span class="av sm a3">AL</span></span><a class="btn sm" href="crew.html">Join as crew</a></div>
+      </li>
+    </ul>
+  </section>
+
+  <section class="sec" aria-labelledby="up-h" style="margin-top:40px">
+    <div class="sec-h">
+      <h2 class="h2" id="up-h">Upcoming</h2>
+      <a class="more" href="scheduled.html"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Schedule a session</a>
+    </div>
+    <ul class="agenda">
+      <li class="grp" aria-hidden="true">Yours</li>
+      <li class="ag">
+        <div class="ag-when"><b class="num on">Live now</b></div>
+        <div><div class="ag-t"><a class="h3" href="scheduled.html">Studio session: launch Q&amp;A</a></div><p class="small">2 invited, 1 joined</p>
+          <div class="ag-ppl"><span class="pchip ok" title="meera@example.org"><span class="av sm a2">M</span>meera<em>Operator · Joined</em></span><span class="pchip" title="tomas@example.org"><span class="av sm a1">T</span>tomas<em>Moderator · Sent</em></span></div></div>
+        <div class="ag-act"></div>
+      </li>
+      <li class="ag">
+        <div class="ag-when"><b class="num">In 25 min</b><span class="tiny">Sun 20 Dec, 9:55 PM</span></div>
+        <div><div class="ag-t"><a class="h3" href="scheduled.html">Optics, week 3</a><span class="chip white">Scheduled</span></div><p class="small">3 invited · Host: Meera</p>
+          <div class="ag-ppl"><span class="pchip" title="maya@zoho.com"><span class="av sm a4">M</span>maya<em>Operator · Sent</em></span><span class="pchip warn" title="raj@example.org"><span class="av sm a6">R</span>raj<em>Moderator · Email not set up</em></span><span class="pchip warn" title="ines@example.org"><span class="av sm a5">I</span>ines<em>Moderator · Email did not send</em></span></div></div>
+        <div class="ag-act"></div>
+      </li>
+      <li class="ag">
+        <div class="ag-when"><b class="num">In 4 days</b><span class="tiny">Thu 24 Dec, 9:30 PM</span></div>
+        <div><div class="ag-t"><a class="h3" href="scheduled.html">Workshop: week 5</a><span class="chip white">Scheduled</span></div><p class="small">1 invited</p>
+          <div class="ag-ppl"><span class="pchip warn" title="jon@example.org"><span class="av sm a4">J</span>jon<em>Moderator · Email not sent</em></span></div>
+          <p class="ag-note"><svg class="ic s" aria-hidden="true"><use href="#i-feedback"/></svg><span>Some invites were not emailed. <a href="#">Allow Greenroom to send from your Zoho Mail</a></span></p></div>
+        <div class="ag-act"></div>
+      </li>
+      <li class="grp" aria-hidden="true">You’re hosting</li>
+      <li class="ag">
+        <div class="ag-when"><b class="num">In 50 min</b><span class="tiny">Sun 20 Dec, 10:20 PM</span></div>
+        <div><div class="ag-t"><a class="h3" href="scheduled.html">Product walkthrough</a><span class="chip white">You’re hosting</span></div><p class="small">Planned by Tomas Berg · 2 invited</p>
+          <p class="ag-note"><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Start it from Greenroom on your Mac</p>
+          <div class="ag-ppl"><span class="pchip" title="asha@example.org"><span class="av sm a5">A</span>asha<em>Operator · Sent</em></span><span class="pchip" title="ben@example.org"><span class="av sm a6">B</span>ben<em>Moderator · Sent</em></span></div></div>
+        <div class="ag-act"></div>
+      </li>
+      <li class="grp" aria-hidden="true">You’re invited</li>
+      <li class="ag">
+        <div class="ag-when"><b class="num on">Live now</b></div>
+        <div><div class="ag-t"><span class="h3">Design critique: week 4</span></div><p class="small">You’re invited as Operator, hosted by Meera Iyer</p></div>
+        <div class="ag-act"><a class="btn primary sm" href="crew.html">Open</a></div>
+      </li>
+      <li class="ag">
+        <div class="ag-when"><b class="num">Tomorrow, 11:30 PM</b><span class="tiny">Mon 21 Dec, 11:30 PM</span></div>
+        <div><div class="ag-t"><span class="h3">Security briefing, Q1</span><span class="chip white">Invited</span></div><p class="small">You’re invited as Moderator, hosted by Jon Ames</p></div>
+        <div class="ag-act"></div>
+      </li>
+    </ul>
+  </section>
+
+  <section class="sec" aria-labelledby="all-h" style="margin-top:44px">
+    <div class="sec-h"><h2 class="h2" id="all-h">Your sessions</h2></div>
+    <div class="tools">
+      <label class="search ph-only" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions" autocomplete="off" spellcheck="false"></label>
+      <div class="seg" role="group" aria-label="Show"><button type="button" id="segAll" data-cloud-filter="0" aria-pressed="true">All <span class="count">11</span></button><button type="button" data-cloud-filter="1" aria-pressed="false">In the cloud <span class="count">3</span></button></div>
+      <p class="small" id="cnt" role="status" aria-live="polite">11 sessions</p>
+      <div class="r"><button class="btn sm" type="button" id="sort" aria-label="Sort by date, newest first. Press to reverse."><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg><span>Newest first</span></button></div>
+    </div>
+    <table class="lib" id="lib">
+      <caption class="sr">My sessions</caption>
+      <thead><tr><th scope="col">Session</th><th scope="col">Date</th><th scope="col" class="c-len">Length</th><th scope="col" class="c-p">People</th><th scope="col">Activity</th><th scope="col" class="rm"><span class="sr">Actions</span></th></tr></thead>
+      <tbody>
+<tr data-t="1766265840" data-cloud="0" data-hay="rehearsal ada lovelace">
+        <td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg></span><div><div class="ag-t"><a class="nm" href="session.html">Rehearsal</a><span class="chip live"><span class="dot live"></span>Live</span></div><div class="tiny">Recording</div></div></div></td>
+        <td class="c-d num">Today<span class="mute"> · 21:24</span></td>
+        <td class="c-len num">–</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace"><span class="av sm a3">AL</span></span></td>
+        <td class="c-a"><div class="act"><span>No video yet</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m502" aria-label="Actions for Rehearsal"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m502"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1766264400" data-cloud="0" data-hay="weekly standup ada lovelace">
+        <td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg><span class="len">25m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Weekly standup</a></div><div class="tiny">Meeting</div></div></div></td>
+        <td class="c-d num">Today<span class="mute"> · 21:00</span><span class="ph-only"> · 25 min</span></td>
+        <td class="c-len num">25 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace"><span class="av sm a3">AL</span></span></td>
+        <td class="c-a"><div class="act"><span>No video yet</span><span class="chip" title="The Mac app is uploading this session. Keep it open until it finishes."><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Uploading 42%</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m401" aria-label="Actions for Weekly standup"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m401"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1766263680" data-cloud="0" data-hay="studio session: launch q&amp;a ada lovelace meera iyer tomas berg">
+        <td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg></span><div><div class="ag-t"><a class="nm" href="session.html">Studio session: launch Q&amp;A</a><span class="chip live"><span class="dot live"></span>Live</span></div><div class="tiny">Stage</div></div></div></td>
+        <td class="c-d num">Today<span class="mute"> · 20:48</span></td>
+        <td class="c-len num">–</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace, Meera Iyer, Tomas Berg"><span class="av sm a3">AL</span><span class="av sm a2">MI</span><span class="av sm a1">TB</span></span></td>
+        <td class="c-a"><div class="act"><span>No video yet</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m501" aria-label="Actions for Studio session: launch Q&amp;A"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m501"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1766259000" data-cloud="1" data-hay="quarterly product review ada lovelace meera iyer tomas berg">
+        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p2.jpg" alt=""><span class="len">1h 12m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Quarterly product review</a></div><div class="tiny">Meeting</div></div></div></td>
+        <td class="c-d num">Today<span class="mute"> · 19:30</span><span class="ph-only"> · 1 h 12 min</span></td>
+        <td class="c-len num">1 h 12 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace, Meera Iyer, Tomas Berg"><span class="av sm a3">AL</span><span class="av sm a2">MI</span><span class="av sm a1">TB</span></span></td>
+        <td class="c-a"><div class="act"><span class="num">6 pieces of feedback, 9 questions</span><span class="chip warn" title="Open the Mac app to try again."><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>In the cloud · Update canceled</span><span class="num">3 versions</span><span class="num">Shared with 3</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m101" aria-label="Actions for Quarterly product review"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m101"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1766169000" data-cloud="0" data-hay="onboarding workshop: week 3 ada lovelace tomas berg">
+        <td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg><span class="len">1h 20m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Onboarding workshop: week 3</a></div><div class="tiny">Stage</div></div></div></td>
+        <td class="c-d num">Yesterday<span class="mute"> · 18:30</span><span class="ph-only"> · 1 h 20 min</span></td>
+        <td class="c-len num">1 h 20 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace, Tomas Berg"><span class="av sm a3">AL</span><span class="av sm a1">TB</span></span></td>
+        <td class="c-a"><div class="act"><span class="num">3 pieces of feedback, 4 questions</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m102" aria-label="Actions for Onboarding workshop: week 3"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m102"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1766093400" data-cloud="0" data-hay="workshop dry run ada lovelace">
+        <td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg><span class="len">52m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Workshop dry run</a></div><div class="tiny">Recording</div></div></div></td>
+        <td class="c-d num">18 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 52 min</span></td>
+        <td class="c-len num">52 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace"><span class="av sm a3">AL</span></span></td>
+        <td class="c-a"><div class="act"><span>No video yet</span><span class="chip warn" title="Open the Mac app to try again."><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Upload canceled</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m402" aria-label="Actions for Workshop dry run"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m402"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1765920600" data-cloud="1" data-hay="studio rehearsal: take 2 ada lovelace">
+        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p3.jpg" alt=""><span class="len">41m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Studio rehearsal: take 2</a></div><div class="tiny">Recording</div></div></div></td>
+        <td class="c-d num">16 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 41 min</span></td>
+        <td class="c-len num">41 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace"><span class="av sm a3">AL</span></span></td>
+        <td class="c-a"><div class="act"><span>Saved from the Mac app</span><span class="chip green" title=""><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud</span><span>Only you</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m301" aria-label="Actions for Studio rehearsal: take 2"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m301"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1765834200" data-cloud="0" data-hay="interview recording ada lovelace">
+        <td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg><span class="len">33m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Interview recording</a></div><div class="tiny">Recording</div></div></div></td>
+        <td class="c-d num">15 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 33 min</span></td>
+        <td class="c-len num">33 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace"><span class="av sm a3">AL</span></span></td>
+        <td class="c-a"><div class="act"><span>No video yet</span><span class="chip warn" title="Open the Mac app to try again."><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Upload didn’t finish</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m403" aria-label="Actions for Interview recording"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m403"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1765747800" data-cloud="0" data-hay="all-hands, december ada lovelace meera iyer priya nair jon ames">
+        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p1-hero.jpg" alt=""><span class="len">1h 35m</span></span><div><div class="ag-t"><a class="nm" href="session.html">All-hands, December</a></div><div class="tiny">Stage</div></div></div></td>
+        <td class="c-d num">14 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 1 h 35 min</span></td>
+        <td class="c-len num">1 h 35 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace, Meera Iyer, Priya Nair, Jon Ames"><span class="av sm a3">AL</span><span class="av sm a2">MI</span><span class="av sm a5">PN</span><span class="av sm a4">JA</span></span></td>
+        <td class="c-a"><div class="act"><span class="num">12 pieces of feedback, 21 questions</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m103" aria-label="Actions for All-hands, December"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m103"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1765575000" data-cloud="1" data-hay="launch keynote edit ada lovelace meera iyer">
+        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p4.jpg" alt=""><span class="len">58m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Launch keynote edit</a></div><div class="tiny">Stage</div></div></div></td>
+        <td class="c-d num">12 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 58 min</span></td>
+        <td class="c-len num">58 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace, Meera Iyer"><span class="av sm a3">AL</span><span class="av sm a2">MI</span></span></td>
+        <td class="c-a"><div class="act"><span class="num">6 pieces of feedback, 4 questions</span><span class="chip green" title=""><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud</span><span class="num">3 versions</span><span class="num">Shared with 2</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m302" aria-label="Actions for Launch keynote edit"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m302"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      <tr data-t="1765229400" data-cloud="0" data-hay="customer panel: retail ada lovelace">
+        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p5.jpg" alt=""><span class="len">48m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Customer panel: retail</a></div><div class="tiny">Stage</div></div></div></td>
+        <td class="c-d num">8 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 48 min</span></td>
+        <td class="c-len num">48 min</td>
+        <td class="c-p"><span class="stack" role="img" aria-label="People: Ada Lovelace"><span class="av sm a3">AL</span></span></td>
+        <td class="c-a"><div class="act"><span>No video yet</span></div></td>
+        <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m104" aria-label="Actions for Customer panel: retail"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m104"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger" data-act="delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></div></td>
+      </tr>
+      </tbody>
+    </table>
+    <div class="empty" id="none" hidden><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></div><h3 class="h3">No sessions match</h3><p>Try a different word. Search looks at titles, owners and crew names.</p><button class="btn" type="button" id="clearq">Clear search</button></div>
+    <a class="binlink" id="binlink" href="deleted.html"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg><span>Recently deleted (2)</span></a>
+  </section>
+
+  <footer class="foot">
+    <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
+    <span class="small" style="display:flex;gap:18px"><a href="#">App feedback</a><a href="#">Download Greenroom for Mac</a></span>
+  </footer>
+</main>
+
+<!-- Rename dialog (Shell.renameDialog) -->
+<div class="scrim" id="rename">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rn-h" style="width:min(480px,100%)">
+    <div class="dh"><h2 class="h2" id="rn-h">Rename session</h2><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <form id="rn-form" novalidate>
+      <div class="field"><label for="rn">Name</label><input class="input" id="rn" type="text" maxlength="80" autocomplete="off"></div>
+      <p class="msg" id="rn-msg" role="status" style="margin-top:8px"></p>
+      <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Rename</button></div>
+    </form>
+  </div>
+</div>
+<!-- Delete dialog (Shell.deleteDialog) -->
+<div class="scrim" id="del">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="del-h" style="width:min(480px,100%)">
+    <div class="dh"><h2 class="h2" id="del-h">Delete this session?</h2><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <p class="lede">Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too.</p>
+    <p class="msg" role="status"></p>
+    <div class="df"><button class="btn" type="button" id="del-cancel" data-close>Cancel</button><button class="btn danger" type="button" id="del-go"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function(){
+  var $=function(q){return document.querySelector(q)},$$=function(q){return [].slice.call(document.querySelectorAll(q))};
+  var body=$('#lib tbody'),rows=$$('#lib tbody tr'),tbl=$('#lib'),none=$('#none'),cnt=$('#cnt'),sortB=$('#sort');
+  var q='',cloud=false,dir='new',cur=null,timer=0,binN=Number(document.body.dataset.bin||0);
+  var boxes=$$('input[type=search]');
+  var plural=function(n,w){return n+' '+w+(n===1?'':'s')};
+  var toastEl=$('#toast');
+  function toast(text,undo,bad){
+    toastEl.textContent=text;toastEl.className='toast'+(bad?' err':'');
+    if(undo){var b=document.createElement('button');b.type='button';b.textContent='Undo';b.addEventListener('click',function(){toastEl.hidden=true;undo()});toastEl.appendChild(b)}
+    toastEl.hidden=false;clearTimeout(timer);timer=setTimeout(function(){toastEl.hidden=true},undo?10000:3500);
+  }
+  function draw(){
+    var words=q.toLowerCase().split(/\s+/).filter(Boolean),n=0,total=0;
+    rows.forEach(function(r){
+      if(r.dataset.gone)return void(r.hidden=true);
+      total++;
+      var ok=(!cloud||r.dataset.cloud==='1')&&words.every(function(w){return r.dataset.hay.indexOf(w)>=0});
+      r.hidden=!ok;if(ok)n++;
+    });
+    tbl.hidden=!n;none.hidden=!!n;
+    $('#clearq').textContent=q?'Clear search':'Show all sessions';
+    cnt.textContent=q?plural(n,'session')+' matching \u201c'+q+'\u201d':plural(total,'session');
+    var all=$('#segAll .count');if(all)all.textContent=total;
+  }
+  function setQ(v){q=v;boxes.forEach(function(b){if(b.value!==v)b.value=v});draw()}
+  boxes.forEach(function(b){b.addEventListener('input',function(){setQ(b.value)});if(b.form)b.form.addEventListener('submit',function(e){e.preventDefault()})});
+  $$('[data-cloud-filter]').forEach(function(b){b.addEventListener('click',function(){cloud=b.dataset.cloudFilter==='1';$$('[data-cloud-filter]').forEach(function(x){x.setAttribute('aria-pressed',x===b)});draw()})});
+  sortB.addEventListener('click',function(){
+    dir=dir==='new'?'old':'new';
+    rows.slice().sort(function(a,b){return dir==='new'?b.dataset.t-a.dataset.t:a.dataset.t-b.dataset.t}).forEach(function(r){body.appendChild(r)});
+    sortB.querySelector('span').textContent=dir==='new'?'Newest first':'Oldest first';
+    sortB.querySelector('use').setAttribute('href',dir==='new'?'#i-down':'#i-up');
+    sortB.setAttribute('aria-label','Sort by date, '+(dir==='new'?'newest first':'oldest first')+'. Press to reverse.');
+  });
+  $('#clearq').addEventListener('click',function(){cloud=false;$$('[data-cloud-filter]').forEach(function(x){x.setAttribute('aria-pressed',x.dataset.cloudFilter!=='1')});setQ('');var v=boxes.filter(function(b){return b.offsetParent})[0];if(v)v.focus()});
+  document.addEventListener('keydown',function(e){
+    var t=e.target;if(e.key!=='/'||e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;
+    e.preventDefault();boxes[0].focus();boxes[0].select();
+  });
+  function open(id){var d=document.getElementById(id);d.classList.add('open');$$('.menu.open').forEach(function(m){m.classList.remove('open')});return d}
+  $$('[data-act]').forEach(function(b){b.addEventListener('click',function(){
+    cur=b.closest('tr');
+    if(b.dataset.act==='rename'){open('rename');var i=$('#rn');i.value=cur.querySelector('.nm').textContent;$('#rn-msg').textContent='';setTimeout(function(){i.focus();i.select()},0)}
+    else{open('del');setTimeout(function(){$('#del-cancel').focus()},0)}
+  })});
+  $('#rn-form').addEventListener('submit',function(e){
+    e.preventDefault();var v=$('#rn').value.trim(),m=$('#rn-msg');
+    if(!v){m.textContent='Give the session a name.';m.className='msg err';return}
+    var nm=cur.querySelector('.nm');$('#rename').classList.remove('open');
+    if(v===nm.textContent)return;
+    cur.dataset.hay=cur.dataset.hay.replace(nm.textContent.toLowerCase(),v.toLowerCase());nm.textContent=v;draw();toast('Renamed.');
+  });
+  var bin=$('#binlink span'),dg=$('#del-go');
+  if(dg)dg.addEventListener('click',function(){
+    var r=cur,title=r.querySelector('.nm').textContent;r.dataset.gone='1';$('#del').classList.remove('open');binN++;bin.textContent='Recently deleted ('+binN+')';draw();
+    toast('\u201c'+title+'\u201d moved to Recently deleted.',function(){delete r.dataset.gone;binN--;bin.textContent='Recently deleted'+(binN?' ('+binN+')':'');draw();toast('Restored.')});
+  });
+  var q0=new URLSearchParams(location.search).get('q');
+  if(q0)setQ(q0);else draw();
+})();
+</script>
+
+<div class="mockbar" aria-label="Mock navigation">Sessions<a href="index.html">All mocks</a><a href="library-states.html">States</a></div>
+</body>
+</html>

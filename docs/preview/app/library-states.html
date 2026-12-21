@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Library states · Greenroom</title>
+<meta name="claude:search" content="A gallery of every state of the Greenroom web app's library pages (Sessions, Shared with me, Scheduled, Account, Recently deleted) and their shared frame: dialogs, confirms, toasts, empty, loading and error states, row menus, the people picker, invite states, countdown words and cloud badges. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+[hidden]{display:none!important}
+.phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:34px}
+.phead p{margin-top:8px;max-width:60ch}
+.crumbs{display:flex;align-items:center;gap:6px;margin-top:22px;font-size:13.5px;color:var(--mute)}
+.crumbs a:hover{color:var(--ink)}
+.crumbs+.phead{margin-top:10px}
+.mute{color:var(--mute)}
+.seg [aria-pressed=true]{background:var(--deep);color:#fff}
+.seg [aria-pressed=true] .count{background:rgba(255,255,255,.2)}
+.menu .danger,.menu .danger .ic{color:var(--live)}
+.rmenu{width:210px;z-index:20}
+.pchip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px 0 3px;border-radius:99px;background:var(--soft);font-size:12.5px;font-weight:560;color:var(--ink)}
+.pchip .av{box-shadow:none}
+.pchip em{font-style:normal;color:var(--mute);font-weight:500}
+.pchip.warn{background:var(--wheat)}
+.pchip.warn em{color:var(--clay)}
+.pchip.ok em{color:var(--deep)}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:52px 24px;border-radius:var(--r-l);background:var(--sand)}
+.empty .art{width:64px;height:64px;border-radius:20px;background:#fff;display:grid;place-items:center;color:var(--deep);margin-bottom:6px;box-shadow:var(--shadow-s)}
+.empty .art .ic{width:28px;height:28px}
+.empty p{max-width:46ch;color:var(--mute)}
+.empty .btn{margin-top:8px}
+.sk{display:block;border-radius:10px;background:linear-gradient(90deg,var(--soft) 25%,var(--sand-2) 50%,var(--soft) 75%);background-size:200% 100%;animation:sh 1.4s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.toast[hidden]{display:none}
+.toast.err::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--honey);flex:none;margin-right:-4px}
+.msg{font-size:13.5px;color:var(--mute);min-height:0}
+.msg:empty{display:none}
+.msg.err{color:var(--clay);font-weight:560}
+.dialog .lede{color:var(--ink-2);font-size:15px;line-height:1.5}
+.foot a:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:860px){
+  .phead{margin-top:14px;gap:12px}
+  .phead .h1{font-size:30px}
+  .crumbs{margin-top:10px}
+  .phead>.btn{width:100%}
+  .empty{padding:36px 18px}
+}
+.lgrid{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:14px}
+.lcard{display:flex;flex-direction:column;gap:6px;padding:18px 18px 16px;border-radius:var(--r-l);background:#fff;box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.3),var(--shadow-s)}
+.lcard .lt{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.lcard .h3:hover{text-decoration:underline;text-underline-offset:3px}
+.lcard .lf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:10px;min-height:46px}
+.agenda{list-style:none;padding:8px;border-radius:var(--r-l);background:var(--sand);display:grid;gap:6px}
+.agenda .grp{padding:8px 10px 2px;font-size:12.5px;font-weight:620;color:var(--clay)}
+.ag{display:grid;grid-template-columns:190px minmax(0,1fr) auto;gap:20px;align-items:center;padding:14px 16px;border-radius:18px;background:#fff}
+.ag-when b{display:block;font-size:19px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.ag-when b.on{color:var(--live)}
+.ag-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ag-t a:hover{text-decoration:underline;text-underline-offset:3px}
+.ag-ppl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ag-note{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;color:var(--ink-2)}
+.ag-note a{color:var(--deep);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.tools .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.lib{width:100%;border-collapse:collapse}
+.lib th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mute);padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.lib td{padding:12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px}
+.lib tbody tr{transition:background .2s}
+.lib tbody tr:hover{background:var(--paper)}
+.lib tr[hidden]{display:none}
+.lib .rm{width:56px;text-align:right}
+.ttl{display:flex;align-items:center;gap:14px}
+.ttl .tiny{margin-top:2px;display:flex;gap:8px;align-items:center}
+.th{position:relative;width:96px;aspect-ratio:16/10;border-radius:12px;overflow:hidden;background:var(--sand-2);display:grid;place-items:center;color:var(--mute);flex:none}
+.th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.th .len{position:absolute;right:5px;bottom:5px;font-size:10.5px;font-weight:650;color:#fff;background:rgba(14,36,22,.72);border-radius:99px;padding:1px 6px}
+.nm{font-weight:600;font-size:15px;letter-spacing:-.01em;line-height:1.3}
+.nm:hover{text-decoration:underline;text-underline-offset:3px}
+.act{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--ink-2)}
+.binlink{display:inline-flex;align-items:center;gap:8px;margin-top:24px;font-size:14px;font-weight:560;color:var(--ink-2)}
+.binlink:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.chip.live .dot{width:7px;height:7px}
+@media(max-width:1100px){.lib .c-p{display:none}}
+@media(max-width:860px){
+  .lcard .lf .btn{flex:1;height:44px}
+  .ag{grid-template-columns:1fr;gap:4px;padding:14px}
+  .ag-when{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+  .ag-when b{display:inline;font-size:16px}
+  .ag-act .btn{width:100%;height:44px;margin-top:8px}
+  .tools{gap:10px}
+  .tools .search{width:100%}
+  .tools .r{margin-left:auto}
+  .lib thead{display:none}
+  .lib,.lib tbody{display:block}
+  .lib tr{position:relative;display:grid;grid-template-columns:1fr auto;column-gap:8px;padding:12px 0 12px 78px;min-height:90px;border-bottom:1px solid var(--line)}
+  .lib tbody tr:hover{background:none}
+  .lib td{border:0;padding:0}
+  .lib .th{position:absolute;left:0;top:12px;width:66px;aspect-ratio:1;border-radius:14px}
+  .lib .th .len{display:none}
+  .lib .c-s{grid-column:1;grid-row:1}
+  .lib .rm{grid-column:2;grid-row:1/3;width:auto}
+  .lib .rm .btn{width:44px;height:44px}
+  .lib .c-d{grid-column:1;font-size:13px;color:var(--mute)}
+  .lib .c-len,.lib .c-p{display:none}
+  .lib .c-a{grid-column:1/3;margin-top:8px}
+  .ttl .tiny{display:none}
+}
+.pfw{position:relative}
+.pf-list{list-style:none;margin:6px 0 0;padding:6px;position:absolute;left:0;right:0;top:100%;z-index:5;background:#fff;border-radius:18px;box-shadow:0 24px 48px -24px rgba(92,54,22,.5),0 0 0 1px rgba(120,80,40,.1);max-height:300px;overflow:auto}
+.pf-list[hidden]{display:none}
+.pf-list.static{position:static;margin-top:6px}
+.pf-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;cursor:pointer;font-size:14px}
+.pf-row:hover,.pf-row.on{background:var(--soft)}
+.pf-row .av{box-shadow:none}
+.pf-row b{display:block;font-weight:600;line-height:1.25}
+.pf-row small{display:block;font-size:12.5px;color:var(--mute)}
+.pf-row .chip{margin-left:auto;height:22px;font-size:11.5px}
+.pf-row.add .plus{width:30px;height:30px;border-radius:50%;background:var(--lime-soft);color:var(--deep);display:grid;place-items:center}
+.pf-row.hint{color:var(--mute);cursor:default}
+.pf-row.hint:hover{background:none}
+.pf-row.connect a{color:var(--deep);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.pf-box{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:44px;padding:6px 8px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--line-2)}
+.pf-box:focus-within{box-shadow:inset 0 0 0 2px var(--deep)}
+.pf-box input{border:0;outline:0;flex:1;min-width:140px;height:30px;background:none}
+.pf-chip{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 4px 0 12px;border-radius:99px;background:var(--lime-soft);color:var(--deep);font-size:13px;font-weight:600}
+.pf-chip button{border:0;background:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--deep)}
+.pf-chip button:hover{background:rgba(0,64,28,.1)}
+@media(max-width:860px){.pf-box input{font-size:16px}}
+.groups{display:grid;gap:34px;margin-top:30px}
+.ghd{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.ghd .count{font-size:12px;font-weight:650;background:var(--soft);border-radius:99px;padding:2px 8px;color:var(--ink-2)}
+.plans{display:grid;gap:14px}
+.plan{padding:22px;display:grid;gap:16px}
+.pl-head{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:18px;align-items:start}
+.pl-date{border-radius:18px;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.pl-date b{font-size:26px;font-weight:600;letter-spacing:-.03em}
+.pl-date .tiny{font-weight:600}
+.pl-date.livet{background:var(--live-soft);color:var(--live)}
+.pl-tags{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.pl-tags b{font-size:15px;font-weight:620}
+.pl-tags b.on{color:var(--live)}
+.pl-acts{display:flex;gap:8px;align-items:center}
+.who{list-style:none;padding:0;border-radius:18px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
+.pp{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 12px;border-top:1px solid var(--line)}
+.pp:first-child{border-top:0}
+.pp b{display:block;font-size:14px;font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp .tiny{display:block}
+.pp-a{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+.pl-none{padding:14px 16px;border-radius:18px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;color:var(--mute)}
+.plan.past{background:var(--sand);box-shadow:none}
+.plan.past .who,.plan.past .pl-none{background:rgba(255,255,255,.6)}
+.plan.past .h2{color:var(--ink-2)}
+.plan.live{box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.3),var(--shadow-s)}
+.form{display:grid;gap:16px}
+.help{font-size:13px;color:var(--mute);line-height:1.45}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:12px}
+.check{display:flex;gap:10px;align-items:center;font-size:14.5px;font-weight:520;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--deep)}
+.result{display:grid;gap:10px;padding:16px;border-radius:18px;background:var(--lime-soft);margin-top:4px}
+.result[hidden]{display:none}
+.result b{font-weight:620}
+.linkrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.linkrow .input{flex:1;min-width:200px;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--ink-2)}
+@media(max-width:860px){
+  .groups{margin-top:20px;gap:26px}
+  .plan{padding:16px;gap:14px}
+  .pl-head{grid-template-columns:56px minmax(0,1fr);gap:12px}
+  .pl-date{height:60px;border-radius:14px}
+  .pl-date b{font-size:20px}
+  .pl-acts{grid-column:1/3}
+  .pl-acts>.btn.primary{flex:1;height:44px}
+  .pl-acts .btn.icon{width:44px;height:44px}
+  .pp{grid-template-columns:auto minmax(0,1fr) auto;row-gap:6px}
+  .pp>.chip{grid-column:2;grid-row:2;justify-self:start}
+  .pp-a{grid-column:3;grid-row:1/3}
+  .pp-a .btn.xs:not(.icon){display:none}
+  .pp-a .btn.icon{width:44px;height:44px}
+  .row2{grid-template-columns:1fr}
+  .linkrow .btn{flex:1;height:44px}
+}
+.acct{display:grid;grid-template-columns:220px minmax(0,760px);gap:48px;margin-top:28px;align-items:start}
+.anav{position:sticky;top:92px;display:grid;gap:2px}
+.anav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;font-size:14.5px;font-weight:520;color:var(--ink-2)}
+.anav a:hover{background:var(--soft)}
+.anav a[aria-current=true]{background:var(--soft);color:var(--ink);font-weight:620}
+.asec{scroll-margin-top:88px}
+.asec+.asec{margin-top:44px}
+.asec>.h2{margin-bottom:6px}
+.asec>.small{margin-bottom:16px;max-width:62ch}
+.prof{display:flex;align-items:center;gap:18px;padding:24px;border-radius:var(--r-xl)}
+.prof .av{width:64px;height:64px;font-size:22px;box-shadow:0 0 0 3px #fff}
+.prof .grow{flex:1}
+.macs{list-style:none;padding:0;border-radius:var(--r-l);background:#fff;box-shadow:var(--shadow-s)}
+.mac{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--line)}
+.mac:first-child{border-top:0}
+.tile{width:44px;height:44px;border-radius:14px;background:var(--sand);display:grid;place-items:center;color:var(--deep);flex:none}
+.mac .grow{flex:1}
+.mac b{display:block;font-weight:600}
+.anote{font-size:13px;color:var(--mute);margin-top:10px}
+.conns{display:grid;gap:14px}
+.conn{padding:20px;display:grid;gap:14px}
+.chead{display:flex;align-items:flex-start;gap:14px}
+.chead .grow{flex:1}
+.conn .blurb{font-size:14px;color:var(--ink-2);max-width:62ch}
+.crow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sub{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:18px;background:var(--sand)}
+.sub .grow{flex:1}
+.sub b{display:block;font-size:14px;font-weight:620}
+.own{border-radius:18px;box-shadow:inset 0 0 0 1px var(--line)}
+.own summary{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;list-style:none;font-weight:600;font-size:14.5px}
+.own summary::-webkit-details-marker{display:none}
+.own summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);margin-left:auto;transition:transform .2s}
+.own[open] summary::after{transform:rotate(-135deg)}
+.own summary .small{font-weight:500}
+.oform{display:grid;gap:14px;padding:4px 16px 16px}
+.oform.open{padding:0}
+.saved{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px}
+.ofoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}
+.ofoot .small{margin-left:auto}
+.removed{font-size:13.5px;color:var(--clay);min-height:44px;display:flex;align-items:center}
+@media(max-width:860px){
+  .acct{grid-template-columns:1fr;margin-top:14px;gap:0}
+  .anav{position:static;display:flex;overflow-x:auto;scrollbar-width:none;gap:6px;margin:0 -16px 18px;padding:0 16px}
+  .anav a{flex:none;background:var(--soft);border-radius:99px;padding:9px 14px;font-size:14px}
+  .asec+.asec{margin-top:34px}
+  .prof{flex-wrap:wrap;padding:20px}
+  .prof .btn{width:100%}
+  .mac{flex-wrap:wrap}
+  .mac .btn{height:44px}
+  .conn{padding:16px}
+  .sub{flex-wrap:wrap}
+  .sub .btn{width:100%;height:44px}
+  .crow .btn{width:100%;height:44px}
+  .ofoot .btn{flex:1;height:44px}
+  .ofoot .small{margin-left:0;width:100%}
+}
+.binnote{display:flex;gap:14px;align-items:flex-start;margin-top:22px;padding:18px 20px;border-radius:var(--r-l);max-width:860px}
+.binnote .ic{margin-top:2px;flex:none}
+.bin{width:100%;border-collapse:collapse;margin-top:24px}
+.bin th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mute);padding:10px 12px;border-bottom:1px solid var(--line)}
+.bin td{padding:16px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px}
+.bin tr[hidden],.bin[hidden]{display:none}
+.bin .nm{display:block}
+.bin .when b{display:block;font-weight:560}
+.bin .soon{color:var(--clay);font-weight:600}
+.btns{display:flex;gap:8px;justify-content:flex-end}
+@media(max-width:860px){
+  .bin thead{display:none}
+  .bin,.bin tbody,.bin tr,.bin td{display:block}
+  .bin tr{padding:14px 0;border-bottom:1px solid var(--line)}
+  .bin td{border:0;padding:0}
+  .bin .when{margin-top:6px;font-size:13px}
+  .btns{justify-content:stretch;margin-top:12px}
+  .btns .btn{flex:1;height:44px}
+}
+.bin .tiny,.bin .when .small{display:block;margin-top:2px}
+.gal-h{margin-top:34px}
+.gal-h p{margin-top:8px;max-width:64ch}
+.gjump{display:flex;gap:6px;flex-wrap:wrap;margin-top:18px}
+.gjump a{font-size:13.5px;font-weight:560;padding:7px 13px;border-radius:99px;background:var(--soft)}
+.gjump a:hover{background:var(--sand-2)}
+.gsec{margin-top:52px;scroll-margin-top:84px}
+.gsec>.h2{margin-bottom:6px}
+.gsec>.small{margin-bottom:18px;max-width:70ch}
+.frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:18px;align-items:start}
+.fr{border-radius:24px;background:var(--soft);padding:16px;display:grid;gap:10px;min-width:0}
+.fr.wide{grid-column:1/-1}
+.cap{font-size:12.5px;font-weight:620;color:var(--clay)}
+.fr .dialog{box-shadow:var(--shadow);width:100%}
+.fr .toast{position:static;transform:none;justify-self:start;max-width:100%;flex-wrap:wrap}
+.fr .menu{position:static;display:block;width:100%;animation:none}
+.paper{background:#fff;border-radius:18px;padding:14px;min-width:0}
+.paper .lib tr:last-child td{border-bottom:0}
+.lines{display:grid;gap:8px;list-style:none;padding:0}
+.lines li{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border-radius:14px;padding:10px 12px;font-size:14px}
+.lines li .tiny{margin-left:auto}
+.gate{display:grid;place-items:center;text-align:center;gap:12px;padding:40px 20px;background:#fff;border-radius:18px}
+.gate .mark{width:34px;height:auto}
+.gate p{color:var(--mute)}
+.fr .agenda{padding:0;background:none}
+.fr .plan{box-shadow:var(--shadow-s)}
+.fr .lgrid{grid-template-columns:1fr}
+@media(max-width:860px){
+  .frames{grid-template-columns:1fr}
+  .fr{padding:12px}
+  .fr .dialog{padding:0 16px 20px;border-radius:18px}
+  .fr .dialog .dh{position:static;margin:0 -16px 14px;padding:12px 16px}
+}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="home.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a>
+    <nav class="seg" aria-label="Main">
+      <a href="home.html">Home</a>
+      <a href="sessions.html">Sessions</a>
+      <a href="scheduled.html">Scheduled</a>
+      <a href="shared.html">Shared with me</a>
+    </nav>
+    <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
+    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <div class="pos">
+      <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="menu" id="acct">
+        <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
+        <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+        <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <hr>
+        <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+      </div>
+    </div>
+    <div class="pos">
+      <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="menu navsheet" id="nav" aria-label="Pages">
+        <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+        <hr>
+        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="gal-h">
+    <span class="eyebrow">States</span>
+    <h1 class="h1" style="margin-top:10px">Library pages, every state</h1>
+    <p class="lead">Each frame is one state of Sessions, Shared with me, Scheduled, Account or Recently deleted, or of the frame they share. Words are the app’s own.</p>
+    <nav class="gjump" aria-label="Jump to">
+      <a href="#g-shell">Shared frame</a><a href="#g-list">Sessions and Shared</a><a href="#g-up">Upcoming cards</a><a href="#g-plan">Scheduled</a><a href="#g-pf">People picker</a><a href="#g-acct">Account</a><a href="#g-bin">Recently deleted</a><a href="#g-cloud">Cloud badges</a>
+    </nav>
+  </div>
+
+  <!-- ============ SHELL ============ -->
+  <section class="gsec" id="g-shell" aria-labelledby="h-shell">
+    <h2 class="h2" id="h-shell">Shared frame</h2>
+    <p class="small">The top bar, menus and the page-level states every library page uses.</p>
+    <div class="frames">
+      <figure class="fr wide"><figcaption class="cap">Error: can’t reach Greenroom (replaces the whole page)</figcaption>
+        <div class="gate"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><h3 class="h1" style="font-size:30px">Can’t reach Greenroom</h3><p>Check your connection and reload.</p><button class="btn primary" type="button">Reload</button></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Account menu, open</figcaption>
+        <div class="menu">
+          <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
+          <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
+          <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+          <hr>
+          <button type="button"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Phone: menu button, open</figcaption>
+        <nav class="menu navsheet" aria-label="Pages (example)">
+          <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"></label>
+          <a href="home.html"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+          <a href="sessions.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+          <a href="scheduled.html"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Scheduled</a>
+          <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
+          <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
+          <hr>
+          <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        </nav>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Toast: couldn’t sign out</figcaption>
+        <div class="toast err" role="status">Couldn’t sign out. Check your connection.</div>
+        <p class="tiny">Sign out stays where it is and can be pressed again.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Row menu: your own session</figcaption>
+        <div class="menu rmenu"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button><button type="button" class="danger"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Row menu: shared with you, Can edit</figcaption>
+        <div class="menu rmenu"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button></div>
+        <p class="tiny">Can view rows have no menu. Only the owner can delete.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Loading: a list of sessions</figcaption>
+        <div class="paper" role="status" aria-label="Loading sessions" style="display:grid;gap:14px">
+          <div style="display:flex;gap:12px;align-items:center"><span class="sk" style="width:84px;height:52px;border-radius:12px"></span><div style="flex:1;display:grid;gap:8px"><span class="sk" style="height:12px;width:70%"></span><span class="sk" style="height:10px;width:40%"></span></div></div>
+          <div style="display:flex;gap:12px;align-items:center"><span class="sk" style="width:84px;height:52px;border-radius:12px"></span><div style="flex:1;display:grid;gap:8px"><span class="sk" style="height:12px;width:55%"></span><span class="sk" style="height:10px;width:35%"></span></div></div>
+          <div style="display:flex;gap:12px;align-items:center"><span class="sk" style="width:84px;height:52px;border-radius:12px"></span><div style="flex:1;display:grid;gap:8px"><span class="sk" style="height:12px;width:62%"></span><span class="sk" style="height:10px;width:30%"></span></div></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Loading: scheduled sessions</figcaption>
+        <div class="paper" role="status" aria-label="Loading scheduled sessions" style="display:grid;gap:12px">
+          <div style="display:flex;gap:12px"><span class="sk" style="width:60px;height:60px;border-radius:16px"></span><div style="flex:1;display:grid;gap:8px;align-content:center"><span class="sk" style="height:10px;width:30%"></span><span class="sk" style="height:14px;width:65%"></span></div></div>
+          <span class="sk" style="height:44px;border-radius:14px"></span><span class="sk" style="height:44px;border-radius:14px"></span>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Error: couldn’t load your sessions</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></div><h3 class="h3">Couldn’t load your sessions</h3><p>Check your connection, then try again.</p><button class="btn" type="button">Reload</button></div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ SESSIONS / SHARED ============ -->
+  <section class="gsec" id="g-list" aria-labelledby="h-list">
+    <h2 class="h2" id="h-list">Sessions and Shared with me</h2>
+    <p class="small">Live now cards, the list tools, empty results, and the Rename and Delete dialogs.</p>
+    <div class="frames">
+      <figure class="fr"><figcaption class="cap">Live card: your session, Open console</figcaption>
+        <ul class="lgrid"><li class="lcard"><div class="lt"><span class="chip live"><span class="dot live"></span>Live</span><span class="small num">Running for 42 min</span></div><a class="h3" href="session.html">Studio session: launch Q&amp;A</a><p class="small">2 people on the crew</p><div class="lf"><span class="stack"><span class="av sm a3">AL</span><span class="av sm a2">MI</span><span class="av sm a1">TB</span></span><a class="btn sm primary" href="crew.html">Open console</a></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Live card: a plain recording (no console)</figcaption>
+        <ul class="lgrid"><li class="lcard"><div class="lt"><span class="chip live"><span class="dot live"></span>Live</span><span class="small num">Running for 6 min</span></div><a class="h3" href="session.html">Rehearsal</a><p class="small">Recording on your Mac</p><div class="lf"><span class="stack"><span class="av sm a3">AL</span></span></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Live card: you’re on the crew</figcaption>
+        <ul class="lgrid"><li class="lcard"><div class="lt"><span class="chip live"><span class="dot live"></span>Live</span><span class="small num">Running for 1 h 15 min</span></div><a class="h3" href="session.html">Design critique: week 4</a><p class="small">Run by Meera Iyer</p><div class="lf"><span class="stack"><span class="av sm a2">MI</span><span class="av sm a3">AL</span></span><a class="btn sm" href="crew.html">Join as crew</a></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Live card: just started, nobody on the crew yet</figcaption>
+        <ul class="lgrid"><li class="lcard"><div class="lt"><span class="chip live"><span class="dot live"></span>Live</span><span class="small num">Just started</span></div><a class="h3" href="session.html">Staff briefing</a><p class="small">Started 21:29</p><div class="lf"><span class="stack"><span class="av sm a3">AL</span></span><a class="btn sm primary" href="crew.html">Open console</a></div></li></ul>
+      </figure>
+      <figure class="fr wide"><figcaption class="cap">Search: the top bar’s search filters as you type (?q=workshop)</figcaption>
+        <div class="paper">
+          <div class="tools"><div class="seg" role="group" aria-label="Show (example)"><button type="button" aria-pressed="true">All <span class="count">11</span></button><button type="button" aria-pressed="false">In the cloud <span class="count">3</span></button></div><p class="small">2 sessions matching “workshop”</p><div class="r"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg>Newest first</button></div></div>
+          <table class="lib"><caption class="sr">Example rows</caption><tbody>
+            <tr><td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg><span class="len">1h 20m</span></span><div><a class="nm" href="session.html">Onboarding workshop: week 3</a><div class="tiny">Stage</div></div></div></td><td class="c-d num">Yesterday<span class="mute"> · 18:30</span></td><td class="c-len num">1 h 20 min</td><td class="c-p"><span class="stack"><span class="av sm a3">AL</span><span class="av sm a1">TB</span></span></td><td class="c-a"><div class="act"><span class="num">3 pieces of feedback, 4 questions</span></div></td><td class="rm"><button class="btn ghost sm icon" type="button" aria-label="Actions for Onboarding workshop: week 3"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button></td></tr>
+            <tr><td class="c-s"><div class="ttl"><span class="th"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg><span class="len">52m</span></span><div><a class="nm" href="session.html">Workshop dry run</a><div class="tiny">Recording</div></div></div></td><td class="c-d num">18 Dec<span class="mute"> · 21:30</span></td><td class="c-len num">52 min</td><td class="c-p"><span class="stack"><span class="av sm a3">AL</span></span></td><td class="c-a"><div class="act"><span>No video yet</span><span class="chip warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Upload canceled</span></div></td><td class="rm"><button class="btn ghost sm icon" type="button" aria-label="Actions for Workshop dry run"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button></td></tr>
+          </tbody></table>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Tools: no session is in the cloud (no filter), oldest first</figcaption>
+        <div class="paper"><div class="tools" style="margin:0"><p class="small">4 sessions</p><div class="r"><button class="btn sm" type="button" aria-label="Sort by date, oldest first. Press to reverse."><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg>Oldest first</button></div></div></div>
+        <p class="tiny">The All and In the cloud filter shows only when a session is in the cloud. The whole bar hides when the list is empty.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Recently deleted link, under Sessions</figcaption>
+        <div class="paper" style="display:grid;gap:4px"><a class="binlink" style="margin:0" href="deleted.html"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Recently deleted (2)</a><a class="binlink" style="margin:0" href="deleted.html"><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Recently deleted</a></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Empty: no sessions yet (Sessions)</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg></div><h3 class="h3">No sessions yet</h3><p>Run a session in the Greenroom Mac app while you are signed in. When it ends, it is saved here with its video, feedback, questions and reactions.</p><a class="btn primary" href="#">Download Greenroom for Mac</a></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Empty: nothing shared with you yet (Shared with me)</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg></div><h3 class="h3">Nothing shared with you yet</h3><p>When someone shares a session with ada@example.org, it appears here. They can share with Can view or Can edit.</p></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Empty: search found nothing</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></div><h3 class="h3">No sessions match</h3><p>Try a different word. Search looks at titles, owners and crew names.</p><button class="btn" type="button">Clear search</button></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Empty: the In the cloud filter found nothing</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></div><h3 class="h3">No sessions match</h3><p>Try a different word. Search looks at titles, owners and crew names.</p><button class="btn" type="button">Show all sessions</button></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Rename dialog</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Rename session</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <div class="field"><label for="g-rn">Name</label><input class="input" id="g-rn" type="text" maxlength="80" value="Quarterly product review"></div>
+          <div class="df"><button class="btn" type="button">Cancel</button><button class="btn primary" type="button">Rename</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Rename dialog: empty name</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Rename session</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <div class="field"><label for="g-rn2">Name</label><input class="input" id="g-rn2" type="text" maxlength="80" value="" style="box-shadow:inset 0 0 0 2px var(--clay)"></div>
+          <p class="msg err" role="status" style="margin-top:8px">Give the session a name.</p>
+          <div class="df"><button class="btn" type="button">Cancel</button><button class="btn primary" type="button">Rename</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Rename: other answers (under the field, or as a toast)</figcaption>
+        <ul class="lines">
+          <li><span class="msg err">Only the owner and people who can edit can rename a session.</span></li>
+          <li><span class="msg err">This session is no longer here.</span></li>
+          <li><span class="msg err">Couldn’t rename. Check your connection and try again.</span></li>
+        </ul>
+        <div class="toast" role="status">Renamed.</div>
+        <div class="toast err" role="status">Renamed elsewhere to “Q4 product review”</div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Delete dialog (owner only)</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Delete this session?</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <p class="lede">Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too.</p>
+          <div class="df"><button class="btn" type="button">Cancel</button><button class="btn danger" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Delete dialog: it didn’t go through</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Delete this session?</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <p class="lede">Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too.</p>
+          <p class="msg err" role="status" style="margin-top:10px">Couldn’t delete. Check your connection and try again.</p>
+          <div class="df"><button class="btn" type="button">Cancel</button><button class="btn danger" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div>
+        </div>
+        <ul class="lines"><li><span class="msg err">Only the owner can delete a session.</span></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Undo toast after a delete, and what Undo says</figcaption>
+        <div class="toast" role="status">“Weekly standup” moved to Recently deleted.<button type="button">Undo</button></div>
+        <div class="toast" role="status">Restored.</div>
+        <div class="toast err" role="status">Couldn’t restore. Open Recently deleted to try again.</div>
+        <p class="tiny">The Undo toast stays 10 seconds. A delete made on a session page shows the same toast on Sessions.</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ UPCOMING ============ -->
+  <section class="gsec" id="g-up" aria-labelledby="h-up">
+    <h2 class="h2" id="h-up">Upcoming cards (Sessions and Home)</h2>
+    <p class="small">Your plans, plans you host for someone else, and plans you are invited to. The countdown words update every 30 seconds.</p>
+    <div class="frames">
+      <figure class="fr wide"><figcaption class="cap">Your plan, with invites that were not emailed</figcaption>
+        <ul class="agenda"><li class="ag">
+          <div class="ag-when"><b class="num">In 4 days</b><span class="tiny">Thu 24 Dec, 9:30 PM</span></div>
+          <div><div class="ag-t"><a class="h3" href="scheduled.html">Workshop: week 5</a><span class="chip white">Scheduled</span></div><p class="small">2 invited · Host: Meera</p>
+            <div class="ag-ppl"><span class="pchip warn"><span class="av sm a4">J</span>jon<em>Moderator · Email not sent</em></span><span class="pchip"><span class="av sm a5">P</span>priya<em>Operator · Sent</em></span></div>
+            <p class="ag-note"><svg class="ic s" aria-hidden="true"><use href="#i-feedback"/></svg><span>Some invites were not emailed. <a href="#">Allow Greenroom to send from your Zoho Mail</a></span></p></div>
+          <div class="ag-act"></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Your plan with more than four people</figcaption>
+        <ul class="agenda"><li class="ag" style="grid-template-columns:1fr">
+          <div class="ag-when"><b class="num">Tomorrow, 4:00 PM</b><span class="tiny">Mon 21 Dec, 4:00 PM</span></div>
+          <div><div class="ag-t"><a class="h3" href="scheduled.html">Town hall</a><span class="chip white">Scheduled</span></div><p class="small">6 invited, 2 joined</p>
+            <div class="ag-ppl"><span class="pchip ok"><span class="av sm a2">M</span>meera<em>Operator · Joined</em></span><span class="pchip ok"><span class="av sm a1">T</span>tomas<em>Moderator · Joined</em></span><span class="pchip"><span class="av sm a5">P</span>priya<em>Moderator · Sent</em></span><span class="pchip"><span class="av sm a4">J</span>jon<em>Presenter · Sent</em></span><span class="small">+2</span></div></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">You’re hosting someone else’s plan</figcaption>
+        <ul class="agenda"><li class="ag" style="grid-template-columns:1fr">
+          <div class="ag-when"><b class="num">In 50 min</b><span class="tiny">Sun 20 Dec, 10:20 PM</span></div>
+          <div><div class="ag-t"><a class="h3" href="scheduled.html">Product walkthrough</a><span class="chip white">You’re hosting</span></div><p class="small">Planned by Tomas Berg · 2 invited</p><p class="ag-note"><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Start it from Greenroom on your Mac</p></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">You’re invited (not started yet: no button)</figcaption>
+        <ul class="agenda"><li class="ag" style="grid-template-columns:1fr">
+          <div class="ag-when"><b class="num">Tomorrow, 11:30 PM</b><span class="tiny">Mon 21 Dec, 11:30 PM</span></div>
+          <div><div class="ag-t"><span class="h3">Security briefing, Q1</span><span class="chip white">Invited</span></div><p class="small">You’re invited as Moderator, hosted by Jon Ames</p></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">You’re invited and it is live: Open</figcaption>
+        <ul class="agenda"><li class="ag" style="grid-template-columns:1fr">
+          <div class="ag-when"><b class="num on">Live now</b></div>
+          <div><div class="ag-t"><span class="h3">Design critique: week 4</span></div><p class="small">You’re invited as Operator, hosted by Meera Iyer</p></div>
+          <div class="ag-act"><a class="btn primary sm" href="crew.html">Open</a></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">You’re invited as presenter and it is live</figcaption>
+        <ul class="agenda"><li class="ag" style="grid-template-columns:1fr">
+          <div class="ag-when"><b class="num on">Live now</b></div>
+          <div><div class="ag-t"><span class="h3">Customer panel: retail</span></div><p class="small">You’re invited as Presenter, hosted by Priya Nair</p></div>
+          <div class="ag-act"><a class="btn primary sm" href="#">Join as presenter</a></div></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Toasts from Open</figcaption>
+        <div class="toast err" role="status">Couldn’t open it. Try again.</div>
+        <p class="tiny">When the server sends a notice with the answer, it shows as a toast for two seconds before the crew page opens.</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ SCHEDULED ============ -->
+  <section class="gsec" id="g-plan" aria-labelledby="h-plan">
+    <h2 class="h2" id="h-plan">Scheduled</h2>
+    <p class="small">The plan dialogs, every invite state and what each row offers, the plan tags and the countdown words.</p>
+    <div class="frames">
+      <figure class="fr"><figcaption class="cap">Empty: no scheduled sessions yet</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg></div><h3 class="h3">No scheduled sessions yet</h3><p>Schedule a session, invite your crew by email, and they walk straight in with their role when you start it from Greenroom on your Mac.</p><button class="btn primary" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Schedule a session</button></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Error: couldn’t load scheduled sessions</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></div><h3 class="h3">Couldn’t load your scheduled sessions</h3><p>Check your connection, then try again.</p><button class="btn" type="button">Reload</button></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Schedule a session dialog</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Schedule a session</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <div class="form">
+            <div class="field"><label for="g-pt">Name</label><input class="input" id="g-pt" type="text" placeholder="Optics, week 3"></div>
+            <div class="field"><label for="g-pa">Date and time</label><input class="input" id="g-pa" type="datetime-local" value="2026-12-21T22:00"></div>
+            <div class="field"><label for="g-ph">Host</label><input class="input" id="g-ph" type="search" placeholder="You, or type a name"><p class="help">Leave it empty and you host. Or type the email of the person who will start it from Greenroom on their Mac. They get an email, and can invite people and see who is coming.</p></div>
+          </div>
+          <div class="df"><button class="btn ghost" type="button">Not now</button><button class="btn primary" type="button">Schedule</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Schedule dialog: no date, and a save that failed</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Schedule a session</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <div class="form">
+            <div class="field"><label for="g-pt2">Name</label><input class="input" id="g-pt2" type="text" value="Staff briefing"></div>
+            <div class="field"><label for="g-pa2">Date and time</label><input class="input" id="g-pa2" type="datetime-local" style="box-shadow:inset 0 0 0 2px var(--clay)"></div>
+            <p class="msg err" role="status">Pick a date and time.</p>
+          </div>
+          <div class="df"><button class="btn ghost" type="button">Not now</button><button class="btn primary" type="button">Schedule</button></div>
+        </div>
+        <ul class="lines"><li><span class="msg err">Couldn’t save. Try again.</span></li></ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Edit dialog (a planned session)</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><div><span class="eyebrow">Optics, week 3</span><h3 class="h2" style="margin-top:6px">Edit</h3></div><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <div class="form">
+            <div class="field"><label for="g-et">Name</label><input class="input" id="g-et" type="text" value="Optics, week 3"></div>
+            <div class="field"><label for="g-ea">Date and time</label><input class="input" id="g-ea" type="datetime-local" value="2026-12-20T21:55"></div>
+            <div class="field"><label for="g-eh">Host</label><input class="input" id="g-eh" type="search" value="meera@example.org"></div>
+          </div>
+          <div class="df"><button class="btn ghost" type="button">Not now</button><button class="btn primary" type="button">Save</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Cancel confirm</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Cancel this scheduled session?</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <p class="lede">“Optics, week 3” will not start, and the 3 invite links will say it was cancelled.</p>
+          <div class="df"><button class="btn ghost" type="button">Keep it</button><button class="btn danger" type="button">Cancel session</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Invite dialog</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Invite to Optics, week 3</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <div class="form">
+            <div class="row2"><div class="field"><label for="g-ie">Email</label><input class="input" id="g-ie" type="search" placeholder="Add people by name or email"></div><div class="field"><label for="g-ir">Role</label><select class="select" id="g-ir"><option>Operator</option><option>Moderator</option><option>Presenter</option></select></div></div>
+            <p class="help">An operator runs the show with you (two at most). A moderator looks after questions and notes. A presenter shows their screen and is not part of the crew. They sign in with this email and walk straight in.</p>
+            <label class="check"><input type="checkbox" checked>Email them the link</label>
+          </div>
+          <div class="df"><button class="btn ghost" type="button">Done</button><button class="btn primary" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-send"/></svg>Send invite</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Invite dialog: errors</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Invite to Optics, week 3</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <div class="form">
+            <div class="row2"><div class="field"><label for="g-ie2">Email</label><input class="input" id="g-ie2" type="search" style="box-shadow:inset 0 0 0 2px var(--clay)"></div><div class="field"><label for="g-ir2">Role</label><select class="select" id="g-ir2"><option>Moderator</option></select></div></div>
+            <p class="msg err" role="status">Type an email address.</p>
+          </div>
+          <div class="df"><button class="btn ghost" type="button">Done</button><button class="btn primary" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-send"/></svg>Send invite</button></div>
+        </div>
+        <ul class="lines"><li><span class="msg err">That does not look like an email address.</span></li><li><span class="msg err">Couldn’t invite. Try again.</span></li></ul>
+      </figure>
+      <figure class="fr wide"><figcaption class="cap">After Send invite: what the result says for each way the email went</figcaption>
+        <div class="frames" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+          <div class="result"><b>maya@zoho.com · Operator</b><span class="small" style="color:var(--ink-2)">Sent from ada@example.org to maya@zoho.com.</span><div class="linkrow"><input class="input" readonly value="https://greenroom.example/join/#i=7f3a…c21e" aria-label="Invite link"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button></div></div>
+          <div class="result"><b>priya@example.org · Moderator</b><span class="small" style="color:var(--ink-2)">Email sent to priya@example.org.</span><div class="linkrow"><input class="input" readonly value="https://greenroom.example/join/#i=91bd…0a4f" aria-label="Invite link"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button></div></div>
+          <div class="result"><b>ines@example.org · Moderator</b><span class="small" style="color:var(--ink-2)">The email did not go out. Copy the link and send it yourself.</span><div class="linkrow"><input class="input" readonly value="https://greenroom.example/join/#i=c02e…77d1" aria-label="Invite link"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button></div></div>
+          <div class="result"><b>jon@example.org · Moderator</b><span class="small" style="color:var(--ink-2)">Copy the link and send it yourself, or allow Greenroom to send invites from your Zoho Mail.</span><div class="linkrow"><input class="input" readonly value="https://greenroom.example/join/#i=3e8a…b512" aria-label="Invite link"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button><a class="btn sm" href="#">Allow Zoho Mail</a></div></div>
+          <div class="result"><b>raj@example.org · Moderator</b><span class="small" style="color:var(--ink-2)">Email is not set up on this server yet. Copy the link and send it yourself.</span><div class="linkrow"><input class="input" readonly value="https://greenroom.example/join/#i=5d71…e9c0" aria-label="Invite link"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button></div></div>
+          <div class="result"><b>asha@example.org · Presenter</b><span class="small" style="color:var(--ink-2)">Not emailed. Copy the link and send it yourself.</span><div class="linkrow"><input class="input" readonly value="https://greenroom.example/join/#i=a4c9…2f63" aria-label="Invite link"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button></div></div>
+        </div>
+        <p class="tiny">The link shows only right after it is made. If copying is blocked, the browser shows the link in a box to copy by hand.</p>
+      </figure>
+      <figure class="fr wide"><figcaption class="cap">Invite states, and what each row offers</figcaption>
+        <ul class="who" style="background:#fff">
+          <li class="pp"><span class="av sm a2" aria-hidden="true">M</span><div><b>meera@example.org</b><span class="tiny">Operator</span></div><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Joined</span><div class="pp-a"><button class="btn ghost xs icon" type="button" aria-label="More for meera@example.org (menu: Revoke)"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></li>
+          <li class="pp"><span class="av sm a4" aria-hidden="true">M</span><div><b>maya@zoho.com</b><span class="tiny">Operator</span></div><span class="chip">Sent</span><div class="pp-a"><button class="btn xs" type="button">Resend</button><button class="btn ghost xs icon" type="button" aria-label="More for maya@zoho.com (menu: Revoke)"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></li>
+          <li class="pp"><span class="av sm a5" aria-hidden="true">I</span><div><b>ines@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Email did not send</span><div class="pp-a"><button class="btn xs" type="button">Get a new link</button><button class="btn ghost xs icon" type="button" aria-label="More for ines@example.org (menu: Revoke)"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></li>
+          <li class="pp"><span class="av sm a4" aria-hidden="true">J</span><div><b>jon@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Email not sent</span><div class="pp-a"><button class="btn xs" type="button">Get a new link</button><button class="btn ghost xs icon" type="button" aria-label="More for jon@example.org (menu: Revoke)"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></li>
+          <li class="pp"><span class="av sm a6" aria-hidden="true">R</span><div><b>raj@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Email not set up</span><div class="pp-a"><button class="btn xs" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button><button class="btn ghost xs icon" type="button" aria-label="More for raj@example.org (menu: New link, Revoke)"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></li>
+          <li class="pp"><span class="av sm a5" aria-hidden="true">P</span><div><b>priya@example.org</b><span class="tiny">Moderator</span></div><span class="chip warn">Expired</span><div class="pp-a"><button class="btn ghost xs icon" type="button" aria-label="More for priya@example.org (menu: Revoke)"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></li>
+        </ul>
+        <p class="tiny">Copy link and New link show only when this page just made the link (raj, above). Waiting invites offer Resend, or Get a new link when the email didn’t go out. Every row can be revoked from its menu.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">A person’s menu</figcaption>
+        <div class="menu rmenu"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>New link</button><button type="button" class="danger"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Revoke</button></div>
+        <p class="tiny">On a phone the row’s own button (Copy link, Resend, Get a new link) moves into this menu.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Plan tags</figcaption>
+        <div class="paper" style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip live"><span class="dot live"></span>Live</span><span class="chip white">Scheduled</span><span class="chip warn">Expired</span><span class="chip">Ended</span><span class="chip">Cancelled</span></div>
+        <p class="tiny">A plan still planned seven days after its date says Expired. It can be edited or cancelled but not invited to.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">A plan with nobody invited</figcaption>
+        <p class="pl-none" style="background:#fff">Nobody invited yet. Invite the people who will run this with you.</p>
+        <p class="pl-none" style="background:#fff">Nobody was invited.</p>
+        <p class="tiny">The second line is for a plan that ended, was cancelled or expired.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Countdown words, next to the date (Sun 20 Dec, 9:30 PM now)</figcaption>
+        <ul class="lines">
+          <li><b class="num" style="color:var(--live)">Live now</b></li>
+          <li><b class="num">Starting soon</b><span class="tiny">within 10 minutes</span></li>
+          <li><b class="num">In 25 min</b><span class="tiny">Sun 20 Dec, 9:55 PM</span></li>
+          <li><b class="num">In 3 hours</b><span class="tiny">Mon 21 Dec, 12:30 AM</span></li>
+          <li><b class="num">Tomorrow, 11:30 PM</b><span class="tiny">Mon 21 Dec, 11:30 PM</span></li>
+          <li><b class="num">In 4 days</b><span class="tiny">Thu 24 Dec, 9:30 PM</span></li>
+          <li><b class="num">Due now</b><span class="tiny">under a minute late</span></li>
+          <li><b class="num">Due 20 min ago</b><span class="tiny">Sun 20 Dec, 9:10 PM</span></li>
+          <li><b class="num">Due 2 hours ago</b><span class="tiny">Sun 20 Dec, 7:30 PM</span></li>
+          <li><b class="num">Missed</b><span class="tiny">over 12 hours late</span></li>
+          <li><b class="num">Ended</b></li>
+          <li><b class="num">Cancelled</b></li>
+        </ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Scheduled toasts</figcaption>
+        <div class="toast" role="status">Session scheduled. Now invite your crew.</div>
+        <div class="toast" role="status">Link copied.</div>
+        <div class="toast" role="status">New link sent. The old one stopped working.</div>
+        <div class="toast" role="status">New link made. The old one stopped working.</div>
+        <div class="toast" role="status">Scheduled session cancelled. Its invite links stopped working.</div>
+        <div class="toast err" role="status">Couldn’t make a new link.</div>
+        <div class="toast err" role="status">Couldn’t withdraw it.</div>
+        <div class="toast err" role="status">Couldn’t cancel it.</div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ PEOPLE PICKER ============ -->
+  <section class="gsec" id="g-pf" aria-labelledby="h-pf">
+    <h2 class="h2" id="h-pf">People picker</h2>
+    <p class="small">The email box in Host and Invite: type a name or an address and pick someone. Arrow keys move, Enter or Tab picks, Esc closes.</p>
+    <div class="frames">
+      <figure class="fr"><figcaption class="cap">Focused, nothing typed: recent people</figcaption>
+        <div class="paper"><input class="input" type="search" aria-label="Email (example)" placeholder="Add people by name or email" style="box-shadow:inset 0 0 0 2px var(--deep)">
+          <ul class="pf-list static" role="listbox" aria-label="People (example)">
+            <li class="pf-row on" role="option" aria-selected="true"><span class="av sm a2">MI</span><span><b>Meera Iyer</b><small>meera@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option"><span class="av sm a1">TB</span><span><b>Tomas Berg</b><small>tomas@example.org</small></span><span class="chip">Recent</span></li>
+            <li class="pf-row" role="option"><span class="av sm a5">ID</span><span><b>Ines Duarte</b><small>ines@example.org</small></span><span class="chip">Recent</span></li>
+          </ul></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Focused, nobody recent yet: the hint</figcaption>
+        <div class="paper"><input class="input" type="search" aria-label="Email (example)" placeholder="Add people by name or email" style="box-shadow:inset 0 0 0 2px var(--deep)">
+          <ul class="pf-list static" role="listbox" aria-label="People (example)"><li class="pf-row hint" role="option" aria-disabled="true">Type a name to find someone in your organisation</li></ul></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Typing a name: people in your organisation</figcaption>
+        <div class="paper"><input class="input" type="search" aria-label="Email (example)" value="ma" style="box-shadow:inset 0 0 0 2px var(--deep)">
+          <ul class="pf-list static" role="listbox" aria-label="People (example)">
+            <li class="pf-row" role="option"><span class="av sm a4">MC</span><span><b>Maya Chen</b><small>maya.chen@example.org</small></span></li>
+            <li class="pf-row" role="option"><span class="av sm a6">MS</span><span><b>Mateo Silva</b><small>mateo@example.org</small></span></li>
+          </ul></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">A full address nobody suggested: Add</figcaption>
+        <div class="paper"><input class="input" type="search" aria-label="Email (example)" value="sam.k@studio.example" style="box-shadow:inset 0 0 0 2px var(--deep)">
+          <ul class="pf-list static" role="listbox" aria-label="People (example)"><li class="pf-row add on" role="option" aria-selected="true"><span class="plus"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg></span><span><b>Add sam.k@studio.example</b></span></li></ul></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">WorkDrive not connected: connect to search</figcaption>
+        <div class="paper"><input class="input" type="search" aria-label="Email (example)" value="lena" style="box-shadow:inset 0 0 0 2px var(--deep)">
+          <ul class="pf-list static" role="listbox" aria-label="People (example)"><li class="pf-row connect" role="option"><a href="account.html#connections" target="_blank" rel="noopener">Connect WorkDrive to search your organisation</a></li></ul></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">WorkDrive needs a new sign-in: reconnect</figcaption>
+        <div class="paper"><input class="input" type="search" aria-label="Email (example)" value="lena" style="box-shadow:inset 0 0 0 2px var(--deep)">
+          <ul class="pf-list static" role="listbox" aria-label="People (example)"><li class="pf-row" role="option"><span class="av sm a2">MI</span><span><b>Meera Iyer</b><small>meera@example.org</small></span><span class="chip">Recent</span></li><li class="pf-row connect" role="option"><a href="account.html#connections" target="_blank" rel="noopener">Reconnect WorkDrive to search your organisation</a></li></ul></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Several people in one box: chips (the same box used in Share)</figcaption>
+        <div class="paper"><div class="pf-box"><span class="pf-chip" title="asha@example.org">Asha Rao<button type="button" aria-label="Remove asha@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-x"/></svg></button></span><span class="pf-chip" title="ben@example.org">ben@example.org<button type="button" aria-label="Remove ben@example.org"><svg class="ic s" aria-hidden="true"><use href="#i-x"/></svg></button></span><input type="search" aria-label="Add people (example)" placeholder="Add people by name or email"></div></div>
+        <p class="tiny">A comma, space or new line turns a finished address into a chip. Backspace in an empty box removes the last chip. Text that is not an email stays in the box to fix.</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ ACCOUNT ============ -->
+  <section class="gsec" id="g-acct" aria-labelledby="h-acct">
+    <h2 class="h2" id="h-acct">Account</h2>
+    <p class="small">Signed-in Macs and Connections, in every state.</p>
+    <div class="frames">
+      <figure class="fr"><figcaption class="cap">Signed-in Macs: this device and another</figcaption>
+        <ul class="macs">
+          <li class="mac"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg></span><div class="grow"><b>Ada’s MacBook Pro</b><span class="small">Last used today</span></div><span class="chip green">This device</span><button class="btn sm" type="button">Remove</button></li>
+          <li class="mac"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg></span><div class="grow"><b>Studio Mac mini</b><span class="small">Never used</span></div><button class="btn sm" type="button">Remove</button></li>
+        </ul>
+        <p class="anote">A removed Mac is signed out the next time it connects.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Signed-in Macs: loading, none, couldn’t load</figcaption>
+        <ul class="lines">
+          <li><span class="small">Loading…</span></li>
+          <li><span class="small">No Mac is signed in. In Greenroom on your Mac, open Settings, Account, then Sign in.</span></li>
+          <li><span class="small">Couldn’t load your Macs. Reload to try again.</span></li>
+        </ul>
+        <div class="toast" role="status">Studio Mac mini was removed.</div>
+        <div class="toast err" role="status">Couldn’t remove it. Try again.</div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">WorkDrive: connected, invites go from your Zoho Mail</figcaption>
+        <section class="card conn" aria-label="WorkDrive (example)">
+          <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg></span><div class="grow"><h3 class="h3">WorkDrive</h3><p class="tiny">Zoho WorkDrive · IN · since 11 Dec 2026, 21:30</p></div><span class="chip green"><span class="dot"></span>Connected</span></div>
+          <div class="sub"><div class="grow"><b>Send invites from my Zoho Mail</b><span class="small">Crew invites and host emails go out from your own address.</span></div><span class="chip green">On</span></div>
+          <div class="crow"><button class="btn sm" type="button">Disconnect</button></div>
+        </section>
+      </figure>
+      <figure class="fr"><figcaption class="cap">WorkDrive: not connected</figcaption>
+        <section class="card conn" aria-label="WorkDrive (example)">
+          <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg></span><div class="grow"><h3 class="h3">WorkDrive</h3></div><span class="chip warn"><span class="dot off"></span>Not connected</span></div>
+          <p class="blurb">Sessions you share with Can edit are kept in your own WorkDrive, and only the people you share with can get to them.</p>
+          <div class="crow"><button class="btn primary" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>Connect WorkDrive</button></div>
+        </section>
+        <p class="tiny">Connect opens Zoho in a new tab; the card updates by itself once you come back connected.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">WorkDrive: not set up on the server</figcaption>
+        <section class="card conn" aria-label="WorkDrive (example)">
+          <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg></span><div class="grow"><h3 class="h3">WorkDrive</h3></div><span class="chip warn"><span class="dot off"></span>Not set up on the server</span></div>
+          <p class="blurb">WorkDrive isn’t set up on the server yet.</p>
+        </section>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Zoom: your own app not saved yet (form open)</figcaption>
+        <section class="card conn" aria-label="Zoom (example)">
+          <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></span><div class="grow"><h3 class="h3">Zoom</h3></div><span class="chip"><span class="dot off"></span>Coming soon</span></div>
+          <div class="crow"><button class="btn sm" type="button" disabled>Sign in with Zoom</button><span class="small">Coming soon: waiting for Zoom’s review</span></div>
+          <p class="small">Paste your Zoom app’s details here, or set them up in the Greenroom Mac app.</p>
+          <div class="oform open">
+            <div class="field"><label for="g-z1">Meeting app: Client ID</label><input class="input" id="g-z1" type="text"></div>
+            <div class="field"><label for="g-z2">Meeting app: Client Secret</label><input class="input" id="g-z2" type="password"></div>
+            <div class="field"><label for="g-z3">Hosting app: Account ID</label><input class="input" id="g-z3" type="text"></div>
+            <div class="field"><label for="g-z4">Hosting app: Client ID</label><input class="input" id="g-z4" type="text"></div>
+            <div class="field"><label for="g-z5">Hosting app: Client Secret</label><input class="input" id="g-z5" type="password"></div>
+            <div class="ofoot"><button class="btn sm primary" type="button">Save</button></div>
+          </div>
+        </section>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Zoom: saved, folded to one line</figcaption>
+        <section class="card conn" aria-label="Zoom (example)">
+          <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></span><div class="grow"><h3 class="h3">Zoom</h3></div><span class="chip green"><span class="dot"></span>Your own app is saved</span></div>
+          <details class="own"><summary>Your own Zoom app <span class="chip green">5 of 5 saved</span><span class="small">Edit details</span></summary><div class="oform"><p class="small">The IDs and secrets open here.</p></div></details>
+        </section>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Secret fields: saved, replacing, to be removed</figcaption>
+        <div class="paper oform open" style="padding:14px">
+          <div class="field"><span class="flabel">Meeting app: Client Secret</span><div class="saved"><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Saved</span><button class="btn sm" type="button">Replace</button><button class="btn sm ghost" type="button">Remove</button></div></div>
+          <div class="field"><label for="g-rs">Hosting app: Client Secret</label><input class="input" id="g-rs" type="password" placeholder="Paste the new secret"></div>
+          <div class="field"><span class="flabel">Google OAuth client secret</span><p class="removed">Will be removed when you save.</p></div>
+          <div class="ofoot"><button class="btn sm primary" type="button">Save</button><button class="btn sm ghost danger" type="button">Remove my app</button><span class="small">3 of 5 saved</span></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">YouTube: coming soon, own app folded</figcaption>
+        <section class="card conn" aria-label="YouTube (example)">
+          <div class="chead"><span class="tile" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg></span><div class="grow"><h3 class="h3">YouTube</h3></div><span class="chip"><span class="dot off"></span>Coming soon</span></div>
+          <p class="blurb">Coming soon: connect from the Mac app for now. Uploads use the YouTube sign-in on your Mac.</p>
+          <div class="crow"><button class="btn sm" type="button" disabled>Connect YouTube</button><span class="small">Coming soon: connect from the Mac app for now</span></div>
+          <details class="own"><summary>Use your own app</summary><div class="oform"><p class="small">Google OAuth client ID and secret.</p></div></details>
+        </section>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Connections: notes that replace the form</figcaption>
+        <ul class="lines">
+          <li><span class="small">Couldn’t load your connections. Reload to try again.</span></li>
+          <li><span class="small">Saving your own app isn’t set up on the server yet.</span></li>
+          <li><span class="small">The saved details can’t be read any more. Save them again.</span></li>
+          <li><span class="small">Loading…</span></li>
+        </ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Account toasts</figcaption>
+        <div class="toast" role="status">Saved to your Greenroom account.</div>
+        <div class="toast" role="status">Nothing to save.</div>
+        <div class="toast" role="status">Your app was removed from your account.</div>
+        <div class="toast" role="status">WorkDrive was disconnected.</div>
+        <div class="toast err" role="status">Couldn’t save. Try again.</div>
+        <div class="toast err" role="status">Couldn’t remove it. Try again.</div>
+        <div class="toast err" role="status">Couldn’t disconnect. Try again.</div>
+        <div class="toast err" role="status">Couldn’t start. Try again.</div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ RECENTLY DELETED ============ -->
+  <section class="gsec" id="g-bin" aria-labelledby="h-bin">
+    <h2 class="h2" id="h-bin">Recently deleted</h2>
+    <p class="small">Restore, Delete now, and the day each session goes for good.</p>
+    <div class="frames">
+      <figure class="fr"><figcaption class="cap">Empty: nothing deleted</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></div><h3 class="h3">Nothing deleted</h3><p>A session you delete moves here for 30 days.</p><a class="btn" href="sessions.html">Back to Sessions</a></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Error: couldn’t load Recently deleted</figcaption>
+        <div class="empty"><div class="art"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></div><h3 class="h3">Couldn’t load Recently deleted</h3><p>Check your connection, then try again.</p><button class="btn" type="button">Reload</button></div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">The day it goes, as it gets close</figcaption>
+        <ul class="lines">
+          <li><span class="small num">Deletes on 16 Jan 2027</span></li>
+          <li><span class="small num" style="color:var(--clay);font-weight:600">Deletes on 24 Dec 2026 (in 4 days)</span></li>
+          <li><span class="small num" style="color:var(--clay);font-weight:600">Deletes on 21 Dec 2026 (today or tomorrow)</span></li>
+        </ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Delete now confirm</figcaption>
+        <div class="dialog" style="position:static;max-height:none;height:auto">
+          <div class="dh"><h3 class="h2">Delete now?</h3><button class="btn ghost icon" type="button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+          <p class="lede">Delete this session for good? Its recording, questions, notes and chat are removed now, on every Mac too. This cannot be undone.</p>
+          <div class="df"><button class="btn" type="button">Cancel</button><button class="btn danger" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg>Delete for good</button></div>
+        </div>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Delete now: answers under the buttons</figcaption>
+        <ul class="lines">
+          <li><span class="msg err">The cloud copy could not be removed yet. Try again in a moment.</span></li>
+          <li><span class="msg err">This session is already gone.</span></li>
+          <li><span class="msg err">Couldn’t delete. Check your connection and try again.</span></li>
+        </ul>
+        <p class="tiny">“Already gone” also takes the row off the list.</p>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Recently deleted toasts</figcaption>
+        <div class="toast" role="status">“Offsite recap: draft cut” is back in Sessions.</div>
+        <div class="toast" role="status">Deleted for good.</div>
+        <div class="toast err" role="status">Couldn’t restore. Check your connection and try again.</div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ CLOUD BADGES ============ -->
+  <section class="gsec" id="g-cloud" aria-labelledby="h-cloud">
+    <h2 class="h2" id="h-cloud">Cloud badges</h2>
+    <p class="small">The cloud copy of a session in words and an icon, so colour is never the only signal. Hover shows the hint.</p>
+    <div class="frames">
+      <figure class="fr"><figcaption class="cap">A copy is in the cloud</figcaption>
+        <ul class="lines">
+          <li><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud</span></li>
+          <li><span class="chip green" title="The Mac app is uploading this session. Keep it open until it finishes."><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud · Updating 42%</span><span class="tiny">a new version is on its way</span></li>
+          <li><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud · Updating</span></li>
+          <li><span class="chip warn" title="Open the Mac app to try again."><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>In the cloud · Update canceled</span></li>
+          <li><span class="chip warn" title="Open the Mac app to try again."><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>In the cloud · Update didn’t finish</span></li>
+        </ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">Not in the cloud yet</figcaption>
+        <ul class="lines">
+          <li><span class="chip" title="The Mac app is uploading this session. Keep it open until it finishes."><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Uploading 42%</span></li>
+          <li><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Uploading</span></li>
+          <li><span class="chip" title="The Mac app has not started the upload yet."><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Waiting for the Mac app to start uploading</span></li>
+          <li><span class="chip warn" title="Open the Mac app to try again."><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Upload canceled</span></li>
+          <li><span class="chip warn" title="Open the Mac app to try again."><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Upload didn’t finish</span></li>
+        </ul>
+      </figure>
+      <figure class="fr"><figcaption class="cap">What sits next to the badge in a row</figcaption>
+        <ul class="lines">
+          <li><span class="num">6 pieces of feedback, 9 questions</span></li>
+          <li><span>Saved from the Mac app</span></li>
+          <li><span>Video added</span></li>
+          <li><span>No video yet</span></li>
+          <li><span class="num">3 versions</span><span class="num">Shared with 3</span></li>
+          <li><span>Only you</span></li>
+        </ul>
+      </figure>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span class="small">Sample data. Every frame is static.</span>
+    <span class="small" style="display:flex;gap:18px"><a href="sessions.html">Sessions</a><a href="scheduled.html">Scheduled</a><a href="account.html">Account</a></span>
+  </footer>
+</main>
+
+<div class="mockbar" aria-label="Mock navigation">Library states<a href="index.html">All mocks</a><a href="sessions.html">Sessions</a></div>
+</body>
+</html>

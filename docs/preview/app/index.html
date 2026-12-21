@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Greenroom web app redesign: main mocks</title>
+<meta name="claude:search" content="An overview of a redesign of the Greenroom web app, with links to four mock screens and a summary of the new colours, type, icons and controls. White page with warm earthy cards in the style of the Greenroom website.">
+<link rel="stylesheet" href="gr.css">
+<style>
+.hd{padding:56px 0 10px;text-align:center}
+.hd .display{margin:14px auto 12px;max-width:16ch}
+.hd .lead{max-width:56ch;margin:0 auto}
+.mocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:40px}
+.mk{position:relative;border-radius:var(--r-xl);padding:28px;min-height:300px;display:flex;flex-direction:column;gap:14px;overflow:hidden;transition:transform .35s var(--ease),box-shadow .35s}
+.mk:hover{transform:translateY(-3px);box-shadow:0 40px 80px -40px rgba(92,54,22,.5)}
+.mk .n{font-size:13px;font-weight:600;color:rgba(60,34,14,.62)}
+.mk h2{font-size:clamp(26px,2.6vw,36px);line-height:1.05;letter-spacing:-.03em;font-weight:560}
+.mk ul{margin:0;padding-left:18px;font-size:14.5px;color:rgba(42,28,16,.78);line-height:1.6}
+.mk .go{margin-top:auto;display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:14.5px;color:var(--deep)}
+.sys{margin-top:64px}
+.sysg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.sw-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.swc{border-radius:18px;height:84px;padding:10px;display:flex;flex-direction:column;justify-content:flex-end;font-size:12px;font-weight:600}
+.swc span{font-weight:500;opacity:.75}
+.icons{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.icons span{display:grid;place-items:center;height:52px;border-radius:14px;background:#fff;color:var(--ink)}
+.spec{display:grid;gap:10px}
+.spec div{display:flex;align-items:baseline;gap:14px}
+.spec small{width:90px;flex:none;font-size:12px;color:var(--mute)}
+.notes{margin-top:20px;display:grid;gap:8px;font-size:14.5px;color:var(--ink-2)}
+@media(max-width:860px){.mocks,.sysg{grid-template-columns:1fr}.icons{grid-template-columns:repeat(6,1fr)}.sw-row{grid-template-columns:repeat(3,1fr)}}
+.roles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.role{border-radius:var(--r-l);padding:22px;display:flex;flex-direction:column;gap:10px}
+.role .ic{width:28px;height:28px}
+.role h3{font-size:22px;font-weight:580;letter-spacing:-.025em;line-height:1.1}
+.role p{font-size:14.5px;line-height:1.5}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:16px;counter-reset:f}
+.flow li{list-style:none;background:var(--sand);border-radius:20px;padding:16px;font-size:14px;line-height:1.45;position:relative}
+.flow li b{display:block;font-size:12.5px;color:var(--clay);font-weight:650;margin-bottom:6px}
+.dec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;margin-top:8px;padding:0;list-style:none;counter-reset:d}
+.dec li{counter-increment:d;display:grid;grid-template-columns:34px 1fr;gap:12px;padding:16px 0;border-top:1px solid var(--line)}
+.dec li::before{content:counter(d);width:30px;height:30px;border-radius:50%;background:var(--deep);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:650}
+.dec b{display:block;font-size:16px;font-weight:620;letter-spacing:-.01em;margin-bottom:4px}
+.dec p{font-size:14.5px;color:var(--ink-2)}
+.dec em{font-style:normal;font-size:12px;font-weight:650;color:var(--ink);background:var(--wheat);border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:2px}
+.phones{display:flex;gap:28px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.phf{margin:0;width:340px;max-width:100%}
+.phf .dev{border-radius:50px;background:#121512;padding:10px;box-shadow:0 50px 90px -40px rgba(92,54,22,.55)}
+.phf iframe{display:block;width:100%;height:700px;border:0;border-radius:40px;background:#fff}
+.phf figcaption{text-align:center;margin-top:12px;font-size:14px;font-weight:600}
+.phf figcaption a{color:var(--deep)}
+@media(max-width:860px){.roles,.dec{grid-template-columns:1fr}.flow{grid-template-columns:1fr}}
+.grps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.grp{border-radius:var(--r-l);padding:20px}
+.grp h3{font-size:20px;font-weight:600;letter-spacing:-.02em;margin-bottom:10px}
+.grp ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.grp li{display:flex;gap:6px;align-items:stretch}
+.sl{flex:1;display:grid;gap:2px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.62)}
+.sl:hover,.pl:hover{background:#fff}
+.sl b{font-size:14.5px;font-weight:620}.sl span{font-size:12.5px;color:rgba(42,28,16,.74)}
+.pl{display:flex;align-items:center;gap:5px;padding:0 12px;border-radius:14px;background:rgba(255,255,255,.4);font-size:12.5px;font-weight:600;color:var(--deep)}
+@media(max-width:1100px){.grps{grid-template-columns:1fr 1fr}}
+@media(max-width:860px){.grps{grid-template-columns:1fr}.pl{display:none}}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="top"><div class="in"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></span><span class="chip" style="margin-left:auto">Web app · redesign, round 3</span></div></header>
+<main class="wrap">
+  <section class="hd">
+    <span class="eyebrow">Greenroom on the web</span>
+    <h1 class="display">The web app, rebuilt in the website's style.</h1>
+    <p class="lead">Every web view, drawn from scratch with the same features as today, for the Mac and for phones in Safari. Start with the four main screens, then see every page, the decisions and the phone versions below.</p>
+  </section>
+
+  <div class="mocks">
+    <a class="mk t-honey tinted" href="home.html">
+      <span class="n">01 · Signed-in web app</span>
+      <h2>Home</h2>
+      <ul><li>Floating pill navigation, like the website</li><li>Join with a six-digit code, in a warm card</li><li>Upcoming with countdowns and crew invites</li><li>Recent and shared sessions as photo cards</li></ul>
+      <span class="go">Open Home<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></span>
+    </a>
+    <a class="mk t-sage tinted" href="session.html">
+      <span class="n">02 · After the session</span>
+      <h2>Session page</h2>
+      <ul><li>Big player, actions in one row</li><li>Questions, feedback, clips, messages and reactions in one side feed</li><li>WorkDrive copy, renders and versions as cards</li><li>Share dialog and YouTube upload open from the header</li></ul>
+      <span class="go">Open the session page<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></span>
+    </a>
+    <a class="mk t-wheat tinted" href="crew.html">
+      <span class="n">03 · During the session</span>
+      <h2>Crew console</h2>
+      <ul><li>Operator's Stage page, with the program picture up top</li><li>Recording control always in the corner</li><li>Layout, on-screen slides and room settings side by side</li><li>A presenter asking to join shows as a banner</li></ul>
+      <span class="go">Open the crew console<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></span>
+    </a>
+    <a class="mk t-terra tinted" href="ask.html">
+      <span class="n">04 · The audience</span>
+      <h2>Ask a question</h2>
+      <ul><li>Join with the code or a QR scan, name optional</li><li>Quick reactions</li><li>Ask, vote, see what's on screen and your reply</li></ul>
+      <span class="go">Open the phone screens<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></span>
+    </a>
+  </div>
+
+  <section class="sys" aria-labelledby="all-h">
+    <span class="eyebrow">Every screen</span>
+    <h2 class="h1" id="all-h" style="margin:10px 0 8px">All 25 pages, Mac and iPhone</h2>
+    <p class="lead" style="max-width:62ch">Every view of the web app, plus a gallery of every card, dialog and state for each area. Open one full size for the Mac, or tap Phone to see it at iPhone size inside Safari.</p>
+    <div class="grps"><section class="grp t-honey tinted"><h3>Signed-in web app</h3><ul><li><a class="sl" href="home.html"><b>Home</b><span>Live now, join with a code, upcoming, recent and shared</span></a><a class="pl" href="phone.html#home" aria-label="Home at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="sessions.html"><b>Sessions</b><span>Live now, upcoming, search, sort, rename and delete</span></a><a class="pl" href="phone.html#sessions" aria-label="Sessions at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="session.html"><b>Session page</b><span>Player, feed, cloud copy, renders, versions, share, YouTube</span></a><a class="pl" href="phone.html#session" aria-label="Session page at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="shared.html"><b>Shared with me</b><span>Sessions others shared, with your access</span></a><a class="pl" href="phone.html#shared" aria-label="Shared with me at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="scheduled.html"><b>Scheduled</b><span>Plans, crew invites and their email states</span></a><a class="pl" href="phone.html#scheduled" aria-label="Scheduled at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="account.html"><b>Account</b><span>Profile, signed-in Macs, Zoom, YouTube and WorkDrive</span></a><a class="pl" href="phone.html#account" aria-label="Account at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="deleted.html"><b>Recently deleted</b><span>Restore within 30 days, or delete now</span></a><a class="pl" href="phone.html#deleted" aria-label="Recently deleted at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="app-states.html"><b>States: Home and Session</b><span>Every dialog, video state, YouTube step and error</span></a><a class="pl" href="phone.html#app-states" aria-label="States: Home and Session at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="library-states.html"><b>States: library</b><span>Menus, dialogs, empty, loading and error states</span></a><a class="pl" href="phone.html#library-states" aria-label="States: library at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li></ul></section><section class="grp t-sage tinted"><h3>Crew console</h3><ul><li><a class="sl" href="crew.html"><b>Stage</b><span>The operator’s live view and room settings</span></a><a class="pl" href="phone.html#crew" aria-label="Stage at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="crew-questions.html"><b>Questions</b><span>Queue, on-screen question, replies, shortcuts</span></a><a class="pl" href="phone.html#crew-questions" aria-label="Questions at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="crew-feedback.html"><b>Feedback</b><span>Notes pinned to the take, reactions</span></a><a class="pl" href="phone.html#crew-feedback" aria-label="Feedback at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="crew-messages.html"><b>Messages</b><span>Private one-to-one chats</span></a><a class="pl" href="phone.html#crew-messages" aria-label="Messages at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="crew-team.html"><b>Crew</b><span>Who’s here, roles and seats</span></a><a class="pl" href="phone.html#crew-team" aria-label="Crew at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="crew-mod.html"><b>Overview</b><span>The moderator’s home</span></a><a class="pl" href="phone.html#crew-mod" aria-label="Overview at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="crew-states.html"><b>States: crew console</b><span>Joining, end screens, banners and every dialog</span></a><a class="pl" href="phone.html#crew-states" aria-label="States: crew console at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li></ul></section><section class="grp t-wheat tinted"><h3>Joining and presenting</h3><ul><li><a class="sl" href="code.html"><b>Code entry</b><span>“What brings you here?” and the six boxes</span></a><a class="pl" href="phone.html#code" aria-label="Code entry at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="ask.html"><b>Ask a question</b><span>The audience’s phone</span></a><a class="pl" href="phone.html#ask" aria-label="Ask a question at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="signin.html"><b>Sign in</b><span>Zoho or Google</span></a><a class="pl" href="phone.html#signin" aria-label="Sign in at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="link.html"><b>Link this Mac</b><span>Connect the Mac app to your account</span></a><a class="pl" href="phone.html#link" aria-label="Link this Mac at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="join.html"><b>Crew invite</b><span>Opening an operator or moderator invite</span></a><a class="pl" href="phone.html#join" aria-label="Crew invite at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="present.html"><b>Presenter setup</b><span>From code to “You’re live”, step by step</span></a><a class="pl" href="phone.html#present" aria-label="Presenter setup at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="room.html"><b>Room screen</b><span>Question card, join card, title card</span></a><a class="pl" href="phone.html#room" aria-label="Room screen at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="hop.html"><b>Hop device</b><span>A laptop showing the Mac’s picture</span></a><a class="pl" href="phone.html#hop" aria-label="Hop device at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li><li><a class="sl" href="entry-states.html"><b>States: joining and presenting</b><span>Every error, wait and end screen</span></a><a class="pl" href="phone.html#entry-states" aria-label="States: joining and presenting at phone size"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Phone</a></li></ul></section></div>
+    <p style="margin-top:16px"><a class="btn primary" href="phone.html">Open the phone view</a></p>
+  </section>
+
+  <section class="sys" aria-labelledby="ux-h">
+    <span class="eyebrow">Round 3</span>
+    <h2 class="h1" id="ux-h" style="margin:10px 0 8px">What each device is for</h2>
+    <p class="lead" style="max-width:62ch;margin-bottom:22px">The Mac runs the show, a computer's browser looks back and passes it on, and a phone is for the moment itself. Every screen is laid out around that.</p>
+    <div class="roles">
+      <div class="role t-sage tinted"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg><h3>The Mac app runs and makes</h3><p>Runs every session, records, makes sections and versions, edits and exports. Downloads happen here too. The web never pretends to be an editor.</p></div>
+      <div class="role t-wheat tinted"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg><h3>The web looks back and passes it on</h3><p>Watch a session, read its questions and feedback, share it, send it to YouTube, plan the next one, and sit in the crew seat with a full console.</p></div>
+      <div class="role t-terra tinted"><svg class="ic" aria-hidden="true"><use href="#i-hand"/></svg><h3>A phone is for the moment</h3><p>Join with a code, ask and react, see what's live, look after questions as crew, and pause or start the recording without walking to the Mac.</p></div>
+    </div>
+
+    <h3 class="h2" style="margin-top:40px">How a Mac user moves between the app and the web</h3>
+    <ol class="flow">
+      <li><b>1 · Link</b>Sign in on the Mac. The browser opens “Link this Mac” and the Mac appears under Signed-in Macs.</li>
+      <li><b>2 · Run</b>Start the session on the Mac. It shows as Live at the top of web Home, and the crew opens the console from there.</li>
+      <li><b>3 · Look back</b>When it ends, it lands in Recent sessions with its video, feedback, questions and clips.</li>
+      <li><b>4 · Pass it on</b>Share it, or only some sections, and upload it to YouTube, all from the web.</li>
+      <li><b>5 · Back to the Mac</b>“Edit in Greenroom” opens it in the Mac app. New versions and renders come back to the session page.</li>
+    </ol>
+
+    <h3 class="h2" style="margin-top:40px">The decisions</h3>
+    <ol class="dec">
+      <li><div><b>The Mac makes, the web shows</b><p>Anything that edits hands off to the Mac app with one button. On a phone that button becomes a quiet line with Copy link, since editing needs a Mac.</p></div></li>
+      <li><div><b>What's live comes first<em>Moved</em></b><p>Home opens with any session running right now, with Open console or Join as crew. Today this is only on the Sessions page.</p></div></li>
+      <li><div><b>On a phone, the code box comes first</b><p>Most people who open Greenroom on a phone are there to join, so the join card sits at the top and the photo greeting steps aside.</p></div></li>
+      <li><div><b>It's a website on a phone</b><p>No app-style tab bar at the bottom, where Safari keeps its own toolbar. The pages sit behind a menu button, like the website's, and every screen has its own link, so Back and sharing work.</p></div></li>
+      <li><div><b>One main action per phone screen</b><p>The session page keeps Share in view. Upload to YouTube, WorkDrive, Rename and Delete live in one small menu.</p></div></li>
+      <li><div><b>The video stays in view</b><p>On a phone the session's video sticks to the top while you scroll the questions and feedback. Tapping a time jumps the video there.</p></div></li>
+      <li><div><b>Activity first, details on request</b><p>On a phone, questions, feedback and clips get the screen. The WorkDrive copy, renders and versions sit behind Video details.</p></div></li>
+      <li><div><b>Recording control stays at the top</b><p>In the crew console on a phone, the recording status and Pause stay in the sticky top bar, with the pages as a row of pills under it. Nothing is pinned to the bottom of the screen. Stopping still asks for a one-second hold.</p></div></li>
+      <li><div><b>The show and the room split on a phone</b><p>The crew console has Show and Room settings as two tabs, so the program picture and the switches never fight for space.</p></div></li>
+      <li><div><b>Dialogs open full screen</b><p>On a phone, Share and Upload to YouTube open full screen with Close and the title at the top, like a page. Menus stay small dropdowns.</p></div></li>
+      <li><div><b>Typing stays in the page</b><p>On the ask page the question box sits in the normal page above the questions, so Safari's keyboard and toolbar never cover it. Fields use 16px text so Safari doesn't zoom in.</p></div></li>
+      <li><div><b>Big screens keep the keyboard</b><p>On a computer, / searches sessions and the crew console's question shortcuts stay. Panels sit side by side instead of stacking.</p></div></li>
+      <li><div><b>Use what the browser already does</b><p>Native pickers for dates, files and choices, the browser's camera for scanning a QR code, and real links you can long-press to open in a new tab. Nothing scrolls sideways except small rows of pills.</p></div></li>
+    </ol>
+  </section>
+
+  <section class="sys" aria-labelledby="ph-h">
+    <span class="eyebrow">On a phone</span>
+    <h2 class="h1" id="ph-h" style="margin:10px 0 8px">The same pages at phone size</h2>
+    <p class="lead" style="max-width:62ch">These are the real pages at phone width, as they'd sit in Safari, not pictures, so you can scroll and tap them. Open the links on your phone for the real feel.</p>
+    <div class="phones">
+      <figure class="phf"><div class="dev"><iframe src="home.html#phone" title="Home at phone size" loading="lazy"></iframe></div><figcaption><a href="home.html">Home</a></figcaption></figure>
+      <figure class="phf"><div class="dev"><iframe src="session.html#phone" title="Session page at phone size" loading="lazy"></iframe></div><figcaption><a href="session.html">Session page</a></figcaption></figure>
+      <figure class="phf"><div class="dev"><iframe src="crew.html#phone" title="Crew console at phone size" loading="lazy"></iframe></div><figcaption><a href="crew.html">Crew console</a></figcaption></figure>
+    </div>
+    <p class="small" style="text-align:center;margin-top:16px">Every other page is in the <a href="phone.html" style="color:var(--deep);font-weight:600">phone view</a>, inside a Safari frame.</p>
+  </section>
+
+  <section class="sys" aria-labelledby="sys-h">
+    <div class="sec-h"><h2 class="h2" id="sys-h">The system behind them</h2></div>
+    <div class="sysg">
+      <div class="panel" style="padding:24px">
+        <h3 class="h3" style="margin-bottom:14px">Colour</h3>
+        <div class="sw-row">
+          <div class="swc" style="background:var(--deep);color:#fff">Deep green<span>Actions</span></div>
+          <div class="swc" style="background:var(--lime);color:var(--ink)">Lime<span>Live, on</span></div>
+          <div class="swc" style="background:var(--ink);color:#fff">Ink<span>Text</span></div>
+          <div class="swc" style="background:#fff;box-shadow:inset 0 0 0 1px var(--line)">White<span>Ground</span></div>
+          <div class="swc" style="background:var(--sand-2)">Sand<span>Panels</span></div>
+          <div class="swc t-honey">Honey</div><div class="swc t-sage">Sage</div><div class="swc t-wheat">Wheat</div><div class="swc t-terra">Terracotta</div><div class="swc t-oat">Oat</div>
+        </div>
+        <p class="small" style="margin-top:12px">Kept tight so the brand stays strong: deep green leads, lime is its partner from the logo, and the earthy tints from the website are accents that mark what kind of thing a card is. Red appears only for recording and delete.</p>
+      </div>
+      <div class="panel" style="padding:24px">
+        <h3 class="h3" style="margin-bottom:14px">Type: Mona Sans</h3>
+        <div class="spec">
+          <div><small>Display 60</small><span style="font-size:40px;font-weight:560;letter-spacing:-.04em;line-height:1">Run the show.</span></div>
+          <div><small>Title 44</small><span style="font-size:28px;font-weight:560;letter-spacing:-.035em">Launch keynote edit</span></div>
+          <div><small>Heading 22</small><span style="font-size:20px;font-weight:600;letter-spacing:-.02em">Recent sessions</span></div>
+          <div><small>Body 15</small><span>Type the six-digit code shown in Greenroom.</span></div>
+          <div><small>Label 13</small><span class="eyebrow">Live questions</span></div>
+        </div>
+      </div>
+      <div class="panel" style="padding:24px">
+        <h3 class="h3" style="margin-bottom:14px">Icons, drawn new</h3>
+        <div class="icons">
+          <span><svg class="ic l" aria-label="Home" role="img"><use href="#i-home"/></svg></span><span><svg class="ic l" aria-label="Sessions" role="img"><use href="#i-sessions"/></svg></span><span><svg class="ic l" aria-label="Scheduled" role="img"><use href="#i-calendar"/></svg></span><span><svg class="ic l" aria-label="Shared" role="img"><use href="#i-shared"/></svg></span><span><svg class="ic l" aria-label="Share" role="img"><use href="#i-share"/></svg></span><span><svg class="ic l" aria-label="YouTube" role="img"><use href="#i-youtube"/></svg></span><span><svg class="ic l" aria-label="Cloud" role="img"><use href="#i-cloud"/></svg></span><span><svg class="ic l" aria-label="Feedback" role="img"><use href="#i-feedback"/></svg></span>
+          <span><svg class="ic l" aria-label="Question" role="img"><use href="#i-question"/></svg></span><span><svg class="ic l" aria-label="Clip" role="img"><use href="#i-scissors"/></svg></span><span><svg class="ic l" aria-label="Versions" role="img"><use href="#i-layers"/></svg></span><span><svg class="ic l" aria-label="Screen" role="img"><use href="#i-screen"/></svg></span><span><svg class="ic l" aria-label="Camera" role="img"><use href="#i-camera"/></svg></span><span><svg class="ic l" aria-label="Microphone" role="img"><use href="#i-mic"/></svg></span><span><svg class="ic l" aria-label="QR code" role="img"><use href="#i-qr"/></svg></span><span><svg class="ic l" aria-label="Reactions" role="img"><use href="#i-smile"/></svg></span>
+        </div>
+      </div>
+      <div class="panel" style="padding:24px">
+        <h3 class="h3" style="margin-bottom:14px">Controls</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn primary">Edit in Greenroom</button><button class="btn">Share</button><button class="btn ghost">Cancel</button><button class="btn ghost danger">Delete</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px">
+          <span class="chip live"><span class="dot live"></span>Live now</span><span class="chip green">In the cloud</span><span class="chip warn">Uploading 42%</span><span class="chip">Can view</span>
+        </div>
+        <div style="display:flex;gap:14px;align-items:center;margin-top:14px"><button class="sw" aria-checked="true" aria-label="Example switch, on"></button><button class="sw" aria-checked="false" aria-label="Example switch, off"></button><div class="seg" role="tablist" aria-label="Example"><button role="tab" aria-selected="true">Top</button><button role="tab" aria-selected="false" tabindex="-1">New</button></div></div>
+      </div>
+    </div>
+    <div class="notes">
+      <p>Every feature on these pages is what the code on the crew-v2 branch does today. Nothing was added or taken away; only where it sits and how it looks changed, plus Live now moving to the top of Home.</p>
+      <p>Recording sessions show as Studio, to match the website and the planned rename in the app.</p>
+      <p>Small labels added for clarity (eyebrows, captions, sample slide text) are new words; buttons, errors and empty texts are the app's own.</p>
+    </div>
+  </section>
+  <footer class="foot"><span class="small">Mocks only. Not connected to Greenroom.</span></footer>
+</main>
+</body>
+</html>

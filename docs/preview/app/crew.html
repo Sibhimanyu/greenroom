@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stage · Crew console · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom crew console for an operator during a live session: the program picture, recording control, sections, audience reactions, room screen, layout picker, slides on screen, and room settings for presenter, screens, cameras, sound and clips. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:var(--paper)}
+.app{display:grid;grid-template-columns:268px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;padding:18px 14px;display:flex;flex-direction:column;gap:14px;background:var(--sand);border-right:1px solid var(--line)}
+.sess{padding:4px 8px 12px;border-bottom:1px solid var(--line)}
+.sess .brand{font-size:15px;margin-bottom:14px}
+.sess h1{font-size:17px;font-weight:620;letter-spacing:-.015em;line-height:1.25;display:flex;gap:6px;align-items:flex-start}
+.sess h1 button{border:0;background:none;color:var(--mute);padding:2px;border-radius:8px}
+.codechip{display:inline-flex;align-items:center;gap:8px;margin-top:10px;height:32px;padding:0 6px 0 12px;border-radius:99px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);font-weight:650;font-size:14px;letter-spacing:.06em}
+.codechip button{border:0;background:var(--soft);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
+.nav{display:grid;gap:2px}
+.nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:14px;font-size:14.5px;font-weight:540;color:var(--ink-2)}
+.nav a:hover{background:rgba(255,255,255,.7)}
+.nav a[aria-current=page]{background:var(--deep);color:#fff}
+.nav .n{margin-left:auto;font-size:11.5px;font-weight:650;border-radius:99px;padding:2px 8px;background:#fff;color:var(--ink-2)}
+.nav .n.new{background:var(--lime);color:var(--ink)}
+.nav a[aria-current=page] .n{background:rgba(255,255,255,.2);color:#fff}
+.dm h2{font-size:12px;font-weight:650;color:var(--mute);padding:0 12px;margin-bottom:4px;letter-spacing:.02em}
+.dm a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:12px;font-size:14px}
+.dm a:hover{background:rgba(255,255,255,.7)}
+.dm em{font-style:normal;font-size:11.5px;color:var(--mute);margin-left:auto}
+.dm .ud{width:8px;height:8px;border-radius:50%;background:var(--lime);margin-left:auto}
+.mecard{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:18px;background:#fff;box-shadow:var(--shadow-s)}
+.mecard b{display:block;font-size:14px}
+.main{padding:0 26px 40px}
+.bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:72px;background:rgba(252,250,246,.88);backdrop-filter:blur(12px);margin:0 -26px;padding:0 26px}
+.bar h2{font-size:24px;font-weight:580;letter-spacing:-.03em}
+.bar .sub{font-size:13px;color:var(--mute)}
+.bar .r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.air{display:flex;align-items:center;background:var(--ink);color:#fff;border-radius:99px;padding:4px;gap:4px}
+.air .st{display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:14px;font-weight:600}
+.air .st s{text-decoration:none;font-variant-numeric:tabular-nums;opacity:.85;font-weight:500}
+.air button{height:36px;border:0;border-radius:99px;background:rgba(255,255,255,.12);color:#fff;padding:0 14px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px}
+.air button:hover{background:rgba(255,255,255,.22)}
+.air button.ic-only{width:36px;padding:0;justify-content:center}
+.knock{display:flex;align-items:center;gap:14px;padding:12px 12px 12px 18px;border-radius:20px;margin-bottom:18px;flex-wrap:wrap}
+.knock b{font-weight:620}
+.knock .r{margin-left:auto;display:flex;gap:8px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+.prog{border-radius:28px;background:#fff;box-shadow:var(--shadow-s);padding:14px}
+.prog-h{display:flex;align-items:center;gap:10px;padding:2px 6px 12px}
+.screen{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;background:var(--deep)}
+.slide{position:absolute;inset:0;background:var(--deep);color:#fff;padding:5% 6%;display:flex;flex-direction:column}
+.slide small{font-size:12px;letter-spacing:.06em;color:var(--lime);font-weight:650}
+.slide h3{font-size:clamp(20px,2.4vw,32px);font-weight:580;letter-spacing:-.03em;margin:6px 0 16px;max-width:60%}
+.slide pre{font:500 clamp(10px,1.05vw,14px)/1.65 ui-monospace,'SF Mono',Menlo,monospace;background:rgba(0,0,0,.28);border-radius:14px;padding:14px 16px;max-width:58%;color:#fff;white-space:pre}
+.slide pre i{font-style:normal;color:var(--honey)}.slide pre u{text-decoration:none;color:var(--lime)}
+.bubble{position:absolute;right:4%;bottom:7%;width:22%;aspect-ratio:1;border-radius:30%;overflow:hidden;box-shadow:0 14px 30px -10px rgba(0,0,0,.6),0 0 0 3px rgba(255,255,255,.85)}
+.bubble img{width:100%;height:100%;object-fit:cover}
+.screen .chip{position:absolute;top:12px;left:12px}
+.prog-f{display:flex;align-items:center;gap:10px;padding:12px 6px 2px;font-size:13px;color:var(--mute);flex-wrap:wrap}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.tc{border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.tc h3{font-size:14px;font-weight:650;display:flex;align-items:center;gap:7px}
+.emos{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.emos span{display:grid;place-items:center;gap:2px;padding:8px 0;border-radius:14px;background:rgba(255,255,255,.6);font-size:20px}
+.emos span b{font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.emos span.hot{background:#fff;box-shadow:0 0 0 1.5px var(--deep)}
+.qcard{background:rgba(255,255,255,.7);border-radius:14px;padding:10px 12px;font-size:13.5px;line-height:1.35}
+.act{font-size:12.5px;color:rgba(42,28,16,.74);display:grid;gap:3px}
+.blk{margin-top:20px}
+.blk-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.blk-h h3{font-size:17px;font-weight:620;letter-spacing:-.015em}
+.lays{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.lay{border:0;background:#fff;border-radius:18px;padding:10px;box-shadow:var(--shadow-s);display:grid;gap:8px;text-align:left;font-size:13px;font-weight:560}
+.lay[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--deep),var(--shadow-s)}
+.mini{position:relative;aspect-ratio:16/10;border-radius:10px;background:var(--sand-2);overflow:hidden}
+.mini i{position:absolute;background:var(--sage);border-radius:4px}
+.mini u{position:absolute;background:var(--deep);border-radius:40%;opacity:.85}
+.lay .tick{display:flex;align-items:center;justify-content:space-between}
+.lay .tick svg{color:var(--deep)}
+.ons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.on{background:#fff;border-radius:18px;padding:8px;box-shadow:var(--shadow-s);display:grid;gap:8px}
+.on .th{position:relative;aspect-ratio:16/10;border-radius:12px;overflow:hidden}
+.on .th .chip{position:absolute;left:6px;top:6px;height:22px;font-size:11px}
+.on .lb{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 4px 2px}
+.on b{display:block;font-size:13.5px;font-weight:600}
+.on small{font-size:12px;color:var(--mute)}
+.add{border:0;border-radius:18px;background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-2);display:grid;place-items:center;align-content:center;gap:6px;color:var(--mute);font-size:13.5px;font-weight:560;min-height:150px}
+.add:hover{background:#fff}
+.room{border-radius:28px;background:var(--sand);padding:8px;display:grid;gap:8px}
+.rs{background:#fff;border-radius:20px;padding:16px;display:grid;gap:12px}
+.rs h3{font-size:14px;font-weight:650;display:flex;align-items:center;gap:8px}
+.row{display:flex;align-items:center;gap:12px}
+.row .t{flex:1}
+.row .t b{display:block;font-size:14px;font-weight:560}
+.row .t small{display:block;font-size:12.5px;color:var(--mute)}
+.pres{display:flex;gap:12px;align-items:center;padding:10px;border-radius:16px;background:var(--lime-soft)}
+.pres .ic-b{width:40px;height:40px;border-radius:12px;background:#fff;display:grid;place-items:center;color:var(--deep)}
+.slots{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.slots button{height:44px;border:0;border-radius:14px;background:var(--soft);font-size:20px}
+.slots button:hover{background:var(--sand-2)}
+.clips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+@media(max-width:1360px){.grid{grid-template-columns:minmax(0,1fr) 320px}.lays{grid-template-columns:repeat(3,minmax(0,1fr))}.trio{grid-template-columns:1fr 1fr}.trio>:last-child{grid-column:1/-1}}
+@media(max-width:1200px){.app{grid-template-columns:80px minmax(0,1fr)}.rail .lbl,.sess h1,.codechip,.dm,.mecard div{display:none}.nav a{justify-content:center}.nav .n{position:absolute;margin:-24px 0 0 26px}.nav a{position:relative}.grid{grid-template-columns:1fr}.lays{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:760px){.app{grid-template-columns:1fr}.rail{display:none}.main{padding:0 14px 90px}.bar{margin:0 -14px;padding:0 14px}.bar .hide-s{display:none}.trio,.ons{grid-template-columns:1fr 1fr}.lays{grid-template-columns:repeat(2,1fr)}}
+.ctabs,.macph,.cnav{display:none}
+.cnav a{display:inline-flex;align-items:center;gap:6px;flex:none;height:38px;padding:0 14px;border-radius:99px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);font-size:14.5px;font-weight:560}
+.cnav a[aria-current=page]{background:var(--deep);color:#fff;box-shadow:none}
+.cnav .n{font-size:11.5px;font-weight:650;background:var(--lime);color:var(--ink);border-radius:99px;padding:1px 7px}
+.ctabs button{flex:1;justify-content:center}
+.ctabs [aria-pressed=true]{background:var(--deep);color:#fff}
+@media(max-width:760px){
+  .bar{height:60px}
+  .bar h2{font-size:20px}
+  .air .st{padding:0 8px 0 8px;font-size:13px}
+  .air>button:not(.ic-only){width:36px;padding:0;justify-content:center;font-size:0;gap:0}
+  .air .menu{right:0}
+  .cnav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:60px;z-index:15;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);margin:0 -14px 12px;padding:6px 14px 10px}
+  .bar h2+.sub{display:none}
+  .macph{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--deep);background:var(--lime-soft);border-radius:99px;padding:5px 10px}
+  .ctabs{display:flex;margin-bottom:14px}
+  .grid:not(.show-room) .room{display:none}
+  .grid.show-room>div:first-child{display:none}
+  .room{background:none;padding:0}
+  .knock{padding:12px;margin-bottom:12px}
+  .knock .r{width:100%}.knock .r .btn{flex:1;height:44px}
+  .prog{padding:8px;border-radius:22px}
+  .prog-h{padding:2px 4px 8px;flex-wrap:wrap}
+  .screen{border-radius:16px}
+  .trio{grid-template-columns:1fr}
+  .trio>:last-child{grid-column:auto}
+  .lays{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .lay{padding:8px;font-size:12px}
+  .ons{grid-template-columns:1fr 1fr}
+  .main{padding-bottom:40px}
+}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<div class="app">
+  <aside class="rail" aria-label="Crew console">
+    <div class="sess">
+      <div class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span class="lbl">Crew</span></div>
+      <h1>Intro to Rust, Evening Class <button aria-label="Rename session"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg></button></h1>
+      <span class="codechip num">483 920<button aria-label="Copy the audience link"><svg class="ic s" aria-hidden="true"><use href="#i-copy"/></svg></button></span>
+    </div>
+    <nav class="nav" aria-label="Pages">
+      <a href="crew.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg><span class="lbl">Stage</span></a>
+      <a href="crew-questions.html"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg><span class="lbl">Questions</span><span class="n new">3 new</span></a>
+      <a href="crew-feedback.html"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg><span class="lbl">Feedback</span><span class="n">5</span></a>
+      <a href="crew-messages.html"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="lbl">Messages</span><span class="n new">1</span></a>
+      <a href="crew-team.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg><span class="lbl">Crew</span><span class="n">4</span></a>
+    </nav>
+    <div class="dm">
+      <h2>Direct messages</h2>
+      <a href="#"><span class="av sm a2">MS</span>Meera S<em>Host</em></a>
+      <a href="#"><span class="av sm a6">AP</span><b style="font-weight:620">Arjun P</b><span class="ud" aria-label="Unread"></span></a>
+      <a href="#"><span class="av sm a5">DN</span>Divya N<em>Moderator</em></a>
+    </div>
+    <div class="mecard"><span class="av a3">RK</span><div><b>Ravi K</b><span class="tiny">Operator · <a href="#" style="text-decoration:underline">App feedback</a></span></div></div>
+  </aside>
+
+  <main class="main">
+    <div class="bar">
+      <div><h2>Stage</h2><div class="sub">Intro to Rust, Evening Class</div></div>
+      <div class="r">
+        <span class="chip white hide-s"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Uploading 2/5</span>
+        <span class="chip green hide-s"><span class="dot"></span>Mac connected</span>
+        <button class="btn sm icon hide-s" aria-pressed="false" aria-label="Show the live preview" title="Live preview"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button>
+        <span class="macph" title="Mac connected"><span class="dot"></span>Mac</span>
+        <div class="air pos">
+          <span class="st"><span class="dot live"></span>Recording <s>12:04</s></span>
+          <button><svg class="ic s" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
+          <button class="ic-only" data-menu="airmenu" aria-label="More recording controls"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
+          <div class="menu" id="airmenu" style="color:var(--ink)">
+            <button><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Start new section <kbd style="margin-left:auto">S</kbd></button>
+            <button><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg>Clip last 2 min</button>
+            <hr>
+            <button style="color:var(--live)"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop recording…</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <nav class="cnav" aria-label="Pages">
+      <a href="crew.html" aria-current="page">Stage</a>
+      <a href="crew-questions.html">Questions <span class="n">3 new</span></a>
+      <a href="crew-feedback.html">Feedback <span class="n">5</span></a>
+      <a href="crew-messages.html">Messages <span class="n">1</span></a>
+      <a href="crew-team.html">Crew</a>
+    </nav>
+
+    <div class="knock t-terra tinted" role="status">
+      <svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>
+      <span><b>Safari on MacBook</b> wants to present</span>
+      <div class="r"><button class="btn sm">Decline</button><button class="btn sm primary">Allow</button></div>
+    </div>
+
+    <div class="seg ctabs" role="group" aria-label="Show">
+      <button type="button" data-ctab="show" aria-pressed="true">Show</button>
+      <button type="button" data-ctab="room" aria-pressed="false">Room settings</button>
+    </div>
+
+    <div class="grid">
+      <div>
+        <section class="prog" aria-labelledby="prog-h">
+          <div class="prog-h"><h3 class="h3" id="prog-h">Program</h3><span class="chip live"><span class="dot live"></span>Recording 12:04</span><span class="tiny" style="margin-left:auto">Updated 3s ago</span></div>
+          <div class="screen">
+            <div class="slide">
+              <small>LESSON 4 · OWNERSHIP</small>
+              <h3>Borrowing, step by step</h3>
+<pre><i>fn</i> main() {
+    <i>let</i> s = String::from(<u>"hello"</u>);
+    <i>let</i> r = &amp;s;      <u>// borrow</u>
+    println!(<u>"{}"</u>, r);
+}                   <u>// r ends here</u></pre>
+            </div>
+            <div class="bubble"><img src="img/cam.jpg" alt="Camera: Priya presenting"></div>
+          </div>
+          <div class="prog-f"><span>Layout: Screen and you</span><span>·</span><span>Showing Priya's screen</span></div>
+        </section>
+
+        <div class="trio">
+          <section class="tc t-sage tinted" aria-labelledby="sec-h">
+            <h3 id="sec-h"><svg class="ic s" aria-hidden="true"><use href="#i-flag"/></svg>Sections</h3>
+            <p class="small">Split the recording into parts, like chapters. Each part can be shared on its own.</p>
+            <p style="font-size:14px;font-weight:600">Now: Opening · from 0:00</p>
+            <button class="btn sm" style="margin-top:auto">Start new section <kbd>S</kbd></button>
+          </section>
+          <section class="tc t-wheat tinted" aria-labelledby="aud-h">
+            <h3 id="aud-h"><svg class="ic s" aria-hidden="true"><use href="#i-smile"/></svg>Audience <span class="tiny" style="margin-left:auto;font-weight:500">last 10 s</span></h3>
+            <div class="emos"><span class="hot">❤️<b>6</b></span><span>👍<b>2</b></span><span class="hot">👏<b>9</b></span><span>😂<b>0</b></span><span>🤔<b>1</b></span></div>
+          </section>
+          <section class="tc t-oat tinted" aria-labelledby="rm-h">
+            <h3 id="rm-h"><svg class="ic s" aria-hidden="true"><use href="#i-projector"/></svg>Room screen</h3>
+            <div class="qcard"><span class="tiny" style="display:block;font-weight:650">Question</span>How does the borrow checker decide a reference is still alive?<span class="tiny" style="display:block;margin-top:4px">Shown by Arjun P · 12:31</span></div>
+            <div class="act"><span>Join card · On</span><span>Arjun showed a question 12:31</span><span>Divya turned on the join card 11:58</span></div>
+          </section>
+        </div>
+
+        <section class="blk" aria-labelledby="lay-h">
+          <div class="blk-h"><h3 id="lay-h">Layout</h3><span class="tiny">Press and hold to switch</span></div>
+          <div class="lays">
+            <button class="lay" aria-pressed="false"><span class="mini"><i style="inset:12%"></i></span>Screen only</button>
+            <button class="lay" aria-pressed="true"><span class="mini"><i style="inset:12%"></i><u style="right:8%;bottom:10%;width:24%;height:38%"></u></span><span class="tick">Screen and you<svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg></span></button>
+            <button class="lay" aria-pressed="false"><span class="mini"><i style="left:8%;top:18%;width:56%;bottom:18%"></i><u style="right:8%;top:22%;width:26%;bottom:22%;border-radius:8px"></u></span>Side by side</button>
+            <button class="lay" aria-pressed="false"><span class="mini"><i style="inset:12%"></i><u style="right:10%;bottom:0;width:30%;height:60%;border-radius:40% 40% 0 0"></u></span>Cut-out</button>
+            <button class="lay" aria-pressed="false"><span class="mini"><u style="inset:12% 28%;border-radius:12px"></u></span>Just you</button>
+          </div>
+        </section>
+
+        <section class="blk" aria-labelledby="on-h">
+          <div class="blk-h"><h3 id="on-h">On screen</h3><span class="tiny">What fills the picture</span></div>
+          <div class="ons">
+            <div class="on" style="box-shadow:inset 0 0 0 2px var(--deep),var(--shadow-s)"><div class="th"><div class="slide" style="padding:8%"><small style="font-size:8px">LESSON 4</small><h3 style="font-size:12px;margin:3px 0 0">Borrowing, step by step</h3></div><span class="chip live"><span class="dot live"></span>Showing</span></div><div class="lb"><div><b>Priya's screen</b><small>Live from the presenter</small></div></div></div>
+            <div class="on"><div class="th t-honey" style="display:grid;place-items:center;font-weight:620;color:var(--ink)">Welcome</div><div class="lb"><div><b>Welcome</b><small>Slide</small></div><button class="btn xs ghost icon" aria-label="More for Welcome"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></div>
+            <div class="on"><div class="th t-sage" style="display:grid;place-items:center;font-weight:620;color:var(--ink)">Agenda</div><div class="lb"><div><b>Agenda</b><small>Slide</small></div><button class="btn xs ghost icon" aria-label="More for Agenda"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></div>
+            <button class="add"><svg class="ic l" aria-hidden="true"><use href="#i-plus"/></svg>Add slide<span class="tiny">Photo, PDF or paste</span></button>
+          </div>
+        </section>
+      </div>
+
+      <aside class="room" aria-label="Room settings">
+        <section class="rs">
+          <h3><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Presenter</h3>
+          <div class="pres"><span class="ic-b"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg></span><div style="flex:1"><b style="display:block;font-size:14px">Priya's MacBook</b><span class="tiny">Presenting on the room screen</span></div><span class="chip white">In the recording</span></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm">Stop presenting</button><button class="btn sm ghost danger">Remove…</button></div>
+          <button class="btn sm" style="width:100%"><svg class="ic s" aria-hidden="true"><use href="#i-qr"/></svg>Add a presenter</button>
+        </section>
+        <section class="rs">
+          <h3><svg class="ic s" aria-hidden="true"><use href="#i-projector"/></svg>Room screens</h3>
+          <div class="row"><div class="t"><b>Projector</b><small>Opens on the Mac's second screen</small></div><button class="sw" aria-checked="true" aria-label="Projector"></button></div>
+          <div class="row"><div class="t"><b>Join card</b><small>Shown by Divya N</small></div><button class="sw" aria-checked="true" aria-label="Join card"></button></div>
+        </section>
+        <section class="rs">
+          <div class="row"><div class="t"><b>Audience reactions</b><small>People on the ask page can send them</small></div><button class="sw" aria-checked="true" aria-label="Audience reactions"></button></div>
+          <div class="slots"><button aria-label="Slot 1, heart">❤️</button><button aria-label="Slot 2, thumbs up">👍</button><button aria-label="Slot 3, clap">👏</button><button aria-label="Slot 4, laughing">😂</button><button aria-label="Slot 5, thinking">🤔</button></div>
+        </section>
+        <section class="rs">
+          <h3><svg class="ic s" aria-hidden="true"><use href="#i-camera"/></svg>Cameras</h3>
+          <div class="row"><div class="t"><b>FaceTime HD Camera</b></div><button class="sw" aria-checked="true" aria-label="FaceTime HD Camera"></button></div>
+          <div class="row"><div class="t"><b>Desk camera</b></div><button class="sw" aria-checked="false" aria-label="Desk camera"></button></div>
+        </section>
+        <section class="rs">
+          <h3><svg class="ic s" aria-hidden="true"><use href="#i-mic"/></svg>Sound</h3>
+          <div class="field"><label for="mic">Microphone</label><select id="mic" class="select"><option>Blue Yeti</option><option>MacBook Pro Microphone</option><option>System default</option></select></div>
+          <div class="meter" aria-hidden="true"><i class="on" style="height:40%"></i><i class="on" style="height:70%"></i><i class="on" style="height:55%"></i><i class="on" style="height:90%"></i><i class="hot" style="height:100%"></i><i style="height:60%"></i><i style="height:30%"></i><i style="height:45%"></i><i style="height:20%"></i><i style="height:35%"></i></div>
+          <div class="row"><div class="t"><b>Mac sound</b><small>Play the Mac's audio in the room</small></div><button class="sw" aria-checked="false" aria-label="Mac sound"></button></div>
+          <div class="row"><div class="t"><b>Meera's phone</b><small>Recorded on its own track</small></div><div class="meter" aria-hidden="true"><i class="on" style="height:50%"></i><i class="on" style="height:80%"></i><i style="height:40%"></i><i style="height:25%"></i></div></div>
+        </section>
+        <section class="rs">
+          <h3><svg class="ic s" aria-hidden="true"><use href="#i-scissors"/></svg>Clip</h3>
+          <p class="small">Save the last few minutes. It is in Recordings after the session.</p>
+          <div class="clips"><button class="btn sm">1 min</button><button class="btn sm">2 min</button><button class="btn sm">5 min</button></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+<script>
+document.querySelectorAll('[data-ctab]').forEach(function(b){b.addEventListener('click',function(){
+  document.querySelectorAll('[data-ctab]').forEach(function(x){x.setAttribute('aria-pressed',x===b)});
+  document.querySelector('.grid').classList.toggle('show-room',b.dataset.ctab==='room');
+})});
+</script>
+<div class="mockbar" aria-label="Mock navigation">Mock 3 of 4 · operator view<a href="index.html">All mocks</a><a href="ask.html">Next</a></div>
+</body>
+</html>

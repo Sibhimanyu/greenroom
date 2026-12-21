@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Questions · Crew console · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom crew console Questions page for an operator: an add box, the question on the room screen, open and answered piles, rows with votes and actions, and a detail pane with reply and edit. On a phone a question opens as its own page. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:var(--paper)}
+.app{display:grid;grid-template-columns:268px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;padding:18px 14px;display:flex;flex-direction:column;gap:14px;background:var(--sand);border-right:1px solid var(--line)}
+.sess{padding:4px 8px 12px;border-bottom:1px solid var(--line)}
+.sess .brand{font-size:15px;margin-bottom:14px}
+.sess h1{font-size:17px;font-weight:620;letter-spacing:-.015em;line-height:1.25;display:flex;gap:6px;align-items:flex-start}
+.sess h1 button{border:0;background:none;color:var(--mute);padding:2px;border-radius:8px}
+.codechip{display:inline-flex;align-items:center;gap:8px;margin-top:10px;height:32px;padding:0 6px 0 12px;border-radius:99px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);font-weight:650;font-size:14px;letter-spacing:.06em}
+.codechip button{border:0;background:var(--soft);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
+.nav{display:grid;gap:2px}
+.nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:14px;font-size:14.5px;font-weight:540;color:var(--ink-2)}
+.nav a:hover{background:rgba(255,255,255,.7)}
+.nav a[aria-current=page]{background:var(--deep);color:#fff}
+.nav .n{margin-left:auto;font-size:11.5px;font-weight:650;border-radius:99px;padding:2px 8px;background:#fff;color:var(--ink-2)}
+.nav .n.new{background:var(--lime);color:var(--ink)}
+.nav a[aria-current=page] .n{background:rgba(255,255,255,.2);color:#fff}
+.dm h2{font-size:12px;font-weight:650;color:var(--mute);padding:0 12px;margin-bottom:4px;letter-spacing:.02em}
+.dm a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:12px;font-size:14px}
+.dm a:hover{background:rgba(255,255,255,.7)}
+.dm a[aria-current=true]{background:#fff}
+.dm em{font-style:normal;font-size:11.5px;color:var(--mute);margin-left:auto}
+.dm .ud{width:8px;height:8px;border-radius:50%;background:var(--lime);margin-left:auto}
+.mecard{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:18px;background:#fff;box-shadow:var(--shadow-s)}
+.mecard b{display:block;font-size:14px}
+.main{padding:0 26px 40px}
+.bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:72px;background:rgba(252,250,246,.88);backdrop-filter:blur(12px);margin:0 -26px;padding:0 26px}
+.bar h2{font-size:24px;font-weight:580;letter-spacing:-.03em}
+.bar .sub{font-size:13px;color:var(--mute)}
+.bar .r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.air{display:flex;align-items:center;background:var(--ink);color:#fff;border-radius:99px;padding:4px;gap:4px}
+.air .st{display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:14px;font-weight:600}
+.air .st s{text-decoration:none;font-variant-numeric:tabular-nums;opacity:.85;font-weight:500}
+.air button{height:36px;border:0;border-radius:99px;background:rgba(255,255,255,.12);color:#fff;padding:0 14px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px}
+.air button:hover{background:rgba(255,255,255,.22)}
+.air button.ic-only{width:36px;padding:0;justify-content:center}
+.air .menu button{height:auto;width:100%;justify-content:flex-start;background:none;color:var(--ink);font-weight:450;font-size:14.5px;padding:10px 12px;border-radius:12px}
+.air .menu button:hover{background:var(--soft)}
+.air .menu button.dng{color:var(--live)}
+@media(max-width:860px){.air .menu button{padding:13px 12px;font-size:16px}}
+.air.ro{height:44px}.air.ro .st{padding:0 14px 0 12px}
+@media(max-width:1200px){.app{grid-template-columns:80px minmax(0,1fr)}.rail .lbl,.sess h1,.codechip,.dm,.mecard div{display:none}.nav a{justify-content:center;position:relative}.nav .n{position:absolute;margin:-24px 0 0 26px}}
+@media(max-width:760px){.app{grid-template-columns:1fr}.rail{display:none}.main{padding:0 14px 40px}.bar{margin:0 -14px;padding:0 14px}.bar .hide-s{display:none}}
+.macph,.cnav{display:none}
+.cnav a{display:inline-flex;align-items:center;gap:6px;flex:none;height:38px;padding:0 14px;border-radius:99px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);font-size:14.5px;font-weight:560}
+.cnav a[aria-current=page]{background:var(--deep);color:#fff;box-shadow:none}
+.cnav .n{font-size:11.5px;font-weight:650;background:var(--lime);color:var(--ink);border-radius:99px;padding:1px 7px}
+@media(max-width:760px){
+  .bar{height:60px}
+  .bar h2{font-size:20px}
+  .air .st{padding:0 8px;font-size:13px}
+  .air>button:not(.ic-only){width:36px;padding:0;justify-content:center;font-size:0;gap:0}
+  .air .menu{right:0}
+  .cnav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:60px;z-index:15;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);margin:0 -14px 12px;padding:6px 14px 10px}
+  .bar h2+.sub{display:none}
+  .macph{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--deep);background:var(--lime-soft);border-radius:99px;padding:5px 10px}
+}
+@media(max-width:420px){
+  .bar>div:first-child{flex:1;min-width:0}
+  .bar h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:18px}
+  .bar .r{margin-left:0;gap:6px}
+  .air .st .w{display:none}
+  .macph{font-size:0!important;gap:0!important;padding:6px!important}
+}
+.acts:has(.menu.open),.nmore:has(.menu.open),.pos:has(>.menu.open){z-index:40}
+/* shared by the crew pages */
+.menu .mclock{display:flex;align-items:center;gap:8px;padding:10px 12px 12px;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line);margin-bottom:6px}
+.menu .sw-row{display:flex;align-items:flex-start;gap:12px;padding:10px 12px}
+.menu .sw-row .t{flex:1}.menu .sw-row b{display:block;font-size:14.5px;font-weight:560}.menu .sw-row small{display:block;font-size:12.5px;color:var(--mute);line-height:1.35}
+.menu .dng{color:var(--live)}
+.vt{display:grid;place-items:center;align-content:center;gap:0;width:44px;height:48px;border-radius:14px;background:var(--soft);font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink-2);flex:none}
+.vt .ic{width:14px;height:14px}
+.empty{display:grid;justify-items:center;text-align:center;gap:8px;padding:48px 20px;color:var(--mute)}
+.empty .eic{width:52px;height:52px;border-radius:18px;display:grid;place-items:center;background:var(--sand);color:var(--deep);margin-bottom:4px}
+.empty b{font-size:16px;font-weight:620;color:var(--ink)}
+.empty p{max-width:34ch;font-size:14px}
+.tb{font-size:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.badge-ed{background:var(--wheat);color:var(--ink-2)}
+.pend{font-size:12.5px;color:var(--mute);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pend.bad span{color:var(--live);font-weight:600}
+.lk{border:0;background:none;padding:6px 2px;font-size:12.5px;font-weight:620;color:var(--deep);text-decoration:underline;text-underline-offset:3px}
+/* the floating live preview (operators, big screens, pages other than Stage) */
+.pip{position:fixed;right:20px;top:88px;z-index:25;width:260px;background:#fff;border-radius:22px;box-shadow:var(--shadow);padding:8px}
+.pip-h{display:flex;align-items:center;gap:2px;padding:0 0 8px 8px;cursor:grab}
+.pip-h b{font-size:13px;font-weight:650;margin-right:auto}
+.pip-f{display:flex;justify-content:space-between;gap:8px;padding:8px 6px 2px;font-size:12px;color:var(--mute)}
+.pip.mini{width:200px}.pip.mini .pip-f{display:none}
+@media(max-width:760px){.pip{display:none!important}}
+.shot{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:var(--deep);color:#fff;padding:6% 7%}
+.shot small{display:block;font-size:8px;letter-spacing:.06em;color:var(--lime);font-weight:650}
+.shot strong{display:block;font-size:14px;font-weight:580;letter-spacing:-.02em;margin-top:3px;max-width:62%;line-height:1.15}
+.shot i{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin-top:6px;width:44%}
+.shot i+i{width:34%}
+.shot .bb{position:absolute;right:5%;bottom:8%;width:22%;aspect-ratio:1;border-radius:30%;overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.shot .bb img{width:100%;height:100%;object-fit:cover}
+/* hold to confirm */
+.hbtn{position:relative;overflow:hidden;width:100%;height:64px;border:0;border-radius:99px;background:var(--lime-soft);color:var(--deep);font-size:16px;font-weight:620;isolation:isolate;margin-top:18px;touch-action:none;user-select:none;-webkit-user-select:none}
+.hbtn::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(120,192,0,.5);transform-origin:left;transform:scaleX(var(--p,0))}
+.hbtn.danger{background:var(--live-soft);color:var(--ink);box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.35)}
+.hbtn.danger::before{background:rgba(217,45,32,.26)}
+.hbtn.done{background:var(--deep);color:#fff}.hbtn.danger.done{background:var(--live);color:#fff}
+.hbtn.done::before{display:none}
+.hbtn.armed{box-shadow:inset 0 0 0 2px currentColor}
+.hint{font-size:12.5px;color:var(--mute);text-align:center;margin-top:10px}
+.dialog.hold{width:min(460px,100%)}
+.dialog.hold .df .btn{flex:1}
+.hold-lead{font-size:16px;color:var(--ink-2)}
+@media(max-width:760px){.dialog .dh{position:sticky}}
+
+.seg [aria-pressed=true]{background:var(--deep);color:#fff}
+.qwrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:22px;align-items:start;margin-top:4px}
+.addq{display:flex;gap:8px;align-items:center;background:#fff;border-radius:99px;padding:6px 6px 6px 20px;box-shadow:var(--shadow-s)}
+.addq:focus-within{box-shadow:inset 0 0 0 2px var(--deep),var(--shadow-s)}
+.addq input{flex:1;border:0;outline:0;background:none;height:40px}
+.addq input::placeholder{color:var(--mute)}
+.banner{border-radius:24px;padding:18px 18px 18px 22px;display:flex;gap:14px;align-items:center;margin-top:14px}
+.banner .tx{flex:1}
+.banner .lab{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:650}
+.banner p{font-size:17px;font-weight:600;letter-spacing:-.01em;margin:6px 0 4px;line-height:1.3}
+.banner .bt{display:flex;gap:8px}
+.qbar{display:flex;align-items:center;gap:10px;margin:20px 0 12px;flex-wrap:wrap}
+.qtools{margin-left:auto;display:flex;gap:6px;align-items:center}
+.qtools .menu{width:310px}
+.qrow{position:relative;display:flex;gap:14px;align-items:center;padding:12px 12px 12px 12px;border-radius:20px;background:#fff;box-shadow:var(--shadow-s);margin-bottom:8px}
+.qrow:hover{box-shadow:inset 0 0 0 1.5px var(--line-2),var(--shadow-s)}
+.qrow.sel{box-shadow:inset 0 0 0 2px var(--deep),var(--shadow-s)}
+.qrow .tx{flex:1}
+.qlink{font-size:15.5px;font-weight:560;line-height:1.35;display:block}
+.qlink::after{content:"";position:absolute;inset:0;border-radius:20px}
+.qlink:focus-visible{outline:0}.qrow:has(.qlink:focus-visible){outline:2px solid var(--lime);outline-offset:3px}
+.meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:5px;font-size:13px;color:var(--mute)}
+.meta .chip{height:22px;font-size:11.5px;padding:0 8px}
+.acts{position:relative;z-index:2;display:flex;gap:6px;align-items:center}
+.acts .hov{opacity:0;transition:opacity .15s}
+.qrow:hover .hov,.qrow:focus-within .hov,.qrow.sel .hov{opacity:1}
+.qdetail{position:sticky;top:88px;background:#fff;border-radius:24px;box-shadow:var(--shadow-s);padding:22px;max-height:calc(100vh - 108px);overflow:auto}
+.dtop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dq{font-size:21px;font-weight:600;letter-spacing:-.02em;line-height:1.3;margin:14px 0 18px}
+.dl{display:grid;grid-template-columns:auto 1fr;gap:7px 20px;font-size:14px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.dl dt{color:var(--mute)}.dl dd{margin:0;font-weight:560}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.dsec{margin-top:24px}
+.dsec h4{font-size:14px;font-weight:650;margin-bottom:8px}
+.dfoot{display:flex;gap:8px;margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
+.cnt{font-size:12.5px;color:var(--mute);margin:8px 0 0}
+.back{display:inline-flex;align-items:center;gap:4px;height:44px;font-size:15px;font-weight:600;color:var(--deep);margin:-4px 0 6px -6px;padding-right:10px}
+@media(max-width:1360px){.qwrap{grid-template-columns:minmax(0,1fr) 340px}}
+@media(max-width:980px) and (min-width:761px){.qwrap{grid-template-columns:1fr}.qdetail{position:static;max-height:none}}
+@media(max-width:760px){
+  .qwrap{display:block}
+  .addq{padding-left:16px}.addq input{font-size:16px}
+  .addq .btn{width:44px;padding:0;font-size:0;gap:0}
+  .banner{flex-wrap:wrap;padding:16px}
+  .banner .bt{width:100%}.banner .bt .btn{flex:1;height:44px}
+  .qbar{margin:16px 0 10px}
+  .acts .hov{display:none}
+  .acts .btn{width:44px;height:44px}
+  .qrow{padding:12px 6px 12px 12px;gap:12px}
+  .qdetail{display:none}
+  .qwrap:has(#detail:target) .qlist{display:none}
+  #detail:target{display:block;position:static;max-height:none;background:none;box-shadow:none;padding:0 2px 24px}
+  .dq{font-size:20px}
+  .btnrow .btn.primary{width:100%;height:48px}
+  .dsec textarea{font-size:16px}
+  .dsec .btn{width:100%;height:46px}
+}
+
+.keys{display:grid;gap:2px}
+.krow{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.krow:last-child{border-bottom:0}
+.krow em{font-style:normal;font-size:12px;color:var(--mute);margin:0 2px}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<div class="app">
+  <aside class="rail" aria-label="Crew console">
+    <div class="sess">
+      <div class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span class="lbl">Crew</span></div>
+      <h1>Intro to Rust, Evening Class <button type="button" aria-label="Rename session"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg></button></h1>
+      <span class="codechip num">483 920<button type="button" aria-label="Copy the audience link"><svg class="ic s" aria-hidden="true"><use href="#i-copy"/></svg></button></span>
+    </div>
+    <nav class="nav" aria-label="Pages"><a href="crew.html"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg><span class="lbl">Stage</span></a><a href="crew-questions.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg><span class="lbl">Questions</span><span class="n new">3 new</span></a><a href="crew-feedback.html"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg><span class="lbl">Feedback</span><span class="n">6</span></a><a href="crew-messages.html"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="lbl">Messages</span><span class="n new">1</span></a><a href="crew-team.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg><span class="lbl">Crew</span><span class="n">4</span></a></nav>
+    <div class="dm"><h2>Direct messages</h2><a href="crew-messages.html"><span class="av sm a2">MS</span>Meera S<em>Host</em></a><a href="crew-messages.html"><span class="av sm a6">AP</span><b style="font-weight:620">Arjun P</b><span class="ud" aria-label="Unread"></span></a><a href="crew-messages.html"><span class="av sm a5">DN</span>Divya N<em>Moderator</em></a></div>
+    <div class="mecard"><span class="av a3">RK</span><div><b>Ravi K</b><span class="tiny">Operator · <a href="#" style="text-decoration:underline">App feedback</a></span></div></div>
+  </aside>
+  <main class="main">
+    <div class="bar">
+      <div><h2>Questions</h2><div class="sub">Intro to Rust, Evening Class</div></div>
+      <div class="r">
+        <span class="chip green hide-s"><span class="dot"></span>Mac connected</span>
+        <button class="btn sm icon hide-s" type="button" data-piptoggle aria-pressed="false" aria-label="Show the live preview" title="Live preview"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button>
+        <span class="macph" title="Mac connected"><span class="dot"></span>Mac</span>
+        <div class="air pos"><span class="st"><span class="dot live"></span><span class="w">Recording </span><s>12:04</s></span><button type="button" title="Pause the recording"><svg class="ic s" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button><button type="button" class="ic-only" data-menu="airmenu" aria-label="More recording actions"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button><div class="menu" id="airmenu" style="color:var(--ink)"><button type="button" data-open="dlg-section"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Start new section <kbd style="margin-left:auto">S</kbd></button><button type="button" data-toast="Clipped the last 2 min. It’s in Recordings after the session."><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg>Clip last 2 min</button><hr><button type="button" class="dng" data-open="dlg-stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop recording…</button></div></div>
+      </div>
+    </div>
+    <nav class="cnav" aria-label="Pages"><a href="crew.html">Stage</a><a href="crew-questions.html" aria-current="page">Questions <span class="n">3 new</span></a><a href="crew-feedback.html">Feedback <span class="n">6</span></a><a href="crew-messages.html">Messages <span class="n">1</span></a><a href="crew-team.html">Crew</a></nav>
+
+<div class="qwrap">
+  <section class="qlist" aria-label="Questions">
+    <form class="addq" onsubmit="return false"><label class="sr" for="qadd">Add a question</label><input id="qadd" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="Add a question"><kbd class="dt-only" title="Press N or / to add a question">N</kbd><button class="btn primary sm" type="submit" aria-label="Add"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>Add</button></form>
+
+    <div class="banner t-sage tinted" role="region" aria-label="On the room screen now">
+      <div class="tx">
+        <span class="lab"><span class="dot"></span>On the room screen now</span>
+        <p>How does the borrow checker decide a reference is still alive?</p>
+        <span class="small">Arjun · 9 votes · up 3 min · Shown by Arjun P · 18:39</span>
+      </div>
+      <div class="bt"><button class="btn sm" type="button">Hide</button><button class="btn sm primary" type="button">Answered</button></div>
+    </div>
+
+    <div class="qbar">
+      <div class="seg" role="tablist" aria-label="Piles">
+        <button type="button" role="tab" aria-selected="true" aria-controls="pile-open">Open <span class="count">4</span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="pile-ans" tabindex="-1">Answered <span class="count">2</span></button>
+      </div>
+      <div class="qtools">
+        <div class="seg" role="group" aria-label="Order"><button type="button" data-order aria-pressed="true">Top</button><button type="button" data-order aria-pressed="false">New</button></div>
+        <button class="btn sm icon dt-only" type="button" data-open="dlg-keys" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><kbd>?</kbd></button>
+        <span class="pos"><button class="btn sm icon" type="button" data-menu="qmore" title="More about questions" aria-label="More about questions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+          <div class="menu" id="qmore">
+            <div class="sw-row"><span class="t"><b>Everyone sees all questions</b><small>Off: only you see them, newest first.</small></span><button class="sw" aria-checked="true" aria-label="Everyone sees all questions"></button></div>
+            <div class="sw-row"><span class="t"><b>Join card</b><small>Shown by Divya N · 18:28</small></span><button class="sw" aria-checked="true" aria-label="Join card"></button></div>
+            <hr>
+            <button type="button" data-toast="Link copied"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button>
+            <button type="button" class="dng" data-open="dlg-fresh"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Start fresh…</button>
+          </div></span>
+      </div>
+    </div>
+
+    <div id="pile-open" role="tabpanel"><div class="qrow sel"><span class="vt" aria-label="6 votes"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg>6</span><div class="tx"><a class="qlink" href="#detail">Whats the diffrence between a Box and an Rc, and when whould I pick one?</a><div class="meta"><span>Neha · 6 votes · 9 min ago</span><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-reply"/></svg>Replied</span></div></div><div class="acts"><button class="btn sm hov" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Show</button><button class="btn sm icon hov" type="button" title="Mark answered" aria-label="Mark answered"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button><span class="pos"><button class="btn sm icon ghost" type="button" data-menu="qm2" aria-label="More actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu" id="qm2"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>Show</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-reply"/></svg>Edit reply</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mark answered</button><hr><button type="button" class="dng" data-toast="Question deleted"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></span></div></div><div class="qrow"><span class="vt" aria-label="4 votes"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg>4</span><div class="tx"><a class="qlink" href="#detail">Can we see a real example of lifetimes in a struct?</a><div class="meta"><span>Imran · 4 votes · 7 min ago</span><span class="chip warn"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Arjun is editing</span></div></div><div class="acts"><button class="btn sm hov" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Show</button><button class="btn sm icon hov" type="button" title="Mark answered" aria-label="Mark answered"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button><span class="pos"><button class="btn sm icon ghost" type="button" data-menu="qm3" aria-label="More actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu" id="qm3"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>Show</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-reply"/></svg>Reply</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mark answered</button><hr><button type="button" class="dng" data-toast="Question deleted"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></span></div></div><div class="qrow"><span class="vt" aria-label="2 votes"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg>2</span><div class="tx"><a class="qlink" href="#detail">Is async Rust worth learning as a first project?</a><div class="meta"><span>2 votes · 4 min ago</span></div></div><div class="acts"><button class="btn sm hov" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Show</button><button class="btn sm icon hov" type="button" title="Mark answered" aria-label="Mark answered"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button><span class="pos"><button class="btn sm icon ghost" type="button" data-menu="qm4" aria-label="More actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu" id="qm4"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>Show</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-reply"/></svg>Reply</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mark answered</button><hr><button type="button" class="dng" data-toast="Question deleted"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></span></div></div></div>
+    <div id="pile-ans" role="tabpanel" hidden><div class="qrow"><div class="tx"><a class="qlink" href="#detail">Where do I find the slides afterwards?</a><div class="meta"><span>Divya · Answered 18:22</span></div></div><div class="acts"><button class="btn sm hov" type="button">Reopen</button><span class="pos"><button class="btn sm icon ghost" type="button" data-menu="qm5" aria-label="More actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu" id="qm5"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-reply"/></svg>Reopen</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>Show again</button><hr><button type="button" class="dng" data-toast="Question deleted"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></span></div></div><div class="qrow"><div class="tx"><a class="qlink" href="#detail">What editor setup do you recommend?</a><div class="meta"><span>Kabir · Answered 18:07</span></div></div><div class="acts"><button class="btn sm hov" type="button">Reopen</button><span class="pos"><button class="btn sm icon ghost" type="button" data-menu="qm6" aria-label="More actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu" id="qm6"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-reply"/></svg>Reopen</button><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>Show again</button><hr><button type="button" class="dng" data-toast="Question deleted"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></span></div></div></div>
+  </section>
+
+  <aside class="qdetail" id="detail" aria-label="Question detail">
+    <a class="back ph-only" href="#"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>Questions</a>
+    <div class="dtop"><span class="chip">Open</span>
+      <span class="pos ph-only" style="margin-left:auto"><button class="btn icon ghost" type="button" data-menu="dmenu" aria-label="More for this question"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+        <div class="menu" id="dmenu"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mark answered</button><button type="button" data-open="dlg-edit"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><hr><button type="button" class="dng" data-toast="Question deleted"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div></span>
+    </div>
+    <div id="dview"><h3 class="dq">Whats the diffrence between a Box and an Rc, and when whould I pick one?</h3></div>
+    <div id="dedit" hidden>
+      <label class="sr" for="qedit">The question’s words</label>
+      <textarea id="qedit" class="textarea" rows="4" maxlength="320" style="margin:14px 0 0">Whats the diffrence between a Box and an Rc, and when whould I pick one?</textarea>
+      <p class="cnt"><span class="num" id="qcount">72</span> / 280 · The new words show everywhere, for everyone.</p>
+      <div class="btnrow" style="margin:12px 0 18px"><button class="btn sm primary" type="button" data-edittoggle>Save</button><button class="btn sm primary" type="button" data-edittoggle>Save and show</button><button class="btn sm" type="button" data-edittoggle>Cancel</button></div>
+    </div>
+    <dl class="dl"><dt>Asked by</dt><dd>Neha</dd><dt>Votes</dt><dd class="num">6</dd><dt>When</dt><dd>9 min ago</dd></dl>
+    <div class="btnrow"><button class="btn primary" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-screen"/></svg>Show on screen</button><button class="btn dt-only" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg>Mark answered</button></div>
+    <div class="dsec">
+      <h4><label for="qreply">Reply privately to Neha</label></h4>
+      <textarea id="qreply" class="textarea" rows="3" maxlength="500" placeholder="Only Neha sees this. Empty takes it back.">Good one. Meera covers it right after the borrow checker example.</textarea>
+      <div class="btnrow" style="margin-top:8px"><button class="btn sm" type="button" data-toast="Reply sent to Neha"><svg class="ic s" aria-hidden="true"><use href="#i-send"/></svg>Send privately</button></div>
+    </div>
+    <div class="dfoot dt-only"><button class="btn sm" type="button" data-edittoggle><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg>Edit</button><button class="btn sm ghost danger" type="button" data-toast="Question deleted"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button></div>
+  </aside>
+</div>
+
+  </main>
+</div>
+
+<div class="pip" id="pip" hidden>
+  <div class="pip-h"><b>Live preview</b><button class="btn xs ghost icon" type="button" data-pipmini aria-label="Shrink preview"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button><button class="btn xs ghost icon" type="button" data-piphide aria-label="Hide preview"><svg class="ic s" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="shot"><small>LESSON 4 · OWNERSHIP</small><strong>Borrowing, step by step</strong><i></i><i></i><span class="bb"><img src="img/cam.jpg" alt=""></span></div>
+  <div class="pip-f"><span>Updated 3s ago</span><span>Screen and you</span></div>
+</div>
+<div class="scrim" id="dlg-stop"><div class="dialog hold" role="dialog" aria-modal="true" aria-labelledby="dlg-stop-t" aria-describedby="dlg-stop-h">
+  <div class="dh"><h2 class="h2" id="dlg-stop-t">Stop recording?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="hold-lead">The recording stops and is saved.</p>
+  <button class="hbtn danger" type="button" data-hold data-verb="stop" data-done="Stopped" data-ms="1000"><span>Hold to stop</span></button>
+  <p class="hint" id="dlg-stop-h">Press and hold. With a screen reader or switch, press once, then again.</p>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button></div>
+</div></div>
+<div class="scrim" id="dlg-section"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-section-t" style="width:min(480px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-section-t">Start new section</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">It starts now, at <b class="num">12:04</b> in the recording.</p>
+  <p class="small" style="margin-top:14px">Name it after a presenter, or type a name.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Priya</button></div>
+  <div class="field"><label for="secname">Section name</label><input id="secname" class="input" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="Section 2"></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close>Start section</button></div>
+</div></div>
+<div class="scrim" id="dlg-keys"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-keys-t" style="width:min(480px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-keys-t">Keyboard shortcuts</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="keys"><div class="krow"><span><kbd>↑</kbd> <kbd>↓</kbd> <em>or</em> <kbd>J</kbd> <kbd>K</kbd></span><span>Move between questions</span></div><div class="krow"><span><kbd>Enter</kbd> <em>or</em> <kbd>S</kbd></span><span>Show on screen (Hide the one that is up)</span></div><div class="krow"><span><kbd>E</kbd></span><span>Edit the words</span></div><div class="krow"><span><kbd>R</kbd></span><span>Reply</span></div><div class="krow"><span><kbd>A</kbd></span><span>Mark answered</span></div><div class="krow"><span><kbd>N</kbd> <em>or</em> <kbd>/</kbd></span><span>Add a question</span></div><div class="krow"><span><kbd>Esc</kbd></span><span>Cancel</span></div><div class="krow"><span><kbd>?</kbd></span><span>This list</span></div></div>
+</div></div>
+<div class="scrim" id="dlg-edit"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-edit-t">
+  <div class="dh"><h2 class="h2" id="dlg-edit-t">Edit question</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="tiny">Original</p><p style="padding:10px 14px;border-radius:14px;background:var(--soft);margin:6px 0 14px">Whats the diffrence between a Box and an Rc, and when whould I pick one?</p>
+  <label class="sr" for="qedit2">The question’s words</label>
+  <textarea id="qedit2" class="textarea" rows="5" maxlength="320">What’s the difference between a Box and an Rc, and when would I pick one?</textarea>
+  <p class="cnt"><span class="num">74</span> / 280 · The new words show everywhere, for everyone.</p>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn" type="button" data-close>Save</button><button class="btn primary" type="button" data-close>Save and show</button></div>
+</div></div>
+
+<div class="scrim" id="dlg-fresh"><div class="dialog hold" role="dialog" aria-modal="true" aria-labelledby="dlg-fresh-t" aria-describedby="dlg-fresh-h">
+  <div class="dh"><h2 class="h2" id="dlg-fresh-t">Start fresh?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="hold-lead">This clears every question for everyone.</p>
+  <button class="hbtn danger" type="button" data-hold data-verb="clear" data-done="Cleared" data-ms="1000"><span>Hold to clear</span></button>
+  <p class="hint" id="dlg-fresh-h">Press and hold. With a screen reader or switch, press once, then again.</p>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button></div>
+</div></div><script>
+(function(){
+  var pip=document.getElementById('pip'),eye=document.querySelector('[data-piptoggle]');
+  function setPip(on){if(!pip)return;pip.hidden=!on;if(eye){eye.setAttribute('aria-pressed',on);eye.setAttribute('aria-label',(on?'Hide':'Show')+' the live preview')}}
+  if(eye)eye.addEventListener('click',function(){setPip(pip.hidden)});
+  document.querySelectorAll('[data-piphide]').forEach(function(b){b.addEventListener('click',function(){setPip(false)})});
+  document.querySelectorAll('[data-pipmini]').forEach(function(b){b.addEventListener('click',function(){var m=pip.classList.toggle('mini');b.setAttribute('aria-label',m?'Enlarge preview':'Shrink preview')})});
+  if(pip&&pip.dataset.start==='on'&&innerWidth>=1280)setPip(true);
+  // hold to confirm: hold the button, or press it twice
+  document.querySelectorAll('[data-hold]').forEach(function(b){
+    var ms=+b.dataset.ms||1000,verb=b.dataset.verb,done=b.dataset.done,t0=0,raf=0,armT=0,earlyT=0,lab=b.querySelector('span');
+    function set(ph,text,p){b.classList.remove('holding','early','armed','done');if(ph)b.classList.add(ph);lab.textContent=text;b.style.setProperty('--p',p||0)}
+    function idle(){set('','Hold to '+verb,0)}
+    function finish(){cancelAnimationFrame(raf);set('done',done,1);setTimeout(function(){var s=b.closest('.scrim');if(s)s.classList.remove('open');idle()},650)}
+    function tick(){var p=Math.min(1,(Date.now()-t0)/ms);b.style.setProperty('--p',p);if(p>=1)finish();else raf=requestAnimationFrame(tick)}
+    b.addEventListener('pointerdown',function(e){if(e.button)return;clearTimeout(earlyT);t0=Date.now();set('holding','Keep holding\u2026',0);raf=requestAnimationFrame(tick)});
+    function up(){if(!b.classList.contains('holding'))return;cancelAnimationFrame(raf);set('early','Keep holding',0);earlyT=setTimeout(idle,1200)}
+    b.addEventListener('pointerup',up);b.addEventListener('pointerleave',up);
+    b.addEventListener('click',function(e){if(e.detail!==0)return;if(b.classList.contains('armed')){clearTimeout(armT);finish()}else{set('armed','Press again to '+verb,0);armT=setTimeout(idle,3000)}});
+  });
+  // toasts
+  var tw=null;
+  document.querySelectorAll('[data-toast]').forEach(function(b){b.addEventListener('click',function(){
+    if(!tw){tw=document.createElement('div');tw.className='toast';tw.setAttribute('role','status');document.body.appendChild(tw)}
+    tw.textContent=b.dataset.toast;tw.style.display='';clearTimeout(tw._t);tw._t=setTimeout(function(){tw.style.display='none'},2500)})});
+})();
+
+document.querySelectorAll('[data-order]').forEach(function(b){b.addEventListener('click',function(){document.querySelectorAll('[data-order]').forEach(function(x){x.setAttribute('aria-pressed',x===b)})})});
+document.querySelectorAll('[data-edittoggle]').forEach(function(b){b.addEventListener('click',function(){var e=document.getElementById('dedit'),v=document.getElementById('dview');var open=e.hidden;e.hidden=!open;v.hidden=open;if(open)document.getElementById('qedit').focus()})});
+var qe=document.getElementById('qedit');qe.addEventListener('input',function(){var n=qe.value.trim().replace(/\s+/g,' ').length,c=document.getElementById('qcount');c.textContent=n;c.style.color=n>280?'var(--live)':''});
+document.addEventListener('keydown',function(e){if(e.target.closest('input,textarea'))return;if(e.key==='?'){document.getElementById('dlg-keys').classList.add('open')}if(e.key==='n'||e.key==='/'){e.preventDefault();document.getElementById('qadd').focus()}});
+</script>
+<div class="mockbar" aria-label="Mock navigation">Crew · Questions<a href="index.html">All mocks</a></div>
+</body>
+</html>

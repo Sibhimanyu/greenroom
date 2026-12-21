@@ -3,7 +3,7 @@
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg">
+    <picture>
       <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
     </picture>
   </a>
@@ -15,7 +15,7 @@
 
 <main id="main">
   <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="codeTitle">Present on the audience screen</h1>
     <p class="lede">Enter the code from Greenroom.</p>
     <form id="codeForm" class="form" autocomplete="off" novalidate>
@@ -36,7 +36,7 @@
   </section>
 
   <section id="start" class="screen" hidden aria-labelledby="startTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="startTitle" tabindex="-1">Present on the audience screen</h1>
     <p id="startLine" class="lede startcode"></p>
     <div class="form">
@@ -50,7 +50,7 @@
   </section>
 
   <section id="trouble" class="screen" hidden aria-labelledby="troubleTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="troubleTitle" tabindex="-1">That didn&rsquo;t work</h1>
     <p id="troubleLine" class="lede" role="alert"></p>
     <div class="row">
@@ -61,7 +61,7 @@
   </section>
 
   <section id="knock" class="screen" hidden aria-labelledby="knockHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
     <p class="quiet"><span id="knockCode" class="mono"></span> &middot; <span id="knockName"></span></p>
     <div class="row">
@@ -72,7 +72,7 @@
 
   <section id="connect" class="screen" hidden aria-labelledby="connectTitle">
     <div id="orb" class="orb" data-s="busy" aria-hidden="true">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+      <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
       <svg class="tick" viewBox="0 0 24 24" width="36" height="36"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </div>
     <h1 id="connectTitle" tabindex="-1">Connecting to the Mac&hellip;</h1>
@@ -84,7 +84,7 @@
   </section>
 
   <section id="ownwin" class="screen" hidden aria-labelledby="ownwinTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="ownwinTitle" tabindex="-1">Greenroom is in its own window</h1>
     <p id="ownwinLine" class="lede">So only that window moves to the audience screen. Your other tabs stay here.</p>
     <div class="row">
@@ -99,7 +99,7 @@
   </section>
 
   <section id="endedScreen" class="screen" hidden aria-labelledby="endedTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="endedTitle" tabindex="-1" role="status">Session ended. Thank you.</h1>
   </section>
 

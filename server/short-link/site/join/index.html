@@ -12,15 +12,17 @@
 <link rel="stylesheet" href="/join/join.css">
 </head>
 <body>
+<header class="join-header"><a href="/" aria-label="Greenroom home"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></a></header>
 <div class="gate solo signin-page join-page">
   <main class="card-wrap">
     <div class="box" id="box" aria-live="polite">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="Greenroom" width="52" height="54"></picture>
+      <picture><img class="mark" src="/mark.svg" alt="Greenroom" width="52" height="54"></picture>
       <p class="skeleton-line" id="loading">Checking your invite…</p>
     </div>
     <p class="tag">Run the session. Keep the record.</p>
     <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
   </main>
+  <aside class="join-photo" aria-hidden="true"><img src="/join/img/p2.webp" alt=""><div><span>Greenroom crew</span><p>Run the session. Keep the record.</p></div></aside>
 </div>
 <noscript><p style="padding:24px">Greenroom needs JavaScript on this page.</p></noscript>
 <script src="/shared/signin.js"></script>

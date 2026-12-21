@@ -70,3 +70,15 @@ h1:focus { outline: none; }
 #veil p { margin: 0; padding: 14px 26px; border-radius: 999px; color: #fff; background: rgba(16, 24, 40, .85); font-size: 22px; font-weight: 600; }
 .fsbtn { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); min-width: 220px; min-height: 58px; font-size: 18px; border-radius: 14px; }
 #app { visibility: visible !important; }
+
+/* Hop setup follows the approved entry styling; the received picture stays black-backed. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { color-scheme: light; --bg: #FCFAF6; --soft: #fff; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A; --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --warn-text: var(--net-text); --danger: #B42318; --sans: "Mona Sans", system-ui, sans-serif; }
+body { font-weight: 450; }
+.bar { min-height: 68px; padding: 0 28px; background: var(--soft); border: 0; }
+h1 { font-weight: 560; letter-spacing: -.035em; }
+.btn { border-radius: 99px; font-weight: 560; }
+.btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+.codebox { width: 100%; max-width: 380px; height: 72px; border-radius: 18px; background: var(--soft); font: 620 34px/1 var(--sans); letter-spacing: .12em; }
+.form .btn.wide { max-width: 380px; }
+@media(max-width: 860px) { .bar { min-height: 60px; padding: 0 16px; } .codebox { font-size: 30px; } }

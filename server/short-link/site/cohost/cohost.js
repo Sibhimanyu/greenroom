@@ -412,10 +412,10 @@
   // The last five things anyone did, on the operator's Stage page and the moderator's Overview.
   const activityHtml = () => { const l = R.activityLines(slotInfo.activity); return l.length ? '<ul class="activity" aria-label="Recent activity">' + l.map((e) => "<li><span>" + esc(e.text) + "</span><time>" + esc(e.time) + "</time></li>").join("") + "</ul>" : ""; };
   // The Stage page's note on what the room screen shows and who put it there, with the activity under it.
-  const roomScreenHtml = (st) => {
+  const roomScreenHtml = (st, tile) => {
     const q = (st.questions || []).filter((x) => x.status === "shown")[0], act = activityHtml();
-    if (!q && !st.showJoinCard && !act) return "";
-    return '<div class="aud-h"><b>Audience screen</b></div>' + (q ? '<div class="rs-line"><span class="eyebrow">Question</span><p>' + esc(q.text) + "</p>" + shownByHtml(q.id) + "</div>" : "") +
+    if (!q && !st.showJoinCard && !act) return tile ? '<p class="small rs-off">Nothing is on the audience screen.</p>' : "";
+    return (tile ? "" : '<div class="aud-h"><b>Audience screen</b></div>') + (q ? '<div class="rs-line"><span class="eyebrow">Question</span><p>' + esc(q.text) + "</p>" + shownByHtml(q.id) + "</div>" : "") +
       (st.showJoinCard ? '<div class="rs-line"><span class="eyebrow">Join card</span>' + (R.joinCardBy(slotInfo.joinCard, true) ? '<div class="by shown-by">' + esc(R.joinCardBy(slotInfo.joinCard, true)) + "</div>" : "<p>On</p>") + "</div>" : "") + act;
   };
   const editorsOn = (id) => R.editorsOn(presence, id, myId, Date.now());
@@ -1024,7 +1024,7 @@
         : id === "notes" ? '<span class="count">' + R.noteRows(notesNow(), null).length + "</span>" : id === "messages" ? (un ? '<span class="count new">' + un + "</span>" : "") : id === "crew" ? '<span class="count">' + crewHere() + "</span>" : "";
       const nav = R.navItems(role).map((i) => '<button type="button" class="ni' + (page === i.id ? " on" : "") + '" data-local="page" data-val="' + i.id + '" title="' + i.label + '"' + (page === i.id ? ' aria-current="page"' : "") + ">" + ic(i.icon) + '<span class="lbl">' + i.label + "</span>" + cnt(i.id) + "</button>").join("");
       const dms = peers().map((p) => '<button type="button" class="dm' + (page === "messages" && dmPeer === p.id ? " on" : "") + (p.left ? " left" : "") + '" data-local="dmopen" data-val="' + esc(p.id) + '" title="' + esc(p.name) + '">' + av(p.name, p.role, "sm") + '<span class="lbl">' + esc(p.name) + "</span>" + (p.left ? "<small>Left</small>" : p.unread ? '<i class="udot" title="Unread"></i>' : "") + "</button>").join("");
-      return '<div class="side-in"><div class="sess"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="logo-m" src="/mark.svg" alt="Greenroom" width="24" height="25"></picture><div class="tname">' + titleHtml(st, "side") + '<span class="code">' + esc(R.groupCode(code)) + "</span></div></div>" +
+      return '<div class="side-in"><div class="sess"><picture><img class="logo-m" src="/mark.svg" alt="Greenroom" width="24" height="25"></picture><div class="tname">' + titleHtml(st, "side") + '<span class="code">' + esc(R.groupCode(code)) + "</span></div></div>" +
         '<nav class="nav" aria-label="Sections">' + nav + '</nav><div class="side-label"><span>Direct messages</span></div><div class="dms">' + dms + "</div>" +
         '<div class="me"><div class="me-row">' + av(myName(), role) + "<div><b>" + esc(myName()) + '</b><span class="r">' + (ownerMe() ? "Owner \u00B7 from the web" : R.roleLabel(role)) + '</span></div></div>' + (mySigned() === false && !demo ? '<button type="button" class="textbtn" data-local="signin">Sign in</button>' : "") + '<button type="button" class="report" data-heresay-open aria-label="App feedback"><span data-heresay-mark="currentColor"></span><span class="lbl">App feedback</span></button></div></div>' +
         (sideOpen ? '<div class="side-scrim" data-local="sideclose"></div>' : "");
@@ -1114,9 +1114,12 @@
       const add = upload ? '<div class="drop"><b>' + esc(upload.name) + "</b><span>" + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>"
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
       const rw = R.recordWords(st);
-      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + SEC.secbtn(st) + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
-        '<div class="card lay"><div class="sec-h" style="margin:0 0 8px"><h3>Layout</h3></div><div class="lopts">' + cards + "</div></div></div>" +
-        '<div class="sec" style="margin-top:24px"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
+      const sec = SEC.secbtn(st), lay = layoutTitle(st), on = (st.slideCards || []).find((c) => c.onAir);
+      return '<div class="in"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + shotHtml(st) +
+        '<div class="prog-f">' + (lay ? "<span>Layout: " + esc(lay) + "</span>" : "") + (on ? "<span>Showing " + esc(on.title) + "</span>" : "") + "</div></div>" +
+        '<div class="trio">' + (sec ? '<div class="tc t-sage">' + sec + "</div>" : "") + '<div class="tc t-honey"><h3>Audience</h3>' + stripHtml() + '</div><div class="tc t-sand"><h3>Audience screen</h3>' + roomScreenHtml(st, true) + "</div></div>" +
+        '<div class="sec blk"><div class="sec-h"><h3>Layout</h3><span>Pick one</span></div><div class="lopts">' + cards + "</div></div>" +
+        '<div class="sec blk"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
     },
     stageRoom(st) {
       const p = st.presenter || {}, c = R.controls(st, macUp());
@@ -1308,6 +1311,7 @@
     const want = shellNow();
     if (!force && want === layout && builtRole === myRole()) return;
     const was = layout; layout = want; builtRole = myRole(); bodyMode(want);
+    if (demo && !page) page = (/[?&#]page=([a-z]+)/.exec(location.search + location.hash) || [])[1] || null;   // demo only: #demo&page=questions
     page = R.pageFor(builtRole, page || R.homePage(builtRole), layout);
     if (layout !== "phone" && page === "more") page = R.homePage(builtRole);
     if (force || was !== layout) buildPage();
@@ -1658,7 +1662,7 @@
     if (previewBusy) { previewAgain = true; return; }
     // A new frame only swaps the pictures' address (already decoded by the probe): nothing else on the page is redrawn.
     const show = (src) => { const first = !previewSrc; previewSrc = src; previewAt = Date.now(); if (first) update(); paintLive(); };
-    if (demo) return show(demo.program(state));
+    if (demo) { if (state && !dead) show(demo.program(state)); return; }
     previewBusy = true; previewAgain = false;
     const n = previewN, probe = new Image();
     probe.onload = () => { previewBusy = false; show(probe.src); if (previewAgain || n !== previewN) loadPreview(); };

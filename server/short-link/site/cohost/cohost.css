@@ -1172,3 +1172,123 @@ body.con main#main { height: 100vh; height: 100dvh; }
 .crewask { display: grid; gap: 10px; justify-items: center; margin: 4px auto 0; }
 .crewask-email { margin: 0; padding: 12px 16px; border: 1.5px dashed var(--line-strong); border-radius: 12px; color: var(--ink); font-size: 17px; overflow-wrap: anywhere; }
 .lede.small { font-size: 14.5px; margin-top: 20px; }
+
+/* Approved crew-console appearance. State and role decisions remain in rules.js. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { color-scheme: light; --bg: #FCFAF6; --soft: #fff; --soft2: #F5F2EC; --band: #F7F2EA; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A; --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --warn-text: var(--net-text); --sans: "Mona Sans", system-ui, sans-serif; }
+#console { --font: var(--sans); --bg: #FCFAF6; --soft: #fff; --soft2: #F5F2EC; --line: #E8E1D5; --line-strong: #DCD2C2; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --deep: var(--brand-deep); --green-text: var(--brand-green); --lime: var(--accent-lime); --on-lime: var(--ink); --tint: #EEF6DC; --tint-line: #CFDAAE; --primary-bg: var(--brand-deep); --primary-hover: var(--brand-green); --primary-fg: #fff; --warn-text: var(--net-text); --sel-bg: var(--brand-deep); --sel-fg: #fff; --track: #F5F2EC; --shadow: 0 10px 24px -16px rgba(92,54,22,.38), 0 0 0 1px rgba(120,80,40,.08); }
+#console .app { --side-w: 268px; }
+#console .side, #console .side-in { background: var(--band); }
+#console .side-in { padding: 18px 14px 56px; }
+#console .sess { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+#console .sess b { font-size: 17px; line-height: 1.25; font-weight: 620; }
+#console .nav { margin-top: 14px; gap: 2px; }
+#console .nav .ni { height: 42px; border-radius: 14px; font-size: 14.5px; }
+#console .nav .ni.on { background: var(--brand-deep); color: #fff; }
+#console .nav .ni.on svg.i { color: #fff; }
+#console .nav .ni.on .count { color: #fff; }
+#console .me { padding: 10px; border: 0; border-radius: 18px; background: var(--soft); box-shadow: var(--shadow); }
+#console .topbar { height: 72px; border: 0; }
+#console .topbar h1 { font-size: 24px; font-weight: 580; letter-spacing: -.03em; }
+#console .air { background: var(--ink); color: #fff; border: 0; }
+#console .air .t { color: #fff; }
+#console .air button.seg:hover { background: rgba(255,255,255,.12); }
+#console .btn, #console .b { border-radius: 99px; }
+#console .btn.primary, .screen .btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+#console .card { border: 0; border-radius: 24px; box-shadow: var(--shadow); }
+#console .prog { padding: 14px; border-radius: 28px; }
+#console .shot { border-radius: 20px; }
+#console .stage-room { background: var(--band); border: 0; }
+#console .rsec { padding: 16px; margin-bottom: 8px; border-radius: 20px; background: var(--soft); }
+#console .rsec > h3 { color: var(--body); font: 650 14px/1.4 var(--font); letter-spacing: 0; text-transform: none; }
+#console .thumb { border-radius: 18px; padding: 8px; background: var(--soft); box-shadow: var(--shadow); }
+#console .thumb .pic { border-radius: 12px; }
+#console .seg-c { border-radius: 99px; padding: 4px; }
+#console .seg-c button { border-radius: 99px; }
+#console .field { border-radius: 14px; }
+@media(max-width:1200px) and (min-width:761px) { #console .app { --side-w: 64px; } }
+@media(max-width:760px) { #console .app { --side-w: 0px; } #console .topbar { height: 60px; } #console .topbar h1 { font-size: 18px; } #console .rsec { padding: 14px; } }
+:root { --warn-bg: #FEF6E7; --warn-line: #F1D9A8; --danger: #B42318; --danger-fill: #B42318; --danger-bg: #FEF3F2; --danger-line: #F1B3AC; --on-danger: #fff; }
+#console { --warn-bg: #FEF6E7; --warn-line: #F1D9A8; --net: #B9770E; --danger: #B42318; --danger-text: #B42318; }
+:root { --focus-bg: #fff; --apm-bg: #fff; --scrim: rgba(30,20,10,.32); --scrim-hi: rgba(30,20,10,.55); --toast-bg: #0E2416; --toast-fg: #fff; --lime-tint: #EEF6DC; --lime-fill: var(--accent-lime); }
+.switch .tg[aria-checked="true"]::after { background: #fff; }
+.b.pri { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+
+/* Pass 2: the Stage page as in the approved mock: Program card, three tinted tiles, Layout row, On screen. */
+#console { --honey: #EBC183; --sage: #CFDAAE; --band: #F7F2EA; --band-2: #EFE6D8; }
+#console .prog .shot { max-width: none; }
+#console .prog-f { display: flex; align-items: center; gap: 10px; padding: 12px 6px 2px; font-size: 13px; color: var(--faint); flex-wrap: wrap; }
+#console .prog-f span + span::before { content: "\00b7"; margin-right: 10px; }
+#console .prog-f:empty { display: none; }
+#console .trio { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; margin-top: 14px; }
+#console .tc { border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 10px; color: var(--ink); min-width: 0; }
+#console .tc .secblock .sech, #console .tc h3, #console .tc .sech { text-transform: none; letter-spacing: 0; color: var(--ink); font-size: 14px; font-weight: 650; margin: 0; }
+#console .tc.t-sage { background: var(--sage); } #console .tc.t-honey { background: var(--honey); } #console .tc.t-sand { background: var(--band-2); }
+#console .tc .secblock { display: contents; }
+#console .tc .secintro, #console .tc .small, #console .tc .secline, #console .tc .rs-off { color: rgba(42,28,16,.74); font-size: 13px; margin: 0; }
+#console .tc .secrow { display: grid; gap: 8px; margin-top: auto; }
+#console .tc .secrow .b { background: #fff; width: 100%; justify-content: center; }
+#console .tc .secline { order: -1; color: var(--ink); font-weight: 600; }
+#console .tc .rstrip { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
+#console .tc .rstrip .rs { height: auto; display: grid; place-items: center; gap: 2px; padding: 8px 0; border-radius: 14px; background: rgba(255,255,255,.6); border: 0; }
+#console .tc .rstrip .rs.hot { background: #fff; box-shadow: 0 0 0 1.5px var(--brand-deep); }
+#console .tc .rstrip .rs .e { font-size: 20px; }
+#console .tc .rstrip .rs-l { grid-column: 1 / -1; text-align: right; font-size: 12px; color: rgba(42,28,16,.74); }
+#console .tc .rs-line { background: rgba(255,255,255,.7); border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.35; }
+#console .tc .rs-line p { margin: 2px 0 0; }
+#console .tc .activity { display: grid; gap: 3px; font-size: 12.5px; color: rgba(42,28,16,.74); list-style: none; padding: 0; margin: 0; }
+#console .stage .blk { margin-top: 20px; }
+#console .stage .blk .sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+#console .stage .blk .sec-h h3 { font-size: 17px; font-weight: 620; letter-spacing: -.015em; margin: 0; }
+#console .stage .blk .sec-h span { font-size: 13px; color: var(--faint); }
+#console .stage .lopts { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; }
+#console .stage .lopt { flex-direction: column; align-items: stretch; height: auto; gap: 8px; padding: 10px; background: #fff; border: 0; border-radius: 18px; box-shadow: 0 1px 2px rgba(92,54,22,.08), 0 0 0 1px var(--line); position: relative; font-size: 13px; text-align: left; }
+#console .stage .lopt .pic { width: 100%; border-radius: 10px; }
+#console .stage .lopt .nm { white-space: normal; }
+#console .stage .lopt .tick { position: absolute; right: 16px; top: 16px; }
+#console .stage .lopt[aria-pressed=true] { background: #fff; box-shadow: inset 0 0 0 2px var(--brand-deep); }
+#console .stage .thumbs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+@container (max-width: 640px) { #console .trio { grid-template-columns: 1fr 1fr; } #console .trio > :last-child:nth-child(odd) { grid-column: 1 / -1; } #console .stage .lopts { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 760px) { #console .trio { grid-template-columns: 1fr; } #console .stage .lopts { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; } #console .stage .thumbs { grid-template-columns: 1fr 1fr; } }
+
+/* Pass 2: Questions as in the mock: rows are white cards, the open one is outlined, the detail is a card. */
+#console .qpage .q-wrap { gap: 20px; padding: 4px 0 0; }
+#console .qpage .qrow { margin: 0 0 8px; padding: 14px 16px; background: #fff; border: 0; border-radius: 18px; box-shadow: 0 1px 2px rgba(92,54,22,.08), 0 0 0 1px var(--line); }
+#console .qpage .qrow:hover { background: #fff; box-shadow: 0 1px 2px rgba(92,54,22,.1), 0 0 0 1px var(--line-strong); }
+#console .qpage .qrow.sel { background: #fff; box-shadow: inset 0 0 0 2px var(--brand-deep); }
+#console .qpage .q-detail { border: 0; background: #fff; border-radius: 28px; box-shadow: 0 1px 2px rgba(92,54,22,.08), 0 0 0 1px var(--line); align-self: start; max-height: 100%; }
+#console .screen-banner { background: var(--sage); border: 0; border-radius: 22px; }
+#console .screen-banner .eyebrow { font: 650 12.5px/16px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
+#console .screen-banner .eyebrow i { background: var(--lime-fill); }
+#console .q-detail .badge { margin-bottom: 0; }
+#console .qpage .q-detail { margin-right: 26px; }
+@media (max-width: 760px) { #console .qpage .q-detail { margin-right: 0; } }
+
+/* Pass 2: Feedback and Messages: take stamps as soft amber pills, the composer as a white card. */
+#console .tchip { height: 22px; padding: 0 9px; border-radius: 99px; background: var(--warn-bg); color: var(--net-text); font: 600 12px var(--sans); }
+#console .composer .cbox { background: #fff; border: 0; border-radius: 22px; box-shadow: 0 1px 2px rgba(92,54,22,.08), 0 0 0 1px var(--line); padding: 10px 10px 10px 18px; }
+#console .composer .cbox:focus-within { box-shadow: 0 0 0 2px var(--brand-deep); }
+#console .composer .cbox .ibtn.send, #console .composer .cbox [data-local="sendnote"], #console .composer .cbox [data-local="senddm"] { background: var(--brand-deep); color: #fff; }
+#console .msgwrap { gap: 20px; padding: 4px 26px 16px 0; }
+#console .convlist { background: var(--band); border: 0; border-radius: 28px; padding: 14px; align-self: start; }
+#console .conv.on { background: #fff; box-shadow: 0 1px 2px rgba(92,54,22,.08); border-radius: 16px; }
+#console .conv:hover { background: rgba(255,255,255,.7); }
+#console .msgwrap .thread { background: #fff; border-radius: 28px; box-shadow: 0 1px 2px rgba(92,54,22,.08), 0 0 0 1px var(--line); overflow: hidden; }
+#console .thread-head { margin: 0 18px; padding: 16px 4px 12px; }
+#console .bub { border-radius: 22px; background: var(--band); }
+#console .mine .bub { background: var(--brand-deep); color: #fff; border: 0; }
+#console .bub-t, #console .bub-meta { font-family: var(--sans); }
+@media (max-width: 760px) { #console .msgwrap { padding: 0; gap: 0; } #console .msgwrap .thread { border-radius: 0; box-shadow: none; } #console .convlist { border-radius: 0; } }
+
+/* Pass 2: Crew page: the three seat counts as tinted tiles. */
+#console .seats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+#console .seat { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 18px 20px; border: 0; border-radius: 28px; color: var(--ink); width: auto; }
+#console .seat b { font-size: 40px; line-height: 1; letter-spacing: -.03em; font-weight: 560; }
+#console .seat span { font-size: 15px; line-height: 1.25; }
+#console .seat:nth-child(1) { background: var(--sage); } #console .seat:nth-child(2) { background: #F1DBAB; } #console .seat:nth-child(3) { background: var(--band-2); }
+@media (max-width: 760px) { #console .seats { grid-template-columns: 1fr 1fr 1fr; gap: 8px; } #console .seat { padding: 12px; border-radius: 18px; } #console .seat b { font-size: 28px; } #console .seat span { font-size: 12.5px; } }
+#console .seat b { font-family: var(--sans); }
+#console .tname { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+#console .tname .code { flex-basis: 100%; }
+#console .onscreen-mini { background: var(--sage); border: 0; border-radius: 18px; }
+#console .onscreen-mini .eyebrow { font: 650 12.5px/16px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }

@@ -745,6 +745,7 @@
       { id: '2', text: 'How long is the delay on the audience screen?', name: '', votes: 1, status: 'shown', created: new Date(Date.now() - 120000).toISOString(), mine: false },
     ];
     everyone = true; render();
+    applyReactions({ enabled: true, emoji: ['❤️', '👍', '👏', '😂', '🤔'] });
     applyRoom(AR.DEMOS[dm[1]]);
     return;
   }

@@ -1,7 +1,7 @@
 <meta name="color-scheme" content="light dark">
 <style>/* Hidden until this page's stylesheet arrives: the bootstrap injects this markup before it requests the css, so without this the bare HTML shows first on a slow load. The stylesheet ends with #app { visibility: visible !important; }. If the css fails, the bootstrap replaces #app and this style goes with it. */ #app { visibility: hidden; }</style>
 <header class="top">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg">
+  <picture>
     <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
   </picture>
   <button type="button" class="iconbtn" id="invite" aria-label="Invite someone: show this session's code and QR code">
@@ -11,7 +11,7 @@
 
 <main>
   <section id="enter" hidden>
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg">
+    <picture>
       <img class="mark" src="/mark.svg" alt="" width="56" height="58">
     </picture>
     <h1>Ask the speaker a question</h1>
@@ -50,6 +50,7 @@
       </div>
     </div>
     <p id="offline" class="notice warn" role="status" hidden>Reconnecting… Questions may be out of date.</p>
+    <div class="question-columns"><div class="question-compose">
     <section id="react" class="reactbox" aria-labelledby="react-h" hidden>
       <h2 class="asklabel" id="react-h">How is it going?</h2>
       <div id="react-row" class="react-row" role="group" aria-label="Send a reaction"></div>
@@ -70,6 +71,7 @@
       </div>
       <p id="ask-msg" class="msg" role="status"></p>
     </form>
+    </div><div class="question-list">
     <div class="listhead">
       <h2 id="listtitle">Questions</h2>
       <div class="seg" id="seg" role="group" aria-label="Order">
@@ -79,6 +81,7 @@
     </div>
     <ul id="list"></ul>
     <p id="empty" class="empty" hidden></p>
+    </div></div>
   </section>
   <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
 </main>

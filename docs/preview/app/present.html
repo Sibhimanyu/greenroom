@@ -78,6 +78,18 @@ body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
   .center{min-height:0;padding:12px 18px 26px}
   .big{font-size:27px}
 }
+
+/* the guide's own rendered pictures, from the app (present/img), on their own background */
+.pp{position:relative;padding:0;overflow:hidden;background:#FAFAF7;border-radius:22px;align-self:center;place-items:stretch}
+.pp img{display:block;width:100%;height:auto}
+.pp .pb,.pp .pf{position:absolute;inset:0}
+.pp.pair .pb{animation:ppfade 5s ease-in-out infinite}
+@keyframes ppfade{0%,30%{opacity:0}45%,85%{opacity:1}100%{opacity:0}}
+.pp .pf{opacity:0}
+.pp.fixon .pa,.pp.fixon .pb{visibility:hidden}
+.pp.fixon .pf1{animation:ppstep 5.4s infinite}.pp.fixon .pf2{animation:ppstep 5.4s 1.8s infinite}.pp.fixon .pf3{animation:ppstep 5.4s 3.6s infinite}
+@keyframes ppstep{0%{opacity:0}4%,30%{opacity:1}34%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.pp.pair .pb{animation:none;opacity:1}.pp.fixon .pf{animation:none}.pp.fixon .pf3{opacity:1}}
 </style>
 </head>
 <body>
@@ -202,23 +214,7 @@ body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
         <div class="wbar"><i></i><i></i><i></i><span class="url"><svg class="ic s" aria-hidden="true"><use href="#i-link"/></svg>greenroom.example/present/#483920</span></div>
         <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
           <div class="split">
-            <div class="pic t-sand" aria-hidden="true">
-              <svg viewBox="0 0 520 320">
-                <rect x="30" y="34" width="460" height="252" rx="18" fill="#fff"/>
-                <rect x="30" y="34" width="460" height="46" rx="18" fill="var(--sand-2)"/><rect x="30" y="62" width="460" height="18" fill="var(--sand-2)"/>
-                <circle cx="56" cy="57" r="6" fill="var(--line-2)"/><circle cx="76" cy="57" r="6" fill="var(--line-2)"/><circle cx="96" cy="57" r="6" fill="var(--line-2)"/>
-                <rect x="124" y="45" width="300" height="24" rx="12" fill="#fff"/>
-                <text x="140" y="62" font-family="Mona Sans,sans-serif" font-size="12" fill="var(--mute)">greenroom.example/present/#483920</text>
-                <rect x="432" y="45" width="40" height="24" rx="12" fill="var(--lime)"/>
-                <rect x="444" y="51" width="11" height="11" rx="2" fill="none" stroke="var(--ink)" stroke-width="2"/><rect x="449" y="55" width="11" height="11" rx="2" fill="var(--lime)" stroke="var(--ink)" stroke-width="2"/>
-                <g font-family="Mona Sans,sans-serif" font-size="17" font-weight="620" fill="var(--ink)">
-                  <rect x="70" y="140" width="116" height="96" rx="20" fill="var(--lime-soft)"/><circle cx="128" cy="176" r="20" fill="var(--deep)"/><text x="128" y="222" text-anchor="middle">Ulaa</text>
-                  <rect x="202" y="140" width="116" height="96" rx="20" fill="var(--lime-soft)"/><circle cx="260" cy="176" r="20" fill="var(--deep)"/><text x="260" y="222" text-anchor="middle">Chrome</text>
-                  <rect x="334" y="140" width="116" height="96" rx="20" fill="var(--lime-soft)"/><circle cx="392" cy="176" r="20" fill="var(--deep)"/><text x="392" y="222" text-anchor="middle">Edge</text>
-                </g>
-                <path d="M120 176l6 6 10-11M252 176l6 6 10-11M384 176l6 6 10-11" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
+            <div class="pic pp" aria-hidden="true"><img class="pa" src="img/present/browser.webp" width="1140" height="720" alt="" decoding="async" fetchpriority="high"></div>
             <div class="cap">
               <h3 class="big">Open this in Ulaa or Chrome</h3>
               <p class="line">Ulaa, Chrome and Edge can put slides on a second screen. Brave may need its Shields turned off for this page.</p>
@@ -237,25 +233,7 @@ body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
         <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
         <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
           <div class="split">
-            <div class="pic t-sage" aria-hidden="true">
-              <svg viewBox="0 0 520 320">
-                <circle cx="372" cy="112" r="120" fill="var(--lime)" opacity=".18"/>
-                <rect x="250" y="30" width="250" height="152" rx="14" fill="var(--ink)"/>
-                <rect x="259" y="39" width="232" height="134" rx="7" fill="var(--lime-soft)"/>
-                <svg x="349" y="76" width="52" height="54" viewBox="0 0 965 1000"><use href="#gr-mark"/></svg>
-                <rect x="362" y="182" width="26" height="30" fill="var(--ink-2)"/><rect x="328" y="210" width="94" height="10" rx="5" fill="var(--ink-2)"/>
-                <rect x="34" y="132" width="186" height="122" rx="12" fill="var(--ink)"/>
-                <rect x="42" y="140" width="170" height="106" rx="6" fill="#fff"/>
-                <rect x="16" y="254" width="222" height="14" rx="7" fill="var(--oat)"/>
-                <rect x="58" y="160" width="62" height="40" rx="6" fill="var(--sand-2)"/><rect x="124" y="160" width="72" height="40" rx="6" fill="var(--lime)"/>
-                <rect x="90" y="214" width="76" height="20" rx="10" fill="var(--deep)"/>
-                <text x="128" y="228" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="11" font-weight="650" fill="#fff">Extended</text>
-                <path d="M238 236c40 0 52-10 64-30s30-28 50-24 30 4 30-12" fill="none" stroke="var(--ink-2)" stroke-width="7" stroke-linecap="round"/>
-                <rect x="232" y="228" width="18" height="16" rx="3" fill="var(--deep)"/>
-                <rect x="373" y="182" width="16" height="10" rx="2" fill="var(--deep)"/>
-                <rect x="276" y="250" width="56" height="24" rx="12" fill="#fff"/><text x="304" y="266" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12" font-weight="650" fill="var(--ink)">HDMI</text>
-              </svg>
-            </div>
+            <div class="pic pp pair" id="extpic" aria-hidden="true"><img class="pa" src="img/present/extend-out.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"><img class="pb" src="img/present/extend-in.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"><img class="pf pf1" src="img/present/fix-1.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"><img class="pf pf2" src="img/present/fix-2.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"><img class="pf pf3" src="img/present/fix-3.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"></div>
             <div class="cap">
               <ol class="steps" aria-hidden="true"><li class="now">Plug in</li><li>Allow</li><li>Share</li><li>Go</li></ol>
               <h3 class="big">Plug in the big screen as an extended display</h3>
@@ -275,25 +253,7 @@ body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
         <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
         <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
           <div class="split">
-            <div class="pic t-wheat" aria-hidden="true">
-              <svg viewBox="0 0 520 320">
-                <rect x="24" y="24" width="472" height="272" rx="18" fill="#fff"/>
-                <rect x="24" y="24" width="472" height="44" rx="18" fill="var(--sand-2)"/><rect x="24" y="50" width="472" height="18" fill="var(--sand-2)"/>
-                <rect x="60" y="34" width="300" height="24" rx="12" fill="#fff"/><circle cx="76" cy="46" r="6" fill="var(--deep)"/>
-                <rect x="210" y="130" width="230" height="16" rx="8" fill="var(--line)"/><rect x="210" y="158" width="170" height="12" rx="6" fill="var(--line)"/><rect x="210" y="190" width="200" height="34" rx="17" fill="var(--line)"/>
-                <rect x="38" y="70" width="270" height="150" rx="16" fill="#fff" stroke="var(--line-2)" stroke-width="2"/>
-                <text x="58" y="98" font-family="Mona Sans,sans-serif" font-size="12.5" fill="var(--mute)">greenroom.example wants to</text>
-                <rect x="58" y="112" width="18" height="14" rx="3" fill="none" stroke="var(--ink)" stroke-width="2"/><rect x="66" y="117" width="18" height="14" rx="3" fill="#fff" stroke="var(--ink)" stroke-width="2"/>
-                <text x="94" y="128" font-family="Mona Sans,sans-serif" font-size="14" font-weight="620" fill="var(--ink)">Manage windows on all</text>
-                <text x="94" y="146" font-family="Mona Sans,sans-serif" font-size="14" font-weight="620" fill="var(--ink)">your displays</text>
-                <rect x="120" y="170" width="76" height="34" rx="17" fill="#fff" stroke="var(--line-2)" stroke-width="2"/><text x="158" y="192" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="13.5" font-weight="600" fill="var(--ink)">Block</text>
-                <rect x="204" y="166" width="88" height="42" rx="21" fill="none" stroke="var(--lime)" stroke-width="4"/>
-                <rect x="208" y="170" width="80" height="34" rx="17" fill="var(--deep)"/><text x="248" y="192" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="13.5" font-weight="600" fill="#fff">Allow</text>
-                <path d="M384 262c-40 0-80-10-110-50" fill="none" stroke="var(--clay)" stroke-width="3.5" stroke-linecap="round"/><path d="M270 222l2-16 12 9z" fill="var(--clay)"/>
-                <circle cx="400" cy="262" r="16" fill="var(--lime)"/><text x="400" y="267" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="14" font-weight="700" fill="var(--ink)">1</text>
-                <text x="424" y="267" font-family="Mona Sans,sans-serif" font-size="14" font-weight="620" fill="var(--ink)">Allow</text>
-              </svg>
-            </div>
+            <div class="pic pp pair" aria-hidden="true"><img class="pa" src="img/present/allow-a.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"><img class="pb" src="img/present/allow-b.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"></div>
             <div class="cap">
               <ol class="steps" aria-hidden="true"><li class="done">Plug in</li><li class="now">Allow</li><li>Share</li><li>Go</li></ol>
               <h3 class="big">Let Greenroom use both screens</h3>
@@ -313,27 +273,7 @@ body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
         <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
         <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
           <div class="split">
-            <div class="pic t-oat" aria-hidden="true">
-              <svg viewBox="0 0 520 330">
-                <rect x="50" y="14" width="420" height="300" rx="18" fill="#fff"/>
-                <text x="74" y="46" font-family="Mona Sans,sans-serif" font-size="15" font-weight="620" fill="var(--ink)">Choose what to share</text>
-                <g font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="560" fill="var(--mute)"><text x="74" y="80">Chrome tab</text><text x="170" y="80">Window</text><text x="250" y="80" fill="var(--ink)">Entire screen</text></g>
-                <rect x="248" y="88" width="88" height="3" rx="1.5" fill="var(--deep)"/><rect x="70" y="91" width="380" height="1" fill="var(--line)"/>
-                <rect x="78" y="112" width="166" height="104" rx="12" fill="var(--lime-soft)" stroke="var(--deep)" stroke-width="3"/>
-                <rect x="98" y="128" width="126" height="70" rx="6" fill="#fff"/><rect x="108" y="140" width="60" height="8" rx="4" fill="var(--line-2)"/><rect x="108" y="156" width="96" height="6" rx="3" fill="var(--line)"/>
-                <text x="161" y="236" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="620" fill="var(--ink)">Your laptop</text>
-                <rect x="276" y="112" width="166" height="104" rx="12" fill="var(--soft)"/>
-                <rect x="296" y="128" width="126" height="70" rx="6" fill="var(--ink)"/>
-                <text x="359" y="236" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="560" fill="var(--mute)">Big screen</text>
-                <rect x="290" y="264" width="70" height="32" rx="16" fill="#fff" stroke="var(--line-2)" stroke-width="2"/><text x="325" y="285" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="600" fill="var(--ink)">Cancel</text>
-                <rect x="368" y="264" width="80" height="32" rx="16" fill="var(--deep)"/><text x="408" y="285" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="12.5" font-weight="600" fill="#fff">Share</text>
-                <g font-family="Mona Sans,sans-serif" font-size="13" font-weight="700" fill="var(--ink)">
-                  <circle cx="358" cy="64" r="13" fill="var(--lime)"/><text x="358" y="69" text-anchor="middle">1</text>
-                  <circle cx="78" cy="112" r="13" fill="var(--lime)"/><text x="78" y="117" text-anchor="middle">2</text>
-                  <circle cx="460" cy="264" r="13" fill="var(--lime)"/><text x="460" y="269" text-anchor="middle">3</text>
-                </g>
-              </svg>
-            </div>
+            <div class="pic pp pair" aria-hidden="true"><img class="pa" src="img/present/share-a.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"><img class="pb" src="img/present/share-b.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"></div>
             <div class="cap">
               <ol class="steps" aria-hidden="true"><li class="done">Plug in</li><li class="done">Allow</li><li class="now">Share</li><li>Go</li></ol>
               <h3 class="big">Share your laptop screen</h3>
@@ -353,19 +293,7 @@ body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
         <div class="wbar"><i></i><i></i><i></i><span class="wt">Greenroom</span></div>
         <div class="pg"><div class="pgtop"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><span class="chip green"><span class="dot"></span>Connected to Greenroom</span></div>
           <div class="split">
-            <div class="pic t-sage" aria-hidden="true">
-              <svg viewBox="0 0 520 320">
-                <rect x="250" y="30" width="250" height="152" rx="14" fill="var(--ink)"/>
-                <rect x="259" y="39" width="232" height="134" rx="7" fill="var(--deep)"/>
-                <svg x="349" y="80" width="52" height="54" viewBox="0 0 965 1000" style="--mark-a:#fff"><use href="#gr-mark"/></svg>
-                <rect x="362" y="182" width="26" height="30" fill="var(--ink-2)"/><rect x="328" y="210" width="94" height="10" rx="5" fill="var(--ink-2)"/>
-                <rect x="34" y="132" width="186" height="122" rx="12" fill="var(--ink)"/><rect x="42" y="140" width="170" height="106" rx="6" fill="#fff"/>
-                <rect x="16" y="254" width="222" height="14" rx="7" fill="var(--oat)"/>
-                <rect x="62" y="158" width="100" height="64" rx="8" fill="var(--sand)" stroke="var(--deep)" stroke-width="2" stroke-dasharray="5 5"/>
-                <path d="M150 150C190 70 250 60 300 70" fill="none" stroke="var(--lime)" stroke-width="7" stroke-linecap="round"/><path d="M298 56l22 16-24 10z" fill="var(--lime)"/>
-                <rect x="268" y="236" width="128" height="30" rx="15" fill="#fff"/><text x="332" y="256" text-anchor="middle" font-family="Mona Sans,sans-serif" font-size="13" font-weight="650" fill="var(--ink)">Full screen</text>
-              </svg>
-            </div>
+            <div class="pic pp pair" aria-hidden="true"><img class="pa" src="img/present/go-a.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"><img class="pb" src="img/present/go-b.webp" width="1140" height="720" alt="" decoding="async" loading="lazy"></div>
             <div class="cap">
               <ol class="steps" aria-hidden="true"><li class="done">Plug in</li><li class="done">Allow</li><li class="done">Share</li><li class="now">Go</li></ol>
               <h3 class="big">Put Greenroom on the big screen</h3>
@@ -444,7 +372,7 @@ body{background:linear-gradient(180deg,#fff 0,var(--paper) 30%)}
     </li>
   </ol>
   <script>
-  (function(){var b=document.getElementById('fixb'),l=document.getElementById('fixm');b.addEventListener('click',function(){l.hidden=!l.hidden;b.textContent=l.hidden?'Show me where':'Hide';b.setAttribute('aria-expanded',!l.hidden)})})();
+  (function(){var b=document.getElementById('fixb'),l=document.getElementById('fixm');b.addEventListener('click',function(){l.hidden=!l.hidden;b.textContent=l.hidden?'Show me where':'Hide';b.setAttribute('aria-expanded',!l.hidden);var x=document.getElementById('extpic');if(x)x.classList.toggle('fixon',!l.hidden)})})();
   </script>
   <p class="small" style="margin:48px 0 70px">Every error, knock answer and stopped state is in the <a href="entry-states.html#present" style="color:var(--deep);font-weight:600;text-decoration:underline">entry states gallery</a>.</p>
 </main>

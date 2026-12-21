@@ -1024,3 +1024,14 @@ test('site standard: no page has the floating Heresay pill, and each has its own
     assert.ok(own.some((g) => fs.readFileSync(g, 'utf8').includes('data-heresay-open')), f + ' needs a data-heresay-open item');
   }
 });
+
+test('I42/I43 the Invite action: owner all three roles, operator moderator and presenter, moderator none', () => {
+  assert.deepStrictEqual(R.inviteRoles('operator', true), ['operator', 'moderator', 'presenter']);
+  assert.deepStrictEqual(R.inviteRoles('operator', false), ['moderator', 'presenter']);
+  assert.deepStrictEqual(R.inviteRoles('moderator', false), []);
+  assert.deepStrictEqual(R.inviteRoles(undefined, false), []);
+  assert.match(R.inviteHelp(['moderator', 'presenter']), /^A moderator/);
+  assert.match(R.inviteHelp(['operator', 'moderator', 'presenter']), /^An operator/);
+  assert.match(R.inviteMailResult({ mail: 'sent', email: 'a@b.c' }, true), /Email sent to a@b\.c/);
+  assert.match(R.inviteMailResult({ mail: 'failed', email: 'a@b.c' }, true), /did not go out/);
+});

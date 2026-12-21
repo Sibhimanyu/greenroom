@@ -1261,7 +1261,7 @@
     crew(st) {
       const row = (id, name, role, me, owner, avName) => '<div class="tr"><div class="who">' + av(avName || name, role) + '<div style="min-width:0"><b>' + esc(name) + '</b></div></div><div class="c c-role"><span class="badge ' + (role === "host" || owner ? "host" : "") + '">' + (owner ? "Owner" : R.roleLabel(role)) + "</span>" + (me && !owner ? ' <span class="badge you">You</span>' : "") + '</div><div class="c c-msg" style="text-align:right">' + (me || owner ? "" : '<button type="button" class="btn sm" data-local="dmopen" data-val="' + esc(id) + '">' + ic("messages", "sm") + "Message</button>") + "</div></div>";
       const crewList = R.invitedOnly(cohosts), ops = crewList.filter((c) => R.roleOf(c.role) === "operator").length, mods = crewList.length - ops;
-      return '<div class="page-h"><div><h2>Crew</h2><p>' + crewHere() + " here: host, " + ops + " operator" + (ops === 1 ? "" : "s") + ", " + mods + " moderator" + (mods === 1 ? "" : "s") + '</p></div></div>' +
+      return '<div class="page-h"><div><h2>Crew</h2><p>' + crewHere() + " here: host, " + ops + " operator" + (ops === 1 ? "" : "s") + ", " + mods + " moderator" + (mods === 1 ? "" : "s") + '</p></div>' + (inviteRoles().length ? '<button type="button" class="b pri" data-local="invite">' + ic("plus", "sm") + "Invite</button>" : "") + '</div>' +
         '<div class="seats"><div class="seat"><b>' + ops + "/" + R.SEATS.operator + "</b><span>Operators<br>run the show</span></div><div class=\"seat\"><b>" + mods + "</b><span>Moderators<br>look after questions</span></div><div class=\"seat\"><b>1</b><span>Host " + esc(st.hostName || "") + "<br>on the Mac</span></div></div>" +
         '<div class="table tr3" role="table"><div class="tr th" role="row"><div>Name</div><div>Role</div><div></div></div>' + row(R.HOST_ID, st.hostName || "Host", "host", false) + cohosts.map((c) => row(c.id, c.label || c.name || "Crew", R.roleOf(c.role), c.id === myId, !!c.owner, c.name)).join("") + "</div>";
     },
@@ -1736,6 +1736,7 @@
       if (el.dataset.local === "addPresenter") return openAP();
       if (el.dataset.local === "confirm") return openConfirm(v);
       if (el.dataset.local === "holdclose") return closeConfirm();
+      if (el.dataset.local === "invite") return openInvite();
       if (el.dataset.local === "noteSend") return submitNote();
       if (el.dataset.local === "noteEdit") return openNoteEdit(v);
       if (el.dataset.local === "noteEnd") { if (sheet) closeSheet(); return queueOut("noteEnd", { noteId: v }); }
@@ -1912,6 +1913,55 @@
     }
     $("holdBody").innerHTML = hc.cfg.rebody();
   }
+  // ---------- Invite (docs/specs/crew-invites.md I42, I43): the owner on the web offers Operator, Moderator and Presenter; an operator offers Moderator and
+  // Presenter; a moderator has no button. The server decides again (an operator asking for operator is a 403). The plan is found or made through the
+  // console's own signed-in door (the owner: the library row; an operator: their invite), never with the Mac's key.
+  const inviteRoles = () => (GATE_DEMO ? [] : ownerOpen && ownerLib ? R.inviteRoles(null, true) : inviteId ? R.inviteRoles(myRole(), false) : []);
+  let invitePlan = null;   // {id}: the plan this console invites to
+  async function invitePlanId() {
+    if (invitePlan) return invitePlan;
+    const Si = await loadSignin();
+    const r = ownerOpen && ownerLib ? await Si.api("/api/plans/live/" + enc(ownerLib), "POST", {}) : await Si.api("/api/plans/invited/" + enc(inviteId) + "/plan", "POST", {});
+    if (r.status === 200 && r.body && r.body.plan) invitePlan = r.body.plan.id;
+    return invitePlan ? invitePlan : { error: (r.body && r.body.error) || "Couldn\u2019t reach the invite service. Try again." };
+  }
+  function openInvite() {
+    const roles = inviteRoles(); if (!roles.length || $("inviteW")) return;
+    const from = document.activeElement;
+    const w = document.createElement("div"); w.id = "inviteW"; w.className = "holdw";
+    w.innerHTML = '<div class="holdbg" data-local="inviteclose"></div><form class="holdp invp" role="dialog" aria-modal="true" aria-labelledby="invT" tabindex="-1" novalidate>' +
+      '<h2 class="holdh" id="invT">Invite to this session</h2>' +
+      '<div class="invrow"><div class="invgrow"><label class="hlab" for="invE">Email</label><input class="field" id="invE" type="email" autocomplete="off" placeholder="name@example.com"></div>' +
+      '<div><label class="hlab" for="invR">Role</label><select class="field" id="invR">' + roles.map((x) => '<option value="' + x + '">' + R.INVITE_ROLE_NAME[x] + "</option>").join("") + "</select></div></div>" +
+      '<p class="holdmsg invhelp">' + esc(R.inviteHelp(roles)) + '</p><label class="invchk"><input type="checkbox" id="invS" checked> Email them the link</label>' +
+      '<p class="msg" id="invM" role="status"></p><div id="invRes" class="invres" hidden></div>' +
+      '<div class="invbtns"><button type="button" class="b" data-local="inviteclose">Done</button><button type="submit" class="b pri" id="invGo">Send invite</button></div></form>';
+    document.body.append(w); $("main").inert = true;
+    const close = () => { w.remove(); $("main").inert = !!(apOpen || sheet || hc); if (from && from.focus) from.focus({ preventScroll: true }); };
+    w.addEventListener("click", (e) => { if (e.target.closest('[data-local="inviteclose"]')) close(); });
+    w.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } });
+    const msg = $("invM"), go = $("invGo"), res = $("invRes");
+    w.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = $("invE").value.trim(), role = $("invR").value, wanted = $("invS").checked;
+      if (!email) { msg.textContent = "Type an email address."; msg.className = "msg err"; $("invE").focus(); return; }
+      go.disabled = true; msg.textContent = "Sending\u2026"; msg.className = "msg";
+      const pid = await invitePlanId();
+      if (typeof pid !== "string") { go.disabled = false; msg.textContent = pid.error; msg.className = "msg err"; return; }
+      const r = await (await loadSignin()).api("/api/plans/" + enc(pid) + "/invites", "POST", { email, role, send: wanted });
+      go.disabled = false;
+      if (r.status !== 200 || !r.body || !r.body.invite) { msg.textContent = (r.body && r.body.error) || "Couldn\u2019t invite. Try again."; msg.className = "msg err"; return; }
+      const i = r.body.invite, ok = i.mail === "sent" || !wanted;
+      msg.textContent = (ok ? "Invited " : "Invite made for ") + i.email + " as " + R.INVITE_ROLE_NAME[i.role] + ". " + R.inviteMailResult(i, wanted); msg.className = "msg" + (ok ? " ok" : " warn");
+      res.hidden = false; res.replaceChildren();
+      const link = document.createElement("input"); link.className = "field mono"; link.readOnly = true; link.value = i.link || ""; link.setAttribute("aria-label", "Invite link");
+      const cp = document.createElement("button"); cp.type = "button"; cp.className = "b"; cp.textContent = "Copy link";
+      cp.addEventListener("click", async () => { try { await navigator.clipboard.writeText(i.link); toast("Link copied"); } catch (_) { link.select(); } });
+      res.append(link, cp); $("invE").value = ""; $("invE").focus();
+    });
+    setTimeout(() => $("invE").focus(), 0);
+  }
+
   function openConfirm(key) {
     const cfg = confirmCfg(key); if (!cfg || hc) return;
     if (sheet) { const w = $("sheet"); sheet = null; w.classList.remove("open"); w.hidden = true; }

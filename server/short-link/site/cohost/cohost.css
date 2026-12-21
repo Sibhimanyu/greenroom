@@ -1309,3 +1309,16 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .air .act-l{display:inline!important}
 #console .air.idle .seg:first-child .ic,#console .air .stopseg .ic{color:#F97066}
 @media (max-width:760px){#console .air .seg{padding:0 10px;gap:6px}}
+
+/* Invite (docs/specs/crew-invites.md I42, I43): the dialog on the Crew page. Tokens only; lime is a fill, never text. */
+.invp { gap: 10px; }
+.invrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.invgrow { flex: 1 1 200px; min-width: 0; }
+.invp .field { width: 100%; box-sizing: border-box; margin: 4px 0 0; }
+.invhelp { font-size: 13.5px; }
+.invchk { display: flex; align-items: center; gap: 8px; color: var(--body); font-size: 14px; }
+.invp .msg.ok { color: var(--green-text); }
+.invp .msg.warn { color: var(--net-text, var(--warn-text)); }
+.invres { display: flex; gap: 8px; align-items: center; }
+.invres .field { flex: 1; min-width: 0; margin: 0; }
+.invbtns { display: flex; justify-content: flex-end; gap: 8px; }

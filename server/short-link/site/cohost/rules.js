@@ -379,6 +379,17 @@
   Rules.crewLabel = (c, myId) => (c && c.owner ? Rules.ownerName(c, myId) : String((c && (c.label || c.name)) || "Crew"));
   Rules.labelled = (list, myId) => (list || []).map((c) => (c && c.owner ? Object.assign({}, c, { label: Rules.ownerName(c, myId) }) : c));
   Rules.invitedOnly = (list) => (list || []).filter((c) => c && !c.owner);   // who counts as crew, as seats and as people here
+  // I42/I43: which roles the Invite action offers. The owner on the web: all three. An operator: moderator and presenter (never operator). A moderator: none.
+  Rules.inviteRoles = (role, owner) => (owner ? ["operator", "moderator", "presenter"] : role === "operator" ? ["moderator", "presenter"] : []);
+  Rules.INVITE_ROLE_NAME = { operator: "Operator", moderator: "Moderator", presenter: "Presenter" };
+  Rules.inviteHelp = (roles) => (roles.indexOf("operator") >= 0 ? "An operator runs the show with you (two at most). " : "") + "A moderator looks after questions and notes. A presenter shows their screen and is not part of the crew. They sign in with this email and walk straight in.";
+  // The words under a sent invite (the same as the Scheduled page's).
+  Rules.inviteMailResult = (i, wanted) => {
+    if (i.mail === "sent") return i.mailFrom ? "Sent from " + i.mailFrom + " to " + i.email + "." : "Email sent to " + i.email + ".";
+    if (i.mail === "failed") return "The email did not go out. Copy the link and send it yourself.";
+    if (i.mail === "needs_mail") return "Copy the link and send it yourself.";
+    return wanted ? "Email is not set up on this server yet. Copy the link and send it yourself." : "Not emailed. Copy the link and send it yourself.";
+  };
   Rules.roleLabel = (role) => (role === "host" ? "Host" : role === "moderator" ? "Moderator" : "Operator");
   // Seats still free for a role: list is the crew [{role}] (never counting the host).
   Rules.seatsLeft = (list, role) => role === "moderator" ? Infinity : Math.max(0, (Rules.SEATS[role] || 0) - Rules.invitedOnly(list).filter((c) => Rules.roleOf(c.role) === role).length);

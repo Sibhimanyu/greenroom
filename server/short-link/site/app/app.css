@@ -987,3 +987,8 @@ dialog, dialog.sharedlg { border-radius: 28px; }
   .sessions-page .livecard, .shared-page .livecard { grid-template-columns: auto minmax(0,1fr); }
   .sessions-page .up-when { gap: 8px; }
 }
+/* Share scope choices use the same rounded option cards as the approved dialog. */
+.sharedlg .seewhat { border: 0; padding: 0; }
+.sharedlg .seewhat legend { padding: 0; margin-bottom: 8px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--body); }
+.sharedlg .seewhat .opt { margin-bottom: 8px; padding: 10px 14px; border: 1.5px solid var(--line); border-radius: 16px; }
+.sharedlg .seewhat .opt:has(input:checked) { border-color: var(--brand-deep); background: var(--band); }

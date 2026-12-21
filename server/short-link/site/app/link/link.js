@@ -9,6 +9,15 @@
 
   async function start() {
     $("title").focus({ preventScroll: true });
+    // Local-only visual demo; no account or device is changed.
+    if ((location.hostname === "localhost" || location.hostname === "127.0.0.1" || location.hostname === "[::1]") && location.hash === "#demo") {
+      $("lede").textContent = "Signed in as Ada Lovelace (ada@example.org).";
+      $("device").textContent = "Link “Ada’s MacBook Pro” to your account?";
+      $("code").textContent = "Greenroom on your Mac shows the code RKJW-7TQP.";
+      $("ask").hidden = false;
+      $("link").addEventListener("click", () => { $("ask").hidden = true; $("title").textContent = "Linked"; $("lede").textContent = "This Mac is signed in now. You can close this tab."; });
+      return;
+    }
     if (!/^[0-9a-f]{40}$/.test(d)) { $("lede").textContent = "This link is not complete. Start again from Greenroom on your Mac (Settings, Account, Sign in)."; return; }
     const me = await S.me();
     if (me.error) { $("lede").textContent = "Couldn’t reach Greenroom. Check your connection and reload."; return; }

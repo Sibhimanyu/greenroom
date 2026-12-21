@@ -11,10 +11,12 @@
 <link rel="stylesheet" href="/app/app.css">
 </head>
 <body>
-<main class="gate solo">
+<main class="gate solo link-page">
   <div class="form">
     <div class="box">
-      <a class="brand" href="/" aria-label="Greenroom home"><picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></picture></a>
+      <a class="brand" href="/" aria-label="Greenroom home"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></a>
+      <div class="link-illustration" aria-hidden="true"><svg viewBox="0 0 440 170"><rect x="20" y="22" width="190" height="120" rx="12" fill="var(--ink)"/><rect x="28" y="30" width="174" height="104" rx="6" fill="var(--soft)"/><rect x="6" y="142" width="218" height="12" rx="6" fill="var(--line-strong)"/><rect x="44" y="50" width="70" height="8" rx="4" fill="var(--line-strong)"/><rect x="44" y="70" width="142" height="40" rx="10" fill="var(--lime-tint)"/><path d="M226 82h70" stroke="var(--green)" stroke-width="4" stroke-dasharray="2 9" stroke-linecap="round"/><circle cx="262" cy="82" r="15" fill="var(--brand-deep)"/><path d="M256 82l4 4 8-8" stroke="white" stroke-width="3" fill="none"/><rect x="306" y="34" width="116" height="104" rx="18" fill="var(--soft)"/><circle cx="364" cy="72" r="20" fill="var(--green)"/><rect x="330" y="104" width="68" height="8" rx="4" fill="var(--line-strong)"/></svg></div>
+      <span class="link-eyebrow">Greenroom for Mac</span>
       <h1 id="title" tabindex="-1">Link this Mac</h1>
       <p id="lede" class="lede">Checking the link&hellip;</p>
       <div id="ask" class="card" hidden>
@@ -24,6 +26,7 @@
       </div>
       <p id="msg" class="msg" role="status"></p>
       <p class="fine"><a href="/app/">Open your sessions</a></p>
+      <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
     </div>
   </div>
 </main>

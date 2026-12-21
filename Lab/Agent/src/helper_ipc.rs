@@ -1,0 +1,268 @@
+//! The local protocol between the service (this crate) and the macOS session helper, a Swift
+//! program in the logged-in user's session that owns screen, camera, mic, speaker, overlay and
+//! input. It reuses Greenroom's Swift (`AnnotationPainter` for marks, `InputEventTracker`,
+//! `MicrophoneTap`) and does the encoding; the service owns the network, pairing and shaping.
+//!
+//! Transport: a Unix-domain stream socket the service listens on; the helper connects. Messages use
+//! the same framing as the network (framing.rs): text = JSON below, binary = `stream tag` byte +
+//! one WifiCamWire frame (media.rs). One helper at a time; a new one replaces the old.
+//!
+//! Access control: the socket is created mode 0600 owned by the service's user, then handed to the
+//! console user (`allowed_uid`), and each connection's peer uid is checked (`peer_cred`).
+
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use tokio::net::UnixListener;
+
+use crate::media::MediaText;
+use crate::protocol::{Message, StreamKind};
+
+pub const IPC_VERSION: u32 = 1;
+
+/// Which media stream a binary message belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum MediaStream {
+    Screen = 1,
+    Camera = 2,
+    Mic = 3,
+    /// Service to helper: the control room's voice (Opus frames, host take-clock stamps).
+    Talk = 4,
+}
+
+impl MediaStream {
+    pub fn from_u8(b: u8) -> Option<MediaStream> {
+        Some(match b {
+            1 => MediaStream::Screen,
+            2 => MediaStream::Camera,
+            3 => MediaStream::Mic,
+            4 => MediaStream::Talk,
+            _ => return None,
+        })
+    }
+    pub fn kind(self) -> StreamKind {
+        match self {
+            MediaStream::Screen => StreamKind::Screen,
+            MediaStream::Camera => StreamKind::Camera,
+            MediaStream::Mic => StreamKind::Mic,
+            MediaStream::Talk => StreamKind::Talk,
+        }
+    }
+    pub fn from_kind(k: StreamKind) -> Option<MediaStream> {
+        Some(match k {
+            StreamKind::Screen => MediaStream::Screen,
+            StreamKind::Camera => MediaStream::Camera,
+            StreamKind::Mic => MediaStream::Mic,
+            StreamKind::Talk => MediaStream::Talk,
+            _ => return None,
+        })
+    }
+}
+
+/// `[tag][wifi cam wire frame]`
+pub fn encode_media(stream: MediaStream, frame: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(1 + frame.len());
+    v.push(stream as u8);
+    v.extend_from_slice(frame);
+    v
+}
+
+pub fn decode_media(body: &[u8]) -> Option<(MediaStream, &[u8])> {
+    let (tag, rest) = body.split_first()?;
+    Some((MediaStream::from_u8(*tag)?, rest))
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Capabilities {
+    pub screen: bool,
+    pub camera: bool,
+    pub mic: bool,
+    pub speaker: bool,
+    pub overlay: bool,
+    pub input_log: bool,
+    pub input_inject: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureStatus {
+    Running,
+    Stopped,
+    /// The OS permission is missing (Screen Recording, Camera, Microphone, Accessibility).
+    Denied,
+    Unavailable,
+}
+
+/// Service to helper.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "type")]
+pub enum ToHelper {
+    /// First message after the helper connects.
+    #[serde(rename = "service.hello")]
+    ServiceHello { v: u32 },
+    /// Start capturing and encoding. The helper stamps frames with the agent clock: the service
+    /// sends `clock_zero_offset_us` (agent-clock microseconds at the moment of this message,
+    /// helper adds its own monotonic delta since receiving it), so both use one clock.
+    #[serde(rename = "capture.start")]
+    CaptureStart {
+        session_id: String,
+        screen: bool,
+        camera: bool,
+        mic: bool,
+        fps: Option<u32>,
+        max_dimension: Option<u32>,
+        agent_clock_us: u64,
+    },
+    #[serde(rename = "capture.stop")]
+    CaptureStop {},
+    /// Make the next frame of this stream a key frame.
+    #[serde(rename = "keyframe")]
+    Keyframe { stream: StreamKind },
+    /// A host message for the helper to act on, unchanged: `mark.*` (draw on the overlay),
+    /// `talk.on` / `talk.off` (open or close the speaker path), `control.start` / `control.end`
+    /// (take control), and `control.click|move|scroll|key` (inject input).
+    #[serde(rename = "forward")]
+    Forward { message: Message },
+}
+
+/// Helper to service.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "type")]
+pub enum FromHelper {
+    #[serde(rename = "helper.hello")]
+    HelperHello {
+        v: u32,
+        helper_version: String,
+        uid: u32,
+        capabilities: Capabilities,
+        /// The captured display, in pixels.
+        display_width: u32,
+        display_height: u32,
+    },
+    #[serde(rename = "capture.state")]
+    CaptureState {
+        /// `screen`, `camera`, `mic`, `speaker`, `input`.
+        device: String,
+        status: CaptureStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
+    /// A `config` / `audio` / `audioOff` text message for a media stream, sent before frames and after any encoder restart.
+    #[serde(rename = "stream.text")]
+    StreamText { stream: StreamKind, text: MediaText },
+    /// A message for the host, passed through: `input.event`, `control.started`, `control.denied`.
+    #[serde(rename = "relay")]
+    Relay { message: Message },
+}
+
+impl ToHelper {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("serialises")
+    }
+}
+impl FromHelper {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("serialises")
+    }
+    pub fn from_json(s: &str) -> Result<FromHelper, serde_json::Error> {
+        serde_json::from_str(s)
+    }
+}
+
+/// Listens on a Unix socket, replacing a stale file, mode 0600.
+pub fn listen(path: &Path) -> io::Result<UnixListener> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let l = UnixListener::bind(path)?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(l)
+}
+
+/// Hands the socket to the console user so the helper (running as them) can connect. Needs root.
+pub fn give_to_uid(path: &Path, uid: u32) -> io::Result<()> {
+    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path"))?;
+    // SAFETY: valid C string; chown with gid -1 leaves the group alone.
+    if unsafe { libc::chown(c.as_ptr(), uid, u32::MAX) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// Is this connection from the user we expect (or root)?
+pub fn peer_is_allowed(stream: &tokio::net::UnixStream, allowed_uid: u32) -> bool {
+    match stream.peer_cred() {
+        Ok(c) => c.uid() == allowed_uid || c.uid() == 0,
+        Err(_) => false,
+    }
+}
+
+pub fn current_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions.
+    unsafe { libc::geteuid() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_tags_wrap_a_wifi_cam_wire_frame() {
+        let frame = crate::media::encode_frame(crate::media::FrameKind::H264Key, 5, &[1, 2]);
+        let wrapped = encode_media(MediaStream::Camera, &frame);
+        assert_eq!(wrapped[0], 2);
+        let (s, f) = decode_media(&wrapped).unwrap();
+        assert_eq!(s, MediaStream::Camera);
+        assert_eq!(f, &frame[..]);
+        assert!(decode_media(&[9, 1]).is_none());
+        assert!(decode_media(&[]).is_none());
+    }
+
+    #[test]
+    fn forward_carries_a_host_message_untouched() {
+        let m = Message::MarkClear {};
+        let j = ToHelper::Forward { message: m.clone() }.to_json();
+        assert_eq!(j, r#"{"type":"forward","message":{"type":"mark.clear"}}"#);
+    }
+
+    #[test]
+    fn helper_hello_and_relay_parse() {
+        let h = FromHelper::from_json(
+            r#"{"type":"helper.hello","v":1,"helper_version":"0.1","uid":501,"capabilities":{"screen":true,"camera":false,"mic":true,"speaker":true,"overlay":true,"input_log":true,"input_inject":false},"display_width":2560,"display_height":1440}"#,
+        )
+        .unwrap();
+        assert!(matches!(h, FromHelper::HelperHello { uid: 501, display_width: 2560, .. }));
+        let r = FromHelper::from_json(r#"{"type":"relay","message":{"type":"input.event","t":10,"kind":"click","x":0.5,"y":0.5,"button":"left"}}"#).unwrap();
+        assert!(matches!(r, FromHelper::Relay { message: Message::InputEvent { t: 10, .. } }));
+    }
+
+    #[test]
+    fn stream_text_reuses_the_media_text_shape() {
+        let t = FromHelper::StreamText { stream: StreamKind::Screen, text: MediaText::config("avc1.64001f", 1280, 720, &[1, 2]) };
+        let v: serde_json::Value = serde_json::from_str(&t.to_json()).unwrap();
+        assert_eq!(v["stream"], "screen");
+        assert_eq!(v["text"]["type"], "config");
+    }
+
+    #[tokio::test]
+    async fn socket_is_private_and_peer_uid_is_checked() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("h.sock");
+        let l = listen(&p).unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        let c = tokio::net::UnixStream::connect(&p).await.unwrap();
+        let (s, _) = l.accept().await.unwrap();
+        assert!(peer_is_allowed(&s, current_uid()));
+        assert!(!peer_is_allowed(&s, current_uid().wrapping_add(12345)) || current_uid() == 0);
+        drop(c);
+        // A second listen replaces the stale file.
+        drop(l);
+        assert!(listen(&p).is_ok());
+    }
+}

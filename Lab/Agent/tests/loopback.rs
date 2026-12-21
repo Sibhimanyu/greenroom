@@ -1,0 +1,404 @@
+//! End to end on loopback, as a normal user: a test "host" (src/client.rs) pairs with the agent,
+//! opens mutual TLS 1.3 connections, says hello, syncs clocks, sets a profile (dry run), draws
+//! marks, streams media and takes control through a fake session helper. No root, no pf, no network
+//! rules: shaping runs in dry-run mode.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use labagent::agent::{self, AgentConfig, RunningAgent};
+use labagent::client::{self, Connection, HostIdentity, PairError};
+use labagent::clock::MonotonicClock;
+use labagent::config::StateDir;
+use labagent::framing::{read_frame, write_frame, Frame};
+use labagent::helper_ipc::{self, Capabilities, FromHelper, MediaStream};
+use labagent::identity::Identity;
+use labagent::media::{self, encode_frame, FrameKind, MediaText};
+use labagent::protocol::*;
+use labagent::trust::TrustStore;
+use tokio::net::UnixStream;
+
+struct Lab {
+    _dir: tempfile::TempDir,
+    agent: RunningAgent,
+    addr: SocketAddr,
+    admin: std::path::PathBuf,
+    helper_sock: std::path::PathBuf,
+    state: StateDir,
+}
+
+async fn lab() -> Lab {
+    let dir = tempfile::tempdir().unwrap();
+    let state = StateDir::new(dir.path());
+    let cfg = AgentConfig::loopback(state.clone());
+    let (admin, helper_sock) = (cfg.admin_socket.clone(), cfg.helper_socket.clone());
+    let agent = agent::start(cfg).await.unwrap();
+    let addr = agent.local_addr;
+    Lab { _dir: dir, agent, addr, admin, helper_sock, state }
+}
+
+fn host(name: &str) -> HostIdentity {
+    HostIdentity { identity: Identity::generate(name).unwrap(), host_id: format!("host-{name}"), host_name: name.into() }
+}
+
+async fn pair_host(l: &Lab, h: &HostIdentity) -> labagent::trust::TrustedPeer {
+    let offer = l.agent.open_pairing();
+    client::pair(l.addr, h, &offer.code).await.expect("pairing with the right code")
+}
+
+struct FakeHelper {
+    s: UnixStream,
+}
+
+impl FakeHelper {
+    async fn connect(l: &Lab) -> FakeHelper {
+        let mut s = UnixStream::connect(&l.helper_sock).await.unwrap();
+        // The agent greets first.
+        match read_frame(&mut s).await.unwrap().unwrap() {
+            Frame::Text(t) => assert!(t.contains("service.hello")),
+            _ => panic!(),
+        }
+        let hello = FromHelper::HelperHello {
+            v: 1,
+            helper_version: "test".into(),
+            uid: helper_ipc::current_uid(),
+            capabilities: Capabilities { screen: true, mic: true, speaker: true, overlay: true, input_log: true, ..Default::default() },
+            display_width: 1920,
+            display_height: 1080,
+        };
+        write_frame(&mut s, &Frame::Text(hello.to_json())).await.unwrap();
+        FakeHelper { s }
+    }
+
+    async fn next(&mut self) -> Frame {
+        tokio::time::timeout(Duration::from_secs(5), read_frame(&mut self.s)).await.expect("helper read timed out").unwrap().expect("agent closed the helper socket")
+    }
+
+    async fn next_text_matching(&mut self, want: &str) -> String {
+        loop {
+            if let Frame::Text(t) = self.next().await {
+                if t.contains(want) {
+                    return t;
+                }
+            }
+        }
+    }
+
+    async fn send(&mut self, f: Frame) {
+        write_frame(&mut self.s, &f).await.unwrap();
+    }
+}
+
+async fn control(l: &Lab, h: &HostIdentity, agent_fp: &str) -> Connection {
+    Connection::connect(l.addr, h, Some(agent_fp), StreamKind::Control, None).await.unwrap()
+}
+
+#[tokio::test]
+async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
+    let l = lab().await;
+    let h = host("Control room A");
+
+    // 1. Before pairing there is nothing to talk to: the handshake refuses an unknown certificate.
+    let before = Connection::connect(l.addr, &h, None, StreamKind::Control, None).await;
+    let refused = match before {
+        Err(_) => true,
+        Ok(mut c) => c.recv().await.is_err(),
+    };
+    assert!(refused, "an unpaired host must not get a control stream");
+
+    // 2. A wrong code is refused with tries left, then the right code pairs.
+    let offer = l.agent.open_pairing();
+    assert_eq!(offer.code.len(), 6);
+    let wrong = if offer.code == "000000" { "000001" } else { "000000" };
+    match client::pair(l.addr, &h, wrong).await {
+        Err(PairError::Refused { reason, tries_left }) => assert_eq!((reason.as_str(), tries_left), ("wrong_code", 2)),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    let agent_peer = client::pair(l.addr, &h, &offer.code).await.expect("right code pairs");
+    assert_eq!(agent_peer.fingerprint, l.agent.fingerprint);
+    assert_eq!(agent_peer.id, l.agent.device_id);
+    assert!(!l.agent.is_pairing_open(), "success closes the window");
+    // The agent stored the host's fingerprint on disk.
+    let on_disk = TrustStore::load(&l.state.trust_file()).unwrap();
+    assert!(on_disk.contains(&h.identity.fingerprint));
+    assert_eq!(on_disk.get(&h.identity.fingerprint).unwrap().name, "Control room A");
+
+    // 3. A fake session helper connects, then the paired host opens its control stream.
+    let mut helper = FakeHelper::connect(&l).await;
+    let mut c = control(&l, &h, &agent_peer.fingerprint).await;
+    match c.recv().await.unwrap().unwrap() {
+        Message::Hello { v, device_id, wired, shaping, helper_connected, session_id, .. } => {
+            assert_eq!(v, PROTOCOL_VERSION);
+            assert_eq!(device_id, l.agent.device_id);
+            assert!(wired.ok && helper_connected && session_id.is_none());
+            assert_eq!(shaping.interface.as_deref(), Some("en0"));
+        }
+        other => panic!("expected hello, got {other:?}"),
+    }
+
+    // 4. Clock ping/pong: the estimate maps an agent stamp onto the host clock within the round trip.
+    let host_clock = MonotonicClock::new();
+    let est = c.sync_clock(8, &host_clock).await.unwrap();
+    let best = est.best().unwrap();
+    assert!(best.rtt_us < 100_000, "loopback rtt {} us", best.rtt_us);
+    let t1 = host_clock.now_us();
+    c.send(&Message::ClockPing { id: 999, t1 }).await.unwrap();
+    let (t2, t3) = c.recv_until(|m| if let Message::ClockPong { id: 999, t2, t3, .. } = m { Some((*t2, *t3)) } else { None }).await.unwrap();
+    let t4 = host_clock.now_us();
+    let mapped = est.to_asker(t2).unwrap();
+    assert!(t3 >= t2);
+    assert!(mapped >= t1 as i64 - 2_000 && mapped <= t4 as i64 + 2_000, "t2 {t2} mapped to {mapped}, expected within [{t1}, {t4}]");
+
+    // 5. Session start with a starting profile: capture starts, and the profile is confirmed (dry run).
+    c.send(&Message::SessionStart {
+        session_id: "s1".into(),
+        screen: true,
+        camera: false,
+        mic: true,
+        fps: Some(30),
+        max_dimension: None,
+        profile: Some(serde_json::from_str(r#"{"preset":"slow_3g"}"#).unwrap()),
+    })
+    .await
+    .unwrap();
+    let streams = c.recv_until(|m| if let Message::SessionStarted { streams, .. } = m { Some(streams.clone()) } else { None }).await.unwrap();
+    assert_eq!(streams, vec![StreamKind::Screen, StreamKind::Mic, StreamKind::Talk]);
+    let t = helper.next_text_matching("capture.start").await;
+    assert!(t.contains(r#""session_id":"s1""#) && t.contains(r#""screen":true"#) && t.contains(r#""camera":false"#));
+    let confirmed = c.recv_until(|m| if let Message::ProfileConfirmed { .. } = m { Some(m.clone()) } else { None }).await.unwrap();
+    match confirmed {
+        Message::ProfileConfirmed { profile: Some(p), interface, applied, dry_run, .. } => {
+            assert_eq!(p.name, "Slow 3G");
+            assert_eq!((p.down_kbps, p.delay_ms), (400, 400));
+            assert_eq!(interface.as_deref(), Some("en0"));
+            assert!(dry_run && !applied, "tests never apply rules");
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // 6. profile.set with a custom profile, a bad one, and a clear.
+    c.send(&Message::ProfileSet { profile: serde_json::from_str(r#"{"name":"Lab custom","down_kbps":1000,"up_kbps":500,"delay_ms":50,"jitter_ms":10,"loss_pct":2}"#).unwrap() }).await.unwrap();
+    let got = c.recv_until(|m| if let Message::ProfileConfirmed { profile, .. } = m { Some(profile.clone()) } else { None }).await.unwrap();
+    assert_eq!(got.unwrap().loss_pct, 2.0);
+    c.send(&Message::ProfileSet { profile: serde_json::from_str(r#"{"loss_pct":500}"#).unwrap() }).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "bad_profile");
+    let status = agent::admin_request(&l.admin, "status", None).await.unwrap().data.unwrap();
+    assert_eq!(status["shaping"]["active_profile"], "Lab custom");
+    assert_eq!(status["session"], "s1");
+    c.send(&Message::ProfileClear {}).await.unwrap();
+    let cleared = c.recv_until(|m| if let Message::ProfileConfirmed { profile, .. } = m { Some(profile.is_none()) } else { None }).await.unwrap();
+    assert!(cleared);
+
+    // 7. Marks reach the helper, in order, unchanged. An out-of-range mark never does.
+    let marks = vec![
+        Message::MarkBegin { id: "m1".into(), tool: Tool::Pen, color: "#FF3B30".into(), points: vec![Point { x: 0.1, y: 0.2 }] },
+        Message::MarkPoints { id: "m1".into(), points: vec![Point { x: 0.2, y: 0.3 }, Point { x: 0.3, y: 0.4 }] },
+        Message::MarkEnd { id: "m1".into() },
+        Message::MarkErase { id: "m1".into() },
+        Message::MarkClear {},
+    ];
+    c.send(&Message::MarkPoints { id: "bad".into(), points: vec![Point { x: 1.5, y: 0.0 }] }).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "invalid");
+    for m in &marks {
+        c.send(m).await.unwrap();
+    }
+    for want in &marks {
+        let t = helper.next_text_matching("\"forward\"").await;
+        let v = serde_json::from_str::<serde_json::Value>(&t).unwrap();
+        assert_eq!(v["message"], serde_json::to_value(want).unwrap());
+    }
+
+    // 8. Talk on/off and take control go to the helper too; its answers come back.
+    c.send(&Message::TalkOn {}).await.unwrap();
+    helper.next_text_matching("talk.on").await;
+    c.send(&Message::ControlStart { control_id: "c1".into() }).await.unwrap();
+    helper.next_text_matching("control.start").await;
+    helper.send(Frame::Text(FromHelper::Relay { message: Message::ControlStarted { control_id: "c1".into() } }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::ControlStarted { .. }).then_some(())).await.unwrap();
+    c.send(&Message::ControlClick { x: 0.5, y: 0.25, button: MouseButton::Left, action: ButtonAction::Click }).await.unwrap();
+    let t = helper.next_text_matching("control.click").await;
+    assert!(t.contains("0.25"));
+    c.send(&Message::ControlEnd { control_id: Some("c1".into()) }).await.unwrap();
+    helper.next_text_matching("control.end").await;
+
+    // A tester click on the device comes back stamped on the agent clock.
+    helper.send(Frame::Text(FromHelper::Relay { message: Message::InputEvent { t: 1234, kind: InputKind::Click, x: Some(0.4), y: Some(0.6), button: Some(MouseButton::Left), key: None, down: None, modifiers: vec![] } }.to_json())).await;
+    let t = c.recv_until(|m| if let Message::InputEvent { t, .. } = m { Some(*t) } else { None }).await.unwrap();
+    assert_eq!(t, 1234);
+
+    // 9. Media: the screen stream gets the latest config first, then WifiCamWire frames byte for byte.
+    let mut screen = Connection::connect(l.addr, &h, Some(&agent_peer.fingerprint), StreamKind::Screen, Some("s1")).await.unwrap();
+    helper.next_text_matching("keyframe").await; // the agent asks for a key frame when a picture stream opens
+    let avcc = media::build_avcc(&[vec![0x67, 0x64, 0x00, 0x1F, 0xAC]], &[vec![0x68, 0xEE, 0x3C, 0x80]], 4).unwrap();
+    helper.send(Frame::Text(FromHelper::StreamText { stream: StreamKind::Screen, text: MediaText::config("avc1.64001f", 1920, 1080, &avcc) }.to_json())).await;
+    let wire = encode_frame(FrameKind::H264Key, 5_000_000, &[0, 0, 0, 2, 0x65, 0x88]);
+    helper.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Screen, &wire))).await;
+    match screen.recv_frame().await.unwrap().unwrap() {
+        Frame::Text(t) => assert!(matches!(MediaText::from_json(&t), Some(MediaText::Config { width: 1920, .. }))),
+        other => panic!("{other:?}"),
+    }
+    match screen.recv_frame().await.unwrap().unwrap() {
+        Frame::Binary(b) => {
+            assert_eq!(b, wire, "frame is relayed byte for byte");
+            let hd = media::parse_header(&b).unwrap();
+            assert_eq!((hd.kind, hd.timestamp_us), (FrameKind::H264Key, 5_000_000));
+        }
+        other => panic!("{other:?}"),
+    }
+    // A host that asks for a key frame gets one requested from the helper.
+    screen.send_frame(&Frame::Text(r#"{"type":"keyframe"}"#.into())).await.unwrap();
+    helper.next_text_matching("keyframe").await;
+
+    // Talk-back: host Opus blocks reach the helper tagged as the talk stream.
+    let mut talk = Connection::connect(l.addr, &h, Some(&agent_peer.fingerprint), StreamKind::Talk, Some("s1")).await.unwrap();
+    let opus = encode_frame(FrameKind::Opus, 77, &[1, 2, 3, 4]);
+    talk.send_frame(&Frame::Binary(opus.clone())).await.unwrap();
+    loop {
+        if let Frame::Binary(b) = helper.next().await {
+            let (s, f) = helper_ipc::decode_media(&b).unwrap();
+            assert_eq!(s, MediaStream::Talk);
+            assert_eq!(f, &opus[..]);
+            break;
+        }
+    }
+
+    // A media stream for some other session is refused.
+    let mut wrong = Connection::connect(l.addr, &h, Some(&agent_peer.fingerprint), StreamKind::Camera, Some("other")).await.unwrap();
+    assert!(matches!(wrong.recv().await.unwrap(), Some(Message::Error { fatal: true, .. })));
+
+    // 10. Stopping the session says so, clears the rules and closes the media streams.
+    c.send(&Message::SessionStop { session_id: "s1".into() }).await.unwrap();
+    let reason = c.recv_until(|m| if let Message::SessionStopped { reason, .. } = m { Some(*reason) } else { None }).await.unwrap();
+    assert_eq!(reason, EndReason::HostStopped);
+    helper.next_text_matching("capture.stop").await;
+    assert!(screen.recv_frame().await.unwrap().is_none(), "media streams close with the session");
+    let status = agent::admin_request(&l.admin, "status", None).await.unwrap().data.unwrap();
+    assert!(status["session"].is_null() && status["shaping"]["active_profile"].is_null());
+
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn three_wrong_codes_close_the_window() {
+    let l = lab().await;
+    let h = host("Guesser");
+    let offer = l.agent.open_pairing();
+    let wrong = if offer.code == "000000" { "000001" } else { "000000" };
+    let mut seen = vec![];
+    for _ in 0..3 {
+        match client::pair(l.addr, &h, wrong).await {
+            Err(PairError::Refused { reason, tries_left }) => seen.push((reason, tries_left)),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(seen, vec![("wrong_code".to_string(), 2), ("wrong_code".to_string(), 1), ("window_closed".to_string(), 0)]);
+    assert!(!l.agent.is_pairing_open());
+    // Even the right code is useless now.
+    assert!(client::pair(l.addr, &h, &offer.code).await.is_err());
+    assert!(l.agent.paired_hosts().is_empty());
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unpaired_host_gets_nothing_even_while_a_window_is_open() {
+    let l = lab().await;
+    let h = host("Stranger");
+    l.agent.open_pairing();
+    // The handshake is allowed during pairing, but only the pair stream is served.
+    let mut c = Connection::connect(l.addr, &h, None, StreamKind::Control, None).await.unwrap();
+    match c.recv().await.unwrap() {
+        Some(Message::Error { code, fatal, .. }) => assert_eq!((code.as_str(), fatal), ("not_paired", true)),
+        other => panic!("{other:?}"),
+    }
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_host_pinned_to_the_wrong_agent_certificate_does_not_connect() {
+    let l = lab().await;
+    let h = host("Careful");
+    pair_host(&l, &h).await;
+    let bogus = "0".repeat(64);
+    assert!(Connection::connect(l.addr, &h, Some(&bogus), StreamKind::Control, None).await.is_err());
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn unpairing_cuts_the_live_connection_and_the_key_stops_working() {
+    let l = lab().await;
+    let h = host("Room B");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+
+    let r = agent::admin_request(&l.admin, "unpair", Some("Room B")).await.unwrap();
+    assert!(r.ok);
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "unpaired");
+    assert!(c.recv().await.unwrap().is_none(), "connection closed");
+
+    let again = Connection::connect(l.addr, &h, Some(&peer.fingerprint), StreamKind::Control, None).await;
+    let refused = match again {
+        Err(_) => true,
+        Ok(mut c) => c.recv().await.is_err(),
+    };
+    assert!(refused);
+    assert!(!agent::admin_request(&l.admin, "unpair", Some("Room B")).await.unwrap().ok);
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn only_one_host_controls_a_device_and_a_session_needs_a_helper() {
+    let l = lab().await;
+    let (a, b) = (host("A"), host("B"));
+    let pa = pair_host(&l, &a).await;
+    let _pb = pair_host(&l, &b).await;
+    let mut ca = control(&l, &a, &pa.fingerprint).await;
+    assert!(matches!(ca.recv().await.unwrap(), Some(Message::Hello { .. })));
+
+    let mut cb = control(&l, &b, &pa.fingerprint).await;
+    match cb.recv().await.unwrap() {
+        Some(Message::Error { code, .. }) => assert_eq!(code, "busy"),
+        other => panic!("{other:?}"),
+    }
+
+    // No helper yet: a session cannot start.
+    ca.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, profile: None }).await.unwrap();
+    let code = ca.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "helper_unavailable");
+    // Marks outside a session are refused too.
+    ca.send(&Message::MarkClear {}).await.unwrap();
+    let code = ca.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "no_session");
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_host_that_goes_silent_is_dropped_as_a_lost_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = AgentConfig::loopback(StateDir::new(dir.path()));
+    cfg.link_silence_limit = Duration::from_millis(400);
+    let admin = cfg.admin_socket.clone();
+    let agent = agent::start(cfg).await.unwrap();
+    let l = Lab { _dir: dir, addr: agent.local_addr, admin, helper_sock: Default::default(), state: StateDir::new("/unused"), agent };
+    let h = host("Quiet");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    // Say nothing. The agent gives up, says why, and no longer counts a host as connected.
+    let code = c.recv_until(|m| if let Message::Error { code, fatal: true, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "silent");
+    let mut connected = true;
+    for _ in 0..20 {
+        let status = agent::admin_request(&l.admin, "status", None).await.unwrap().data.unwrap();
+        connected = status["host_connected"].as_bool().unwrap();
+        if !connected {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!connected);
+    l.agent.shutdown().await;
+}

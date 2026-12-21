@@ -1,0 +1,125 @@
+//! Where things live, and the names the agent installs under. Nothing here touches the system.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+pub const DEFAULT_PORT: u16 = 8770; // clear of the phone camera's 8742 / 8743
+pub const SERVICE_LABEL: &str = "com.sibhimanyu.greenroom.lab.agent";
+pub const HELPER_LABEL: &str = "com.sibhimanyu.greenroom.lab.helper";
+pub const SERVICE_TYPE: &str = "_greenroomlab._tcp.local.";
+pub const SERVICE_STATE_DIR: &str = "/Library/Application Support/Greenroom Lab Agent";
+pub const SERVICE_RUN_DIR: &str = "/var/run/greenroomlab";
+pub const SERVICE_LOG: &str = "/var/log/greenroomlab-agent.log";
+
+/// Everything the agent keeps, in one folder.
+#[derive(Debug, Clone)]
+pub struct StateDir {
+    pub root: PathBuf,
+}
+
+impl StateDir {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        StateDir { root: root.into() }
+    }
+
+    /// Running as the system service: a root-only folder.
+    pub fn service() -> Self {
+        StateDir::new(SERVICE_STATE_DIR)
+    }
+
+    /// Running as an ordinary user (development, tests): `~/Library/Application Support/Greenroom Lab Agent/`.
+    pub fn user() -> Self {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        StateDir::new(home.join("Library/Application Support/Greenroom Lab Agent"))
+    }
+
+    pub fn trust_file(&self) -> PathBuf {
+        self.root.join("trust.json")
+    }
+    pub fn device_file(&self) -> PathBuf {
+        self.root.join("device.json")
+    }
+    pub fn shaping_state_file(&self) -> PathBuf {
+        self.root.join("shaping-state.json")
+    }
+    /// Where the session helper connects.
+    pub fn helper_socket(&self) -> PathBuf {
+        self.root.join("helper.sock")
+    }
+    /// Where `labagent pair|status|unpair|profile` talk to the running agent.
+    pub fn admin_socket(&self) -> PathBuf {
+        self.root.join("admin.sock")
+    }
+    pub fn log_file(&self) -> PathBuf {
+        self.root.join("agent.log")
+    }
+}
+
+/// The socket paths when installed as a service (a root-owned run folder).
+pub fn service_helper_socket() -> PathBuf {
+    Path::new(SERVICE_RUN_DIR).join("helper.sock")
+}
+pub fn service_admin_socket() -> PathBuf {
+    Path::new(SERVICE_RUN_DIR).join("admin.sock")
+}
+
+/// What the agent calls itself. The id is random and meaningless; the name is the admin's label.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct DeviceInfo {
+    pub device_id: String,
+    pub name: String,
+}
+
+impl DeviceInfo {
+    pub fn load_or_create(dir: &StateDir, name_override: Option<&str>) -> Result<DeviceInfo> {
+        let path = dir.device_file();
+        if let Ok(bytes) = std::fs::read(&path) {
+            let mut info: DeviceInfo = serde_json::from_slice(&bytes)?;
+            if let Some(n) = name_override {
+                if info.name != n {
+                    info.name = n.to_string();
+                    std::fs::write(&path, serde_json::to_vec_pretty(&info)?)?;
+                }
+            }
+            return Ok(info);
+        }
+        std::fs::create_dir_all(&dir.root)?;
+        let mut id = [0u8; 8];
+        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut id);
+        let name = name_override.map(str::to_string).unwrap_or_else(|| gethostname::gethostname().to_string_lossy().into_owned());
+        let info = DeviceInfo { device_id: hex::encode(id), name };
+        std::fs::write(&path, serde_json::to_vec_pretty(&info)?)?;
+        Ok(info)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_port_clears_the_phone_camera() {
+        const { assert!(DEFAULT_PORT != 8742 && DEFAULT_PORT != 8743) };
+    }
+
+    #[test]
+    fn user_dir_is_under_application_support() {
+        assert!(StateDir::user().root.ends_with("Library/Application Support/Greenroom Lab Agent"));
+        assert_eq!(StateDir::service().root, Path::new(SERVICE_STATE_DIR));
+    }
+
+    #[test]
+    fn device_info_is_stable_and_renamable() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = StateDir::new(d.path());
+        let a = DeviceInfo::load_or_create(&dir, Some("Lab Mac 1")).unwrap();
+        let b = DeviceInfo::load_or_create(&dir, None).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.device_id.len(), 16);
+        let c = DeviceInfo::load_or_create(&dir, Some("Lab Mac 2")).unwrap();
+        assert_eq!(c.device_id, a.device_id);
+        assert_eq!(c.name, "Lab Mac 2");
+    }
+}

@@ -53,3 +53,6 @@ server/questions/appsail/public/
 
 # Greenroom Lab: its project is generated from Lab/project.yml too
 Lab/GreenroomLab.xcodeproj/
+
+# Greenroom Lab agent (Rust) build output
+Lab/Agent/target/

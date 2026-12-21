@@ -10,7 +10,7 @@
   function demoForm() {
     const box = document.getElementById("signinBox");
     box.dataset.state = "ready"; box.replaceChildren();
-    for (const n of ["Continue with Zoho", "Continue with Google"]) { const b = document.createElement("button"); b.type = "button"; b.className = "btn pbtn"; b.textContent = n; box.append(b); }
+    for (const n of ["Continue with Zoho"]) { const b = document.createElement("button"); b.type = "button"; b.className = "btn pbtn"; b.textContent = n; box.append(b); }
   }
   async function start() {
     say("");

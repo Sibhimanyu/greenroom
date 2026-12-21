@@ -27,6 +27,6 @@ body > :not(.signin_container) { display: none !important; }
 .fed_div:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .fed_div::after { content: "Continue with " attr(value); white-space: nowrap; }
 .fed_div[value="zoho"]::after { content: "Continue with Zoho"; }
-.fed_div[value="google"]::after { content: "Continue with Google"; }
+.fed_div[value="google"] { display: none !important; }   /* Zoho only for now; also switch Google off in the Catalyst console */
 .fed_center, .fed_div > div { position: absolute !important; left: 16px !important; top: 0 !important; bottom: 0 !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center; justify-content: center; width: 24px; font-size: 24px; line-height: 1; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

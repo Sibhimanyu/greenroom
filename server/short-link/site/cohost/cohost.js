@@ -442,7 +442,7 @@
   async function showSignin(optional) {
     signinOpen = true; signinOptional = !!optional; shownConsole = false;
     $("signinHead").textContent = optional ? "Sign in" : "Sign in to run the show";
-    $("signinLede").textContent = optional ? "Signing in is optional for a moderator. It ties your name to your Zoho or Google account." : "Operators sign in with a Zoho or Google account, so the host knows who is running the show.";
+    $("signinLede").textContent = optional ? "Signing in is optional for a moderator. It ties your name to your Zoho account." : "Operators sign in with a Zoho account, so the host knows who is running the show.";
     $("signinSkip").hidden = !optional; $("signinBox").innerHTML = ""; signinMsg("");
     const other = API !== location.origin;   // the sign-in session lives on the address that serves the API
     $("signinOther").hidden = !other; $("signinBox").hidden = other;

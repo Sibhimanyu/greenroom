@@ -208,12 +208,6 @@ async function api(req, res, url) {
     if (body === null) return json(res, 400, { error: 'bad request' });
     try {
       const r = await plans.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, store: storeFor(req), ip: clientIp(req), limits });
-      if (r && kind === 'library' && req.method === 'GET' && r.status === 200 && /^\/api\/library\/sessions(\/[^/]+)?\/?$/.test(url.pathname)) {
-        // The live lists and the live session page re-ask often: an unchanged answer is a 304 (the browser keeps the body and revalidates).
-        const tag = LibSync.etagOf(r.body), head = { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-cache', ETag: tag };
-        if (LibSync.etagMatches(req.headers['if-none-match'], tag)) { res.writeHead(304, head); return res.end(); }
-        res.writeHead(200, head); return res.end(JSON.stringify(r.body));
-      }
       return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
     } catch (e) {
       console.error('api error', e && e.message ? e.message : String(e));
@@ -238,6 +232,12 @@ async function api(req, res, url) {
           ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })
           : await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
       if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
+      if (r && kind === 'library' && req.method === 'GET' && r.status === 200 && /^\/api\/library\/sessions(\/[^/]+)?\/?$/.test(url.pathname)) {
+        // The live lists and the live session page re-ask often: an unchanged answer is a 304 (the browser keeps the body and revalidates).
+        const tag = LibSync.etagOf(r.body), head = { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-cache', ETag: tag };
+        if (LibSync.etagMatches(req.headers['if-none-match'], tag)) { res.writeHead(304, head); return res.end(); }
+        res.writeHead(200, head); return res.end(JSON.stringify(r.body));
+      }
       if (r && r.html) {
         res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
         return res.end(r.html);

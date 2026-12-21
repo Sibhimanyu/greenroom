@@ -53,6 +53,7 @@ const MODES = ['meeting', 'stage', 'record'];   // LibSession.mode (one-truth.md
 const modeOf = (row) => (MODES.includes(row.mode) ? row.mode : row.code ? 'stage' : 'record');
 const GRACE_MS = 10 * 60 * 1000;
 const COUNT_ROWS = 12;
+const NOT_RECORDED_ROWS = 40;
 const ID_RE = /^m?[0-9]{1,24}$/;
 const YT_RE = /^[A-Za-z0-9_-]{6,20}$/;
 const out = (status, body) => ({ status, body });
@@ -214,6 +215,27 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     return n;
   }
 
+  // `recorded: false` on an ended row (not live, not "not ended") that holds no video, so the lists say "Not recorded" and never show a cloud copy.
+  // Cheap, from what the list already has: (1) a committed cloud copy whose length is 0 holds only session.json / reactions.json (the Mac commits
+  // lengthSeconds of its video; none means none); the row then drops its `cloud` so it is not shown as a cloud copy. (2) No cloud copy at all: the
+  // ledger is read (one lookup, the newest NOT_RECORDED_ROWS rows only) and a row whose ledger has events but no rec.start never had a take.
+  // A row with neither answer (no ledger, copy still uploading) is left without the flag: unknown is not "not recorded".
+  async function markUnrecorded({ rows, raw, store, now }) {
+    let looked = 0;
+    for (const r of rows) {
+      if (!r.mine || !(r.ended > 0) || r.open || r.notEnded) continue;
+      if (r.cloud) {
+        if (r.cloud.ready && !(r.cloud.lengthSeconds > 0)) { r.recorded = false; r.hasPackage = false; delete r.cloud; }
+        continue;
+      }
+      const row = raw.get(String(r.id));
+      if (!row || looked >= NOT_RECORDED_ROWS) continue;
+      looked++;
+      const events = await ledgerEvents({ store, row, from: num(row.started), to: (num(row.ended) || now) + GRACE_MS });
+      if (events.length && !events.some((e) => e.kind === 'rec.start')) r.recorded = false;
+    }
+  }
+
   async function list({ lib, access, copies, me, store, now }) {
     const mine = (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => !LS.isTrashed(r));
     const rows = mine.map((r) => summary(r, true, 'owner', now, ctx));
@@ -233,6 +255,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (r.mine) r.sharedCount = await access.sharedCount(r.id, me);
     }
     rows.sort((a, b) => b.started - a.started);
+    await markUnrecorded({ rows, raw, store, now });
     // The web app's cards show how many notes and questions a session has: counted for the newest few only (each count is a lookup).
     for (const r of rows.slice(0, COUNT_ROWS)) {
       const row = raw.get(String(r.id));

@@ -104,7 +104,8 @@
         const only = R.cloudOnly(s);
         const live = [s.noteCount !== undefined ? R.plural(s.noteCount, "piece of feedback", "pieces of feedback") : "", s.questionCount !== undefined ? R.plural(s.questionCount, "question") : ""].filter(Boolean).join(", ");
         const act = el("div", { class: "cloudline" });
-        if (view === "shared") act.append(el("span", { class: "badge" }, s.hasPackage ? (s.canEdit ? "Can edit" : "Can view") : R.roleLabel(s.role)));
+        if (R.notRecorded(s)) act.append(el("span", { class: "num" }, R.NOT_RECORDED + (live ? " · " + live : "")));
+        else if (view === "shared") act.append(el("span", { class: "badge" }, s.hasPackage ? (s.canEdit ? "Can edit" : "Can view") : R.roleLabel(s.role)));
         else if (live) act.append(el("span", { class: "num" }, live));
         else if (only && info && info.ready) act.append(el("span", { class: "num" }, "Saved from the Mac app"));
         else act.append(el("span", { class: "num" }, s.youtubeId ? "Video added" : "No video yet"));

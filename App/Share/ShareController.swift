@@ -493,6 +493,11 @@ final class ShareController: ObservableObject {
             shareProblems[record.folderPath] = "This session is not on this Mac. Download it first."
             return
         }
+        // Nothing recorded: there is no cloud copy to make (the session itself lives in the library without one).
+        guard !Self.videoSizes(in: folder).isEmpty else {
+            shareProblems[record.folderPath] = ShareModalRules.noRecordingLine
+            return
+        }
         let id = Self.jobID(record.folderPath)
         guard !JobCenter.shared.isActive(id) else { return }
         shareProblems[record.folderPath] = nil
@@ -760,7 +765,7 @@ final class ShareController: ObservableObject {
                 let free = await freeWorkDriveBytes()
                 let decision = LibrarySyncRules.autoUpload(.init(
                     setting: autoSaveEnabled, signedIn: AccountStore.shared.isSignedIn, connected: cloudContext.connected && cloudContext.signedIn,
-                    isOwnSession: true, alreadyInCloud: record(for: path)?.lastUpdated != nil,
+                    isOwnSession: true, alreadyInCloud: record(for: path)?.lastUpdated != nil, hasRecording: !files.isEmpty,
                     recording: CoordinatorController.shared?.isRecording == true,
                     onPower: AutoUploadConditions.onPower, onWiFi: onWiFi, freeBytes: free, neededBytes: LibrarySyncRules.neededBytes(fileSizes: files)))
                 switch decision {

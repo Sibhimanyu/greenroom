@@ -385,6 +385,8 @@ test('Data Streams adapter: subscribes after open, acks every message, reconnect
   assert.deepStrictEqual(log.find((x) => Array.isArray(x)), ['publish', 'C1', 'hello']);
   // a real error: old session released, a fresh token, reload from the store once it is open again
   sockets[0].emit('error', { code: 3000, message: 'auth' });
+  assert.strictEqual(sockets.length, 1, 'an error alone never tears the socket down: the client may come back by itself');
+  timers.pop().fn();                    // the watchdog: still down after WATCH_MS, so reconnect (after the backoff)
   await timers.pop().fn();
   assert.strictEqual(sockets.length, 2);
   assert.ok(log.includes('unsubscribe'));

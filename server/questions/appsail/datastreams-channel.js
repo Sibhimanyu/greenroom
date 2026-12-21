@@ -10,6 +10,7 @@
 // Env: DATASTREAMS_CHANNEL_ID, DATASTREAMS_USER_ID (an app user of the channel, User Roles access). Unset = not enabled.
 
 const BACKOFF_MS = [1000, 2000, 5000, 10000, 30000];
+const WATCH_MS = 15000;   // how long the client may take to come back on its own before we reconnect
 
 function enabledFromEnv(env = process.env) {
   const channelId = String(env.DATASTREAMS_CHANNEL_ID || '').trim();
@@ -21,8 +22,8 @@ function enabledFromEnv(env = process.env) {
 function makeDataStreamsChannel({ channelId, userId, getApp, sdk, setTimer = setTimeout, clearTimer = clearTimeout, log = (m) => console.error(m) }) {
   let handler = () => {};
   let reconnectHandler = () => {};
-  let socket = null, gen = 0, attempt = 0, timer = null, watch = null, stopped = true;
-  const say = (e) => (e && e.message ? e.message : String(e));
+  let socket = null, gen = 0, attempt = 0, timer = null, watch = null, stopped = true, lastLog = 0, heard = false;
+  const say = (e) => { if (e && e.message) return e.message; try { return JSON.stringify(e, (k, v) => (k === 'key' || k === 'target' ? undefined : v)).slice(0, 400); } catch (_) { return String(e); } };
 
   async function publish(text) {
     const { DataStreams } = sdk();
@@ -52,16 +53,24 @@ function makeDataStreamsChannel({ channelId, userId, getApp, sdk, setTimer = set
       ws.on('open', () => { if (mine !== gen) return; attempt = 0; ws.subscribe('0'); if (resync) { try { reconnectHandler(); } catch (e) { log('data streams resync failed: ' + say(e)); } } });
       ws.on('message', (event) => {
         if (mine !== gen) return;
+        if (!heard) { heard = true; log('data streams: receiving (first message on this instance)'); }
         try { handler(event && event.data); } catch (e) { log('data streams handler failed: ' + say(e)); }
         try { ws.sendAck(); } catch (_) { /* gone */ }
       });
       // A code 1000 right after our own unsubscribe is expected. Node's client closes and reopens by itself once at the start: only act if it stays down.
-      ws.on('error', (err) => { if (mine !== gen || (err && err.code === 1000)) return; log('data streams error: ' + say(err)); later(mine, true); });
-      ws.on('close', () => {
+      // The client reconnects and resubscribes by itself (an `error` like {"error":"subscribe"} can come while it does). We only step in when
+      // it STAYS down: one watchdog, never a reconnect per error, so we never tear down a socket the client is still bringing back.
+      const guard = () => {
         if (mine !== gen) return;
         clearTimer(watch);
-        watch = setTimer(() => { if (mine === gen && !(ws.isConnected && ws.isConnected())) later(mine, true); }, 5000);
+        watch = setTimer(() => { if (mine === gen && !(ws.isConnected && ws.isConnected())) later(mine, true); }, WATCH_MS);
+      };
+      ws.on('error', (err) => {
+        if (mine !== gen || (err && err.code === 1000)) return;
+        const now = Date.now(); if (now - lastLog > 60000) { lastLog = now; log('data streams error: ' + say(err)); }
+        guard();
       });
+      ws.on('close', guard);
     } catch (e) { log('data streams connect failed: ' + say(e)); later(mine, true); }
   }
   return {

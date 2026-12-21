@@ -24,6 +24,7 @@ button{cursor:pointer}
 :focus-visible{outline:2px solid var(--lime);outline-offset:3px;border-radius:10px}
 .ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .ic.s{width:16px;height:16px}.ic.l{width:24px;height:24px}
+[hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .num{font-variant-numeric:tabular-nums}
 
@@ -70,7 +71,7 @@ button{cursor:pointer}
 .av{width:30px;height:30px;border-radius:50%;display:inline-grid;place-items:center;font-size:11.5px;font-weight:650;color:#fff;flex:none;background:var(--deep);box-shadow:0 0 0 2px #fff}
 .av.lg{width:40px;height:40px;font-size:14px}.av.sm{width:24px;height:24px;font-size:10px}
 .av.a1{background:var(--deep)}.av.a2{background:var(--clay)}.av.a3{background:var(--lime);color:var(--ink)}.av.a4{background:var(--honey);color:var(--ink)}.av.a5{background:var(--sage);color:var(--ink)}.av.a6{background:var(--oat);color:var(--ink)}
-.stack{display:inline-flex}.stack .av+.av{margin-left:-8px}
+.stack{display:inline-flex}.stack .av+.av{margin-left:-6px}.stack .av.sm+.av.sm{margin-left:-4px}
 .stack .more{background:var(--sand-2);color:var(--ink-2)}
 kbd{font:600 11px/1 'Mona Sans';padding:4px 6px;border-radius:6px;background:#fff;box-shadow:inset 0 0 0 1px var(--line-2);color:var(--mute)}
 

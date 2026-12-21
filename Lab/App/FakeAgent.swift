@@ -14,17 +14,6 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-/// What the host needs from any agent, fake or real. The real one (M3) pairs by PAKE, so the host never
-/// learns its code: it can only offer what the person typed.
-protocol LabAgent: AnyObject {
-    var deviceID: String { get }
-    var deviceName: String { get }
-    var kind: LabDeviceKind { get }
-    func status() -> LabAgentStatus
-    /// True when the agent's open pairing window accepts `code`.
-    func acceptsPairing(code: String) -> Bool
-}
-
 final class FakeAgent: LabAgent, LabAgentConnection {
     static let deviceID = "lab-demo-this-mac"
     static let deviceName = "This Mac (demo)"
@@ -69,11 +58,13 @@ final class FakeAgent: LabAgent, LabAgentConnection {
     private let lock = NSLock()
     private var token: UUID?
     private var input: LabFakeInput?
+    private weak var sink: LabMediaSink?
     /// What the fake was told, for the tests and the DEBUG readout.
     private(set) var receivedMarks: [LabMarkRecord] = []
+    private(set) var receivedControlInput: [LabControlInput] = []
     private(set) var talkBytes = 0
     private(set) var talking = false
-    private(set) var profile: LabNetworkPreset = .default
+    private(set) var profile: LabProfileChoice = .preset(.default)
     private(set) var inControl = false
 
     func connect(sink: LabMediaSink) {
@@ -85,6 +76,7 @@ final class FakeAgent: LabAgent, LabAgentConnection {
             onAudio: { [weak sink] samples, time in sink?.labAudio(LabAudioBlock(samples: samples, hostStart: time), device: id) },
             onProblem: { [weak sink] text in sink?.labSignal(.problem(text), device: id) })
         lock.lock()
+        self.sink = sink
         token = capture.subscribe(subscription)
         // Clicks and keys on this Mac are the demo device's input (the first fake only: they would repeat otherwise).
         if number <= 1 {
@@ -106,15 +98,25 @@ final class FakeAgent: LabAgent, LabAgentConnection {
     }
 
     func send(_ command: LabHostCommand) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        let sink = self.sink
+        var reply: LabDeviceSignal?
         switch command {
-        case .marks(let marks): receivedMarks = marks
+        case .marks(let state): receivedMarks = state.marks
         case .talk(let on): talking = on
         case .talkAudio(let data): talkBytes += data.count
-        case .networkProfile(let preset): profile = preset
-        case .control(let on): inControl = on
-        case .sessionStart, .sessionStop, .controlClick: break
+        case .networkProfile(let choice):
+            profile = choice
+            // The demo device shapes nothing; it confirms what it was asked, so the tile reads like a real one.
+            reply = .profileApplied(choice.values, note: nil)
+        case .control(let on):
+            inControl = on
+            if on { reply = .controlStarted }
+        case .controlInput(let input): receivedControlInput.append(input)
+        case .sessionStart, .sessionStop: break
         }
+        lock.unlock()
+        if let reply { sink?.labSignal(reply, device: deviceID) }
     }
 }
 

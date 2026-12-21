@@ -18,8 +18,8 @@ final class NetworkProfileRulesTests: XCTestCase {
     }
 
     func testSummaries() {
-        XCTAssertEqual(LabNetworkPreset.slow3G.summary, "0.4 Mbps down \u{00B7} 400 ms \u{00B7} 1% loss")
-        XCTAssertEqual(LabNetworkPreset.goodWifi.summary, "50 Mbps down \u{00B7} 5 ms \u{00B7} 0% loss")
+        XCTAssertEqual(LabNetworkPreset.slow3G.summary, "0.4 Mbps down \u{00B7} 400 ms \u{00B7} 0.5% loss")
+        XCTAssertEqual(LabNetworkPreset.goodWifi.summary, "30 Mbps down \u{00B7} 10 ms \u{00B7} 0% loss")
         XCTAssertEqual(LabNetworkPreset.offline.summary, "No network")
     }
 

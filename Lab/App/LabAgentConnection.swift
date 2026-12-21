@@ -5,14 +5,14 @@
 //  and the recorder know about a device is here:
 //
 //   - `LabAgentConnection`: what the host can ask a device (start and stop streaming, send marks, talk-back audio,
-//     a network profile, take control). `FakeAgent` implements it now (M2); the real agent's connection (M4)
-//     implements the same protocol, so nothing above it changes.
+//     a network profile, take control). `FakeAgent` implements it (M2); the real agent's connection
+//     (`LabRealAgent`, M4) implements the same protocol, so nothing above it changed.
 //   - `LabMediaSink`: what a device sends back, already DECODED: pictures (BGRA) of the screen and the camera,
 //     the tester's microphone as 48 kHz mono floats, clicks and keys, and signals. Every time is a host-clock
 //     second (the take clock's own clock); the real connection maps the agent's clock onto it before calling.
 //   - `LabAgentFeed`: the decode half of a real connection, made of Greenroom's own `WifiCamDecoder` (H.264 to
-//     BGRA, behind the `WifiFeedRules` drop gate) and `WifiMicIngest` (Opus or PCM16, `PhoneAudioAligner`). M4's
-//     socket code hands frames to it; the fake bypasses it because it already has pictures.
+//     BGRA, behind the `WifiFeedRules` drop gate) and `WifiMicIngest` (Opus or PCM16, `PhoneAudioAligner`). The real
+//     connection hands frames to it; the fake bypasses it because it already has pictures.
 //
 import CoreVideo
 import Foundation
@@ -47,8 +47,15 @@ enum LabDeviceSignal: Equatable {
     case lost(reason: String)
     /// Something the observer should read on the tile ("Screen Recording is off for Greenroom Lab").
     case problem(String)
-    /// The agent applied a network profile and says what is really in effect (nil values: it could not say).
-    case profileApplied(LabNetworkPreset, NetworkProfileValues?)
+    /// The agent applied a network profile and says what is really in effect (nil values: it could not say, or the rules were
+    /// cleared). `note` is a sentence to show when something went wrong or the agent only printed the rules (dry run).
+    case profileApplied(NetworkProfileValues?, note: String?)
+    /// One capture source of the device came or went (`device.connected` / `device.lost`: screen, camera, mic, speaker, input, helper).
+    case source(name: String, connected: Bool, detail: String?)
+    /// The device accepted take control (R39): input may flow now.
+    case controlStarted
+    /// The device refused take control; the sentence says why.
+    case controlDenied(String)
 }
 
 protocol LabMediaSink: AnyObject {
@@ -63,15 +70,42 @@ enum LabHostCommand: Equatable {
     case sessionStart(name: String)
     case sessionStop
     /// The strokes now on the device's overlay, in 0 to 1 device coordinates (the whole set: sending it again is harmless).
-    case marks([LabMarkRecord])
+    case marks(LabMarkRules.State)
     case talk(on: Bool)
-    /// A block of the control room's voice: 16-bit little-endian PCM, mono, 48 kHz (the wire's `.pcm16` kind; Opus
-    /// replaces it behind `LabTalkEncoder` when an encoder exists).
+    /// One Opus packet of the control room's voice: 20 ms, 48 kHz, mono (the wire's kind 4; `LabOpusTalkEncoder` makes them).
     case talkAudio(Data)
-    case networkProfile(LabNetworkPreset)
-    /// Take control (M7 implements the injection; M2 sends and logs).
+    case networkProfile(LabProfileChoice)
+    /// Take control (R39): the device answers with `.controlStarted` or `.controlDenied`; input is sent only after the first.
     case control(on: Bool)
-    case controlClick(x: Double, y: Double, button: String)
+    case controlInput(LabControlInput)
+}
+
+/// What the observer does with the mouse and keyboard over a tile in control, in 0 to 1 device coordinates (PROTOCOL.md 6.7).
+enum LabControlInput: Equatable {
+    case button(x: Double, y: Double, button: HostMouseButton, action: HostButtonAction)
+    case move(x: Double, y: Double)
+    case scroll(x: Double, y: Double, dx: Double, dy: Double)
+    case key(name: String, down: Bool, modifiers: [String])
+
+    var message: HostMessage {
+        switch self {
+        case let .button(x, y, button, action): return .controlClick(x: x, y: y, button: button, action: action)
+        case let .move(x, y): return .controlMove(x: x, y: y)
+        case let .scroll(x, y, dx, dy): return .controlScroll(x: x, y: y, dx: dx, dy: dy)
+        case let .key(name, down, modifiers): return .controlKey(key: name, down: down, modifiers: modifiers)
+        }
+    }
+}
+
+/// What the host needs from any agent, fake or real. The real one (M3) pairs by PAKE, so the host never
+/// learns its code: it can only offer what the person typed.
+protocol LabAgent: AnyObject {
+    var deviceID: String { get }
+    var deviceName: String { get }
+    var kind: LabDeviceKind { get }
+    func status() -> LabAgentStatus
+    /// True when the agent's open pairing window accepts `code`.
+    func acceptsPairing(code: String) -> Bool
 }
 
 protocol LabAgentConnection: AnyObject {
@@ -82,7 +116,7 @@ protocol LabAgentConnection: AnyObject {
     func send(_ command: LabHostCommand)
 }
 
-// MARK: The decode half of a real connection (used from M4)
+// MARK: The decode half of a real connection (used by `LabRealAgent`)
 
 final class LabAgentFeed {
     private let device: String
@@ -93,6 +127,12 @@ final class LabAgentFeed {
 
     /// The real connection asks the agent for a key frame when a decoder says it needs one.
     var onNeedKeyframe: ((LabVideoTrack) -> Void)?
+    /// A decoder cannot use the stream at all: the connection asks the agent to restart its encoder.
+    var onNeedRestart: ((LabVideoTrack) -> Void)?
+
+    private let lock = NSLock()
+    /// The host time of the newest frame handed to each decoder (from the agent's stamp), used for the picture that comes out.
+    private var stamps: [LabVideoTrack: Double] = [:]
 
     init(device: String, sink: LabMediaSink) {
         self.device = device
@@ -101,34 +141,39 @@ final class LabAgentFeed {
         camera.onPicture = { [weak self] buffer in self?.deliver(buffer, .camera) }
         screen.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?(.screen) }
         camera.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?(.camera) }
+        screen.onUnusable = { [weak self] in self?.onNeedRestart?(.screen) }
+        camera.onUnusable = { [weak self] in self?.onNeedRestart?(.camera) }
         mic.onBlock = { [weak self] samples, start in
             guard let self else { return }
             self.sink?.labAudio(LabAudioBlock(samples: samples, hostStart: start), device: self.device)
         }
     }
 
-    private func deliver(_ buffer: CVPixelBuffer, _ track: LabVideoTrack) {
-        sink?.labPicture(LabPicture(buffer: buffer, hostTime: WifiMicIngest.hostSeconds()), track: track, device: device)
+    /// A frame for the decoder. `hostSeconds` is its agent stamp on the host clock when the clock is known. The decoder gives
+    /// back a picture without a stamp, so a picture is stamped with the newest frame submitted (decoding takes milliseconds
+    /// and the drop gate keeps the backlog short); with no stamp, or one that is stale, arrival time is used.
+    func submitVideo(_ track: LabVideoTrack, header: WifiCamWire.FrameHeader, payload: Data, hostSeconds: Double?) {
+        lock.lock(); stamps[track] = hostSeconds; lock.unlock()
+        (track == .screen ? screen : camera).submit(header, payload)
     }
 
-    func reset() { screen.reset(); camera.reset(); mic.reset() }
+    private func deliver(_ buffer: CVPixelBuffer, _ track: LabVideoTrack) {
+        let now = WifiMicIngest.hostSeconds()
+        lock.lock(); let stamp = stamps[track]; lock.unlock()
+        let time = stamp.map { abs(now - $0) < 1 ? $0 : now } ?? now
+        sink?.labPicture(LabPicture(buffer: buffer, hostTime: time), track: track, device: device)
+    }
+
+    func reset() { screen.reset(); camera.reset(); mic.reset(); lock.lock(); stamps = [:]; lock.unlock() }
 }
 
 // MARK: Talk-back audio encoding
 
-/// Turns the control room's voice into what goes on the wire. Opus is the plan (docs/specs/lab.md R28) but Greenroom
-/// has a decoder and no encoder, so M2 sends PCM16, a kind the wire and `WifiMicIngest` already carry.
-protocol LabTalkEncoder {
-    func encode(_ mono48k: [Float]) -> Data
-}
-
-struct LabPCM16TalkEncoder: LabTalkEncoder {
-    func encode(_ mono48k: [Float]) -> Data {
-        var out = Data(capacity: mono48k.count * 2)
-        for s in mono48k {
-            let v = Int16(max(-1, min(1, s)) * Float(Int16.max))
-            withUnsafeBytes(of: v.littleEndian) { out.append(contentsOf: $0) }
-        }
-        return out
-    }
+/// Turns the control room's voice into what goes on the wire: Opus packets, 20 ms of 48 kHz mono each (docs/specs/lab.md R28,
+/// R37). `LabOpusTalkEncoder` is the one implementation; the protocol keeps it replaceable in tests.
+protocol LabTalkEncoder: AnyObject {
+    /// Mono 48 kHz floats of any length, the first one captured at `hostStart` (host-clock seconds); the packets now complete.
+    func encode(_ mono48k: [Float], hostStart: Double) -> [Data]
+    /// A new push-to-talk starts: forget the half block left from the last.
+    func reset()
 }

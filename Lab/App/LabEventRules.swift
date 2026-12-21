@@ -49,7 +49,7 @@ struct LabEventPayload: Codable, Equatable {
     var x: Double?
     var y: Double?
     var button: String?
-    // network.profile: the preset asked for, and the values the agent confirmed (nil until it confirms).
+    // network.profile: the preset asked for (or "custom", named in `title`), and the values the agent confirmed (nil until it confirms).
     var preset: String?
     var values: NetworkProfileValues?
     // task.*
@@ -117,7 +117,13 @@ enum LabEventRules {
     static let allTarget = "all"
 
     static func network(preset: LabNetworkPreset, confirmed: NetworkProfileValues?, at ms: Int, device: String) -> LabEvent {
-        var p = LabEventPayload(); p.preset = preset.rawValue; p.values = confirmed
+        network(choice: .preset(preset), confirmed: confirmed, at: ms, device: device)
+    }
+
+    /// `preset` is the preset's key, or "custom" with the profile's name in `title`; `values` are what the agent confirmed.
+    static func network(choice: LabProfileChoice, confirmed: NetworkProfileValues?, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.preset = choice.eventKey; p.values = confirmed
+        if case .custom = choice { p.title = choice.title }
         return make(.networkProfile, at: ms, device: device, payload: p)
     }
 

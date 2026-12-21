@@ -36,6 +36,10 @@ enum LabPairingRules {
         case windowClosed
         /// More than 5 minutes passed.
         case windowExpired
+        /// Another pairing attempt is running on the device.
+        case busy
+        /// The exchange failed in some other way; the sentence says how.
+        case failed(String)
     }
 
     /// One pairing window as the host sees it. Value type, so the sheet holds it in `@State`.
@@ -70,6 +74,8 @@ enum LabPairingRules {
             return left == 1 ? "That code did not match. One try left." : "That code did not match. \(left) tries left."
         case .windowClosed: return "Too many wrong codes. The device closed pairing: ask for a new code on the device."
         case .windowExpired: return "That code has expired. Ask for a new one on the device."
+        case .busy: return "The device is busy with another pairing attempt. Try again in a moment."
+        case .failed(let why): return why
         }
     }
 

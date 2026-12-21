@@ -94,9 +94,12 @@ final class LabTile: ObservableObject, Identifiable {
     @Published var level = 0.0
     @Published var muted: Bool
     @Published var talking = false
-    @Published var profile: LabNetworkPreset
+    /// What the observer set (a preset or a custom profile); `confirmed` is what the device says is really in effect.
+    @Published var choice: LabProfileChoice
     @Published var confirmed: NetworkProfileValues?
     @Published var applying = false
+    /// Take control: asked for and waiting for the device (R39), then granted.
+    @Published var controlPending = false
     @Published var inControl = false
     @Published var problem: String?
     /// The pen toolbar is showing and a tool is picked.
@@ -107,7 +110,7 @@ final class LabTile: ObservableObject, Identifiable {
         self.kind = kind
         self.folderName = folderName
         self.muted = LabAudioRules.startsMuted(kind: kind)
-        self.profile = device.profile
+        self.choice = .preset(device.profile)
     }
 
     var isConnected: Bool { link == .connected }
@@ -137,7 +140,7 @@ final class LabControlRoomModel: ObservableObject {
 
     private let router = LabMediaRouter()
     private let talkMic = LabTalkMic()
-    private let talkEncoder: LabTalkEncoder = LabPCM16TalkEncoder()
+    private let talkEncoder: LabTalkEncoder = LabOpusTalkEncoder()
     /// Greenroom's own power hold (App/Recording/StayAwake.swift) with Lab's reason: the Mac stays awake while a take runs.
     private let stayAwake = StayAwake(hold: StayAwake.Hold(
         begin: { ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled],
@@ -212,12 +215,13 @@ final class LabControlRoomModel: ObservableObject {
         for tile in tiles {
             let status = hub.statuses[tile.id]
             let word = LabDeviceRules.link(for: status)
-            let wants = word == .connected
+            // A real agent is linked by us: found on the network (Ready) is enough to open the link. The demo device is linked by its own state.
+            let wants = word == .connected || (word == .ready && tile.kind == .agent)
             if wants, !connected.contains(tile.id), let conn = connection(of: tile) {
                 connected.insert(tile.id)
                 conn.connect(sink: router)
                 conn.send(.sessionStart(name: file.name))
-                conn.send(.networkProfile(tile.profile))
+                conn.send(.networkProfile(tile.choice))
                 if state.isRunning { log(LabEventRules.device(connected: true, reason: "link opened", at: nowMs(), device: tile.id)) }
             } else if !wants, connected.contains(tile.id) {
                 connected.remove(tile.id)
@@ -228,6 +232,7 @@ final class LabControlRoomModel: ObservableObject {
                                              at: nowMs(), device: tile.id))
                 }
             }
+            // The word is the link's: a real agent is `.connected` once its control link answered, so `wants` above does not set it.
             tile.link = word
         }
         objectWillChange.send()
@@ -239,12 +244,33 @@ final class LabControlRoomModel: ObservableObject {
         case .connected: tile.problem = nil
         case .lost(let reason):
             tile.problem = reason
+            endControl(on: tile, sendToDevice: false)
             if state.isRunning { log(LabEventRules.device(connected: false, reason: reason, at: nowMs(), device: device)) }
         case .problem(let text): tile.problem = text
-        case .profileApplied(let preset, let values):
+        case .profileApplied(let values, let note):
             tile.applying = false
             tile.confirmed = values
-            if state.isRunning { log(LabEventRules.network(preset: preset, confirmed: values, at: nowMs(), device: device)) }
+            if let note { notice = note }
+            // R38: the log carries what the device confirmed, not what was asked for.
+            if state.isRunning, values != nil { log(LabEventRules.network(choice: tile.choice, confirmed: values, at: nowMs(), device: device)) }
+        case .source(let name, let connected, let detail):
+            if connected {
+                if tile.problem != nil, name == "screen" || name == "helper" { tile.problem = nil }
+            } else if name == "screen" || name == "helper" {
+                tile.problem = detail
+            } else if let detail {
+                notice = detail
+            }
+            if state.isRunning, name != "speaker" || !connected {
+                log(LabEventRules.device(connected: connected, reason: connected ? (detail.map { "\(name): \($0)" } ?? name) : "\(name) lost", at: nowMs(), device: device))
+            }
+        case .controlStarted:
+            guard tile.controlPending else { return }
+            tile.controlPending = false; tile.inControl = true
+            log(LabEventRules.control(.controlStart, at: nowMs(), device: tile.id))
+        case .controlDenied(let why):
+            tile.controlPending = false
+            notice = why
         }
     }
 
@@ -321,7 +347,7 @@ final class LabControlRoomModel: ObservableObject {
         // What is true at the start, so a reader of the log never has to look back: who is there, their network, the marks on screen.
         for tile in recording {
             log(LabEventRules.device(connected: true, reason: "start of take", at: 0, device: tile.id))
-            log(LabEventRules.network(preset: tile.profile, confirmed: tile.confirmed, at: 0, device: tile.id))
+            log(LabEventRules.network(choice: tile.choice, confirmed: tile.confirmed, at: 0, device: tile.id))
             if !tile.markState.marks.isEmpty { log(LabEventRules.markErase(at: 0, device: tile.id, remaining: tile.markState.marks)) }
         }
         reloadTakes()
@@ -340,7 +366,7 @@ final class LabControlRoomModel: ObservableObject {
         // A running task, a held talk button and an open take control end with the take.
         if talkTarget != nil { endTalk() }
         for step in tasks.stopTake() { apply(step) }
-        for tile in tiles where tile.inControl { setControl(false, on: tile) }
+        for tile in tiles where tile.inControl || tile.controlPending { setControl(false, on: tile) }
         state = .saving
         let taken = takeName ?? ""
         let micFiles = Dictionary(uniqueKeysWithValues: tiles.filter { recordedIDs.contains($0.id) }
@@ -421,6 +447,7 @@ final class LabControlRoomModel: ObservableObject {
     func beginTalk(to target: String) {
         guard talkTarget == nil else { return }
         talkTarget = target
+        talkEncoder.reset()
         for tile in tiles where target == LabEventRules.allTarget || tile.id == target {
             if tile.isConnected { tile.talking = true; connection(of: tile)?.send(.talk(on: true)) }
         }
@@ -436,14 +463,17 @@ final class LabControlRoomModel: ObservableObject {
         talkMic.end()
     }
 
-    /// The talk microphone's block, on its own queue.
+    /// The talk microphone's block, on its own queue: Opus packets (20 ms each) go to every device being talked to.
     private nonisolated func talkBlock(_ samples: [Float], start: Double) {
-        let data = talkEncoder.encode(samples)
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, let target = self.talkTarget else { return }
-                for tile in self.tiles where tile.talking { self.connection(of: tile)?.send(.talkAudio(data)) }
-                _ = target
+        let packets = talkEncoder.encode(samples, hostStart: start)
+        if !packets.isEmpty {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.talkTarget != nil else { return }
+                    for tile in self.tiles where tile.talking {
+                        for packet in packets { self.connection(of: tile)?.send(.talkAudio(packet)) }
+                    }
+                }
             }
         }
         router.recorder?.controlRoomAudio(samples, hostStart: start)
@@ -456,27 +486,44 @@ final class LabControlRoomModel: ObservableObject {
         router.monitor.setMuted(muted, device: tile.id)
     }
 
-    func setProfile(_ preset: LabNetworkPreset, on tile: LabTile) {
-        guard preset != tile.profile || tile.confirmed == nil else { return }
-        tile.profile = preset
+    /// R38: sends the profile; the tile shows "Applying" until the device says what is really in effect.
+    func setProfile(_ preset: LabNetworkPreset, on tile: LabTile) { setProfile(.preset(preset), on: tile) }
+
+    func setProfile(_ choice: LabProfileChoice, on tile: LabTile) {
+        guard choice != tile.choice || tile.confirmed == nil else { return }
+        tile.choice = choice
         tile.applying = true
         tile.confirmed = nil
-        connection(of: tile)?.send(.networkProfile(preset))
+        connection(of: tile)?.send(.networkProfile(choice))
         if !tile.isConnected { tile.applying = false }
     }
 
+    /// R39: asks the device for control; it answers `.controlStarted` (then `inControl`) or `.controlDenied`.
     func setControl(_ on: Bool, on tile: LabTile) {
-        guard tile.inControl != on, tile.isConnected || !on else { return }
-        tile.inControl = on
-        connection(of: tile)?.send(.control(on: on))
-        log(LabEventRules.control(on ? .controlStart : .controlEnd, at: nowMs(), device: tile.id))
+        if on {
+            guard !tile.inControl, !tile.controlPending, tile.isConnected else { return }
+            tile.controlPending = true
+            connection(of: tile)?.send(.control(on: true))
+        } else {
+            endControl(on: tile, sendToDevice: true)
+        }
     }
 
-    /// A click on the picture while in control: where, in 0 to 1 device coordinates.
-    func controlClick(on tile: LabTile, x: Double, y: Double) {
+    private func endControl(on tile: LabTile, sendToDevice: Bool) {
+        let was = tile.inControl
+        guard was || tile.controlPending else { return }
+        tile.inControl = false; tile.controlPending = false
+        if sendToDevice { connection(of: tile)?.send(.control(on: false)) }
+        if was { log(LabEventRules.control(.controlEnd, at: nowMs(), device: tile.id)) }
+    }
+
+    /// The mouse or keyboard over a tile in control. A press (and a click) is logged as `control.click` where it fell.
+    func controlInput(_ input: LabControlInput, on tile: LabTile) {
         guard tile.inControl else { return }
-        connection(of: tile)?.send(.controlClick(x: x, y: y, button: "left"))
-        log(LabEventRules.control(.controlClick, at: nowMs(), device: tile.id, x: x, y: y, button: "left"))
+        connection(of: tile)?.send(.controlInput(input))
+        if case let .button(x, y, button, action) = input, action != .up {
+            log(LabEventRules.control(.controlClick, at: nowMs(), device: tile.id, x: x, y: y, button: button.rawValue))
+        }
     }
 
     func setDrawing(_ on: Bool, on tile: LabTile) {
@@ -504,7 +551,7 @@ final class LabControlRoomModel: ObservableObject {
                 log(e)
             }
         }
-        if new.marks != old.marks { connection(of: tile)?.send(.marks(new.marks)) }
+        if new != old { connection(of: tile)?.send(.marks(new)) }
     }
 
     static func record(_ mark: ScreenAnnotationModel.Mark, reference: CGSize) -> LabMarkRecord {

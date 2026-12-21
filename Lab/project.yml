@@ -29,6 +29,7 @@ targets:
       - path: App
         excludes:
           - Lab.entitlements
+          - Info.plist
       # ---- Shared with Greenroom, compiled in place from ../App ----
       # Grouped by area (codemap/lab.md). Never edit these for Lab: if one needs a Greenroom type Lab must
       # not link, add a shim under App/Shims/ instead (Brand, SecretStore, MeetingAudioClock).
@@ -169,6 +170,16 @@ targets:
       - path: ../App/UI/UnavailableNote.swift
       # Layout value type used by the Stage rules
       - path: ../App/Layout/UnitRect.swift
+      # ---- M4: the session helper's own files, compiled in place (one copy of the host messages, framing, key names, Opus) ----
+      # HostMessage (Codable twin of the host messages in Agent/src/protocol.rs) and HelperFraming (u32 length | kind | body),
+      # HelperKeys / MoveThrottle (key names and mouse throttle for take control), OpusBlocker + OpusEncoder (talk-back).
+      - path: Agent/helper/Sources/IPC/HelperMessages.swift
+      - path: Agent/helper/Sources/IPC/HelperFraming.swift
+      - path: Agent/helper/Sources/Rules/HelperInputRules.swift
+      - path: Agent/helper/Sources/Rules/HelperMediaRules.swift
+      - path: Agent/helper/Sources/Media/OpusEncoder.swift
+      # The pairing exchange's Swift face; the library is linked below.
+      - path: Agent/pairing-ffi/swift/LabPairingFFI.swift
     settings:
       base:
         PRODUCT_NAME: Greenroom Lab
@@ -179,6 +190,10 @@ targets:
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab shows the camera of a lab device and, in the demo device, this Mac's own camera.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab records the tester's voice and lets the control room talk back.
+        INFOPLIST_FILE: App/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/App/LabBridging-Header.h"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Agent/pairing-ffi/include"
+        OTHER_LDFLAGS: "$(SRCROOT)/Agent/target/universal/liblabpairing.a"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Greenroom Lab finds and talks to lab devices on the lab network.
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -215,6 +230,19 @@ targets:
       - path: App/LabSpeechRules.swift
       - path: App/LabTimelineRules.swift
       - path: App/LabTakeLoader.swift
+      # M4: the real agent connection (rules, wire messages, TLS channel, pairing, identity, trust) and the files it shares with the helper
+      - path: App/Net
+      - path: App/LabAgentConnection.swift
+      # ---- M4: the session helper's own files, compiled in place (one copy of the host messages, framing, key names, Opus) ----
+      # HostMessage (Codable twin of the host messages in Agent/src/protocol.rs) and HelperFraming (u32 length | kind | body),
+      # HelperKeys / MoveThrottle (key names and mouse throttle for take control), OpusBlocker + OpusEncoder (talk-back).
+      - path: Agent/helper/Sources/IPC/HelperMessages.swift
+      - path: Agent/helper/Sources/IPC/HelperFraming.swift
+      - path: Agent/helper/Sources/Rules/HelperInputRules.swift
+      - path: Agent/helper/Sources/Rules/HelperMediaRules.swift
+      - path: Agent/helper/Sources/Media/OpusEncoder.swift
+      # The pairing exchange's Swift face; the library is linked below.
+      - path: Agent/pairing-ffi/swift/LabPairingFFI.swift
       - path: App/Shims
       - path: ../App/Recording/TakeLayers.swift
       - path: ../App/Recording/TakeVoices.swift
@@ -342,6 +370,9 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: NO
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/App/LabBridging-Header.h"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Agent/pairing-ffi/include"
+        OTHER_LDFLAGS: "$(SRCROOT)/Agent/target/universal/liblabpairing.a"
 
 schemes:
   GreenroomLab:

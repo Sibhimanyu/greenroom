@@ -1,0 +1,499 @@
+//
+//  LabRealAgent.swift
+//
+//  A labagent on the lab network, as the control room sees it (docs/specs/lab.md R34 to R40). It is a `LabAgent` (status for
+//  the Devices screen) and a `LabAgentConnection` (frames and audio in, commands out), the same seam `FakeAgent` is behind,
+//  so the screens and the recorder do not know which kind of device they have.
+//
+//  One mutual-TLS control connection (`LabTLSChannel`) carries JSON: hello, a clock ping every second, session start and stop,
+//  network profile, marks, talk on and off, take control, and what the device reports. While a session runs there is one more
+//  connection per stream (screen, camera, mic) coming in and `talk` going out. The agent's stamps are mapped onto the host's
+//  take clock with the minimum-RTT offset (`LabOffsetEstimator`); pictures and sound go through `LabAgentFeed`, which wraps
+//  Greenroom's own `WifiCamDecoder` and `WifiMicIngest`. The Rust reference host is Lab/Agent/src/client.rs.
+//
+//  Rules kept here (PROTOCOL.md): no session starts while `hello.wired.ok` is false (R25); a link that drops is retried with
+//  backoff and, if the agent still has our session, picked up again; the host sends a ping at least once a second.
+//  Everything below runs on one serial queue; `status()` reads a locked snapshot.
+//
+import Foundation
+import Network
+
+/// What a real agent needs from the app: who we are, which interface is the lab's, whom we trust.
+struct LabAgentEnvironment {
+    var identity: () throws -> LabHostIdentity
+    var interface: (NWEndpoint) -> LabChannelInterface
+    var trust: LabTrustStore
+    var hostName: () -> String = { LabHostIdentity.hostName }
+}
+
+final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
+    let deviceID: String
+    var kind: LabDeviceKind { .agent }
+    var deviceName: String { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshot.name }
+
+    /// Called (on any queue) when what `status()` would say changed.
+    var onChange: (() -> Void)?
+
+    private struct Snapshot {
+        var name: String
+        var reachable = false
+        var linked = false
+        var system = ""
+        var wiredUp = true
+    }
+
+    private let env: LabAgentEnvironment
+    private let queue: DispatchQueue
+    private let snapshotLock = NSLock()
+    private var snapshot: Snapshot
+
+    // MARK: State (queue only)
+
+    private var endpoint: NWEndpoint?
+    private var sink: LabMediaSink?
+    private var feed: LabAgentFeed?
+    private var wantsLink = false
+    private var control: LabTLSChannel?
+    private var hello: LabHello?
+    private var lastFatal: (code: String, message: String)?
+    private var attempt = 0
+    private var reconnect: DispatchWorkItem?
+    private var helloTimeout: DispatchWorkItem?
+    private var pingTimer: DispatchSourceTimer?
+    private var pingsSent = 0
+    private var pings = LabPingTracker()
+    private var clock = LabOffsetEstimator()
+
+    private var wantsSession = false
+    private var sessionID: String?
+    private var startPending = false
+    private var sessionRunning = false
+    private var activeStreams: [String] = []
+    private var choice: LabProfileChoice = .preset(.default)
+    /// What the running (or starting) session was started with, so a profile chosen while it was starting is sent after it.
+    private var startedWith: LabProfileChoice?
+    private var media: [String: LabTLSChannel] = [:]
+    private var mediaReady: Set<String> = []
+    private var mediaRetries: [String: Int] = [:]
+    private var markWire = LabMarkWire()
+    private var talking = false
+    private var controlID: String?
+    private var controlActive = false
+    private var controlCounter = 0
+    private var sessionCounter = 0
+
+    init(deviceID: String, name: String, env: LabAgentEnvironment) {
+        self.deviceID = deviceID
+        self.env = env
+        self.snapshot = Snapshot(name: name)
+        self.queue = DispatchQueue(label: "greenroom.lab.agent.\(deviceID.prefix(8))")
+    }
+
+    // MARK: LabAgent
+
+    func status() -> LabAgentStatus {
+        snapshotLock.lock(); defer { snapshotLock.unlock() }
+        return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system, wiredUp: snapshot.wiredUp)
+    }
+
+    /// Real agents are paired by the sheet's exchange (`LabPairingClient`), never by comparing a code here.
+    func acceptsPairing(code: String) -> Bool { false }
+
+    /// The hub tells the agent where Bonjour (or a DEBUG address) found it; nil when it is gone.
+    func setEndpoint(_ e: NWEndpoint?) {
+        queue.async { [self] in
+            guard e != endpoint else { return }
+            endpoint = e
+            updateSnapshot { $0.reachable = e != nil }
+            if e != nil, wantsLink, control == nil { attempt = 0; openControl() }
+        }
+    }
+
+    /// For tests and the DEBUG readout: how many clock exchanges the offset rests on, and the offset (agent minus host, microseconds).
+    func clockSnapshot() -> (samples: Int, offsetUs: Int64?) { queue.sync { (clock.count, clock.offsetUs) } }
+
+    // MARK: LabAgentConnection
+
+    func connect(sink: LabMediaSink) {
+        queue.async { [self] in
+            self.sink = sink
+            feed = makeFeed(sink)
+            wantsLink = true
+            if control == nil { attempt = 0; openControl() }
+            else if linkedNow { sink.labSignal(.connected, device: deviceID) }
+        }
+    }
+
+    func disconnect() {
+        queue.async { [self] in
+            wantsLink = false
+            wantsSession = false
+            reconnect?.cancel(); reconnect = nil
+            if let control, linkedNow, let sid = sessionID, sessionRunning || startPending { control.send(text: LabWire.sessionStop(id: sid)) }
+            teardownLink()
+            control?.close(); control = nil
+            sessionID = nil; sessionRunning = false; startPending = false; talking = false; controlID = nil; controlActive = false
+            markWire.reset()
+            feed?.reset(); feed = nil
+            sink = nil
+            updateSnapshot { $0.linked = false }
+        }
+    }
+
+    func send(_ command: LabHostCommand) {
+        queue.async { [self] in handle(command) }
+    }
+
+    // MARK: Commands
+
+    private func handle(_ command: LabHostCommand) {
+        switch command {
+        case .sessionStart:
+            wantsSession = true
+            reconcileSession()
+        case .sessionStop:
+            wantsSession = false
+            reconcileSession()
+        case .marks(let state):
+            let messages = markWire.messages(to: state)
+            guard sessionRunning else { return }
+            for m in messages { sendHost(m) }
+        case .talk(let on):
+            talking = on
+            guard sessionRunning else { return }
+            sendHost(on ? .talkOn : .talkOff)
+        case .talkAudio(let packet):
+            guard mediaReady.contains("talk"), let ch = media["talk"] else { return }
+            ch.send(binary: LabWire.opusFrame(packet, hostMicros: LabClockRules.hostMicros(LabTakeClock.hostNow())))
+        case .networkProfile(let selected):
+            choice = selected
+            guard sessionRunning, let control else { return }      // while a start is pending it is sent as soon as the session is up
+            startedWith = selected
+            control.send(text: LabWire.profileSet(selected))
+        case .control(let on):
+            if on {
+                guard sessionRunning else { sink?.labSignal(.controlDenied("\(deviceName) has no session running yet."), device: deviceID); return }
+                controlCounter += 1
+                let id = "c\(controlCounter)"
+                controlID = id; controlActive = false
+                sendHost(.controlStart(controlID: id))
+            } else {
+                if let id = controlID, sessionRunning { sendHost(.controlEnd(controlID: id)) }
+                controlID = nil; controlActive = false
+            }
+        case .controlInput(let input):
+            guard controlActive else { return }
+            sendHost(input.message)
+        }
+    }
+
+    private func sendHost(_ message: HostMessage) { control?.send(text: LabWire.host(message)) }
+
+    // MARK: The control connection
+
+    private var linkedNow: Bool { hello != nil && control != nil }
+
+    private func updateSnapshot(_ change: (inout Snapshot) -> Void) {
+        snapshotLock.lock()
+        let before = snapshot
+        change(&snapshot)
+        let changed = snapshot.reachable != before.reachable || snapshot.linked != before.linked || snapshot.system != before.system
+            || snapshot.wiredUp != before.wiredUp || snapshot.name != before.name
+        snapshotLock.unlock()
+        if changed { onChange?() }
+    }
+
+    private func makeFeed(_ sink: LabMediaSink) -> LabAgentFeed {
+        let f = LabAgentFeed(device: deviceID, sink: sink)
+        f.onNeedKeyframe = { [weak self] track in self?.queue.async { self?.media[track.rawValue]?.send(text: LabWire.keyframe) } }
+        f.onNeedRestart = { [weak self] track in self?.queue.async { self?.media[track.rawValue]?.send(text: LabWire.restart) } }
+        return f
+    }
+
+    private func openControl() {
+        guard wantsLink, control == nil, let endpoint else { return }
+        guard let fingerprint = env.trust.fingerprint(for: deviceID) else {
+            sink?.labSignal(.problem("\(deviceName) is not paired with this Mac any more. Pair it again."), device: deviceID)
+            return
+        }
+        let identity: LabHostIdentity
+        do { identity = try env.identity() } catch {
+            sink?.labSignal(.problem("This Mac could not make its identity for the lab network: \(error)"), device: deviceID)
+            return
+        }
+        lastFatal = nil
+        let ch = LabTLSChannel(endpoint: endpoint, interface: env.interface(endpoint), identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
+        control = ch
+        ch.onReady = { [weak self, weak ch] in
+            guard let self, let ch, self.control === ch else { return }
+            ch.send(text: LabWire.open(stream: "control", hostID: identity.hostID, hostName: self.env.hostName()))
+            let t = DispatchWorkItem { [weak self, weak ch] in
+                guard let self, let ch, self.control === ch, self.hello == nil else { return }
+                self.controlClosed(ch, .network("no hello"))
+            }
+            self.helloTimeout = t
+            self.queue.asyncAfter(deadline: .now() + 5, execute: t)
+        }
+        ch.onFrame = { [weak self, weak ch] frame in
+            guard let self, let ch, self.control === ch, case .text(let text) = frame, let message = LabAgentMessage.parse(text) else { return }
+            self.handle(message)
+        }
+        ch.onClose = { [weak self, weak ch] why in
+            guard let self, let ch else { return }
+            self.controlClosed(ch, why)
+        }
+        ch.start()
+    }
+
+    private func controlClosed(_ ch: LabTLSChannel, _ why: LabTLSChannel.Failure) {
+        guard control === ch else { return }
+        control = nil
+        ch.close()
+        let wasLinked = hello != nil
+        helloTimeout?.cancel(); helloTimeout = nil
+        hello = nil
+        teardownLink()
+        sessionRunning = false; startPending = false; controlActive = false; controlID = nil
+        updateSnapshot { $0.linked = false }
+        let reason: String
+        if let fatal = lastFatal { reason = LabAgentWords.error(code: fatal.code, message: fatal.message, name: deviceName) }
+        else if why == .pinMismatch { reason = "\(deviceName) showed a different key than the one it paired with. Remove it here and pair it again." }
+        else if wasLinked { reason = "The link to \(deviceName) was lost." }
+        else { reason = LabAgentWords.refused(name: deviceName) }
+        if wantsLink {
+            if wasLinked { sink?.labSignal(.lost(reason: reason), device: deviceID) } else { sink?.labSignal(.problem(reason), device: deviceID) }
+        }
+        guard wantsLink else { return }
+        if let fatal = lastFatal, !LabReconnectRules.shouldRetry(afterErrorCode: fatal.code) { return }
+        if why == .pinMismatch { return }
+        scheduleReconnect()
+    }
+
+    private func scheduleReconnect() {
+        reconnect?.cancel()
+        let delay = LabReconnectRules.delay(attempt: attempt)
+        attempt += 1
+        let item = DispatchWorkItem { [weak self] in self?.openControl() }
+        reconnect = item
+        queue.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    /// Stops what belongs to one link: the ping timer, the media connections.
+    private func teardownLink() {
+        pingTimer?.cancel(); pingTimer = nil
+        pingsSent = 0
+        for (_, ch) in media { ch.close() }
+        media = [:]; mediaReady = []; mediaRetries = [:]
+        feed?.reset()
+    }
+
+    // MARK: Control messages
+
+    private func handle(_ message: LabAgentMessage) {
+        let name = deviceName
+        switch message {
+        case .hello(let h): handleHello(h)
+        case .status(let wired, let shaping, let helper, let session):
+            guard var h = hello else { return }
+            let wasWired = h.wired.ok
+            h.wired = wired; h.shaping = shaping; h.helperConnected = helper; h.sessionID = session
+            hello = h
+            updateSnapshot { $0.wiredUp = wired.ok }
+            if wired.ok != wasWired {
+                if wired.ok { sink?.labSignal(.connected, device: deviceID) } else { sink?.labSignal(.problem(LabAgentWords.wiredDown(name: name)), device: deviceID) }
+            }
+            reconcileSession()
+        case .error(let code, let text, let fatal):
+            if fatal { lastFatal = (code, text); return }
+            startPending = false
+            let words = LabAgentWords.error(code: code, message: text, name: name)
+            switch code {
+            case "bad_profile", "shaping_unavailable", "shaping_failed": sink?.labSignal(.profileApplied(nil, note: words), device: deviceID)
+            case "wired_link_missing", "helper_unavailable": sink?.labSignal(.problem(words), device: deviceID)
+            case "no_session", "session_active": break
+            default: sink?.labSignal(.profileApplied(nil, note: words), device: deviceID)
+            }
+        case .clockPong(let id, _, let t2, let t3):
+            let t4 = LabClockRules.hostMicros(LabTakeClock.hostNow())
+            if let s = pings.pong(id: id, t2: t2, t3: t3, t4: t4) { clock.add(s, nowHostUs: t4) }
+        case .sessionStarted(let id, let streams, _):
+            guard id == sessionID else { return }
+            sessionStarted(streams: streams)
+        case .sessionStopped(let id, let reason):
+            guard id == sessionID else { if hello?.sessionID == id { hello?.sessionID = nil; reconcileSession() }; return }
+            sessionRunning = false; startPending = false; controlActive = false; controlID = nil
+            for (_, ch) in media { ch.close() }
+            media = [:]; mediaReady = []
+            feed?.reset()
+            if wantsSession, reason != "host_stopped" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
+        case .profileConfirmed(let c):
+            sink?.labSignal(.profileApplied(c.values, note: c.dryRun ? "\(name) is in dry-run: it printed the network rules and applied none." : c.note), device: deviceID)
+        case .relayed(let host): handleRelayed(host)
+        case .pairSpake, .pairConfirm, .pairPaired, .pairFailed, .unknown: break
+        }
+    }
+
+    private func handleHello(_ h: LabHello) {
+        helloTimeout?.cancel(); helloTimeout = nil
+        hello = h
+        attempt = 0
+        clock.reset(); pings = LabPingTracker(); pingsSent = 0
+        startPinging()
+        updateSnapshot {
+            $0.linked = true; $0.reachable = true; $0.system = LabInputWords.system(os: h.os); $0.wiredUp = h.wired.ok
+            if !h.name.isEmpty { $0.name = h.name }
+        }
+        sink?.labSignal(.connected, device: deviceID)
+        if !h.wired.ok { sink?.labSignal(.problem(LabAgentWords.wiredDown(name: h.name)), device: deviceID) }
+        if let running = h.sessionID {
+            if running == sessionID, wantsSession {
+                // The agent kept our session through the gap: take it up again.
+                sessionStarted(streams: activeStreams.isEmpty ? ["screen", "camera", "mic", "talk"] : activeStreams)
+            } else {
+                control?.send(text: LabWire.sessionStop(id: running))
+            }
+        }
+        reconcileSession()
+    }
+
+    private func reconcileSession() {
+        guard let control, let h = hello else { return }
+        if wantsSession, !sessionRunning, !startPending {
+            guard h.wired.ok else { return }
+            if let stale = h.sessionID, stale != sessionID { return }       // its own stop is on the way
+            sessionCounter += 1
+            let sid = sessionID ?? "s\(Int(Date().timeIntervalSince1970))-\(sessionCounter)"
+            sessionID = sid
+            startPending = true
+            startedWith = choice
+            control.send(text: LabWire.sessionStart(id: sid, camera: true, profile: choice))
+        } else if !wantsSession, sessionRunning || startPending, let sid = sessionID {
+            control.send(text: LabWire.sessionStop(id: sid))
+            sessionRunning = false; startPending = false
+            for (_, ch) in media { ch.close() }
+            media = [:]; mediaReady = []
+            controlActive = false; controlID = nil
+            sessionID = nil
+        }
+    }
+
+    private func sessionStarted(streams: [String]) {
+        sessionRunning = true; startPending = false
+        activeStreams = streams
+        feed?.reset()
+        for name in streams where ["screen", "camera", "mic", "talk"].contains(name) { openMedia(name) }
+        for m in markWire.resync() { sendHost(m) }
+        if talking { sendHost(.talkOn) }
+        if startedWith != choice, let control { startedWith = choice; control.send(text: LabWire.profileSet(choice)) }
+    }
+
+    private func startPinging() {
+        pingTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: LabClockRules.warmupInterval)
+        timer.setEventHandler { [weak self] in
+            guard let self, let control = self.control, self.hello != nil else { return }
+            let (id, t1) = self.pings.nextPing(nowHostUs: LabClockRules.hostMicros(LabTakeClock.hostNow()))
+            control.send(text: LabWire.clockPing(id: id, t1: t1))
+            self.pingsSent += 1
+            if self.pingsSent == LabClockRules.warmupPings {
+                self.pingTimer?.schedule(deadline: .now() + LabClockRules.pingInterval, repeating: LabClockRules.pingInterval)
+            }
+        }
+        pingTimer = timer
+        timer.resume()
+    }
+
+    private func handleRelayed(_ host: HostMessage) {
+        let name = deviceName
+        switch host {
+        case .controlStarted(let id):
+            guard id == controlID else { return }
+            controlActive = true
+            sink?.labSignal(.controlStarted, device: deviceID)
+        case .controlDenied(let id, let reason):
+            guard id == controlID else { return }
+            controlID = nil; controlActive = false
+            sink?.labSignal(.controlDenied(LabAgentWords.controlDenied(reason: reason, name: name)), device: deviceID)
+        case let .inputEvent(t, kind, x, y, _, key, down, modifiers):
+            let hostTime = clock.hostSeconds(forAgentUs: t) ?? LabTakeClock.hostNow()
+            switch kind {
+            case .click:
+                if let x, let y { sink?.labInput(LabInputEvent(kind: .click(x: x, y: y), hostTime: hostTime), device: deviceID) }
+            case .key:
+                if let key, down ?? true { sink?.labInput(LabInputEvent(kind: .key(LabInputWords.keyDisplay(key: key, modifiers: modifiers)), hostTime: hostTime), device: deviceID) }
+            case .scroll, .move: break
+            }
+        case .deviceConnected(let device, let detail):
+            if device == "helper" { hello?.helperConnected = true }
+            sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)
+        case .deviceLost(let device, let reason):
+            if device == "helper" { hello?.helperConnected = false }
+            sink?.labSignal(.source(name: device, connected: false, detail: LabAgentWords.sourceLost(device: device, reason: reason, name: name)), device: deviceID)
+        default: break
+        }
+    }
+
+    // MARK: Media connections
+
+    private func openMedia(_ stream: String) {
+        guard let sid = sessionID, let endpoint, let fingerprint = env.trust.fingerprint(for: deviceID), let identity = try? env.identity() else { return }
+        media[stream]?.close()
+        mediaReady.remove(stream)
+        let ch = LabTLSChannel(endpoint: endpoint, interface: env.interface(endpoint), identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
+        media[stream] = ch
+        ch.onReady = { [weak self, weak ch] in
+            guard let self, let ch, self.media[stream] === ch else { return }
+            ch.send(text: LabWire.open(stream: stream, hostID: identity.hostID, hostName: self.env.hostName(), sessionID: sid))
+            self.mediaReady.insert(stream)
+            self.mediaRetries[stream] = 0
+        }
+        ch.onFrame = { [weak self, weak ch] frame in
+            guard let self, let ch, self.media[stream] === ch else { return }
+            self.handleMedia(stream, frame)
+        }
+        ch.onClose = { [weak self, weak ch] _ in
+            guard let self, let ch, self.media[stream] === ch else { return }
+            self.media[stream] = nil
+            self.mediaReady.remove(stream)
+            guard self.sessionRunning, self.linkedNow else { return }
+            let tries = (self.mediaRetries[stream] ?? 0) + 1
+            self.mediaRetries[stream] = tries
+            guard tries <= 5 else { return }
+            self.queue.asyncAfter(deadline: .now() + LabReconnectRules.delay(attempt: tries)) { [weak self] in
+                guard let self, self.sessionRunning, self.media[stream] == nil else { return }
+                self.openMedia(stream)
+            }
+        }
+        ch.start()
+    }
+
+    private func handleMedia(_ stream: String, _ frame: HelperFrame) {
+        guard let feed else { return }
+        switch frame {
+        case .text(let text):
+            switch WifiCamWire.parsePhoneMessage(text) {
+            case .config(let cfg):
+                if stream == "screen" { feed.screen.configure(cfg) } else if stream == "camera" { feed.camera.configure(cfg) }
+            case .audio(let cfg): if stream == "mic" { feed.mic.configure(cfg) }
+            case .audioOff(let why):
+                if stream == "mic" { sink?.labSignal(.source(name: "mic", connected: false, detail: LabAgentWords.sourceLost(device: "mic", reason: why, name: deviceName)), device: deviceID) }
+            default: break
+            }
+        case .binary(let data):
+            guard let header = WifiCamWire.parseFrameHeader(data) else { return }
+            let payload = Data(data.dropFirst(WifiCamWire.FrameHeader.payloadOffset))
+            let host = clock.hostSeconds(forAgentUs: header.timestampMicros)
+            switch stream {
+            case "screen": feed.submitVideo(.screen, header: header, payload: payload, hostSeconds: host)
+            case "camera": feed.submitVideo(.camera, header: header, payload: payload, hostSeconds: host)
+            case "mic":
+                // The block's stamp, moved onto the host clock, goes to `PhoneAudioAligner` in place of the agent's.
+                var stamped = header
+                if let host { stamped = WifiCamWire.FrameHeader(kind: header.kind, timestampMicros: LabClockRules.hostMicros(host)) }
+                feed.mic.submit(stamped, payload)
+            default: break
+            }
+        }
+    }
+}

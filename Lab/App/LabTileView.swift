@@ -14,6 +14,7 @@ struct LabTileView: View {
     @ObservedObject var tile: LabTile
     @ObservedObject var model: LabControlRoomModel
     let focused: Bool
+    @State private var editingProfile = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,6 +38,8 @@ struct LabTileView: View {
             }
             if tile.inControl {
                 Label("In control", systemImage: "cursorarrow.click").font(.system(size: 11, weight: .semibold)).foregroundStyle(.primary)
+            } else if tile.controlPending {
+                Label("Asking\u{2026}", systemImage: "cursorarrow.click").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             Button { model.focused = focused ? nil : tile.id } label: {
@@ -75,18 +78,26 @@ struct LabTileView: View {
                         .frame(width: screen.width, height: screen.height)
                         .offset(x: screen.minX, y: screen.minY)
                     if tile.inControl {
-                        Color.clear.contentShape(Rectangle())
+                        LabControlCapture(tile: tile, model: model)
                             .frame(width: screen.width, height: screen.height)
                             .offset(x: screen.minX, y: screen.minY)
-                            .gesture(SpatialTapGesture().onEnded { tap in
-                                guard screen.width > 0, screen.height > 0 else { return }
-                                model.controlClick(on: tile, x: Double(min(max(tap.location.x / screen.width, 0), 1)),
-                                                   y: Double(min(max(tap.location.y / screen.height, 0), 1)))
-                            })
+                        Rectangle().strokeBorder(Brand.green, lineWidth: 3)
+                            .frame(width: screen.width, height: screen.height)
+                            .offset(x: screen.minX, y: screen.minY)
+                            .allowsHitTesting(false)
                     } else if !tile.drawing {
                         // A click on the picture focuses the tile, unless it is already focused.
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { if !focused { model.focused = tile.id } }
+                    }
+                    if tile.inControl {
+                        Label("You are controlling \(tile.device.name). Esc gives it back.", systemImage: "cursorarrow.click")
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Capsule().fill(Brand.buttonFill))
+                            .frame(maxWidth: .infinity, alignment: .bottom).frame(maxHeight: .infinity, alignment: .bottom)
+                            .padding(.bottom, 8)
+                            .allowsHitTesting(false)
                     }
                     if tile.drawing {
                         AnnotationToolbarView(model: tile.annotation,
@@ -141,9 +152,9 @@ struct LabTileView: View {
                 model.setDrawing(!tile.drawing, on: tile)
             }
             networkMenu
-            toggle("cursorarrow.click", on: tile.inControl, help: tile.inControl ? "Give control back" : "Take control of \(tile.device.name)",
-                   reason: tile.isConnected ? nil : "\(tile.device.name) is not connected.") {
-                model.setControl(!tile.inControl, on: tile)
+            toggle("cursorarrow.click", on: tile.inControl || tile.controlPending, help: tile.inControl ? "Give control back" : "Take control of \(tile.device.name)",
+                   reason: tile.isConnected ? (tile.hasScreen ? nil : "There is no picture to control yet.") : "\(tile.device.name) is not connected.") {
+                model.setControl(!(tile.inControl || tile.controlPending), on: tile)
             }
         }
         .font(.system(size: 13))
@@ -171,18 +182,28 @@ struct LabTileView: View {
         Menu {
             ForEach(LabNetworkPreset.allCases) { preset in
                 Button { model.setProfile(preset, on: tile) } label: {
-                    if preset == tile.profile { Label("\(preset.title) \u{00B7} \(preset.summary)", systemImage: "checkmark") }
+                    if tile.choice == .preset(preset) { Label("\(preset.title) \u{00B7} \(preset.summary)", systemImage: "checkmark") }
                     else { Text("\(preset.title) \u{00B7} \(preset.summary)") }
                 }
+            }
+            Divider()
+            Button { editingProfile = true } label: {
+                if case .custom(let c) = tile.choice { Label("Custom: \(c.cleanName)\u{2026}", systemImage: "checkmark") } else { Text("Custom\u{2026}") }
             }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "network")
-                Text(tile.applying ? "Applying\u{2026}" : tile.profile.title).font(.system(size: 12)).lineLimit(1)
+                Text(tile.applying ? "Applying\u{2026}" : tile.choice.title).font(.system(size: 12)).lineLimit(1)
             }
         }
         .menuStyle(.borderlessButton).fixedSize()
-        .help("Network for \(tile.device.name): \(tile.profile.title). \(tile.confirmed.map { "In effect: \($0.summary)" } ?? "Not confirmed by the device yet.")")
+        .help("Network for \(tile.device.name): \(tile.choice.title). \(tile.confirmed.map { "In effect: \($0.summary)" } ?? "Not confirmed by the device yet.")")
+        .sheet(isPresented: $editingProfile) {
+            LabCustomProfileSheet(start: { if case .custom(let c) = tile.choice { return c } else { return .starting } }(), deviceName: tile.device.name) { profile in
+                editingProfile = false
+                if let profile { model.setProfile(.custom(profile), on: tile) }
+            }
+        }
     }
 
     private func toggle(_ symbol: String, on: Bool, help: String, reason: String?, action: @escaping () -> Void) -> some View {

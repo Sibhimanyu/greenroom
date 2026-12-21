@@ -70,7 +70,7 @@ enum LabTimelineRules {
         case .controlClick: return "Clicked on \(who)"
         case .controlEnd: return "Gave control of \(who) back"
         case .networkProfile:
-            let preset = e.payload.preset.flatMap(LabNetworkPreset.init(rawValue:))?.title ?? "a custom network"
+            let preset = e.payload.preset.flatMap(LabNetworkPreset.init(rawValue:))?.title ?? e.payload.title ?? "a custom network"
             return "\(who): network set to \(preset)"
         case .taskStart: return "Task started: \(e.payload.title ?? e.payload.taskID ?? "")"
         case .taskEnd: return "Task ended: \(e.payload.title ?? e.payload.taskID ?? "")"

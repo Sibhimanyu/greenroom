@@ -21,7 +21,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabControlRoomModel.swift` | the console's state: take lifecycle, tasks, notes, talk, mute, profile, marks, storage; `LabMediaRouter` is the sink agents write into |
 | `LabRecorder.swift`, `LabClock.swift` | one take's writers (layers per device, voices, events, marker, disk watchdog) on the host take clock |
 | `LabCrashRecovery.swift` | launch-time recovery of Lab's own folder |
-| `LabAgentConnection.swift` | the connection protocol (fake now, real in M4), `LabAgentFeed`, `LabTalkEncoder` |
+| `LabAgentConnection.swift` | `LabAgent` and `LabAgentConnection` protocols (fake and real), `LabAgentFeed`, `LabTalkEncoder`, `LabHostCommand`, `LabControlInput` |
 | `LabMacCapture.swift` | screen, camera and mic capture for the fake agent |
 | `LabAudioIO.swift`, `LabPictureView.swift` | monitor mix (per-device mute), talk mic; picture port for frames |
 | `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
@@ -32,8 +32,31 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
 | `LabPairingRules.swift`, `LabDeviceRules.swift`, `NetworkProfileRules.swift`, `LabSessionRules.swift` | pure decisions, tested in `Lab/Tests/` |
+| `Net/` | M4 real agents: see "Net" below |
+| `LabControlViews.swift` | take-control capture view (mouse, scroll, keys over a tile), custom network profile sheet |
+| `Info.plist`, `LabBridging-Header.h` | Bonjour service name; exposes `labpairing.h` (the Rust pairing library) to Swift |
 | `Shims/` | `Brand`, `SecretStore`, `MeetingAudioClock`, `SessionPhase`: Greenroom types Lab cannot link (each file says why) |
 | `Assets.xcassets` | Lab's own `AccentColor` (copy of Greenroom's) |
+
+## Net (`Lab/App/Net/`, M4)
+
+| File | Role |
+|---|---|
+| `LabRealAgent.swift` | `LabAgent` + `LabAgentConnection` for a real labagent: control link, hello, clock pings, wired check, session, media streams, marks, talk, profile, take control, reconnect |
+| `LabTLSChannel.swift` | one mutual-TLS 1.3 `NWConnection` with PROTOCOL.md framing; pins a fingerprint (or accepts any while pairing) |
+| `LabPairingClient.swift` | host side of pairing (PROTOCOL.md section 5) over `LabPairingSession` |
+| `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (openssl, `.p12`) and the Keychain trust store (Lab service names) |
+| `LabDiscovery.swift` | `NWBrowser` for `_greenroomlab._tcp` and the wired-interface monitor |
+| `LabWireMessages.swift` | agent messages parsed (`LabAgentMessage`), outbound builders (`LabWire`) |
+| `LabNetRules.swift` | fingerprints, agent error words, mark diff (`LabMarkWire`), reconnect, interface pick, discovery TXT, control input mapping |
+| `LabClockRules.swift` | clock exchange, min-RTT offset estimator, ping tracker |
+| `LabOpusTalkEncoder.swift` | talk-back Opus encoder behind `LabTalkEncoder` |
+
+Outside `Lab/App`: `Lab/Agent/` is the device side (Rust `labagent`, `PROTOCOL.md` the wire contract, `README.md`), `Lab/Agent/helper/` the Swift session helper (capture, overlay, input, speaker; `--selftest` for synthetic devices; `build.sh`), `Lab/Agent/pairing-ffi/` the SPAKE2 library for Swift (`build-universal.sh` makes `target/universal/liblabpairing.a`). Setup guide: `docs/lab-setup.md`.
+
+## Data flow (M4: a real agent)
+
+`LabDiscovery` (Bonjour on the wired interface) → `LabDeviceHub.found` → Pair sheet → `LabPairingClient` → `LabTrustStore` → `LabRealAgent` (endpoint from discovery). Link: `LabTLSChannel` control → `hello` (wired check) → pings → `LabOffsetEstimator` → agent stamps become take-clock seconds. Session: `session.start` (with the profile) → screen/camera/mic channels → `LabAgentFeed` (`WifiCamDecoder`, `WifiMicIngest`) → `LabMediaRouter` as for the fake. Out: marks (`LabMarkWire`), talk (`LabOpusTalkEncoder`), `profile.set`, `control.*` (from `LabControlCaptureView`). In: `profile.confirmed` → `network.profile` event; `control.started/denied`; `device.connected/lost` → tile problem and event.
 
 ## Data flow (M1)
 
@@ -56,7 +79,7 @@ Before calling any shared code that names a Greenroom path, check `docs/specs/la
 | Crash recovery | `CrashRecoveryRules`, `LayerRecovery`, `VoiceRecovery` | compiled in; `LabCrashRecovery` is the Lab-side walk (`CrashRecovery.run` scans Greenroom's folder) |
 | Pen tools | `ScreenAnnotationModel`, `AnnotationPainter`, `MarkProjection`, `AnnotationToolbarView`, `AnnotationCanvasView` | compiled in; hosted by `LabAnnotationCanvas` |
 | Live video, tester audio | `WifiCamDecoder`, `WifiFeedRules`, `WifiMicIngest`, `OpusPacketDecoder`, `PhoneAudioAligner` | compiled in; wrapped by `LabAgentFeed` (used by M4's real connection) |
-| Talk-back | `MicrophoneTap`, `MicRules`, `AudioMixer.floats(from:)` | compiled in; Opus encode is stubbed behind `LabTalkEncoder` |
+| Talk-back | `MicrophoneTap`, `MicRules`, `AudioMixer.floats(from:)` | compiled in; Opus encode is the helper's `OpusEncoder` + `OpusBlocker` (`LabOpusTalkEncoder`) |
 | Monitor mix | none: `AudioMixer` is a single-stream mixer, so `LabMonitorMix` uses `AVAudioEngine` | new |
 | Screen capture | `StageScreenSource` core | copied into `LabMacCapture` (the original needs `CoordinatorController`) |
 | Per-device clicks and keys | `RecordingEvents`, `InputEventTracker` rules | compiled in; `FakeAgent` copies the tracker's privacy rules (it cannot emit live) |
@@ -65,6 +88,13 @@ Before calling any shared code that names a Greenroom path, check `docs/specs/la
 | Speech spans | `SpeechActivity` | compiled in |
 | Storage and sleep | `StorageEstimateRules`, `SessionFolders.spaceLevel`, `LayerRules.isLowDisk`, `StayAwake` | compiled in |
 | Player | `TakeLayerManifest`, `LayerStore`, `VoiceStore`, `AnnotationPainter` | compiled in; `AVPlayer` composition is Lab's own (the editor's `TakeComposer` expects one layers.json plus a layout timeline) |
+| Host messages, framing | helper's `HostMessage`/`HelperJSON`, `HelperFraming` | compiled in place (`Agent/helper/Sources/IPC`); one copy of the host-message Codable twin |
+| Key names, mouse throttle for take control | helper's `HelperKeys`, `MoveThrottle` | compiled in place (`Rules/HelperInputRules.swift`) |
+| Opus encode | helper's `OpusEncoder`, `OpusBlocker` | compiled in place |
+| Pairing maths | Rust `labpairing` via `LabPairingSession` | `liblabpairing.a` linked, wrapper compiled in (`Agent/pairing-ffi/swift`) |
+| Host certificate | `WifiCamIdentity` | pattern copied into `LabHostIdentity` (it hardcodes Greenroom's folder); key password via the `SecretStore` shim |
+| TLS pinning | `WifiCam` `sec_protocol_options_set_verify_block` | pattern copied into `LabTLSChannel` |
+| Media timestamps | `WifiCamWire` | compiled in; `LabWire.opusFrame` builds with it |
 | Not used | `SessionRecorder` (Zoom audio sink), `CrashRecovery.run`, `SessionFolders.recordingsDirectory`, `WifiDeviceBook` | |
 
 ## Reuse (copied structure, with the source named in each file)

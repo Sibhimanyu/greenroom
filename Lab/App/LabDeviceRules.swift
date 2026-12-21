@@ -12,7 +12,7 @@ import Foundation
 enum LabDeviceKind: String, Codable, Equatable {
     /// The agent built into the host, so the app can be used and tested with no lab device (M1).
     case demo
-    /// A labagent on another computer (M3).
+    /// A labagent on another computer (M3, connected by `LabRealAgent`).
     case agent
 }
 
@@ -23,6 +23,12 @@ struct LabPairedDevice: Codable, Equatable, Identifiable {
     var kind: LabDeviceKind
     /// Seconds since 1970 of the pairing.
     var pairedAt: Double
+    /// DEBUG only: "127.0.0.1:8770", a development agent (`labagent run --loopback`) that has no Bonjour advert. Never written by a release build.
+    var address: String?
+
+    init(id: String, name: String, kind: LabDeviceKind, pairedAt: Double, address: String? = nil) {
+        self.id = id; self.name = name; self.kind = kind; self.pairedAt = pairedAt; self.address = address
+    }
 }
 
 /// What a device last said about itself (the agent's status report).

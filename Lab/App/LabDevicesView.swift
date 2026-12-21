@@ -21,6 +21,7 @@ struct LabDevicesView: View {
                     Button("Pair a device\u{2026}") { pairing = true }
                         .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
                 }
+                networkLine
                 if hub.rows.isEmpty {
                     Text("No devices yet. Run the agent on a lab device, then pair it here with the code it shows.")
                         .font(.callout).foregroundStyle(.secondary)
@@ -41,6 +42,26 @@ struct LabDevicesView: View {
             .frame(maxWidth: .infinity)
         }
         .sheet(isPresented: $pairing) { LabPairSheet(hub: hub) { pairing = false } }
+    }
+
+    /// R34: which interface the lab network is on, and a way to change it. Devices are only looked for there.
+    private var networkLine: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "cable.connector").foregroundStyle(.secondary)
+            Text(LabInterfaceRules.sentence(picked: hub.interface)).font(.callout).foregroundStyle(.secondary)
+            Menu {
+                Button { hub.chooseInterface(nil) } label: {
+                    if hub.savedInterfaceName == nil { Label("Automatic (first wired Ethernet)", systemImage: "checkmark") } else { Text("Automatic (first wired Ethernet)") }
+                }
+                ForEach(hub.interfaces) { info in
+                    Button { hub.chooseInterface(info.name) } label: {
+                        if hub.savedInterfaceName == info.name { Label(info.label, systemImage: "checkmark") } else { Text(info.label) }
+                    }
+                }
+            } label: { Text("Change\u{2026}").font(.callout) }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Greenroom Lab only talks to lab devices over this interface, so a test never runs on the wrong network.")
+        }
     }
 
     private func deviceRow(_ row: LabDeviceRow) -> some View {

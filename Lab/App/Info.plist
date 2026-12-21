@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged with the keys Xcode generates (GENERATE_INFOPLIST_FILE). macOS only lets an app browse for Bonjour
+	     services it names here (Local Network privacy), and only on a network the person allowed. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_greenroomlab._tcp</string>
+	</array>
+</dict>
+</plist>

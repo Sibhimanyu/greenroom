@@ -792,3 +792,7 @@ dialog, dialog.sharedlg { border-radius: 28px; }
   .gate.signin-page .box h1 { font-size: 32px; }
   .top .search { display: block; width: min(40vw,260px); flex: 0 1 260px; }
 }
+.library-heading { margin: 0 0 34px; }
+.library-heading h2 { font-size: clamp(30px,3.4vw,44px); font-weight: 560; line-height: 1.04; letter-spacing: -.035em; }
+.past-heading:not(:empty) { margin: 48px 0 18px; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+@media (max-width: 860px) { .library-heading { margin-bottom: 24px; } }

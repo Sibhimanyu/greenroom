@@ -141,7 +141,7 @@
     // sidebar
     const sideBtn = meButton(true), side = el("aside", { class: "side", "aria-label": "Greenroom" },
       el("a", { class: "brand", href: "/app/", "aria-label": "Greenroom home" },
-        el("picture", { class: "full" }, el("source", { media: "(prefers-color-scheme: dark)", srcset: "/logo-dark.svg" }), el("img", { src: "/logo.svg", alt: "Greenroom", width: "120", height: "29" })),
+        el("picture", { class: "full" }, el("img", { src: "/logo.svg", alt: "Greenroom", width: "120", height: "29" })),
         el("picture", { class: "rail" }, el("source", { media: "(prefers-color-scheme: dark)", srcset: "/mark-dark.svg" }), el("img", { src: "/mark.svg", alt: "", width: "33", height: "34" }))),
       el("nav", { class: "nav", "aria-label": "Main" }, ...R.NAV.map(navLink)),
       el("span", { class: "grow" }),

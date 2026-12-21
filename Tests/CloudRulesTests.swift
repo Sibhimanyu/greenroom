@@ -196,6 +196,14 @@ final class CloudRulesTests: XCTestCase {
         XCTAssertTrue(s.inCloud)
     }
 
+    func testALibraryThatAnsweredWithoutTheRowWinsOverTheLocalRecord() {
+        // Deleted everywhere on the web: the row is gone, so "In the cloud" must go with it (one-truth M9).
+        let gone = CloudMerge.status(row: nil, uploading: nil, problem: nil, changedSinceUpload: false, localVersions: 0, published: true, shared: false, libraryAnswered: true)
+        XCTAssertFalse(gone.inCloud)
+        let waiting = CloudMerge.status(row: nil, uploading: nil, problem: nil, changedSinceUpload: false, localVersions: 0, published: true, shared: false, libraryAnswered: false)
+        XCTAssertTrue(waiting.inCloud)
+    }
+
     func testRemoteSessionsAreTheRowsNoFolderStandsFor() {
         let rows = [row("1", key: "A"), row("2", key: "B"), row("3", mine: false), row("4", mine: true, key: nil), row("5", key: "C", ready: false)]
         let out = CloudMerge.remote(rows: rows, matched: ["1"], hidden: [], uploading: [:])

@@ -212,13 +212,12 @@ struct PlanSessionLiveSheet: View {
 
 // MARK: - Keeping the plans fresh, and the 10-minute notice
 
-/// One watcher for the app's life: reads the plan list at launch, every five minutes and when the app comes forward, and each 30 seconds
+/// One watcher for the app's life: reads the plan list at launch (the change feed keeps it true after that), and each 30 seconds
 /// tells the person about a plan that starts in 10 minutes or less (once each, with a Start button). Plans made on the web show the same way.
 @MainActor
 final class CrewPlanWatch {
     static let shared = CrewPlanWatch()
     private var timer: Timer?
-    private var lastRead = Date.distantPast
     private var told: Set<String> = []
 
     func start() {
@@ -227,13 +226,9 @@ final class CrewPlanWatch {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             Task { @MainActor in CrewPlanWatch.shared.tick() }
         }
-        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in await CrewPlanWatch.shared.read() }
-        }
     }
 
     private func tick() {
-        if Date().timeIntervalSince(lastRead) >= 5 * 60 { Task { await read() } }
         let client = CrewInviteClient.shared
         guard client.signedIn else { return }
         for plan in CrewUpcomingRules.dueForNotice(client.plans, now: Date(), told: told, me: client.me) {
@@ -244,7 +239,6 @@ final class CrewPlanWatch {
 
     func read() async {
         guard CrewInviteClient.shared.signedIn else { return }
-        lastRead = Date()
         await CrewInviteClient.shared.refresh()
     }
 }
@@ -290,10 +284,10 @@ extension CrewInviteClient {
     /// The plans Home lists now (own and invited-to, live first, the missed left out).
     func homeUpcoming(now: Date = Date()) -> [CrewPlan] { signedIn ? CrewUpcomingRules.upcoming(shownPlans, now: now) : [] }
     func sessionsUpcoming(now: Date = Date()) -> [CrewPlan] { signedIn ? CrewUpcomingRules.upcoming(shownPlans, now: now, includeMissed: true) : [] }
-    /// Without the live plan of the session this Mac is hosting, and without the ones it just ended.
+    /// Without the live plan of the session this Mac is hosting right now.
     private var shownPlans: [CrewPlan] {
         let q = QuestionsService.shared
-        return CrewUpcomingRules.shown(plans, hostingCode: q.sessionStarted ? q.code : nil, endedCodes: endedCodes)
+        return CrewUpcomingRules.shown(plans, hostingCode: q.sessionStarted ? q.code : nil, endedCodes: [])   // the service decides lifecycle (one-truth D3); only the room this Mac hosts is left out
     }
 }
 
@@ -357,24 +351,12 @@ struct UpcomingSessionsGroup: View {
 
 // MARK: - Keeping the list true
 
-/// Re-reads the plans while the view that shows them is on screen: when it appears, every 60 s while the app is in front, when the
-/// app comes to the front, and when the network returns. A plan the service ended meanwhile (End session on another Mac, the host
-/// silent for 10 minutes) goes from the card without a restart.
+/// Re-reads the plans when the view that shows them appears. After that the change feed (`AccountChangeFeed`, topic `plans`) does
+/// it: a plan the service ended, or one made on the web, reaches the card without a timer.
 private struct KeepsUpcomingFresh: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .task {
-                while !Task.isCancelled {
-                    if NSApp.isActive { await CrewInviteClient.shared.refresh() }
-                    try? await Task.sleep(nanoseconds: UInt64(CrewUpcomingRules.refreshEvery * 1_000_000_000))
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                Task { await CrewInviteClient.shared.refresh() }
-            }
-            .onReceive(NetworkPathWatch.shared.events) { event in
-                if event.change != .none { Task { await CrewInviteClient.shared.refresh() } }
-            }
+            .task { await CrewInviteClient.shared.refresh() }
     }
 }
 

@@ -196,7 +196,6 @@ final class QuestionsService: ObservableObject {
         }
         recordingFacts = nil
         openedAt = nil
-        if let code = closing.0 { CrewInviteClient.shared.noteSessionEnded(code: code) }
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
         await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
@@ -226,7 +225,6 @@ final class QuestionsService: ObservableObject {
         recordingFacts = nil
         openedAt = nil
         let wasLive = sessionStarted
-        if wasLive, let code = closing.0 { CrewInviteClient.shared.noteSessionEnded(code: code) }   // its live plan leaves Upcoming now
         reset()
         if let code = closing.0, let key = closing.1 {
             await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
@@ -306,7 +304,7 @@ final class QuestionsService: ObservableObject {
     /// session had started).
     private func roomLost(generation mine: Int) {
         guard mine == generation, running else { return }
-        if sessionStarted, let code { CrewInviteClient.shared.noteSessionEnded(code: code); Task { await CrewInviteClient.shared.refresh() } }   // the service ended it
+        if sessionStarted, code != nil { Task { await CrewInviteClient.shared.refresh() } }   // the service ended it
         reset()
         begin(forceNew: false, replacing: nil)
     }

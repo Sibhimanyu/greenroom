@@ -465,7 +465,7 @@ enum CloudMerge {
 
     /// The status of a session folder on this Mac.
     static func status(row: LibraryRowInfo?, uploading: Double?, problem: String?, changedSinceUpload: Bool, localVersions: Int,
-                       published: Bool, shared: Bool, sharedCanEdit: Bool = false) -> CloudStatus {
+                       published: Bool, shared: Bool, sharedCanEdit: Bool = false, libraryAnswered: Bool = false) -> CloudStatus {
         var s = CloudStatus()
         s.onThisMac = true
         s.uploading = uploading
@@ -485,8 +485,9 @@ enum CloudMerge {
                 if uploading == nil, !c.ready, c.state == .uploading { s.uploading = Double(c.percent ?? 0) / 100 }
             }
         } else {
-            // The library has not answered (signed out, offline): this Mac's own record of a finished upload still says it is there.
-            s.inCloud = published && !shared
+            // Only while the library has NOT answered (signed out, offline) does this Mac's own record of a finished upload say it is
+            // there. An answer without the row (deleted everywhere on the web) means it is not (one-truth M9).
+            s.inCloud = published && !shared && !libraryAnswered
             s.sharedWithMe = shared
             s.canEdit = shared && sharedCanEdit
             s.isOwner = !shared

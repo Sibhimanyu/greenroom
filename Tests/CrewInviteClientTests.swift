@@ -16,10 +16,11 @@ final class CrewInviteClientTests: XCTestCase {
         XCTAssertEqual(t.requests[0].url?.path, "/api/plans")
     }
 
-    func testEndingASessionRemembersItsCode() {
-        let c = make(FakeServiceTransport())
-        c.noteSessionEnded(code: "ROOM1"); c.noteSessionEnded(code: "")
-        XCTAssertEqual(c.endedCodes, ["ROOM1"])
+    func testRefreshReadsThePlansAndTheMergedUpcomingTogether() async {
+        let t = FakeServiceTransport()
+        let c = make(t)
+        await c.refresh()
+        XCTAssertEqual(Set(t.requests.compactMap { $0.url?.path }), ["/api/plans", UpcomingRules.path])
     }
 
     func testSignedOutSendsNothing() async {
@@ -30,7 +31,7 @@ final class CrewInviteClientTests: XCTestCase {
     }
 
     func testRefreshWordsEachFailure() async {
-        let t = FakeServiceTransport(); t.script = [.fail(URLError(.timedOut)), .reply(500, "x")]
+        let t = FakeServiceTransport(); t.script = [.fail(URLError(.timedOut)), .reply(200, "{}"), .reply(500, "x")]   // plans, upcoming, plans
         let c = make(t)
         await c.refresh(); XCTAssertEqual(c.problem, CrewInviteRules.couldNotReach)
         await c.refresh(); XCTAssertEqual(c.problem, CrewInviteRules.didNotGoThrough)
@@ -68,7 +69,7 @@ final class CrewInviteClientTests: XCTestCase {
         XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"), "HK")
         XCTAssertEqual(t.requests[0].value(forHTTPHeaderField: "X-Greenroom"), "1")
         await c.bindChosen(code: "ABC", hostKey: "HK")
-        XCTAssertEqual(t.requests.count, 2)   // nothing chosen: nothing sent (the second is the refresh)
+        XCTAssertEqual(t.requests.count, 3)   // nothing chosen: nothing sent (the others are the refresh: plans, then upcoming)
     }
 
     func testCancelAndRevokeUseTheContractsRoutes() async {
@@ -76,6 +77,6 @@ final class CrewInviteClientTests: XCTestCase {
         let c = make(t)
         let a = await c.cancel("p1"); let b = await c.revoke(planID: "p1", inviteID: "i1")
         XCTAssertTrue(a && b)
-        XCTAssertEqual(t.requests.map { $0.url!.path }, ["/api/plans/p1/cancel", "/api/plans/p1/invites/i1/revoke", "/api/plans"])
+        XCTAssertEqual(t.requests.map { $0.url!.path }, ["/api/plans/p1/cancel", "/api/plans/p1/invites/i1/revoke", "/api/plans", UpcomingRules.path])
     }
 }

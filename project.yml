@@ -510,6 +510,7 @@ targets:
       - path: App/Account/LibrarySyncRules.swift
       - path: App/Account/RecordingFactsRules.swift
       - path: App/Account/ConnectionsRules.swift
+      - path: App/Account/ChangeFeedRules.swift
       - path: App/Account/ZoomPresenceRules.swift
       - path: App/Account/ServiceClient.swift
       - path: App/Account/DirectoryClient.swift

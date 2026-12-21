@@ -952,6 +952,20 @@
     return out;
   };
 
+  // ---- Live lists: how often a list re-fetches and when it re-draws (2026-12-21).
+  // 10 s while any row is live or the list changed in the last 2 min; otherwise 30 s. Never in a hidden tab.
+  R.POLL_FAST_MS = 10000; R.POLL_SLOW_MS = 30000; R.POLL_RECENT_MS = 120000;
+  R.pollDelay = (list, changedAt, now) => ((list || []).some((s) => R.isLive(s)) || (Number(changedAt) > 0 && now - Number(changedAt) < R.POLL_RECENT_MS) ? R.POLL_FAST_MS : R.POLL_SLOW_MS);
+  // One short string per list: ids, rev, open/ended, recorded and cloud state. Equal strings mean nothing on screen would change.
+  R.listSignature = (list) => (list || []).map((s) => [s.id, s.rev || 0, s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.notEnded ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.cloud ? (s.cloud.state || (s.cloud.ready === false ? "pending" : "ready")) + ":" + (s.cloud.percent == null ? "" : Math.floor(Number(s.cloud.percent) / 10)) + ":" + (s.cloud.versions || 0) : "-", s.youtubeId || "", s.crewCount || 0, s.noteCount === undefined ? "" : s.noteCount, s.questionCount === undefined ? "" : s.questionCount].join(",")).join("|");
+  // The same for one session page: its state, takes and recording facts.
+  R.sessionSignature = (d) => {
+    const s = (d && d.session) || {};
+    return [s.id, s.rev || 0, s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.youtubeId || "", s.cloud ? (s.cloud.state || "") + ":" + (s.cloud.versions || 0) : "-", R.takeNos(d).join(".")].join(",");
+  };
+  // A page that is live (or whose session is live) keeps asking; one that has ended stops.
+  R.sessionPollDelay = (d) => (d && d.session && d.session.open ? R.POLL_FAST_MS : 0);
+
   if (typeof module !== "undefined" && module.exports) module.exports = R;
   else root.AppRules = R;
 })(typeof window !== "undefined" ? window : globalThis);

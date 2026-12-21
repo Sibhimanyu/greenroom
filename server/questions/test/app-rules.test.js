@@ -910,3 +910,37 @@ test('not recorded: an ended session with recorded:false has the words, no cloud
   assert.equal(R.notRecorded({ ...s, recorded: undefined }), false);
   assert.equal(R.notRecorded({ ...s, open: true, ended: 0 }), false);
 });
+
+test('live lists: 10 s while a row is live or the list just changed, else 30 s', () => {
+  const live = [{ id: '1', open: true, mine: true }], done = [{ id: '2', ended: 5 }];
+  assert.equal(R.pollDelay(live, 0, NOW), 10000);
+  assert.equal(R.pollDelay(done, 0, NOW), 30000);
+  assert.equal(R.pollDelay(done, NOW - 60000, NOW), 10000, 'changed a minute ago');
+  assert.equal(R.pollDelay(done, NOW - 130000, NOW), 30000, 'changed over 2 min ago');
+  assert.equal(R.pollDelay([{ id: '3', open: true, endedUnexpectedly: true }], 0, NOW), 30000, 'a lost session is not live');
+  assert.equal(R.pollDelay(null, 0, NOW), 30000);
+});
+
+test('listSignature moves on id, rev, live/ended, recorded and cloud state, and on nothing else', () => {
+  const a = { id: '1', title: 'A', rev: 1, open: true, started: 5, ended: 0, recorded: true };
+  const sig = R.listSignature([a]);
+  assert.equal(R.listSignature([{ ...a, started: 6, title: 'same' }]), sig, 'fields that do not change the screen are ignored');
+  assert.notEqual(R.listSignature([{ ...a, open: false, ended: 9 }]), sig, 'ended');
+  assert.notEqual(R.listSignature([{ ...a, rev: 2 }]), sig, 'renamed');
+  assert.notEqual(R.listSignature([{ ...a, recorded: false }]), sig, 'not recorded');
+  assert.notEqual(R.listSignature([{ ...a, cloud: { state: 'uploading', percent: 40 } }]), sig, 'cloud state');
+  assert.notEqual(R.listSignature([{ ...a, cloud: { state: 'ready', ready: true } }]), R.listSignature([{ ...a, cloud: { state: 'uploading', percent: 40 } }]));
+  assert.notEqual(R.listSignature([a, { id: '2' }]), sig, 'a new session');
+  assert.equal(R.listSignature([]), '');
+});
+
+test('sessionSignature moves on end, take list and recording facts; sessionPollDelay stops once ended', () => {
+  const d = { session: { id: '1', rev: 0, open: true, recorded: true }, takes: [{ no: 1 }] };
+  const sig = R.sessionSignature(d);
+  assert.equal(R.sessionSignature({ ...d, notes: [1] }), sig);
+  assert.notEqual(R.sessionSignature({ ...d, takes: [{ no: 1 }, { no: 2 }] }), sig, 'a new take');
+  assert.notEqual(R.sessionSignature({ session: { ...d.session, open: false, ended: 9 }, takes: d.takes }), sig, 'ended');
+  assert.equal(R.sessionPollDelay(d), 10000);
+  assert.equal(R.sessionPollDelay({ session: { open: false, ended: 9 } }), 0);
+  assert.equal(R.sessionPollDelay(null), 0);
+});

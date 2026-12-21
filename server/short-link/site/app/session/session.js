@@ -859,6 +859,8 @@
     if (d.session.you.role === "editor") { const w = await S.api("/api/workdrive/status"); if (w.status === 200) wdConnected = !!(w.body && w.body.connected); }
     render();
     const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true });
+    // Live: while the session runs, ask again (R.sessionPollDelay: every 10 s, visible tab only) and re-draw only when its state, takes or recording facts move. The poll stops itself once the session has ended.
+    if (R.sessionPollDelay(full)) Sh.pollLive({ path: "/api/library/sessions/" + encodeURIComponent(id), read: (b) => (b && b.session ? b : null), first: full, signature: R.sessionSignature, delay: (v) => R.sessionPollDelay(v), onChange: (v) => { full = v; take = R.pickTake(full, take); preview = null; applyTake(); render(); } });
     // CW4: a Can edit person's "Connect WorkDrive to edit" is answered when they come back (focus, the tab showing, or the connect tab reporting).
     if (d.session.you.role === "editor") {
       const recheck = async () => {

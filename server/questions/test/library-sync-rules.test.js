@@ -66,3 +66,16 @@ test('cid cache: replays per person, keeps the last N, ignores bad cids and unse
   c.set('u1', 'x'.repeat(41), { status: 200, body: {} });
   assert.equal(c.get('u1', 'x'.repeat(41)), null);
 });
+
+test('etagOf is stable for equal bodies and differs for changed ones; etagMatches reads If-None-Match', () => {
+  const a = R.etagOf({ sessions: [{ id: '1', rev: 1 }] });
+  assert.equal(a, R.etagOf({ sessions: [{ id: '1', rev: 1 }] }));
+  assert.notEqual(a, R.etagOf({ sessions: [{ id: '1', rev: 2 }] }));
+  assert.match(a, /^W\/"[A-Za-z0-9_-]+"$/);
+  assert.equal(R.etagMatches(a, a), true);
+  assert.equal(R.etagMatches('"x", ' + a, a), true);
+  assert.equal(R.etagMatches(a.slice(2), a), true, 'strong form of the same tag');
+  assert.equal(R.etagMatches('*', a), true);
+  assert.equal(R.etagMatches('W/"other"', a), false);
+  assert.equal(R.etagMatches(undefined, a), false);
+});

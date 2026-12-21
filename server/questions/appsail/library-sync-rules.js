@@ -86,4 +86,9 @@ function makeCidCache(max = CID_MAX) {
   };
 }
 
-module.exports = { PURGE_AFTER_MS, SLACK_MS, CID_MAX, cidOf, revOf, revCheck, trashedAt, isTrashed, iso, purgeAtMs, purgeDue, trashedView, isPackageOnly, mergePlan, makeCidCache };
+// A weak ETag for a JSON answer, and whether an If-None-Match header names it. The web app's live lists ask again every 10 to 30 s; an unchanged answer is a 304.
+const crypto = require('node:crypto');
+const etagOf = (body) => 'W/"' + crypto.createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"';
+const etagMatches = (header, etag) => typeof header === 'string' && header.split(',').some((t) => { const v = t.trim(); return v === '*' || v === etag || v === etag.replace(/^W\//, ''); });
+
+module.exports = { etagOf, etagMatches, PURGE_AFTER_MS, SLACK_MS, CID_MAX, cidOf, revOf, revCheck, trashedAt, isTrashed, iso, purgeAtMs, purgeDue, trashedView, isPackageOnly, mergePlan, makeCidCache };

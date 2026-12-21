@@ -287,7 +287,7 @@ extension CrewInviteClient {
     /// Without the live plan of the session this Mac is hosting right now.
     private var shownPlans: [CrewPlan] {
         let q = QuestionsService.shared
-        return CrewUpcomingRules.shown(plans, hostingCode: q.sessionStarted ? q.code : nil, endedCodes: [])   // the service decides lifecycle (one-truth D3); only the room this Mac hosts is left out
+        return CrewUpcomingRules.shown(plans, hostingCode: q.sessionStarted ? q.code : nil)   // the service decides lifecycle (one-truth D3); only the room this Mac hosts is left out
     }
 }
 

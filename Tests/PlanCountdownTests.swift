@@ -159,16 +159,16 @@ final class UpcomingShownTests: XCTestCase {
 
     func testTheLivePlanOfTheSessionThisMacHostsIsLeftOut() {
         let list = [plan("a", "live", code: "ROOM1"), plan("b", "planned")]
-        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: []).map(\.id), ["b"])
+        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1").map(\.id), ["b"])
     }
 
     func testALivePlanHostedElsewhereStays() {
         let list = [plan("a", "live", code: "OTHER"), plan("b", "live")]
-        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: []).map(\.id), ["a", "b"])
+        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1").map(\.id), ["a", "b"])
     }
 
     func testPlannedPlansAreNeverTouched() {
         let list = [plan("a", "planned", code: "ROOM1")]
-        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: ["ROOM1"]).count, 1)
+        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1").count, 1)
     }
 }

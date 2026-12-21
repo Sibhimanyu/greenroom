@@ -41,6 +41,7 @@ fi
 # Version bump (build number = monotonically increasing count of releases)
 BUILD=$(( $(grep -o 'CURRENT_PROJECT_VERSION: "[0-9]*"' project.yml | grep -o '[0-9]*') + 1 ))
 sed -i '' "s/MARKETING_VERSION: \"[^\"]*\"/MARKETING_VERSION: \"$VERSION\"/" project.yml
+sed -i '' "s/const DEFAULT_MIN_MAC_VERSION = '[^']*';/const DEFAULT_MIN_MAC_VERSION = '$VERSION';/" server/questions/appsail/mac-version.js
 sed -i '' "s/CURRENT_PROJECT_VERSION: \"[0-9]*\"/CURRENT_PROJECT_VERSION: \"$BUILD\"/" project.yml
 
 xcodegen generate
@@ -140,7 +141,7 @@ else
   echo "Download buttons left on the previous DMG (this release is zip-only)."
 fi
 
-git add project.yml docs/appcast.xml docs/*.html docs/*/*.html
+git add project.yml server/questions/appsail/mac-version.js docs/appcast.xml docs/*.html docs/*/*.html
 git commit -m "Version $VERSION"
 git push
 

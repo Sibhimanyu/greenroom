@@ -49,7 +49,7 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
-function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
+function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
   const live = (p) => p.state === 'live';
 
   // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
@@ -68,7 +68,14 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     if (!p || !(p.state === 'planned' || p.state === 'live')) return null;
     if (p.state === 'planned' && now > R.expiresAt(p)) return null;
     const mine = (await invitesOf(lib, p)).find((r) => R.isOperatorInvite(r, me, p));
-    return mine ? p : null;
+    if (!mine) return null;
+    // On a live plan the seat they actually hold counts, not the invite's role: an operator invite that joined as a moderator (seats full, I21) has no right.
+    if (p.state === 'live') {
+      const email = R.normEmail(me.email);
+      const seat = (crewFor(codeOfKey(p.session_key), p.session_code) || []).find((c) => c && R.normEmail(c.email) === email);
+      if (!seat || seat.role !== 'operator') return null;
+    }
+    return p;
   }
   const sentBy = (row, me) => !!row.invited_by && String(row.invited_by) === String(me.userId);
 

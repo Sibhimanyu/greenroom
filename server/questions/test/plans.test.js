@@ -60,7 +60,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = n
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   const mails = [];
   const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
-  const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited({ ...o, now: ROOM_NOW }), presenterCodeOfKey: (k) => stage.codeOfKey(k, ROOM_NOW), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
+  const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), crewFor: (...k) => cohost.crewOf(...k), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited({ ...o, now: ROOM_NOW }), presenterCodeOfKey: (k) => stage.codeOfKey(k, ROOM_NOW), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
   removed = (o) => plans.onRemoved({ ...o, lib });
   const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o) });
   const T = Date.now();
@@ -835,4 +835,17 @@ test('I43 the owner web console makes (or finds) the plan for its live session a
   assert.equal(b.body.plan.id, a.body.plan.id);   // one plan per live room
   assert.equal((await c.lib.select('CrewPlan', {})).length, 1);
   for (const role of ['operator', 'moderator', 'presenter']) assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${a.body.plan.id}/invites`, { email: role + '@zoho.com', role, send: false })).status, 200);
+});
+
+test('I42 an operator invite that joined as a moderator (operator seats full) has no invite right', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const users = [MAYA, RAJ, { user_id: 9, email_id: 'lee@zoho.com', first_name: 'Lee' }];
+  const got = [];
+  for (const u of users) { const inv = await c.invite(room.id, u.email_id, 'operator'); got.push((await join(c, u, c.tokenOf(inv.link))).body); }
+  assert.deepEqual(got.map((g) => g.role), ['operator', 'operator', 'moderator']);   // Lee asked for operator, holds moderator
+  const ask = (u) => c.pcall(u, 'POST', `/api/plans/${room.id}/invites`, { email: 'zed@zoho.com', role: 'moderator', send: false });
+  assert.equal((await ask(MAYA)).status, 200);
+  assert.equal((await ask(users[2])).status, 404);
+  assert.equal((await c.pcall(users[2], 'POST', `/api/plans/invited/${got[2].invite}/plan`)).status, 404);
 });

@@ -41,19 +41,19 @@
   };
   function mountPlayer(host, videoId) {
     stopTick(); player = null; playerReady = false;
-    const slot = el("div"); host.append(slot);
+    // Our own frame: the site sends no referrer anywhere, and YouTube refuses an embed that does not say which site it is on (Error 153).
+    // So this one frame sends the origin only (never the path), and the IFrame API attaches to it.
+    const src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(videoId) + "?enablejsapi=1&rel=0&playsinline=1&modestbranding=1&origin=" + encodeURIComponent(location.origin);
+    const slot = el("iframe", { src, title: "Session video", allow: "encrypted-media; picture-in-picture", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin", width: "100%", height: "100%" });
+    host.append(slot);
     youtubeApi().then(() => {
       player = new window.YT.Player(slot, {
-        videoId, host: "https://www.youtube-nocookie.com", width: "100%", height: "100%",
-        playerVars: { rel: 0, playsinline: 1, modestbranding: 1, origin: location.origin },
         events: {
           onReady: () => { playerReady = true; watchDuration(); },
           onStateChange: (e) => { if (e.data === 1) startTick(); else stopTick(); },
         },
       });
-    }).catch(() => {
-      slot.replaceWith(el("iframe", { src: "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(videoId), title: "Session video", allow: "encrypted-media; picture-in-picture", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" }));
-    });
+    }).catch(() => {});   // without the API the frame still plays; notes just do not seek
   }
 
   // ---- the cloud copy: an HTML5 <video> on this server's own preview stream (packages.js; W127 to W131). Same timeline behaviour as YouTube.

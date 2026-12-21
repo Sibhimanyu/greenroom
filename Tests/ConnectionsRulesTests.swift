@@ -2,6 +2,15 @@ import XCTest
 
 /// Connections under the Greenroom account (docs/specs/connections.md): the list, the own-app pull and push, and the sign-in decision.
 final class ConnectionsRulesTests: XCTestCase {
+    func testKeySharingRequiresExplicitConsent() {
+        XCTAssertTrue(ConnectionsRules.askToShareKeys(choice: nil, hasLocalKeys: true, signedIn: true))
+        XCTAssertFalse(ConnectionsRules.askToShareKeys(choice: .macOnly, hasLocalKeys: true, signedIn: true))
+        XCTAssertFalse(ConnectionsRules.askToShareKeys(choice: nil, hasLocalKeys: false, signedIn: true))
+        XCTAssertFalse(ConnectionsRules.mayPushKeys(nil))
+        XCTAssertFalse(ConnectionsRules.mayPushKeys(.macOnly))
+        XCTAssertTrue(ConnectionsRules.mayPushKeys(.account))
+    }
+
     private typealias R = ConnectionsRules
     private func json(_ o: Any) -> Data { try! JSONSerialization.data(withJSONObject: o) }
 

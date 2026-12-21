@@ -140,6 +140,15 @@ enum ConnectionsRules {
 
     // MARK: The account is the single truth: a removal sticks
 
+    enum KeySharing: String { case account, macOnly }
+    static func mayPushKeys(_ choice: KeySharing?) -> Bool { choice == .account }
+    static func askToShareKeys(choice: KeySharing?, hasLocalKeys: Bool, signedIn: Bool) -> Bool {
+        signedIn && hasLocalKeys && choice == nil
+    }
+    static func keySharingQuestion(_ service: Service) -> String {
+        "Save your \(service.title) app keys to your Greenroom account so they work on the web and your other Macs?"
+    }
+
     enum PullDecision: Equatable {
         case nothing
         case fillLocal(Fields)

@@ -44,7 +44,7 @@ Lists the three with the account's state and this Mac's. Own-app sync, hooked on
 - **OA1** Removing an own app (web, Mac, or the last field cleared) keeps the `ConnectionVault` row as a **tombstone**: `creds` = `removed.<ms>` (no extra column). The server reads it as "removed", never "broken". A later save writes real fields and clears it.
 - **OA2** The Mac sends own-app fields only after a person edited them on this Mac (`connections.ownAppEditedAt.<service>`, ms, in UserDefaults), never because the account is empty.
 - **OA3** On pull, a tombstone newer than the Mac's last edit clears the Mac's fields (Keychain, via the coordinator) and sends nothing. An edit made after the removal is sent again.
-- **OA4** Migration: fields on this Mac with no recorded edit, and an account with no row and no tombstone: sent once (first-time sync works as before).
+- **OA4** Migration: before any own-app keys are sent, ask per service whether to save them to the account or keep them on this Mac. Remember the choice; Settings can change it. Mac-only never pushes keys or replaces the local keys from the account.
 - **OA5** When the problem `own_app_broken` shows (Mac and web), Remove is the primary button; after it the card says "Using Greenroom's Google app" and Connect YouTube is enabled. The web shows "Using your own Google app (…tail) · Remove" without opening the details.
 
 - **OA6** (2026-12-21, connect-when-needed.md CM30 to CM32) Zoom's own keys can be `own_app_broken` too: the Mac reports it (`POST .../zoom/presence`, row `zoom-mac` in `ConnectionVault`), both apps say so in plain words with Remove first, and the same tombstone remove route clears it. The Mac also reports whether Zoom works on it, shown on the web Account page.

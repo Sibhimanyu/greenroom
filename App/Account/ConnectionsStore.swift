@@ -10,6 +10,7 @@
 //      differ, nothing is overwritten: the person is asked once (`conflicts`).
 //  The decisions are in ConnectionsRules. Secrets are never logged or shown here.
 //
+import AppKit
 import Combine
 import Foundation
 
@@ -33,6 +34,23 @@ final class ConnectionsStore: ObservableObject {
     private let defaults = UserDefaults.standard
     private func editedAt(_ s: ConnectionsRules.Service) -> Double? { defaults.object(forKey: "connections.ownAppEditedAt.\(s.rawValue)") as? Double }
     private func markEdited(_ s: ConnectionsRules.Service, _ at: Double?) { defaults.set(at, forKey: "connections.ownAppEditedAt.\(s.rawValue)") }
+    func keySharing(_ s: ConnectionsRules.Service) -> ConnectionsRules.KeySharing? {
+        defaults.string(forKey: "connections.keySharing.\(s.rawValue)").flatMap(ConnectionsRules.KeySharing.init(rawValue:))
+    }
+    func setKeySharing(_ choice: ConnectionsRules.KeySharing, for s: ConnectionsRules.Service) {
+        defaults.set(choice.rawValue, forKey: "connections.keySharing.\(s.rawValue)")
+        objectWillChange.send()
+        if choice == .account { Task { await sync() } }
+    }
+    private func askKeySharingIfNeeded(_ s: ConnectionsRules.Service) {
+        guard ConnectionsRules.askToShareKeys(choice: keySharing(s), hasLocalKeys: localSet(s), signedIn: AccountStore.shared.isSignedIn) else { return }
+        let alert = NSAlert()
+        alert.messageText = ConnectionsRules.keySharingQuestion(s)
+        alert.addButton(withTitle: "Save to account")
+        alert.addButton(withTitle: "Keep on this Mac only")
+        let answer = alert.runModal()
+        setKeySharing(answer == .alertFirstButtonReturn ? .account : .macOnly, for: s)
+    }
     private var pushTask: Task<Void, Never>?
     private var syncing = false
 
@@ -138,8 +156,10 @@ final class ConnectionsStore: ObservableObject {
         await reportZoomPresence()
         guard let (d, st) = await call("/api/account/connections/own-app"), let pulled = ConnectionsRules.decodePulled(d, status: st) else { return }
         for (s, copy) in pulled {
+            askKeySharingIfNeeded(s)
             let server = copy.fields
             serverCopy[s] = server
+            if keySharing(s) == .macOnly { synced[s] = server; continue }
             switch ConnectionsRules.decidePull(local: local(s), server: copy, editedAt: editedAt(s), s) {
             case .nothing: synced[s] = server
             case .fillLocal(let f): fill(s, f)
@@ -209,6 +229,7 @@ final class ConnectionsStore: ObservableObject {
     }
 
     private func save(_ s: ConnectionsRules.Service, _ f: ConnectionsRules.Fields) async {
+        guard ConnectionsRules.mayPushKeys(keySharing(s)) else { return }
         let n = ConnectionsRules.normalized(f, s)
         guard let (_, st) = await call("/api/account/connections/\(s.rawValue)/own-app", method: "POST", json: ConnectionsRules.pushBody(n, s)) else {
             problem = "Couldn\u{2019}t save your own \(s.title) app to your account. It will try again after your next change."
@@ -220,12 +241,13 @@ final class ConnectionsStore: ObservableObject {
 
     /// A field was edited: save what differs from the account's copy (never while a question is open, never before the first pull).
     private func pushChanges() {
-        guard AccountStore.shared.isSignedIn, coordinator != nil else { return }
+        guard AccountStore.shared.isSignedIn, coordinator != nil, !syncing else { return }
         pushTask?.cancel()
         pushTask = Task { [weak self] in
             guard let self else { return }
             for s in ConnectionsRules.Service.allCases where s.hasOwnApp {
-                guard !conflicts.contains(s), let have = synced[s] else { continue }
+                askKeySharingIfNeeded(s)
+                guard ConnectionsRules.mayPushKeys(keySharing(s)), !conflicts.contains(s), let have = synced[s] else { continue }
                 let now = ConnectionsRules.normalized(local(s), s)
                 if now != have { markEdited(s, Date().timeIntervalSince1970 * 1000); await save(s, now) }
             }

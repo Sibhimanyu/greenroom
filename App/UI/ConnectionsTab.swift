@@ -69,6 +69,14 @@ struct ConnectionsTab: View {
                     .padding(.horizontal, 20).padding(.top, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if signedIn && nav.selected.hasOwnApp {
+                    Picker("App keys", selection: Binding(
+                        get: { store.keySharing(nav.selected) ?? .macOnly },
+                        set: { store.setKeySharing($0, for: nav.selected) })) {
+                        Text("Keep on this Mac only").tag(ConnectionsRules.KeySharing.macOnly)
+                        Text("Save to account").tag(ConnectionsRules.KeySharing.account)
+                    }.pickerStyle(.menu).padding(.horizontal, 20).padding(.top, 12)
+                }
                 page
             }
         }

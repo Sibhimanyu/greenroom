@@ -2,6 +2,12 @@ import XCTest
 
 // Spec: editor-redesign R137 to R150
 final class TakeVersionRulesTests: XCTestCase {
+    func testUpgradeNoteOnlyAfterFirstSuccessfulSave() {
+        XCTAssertTrue(VersionRules.showSaveUpgradeNote(alreadyDismissed: false, saveSucceeded: true))
+        XCTAssertFalse(VersionRules.showSaveUpgradeNote(alreadyDismissed: true, saveSucceeded: true))
+        XCTAssertFalse(VersionRules.showSaveUpgradeNote(alreadyDismissed: false, saveSucceeded: false))
+    }
+
     private var tmp: URL!
     private var take: URL!
 

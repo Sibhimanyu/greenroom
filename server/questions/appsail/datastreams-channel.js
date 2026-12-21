@@ -19,10 +19,10 @@ function enabledFromEnv(env = process.env) {
 }
 
 // sdk() returns {DataStreams, DataStreamsWebSocket} (@zcatalyst/datastreams); getApp() returns the Catalyst app object those classes take.
-function makeDataStreamsChannel({ channelId, userId, getApp, sdk, setTimer = setTimeout, clearTimer = clearTimeout, log = (m) => console.error(m) }) {
+function makeDataStreamsChannel({ channelId, userId, getApp, sdk, selfTest = false, setTimer = setTimeout, clearTimer = clearTimeout, log = (m) => console.error(m) }) {
   let handler = () => {};
   let reconnectHandler = () => {};
-  let socket = null, gen = 0, attempt = 0, timer = null, watch = null, stopped = true, lastLog = 0, heard = false;
+  let socket = null, gen = 0, attempt = 0, timer = null, watch = null, stopped = true, lastLog = 0, heard = false, pinged = false;
   const say = (e) => { if (e && e.message) return e.message; try { return JSON.stringify(e, (k, v) => (k === 'key' || k === 'target' ? undefined : v)).slice(0, 400); } catch (_) { return String(e); } };
 
   async function publish(text) {
@@ -50,7 +50,12 @@ function makeDataStreamsChannel({ channelId, userId, getApp, sdk, setTimer = set
       if (stopped || mine !== gen) return;
       const ws = new DataStreamsWebSocket({ url: token.url, zuid: token['wss-id'], key: token.key });
       socket = ws;
-      ws.on('open', () => { if (mine !== gen) return; attempt = 0; ws.subscribe('0'); if (resync) { try { reconnectHandler(); } catch (e) { log('data streams resync failed: ' + say(e)); } } });
+      // Subscribe on this socket's FIRST open only: the client reopens by itself (1-2 s after connecting, then every 27 min) and keeps the
+      // subscription; subscribing again on that reopen is refused by the service ({"error":"subscribe"}).
+      let subscribed = false;
+      ws.on('open', () => { if (mine !== gen) return; attempt = 0; if (subscribed) return; subscribed = true; ws.subscribe('0');
+        // Once per process: publish a ping, so the log shows 'receiving' when the round trip works (the relay ignores it: no session key).
+        if (selfTest && !pinged) { pinged = true; publish(JSON.stringify({ ping: Date.now() })).catch((e) => log('data streams self-test publish failed: ' + say(e))); } if (resync) { try { reconnectHandler(); } catch (e) { log('data streams resync failed: ' + say(e)); } } });
       ws.on('message', (event) => {
         if (mine !== gen) return;
         if (!heard) { heard = true; log('data streams: receiving (first message on this instance)'); }

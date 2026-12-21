@@ -70,7 +70,7 @@ const instanceId = require('node:crypto').randomBytes(6).toString('hex');
 const fanout = dsEnv
   ? makeRelayFanout({
     instanceId,
-    channel: makeDataStreamsChannel({
+    channel: makeDataStreamsChannel({ selfTest: true,
       ...dsEnv,
       sdk: () => ({ ...require('@zcatalyst/datastreams') }),
       getApp: async () => { if (!lastReq) throw new Error('no request yet'); return require('@zcatalyst/auth').zcAuth.init(lastReq, { scope: 'admin' }); }   // publishData and getTokenPair are admin calls: the visitor's own sign-in gets 'invalid oauth scope',

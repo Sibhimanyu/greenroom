@@ -28,12 +28,19 @@ final class ServiceClientTests: XCTestCase {
         XCTAssertEqual(String(decoding: d, as: UTF8.self), #"{"a":1}"#)
         let r = t.requests[0]
         XCTAssertEqual(r.url?.absoluteString, "https://svc.example/api/x")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "X-Greenroom-Version"), GreenroomServerVersion.current)
         XCTAssertEqual(r.httpMethod, "POST")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer T")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Content-Type"), "application/json")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Accept"), "application/json")
         XCTAssertEqual(r.httpBody, Data("{}".utf8))
         XCTAssertNil(r.value(forHTTPHeaderField: "X-Host-Key"))
+    }
+
+    func testUpdateRequiredNeedsBothStatusAndBody() {
+        XCTAssertTrue(MandatoryUpdateRules.isRequired(status: 426, data: Data(#"{"error":"update_required"}"#.utf8)))
+        XCTAssertFalse(MandatoryUpdateRules.isRequired(status: 426, data: Data(#"{"error":"other"}"#.utf8)))
+        XCTAssertFalse(MandatoryUpdateRules.isRequired(status: 200, data: Data(#"{"error":"update_required"}"#.utf8)))
     }
 
     func testAGetHasNoBodyHeaders() async {

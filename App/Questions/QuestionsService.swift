@@ -428,11 +428,12 @@ final class QuestionsService: ObservableObject {
     private func listen(code: String, key: String, generation mine: Int) async {
         guard let url = QuestionsRules.sessionURL(code, "stream", base: base) else { return }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = QuestionsRules.streamIdleTimeout
         do {
-            let (bytes, response) = try await streamSession.bytes(for: request)
+            let (bytes, response) = try await streamSession.greenroomBytes(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
             for try await line in bytes.lines {
                 if Task.isCancelled || mine != generation { return }
@@ -683,25 +684,27 @@ final class QuestionsService: ObservableObject {
 
     private func send(_ url: URL, method: String, key: String?, json: [String: Any]?) async throws -> (Data, Int) {
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = method
         if let key { request.setValue(key, forHTTPHeaderField: "X-Host-Key") }
         if let json {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: json)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.greenroomData(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
     private nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval, reason: String? = nil) async {
         guard let url = QuestionsRules.sessionURL(code, "close", base: base) else { return }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // `end`: the session is over, so the service forgets both codes now (S9.15).
         request.httpBody = Data((reason.map { "{\"end\":true,\"reason\":\"\($0)\"}" } ?? "{\"end\":true}").utf8)
-        _ = try? await session.data(for: request)
+        _ = try? await session.greenroomData(for: request)
     }
 }

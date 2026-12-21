@@ -523,11 +523,12 @@ final class CoHostService: ObservableObject {
     private func stream(code: String, key: String, generation mine: Int) async -> Outcome {
         guard let url = CoHostRules.url(origin: origin, code: code, path: ["host", "stream"], query: [("after", String(lastSeq))]) else { return .dropped }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = StageSignalRules.streamIdleTimeout
         do {
-            let (bytes, response) = try await streamSession.bytes(for: request)
+            let (bytes, response) = try await streamSession.greenroomBytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if CoHostRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
@@ -1408,6 +1409,7 @@ final class CoHostService: ObservableObject {
                       json: Data? = nil, raw: Data? = nil, timeout: TimeInterval = 15) async -> (Data, Int)? {
         guard let url = CoHostRules.url(origin: origin, code: code, path: path, query: query) else { return nil }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = method ?? ((json != nil || raw != nil) ? "POST" : "GET")
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
@@ -1418,7 +1420,7 @@ final class CoHostService: ObservableObject {
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             request.httpBody = raw
         }
-        guard let (data, response) = try? await session.data(for: request) else { return nil }
+        guard let (data, response) = try? await session.greenroomData(for: request) else { return nil }
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 

@@ -95,6 +95,7 @@
       if (body !== undefined) { init.headers = { "Content-Type": "text/plain;charset=UTF-8" }; init.body = o && o.raw ? body : JSON.stringify(body); }
       const r = await fetch(url, init);
       let j = null; try { j = await r.json(); } catch (_) {}
+      if (j && j.error === "host_update_required") { endScreen("Session unavailable", j.message, false); }
       return { ok: r.ok, status: r.status, body: j };
     } catch (_) { return { ok: false, status: 0, body: null }; }
   }
@@ -243,6 +244,7 @@
       return enter();
     }
     if (r.status === 200 && r.body && r.body.presenterToken) { location.href = "/present/"; return; }   // a presenter invite does not belong here
+    if (r.body && r.body.error === "host_update_required") return gateSay(r.body.message, true);
     if (r.status === 401) return showGate();
     gateSay((r.body && r.body.error) || "Couldn\u2019t join. Try again.", true);
   }
@@ -375,6 +377,7 @@
 
   // ---------- what arrives
   function onRoom(m) {
+    if (m && m.hostUpdateRequired) return endScreen("Session unavailable", "The host's Greenroom app needs updating before this session can run.", false);
     const r = R.roomNorm(m, Date.now());
     if (!r) return;
     if (r.ended) return sessionOver({ endedBy: r.endedBy });

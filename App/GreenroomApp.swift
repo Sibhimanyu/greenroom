@@ -123,6 +123,8 @@ struct GreenroomApp: App {
         startingUpdater: true, updaterDelegate: UpdateGate.shared, userDriverDelegate: nil)
 
     init() {
+        let updater = updaterController
+        MandatoryUpdateScreen.shared.start { updater.checkForUpdates(nil) }
         Heresay.configure(
             key: "pk_Bt1i6kv0DKI4Wcm-AzYdlYu2",
             url: URL(string: "https://heresay-sibhi.web.app")!,

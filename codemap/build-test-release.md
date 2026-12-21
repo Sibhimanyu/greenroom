@@ -159,3 +159,5 @@ Not covered by XCTest: the real Zoom window adapter (`ZoomMarketplaceWindow`) an
 
 - `server/questions/appsail/upcoming.js` (`GET /api/schedule/upcoming`, wired in `app.js`): plans from `plans.upcomingFor` plus the user's own Zoom meetings read with their S2S app from ConnectionVault (2-minute cache per user, token cache). `upcoming-rules.js` is the pure part (`zoomRows`, `planRows`, `merge`, `zoomProblem`). Tests `test/upcoming.test.js`.
 - Web: `site/app/upcoming.js` (`loadMerged`, `mergedSection`, `meetingCard`), `list.js` draws it on Sessions. Scheduled is gone from `R.NAV`; `/app/scheduled/` is a redirect page; `/app/planned/` stays as the schedule/invite page.
+
+- Mandatory-update gate: `server/questions/appsail/mac-version.js` checks Mac versions and counts requests; `host-version.js` tracks rejected hosts in SessionState for the ask and crew pages; `scripts/release.sh --critical <minimum-build>` and `scripts/mark-critical-appcast.py` mark an appcast item. The release script synchronizes the default minimum with `project.yml`; `scripts/check.sh` and the Node suite reject drift. See `docs/specs/update-gate.md`.

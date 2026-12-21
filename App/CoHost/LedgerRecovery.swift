@@ -47,6 +47,7 @@ enum LedgerRecovery {
                 items.removeFirst(); continue
             }
             var request = URLRequest(url: url)
+            GreenroomServerVersion.add(to: &request)
             request.httpMethod = "POST"
             request.timeoutInterval = 10
             request.setValue(room.hostKey, forHTTPHeaderField: "X-Host-Key")
@@ -54,7 +55,7 @@ enum LedgerRecovery {
             request.httpBody = body
             var status: Int?
             var data = Data()
-            if let (d, response) = try? await URLSession.shared.data(for: request) { data = d; status = (response as? HTTPURLResponse)?.statusCode }
+            if let (d, response) = try? await URLSession.shared.greenroomData(for: request) { data = d; status = (response as? HTTPURLResponse)?.statusCode }
             switch LiveTruthRules.recoveryAnswer(status: status) {
             case .keep:
                 try? Data(LedgerRules.encodeOutbox(items).utf8).write(to: outboxURL, options: .atomic)

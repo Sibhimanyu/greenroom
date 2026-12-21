@@ -13,6 +13,7 @@
   // -> {kind: 'open'|'before'|'between'|'lost'|'ended', closed: bool, title, line}
   Rules.gate = function (room) {
     if (!room || typeof room !== 'object') return { kind: 'open', closed: false, title: '', line: '' };
+    if (room.hostUpdateRequired === true) return { kind: 'update', closed: true, title: 'Session unavailable', line: "The host's Greenroom app needs updating before this session can run." };
     if (room.ended === true) return { kind: 'ended', closed: true, title: Rules.ENDED, line: '' };
     var kind = 'open';
     if (room.host === 'lost') kind = 'lost';

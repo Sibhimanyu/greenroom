@@ -51,7 +51,7 @@ const fakeRes = () => { const r = new EventEmitter(); r.chunks = []; r.write = (
 const evs = (res, name) => [...res.text().matchAll(new RegExp('event: ' + name + '\\ndata: (.*)\\n\\n', 'g'))].map((m) => JSON.parse(m[1]));
 
 // A live room (the Mac has opened it), the cohost module, a library whose console door is cohost.ownerJoin, and Ada's open LibSession row for it.
-async function setup() {
+async function setup({ hostNeedsUpdate = false } = {}) {
   const store = fakeStore(), cache = makeViewCache();
   const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: aud, teamCode: code, hostKey } = made.body;
@@ -63,7 +63,7 @@ async function setup() {
   await call('POST', `/${code}/open`, { headers: host, body: {} });
   const { lib, backend } = fakeLib();
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
-  const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), ownerConsole: (o) => cohost.ownerJoin({ ...o, now: 3000 }) });   // the room was made at the fake time 2000
+  const library = makeLibrary({ hostUpdateRequired: async () => hostNeedsUpdate, auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), ownerConsole: (o) => cohost.ownerJoin({ ...o, now: 3000 }) });   // the room was made at the fake time 2000
   const skey = L.sessionKey(store.sessions[aud]);
   const started = Date.now() - 600000;
   const row = await lib.insert('LibSession', { code: aud, owner_id: '1', owner_name: 'Ada Lovelace', owner_email: 'ada@x.org', title: 'Optics', started, ended: 0, youtube_id: '', crew: '[]', session_key: skey });
@@ -236,4 +236,13 @@ test('L11: the Mac\'s own switch is the only way to turn the owner off; a room m
   assert.equal((await c.openConsole()).status, 403);
   c.cohost.closeRoom(c.code, Date.now());
   assert.equal((await c.openConsole()).status, 409, 'the room is closed: nothing to open');
+});
+
+
+test('owner console explains when the host must update', async () => {
+  const c = await setup({ hostNeedsUpdate: true });
+  const result = await c.openConsole();
+  assert.equal(result.status, 409);
+  assert.equal(result.body.error, 'host_update_required');
+  assert.equal(result.body.message, "The host's Greenroom app needs updating before this session can run.");
 });

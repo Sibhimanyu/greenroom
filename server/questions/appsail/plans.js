@@ -49,7 +49,7 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
-function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
+function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
   const live = (p) => p.state === 'live';
 
   // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
@@ -151,12 +151,13 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
   }
 
   // The one way in (I17 to I23), for the link's token and for the signed-in person's own invite id.
-  async function admit({ lib, row, plan, me, headers, now }) {
+  async function admit({ lib, row, plan, me, headers, now, store }) {
     if (!(me.deviceId || fromOurPage(headers))) return err(403, 'forbidden');
     const state = R.stateFor(plan, row, now);
     // The knock offer in a wrong-email answer is for presenter invites only, and only while the presenter room is open (crew-signin-only.md).
     const d = R.joinDecision({ plan, invite: row, user: me, now, knockCode: state === 'live' && row.role === 'presenter' ? presenterCodeOfKey(plan.session_key) : '' });
     if (!d.ok) return out(d.status, d.body);
+    if (await hostUpdateRequired(store, plan.session_key)) return out(409, { error: 'host_update_required', message: "The host's Greenroom app needs updating before this session can run." });
     if (row.role === 'presenter') {   // not crew: into the stage's presenter room like an allowed knock, no seat in the crew room
       if (!joinPresenter) return err(404, 'not found');
       const p = joinPresenter({ key: plan.session_key, user: me, now });
@@ -248,7 +249,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
       const row = R.ID_RE.test(parts[1]) ? (await lib.select('CrewInvite', { id: parts[1] }))[0] : null;
       const plan = row ? (await lib.select('CrewPlan', { id: row.plan }))[0] : null;
       if (!row || !plan || R.normEmail(row.email) !== R.normEmail(me.email)) return err(404, 'not found');   // only the invited account sees it is there
-      return await admit({ lib, row, plan, me, headers, now });
+      return await admit({ lib, row, plan, me, headers, now, store });
     }
     const plan = await planFor(lib, parts[0], me);
     if (!plan) return parts[1] === 'start' && method === 'POST' && R.ID_RE.test(parts[0]) ? err(403, 'Only the person who scheduled this, or its host, can start it.') : err(404, 'not found');   // I36: a stranger starting is told no, everything else is "not there" (I1)
@@ -299,7 +300,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     return err(404, 'not found');
   }
 
-  async function inviteRoutes({ method, parts, req, headers, ip, limits, now }) {
+  async function inviteRoutes({ method, parts, req, headers, ip, limits, now, store }) {
     const token = parts[0];
     const isJoin = parts.length === 2 && parts[1] === 'join';
     if (!(parts.length === 1 || isJoin)) return err(404, 'not found');
@@ -314,7 +315,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     if (!isJoin) return out(200, { state, title: plan.title, plannedAt: num(plan.planned_at), ownerName: plan.owner_name || '', role: row.role, emailHint: R.emailHint(row.email) });
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.');
-    return await admit({ lib, row, plan, me, headers, now });
+    return await admit({ lib, row, plan, me, headers, now, store });
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {}, store = null, ip = 'unknown', limits = null, now = clock() }) {
@@ -324,7 +325,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     if (!o && !i) return null;
     try {
       if (o) return await ownerRoutes({ method, parts: (o[1] || '').split('/').filter(Boolean), req, headers, query, body: body && typeof body === 'object' ? body : {}, store, now });
-      return await inviteRoutes({ method, parts: i[1].split('/').filter(Boolean), req, headers, ip, limits, now });
+      return await inviteRoutes({ method, parts: i[1].split('/').filter(Boolean), req, headers, ip, limits, now, store });
     } catch (e) {
       console.error('plans error', e && e.message ? e.message : String(e));
       return err(503, 'That did not work. Try again.');

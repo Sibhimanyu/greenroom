@@ -16,6 +16,10 @@
 // Data lives in the Data Store; nothing here is the truth.
 
 const http = require('node:http');
+const { makeMacVersionGate } = require('./mac-version');
+const { makeHostVersions, HOST_MESSAGE } = require('./host-version');
+const hostVersions = makeHostVersions();
+const macVersion = makeMacVersionGate();
 const { handle } = require('./core');
 const { storeFor } = require('./store');
 const { makeBus } = require('./bus');
@@ -49,7 +53,7 @@ const cache = makeViewCache();
 const reactions = makeReactions();
 // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
 // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
-const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: cohost.roomPublicFor(code) }) });
+const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
 const limits = makeLimits();
 // The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
 const stage = makeStage({ roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now) });
@@ -98,9 +102,9 @@ const packages = makePackages({
 const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
 const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
-const plans = makePlans({ auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+const plans = makePlans({ hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
 const upcoming = makeUpcoming({ auth, libFor, plans });
-const library = makeLibrary({ deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
+const library = makeLibrary({ hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
 reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
 // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -150,6 +154,16 @@ async function thumbStream(req, res, url, id) {
 }
 
 async function api(req, res, url) {
+  if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
+  if (req.method !== 'OPTIONS') {
+    const refusal = macVersion.check(req.headers);
+    const hostPath = /^\/api\/(?:cohost|stage|questions\/session)\/([^/]+)\//.exec(url.pathname);
+    if (hostPath && req.headers['x-host-key']) {
+      try { const r = await hostVersions.hostCall(storeFor(req), hostPath[1], req.headers['x-host-key'], !!refusal); if (r && r.changed) { bus.notify(r.session.code); cohost.hostUpdate(r.session.team_code || r.session.code, !!refusal); } } catch (_) { /* version response still applies */ }
+    }
+    if (refusal) return json(res, 426, refusal);
+  }
+  if (url.pathname === '/api/mac-version' && req.method === 'GET') return json(res, 200, { ok: true });
   lastReq = req;
   publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
   library.sweep(req, storeFor(req)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
@@ -220,7 +234,12 @@ async function api(req, res, url) {
   const body = lim && lim.raw ? {} : req.method === 'POST' ? await readBody(req, isCohost ? lim.json : isStage ? 48000 : 10000) : {};
   if (body === null) return json(res, 400, { error: 'bad request' });
   try {
+    const store = storeFor(req);
     if (isCohost) {
+      const part = url.pathname.split('/')[3];
+      const code = part === 'join' ? body && body.code : part;
+      const session = code && await hostVersions.find(store, code);
+      if (session && await hostVersions.blocked(store, session)) return json(res, 409, { error: 'host_update_required', message: HOST_MESSAGE });
       const result = await cohost.handle({
         method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
         body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits, cache, notify: bus.notify, reactions, user: () => auth.userFor(req),
@@ -256,10 +275,17 @@ async function api(req, res, url) {
       }
       return json(res, result.status, result.body);
     }
+    const audienceMatch = /^\/api\/questions\/session\/([^/]+)\/(?:public|stream)\/?$/.exec(url.pathname);
+    const audienceSession = audienceMatch ? await hostVersions.find(store, audienceMatch[1]) : null;
+    const hostBlocked = audienceSession && await hostVersions.blocked(store, audienceSession);
     const result = await handle({
       method: req.method, path: url.pathname, headers: req.headers,
-      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, gate: cohost.questionGate, roomOf: (c) => cohost.roomPublicFor(c),
+      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
     });
+    if (req.method === 'POST' && url.pathname === '/api/questions/session' && result.status === 201) {
+      const created = await hostVersions.find(store, result.body.code);
+      await hostVersions.set(store, created, !req.headers['x-greenroom-version']);
+    }
     if (result.stream) {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',

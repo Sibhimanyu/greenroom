@@ -106,7 +106,7 @@ function summary(row, mine, role, now = 0, ctx = {}) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, clock = Date.now }) {
+function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, clock = Date.now }) {
   const bootAt = clock();
   const ctx = { liveOf: roomLive, bootAt };
   const sec = makeLibrarySections({ appendSection, packages });
@@ -379,9 +379,10 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
   }
 
   // L11: only the account that owns the row, only while the session is open, and only the live room that row is tied to (its `session_key`).
-  async function openConsole({ me, row, now }) {
+  async function openConsole({ me, row, now, store }) {
     if (!ownerConsole) return err(404, 'not found');
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can open the console from the web.');
+    if (await hostUpdateRequired(store, row.session_key)) return out(409, { error: 'host_update_required', message: "The host's Greenroom app needs updating before this session can run." });
     if (statusOf(row, now, ctx) !== 'live' || num(row.ended) > 0) return err(409, 'This session is not live.');
     if (!/^[0-9a-z]{1,13}$/.test(row.session_key || '')) return err(409, 'This session has no room to control from the web.');
     const r = await ownerConsole({ key: row.session_key, user: me, now });
@@ -610,7 +611,7 @@ function makeLibrary({ deliver = null, mailFrom = () => process.env.MAIL_FROM ||
       if (parts[1] === 'console' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');
         const g = await writeGate(me, headers); if (g) return g;
-        return await openConsole({ me, row, now });
+        return await openConsole({ me, row, now, store });
       }
       if (parts[1] === 'video' && parts.length === 2) {
         if (method !== 'POST') return err(405, 'method not allowed');

@@ -238,6 +238,7 @@
     var g = AR.gate(r);
     if (g.kind === 'ended') return endedScreen();
     gate = g;
+    $('closed').hidden = !body.classList.contains('closed') || g.kind === 'update';
     body.classList.toggle('gated', g.closed);
     body.classList.toggle('lost', g.kind === 'lost');
     $('gate').hidden = !g.closed;

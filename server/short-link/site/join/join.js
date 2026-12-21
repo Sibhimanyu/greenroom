@@ -71,7 +71,7 @@
     if (r.status === 403 && r.body.code === "wrong_email") return showWrong(info, await meNow(), r.body);
     if (r.status === 409 && r.body.state && r.body.state !== "live") return step({ ...info, state: r.body.state });
     if (r.status === 401) return showSignin(info);
-    showError(r.body.error || "Couldn’t reach Greenroom. Check your connection and try again.", () => join(info));
+    showError((r.body.error === "host_update_required" ? r.body.message : r.body.error) || "Couldn’t reach Greenroom. Check your connection and try again.", () => join(info));
   }
 
   // One look at the invite, then what the page does about it.

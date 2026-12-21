@@ -49,6 +49,7 @@ final class SessionsIndex: ObservableObject {
             var out = card
             out.deletedFromCloud = e.deletedFromCloud
             out.hasVideo = e.hasVideo
+            out.folderRead = true
             out.momentCount = e.momentCount
             out.uploadPrivacy = e.uploadPrivacy
             out.hasTranscript = !e.lines.isEmpty

@@ -243,9 +243,12 @@
   // In the cloud for real (a committed copy exists). Counts and the "In the cloud" filter use this, never the mere presence of a row.
   R.isReady = (s) => { const c = R.cloudState(s); return c ? c.ready : !!(s && s.hasPackage); };
   // The cloud facts of a session (a saved editable copy in the owner's WorkDrive); null when it has none.
+  // A session that ended with nothing recorded (the server says `recorded: false`): the lists say so in these words, and it never shows as a cloud copy.
+  R.NOT_RECORDED = "Not recorded";
+  R.notRecorded = (s) => !!s && s.recorded === false && !R.isLive(s);
   R.cloudInfo = (s) => {
     const c = s && s.cloud;
-    if (!c) return null;
+    if (!c || R.notRecorded(s)) return null;
     const v = Number(c.versions) || 0, st = R.cloudState(s);
     return {
       label: st.label, state: st.state, ready: st.ready, note: st.note, hint: st.hint, tone: st.tone,

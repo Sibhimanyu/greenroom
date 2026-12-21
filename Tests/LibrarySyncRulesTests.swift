@@ -116,6 +116,8 @@ final class LibrarySyncRulesTests: XCTestCase {
         XCTAssertEqual(R.autoUpload(input { $0.setting = false }), .never)
         XCTAssertEqual(R.autoUpload(input { $0.connected = false }), .never)
         XCTAssertEqual(R.autoUpload(input { $0.alreadyInCloud = true }), .never)
+        XCTAssertEqual(R.autoUpload(input { $0.hasRecording = false }), .never)
+        XCTAssertEqual(R.autoUpload(input { $0.hasRecording = false; $0.onPower = false }), .never)
         XCTAssertEqual(R.autoUpload(input { $0.recording = true; $0.onPower = false }), .wait("Waiting for the recording to stop"))
         XCTAssertEqual(R.autoUpload(input { $0.onPower = false }), .wait("Waiting for power"))
         XCTAssertEqual(R.autoUpload(input { $0.onWiFi = false }), .wait("Waiting for Wi-Fi"))

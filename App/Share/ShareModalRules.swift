@@ -285,6 +285,8 @@ enum ShareModalRules {
     // MARK: Save to cloud
 
     static func cloudUploadLine(fraction: Double) -> String { "Saving to your cloud \(Int(min(max(fraction, 0), 1) * 100))%" }
+    /// A session that ended with nothing recorded: no YouTube, no cloud copy, no share.
+    static let noRecordingLine = "This session has no recording."
     static let cloudDoneLine = "In your cloud. Only you can open it."
 }
 
@@ -324,7 +326,7 @@ enum ShareOptionRules {
                                    symbol: "play.rectangle.fill", state: .available)
             var c = base
             switch youtube {
-            case .noVideo: c.state = .unavailable("This session has no recording.")
+            case .noVideo: c.state = .unavailable(ShareModalRules.noRecordingLine)
             case .available: break
             case .uploading: c.state = .busy("Uploading\u{2026}", fraction: nil)
             case .uploaded: c.state = .done("On YouTube")
@@ -353,6 +355,9 @@ enum ShareOptionRules {
         // Someone else's session (W150): no copy of it goes to this person's own cloud; Share only if they can edit; never "Save to cloud".
         if cloud.sharedWithMe && !cloud.isOwner { return CloudRules.shareRoute(cloud) == .onward ? [yt, sh] : [yt] }
         if sharedWith > 0 { sh.title = "Share with more people\u{2026}"; sh.state = .done("Shared with \(ShareAgoRules.people(sharedWith))") }
+        if youtube == .noVideo {
+            cl.state = .unavailable(ShareModalRules.noRecordingLine); sh.state = .unavailable(ShareModalRules.noRecordingLine)
+        }
         return [yt, cl, sh]
     }
 }

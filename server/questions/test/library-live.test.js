@@ -232,3 +232,25 @@ test('LT25: the owner closes an open row of its own with the Mac\'s end time; no
   assert.equal(Number(backend.tables.LibSession[0].ended), T0 + 3_000_000); assert.deepEqual(ended, [SKEY]);
   assert.equal((await call(ADA, id, { ended: T0 + 4_000_000 })).body.already, true);
 });
+
+test('a session that ended with no take is `recorded: false` in the list; a take, or a live session, is not', async () => {
+  const rec = (seq, kind, at) => ({ seq: String(seq), eid: 'r' + seq, kind, at, take_ms: 0, take_no: 1, data: {}, by: { id: 'host' } });
+  const quiet = setup({ events: [{ seq: '1', eid: 'e1', kind: 'question', at: T0 + 1000, take_ms: 0, take_no: 0, data: { qid: 'q1' }, by: { id: 'audience' } }] });
+  await quiet.start(ADA, { ended: T0 + 600_000 });
+  const row = (await quiet.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.equal(row.recorded, false);
+  const taken = setup({ events: [rec(1, 'rec.start', T0 + 1000), rec(2, 'rec.stop', T0 + 9000)] });
+  await taken.start(ADA, { ended: T0 + 600_000 });
+  assert.equal((await taken.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0].recorded, undefined);
+  const open = setup({ events: [] });
+  await open.start(ADA);
+  assert.equal((await open.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0].recorded, undefined);
+  // A committed cloud copy that holds no video (length 0) is not a cloud copy: recorded:false wins, no `cloud` on the row.
+  const id = (await quiet.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0].id;
+  quiet.backend.tables.LibPackage = [{ id: '501', session: id, owner_id: '1', folder_id: 'F', state: 'ready', committed: 1, size: 2000, length_s: 0, pkg_key: 'k' }];
+  const withPkg = (await quiet.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.equal(withPkg.recorded, false); assert.equal(withPkg.cloud, undefined); assert.equal(withPkg.hasPackage, false);
+  quiet.backend.tables.LibPackage[0].length_s = 600;
+  const withVideo = (await quiet.call(ADA, 'GET', '/api/library/sessions')).body.sessions[0];
+  assert.equal(withVideo.recorded, undefined); assert.ok(withVideo.cloud);
+});

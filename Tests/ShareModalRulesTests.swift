@@ -88,8 +88,8 @@ final class ShareModalRulesTests: XCTestCase {
         s = CloudStatus(); s.inCloud = true
         c = ShareOptionRules.choices(youtube: .noVideo, cloud: s, busy: false, sharedWith: 2)
         XCTAssertEqual(c[0].state, .unavailable("This session has no recording."))
-        XCTAssertEqual(c[1].state, .done(ShareModalRules.cloudDoneLine))
-        XCTAssertEqual(c[2].state, .done("Shared with 2 people"))
+        XCTAssertEqual(c[1].state, .unavailable(ShareModalRules.noRecordingLine))   // nothing recorded: no cloud copy, even if a stale one is listed
+        XCTAssertEqual(c[2].state, .unavailable(ShareModalRules.noRecordingLine))
         c = ShareOptionRules.choices(youtube: .available, cloud: CloudStatus(), busy: true, sharedWith: 0)
         XCTAssertEqual(c[1].state, .unavailable(CloudRules.busyReason))
         for ch in c { XCTAssertFalse((ch.title + ch.blurb).lowercased().contains("leaves")) }

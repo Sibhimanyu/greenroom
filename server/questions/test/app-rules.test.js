@@ -901,3 +901,12 @@ test('I44 a scheduled session lists crew and presenters apart', () => {
   assert.deepEqual(g.presenters.map((i) => i.id), [2]);
   assert.deepEqual(R.splitInvites(undefined), { crew: [], presenters: [] });
 });
+
+test('not recorded: an ended session with recorded:false has the words, no cloud info, and a live one keeps its own', () => {
+  const s = { mine: true, ended: 5, started: 1, recorded: false, cloud: { versions: 2, ready: true, state: 'ready' } };
+  assert.equal(R.NOT_RECORDED, 'Not recorded');
+  assert.equal(R.notRecorded(s), true);
+  assert.equal(R.cloudInfo(s), null);
+  assert.equal(R.notRecorded({ ...s, recorded: undefined }), false);
+  assert.equal(R.notRecorded({ ...s, open: true, ended: 0 }), false);
+});

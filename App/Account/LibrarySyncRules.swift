@@ -209,6 +209,8 @@ enum LibrarySyncRules {
         var connected: Bool
         var isOwnSession: Bool
         var alreadyInCloud: Bool
+        /// The folder holds a video or a take. A session that ended with nothing recorded is never uploaded as a cloud copy.
+        var hasRecording = true
         var recording: Bool
         var onPower: Bool
         var onWiFi: Bool
@@ -231,7 +233,7 @@ enum LibrarySyncRules {
     static func autoUploadOn(stored: Bool?) -> Bool { stored ?? true }
 
     static func autoUpload(_ i: AutoUploadInput) -> AutoUploadDecision {
-        guard i.setting, i.signedIn, i.connected, i.isOwnSession, !i.alreadyInCloud else { return .never }
+        guard i.setting, i.signedIn, i.connected, i.isOwnSession, !i.alreadyInCloud, i.hasRecording else { return .never }
         if i.recording { return .wait("Waiting for the recording to stop") }
         if !i.onPower { return .wait("Waiting for power") }
         if !i.onWiFi { return .wait("Waiting for Wi-Fi") }

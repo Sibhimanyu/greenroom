@@ -327,7 +327,8 @@
     const chips = el("div", { class: "chips" });
     if (s.noteCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.noteCount, "piece of feedback", "pieces of feedback") }, icon("note"), String(s.noteCount), el("span", { class: "sr" }, s.noteCount === 1 ? " piece of feedback" : " pieces of feedback")));
     if (s.questionCount !== undefined) chips.append(el("span", { class: "chip", title: R.plural(s.questionCount, "question") }, icon("help"), String(s.questionCount), el("span", { class: "sr" }, s.questionCount === 1 ? " question" : " questions")));
-    if (s.hasPackage) chips.append(el("span", { class: "badge" }, s.canEdit ? "Can edit" : "Can view"));
+    if (R.notRecorded(s)) chips.append(el("span", { class: "chip" }, R.NOT_RECORDED));
+    if (s.hasPackage && !R.notRecorded(s)) chips.append(el("span", { class: "badge" }, s.canEdit ? "Can edit" : "Can view"));
     if (s.cloud) chips.append(Shell.cloudBadge(s));
     const people = [{ name: s.owner && s.owner.name }].concat(s.crew || []);
     return el("a", { class: "scard", href: "/app/session/?id=" + encodeURIComponent(s.id) }, thumb,

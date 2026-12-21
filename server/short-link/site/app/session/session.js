@@ -827,6 +827,15 @@
       sec.start();
     }
     const left = el("div", { class: "left" }, videoPanel());
+    // Sections are authored on the Mac. Show their recording-relative times here
+    // without implying that the web viewer can edit or remap them.
+    const sectionRows = R.sectionList(d);
+    if (sectionRows.length || d.session.open) {
+      const strip = el("section", { class: "section-strip", "aria-label": "Sections" }, el("h2", null, "Sections"));
+      if (sectionRows.length) strip.append(el("div", { class: "section-strip-list" }, ...sectionRows.map((s) => el("div", { class: "section-tile" }, el("b", null, s.name), el("span", null, "Recording " + s.takeNo + " · " + R.clock(s.startMs / 1000))))));
+      else strip.append(el("p", { class: "muted" }, "Starts when recording starts"));
+      left.append(strip);
+    }
     // No timeline strip under the video (2026-12-20): it read as an editor. The lists on the right still jump the video.
     if (d.session.cloud && !R.viewerScope(d)) left.append(cloudPanel());
     if (d.session.cloud && R.isReady(d.session) && !R.viewerScope(d)) left.append(rendersPanel(), versionsPanel());
@@ -837,6 +846,7 @@
   async function start() {
     ctx = await Sh.boot({ page: "session", titled: true, title: "Session" });
     const c = ctx.content;
+    c.classList.add("session-page");
     if (!id || !/^m?[0-9]{1,24}$/.test(id)) { c.append(Sh.empty("link", "That session link is not complete", "Open the session from your list.", el("a", { class: "btn primary", href: "/app/sessions/" }, "Go to Sessions"))); return; }
     c.append(el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
     const r = await S.api("/api/library/sessions/" + encodeURIComponent(id));

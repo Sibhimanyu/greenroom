@@ -321,6 +321,7 @@
     cool(btn, 900);
     fly(emoji, btn);
     reactSay('Sent ' + emoji);
+    if (demo) return; // The review state never sends a reaction to a live room.
     var asked = code;
     api('POST', '/questions/' + asked + '/react', { emoji: emoji, device: DEVICE }).then(function (r) {
       if (code !== asked) return;

@@ -290,3 +290,5 @@ h1 { font-size: clamp(30px,4vw,48px); font-weight: 560; letter-spacing: -.035em;
 .vote { border-radius: 14px; }
 @media(max-width: 960px) { .question-columns { grid-template-columns: 340px minmax(0,1fr); gap: 20px; } }
 @media(max-width: 760px) { .top { min-height: 56px; padding: 0 16px; } main { padding: 16px 16px 36px; } .question-columns { grid-template-columns: 1fr; gap: 14px; margin-top: 14px; } .react-row { grid-template-columns: repeat(6,minmax(0,1fr)); } }
+#list .vote { order: -1; }
+#list .vote[aria-pressed="true"] { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }

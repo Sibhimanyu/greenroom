@@ -707,7 +707,7 @@ a.up-name:hover { text-decoration: underline; }
   color-scheme: light;
   --bg: #fff; --soft: #fff; --soft2: #F5F2EC; --band: #F7F2EA;
   --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2;
-  --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A;
+  --honey: #EBC183; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A;
   --deep: var(--brand-deep); --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --lime-tint: #EEF6DC;
   --warn-bg: #FEF6E7; --warn-text: var(--net-text); --danger: #B42318; --danger-bg: #FEF3F2; --danger-line: #F1B3AC;
   --scrim: rgba(30,20,10,.32); --shadow: 0 24px 48px -28px rgba(92,54,22,.38), 0 0 0 1px rgba(120,80,40,.08);
@@ -809,7 +809,7 @@ dialog, dialog.sharedlg { border-radius: 28px; }
 .home-welcome .hello { margin: 12px 0 10px; max-width: 12ch; font-size: clamp(36px,4.6vw,60px); line-height: 1; }
 .home-welcome p { margin: 0; font-size: 17px; } .home-eyebrow { font-size: 13px; }
 .home-mobile-hello { display: none; }
-.home-hero .join { display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 18px; margin: 0; padding: 30px; border-radius: 32px; }
+.home-hero .join { background: var(--honey); display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 18px; margin: 0; padding: 30px; border-radius: 32px; }
 .home-hero .join h2 { font-size: 32px; font-weight: 560; }
 .home-hero .joinform { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .home-hero .boxes { width: 100%; }

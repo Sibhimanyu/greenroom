@@ -55,7 +55,7 @@
     const first = R.firstName(me.name, me.email);
     const greeting = R.greeting(new Date(now).getHours(), first);
     const lives = el("section", { class: "home-lives", "aria-label": "Live now" });
-    const hero = el("div", { class: "home-hero" }, el("div", { class: "home-welcome" }, el("img", { src: "/app/img/talk-wide.webp", alt: "" }), el("div", null, el("span", { class: "home-eyebrow" }, "Your Greenroom"), el("h2", { class: "hello" }, greeting), el("p", null, "Here is what is happening in your Greenroom."))), joinCard());
+    const hero = el("div", { class: "home-hero" }, el("div", { class: "home-welcome" }, el("img", { src: "/app/img/p1-hero.webp", alt: "" }), el("div", null, el("span", { class: "home-eyebrow" }, "Your Greenroom"), el("h2", { class: "hello" }, greeting), el("p", null, "Here is what is happening in your Greenroom."))), joinCard());
     c.classList.add("home-page");
     c.append(el("h2", { class: "home-mobile-hello" }, greeting), lives, hero);
     const body = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading sessions" }));

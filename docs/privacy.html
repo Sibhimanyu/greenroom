@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Greenroom privacy policy</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="What data Greenroom handles, where it goes, how long it is kept, and how to delete it. Plain words. Effective 2026-11-20.">
+<meta name="description" content="What data Greenroom handles, where it goes, how long it is kept, and how to delete it. Plain words. Effective 2026-11-20. Updated 2026-12-21.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Greenroom">
 <meta property="og:title" content="Greenroom privacy policy">
@@ -269,14 +269,14 @@
 <section>
 <div class="wrap narrow policy">
 
-<p class="meta">Effective 2026-11-20. Greenroom is free and open source: <a class="underline" href="https://github.com/Sibhimanyu/greenroom">the code is on GitHub</a>, so you can check any claim here. For a diagram of every network call, see <a class="underline" href="how-it-works.html#data">Privacy &amp; safety</a>.</p>
+<p class="meta">Effective 2026-11-20. Updated 21 December 2026. Greenroom is free and open source: <a class="underline" href="https://github.com/Sibhimanyu/greenroom">the code is on GitHub</a>, so you can check any claim here. For a diagram of every network call, see <a class="underline" href="how-it-works.html#data">Privacy &amp; safety</a>.</p>
 
 <h2>Who this covers</h2>
 <p>This policy covers the Greenroom app for macOS and the small signing service it uses when you sign in with Zoom. Greenroom is published by Sibhimanyu G, an individual developer. Contact: sibhi.gv@gmail.com.</p>
 
 <h2>The short version</h2>
 <ul>
-  <li>Recordings, transcripts, notes and clips are written to a folder on your Mac. Greenroom does not upload them anywhere unless you turn on YouTube upload or your own agent.</li>
+  <li>Recordings, transcripts, notes and clips are written to a folder on your Mac. Greenroom does not upload them anywhere unless you turn on YouTube upload or your own agent. If you sign in to a Greenroom account on the website and connect YouTube there, the upload runs on our server instead, as described under YouTube uploads.</li>
   <li>Greenroom has no accounts and no database of its own. We hold no profile of you.</li>
   <li>When you sign in with Zoom, one small server checks that you are a real Zoom user. It keeps nothing.</li>
   <li>Greenroom sends no usage analytics and no crash reports.</li>
@@ -294,7 +294,7 @@
     <tr><td>Recordings, transcripts, notes, stills, clips</td><td>A folder per session in <span class="mono">~/Documents/Greenroom</span> on your Mac.</td><td>So you can review, edit and analyse a class later.</td></tr>
     <tr><td>Meeting audio, video, chat</td><td>Zoom's servers, through Zoom's own Meeting SDK that runs inside Greenroom. Same as using Zoom directly.</td><td>It is the meeting.</td></tr>
     <tr><td>Reports you send</td><td>Heresay, only when you press the Report button and send one.</td><td>So you can tell us what is broken or confusing.</td></tr>
-    <tr><td>YouTube uploads</td><td>Your own YouTube channel, only if you connect it and choose to upload.</td><td>To publish a recording you chose.</td></tr>
+    <tr><td>YouTube uploads</td><td>Your own YouTube channel, only if you connect it and choose to upload. If you connect YouTube from your Greenroom account on the website, the sign-in token is kept encrypted on Greenroom's server (Zoho Catalyst), tied to your account, and a short record of each upload is kept there too.</td><td>To publish a recording you chose.</td></tr>
     <tr><td>Cues search phrases</td><td>Public lookup services, only if Cues is on.</td><td>To make a link card for a book, topic or video you named.</td></tr>
   </tbody>
 </table>
@@ -329,7 +329,10 @@
 <p>The report also carries technical details Greenroom adds: app version, macOS version, device model, language, time zone, light or dark theme, network type, window and screen size, the screen you were on, and how long the app had been running. You can leave "Attach what happened" on or off; when on, it adds a short trail of screens and buttons you clicked (never what you typed) and the app's own error messages. No screenshots or recordings are attached. Crashes are not sent automatically: one waits on your Mac and goes with a report only if you send one. Greenroom does not tell Heresay who you are, and you can type a name or email in the report if you want a reply.</p>
 
 <h2>YouTube uploads</h2>
-<p>Off by default. If you connect a Google account and choose "ask" or "upload automatically", a finished recording is uploaded over HTTPS to your own channel, unlisted or private as you chose. The recording shows your shared screen and has your voice, and it may show or include other people in the class. Greenroom keeps a refresh token locally, on your Mac, in its app settings. Disconnect revokes it at Google.</p>
+<p>Off by default. In the Mac app, if you connect a Google account and choose "ask" or "upload automatically", a finished recording is uploaded over HTTPS to your own channel, unlisted or private as you chose. The recording shows your shared screen and has your voice, and it may show or include other people in the class. Greenroom keeps a refresh token locally, on your Mac, in its app settings. Disconnect revokes it at Google.</p>
+<p>You can also sign in to a Greenroom account on the website (with Zoho or Google) and connect YouTube from the Account page. Google asks you to allow the YouTube scope <span class="mono">youtube.force-ssl</span>, which lets Greenroom upload videos to your channel and later rename or delete them. Greenroom's server keeps the resulting refresh token encrypted (AES-256-GCM), tied to your account and that channel. When you choose to upload, the server reads the recording from your own Zoho WorkDrive copy and sends it to your channel. Only the video file and the title, description, visibility and "made for kids" answer you chose are sent. Disconnect on the Account page deletes the token and revokes it at Google.</p>
+<p>For each upload the server keeps a job record: the channel ID and name, the title, visibility, "made for kids" answer, the status, the YouTube video ID, and any error message. It does not keep the video. Greenroom does not delete these records automatically.</p>
+<p>Greenroom's use and transfer of information received from Google APIs adheres to the <a class="underline" href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. By using YouTube upload you are also using YouTube API Services, so <a class="underline" href="https://www.youtube.com/t/terms">YouTube's Terms of Service</a> and <a class="underline" href="https://policies.google.com/privacy">Google's Privacy Policy</a> apply. You can remove Greenroom's access at any time at <a class="underline" href="https://security.google.com/settings/security/permissions">Google's permissions page</a>.</p>
 
 <h2>Cues lookups</h2>
 <p>Off by default. When Cues is on and someone names a book, a topic or a video, Greenroom sends only the short search phrase (a few words, such as a title) to Google Books, Open Library, Wikipedia, Wikiquote or YouTube. It never sends audio or the transcript. A phrase that matches a name in the meeting is dropped first, except inside a quotation. The phrase and the service it went to are written to a local log on your Mac.</p>
@@ -356,12 +359,12 @@
 <ul>
   <li><strong>Sign out of Zoom:</strong> Settings, Zoom, Sign out. Greenroom asks Zoom to revoke the sign-in and removes your profile and the Keychain token from your Mac. If Zoom cannot be reached, it still removes them locally, and you can remove the app yourself in Zoom: Apps, Manage, Added Apps.</li>
   <li><strong>Your recordings and transcripts:</strong> delete the session folder in <span class="mono">~/Documents/Greenroom</span>, or delete it from Sessions in the app.</li>
-  <li><strong>YouTube:</strong> Settings, YouTube, Disconnect. Videos already uploaded stay on your channel until you delete them there.</li>
+  <li><strong>YouTube:</strong> in the Mac app, Settings, YouTube, Disconnect. On the website, Account, YouTube, Disconnect. Either way, the token is revoked at Google. Videos already uploaded stay on your channel until you delete them there.</li>
   <li><strong>Everything:</strong> delete the app and its settings. The settings are in <span class="mono">~/Library/Preferences</span> and <span class="mono">~/Library/Application Support/Greenroom</span>.</li>
 </ul>
 
 <h2>Security</h2>
-<p>Network calls use HTTPS. The signing service talks to Zoom over HTTPS and holds its secret as a hosting secret, not in the code. Updates are signed and checked against a key inside the app. Your keys and sign-in tokens (Zoom and YouTube) are stored in your Mac's Keychain and are never sent anywhere except to Zoom or Google. Other local data sits in the app's settings and session folders on your Mac and is not encrypted by Greenroom, so keep your Mac account protected (FileVault and a login password). The signing service accepts TLS 1.2 and 1.3.</p>
+<p>Network calls use HTTPS. The signing service talks to Zoom over HTTPS and holds its secret as a hosting secret, not in the code. Updates are signed and checked against a key inside the app. Your keys and sign-in tokens (Zoom and YouTube) are stored in your Mac's Keychain and are never sent anywhere except to Zoom or Google. A YouTube token connected on the website is kept encrypted on our server instead. Other local data sits in the app's settings and session folders on your Mac and is not encrypted by Greenroom, so keep your Mac account protected (FileVault and a login password). The signing service accepts TLS 1.2 and 1.3.</p>
 <p>Found a security problem? Write to sibhi.gv@gmail.com or use the Report button.</p>
 
 <h2>Children and schools</h2>

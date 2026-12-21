@@ -158,7 +158,7 @@ body{background:var(--paper)}
       <a href="#"><span class="av sm a6">AP</span><b style="font-weight:620">Arjun P</b><span class="ud" aria-label="Unread"></span></a>
       <a href="#"><span class="av sm a5">DN</span>Divya N<em>Moderator</em></a>
     </div>
-    <div class="mecard"><span class="av a3">RK</span><div><b>Ravi K</b><span class="tiny">Operator · <a href="#" style="text-decoration:underline">App feedback</a></span></div></div>
+    <div class="mecard"><span class="av a3">RK</span><div><b>Ravi K</b><span class="tiny">Operator · <button type="button" class="fbk" data-heresay-open style="min-height:32px;padding:0 6px"><span data-heresay-mark></span>App feedback</button></span></div></div>
   </aside>
 
   <main class="main">
@@ -170,14 +170,14 @@ body{background:var(--paper)}
         <button class="btn sm icon hide-s" aria-pressed="false" aria-label="Show the live preview" title="Live preview"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button>
         <span class="macph" title="Mac connected"><span class="dot"></span>Mac</span>
         <div class="air pos">
-          <span class="st"><span class="dot live"></span>Recording <s>12:04</s></span>
-          <button><svg class="ic s" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
+          <a class="st" href="#rec" aria-label="Recording 12:04, go to recording controls"><span class="dot live"></span>Recording <s>12:04</s></a>
+          <button type="button"><svg class="ic s" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
           <button class="ic-only" data-menu="airmenu" aria-label="More recording controls"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
           <div class="menu" id="airmenu" style="color:var(--ink)">
             <button><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Start new section <kbd style="margin-left:auto">S</kbd></button>
             <button><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg>Clip last 2 min</button>
             <hr>
-            <button style="color:var(--live)"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop recording…</button>
+            <button type="button" style="color:var(--live)" data-open="dlg-stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop recording…</button>
           </div>
         </div>
       </div>
@@ -216,9 +216,19 @@ body{background:var(--paper)}
     println!(<u>"{}"</u>, r);
 }                   <u>// r ends here</u></pre>
             </div>
-            <div class="bubble"><img src="img/cam.jpg" alt="Camera: Priya presenting"></div>
+            <div class="bubble"><img src="img/cam.webp" width="240" height="240" decoding="async" loading="lazy" alt="Camera: Priya presenting"></div>
           </div>
           <div class="prog-f"><span>Layout: Screen and you</span><span>·</span><span>Showing Priya's screen</span></div>
+        </section>
+
+        <section class="recpanel" id="rec" aria-labelledby="rec-h">
+          <div class="rh" id="rec-h"><span class="dot live"></span>Recording <s>12:04</s><span class="tiny" style="margin-left:auto;font-weight:500">Section: Opening</span></div>
+          <div class="rg">
+            <button class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
+            <button class="btn red-o" type="button" data-open="dlg-stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop…</button>
+            <button class="btn" type="button">New section</button>
+            <button class="btn" type="button">Clip last 2 min</button>
+          </div>
         </section>
 
         <div class="trio">
@@ -239,25 +249,27 @@ body{background:var(--paper)}
           </section>
         </div>
 
-        <section class="blk" aria-labelledby="lay-h">
-          <div class="blk-h"><h3 id="lay-h">Layout</h3><span class="tiny">Press and hold to switch</span></div>
+        <section class="blk" aria-labelledby="lay-h" data-take-group data-take-done="Layout switched to ">
+          <div class="blk-h"><h3 id="lay-h">Layout</h3><span class="tiny">Pick one, then Switch now</span></div>
           <div class="lays">
-            <button class="lay" aria-pressed="false"><span class="mini"><i style="inset:12%"></i></span>Screen only</button>
-            <button class="lay" aria-pressed="true"><span class="mini"><i style="inset:12%"></i><u style="right:8%;bottom:10%;width:24%;height:38%"></u></span><span class="tick">Screen and you<svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg></span></button>
-            <button class="lay" aria-pressed="false"><span class="mini"><i style="left:8%;top:18%;width:56%;bottom:18%"></i><u style="right:8%;top:22%;width:26%;bottom:22%;border-radius:8px"></u></span>Side by side</button>
-            <button class="lay" aria-pressed="false"><span class="mini"><i style="inset:12%"></i><u style="right:10%;bottom:0;width:30%;height:60%;border-radius:40% 40% 0 0"></u></span>Cut-out</button>
-            <button class="lay" aria-pressed="false"><span class="mini"><u style="inset:12% 28%;border-radius:12px"></u></span>Just you</button>
+            <button class="lay" type="button" aria-pressed="false" data-take="Screen only"><span class="mini"><i style="inset:12%"></i></span>Screen only</button>
+            <button class="lay" type="button" aria-pressed="true" data-take="Screen and you"><span class="mini"><i style="inset:12%"></i><u style="right:8%;bottom:10%;width:24%;height:38%"></u></span><span class="tick">Screen and you<svg class="ic s" aria-hidden="true"><use href="#i-check"/></svg></span></button>
+            <button class="lay" type="button" aria-pressed="false" data-take="Side by side"><span class="mini"><i style="left:8%;top:18%;width:56%;bottom:18%"></i><u style="right:8%;top:22%;width:26%;bottom:22%;border-radius:8px"></u></span>Side by side</button>
+            <button class="lay" type="button" aria-pressed="false" data-take="Cut-out"><span class="mini"><i style="inset:12%"></i><u style="right:10%;bottom:0;width:30%;height:60%;border-radius:40% 40% 0 0"></u></span>Cut-out</button>
+            <button class="lay" type="button" aria-pressed="false" data-take="Just you"><span class="mini"><u style="inset:12% 28%;border-radius:12px"></u></span>Just you</button>
           </div>
+          <div class="take" hidden><span>Next: <b>Side by side</b>. The room screen and the recording change when you switch.</span><button class="btn sm ghost" type="button" data-take-cancel>Cancel</button><button class="btn sm primary" type="button" data-take-go>Switch now</button></div>
         </section>
 
-        <section class="blk" aria-labelledby="on-h">
-          <div class="blk-h"><h3 id="on-h">On screen</h3><span class="tiny">What fills the picture</span></div>
+        <section class="blk" aria-labelledby="on-h" data-take-group data-take-done="Now showing ">
+          <div class="blk-h"><h3 id="on-h">On screen</h3><span class="tiny">Pick what fills the picture, then Show now</span></div>
           <div class="ons">
-            <div class="on" style="box-shadow:inset 0 0 0 2px var(--deep),var(--shadow-s)"><div class="th"><div class="slide" style="padding:8%"><small style="font-size:8px">LESSON 4</small><h3 style="font-size:12px;margin:3px 0 0">Borrowing, step by step</h3></div><span class="chip live"><span class="dot live"></span>Showing</span></div><div class="lb"><div><b>Priya's screen</b><small>Live from the presenter</small></div></div></div>
-            <div class="on"><div class="th t-honey" style="display:grid;place-items:center;font-weight:620;color:var(--ink)">Welcome</div><div class="lb"><div><b>Welcome</b><small>Slide</small></div><button class="btn xs ghost icon" aria-label="More for Welcome"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></div>
-            <div class="on"><div class="th t-sage" style="display:grid;place-items:center;font-weight:620;color:var(--ink)">Agenda</div><div class="lb"><div><b>Agenda</b><small>Slide</small></div><button class="btn xs ghost icon" aria-label="More for Agenda"><svg class="ic s" aria-hidden="true"><use href="#i-more"/></svg></button></div></div>
+            <div class="on" style="box-shadow:inset 0 0 0 2px var(--deep),var(--shadow-s)"><div class="th" data-take="Priya's screen" aria-pressed="true"><div class="slide" style="padding:8%"><small style="font-size:8px">LESSON 4</small><h3 style="font-size:12px;margin:3px 0 0">Borrowing, step by step</h3></div><span class="chip live"><span class="dot live"></span>Showing</span></div><div class="lb"><div><b>Priya's screen</b><small>Live from the presenter</small></div></div></div>
+            <div class="on" data-undo-item><button type="button" class="th t-honey" data-take="Welcome" aria-pressed="false" aria-label="Pick Welcome" style="display:grid;place-items:center;font:inherit;font-weight:620;color:var(--ink);border:0;width:100%;cursor:pointer">Welcome</button><div class="lb"><div><b>Welcome</b><small>Slide</small></div><button class="btn xs ghost icon" type="button" data-undo="Welcome removed from the slides" aria-label="Remove Welcome" title="Remove"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg></button></div></div>
+            <div class="on" data-undo-item><button type="button" class="th t-sage" data-take="Agenda" aria-pressed="false" aria-label="Pick Agenda" style="display:grid;place-items:center;font:inherit;font-weight:620;color:var(--ink);border:0;width:100%;cursor:pointer">Agenda</button><div class="lb"><div><b>Agenda</b><small>Slide</small></div><button class="btn xs ghost icon" type="button" data-undo="Agenda removed from the slides" aria-label="Remove Agenda" title="Remove"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg></button></div></div>
             <button class="add"><svg class="ic l" aria-hidden="true"><use href="#i-plus"/></svg>Add slide<span class="tiny">Photo, PDF or paste</span></button>
           </div>
+          <div class="take" hidden><span>Next: <b>Agenda</b>. It replaces what the room sees now.</span><button class="btn sm ghost" type="button" data-take-cancel>Cancel</button><button class="btn sm primary" type="button" data-take-go>Show now</button></div>
         </section>
       </div>
 
@@ -265,7 +277,7 @@ body{background:var(--paper)}
         <section class="rs">
           <h3><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Presenter</h3>
           <div class="pres"><span class="ic-b"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg></span><div style="flex:1"><b style="display:block;font-size:14px">Priya's MacBook</b><span class="tiny">Presenting on the room screen</span></div><span class="chip white">In the recording</span></div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm">Stop presenting</button><button class="btn sm ghost danger">Remove…</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" data-open="dlg-stoppres">Stop presenting…</button><button class="btn sm ghost danger" type="button" data-open="dlg-remove">Remove…</button></div>
           <button class="btn sm" style="width:100%"><svg class="ic s" aria-hidden="true"><use href="#i-qr"/></svg>Add a presenter</button>
         </section>
         <section class="rs">
@@ -296,7 +308,27 @@ body{background:var(--paper)}
         </section>
       </aside>
     </div>
-  </main>
+    <p class="fbk-ph"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></p>
+</main>
+<div class="scrim cf" id="dlg-stop"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-stop-t">
+  <div class="dh"><h2 class="h2" id="dlg-stop-t">Stop recording?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">The recording stops and is saved. You can start a new one after.</p>
+  <div class="df"><button class="btn" type="button" data-close autofocus>Keep recording</button><button class="btn red" type="button" data-close>Stop recording</button></div>
+  <p class="kb">Enter confirms the focused button. Esc cancels.</p>
+</div></div>
+<div class="scrim cf" id="dlg-stoppres"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-stoppres-t">
+  <div class="dh"><h2 class="h2" id="dlg-stoppres-t">Stop Priya presenting?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">Priya's screen leaves the room screen and the recording. She can present again from her MacBook.</p>
+  <div class="df"><button class="btn" type="button" data-close autofocus>Keep presenting</button><button class="btn red" type="button" data-close>Stop presenting</button></div>
+  <p class="kb">Enter confirms the focused button. Esc cancels.</p>
+</div></div>
+<div class="scrim cf" id="dlg-remove"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-remove-t">
+  <div class="dh"><h2 class="h2" id="dlg-remove-t">Remove Priya's MacBook?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">It is disconnected from this session. To present again, Priya has to join with the code.</p>
+  <div class="df"><button class="btn" type="button" data-close autofocus>Cancel</button><button class="btn red" type="button" data-close>Remove</button></div>
+  <p class="kb">Enter confirms the focused button. Esc cancels.</p>
+</div></div>
+
 </div>
 <script>
 document.querySelectorAll('[data-ctab]').forEach(function(b){b.addEventListener('click',function(){

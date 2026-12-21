@@ -198,3 +198,53 @@ kbd{font:600 11px/1 'Mona Sans';padding:4px 6px;border-radius:6px;background:#ff
 .livebar{display:flex;align-items:center;gap:14px;padding:12px 12px 12px 18px;border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.35),var(--shadow-s)}
 .livebar b{font-weight:620}
 .livebar .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+/* ---------- round 4: Heresay, confirms, pick-then-switch ---------- */
+[data-heresay-mark]{display:inline-flex;width:17px;height:17px;flex:none}
+[data-heresay-mark] svg{width:100%;height:100%}
+.fbk{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 12px;border:0;border-radius:99px;background:none;color:var(--mute);font-size:13.5px;font-weight:560;cursor:pointer}
+.fbk:hover{background:var(--soft);color:var(--ink)}
+.fbk-ph{display:none;text-align:center;margin:28px 0 8px}
+@media(max-width:760px){.fbk-ph{display:block}}
+.top .fb{gap:7px;padding:0 12px 0 10px;color:var(--ink-2);font-size:13.5px}
+@media(max-width:1180px){.top .fb .fbt{display:none}.top .fb{width:40px;padding:0}}
+.gtoast{display:none;z-index:95}
+.btn.red{background:var(--live);color:#fff;box-shadow:none}
+.btn.red:hover{background:#b8241a}
+.btn.red-o{color:var(--live);box-shadow:inset 0 0 0 1.5px rgba(217,45,32,.45)}
+.dialog.confirm{width:min(440px,100%)}
+.dialog.confirm .hold-lead,.dialog.confirm .lead2{font-size:15.5px;color:var(--ink-2);line-height:1.45}
+.dialog.confirm .df{margin-top:20px}
+.dialog.confirm .kb{margin-top:12px;font-size:12px;color:var(--mute)}
+@media(max-width:860px){
+  .scrim.cf{align-items:center;padding:16px;background:rgba(30,20,10,.34);backdrop-filter:blur(3px)}
+  .scrim.cf .dialog,.dialog.confirm.st{height:auto;border-radius:24px;padding:22px 20px 18px;box-shadow:0 30px 70px -30px rgba(60,30,10,.6)}
+  .scrim.cf .dialog .dh,.dialog.confirm.st .dh{position:static;border:0;margin:0 0 6px;padding:0}
+  .scrim.cf .dialog .dh .btn.icon,.dialog.confirm.st .dh .btn.icon{display:none}
+  .dialog.confirm .df{flex-direction:column-reverse;gap:8px}
+  .dialog.confirm .df .btn{width:100%;height:50px;flex:none}
+  .dialog.confirm .kb{display:none}
+}
+.take{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 10px 10px 16px;border-radius:18px;background:var(--lime-soft);font-size:14px;color:var(--ink)}
+.take span{flex:1;min-width:150px}
+.take b{font-weight:650}
+.next{box-shadow:inset 0 0 0 2px var(--deep),0 0 0 4px rgba(120,192,0,.3)!important;position:relative}
+.next::after{content:"Next";position:absolute;top:8px;right:8px;font-size:11px;font-weight:650;color:#fff;background:var(--deep);border-radius:99px;padding:2px 8px}
+
+.gtoast .undo{margin-left:12px;border:0;background:none;color:var(--lime);font:inherit;font-weight:700;min-height:32px;padding:0 6px;cursor:pointer}
+/* phone crew: the top bar only shows recording status; controls live on Stage, under the picture */
+.recpanel{display:none}
+a.st{color:inherit;text-decoration:none}
+@media(max-width:760px){
+  .air>button,.air>.menu{display:none!important}
+  .air{padding:4px 2px}
+  .recpanel{display:block;margin:10px 0 14px;padding:14px;border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);scroll-margin-top:130px}
+  .recpanel .rh{display:flex;align-items:center;gap:8px;font-weight:650;font-size:15px;margin-bottom:12px}
+  .recpanel .rh s{text-decoration:none;font-variant-numeric:tabular-nums;font-weight:500;color:var(--mute)}
+  .recpanel .rg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .recpanel .rg .btn{height:48px;justify-content:center}
+  .recpanel .rg .wide{grid-column:1/-1}
+}
+
+/* images: never wider than their box; keep the ratio from width and height */
+:where(img){max-width:100%;height:auto}

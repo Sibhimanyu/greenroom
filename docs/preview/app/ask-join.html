@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join · Ask a question · Greenroom</title>
+<meta name="claude:search" content="A mock of the Greenroom audience join page as one responsive web page: enter the six-digit code, an optional name, or scan the QR code. Side by side on a computer, stacked on a phone. Sample data.">
+<link rel="stylesheet" href="gr.css">
+<style>
+body{background:linear-gradient(180deg,#fff,var(--sand) 520px)}
+.atop{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.atop .in{max-width:1160px;margin:0 auto;height:64px;padding:0 24px;display:flex;align-items:center;gap:12px}
+.atop .brand{margin-right:auto}
+.foot{max-width:1160px;margin:0 auto;padding:28px 24px 48px;display:flex;justify-content:center}
+@media(max-width:760px){.atop .in{height:56px;padding:0 16px}.foot{padding:20px 16px 36px}}
+
+.jw{max-width:1160px;margin:0 auto;padding:40px 24px 0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;align-items:center}
+.photo{position:relative;aspect-ratio:4/3.4;border-radius:36px;overflow:hidden;background:var(--wheat)}
+.photo img{width:100%;height:100%;object-fit:cover;display:block}
+.jf{max-width:440px}
+.jf h1{font-size:clamp(32px,4.2vw,52px);line-height:1.02;letter-spacing:-.035em;font-weight:560;margin:10px 0 8px}
+.jf .code{gap:8px;margin:24px 0 18px}
+.jf .code input{width:100%;height:60px;font-size:26px;border-radius:14px}
+.wide{width:100%;height:52px;font-size:15.5px;justify-content:center}
+.or{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:13px;margin:16px 0}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.err{color:var(--live);font-size:13.5px;margin-top:-8px}
+@media(max-width:760px){
+  .jw{grid-template-columns:1fr;gap:18px;padding:12px 16px 0}
+  .photo{aspect-ratio:16/10;border-radius:26px}
+  .jf .code input{height:54px;font-size:24px}
+}
+</style>
+</head>
+<body>
+<script src="gr.js"></script>
+<header class="atop"><div class="in"><a class="brand" href="code.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a></div></header>
+<main class="jw">
+  <div class="photo"><img src="img/p5-640.webp" srcset="img/p5-640.webp 640w, img/p5.webp 1200w" sizes="(max-width:760px) 100vw, 60vw" width="1200" height="674" decoding="async" fetchpriority="high" alt=""></div>
+  <form class="jf" onsubmit="location.href='ask.html';return false">
+    <span class="eyebrow">Live questions</span>
+    <h1>Ask the speaker a question</h1>
+    <p class="lead" style="font-size:17px">Enter the code on the screen.</p>
+    <fieldset style="border:0;padding:0;margin:0"><legend class="sr">Six-digit code</legend>
+      <div class="code">
+        <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1" maxlength="1" value="4">
+        <input inputmode="numeric" aria-label="Digit 2" maxlength="1" value="8">
+        <input inputmode="numeric" aria-label="Digit 3" maxlength="1" value="3">
+        <input inputmode="numeric" aria-label="Digit 4" maxlength="1" value="9">
+        <input inputmode="numeric" aria-label="Digit 5" maxlength="1">
+        <input inputmode="numeric" aria-label="Digit 6" maxlength="1">
+      </div>
+    </fieldset>
+    <p class="err" hidden>The code has six digits.</p>
+    <div class="field"><label for="nm">Your name <span style="font-weight:500;color:var(--mute)">optional</span></label><input id="nm" class="input" maxlength="40" placeholder="So the speaker knows who asked" value="Neha" autocomplete="name"></div>
+    <button class="btn primary wide" style="margin-top:16px" type="submit">Join</button>
+    <div class="or">or</div>
+    <button class="btn wide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-qr"/></svg>Scan QR code</button>
+    <p class="tiny" style="margin-top:10px;text-align:center">Shown only when this browser can use a camera.</p>
+  </form>
+</main>
+<footer class="foot"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></footer>
+<div class="mockbar" aria-label="Mock navigation">Ask a question · joining<a href="ask.html">In the room</a><a href="phone.html#ask-join">See it on a phone</a><a href="index.html">All mocks</a></div>
+</body>
+</html>

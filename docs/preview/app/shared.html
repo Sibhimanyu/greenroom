@@ -121,14 +121,14 @@
       <a href="shared.html" aria-current="page"><svg class="ic s" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
     </nav>
     <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
-    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <button class="btn ghost sm fb" type="button" data-heresay-open aria-label="App feedback"><span data-heresay-mark></span><span class="fbt">App feedback</span></button>
     <div class="pos">
       <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
       <div class="menu" id="acct">
         <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
         <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
         <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
-        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <button type="button" data-heresay-open><span data-heresay-mark></span>App feedback</button>
         <hr>
         <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
       </div>
@@ -143,7 +143,7 @@
           <a href="shared.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
           <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
         <hr>
-        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <button type="button" data-heresay-open><span data-heresay-mark></span>App feedback</button>
       </nav>
     </div>
   </div>
@@ -199,7 +199,7 @@
         <td class="rm"></td>
       </tr>
       <tr data-t="1766007000" data-cloud="1" data-hay="design critique with the lisbon team meera iyer ada lovelace">
-        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p2.jpg" alt=""><span class="len">1h 2m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Design critique with the Lisbon team</a></div><div class="tiny">Meeting · by Meera Iyer</div></div></div></td>
+        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p2-640.webp" srcset="img/p2-640.webp 640w, img/p2.webp 1200w" sizes="(max-width:760px) 100vw, 60vw" width="1200" height="674" decoding="async" loading="lazy" alt=""><span class="len">1h 2m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Design critique with the Lisbon team</a></div><div class="tiny">Meeting · by Meera Iyer</div></div></div></td>
         <td class="c-d num">17 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 1 h 2 min</span></td>
         <td class="c-len num">1 h 2 min</td>
         <td class="c-p"><span class="stack" role="img" aria-label="People: Meera Iyer, Ada Lovelace"><span class="av sm a2">MI</span><span class="av sm a3">AL</span></span></td>
@@ -207,7 +207,7 @@
         <td class="rm"><div class="pos"><button class="btn ghost sm icon" data-menu="m201" aria-label="Actions for Design critique with the Lisbon team"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button><div class="menu rmenu" id="m201"><button type="button" data-act="rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button></div></div></td>
       </tr>
       <tr data-t="1765488600" data-cloud="1" data-hay="workshop recording: lisbon meera iyer">
-        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p3.jpg" alt=""><span class="len">1h 15m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Workshop recording: Lisbon</a></div><div class="tiny">Recording · by Meera Iyer</div></div></div></td>
+        <td class="c-s"><div class="ttl"><span class="th"><img src="img/p3-640.webp" srcset="img/p3-640.webp 640w, img/p3.webp 1200w" sizes="(max-width:760px) 100vw, 60vw" width="1200" height="674" decoding="async" loading="lazy" alt=""><span class="len">1h 15m</span></span><div><div class="ag-t"><a class="nm" href="session.html">Workshop recording: Lisbon</a></div><div class="tiny">Recording · by Meera Iyer</div></div></div></td>
         <td class="c-d num">11 Dec<span class="mute"> · 21:30</span><span class="ph-only"> · 1 h 15 min</span></td>
         <td class="c-len num">1 h 15 min</td>
         <td class="c-p"><span class="stack" role="img" aria-label="People: Meera Iyer"><span class="av sm a2">MI</span></span></td>
@@ -229,7 +229,7 @@
 
   <footer class="foot">
     <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
-    <span class="small" style="display:flex;gap:18px"><a href="#">App feedback</a><a href="#">Download Greenroom for Mac</a></span>
+    <span class="small" style="display:flex;gap:18px"><button type="button" class="fbk" data-heresay-open style="min-height:32px;padding:0 6px"><span data-heresay-mark></span>App feedback</button><a href="#">Download Greenroom for Mac</a></span>
   </footer>
 </main>
 

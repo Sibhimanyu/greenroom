@@ -117,14 +117,14 @@
       <a href="shared.html">Shared with me</a>
     </nav>
     <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
-    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <button class="btn ghost sm fb" type="button" data-heresay-open aria-label="App feedback"><span data-heresay-mark></span><span class="fbt">App feedback</span></button>
     <div class="pos">
       <button class="me" data-menu="acct" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
       <div class="menu" id="acct">
         <div class="mh"><b style="display:block">Ada Lovelace</b><span class="small">ada@example.org</span></div>
         <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Account</a>
         <a href="account.html#macs"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Signed-in Macs</a>
-        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <button type="button" data-heresay-open><span data-heresay-mark></span>App feedback</button>
         <hr>
         <button><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Sign out</button>
       </div>
@@ -139,7 +139,7 @@
           <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
           <a href="account.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
         <hr>
-        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <button type="button" data-heresay-open><span data-heresay-mark></span>App feedback</button>
       </nav>
     </div>
   </div>
@@ -219,7 +219,7 @@
 
   <footer class="foot">
     <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
-    <span class="small" style="display:flex;gap:18px"><a href="#">App feedback</a><a href="#">Download Greenroom for Mac</a></span>
+    <span class="small" style="display:flex;gap:18px"><button type="button" class="fbk" data-heresay-open style="min-height:32px;padding:0 6px"><span data-heresay-mark></span>App feedback</button><a href="#">Download Greenroom for Mac</a></span>
   </footer>
 </main>
 

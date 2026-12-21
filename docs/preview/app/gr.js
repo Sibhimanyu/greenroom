@@ -8,7 +8,7 @@ shared:'<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9
 search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
 heart:'<path d="M12 19.5s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10z"/>',
 feedback:'<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-7.5L7 20.5v-3H5A1.5 1.5 0 0 1 3.5 16V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M8.5 10h7M8.5 13h4"/>',
-down:'<path d="m7 10 5 5 5-5"/>',right:'<path d="m10 7 5 5-5 5"/>',left:'<path d="m14 7-5 5 5 5"/>',up:'<path d="m7 14 5-5 5 5"/>',
+down:'<path d="m7 10 5 5 5-5"/>',up:'<path d="M6 15l6-6 6 6"/>',right:'<path d="m10 7 5 5-5 5"/>',left:'<path d="m14 7-5 5 5 5"/>',up:'<path d="m7 14 5-5 5 5"/>',
 plus:'<path d="M12 5v14M5 12h14"/>',
 share:'<path d="M12 4v11M8 8l4-4 4 4"/><path d="M6 12v6.5A1.5 1.5 0 0 0 7.5 20h9a1.5 1.5 0 0 0 1.5-1.5V12"/>',
 play:'<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',pause:'<path d="M8 5.5v13M16 5.5v13" stroke-width="3"/>',
@@ -56,6 +56,7 @@ image:'<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10"
 var s='<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>';
 for(var k in P)s+='<symbol id="i-'+k+'" viewBox="0 0 24 24">'+P[k]+'</symbol>';
 s+='<symbol id="gr-mark" viewBox="0 0 965 1000"><path fill="var(--mark-a,#00401C)" d="M0 240C0 107.5 107.5 0 240 0h345c38.7 0 70 31.3 70 70v95c0 38.7-31.3 70-70 70H275c-22.1 0-40 17.9-40 40v450c0 22.1 17.9 40 40 40h415c22.1 0 40-17.9 40-40V598.4c0-12.8-11.9-22.3-24.4-19.5l-153.3 34.3c-37.8 8.4-75.2-15.3-83.6-53.1-8.4-37.7 15.3-75.2 53-83.6l205.1-45.8c2.1-.5 4.3-.7 6.5-.7H910c30.4 0 55 24.6 55 55v375c0 77.3-62.7 140-140 140H240C107.5 1000 0 892.5 0 760Z"/><path fill="var(--mark-b,#78C000)" d="M730 230c0-41.4 33.6-75 75-75h85c41.4 0 75 33.6 75 75v85c0 41.4-33.6 75-75 75h-85c-41.4 0-75-33.6-75-75Z"/></symbol>';
+s+='<symbol id="hs-mark" viewBox="0 0 200 200"><path fill="currentColor" fill-rule="evenodd" d="M174 100 L175.38 101.97 L176.68 104.02 L177.85 106.13 L178.86 108.29 L179.68 110.49 L180.28 112.72 L180.65 114.95 L180.76 117.17 L180.6 119.35 L180.17 121.48 L179.48 123.54 L178.52 125.51 L177.31 127.38 L175.88 129.13 L174.25 130.75 L172.44 132.25 L170.48 133.62 L168.41 134.86 L166.27 135.98 L164.09 137 L161.89 137.93 L159.73 138.79 L157.62 139.6 L155.59 140.39 L153.66 141.17 L151.85 141.99 L150.17 142.85 L148.63 143.79 L147.23 144.82 L145.96 145.96 L144.82 147.23 L143.79 148.63 L142.85 150.17 L141.99 151.85 L141.17 153.66 L140.39 155.59 L139.6 157.62 L138.79 159.73 L137.93 161.89 L137 164.09 L135.98 166.27 L134.86 168.41 L133.62 170.48 L132.25 172.44 L130.75 174.25 L129.13 175.88 L127.38 177.31 L125.51 178.52 L123.54 179.48 L121.48 180.17 L119.35 180.6 L117.17 180.76 L114.95 180.65 L112.72 180.28 L110.49 179.68 L108.29 178.86 L106.13 177.85 L104.02 176.68 L101.97 175.38 L100 174 L98.1 172.57 L96.27 171.12 L94.51 169.7 L92.82 168.33 L91.17 167.06 L89.56 165.9 L87.98 164.88 L86.39 164.01 L84.8 163.31 L83.18 162.79 L81.51 162.43 L79.78 162.24 L77.98 162.2 L76.09 162.29 L74.12 162.49 L72.05 162.77 L69.9 163.1 L67.67 163.46 L65.36 163.8 L63 164.09 L60.6 164.3 L58.18 164.39 L55.77 164.35 L53.39 164.15 L51.08 163.76 L48.85 163.17 L46.73 162.37 L44.76 161.35 L42.94 160.13 L41.31 158.69 L39.87 157.06 L38.65 155.24 L37.63 153.27 L36.83 151.15 L36.24 148.92 L35.85 146.61 L35.65 144.23 L35.61 141.82 L35.7 139.4 L35.91 137 L36.2 134.64 L36.54 132.33 L36.9 130.1 L37.23 127.95 L37.51 125.88 L37.71 123.91 L37.8 122.02 L37.76 120.22 L37.57 118.49 L37.21 116.82 L36.69 115.2 L35.99 113.61 L35.12 112.02 L34.1 110.44 L32.94 108.83 L31.67 107.18 L30.3 105.49 L28.88 103.73 L27.43 101.9 L26 100 L24.62 98.03 L23.32 95.98 L22.15 93.87 L21.14 91.71 L20.32 89.51 L19.72 87.28 L19.35 85.05 L19.24 82.83 L19.4 80.65 L19.83 78.52 L20.52 76.46 L21.48 74.49 L22.69 72.62 L24.12 70.87 L25.75 69.25 L27.56 67.75 L29.52 66.38 L31.59 65.14 L33.73 64.02 L35.91 63 L38.11 62.07 L40.27 61.21 L42.38 60.4 L44.41 59.61 L46.34 58.83 L48.15 58.01 L49.83 57.15 L51.37 56.21 L52.77 55.18 L54.04 54.04 L55.18 52.77 L56.21 51.37 L57.15 49.83 L58.01 48.15 L58.83 46.34 L59.61 44.41 L60.4 42.38 L61.21 40.27 L62.07 38.11 L63 35.91 L64.02 33.73 L65.14 31.59 L66.38 29.52 L67.75 27.56 L69.25 25.75 L70.87 24.12 L72.62 22.69 L74.49 21.48 L76.46 20.52 L78.52 19.83 L80.65 19.4 L82.83 19.24 L85.05 19.35 L87.28 19.72 L89.51 20.32 L91.71 21.14 L93.87 22.15 L95.98 23.32 L98.03 24.62 L100 26 L101.9 27.43 L103.73 28.88 L105.49 30.3 L107.18 31.67 L108.83 32.94 L110.44 34.1 L112.02 35.12 L113.61 35.99 L115.2 36.69 L116.82 37.21 L118.49 37.57 L120.22 37.76 L122.02 37.8 L123.91 37.71 L125.88 37.51 L127.95 37.23 L130.1 36.9 L132.33 36.54 L134.64 36.2 L137 35.91 L139.4 35.7 L141.82 35.61 L144.23 35.65 L146.61 35.85 L148.92 36.24 L151.15 36.83 L153.27 37.63 L155.24 38.65 L157.06 39.87 L158.69 41.31 L160.13 42.94 L161.35 44.76 L162.37 46.73 L163.17 48.85 L163.76 51.08 L164.15 53.39 L164.35 55.77 L164.39 58.18 L164.3 60.6 L164.09 63 L163.8 65.36 L163.46 67.67 L163.1 69.9 L162.77 72.05 L162.49 74.12 L162.29 76.09 L162.2 77.98 L162.24 79.78 L162.43 81.51 L162.79 83.18 L163.31 84.8 L164.01 86.39 L164.88 87.98 L165.9 89.56 L167.06 91.17 L168.33 92.82 L169.7 94.51 L171.12 96.27 L172.57 98.1ZM71.26 126.31C61.09 103.47 65.51 79.61 83.14 60.82L90.13 67.28C79.98 81.38 77.71 94.71 82.92 103.33A16.25 16.25 0 1 1 71.26 126.31ZM115.26 121.31C105.09 98.47 109.51 74.61 127.14 55.82L134.13 62.28C123.98 76.38 121.71 89.71 126.92 98.33A16.25 16.25 0 1 1 115.26 121.31Z"/></symbol>';
 s+='</defs></svg>';
 document.write(s);
 if(location.hash==='#phone')document.documentElement.classList.add('embed');
@@ -70,7 +71,7 @@ window.addEventListener('DOMContentLoaded',function(){
   });
   document.addEventListener('click',function(e){$$('.menu.open').forEach(function(m){if(!m.contains(e.target))m.classList.remove('open')})});
   // dialogs
-  $$('[data-open]').forEach(function(b){b.addEventListener('click',function(){var d=document.getElementById(b.getAttribute('data-open'));d.classList.add('open');var f=d.querySelector('input,button');if(f)f.focus()})});
+  $$('[data-open]').forEach(function(b){b.addEventListener('click',function(){var d=document.getElementById(b.getAttribute('data-open'));d.classList.add('open');var f=d.querySelector('[autofocus]')||d.querySelector('input,button');if(f)f.focus()})});
   $$('.scrim').forEach(function(s){s.addEventListener('click',function(e){if(e.target===s||e.target.closest('[data-close]'))s.classList.remove('open')})});
   document.addEventListener('keydown',function(e){if(e.key==='Escape')$$('.scrim.open').forEach(function(s){s.classList.remove('open')})});
   // switches
@@ -91,6 +92,30 @@ window.addEventListener('DOMContentLoaded',function(){
       inp.addEventListener('keydown',function(e){if(e.key==='Backspace'&&!inp.value&&ins[i-1])ins[i-1].focus();if(e.key==='ArrowLeft'&&ins[i-1])ins[i-1].focus();if(e.key==='ArrowRight'&&ins[i+1])ins[i+1].focus()});
       inp.addEventListener('paste',function(e){var d=(e.clipboardData.getData('text')||'').replace(/\D/g,'').slice(0,6);if(!d)return;e.preventDefault();ins.forEach(function(x,j){x.value=d[j]||''});ins[Math.min(d.length,5)].focus()});
     });
+  });
+
+  // Heresay: every "App feedback" opener carries the tiny Heresay mark (the SDK fills it in the real app)
+  $$('[data-heresay-mark]').forEach(function(m){if(!m.firstChild)m.innerHTML='<svg viewBox="0 0 200 200" aria-hidden="true"><use href="#hs-mark"/></svg>'});
+  $$('[data-heresay-open]').forEach(function(b){b.addEventListener('click',function(){gtoast('Heresay opens here, in a centred window')})});
+  // one toast helper for the mocks
+  function gtoast(t,undo){var x=document.querySelector('.gtoast');if(!x){x=document.createElement('div');x.className='toast gtoast';x.setAttribute('role','status');document.body.appendChild(x)}x.textContent=t;
+    if(undo){var u=document.createElement('button');u.type='button';u.className='undo';u.textContent='Undo';u.addEventListener('click',function(){undo();x.style.display='none'});x.appendChild(u)}
+    x.style.display='flex';clearTimeout(x._t);x._t=setTimeout(function(){x.style.display='none'},undo?6000:2600)}
+  // act now, offer Undo: for removals other people can see
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-undo]');if(!b)return;var it=b.closest('[data-undo-item],.qrow');if(it)it.hidden=true;var m=b.closest('.menu');if(m)m.classList.remove('open');gtoast(b.getAttribute('data-undo'),function(){if(it)it.hidden=false})});
+  window.gtoast=gtoast;
+  // pick, then switch: a live change to the room needs a second, deliberate press (no holding)
+  $$('[data-take-group]').forEach(function(g){
+    var bar=g.querySelector('.take'),name=bar&&bar.querySelector('b'),items=$$('[data-take]',g),next=null;
+    function clear(){items.forEach(function(i){i.classList.remove('next')});next=null;if(bar)bar.hidden=true}
+    items.forEach(function(i){i.addEventListener('click',function(){
+      if(i.getAttribute('aria-pressed')==='true'){clear();return}
+      items.forEach(function(x){x.classList.toggle('next',x===i)});next=i;if(name)name.textContent=i.getAttribute('data-take');if(bar){bar.hidden=false;var go=bar.querySelector('[data-take-go]');if(go)go.focus()}
+    })});
+    if(!bar)return;
+    bar.querySelector('[data-take-cancel]').addEventListener('click',clear);
+    bar.querySelector('[data-take-go]').addEventListener('click',function(){if(!next)return;items.forEach(function(x){x.setAttribute('aria-pressed',x===next)});var t=(g.getAttribute('data-take-done')||'Switched to ')+next.getAttribute('data-take');clear();gtoast(t)});
+    g.addEventListener('keydown',function(e){if(e.key==='Escape'&&next){e.stopPropagation();clear()}});
   });
   // vote buttons
   $$('[data-vote]').forEach(function(b){b.addEventListener('click',function(){var on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);var n=b.querySelector('b');n.textContent=+n.textContent+(on?1:-1)})});

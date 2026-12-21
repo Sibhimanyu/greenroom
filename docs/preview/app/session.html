@@ -127,7 +127,7 @@
       <a href="shared.html">Shared with me</a>
     </nav>
     <label class="search" role="search"><svg class="ic s" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search sessions</span><input type="search" placeholder="Search sessions"><kbd>/</kbd></label>
-    <button class="btn ghost icon fb" aria-label="App feedback" title="App feedback"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg></button>
+    <button class="btn ghost sm fb" type="button" data-heresay-open aria-label="App feedback"><span data-heresay-mark></span><span class="fbt">App feedback</span></button>
     <button class="me" aria-label="Account menu"><span class="av a3">AL</span><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
     <div class="pos">
       <button class="btn ghost icon mbtn" data-menu="nav" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
@@ -139,7 +139,7 @@
           <a href="shared.html"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg>Shared with me</a>
           <a href="account.html"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Account</a>
         <hr>
-        <a href="#"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg>App feedback</a>
+        <button type="button" data-heresay-open><span data-heresay-mark></span>App feedback</button>
       </nav>
     </div>
   </div>
@@ -176,7 +176,7 @@
   <div class="layout">
     <div>
       <div class="player">
-        <img src="img/p4.jpg" alt="">
+        <img src="img/p4-640.webp" srcset="img/p4-640.webp 640w, img/p4.webp 1200w" sizes="(max-width:760px) 100vw, 60vw" width="1200" height="674" decoding="async" fetchpriority="high" alt="">
         <button class="bigplay" aria-label="Play"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
         <div class="ctl">
           <button aria-label="Play"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
@@ -270,7 +270,7 @@
 
   <footer class="foot">
     <span class="small">Editing and downloading happen in the Greenroom Mac app.</span>
-    <span class="small"><a href="#">App feedback</a></span>
+    <span class="small"><button type="button" class="fbk" data-heresay-open style="min-height:32px;padding:0 6px"><span data-heresay-mark></span>App feedback</button></span>
   </footer>
 </main>
 

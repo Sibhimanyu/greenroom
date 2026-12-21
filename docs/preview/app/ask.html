@@ -5,132 +5,127 @@
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ask a question · Greenroom</title>
-<meta name="claude:search" content="A mock of the Greenroom audience page on a phone, shown in two phone frames: joining with a six-digit code or QR scan, then asking questions, voting, sending reactions and seeing what is on the room screen. Sample data.">
+<meta name="claude:search" content="A mock of the Greenroom audience page in the room, as one responsive web page: on a computer the reactions, question box and invite sit on the left and the questions on the right; on a phone they stack. Sample data.">
 <link rel="stylesheet" href="gr.css">
 <style>
-body{background:linear-gradient(180deg,#fff,var(--sand) 40%)}
-.stage{max-width:1240px;margin:0 auto;padding:40px 24px 80px}
-.stage-h{text-align:center;margin-bottom:34px}
-.stage-h .h1{margin-top:10px}
-.phones{display:flex;gap:40px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
-.ph{width:390px;max-width:100%}
-.ph figcaption{text-align:center;font-size:14px;font-weight:600;color:var(--mute);margin-top:14px}
-.dev{border-radius:54px;background:#121512;padding:11px;box-shadow:0 50px 90px -40px rgba(92,54,22,.55)}
-.scr{position:relative;height:820px;border-radius:44px;overflow:auto;background:#fff;scrollbar-width:none}
-.scr::-webkit-scrollbar{display:none}
-.top-a{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:16px 18px 10px;background:rgba(255,255,255,.9);backdrop-filter:blur(10px)}
-.top-a .brand{font-size:16px}
-.top-a .brand .mark{width:19px}
-.pad{padding:6px 18px 26px}
-.photo{position:relative;height:210px;margin:0 10px;border-radius:30px;overflow:hidden}
-.photo img{width:100%;height:100%;object-fit:cover}
-.photo::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,0) 40%,rgba(255,255,255,.25))}
-.ph h1{font-size:34px;line-height:1.02;letter-spacing:-.035em;font-weight:560;margin:10px 0 8px}
-.ph .code input{width:100%;height:56px;font-size:24px;border-radius:14px}
-.ph .code{gap:6px;margin:22px 0 18px}
-.or{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:13px;margin:16px 0}
-.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
-.wide{width:100%;height:52px;font-size:15.5px}
-.reax{border-radius:24px;padding:14px;margin-top:16px}
+body{background:linear-gradient(180deg,#fff,var(--sand) 520px)}
+.atop{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.atop .in{max-width:1160px;margin:0 auto;height:64px;padding:0 24px;display:flex;align-items:center;gap:12px}
+.atop .brand{margin-right:auto}
+.foot{max-width:1160px;margin:0 auto;padding:28px 24px 48px;display:flex;justify-content:center}
+@media(max-width:760px){.atop .in{height:56px;padding:0 16px}.foot{padding:20px 16px 36px}}
+
+.wrap{max-width:1160px;margin:0 auto;padding:28px 24px 0}
+.head{display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap;margin-bottom:22px}
+.head .t{flex:1;min-width:260px}
+.head h1{font-size:clamp(30px,4vw,48px);line-height:1.02;letter-spacing:-.035em;font-weight:560;margin:8px 0 0}
+.head .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.cols{display:grid;grid-template-columns:400px minmax(0,1fr);gap:28px;align-items:start}
+.side{position:sticky;top:84px;display:grid;gap:14px}
+.card{border-radius:24px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);padding:16px}
+.onnow{border-radius:24px;padding:18px;background:var(--wheat)}
+.onnow p{font-size:20px;line-height:1.3;font-weight:560;letter-spacing:-.01em;margin:8px 0 6px}
+.reax{border-radius:24px;padding:16px}
 .reax-r{display:flex;justify-content:space-between;gap:6px;margin-top:10px}
-.reax-r button{width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.7);font-size:22px;display:grid;place-items:center}
+.reax-r button{width:52px;height:52px;border-radius:50%;border:0;background:rgba(255,255,255,.75);font-size:23px;display:grid;place-items:center;cursor:pointer}
+.reax-r button:hover{background:#fff}
 .reax-r button:active{transform:scale(.92)}
 .reax-r .plus{background:transparent;box-shadow:inset 0 0 0 1.5px rgba(42,28,16,.25);color:var(--ink)}
-.askbox{margin-top:16px;border-radius:24px;background:#fff;box-shadow:var(--shadow-s);padding:14px}
-.askbox textarea{width:100%;border:0;outline:0;resize:none;font-size:16px;line-height:1.4;height:72px;margin-top:4px}
+.sent{font-size:12.5px;color:var(--ink-2);margin-top:8px;text-align:center}
+.askbox label{font-size:14px;font-weight:620}
+.askbox textarea{width:100%;border:0;outline:0;resize:vertical;font:inherit;font-size:16px;line-height:1.4;min-height:96px;margin-top:6px}
 .askrow{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:10px}
 .askrow .who{flex:1;font-size:13px;color:var(--mute)}
-.askrow .who a{color:var(--deep);font-weight:600;text-decoration:underline;text-underline-offset:2px}
-.lh{display:flex;align-items:center;justify-content:space-between;margin:22px 0 10px}
-.lh .seg a,.lh .seg button{font-size:13px;padding:6px 12px}
-.ql{display:grid;gap:8px;list-style:none;padding:0}
-.q{display:grid;grid-template-columns:50px 1fr;gap:10px;padding:12px;border-radius:20px;background:var(--soft)}
-.q.onscr{background:var(--wheat)}
-.vote{border:0;border-radius:14px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;height:56px;color:var(--ink-2)}
-.vote b{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.askrow .who a{color:var(--deep);font-weight:600}
+.askrow kbd{font-size:11px}
+.inv{display:flex;gap:14px;align-items:center}
+.inv .qr{width:92px;height:92px;flex:none;border-radius:14px;background:repeating-conic-gradient(var(--ink) 0 25%,#fff 0 50%) 0 0/12px 12px;box-shadow:0 0 0 6px #fff,0 0 0 7px var(--line)}
+.inv b{display:block;font-size:22px;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.lh{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
+.lh h2{font-size:22px;font-weight:600;letter-spacing:-.02em;margin:0}
+.ql{display:grid;gap:10px;list-style:none;padding:0;margin:0}
+.q{display:grid;grid-template-columns:56px 1fr;gap:14px;padding:14px;border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.q.onscr{background:var(--wheat);box-shadow:none}
+.vote{border:0;border-radius:14px;background:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center;height:60px;color:var(--ink-2);cursor:pointer}
+.vote:hover{background:var(--lime-soft)}
+.vote b{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
 .vote[aria-pressed=true]{background:var(--deep);color:#fff}
-.q p{font-size:15px;line-height:1.38;font-weight:520}
-.q small{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mute);margin-top:6px;flex-wrap:wrap}
-.q .chip{height:22px;font-size:11.5px}
-.reply{margin-top:8px;font-size:13px;background:#fff;border-radius:12px;padding:8px 10px;color:var(--ink-2)}
+.q p{font-size:16px;line-height:1.4;font-weight:520;margin:0}
+.q small{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);margin-top:6px;flex-wrap:wrap}
+.reply{margin-top:8px;font-size:14px;background:var(--soft);border-radius:12px;padding:8px 10px;color:var(--ink-2)}
 .reply b{font-weight:650;color:var(--deep)}
-.sent{font-size:12.5px;color:rgba(42,28,16,.74);margin-top:8px;text-align:center}
-@media(max-width:460px){.stage{padding:16px 0 40px}.stage-h{padding:0 16px}.dev{border-radius:0;padding:0;box-shadow:none;background:none}.scr{border-radius:0;height:auto;overflow:visible}.ph figcaption{display:none}.phones{gap:0}}
+.banner{display:flex;align-items:center;gap:10px;border-radius:16px;padding:10px 14px;background:var(--lime-soft);font-size:14px;margin-bottom:14px}
+@media(max-width:960px){.cols{grid-template-columns:340px minmax(0,1fr);gap:20px}}
+@media(max-width:760px){
+  .wrap{padding:16px 16px 0}
+  .head{margin-bottom:14px}
+  .head .meta .hide-s{display:none}
+  .cols{grid-template-columns:1fr;gap:14px}
+  .side{position:static}
+  .invc{display:none}
+  .q{grid-template-columns:50px 1fr;gap:10px;padding:12px}
+  .vote{height:56px}
+}
 </style>
 </head>
 <body>
 <script src="gr.js"></script>
-<div class="stage">
-  <div class="stage-h">
-    <span class="eyebrow">The audience's phone</span>
-    <h1 class="h1">Ask a question</h1>
-    <p class="lead" style="margin-top:8px">No app, no account. Two screens: joining, then the live room.</p>
+<header class="atop"><div class="in"><a class="brand" href="code.html" aria-label="Greenroom home"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span>Greenroom</span></a><button class="btn sm" type="button" data-open="dlg-invite"><svg class="ic s" aria-hidden="true"><use href="#i-share"/></svg>Invite</button></div></header>
+<main class="wrap">
+  <div class="head">
+    <div class="t">
+      <span class="eyebrow">Live questions</span>
+      <h1>Intro to Rust, Evening Class</h1>
+      <div class="meta"><span class="chip green"><span class="dot"></span>Live</span></div>
+    </div>
   </div>
-  <div class="phones">
-
-    <figure class="ph" style="margin:0">
-      <div class="dev"><div class="scr">
-        <div class="top-a"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span></div>
-        <div class="photo"><img src="img/p5.jpg" alt=""></div>
-        <form class="pad" onsubmit="return false">
-          <span class="eyebrow" style="display:flex;margin-top:18px">Live questions</span>
-          <h1>Ask the speaker a question</h1>
-          <p class="lead" style="font-size:16px">Enter the code on the screen.</p>
-          <fieldset style="border:0;padding:0"><legend class="sr">Six-digit code</legend>
-            <div class="code">
-              <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1" maxlength="1" value="4">
-              <input inputmode="numeric" aria-label="Digit 2" maxlength="1" value="8">
-              <input inputmode="numeric" aria-label="Digit 3" maxlength="1" value="3">
-              <input inputmode="numeric" aria-label="Digit 4" maxlength="1" value="9">
-              <input inputmode="numeric" aria-label="Digit 5" maxlength="1">
-              <input inputmode="numeric" aria-label="Digit 6" maxlength="1">
-            </div>
-          </fieldset>
-          <div class="field"><label for="nm">Your name <span style="font-weight:500;color:var(--mute)">optional</span></label><input id="nm" class="input" maxlength="40" placeholder="So the speaker knows who asked" value="Neha"></div>
-          <button class="btn primary wide" style="margin-top:16px" type="submit">Join</button>
-          <div class="or">or</div>
-          <button class="btn wide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-qr"/></svg>Scan QR code</button>
-          <p class="tiny" style="text-align:center;margin-top:22px"><a href="#" style="text-decoration:underline">App feedback</a></p>
-        </form>
-      </div></div>
-      <figcaption>Joining</figcaption>
-    </figure>
-
-    <figure class="ph" style="margin:0">
-      <div class="dev"><div class="scr">
-        <div class="top-a"><span class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg>Greenroom</span><button class="btn sm" aria-label="Invite someone with the code"><svg class="ic s" aria-hidden="true"><use href="#i-qr"/></svg>Invite</button></div>
-        <div class="pad">
-          <span class="eyebrow">Live questions</span>
-          <h1 style="font-size:30px">Intro to Rust, Evening Class</h1>
-
-          <section class="reax t-sage tinted" aria-labelledby="rx-h">
-            <b id="rx-h" style="font-size:14px;font-weight:620">How is it going?</b>
-            <div class="reax-r"><button aria-label="Send heart">❤️</button><button aria-label="Send thumbs up">👍</button><button aria-label="Send clap">👏</button><button aria-label="Send laughing">😂</button><button aria-label="Send thinking">🤔</button><button class="plus" aria-label="More reactions"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
-            <p class="sent">Sent 👏</p>
-          </section>
-
-
-          <form class="askbox" onsubmit="return false">
-            <label for="qq" style="font-size:14px;font-weight:620">Ask a question</label>
-            <textarea id="qq" maxlength="280" placeholder="Type your question for the speaker"></textarea>
-            <div class="askrow"><span class="who">Asking as Neha. <a href="#">Change</a></span><span class="tiny num">280</span><button class="btn primary sm" type="submit"><svg class="ic s" aria-hidden="true"><use href="#i-send"/></svg>Send</button></div>
-          </form>
-          <div class="lh"><b style="font-size:17px;font-weight:620">Questions</b><div class="seg" role="tablist" aria-label="Order"><button role="tab" aria-selected="true">Top</button><button role="tab" aria-selected="false" tabindex="-1">New</button></div></div>
-          <ul class="ql">
-            <li class="q onscr"><button class="vote" data-vote aria-pressed="true" aria-label="You voted for this question. Tap to take your vote back."><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>9</b></button><div><p>How does the borrow checker decide a reference is still alive?</p><small><span class="chip white"><span class="dot"></span>On screen now</span>Arjun</small></div></li>
-            <li class="q"><button class="vote" data-vote aria-pressed="false" aria-label="Vote for this question. 6 votes"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>6</b></button><div><p>When should I use Box and when should I use Rc?</p><small>Neha · you</small><div class="reply"><b>Reply:</b> Good one, we cover Rc right after the break.</div></div></li>
-            <li class="q"><button class="vote" data-vote aria-pressed="false" aria-label="Vote for this question. 4 votes"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>4</b></button><div><p>Do I need lifetimes when a struct holds a reference?</p><small>Imran</small></div></li>
-            <li class="q"><button class="vote" data-vote aria-pressed="false" aria-label="Vote for this question. 2 votes"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>2</b></button><div><p>Is async Rust worth learning this early?</p><small>Anonymous</small></div></li>
-            <li class="q"><button class="vote" data-vote aria-pressed="false" aria-label="Vote for this question. 1 vote"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>1</b></button><div><p>Will the slides be shared afterwards?</p><small><span class="chip green">Answered</span>Divya</small></div></li>
-          </ul>
-          <p class="tiny" style="text-align:center;margin-top:22px"><a href="#" style="text-decoration:underline">App feedback</a></p>
-        </div>
-      </div></div>
-      <figcaption>In the room</figcaption>
-    </figure>
-
+  <div class="banner" hidden><svg class="ic s" aria-hidden="true"><use href="#i-clock"/></svg>Reconnecting… Questions may be out of date.</div>
+  <div class="cols">
+    <div class="side">
+      <section class="onnow" aria-labelledby="on-h"><span class="chip white" id="on-h"><span class="dot"></span>On screen now</span><p>How does the borrow checker decide a reference is still alive?</p><span class="tiny">Asked by Arjun · 9 votes</span></section>
+      <section class="reax t-sage tinted" aria-labelledby="rx-h">
+        <b id="rx-h" style="font-size:14px;font-weight:620">How is it going?</b>
+        <div class="reax-r"><button type="button" aria-label="Send heart">❤️</button><button type="button" aria-label="Send thumbs up">👍</button><button type="button" aria-label="Send clap">👏</button><button type="button" aria-label="Send laughing">😂</button><button type="button" aria-label="Send thinking">🤔</button><button type="button" class="plus" aria-label="More reactions" data-open="dlg-emoji"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+        <p class="sent" role="status">Sent 👏</p>
+      </section>
+      <form class="card askbox" onsubmit="gtoast('Thank you. The speaker can see it.');return false">
+        <label for="qq">Ask a question</label>
+        <textarea id="qq" maxlength="280" placeholder="Type your question for the speaker" enterkeyhint="send"></textarea>
+        <div class="askrow"><span class="who">Asking as Neha. <a href="#" data-open="dlg-name">Change</a></span><span class="tiny num">280</span><button class="btn primary sm" type="submit">Send</button></div>
+      </form>
+      <section class="card invc" aria-labelledby="inv-h">
+        <div class="inv"><span class="qr" role="img" aria-label="QR code for this session"></span><div><span class="tiny" id="inv-h" style="font-weight:620">Join with this code</span><b>483 912</b><span class="tiny">Scan it, or go to greenroom.live</span></div></div>
+      </section>
+    </div>
+    <section aria-labelledby="ql-h">
+      <div class="lh"><h2 id="ql-h">Questions</h2><div class="seg" role="tablist" aria-label="Order"><button role="tab" aria-selected="true">Top</button><button role="tab" aria-selected="false" tabindex="-1">New</button></div></div>
+      <ul class="ql">
+        <li class="q onscr"><button class="vote" type="button" data-vote aria-pressed="true" aria-label="You voted for this question. Tap to take your vote back."><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>9</b></button><div><p>How does the borrow checker decide a reference is still alive?</p><small><span class="chip white"><span class="dot"></span>On screen now</span>Arjun</small></div></li>
+        <li class="q"><button class="vote" type="button" data-vote aria-pressed="false" aria-label="Vote for this question. 6 votes"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>6</b></button><div><p>When should I use Box and when should I use Rc?</p><small>Neha · you</small><div class="reply"><b>Reply:</b> Good one, we cover Rc right after the break.</div></div></li>
+        <li class="q"><button class="vote" type="button" data-vote aria-pressed="false" aria-label="Vote for this question. 4 votes"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>4</b></button><div><p>Do I need lifetimes when a struct holds a reference?</p><small>Imran</small></div></li>
+        <li class="q"><button class="vote" type="button" data-vote aria-pressed="false" aria-label="Vote for this question. 2 votes"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>2</b></button><div><p>Is async Rust worth learning this early?</p><small>Anonymous</small></div></li>
+        <li class="q"><button class="vote" type="button" data-vote aria-pressed="false" aria-label="Vote for this question. 1 vote"><svg class="ic s" aria-hidden="true"><use href="#i-up"/></svg><b>1</b></button><div><p>Will the slides be shared afterwards?</p><small><span class="chip green">Answered</span>Divya</small></div></li>
+      </ul>
+    </section>
   </div>
-</div>
-<div class="mockbar" aria-label="Mock navigation">Mock 4 of 4<a href="index.html">All mocks</a><a href="home.html">Back to Home</a></div>
+</main>
+<footer class="foot"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></footer>
+
+<div class="scrim" id="dlg-invite"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-invite-t" style="width:min(420px,100%);text-align:center">
+  <div class="dh"><h2 class="h2" id="dlg-invite-t">Join with this code</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="inv" style="flex-direction:column;margin:8px 0 4px"><span class="qr" role="img" aria-label="QR code for this session" style="width:180px;height:180px"></span><b style="margin-top:14px">483 912</b><span class="tiny">Scan it, or go to greenroom.live</span></div>
+  <div class="df"><button class="btn" type="button" data-close>Done</button></div>
+</div></div>
+<div class="scrim" id="dlg-emoji"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-emoji-t" style="width:min(420px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-emoji-t">Pick a reaction</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="field"><label for="emo">Or type any emoji</label><input id="emo" class="input" maxlength="8" autocomplete="off" placeholder="🎉"></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close>Send</button></div>
+</div></div>
+<div class="scrim" id="dlg-name"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-name-t" style="width:min(420px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-name-t">Your name</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="field"><label for="nm2">Your name <span style="font-weight:500;color:var(--mute)">optional</span></label><input id="nm2" class="input" maxlength="40" value="Neha" autocomplete="name"></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close>Done</button></div>
+</div></div>
+<div class="mockbar" aria-label="Mock navigation">Ask a question · in the room<a href="ask-join.html">Joining</a><a href="phone.html#ask">See it on a phone</a><a href="index.html">All mocks</a></div>
 </body>
 </html>

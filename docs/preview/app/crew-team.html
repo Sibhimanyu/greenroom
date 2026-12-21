@@ -154,7 +154,7 @@ body{background:var(--paper)}
     </div>
     <nav class="nav" aria-label="Pages"><a href="crew.html"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg><span class="lbl">Stage</span></a><a href="crew-questions.html"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg><span class="lbl">Questions</span><span class="n new">3 new</span></a><a href="crew-feedback.html"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg><span class="lbl">Feedback</span><span class="n">6</span></a><a href="crew-messages.html"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="lbl">Messages</span><span class="n new">1</span></a><a href="crew-team.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg><span class="lbl">Crew</span><span class="n">4</span></a></nav>
     <div class="dm"><h2>Direct messages</h2><a href="crew-messages.html"><span class="av sm a2">MS</span>Meera S<em>Host</em></a><a href="crew-messages.html"><span class="av sm a6">AP</span><b style="font-weight:620">Arjun P</b><span class="ud" aria-label="Unread"></span></a><a href="crew-messages.html"><span class="av sm a5">DN</span>Divya N<em>Moderator</em></a></div>
-    <div class="mecard"><span class="av a3">RK</span><div><b>Ravi K</b><span class="tiny">Operator · <a href="#" style="text-decoration:underline">App feedback</a></span></div></div>
+    <div class="mecard"><span class="av a3">RK</span><div><b>Ravi K</b><span class="tiny">Operator · <button type="button" class="fbk" data-heresay-open style="min-height:32px;padding:0 6px"><span data-heresay-mark></span>App feedback</button></span></div></div>
   </aside>
   <main class="main">
     <div class="bar">
@@ -163,7 +163,7 @@ body{background:var(--paper)}
         <span class="chip green hide-s"><span class="dot"></span>Mac connected</span>
         <button class="btn sm icon hide-s" type="button" data-piptoggle aria-pressed="false" aria-label="Show the live preview" title="Live preview"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button>
         <span class="macph" title="Mac connected"><span class="dot"></span>Mac</span>
-        <div class="air pos"><span class="st"><span class="dot live"></span><span class="w">Recording </span><s>12:04</s></span><button type="button" title="Pause the recording"><svg class="ic s" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button><button type="button" class="ic-only" data-menu="airmenu" aria-label="More recording actions"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button><div class="menu" id="airmenu" style="color:var(--ink)"><button type="button" data-open="dlg-section"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Start new section <kbd style="margin-left:auto">S</kbd></button><button type="button" data-toast="Clipped the last 2 min. It’s in Recordings after the session."><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg>Clip last 2 min</button><hr><button type="button" class="dng" data-open="dlg-stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop recording…</button></div></div>
+        <div class="air pos"><a class="st" href="crew.html#rec" aria-label="Recording 12:04, go to recording controls"><span class="dot live"></span><span class="w">Recording </span><s>12:04</s></a><button type="button" title="Pause the recording"><svg class="ic s" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button><button type="button" class="ic-only" data-menu="airmenu" aria-label="More recording actions"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button><div class="menu" id="airmenu" style="color:var(--ink)"><button type="button" data-open="dlg-section"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Start new section <kbd style="margin-left:auto">S</kbd></button><button type="button" data-toast="Clipped the last 2 min. It’s in Recordings after the session."><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg>Clip last 2 min</button><hr><button type="button" class="dng" data-open="dlg-stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop recording…</button></div></div>
       </div>
     </div>
     <nav class="cnav" aria-label="Pages"><a href="crew.html">Stage</a><a href="crew-questions.html">Questions <span class="n">3 new</span></a><a href="crew-feedback.html">Feedback <span class="n">6</span></a><a href="crew-messages.html">Messages <span class="n">1</span></a><a href="crew-team.html" aria-current="page">Crew</a></nav>
@@ -178,20 +178,20 @@ body{background:var(--paper)}
   <div class="tr th" role="row"><div role="columnheader">Name</div><div role="columnheader">Role</div><div role="columnheader"><span class="sr">Message</span></div></div>
 <div class="tr" role="row"><div class="who" role="cell"><span class="av lg a2">MS</span>Meera S</div><div class="c-role roles" role="cell"><span class="chip green">Host</span></div><div class="c-msg" role="cell"><a class="btn sm" href="crew-messages.html"><svg class="ic s" aria-hidden="true"><use href="#i-chat"/></svg><span>Message</span></a></div></div><div class="tr" role="row"><div class="who" role="cell"><span class="av lg a3">RK</span>Ravi K</div><div class="c-role roles" role="cell"><span class="chip">Operator</span><span class="chip white">You</span></div><div class="c-msg" role="cell"></div></div><div class="tr" role="row"><div class="who" role="cell"><span class="av lg a6">AP</span>Arjun P</div><div class="c-role roles" role="cell"><span class="chip">Operator</span></div><div class="c-msg" role="cell"><a class="btn sm" href="crew-messages.html"><svg class="ic s" aria-hidden="true"><use href="#i-chat"/></svg><span>Message</span></a></div></div><div class="tr" role="row"><div class="who" role="cell"><span class="av lg a5">DN</span>Divya N</div><div class="c-role roles" role="cell"><span class="chip">Moderator</span></div><div class="c-msg" role="cell"><a class="btn sm" href="crew-messages.html"><svg class="ic s" aria-hidden="true"><use href="#i-chat"/></svg><span>Message</span></a></div></div>
 </div>
-  </main>
+    <p class="fbk-ph"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></p>
+</main>
 </div>
 
 <div class="pip" id="pip" hidden>
   <div class="pip-h"><b>Live preview</b><button class="btn xs ghost icon" type="button" data-pipmini aria-label="Shrink preview"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button><button class="btn xs ghost icon" type="button" data-piphide aria-label="Hide preview"><svg class="ic s" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <div class="shot"><small>LESSON 4 · OWNERSHIP</small><strong>Borrowing, step by step</strong><i></i><i></i><span class="bb"><img src="img/cam.jpg" alt=""></span></div>
+  <div class="shot"><small>LESSON 4 · OWNERSHIP</small><strong>Borrowing, step by step</strong><i></i><i></i><span class="bb"><img src="img/cam.webp" width="240" height="240" decoding="async" loading="lazy" alt=""></span></div>
   <div class="pip-f"><span>Updated 3s ago</span><span>Screen and you</span></div>
 </div>
-<div class="scrim" id="dlg-stop"><div class="dialog hold" role="dialog" aria-modal="true" aria-labelledby="dlg-stop-t" aria-describedby="dlg-stop-h">
+<div class="scrim cf" id="dlg-stop"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-stop-t">
   <div class="dh"><h2 class="h2" id="dlg-stop-t">Stop recording?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <p class="hold-lead">The recording stops and is saved.</p>
-  <button class="hbtn danger" type="button" data-hold data-verb="stop" data-done="Stopped" data-ms="1000"><span>Hold to stop</span></button>
-  <p class="hint" id="dlg-stop-h">Press and hold. With a screen reader or switch, press once, then again.</p>
-  <div class="df"><button class="btn" type="button" data-close>Cancel</button></div>
+  <div class="df"><button class="btn" type="button" data-close autofocus>Keep recording</button><button class="btn red" type="button" data-close>Stop recording</button></div>
+  <p class="kb">Enter confirms the focused button. Esc cancels.</p>
 </div></div>
 <div class="scrim" id="dlg-section"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-section-t" style="width:min(480px,100%)">
   <div class="dh"><h2 class="h2" id="dlg-section-t">Start new section</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>

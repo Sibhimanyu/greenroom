@@ -20,7 +20,7 @@ chromeOnStart	unset	importOnly(transferKey: "chromeOnStart")
 chromeURL	unset	importOnly(transferKey: "chromeURL")	
 className	string("")	travels(transferKey: "className")	
 clipBufferEnabled	bool(true)	excluded(reason: "No setting any more: fixed on (studio-recording R37). The old value is ignored on this Mac and in imported files.")	
-connections.keySharing.*	unset	excluded(reason: "Each service's choice about sharing this Mac's own-app keys with the account.")	Local
+connections.keySharing.*	unset	excluded(reason: "Each service\'s choice about sharing this Mac\'s own-app keys with the account.")	Local
 copyInviteOnStart	bool(true)	travels(transferKey: "copyInviteOnStart")	
 cuesUseWhisper	bool(false)	travels(transferKey: "cuesUseWhisper")	
 debug.*	unset	excluded(reason: "DEBUG-build switches; a Release build never reads or writes them.")	
@@ -124,7 +124,7 @@ wifiCameraIdentityIPs	unset	excluded(reason: "The last few addresses this Mac\'s
 wifiCameraIdentityPassword	unset	excluded(reason: "The password of this Mac\'s own phone-over-wifi certificate; it never leaves the Keychain.")	
 wifiPairedDevices	unset	excluded(reason: "The phones and browsers paired with this Mac over wifi; a device is paired to one Mac, so the list stays here.")	
 workspaceLayout	unset	importOnly(transferKey: "workspaceLayout")	
-youtubeChannel	unset	excluded(reason: "The legacy YouTube channel belongs to this Mac's desktop sign-in.")	Local
+youtubeChannel	unset	excluded(reason: "The legacy YouTube channel belongs to this Mac\'s desktop sign-in.")	Local
 youtubeChannels	unset	excluded(reason: "The channels this Mac was signed in to before YouTube moved to the Greenroom account; kept only to clean up the old sign-in.")	
 youtubeClientID	string("")	travels(transferKey: "youtubeClientID")	
 youtubeClientSecret	string("")	travels(transferKey: "youtubeClientSecret")	
@@ -133,7 +133,7 @@ youtubeMadeForKids	unset	excluded(reason: "An answer the person gives about thei
 youtubeMigrationNoticeShown	unset	excluded(reason: "Whether this Mac has told its person once that YouTube moved to the Greenroom account.")	
 youtubeMoveToAccountOffered	unset	excluded(reason: "Whether this Mac offered to move its legacy YouTube sign-in.")	Local
 youtubePrivacy	string("unlisted")	travels(transferKey: "youtubePrivacy")	
-youtubeTokenApp	unset	excluded(reason: "The Google desktop app that issued this Mac's legacy YouTube token.")	Local
+youtubeTokenApp	unset	excluded(reason: "The Google desktop app that issued this Mac\'s legacy YouTube token.")	Local
 youtubeUploadMode	string("off")	travels(transferKey: "youtubeUploadMode")	
 zoomPrefersSignIn	bool(false)	excluded(reason: "Picks between this Mac\'s Zoom sign-in and the pasted apps; the sign-in does not travel, so neither does the choice.")	
 zoomRefusedAccountIDs	string("")	excluded(reason: "Zoom accounts that Zoom refused on this Mac\'s sign-in; learned per Mac.")	

@@ -42,7 +42,7 @@ function needsReconnect(rowApp, client) {
   if (!client) return false;
   const [kind, id] = String(rowApp || 'greenroom').split(':');
   if (kind !== client.app) return true;
-  return !!id && id !== issuerOf(client).split(':')[1];
+  return !!id && id.length === 8 && id !== issuerOf(client).split(':')[1];   // a cut-short id (an old 12-char column) is unknown, not a mismatch
 }
 // Google's answer to a refresh with a made-up token: invalid_client = the client is deleted or its id/secret is wrong; invalid_grant = the client is fine.
 // A deleted client answers deleted_client (or unauthorized_client), not only invalid_client: any *_client error means the client itself is unusable.

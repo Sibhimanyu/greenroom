@@ -329,10 +329,50 @@
       el("div", { class: "sbody" }, el("div", { class: "stitle" }, s.title), el("div", { class: "facts" }, R.facts(s, now)), el("div", { class: "chips" }, Shell.avatars(people, 4, "People: " + people.map((p) => p.name).filter(Boolean).join(", ")), chips)));
   };
 
+  // ---- Connect when needed (docs/specs/connect-when-needed.md). Shell.connect.open(kind, opts) is called straight from a click.
+  //   kind  "workdrive" | "youtube"     opts {mail?, next?, before?(), api?}
+  // The new tab is opened BEFORE the address is known (the click is what lets a browser open it; after an await it would be blocked), then pointed
+  // at Zoho or Google once the server answers, and closed on an error. Where the browser refuses a new tab, the same tab goes and the result page
+  // brings the person back to `next` (default: this page). `before()` runs first: save what the person typed, so it is there when they are back.
+  // When the new tab finishes it says so on BroadcastChannel "greenroom-connect"; Shell.connect.onDone(fn) hears it (returns a stop function).
+  const doneListeners = new Set();
+  try { const ch = new BroadcastChannel("greenroom-connect"); ch.onmessage = (e) => { if (e.data && e.data.type === "connected") for (const f of [...doneListeners]) { try { f(e.data); } catch (_) { /* one listener's trouble is not another's */ } } }; } catch (_) { /* no BroadcastChannel: the pages also check on focus */ }
+  const hereNext = () => R.cleanNext(location.pathname + location.search + location.hash);
+  Shell.connect = {
+    onDone(fn) { doneListeners.add(fn); return () => doneListeners.delete(fn); },
+    here: hereNext,
+    async open(kind, opts) {
+      const o = opts || {};
+      let w = null;
+      try { w = window.open("", "_blank"); } catch (_) { w = null; }
+      if (w) { try { w.opener = null; w.document.title = "Greenroom"; w.document.body.textContent = "Opening\u2026"; } catch (_) { /* a window we cannot write to still navigates */ } }
+      if (o.before) { try { o.before(); } catch (_) { /* never blocks the connect */ } }
+      const path = kind === "youtube" ? "/api/connections/youtube/connect" : "/api/workdrive/connect";
+      const x = await (o.api || S.api)(path, "POST", { next: R.cleanNext(o.next === undefined ? hereNext() : o.next), tab: !!w, ...(o.mail ? { mail: true } : {}) });
+      if (x.status === 200 && x.body && x.body.url) { if (w) w.location.href = x.body.url; else location.href = x.body.url; return { ok: true, tab: !!w }; }
+      if (w) { try { w.close(); } catch (_) { /* stays */ } }
+      return { ok: false, status: x.status, body: x.body || {} };
+    },
+  };
+  // A small "Connect ..." button wired to Shell.connect.open. `after(result)` runs when the new tab reports back (or on return to this tab).
+  Shell.connectButton = (label, kind, opts, cls) => {
+    const b = el("button", { class: cls || "btn small", type: "button" }, label);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const r = await Shell.connect.open(kind, opts);
+      b.disabled = false;
+      if (!r.ok) Shell.toast((r.body && (r.body.message || r.body.error)) || "Couldn\u2019t start. Try again.", true);
+      else if (opts && opts.started) opts.started(r);
+    });
+    return b;
+  };
+
   // I12: the small line under an invite or share form when the sender has no Mail permission: "Send from your own address?" + "Allow Zoho Mail"
-  // (opens the Mail consent; WorkDrive too when it is not connected), or the organisation's "doesn't allow" line. It asks the status again when the
-  // person comes back to this tab, and tells onChange(state) whether invites now leave from their own address (state "on") so a resend can say so.
-  Shell.mailNote = (onChange) => {
+  // (opens the Mail consent; WorkDrive too when it is not connected), or the organisation's "doesn't allow" line (with a note to copy for their IT admin).
+  // It asks the status again when the person comes back to this tab or the connect tab reports, and tells onChange(state) whether invites now leave
+  // from their own address (state "on") so a resend can say so. `opts.before` runs when Allow is pressed (save what was typed); `opts.next` is where to come back to.
+  Shell.mailNote = (onChange, opts) => {
+    const o = opts || {};
     const node = el("p", { class: "muted small mail-note", hidden: true });
     let last = "";
     async function refresh() {
@@ -341,12 +381,18 @@
       node.hidden = !n; node.replaceChildren();
       if (n) {
         node.append(n.text);
-        if (n.action) { const a = el("a", { class: "btn small", href: n.href, target: "_blank", rel: "noopener" }, n.action); node.append(" ", a); }
+        if (n.action) node.append(" ", Shell.connectButton(n.action, "workdrive", { mail: true, next: o.next, before: o.before, started: () => { if (o.started) o.started(); } }));
+        if (n.note) {
+          const c = el("button", { class: "btn small ghost", type: "button" }, "Copy a note for your IT admin");
+          c.addEventListener("click", async () => { try { await navigator.clipboard.writeText(n.note); Shell.toast("Note copied. Send it to your IT admin."); } catch (_) { Shell.toast("Couldn\u2019t copy. Try again.", true); } });
+          node.append(" ", c);
+        }
       }
       if (now !== last) { last = now; if (onChange) onChange(now); }
     }
     refresh();
     window.addEventListener("focus", refresh);
+    Shell.connect.onDone(refresh);
     return { node, refresh };
   };
   window.GreenroomShell = Shell;

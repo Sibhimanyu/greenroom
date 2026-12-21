@@ -69,7 +69,7 @@ test('render rules: parse, stale after 30 minutes, transitions, visibility', () 
 function world({ missing = [], files = {} } = {}) {
   const { lib, backend } = fakeLib({ missing });
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
-  const st = { texts: {}, ownerUp: true, calls: [], trashed: [], now: T0 + 60_000, uploads: 0 };
+  const st = { mails: [], noTok: new Set(), texts: {}, ownerUp: true, calls: [], trashed: [], now: T0 + 60_000, uploads: 0 };
   const dir = (id, name) => ({ id, name, folder: true });
   const tree = {
     PKGFOLDER1: [{ id: 'MANIF1', name: 'greenroom-share.json', size: 50 }, dir('VERS01', 'versions'), dir('MED001', 'shared-media'), dir('REN001', 'renders'), dir('LAY001', 'Take 1 layers'),
@@ -92,10 +92,10 @@ function world({ missing = [], files = {} } = {}) {
   };
   const workdrive = { async tokenFor(uid) {
     if (String(uid) === '1' && !st.ownerUp) throw new WdError(409, 'reconnect', 'x');
-    if (!tok[uid]) throw new WdError(409, 'not_connected', 'x');
+    if (!tok[uid] || st.noTok.has(String(uid))) throw new WdError(409, 'not_connected', 'x');
     return { accessToken: tok[uid], dc: 'in', api: 'https://www.zohoapis.in', upload: 'https://upload.zoho.in', download: 'https://download.zoho.in' };
   } };
-  const packages = makePackages({ libFor: () => lib, workdrive, auth, fetch, clock: () => st.now, env: ENV });
+  const packages = makePackages({ libFor: () => lib, workdrive, auth, fetch, clock: () => st.now, env: ENV, notifyOwner: async (m) => { st.mails.push(m); } });
   const library = makeLibrary({ auth, libFor: () => lib, packages, crewFor: () => [] });
   const call = (user, method, path, body, query) => library.handle({ method, path, req: { user, headers: PAGE }, headers: PAGE, body: body || {}, query: query || {}, store: {}, now: st.now });
   return { lib, backend, st, tree, packages, library, call, auth, workdrive };
@@ -390,4 +390,45 @@ test('time maps: the export reads the sidecar beside it; the recording is the id
   assert.deepEqual((await w.call(VIC, 'GET', S(id) + '/preview', null, { source: 'export' })).body.timeMap, MAP);
   const rec = await w.call(VIC, 'GET', S(id) + '/preview', null, { source: 'recording' });
   assert.deepEqual(rec.body.timeMap, { v: 1, length: 60, segs: [{ takeNo: 1, src: [0, 60000], out: 0, rate: 1 }] });
+});
+
+// ---- connect-when-needed.md CW5, CW6: whose connection is it, and the owner is told once a day
+test('CW5 who: owner broken -> a viewer and an editor with no WorkDrive of their own get who "owner"/"you"; the owner reads who "you"', async () => {
+  const w = world(); const id = await published(w);
+  w.st.ownerUp = false;
+  const vic = await w.call(VIC, 'GET', S(id) + '/preview');
+  assert.deepEqual([vic.status, vic.body.code, vic.body.who], [409, 'owner_not_connected', 'owner']);
+  assert.equal(vic.body.message, vic.body.error);
+  assert.match(vic.body.error, /Greenroom has told them/);
+  w.st.noTok.add('2');
+  const meera = await w.call(MEERA, 'GET', S(id) + '/preview');
+  assert.deepEqual([meera.status, meera.body.code, meera.body.who], [409, 'not_connected', 'you'], 'the editor\'s own WorkDrive is what is missing');
+  const ada = await w.call(ADA, 'GET', S(id) + '/preview');
+  assert.deepEqual([ada.body.code, ada.body.who], ['owner_not_connected', 'you']);
+});
+test('CW5 the owner is told once per session in 24 hours, from the one reader, and it is recorded', async () => {
+  const w = world(); const id = await published(w);
+  w.st.ownerUp = false;
+  await w.call(VIC, 'GET', S(id) + '/preview');
+  await w.call(VIC, 'GET', S(id) + '/preview');
+  await w.call(MEERA, 'GET', S(id) + '/preview');
+  assert.equal(w.st.mails.length, 1, 'three hits, one email');
+  const m = w.st.mails[0];
+  assert.equal(m.to, 'ada@x.org'); assert.equal(m.subject, 'Reconnect WorkDrive for Greenroom');
+  assert.match(m.text, /\/app\/account\/#connections/); assert.ok(!/<[a-z]/.test(m.text), 'plain text');
+  assert.equal(w.backend.tables.OwnerNudge.length, 1);
+  w.st.now += 23 * 3600 * 1000;
+  await w.call(VIC, 'GET', S(id) + '/preview');
+  assert.equal(w.st.mails.length, 1, 'still inside the day');
+  w.st.now += 2 * 3600 * 1000;
+  await w.call(VIC, 'GET', S(id) + '/preview');
+  assert.equal(w.st.mails.length, 2, 'a day later, again');
+  assert.equal(w.backend.tables.OwnerNudge.length, 1, 'the row is updated, not piled up');
+});
+test('CW5 an owner who works fine is never emailed; the owner themself is not emailed about their own trouble', async () => {
+  const w = world(); const id = await published(w);
+  await w.call(VIC, 'GET', S(id) + '/preview');
+  w.st.ownerUp = false;
+  await w.call(ADA, 'GET', S(id) + '/preview');
+  assert.equal(w.st.mails.length, 0);
 });

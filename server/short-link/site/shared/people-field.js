@@ -64,7 +64,7 @@
         const li = el("li", { class: "pf-row " + r.kind + (i === active ? " on" : ""), id: rowId(i), role: "option", "aria-selected": i === active ? "true" : "false", "aria-disabled": r.kind === "hint" ? "true" : null, "aria-label": P.rowLabel(r) });
         if (r.kind === "hint") li.append(el("span", { class: "pf-main" }, el("span", null, P.HINT_TEXT)));
         else if (r.kind === "add") li.append(el("span", { class: "pf-plus", "aria-hidden": "true" }, "+"), el("span", { class: "pf-main" }, el("b", null, "Add " + r.email)));
-        else if (r.kind === "connect") li.append(el("span", { class: "pf-main" }, el("a", { href: o.orgHref || "/app/account/", target: "_blank", rel: "noopener" }, r.reconnect ? P.RECONNECT_TEXT : P.CONNECT_TEXT)));
+        else if (r.kind === "connect") li.append(el("span", { class: "pf-main" }, connectLink(r)));
         else {
           sawRecent = sawRecent || r.recent;
           li.append(avatar(r.name, r.email, r.zuid), el("span", { class: "pf-main" }, ...[el("b", null, r.name || r.email), r.name ? el("span", null, r.email) : null].filter(Boolean)), ...(r.recent ? [el("span", { class: "pf-tag" }, "Recent")] : []));   // (append(null) would write the word "null")
@@ -78,12 +78,29 @@
     function pick() {
       const r = rows[active];
       if (!r) return;
-      if (r.kind === "connect") { window.open(o.orgHref || "/app/account/", "_blank", "noopener"); return; }
+      if (r.kind === "connect") { startConnect(); return; }
       if (multi) { addChip(r.email, r.kind === "person" ? r.name : ""); input.value = ""; } else input.value = r.email;
       active = -1;
       render(); setOpen(false);
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
+
+    // Connect when needed (docs/specs/connect-when-needed.md CW4): the row is a link that works on its own (same tab, comes back here); where the page has
+    // GreenroomShell it opens the consent in a new tab from the click and asks the organisation again as soon as that tab reports, so results appear.
+    const here = () => { const R = window.AppRules; return R && R.cleanNext ? R.cleanNext(location.pathname + location.search + location.hash) : ""; };
+    function startConnect() {
+      const C = window.GreenroomShell && window.GreenroomShell.connect;
+      if (!C) { location.href = o.orgHref || "/app/account/#connections"; return; }
+      if (!stopWatch) stopWatch = C.onDone(() => { fetchedFor = null; if (root.isConnected) fetchNow(); });
+      C.open("workdrive", { next: here() }).then((x) => { if (!x.ok) location.href = o.orgHref || "/app/account/#connections"; });
+    }
+    function connectLink(r) {
+      const a = el("a", { href: o.orgHref || (here() ? "/api/workdrive/connect?next=" + encodeURIComponent(here()) : "/app/account/#connections") }, r.reconnect ? P.RECONNECT_TEXT : P.CONNECT_TEXT);
+      a.addEventListener("click", (e) => { if (window.GreenroomShell && window.GreenroomShell.connect) { e.preventDefault(); startConnect(); } });
+      return a;
+    }
+    let stopWatch = null;
+    window.addEventListener("focus", () => { if (stopWatch && root.isConnected) { fetchedFor = null; fetchNow(); } });   // came back from the connect tab by hand
 
     async function fetchNow() {
       const text = textNow().trim(), mine = ++ask;

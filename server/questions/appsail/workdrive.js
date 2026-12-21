@@ -15,6 +15,7 @@
 // Answers: {status, body} (json), {status, redirect} or {status, html}. Tokens and the secret are never logged or sent to a page.
 const R = require('./workdrive-rules');
 const { fromOurPage } = require('./auth');
+const CR = require('./connect-rules');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
@@ -39,24 +40,43 @@ const PAGE_CSS = ':root{--bg:#FAFAF7;--soft:#FFFFFF;--ink:#101828;--body:#475467
   'h1{font-size:24px;line-height:1.25;letter-spacing:-.01em;margin:0 0 10px}p{margin:0 auto;max-width:30ch;color:var(--body)}' +
   '.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;margin-top:28px;border-radius:12px;background:var(--green);color:var(--on-green);font-weight:700;text-decoration:none}' +
   '.btn:focus-visible{outline:3px solid var(--green-text);outline-offset:3px}.hint{margin-top:14px;font-size:13px;color:var(--faint)}' +
+  '.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);margin-left:8px}.plain{margin-top:14px;font-size:14px}' +
   'footer{padding:20px;text-align:center;font-size:13px;color:var(--faint)}' +
   '@media (prefers-reduced-motion:no-preference){.ok .link i{animation:p 1.4s ease-in-out infinite}.ok .link i:nth-child(2){animation-delay:.15s}.ok .link i:nth-child(3){animation-delay:.3s}@keyframes p{0%,100%{opacity:.35}50%{opacity:1}}}';
 const TICK = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const BANG = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6"/><path d="M12 17h.01"/></svg>';
 const DRIVE = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" style="color:var(--body)"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2h7A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>';
-const page = (title, message, ok) => ({
+const escA = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// The part of a result page that says where to go next (connect-when-needed.md CW3, CW4, CW8). opts: {next, tab, note, plain, kind}
+//   ok + tab:   the page tells the tab that opened it (shared/connect-done.js, BroadcastChannel "greenroom-connect") and closes itself; the button is the fallback
+//   ok + next:  goes back there by itself after a second (meta refresh: no script), and has the button
+//   not ok:     "Back to <where you were>" when a next is known (else the account page); `plain` says what still works; `note` is the admin note to copy
+function tail(ok, opts) {
+  const o = opts || {}, next = CR.cleanNext(o.next), label = CR.backLabel(next);
+  const back = next ? `<a class="btn${ok ? '' : ' ghost'}" href="${escA(next)}">${escA(label)}</a>` : '';
+  let head = '', body = '';
+  if (ok) {
+    if (o.tab) body = `<a class="btn" href="${escA(next || '/app/')}" id="back">${escA(next ? label : 'Go to your sessions')}</a><p class="hint" id="doneHint">You can close this tab. Greenroom is carrying on where you were.</p><script src="/shared/connect-done.js"></script>`;
+    else if (next) { head = `<meta http-equiv="refresh" content="1;url=${escA(next)}">`; body = back + `<p class="hint">Taking you back…</p>`; }
+    else body = o.kind === 'youtube' ? '<a class="btn" href="/app/">Go to your sessions</a><p class="hint">You can close this tab.</p>' : '<a class="btn" href="/app/">Go to your sessions</a><p class="hint">Or close this tab: the Mac app has already picked it up.</p>';
+  } else {
+    if (o.plain) body += `<p class="plain">${escA(o.plain)}</p>`;
+    body += next ? back : '<a class="btn" href="/app/account/">Try again from your account</a>';
+    if (o.note) body += `<button class="btn ghost" type="button" data-copy="${escA(o.note)}">Copy a note for your IT admin</button><script src="/shared/connect-done.js"></script>`;
+  }
+  return { head, body, attrs: ok && o.tab ? ` data-done="${escA(o.kind || 'workdrive')}"` : '' };
+}
+const page = (title, message, ok, opts) => { const t = tail(ok, opts); return {
   status: ok ? 200 : 400,
-  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Greenroom</title>` +
+  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${t.head}<title>${title} · Greenroom</title>` +
     '<link rel="icon" href="/favicon.svg"><style>' + PAGE_CSS + '</style></head>' +
-    '<body><header><a href="/app/" aria-label="Greenroom home"><img class="logo-l" src="/logo.svg" alt="Greenroom"><img class="logo-d" src="/logo-dark.svg" alt=""></a></header>' +
+    `<body${t.attrs}><header><a href="/app/" aria-label="Greenroom home"><img class="logo-l" src="/logo.svg" alt="Greenroom"><img class="logo-d" src="/logo-dark.svg" alt=""></a></header>` +
     `<main><section class="card ${ok ? 'ok' : 'no'}" role="${ok ? 'status' : 'alert'}">` +
     '<div class="pair"><div class="tile"><img src="/mark.svg" alt=""></div><div class="link"><i></i><i></i><i></i></div>' +
     `<div class="badge">${ok ? TICK : BANG}</div><div class="link"><i></i><i></i><i></i></div><div class="tile">${DRIVE}</div></div>` +
-    `<h1>${title}</h1><p>${message}</p>` +
-    (ok ? '<a class="btn" href="/app/">Go to your sessions</a><p class="hint">Or close this tab: the Mac app has already picked it up.</p>'
-        : '<a class="btn" href="/app/account/">Try again from your account</a>') +
+    `<h1>${title}</h1><p>${message}</p>` + t.body +
     '</section></main><footer>Greenroom keeps your sessions in your own WorkDrive.</footer></body></html>',
-});
+}; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fetch, env = process.env, clock = Date.now } = {}) {
@@ -149,33 +169,40 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     } catch (_) { /* not now */ }
   }
 
+  const ctxQuery = (ctx) => (ctx && ctx.next ? '&next=' + encodeURIComponent(ctx.next) : '') + (ctx && ctx.tab ? '&tab=1' : '');
+  // The admin-blocked page (CW8): not a dead end. Says what still works, goes back to where the person was, and copies a note for their IT admin.
+  const blockedPage = (ctx) => page('Your Zoho admin has not allowed Greenroom', "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again.", false, {
+    ...ctx, plain: "What still works: sharing a session to view, with invites sent from Greenroom's address. Saving to your WorkDrive and editing need your admin's okay.",
+    note: CR.adminNote({ clientId: cfg().clientId, scopes: R.SCOPES.split(','), what: 'workdrive' }),
+  });
+
   async function callback({ query, headers, req }) {
     const c = cfg();
     if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
     const q = query || {};
     const st = R.stateId(R.verifyTicket(q.state, env, clock()));
-    const userId = st.userId;
+    const userId = st.userId, ctx = { next: st.next, tab: st.tab };
     if (!userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
     // Mail is asked together with WorkDrive; when Zoho refuses because of the Mail scopes, go round again with WorkDrive only (and remember it).
-    const retry = () => ({ status: 302, redirect: '/api/workdrive/connect?t=' + R.signTicket(userId, env, clock()) + '&nomail=1' });
+    const retry = () => ({ status: 302, redirect: '/api/workdrive/connect?t=' + R.signTicket(userId, env, clock()) + '&nomail=1' + ctxQuery(ctx) });
     if (q.error) {
       if (R.shouldRetryWithoutMail(st, q.error, q.error_description)) return retry();
       const text = `${q.error} ${q.error_description || ''}`;
-      if (R.looksLikeAdminBlock(text)) return page('Your Zoho admin has not allowed Greenroom', "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again.", false);
-      if (q.error === 'access_denied') return page('Not connected', 'You chose not to connect WorkDrive. Go back to Greenroom and try again when you are ready.', false);
-      return page('Not connected', 'Zoho could not finish connecting. Go back to Greenroom and try again.', false);
+      if (R.looksLikeAdminBlock(text)) return blockedPage(ctx);
+      if (q.error === 'access_denied') return page('Not connected', 'You chose not to connect WorkDrive. Go back to Greenroom and try again when you are ready.', false, ctx);
+      return page('Not connected', 'Zoho could not finish connecting. Go back to Greenroom and try again.', false, ctx);
     }
-    if (typeof q.code !== 'string' || !q.code || q.code.length > 400) return page('Not connected', 'Zoho sent no sign-in code. Go back to Greenroom and try again.', false);
+    if (typeof q.code !== 'string' || !q.code || q.code.length > 400) return page('Not connected', 'Zoho sent no sign-in code. Go back to Greenroom and try again.', false, ctx);
     const dc = R.resolveDc({ accountsServer: q['accounts-server'], location: q.location }) || 'us';
     const accountsHost = q['accounts-server'] && R.dcFromHost(q['accounts-server']) ? R.hostsFor(R.dcFromHost(q['accounts-server'])).accounts : q['accounts-server'] ? null : R.ENTRY_ACCOUNTS;
-    if (!accountsHost) return page('Not connected', 'Zoho answered from an address Greenroom does not know. Try again.', false);
+    if (!accountsHost) return page('Not connected', 'Zoho answered from an address Greenroom does not know. Try again.', false, ctx);
     const origin = R.originOf(headers, env);
     let r;
-    try { r = await zoho(accountsHost + '/oauth/v2/token', { grant_type: 'authorization_code', client_id: c.clientId, client_secret: c.clientSecret, redirect_uri: R.redirectUri(origin), code: q.code }); } catch (_) { return page('Not connected', 'Zoho did not answer. Go back to Greenroom and try again.', false); }
+    try { r = await zoho(accountsHost + '/oauth/v2/token', { grant_type: 'authorization_code', client_id: c.clientId, client_secret: c.clientSecret, redirect_uri: R.redirectUri(origin), code: q.code }); } catch (_) { return page('Not connected', 'Zoho did not answer. Go back to Greenroom and try again.', false, ctx); }
     if (r.json.error || !r.json.refresh_token) {
       if (R.shouldRetryWithoutMail(st, r.json.error, r.json.error_description)) return retry();
-      if (R.looksLikeAdminBlock(`${r.json.error} ${r.json.error_description || ''}`)) return page('Your Zoho admin has not allowed Greenroom', "Your Zoho admin hasn't allowed Greenroom yet. Ask them to allow it, then try again.", false);
-      return page('Not connected', 'Zoho refused the sign-in. Go back to Greenroom and try again.', false);
+      if (R.looksLikeAdminBlock(`${r.json.error} ${r.json.error_description || ''}`)) return blockedPage(ctx);
+      return page('Not connected', 'Zoho refused the sign-in. Go back to Greenroom and try again.', false, ctx);
     }
     const dcFinal = R.resolveDc({ apiDomain: r.json.api_domain, accountsServer: q['accounts-server'], location: q.location }) || dc;
     const blob = R.encryptToken(r.json.refresh_token, env);
@@ -192,12 +219,12 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
       const link = await linkOf(lib, userId);
       const got = link ? await identify(lib, link, userId, r.json.access_token, mine) : null;
       await connectedNow(lib, userId, (got && got.email) || mine, req);
-    } catch (e) { console.error('workdrive store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false); }
+    } catch (e) { console.error('workdrive store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false, ctx); }
     cache.delete(String(userId));
-    return page('WorkDrive is connected', st.mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your own Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.', true);
+    return page('WorkDrive is connected', st.mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your own Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.', true, { ...ctx, kind: 'workdrive' });
   }
 
-  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {} }) {
+  async function handle({ method, path, req, headers = (req && req.headers) || {}, query = {}, body = {} }) {
     const m = /^\/api\/workdrive\/([a-z]+)\/?$/.exec(path || '');
     if (!m) return null;
     const route = m[1];
@@ -206,11 +233,13 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
       if (route === 'callback') return method === 'GET' ? await callback({ query, headers, req }) : err(405, 'method not allowed');
       if (route === 'connect' && method === 'GET') {
         if (!c.configured) return page('WorkDrive is not set up', NOT_SET_UP, false);
-        let userId = query.t ? R.verifyTicket(query.t, env, clock()) : null;
+        const ticket = query.t ? CR.splitState(R.verifyTicket(query.t, env, clock()) || '') : null;
+        let userId = ticket ? ticket.id : null;
         if (query.t && !userId) return page('That link ran out', 'Go back to Greenroom and press Connect WorkDrive again.', false);
+        const ctx = ticket && (ticket.next || ticket.tab) ? { next: ticket.next, tab: ticket.tab } : CR.ctxFromRequest(query, null);
         if (!userId) {
           const me = await auth.userFor(req);
-          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/workdrive/connect' + (query.mail === '1' ? '?mail=1' : '')) };
+          if (!me) { const q = new URLSearchParams(); if (query.mail === '1') q.set('mail', '1'); if (ctx.next) q.set('next', ctx.next); if (ctx.tab) q.set('tab', '1'); return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/workdrive/connect' + (q.toString() ? '?' + q.toString() : '')) }; }
           userId = me.userId;
         }
         // WorkDrive is asked alone; Mail only when the person pressed "Allow Zoho Mail" (mail=1). Someone who already holds Mail keeps being asked
@@ -219,7 +248,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         if (query.nomail === '1') mark = R.NOMAIL_MARK;
         else { try { mark = R.connectMark(await linkOf(libFor(req), userId), query.mail === '1'); } catch (_) { mark = query.mail === '1' ? R.MAIL_MARK : ''; } }
         const origin = R.originOf(headers, env);
-        const state = R.signTicket(String(userId) + mark, env, clock());
+        const state = R.signTicket(CR.withCtx(String(userId) + mark, ctx), env, clock());
         return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state, extra: mark === R.MAIL_MARK ? R.MAIL_SCOPES : '' }) };
       }
       const me = await auth.userFor(req);
@@ -228,14 +257,14 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
         const lib = libFor(req);
         const link = await linkOf(lib, me.userId);
         if (link) await fillLater(lib, me, link, req);
-        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0, mail: R.hasMailScopes(link.scopes), mailState: R.mailStateOf(link.scopes) } : {}), ...(mailFromOf() ? { mailFrom: mailFromOf() } : {}), ...(link && link.scopes !== undefined && !require('./grant-rules').hasSharingScopes(link.scopes) ? { needsReconnect: true } : {}) });
+        return out(200, { configured: c.configured, connected: !!link, ...(link ? { dc: link.dc, since: Number(link.created) || 0, mail: R.hasMailScopes(link.scopes), mailState: R.mailStateOf(link.scopes), ...(R.mailStateOf(link.scopes) === 'blocked' ? { adminNote: CR.adminNote({ clientId: c.clientId, scopes: R.MAIL_SCOPES.split(','), what: 'mail' }) } : {}) } : {}), ...(mailFromOf() ? { mailFrom: mailFromOf() } : {}), ...(link && link.scopes !== undefined && !require('./grant-rules').hasSharingScopes(link.scopes) ? { needsReconnect: true } : {}) });
       }
       if (route === 'connect' && method === 'POST') {
         if (!me.deviceId && !fromOurPage(headers)) return err(403, 'forbidden');
         if (!c.configured) return err(503, NOT_SET_UP, 'not_configured');
         const origin = R.originOf(headers, env);
         if (!origin) return err(400, 'bad request');
-        return out(200, { url: origin + '/api/workdrive/connect?t=' + R.signTicket(me.userId, env, clock()) + (query.mail === '1' ? '&mail=1' : '') });
+        return out(200, { url: origin + '/api/workdrive/connect?t=' + R.signTicket(CR.withCtx(me.userId, CR.ctxFromRequest(query, body)), env, clock()) + (query.mail === '1' || (body && body.mail === true) ? '&mail=1' : '') });
       }
       if (route === 'token' && method === 'GET') {
         if (!me.deviceId) return err(403, 'forbidden');   // a Mac's device token only (W167): a web cookie never reads a WorkDrive token
@@ -265,4 +294,4 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
   return { handle, tokenFor, WdError };
 }
 
-module.exports = { makeWorkDrive, WdError, NOT_SET_UP, esc, PAGE_CSS, TICK, BANG };
+module.exports = { makeWorkDrive, WdError, NOT_SET_UP, esc, PAGE_CSS, TICK, BANG, tail };

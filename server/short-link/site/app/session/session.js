@@ -98,7 +98,10 @@
       }
       if (r.body && r.body.code === "no_take_video") { preview = null; applyTake(); drawPicker(); cloudNote = R.takeOnMacOnly(take); say(R.takeOnMacOnly(take), "Its feedback and questions are listed here. Open the session in Greenroom to watch it.", d.session.cloud && d.session.cloud.ready ? macBtn() : null); refreshModel(true); return; }
       cloudNote = "There is no video to play yet.";
-      const why = r.body && r.body.code === "owner_not_connected" ? r.body.error : r.body && r.body.code === "no_video" ? "This cloud copy has no video the browser can play." : "Couldn’t load the video. Reload to try again.";
+      // CW5: a connection problem says whose it is. Yours: a Connect button that brings you back here. The owner's: words only, and the owner has been told.
+      const need = R.connectPrompt(r.body, hostName());
+      if (need) { say("Video not available", need.text, need.action ? el("a", { class: "btn primary", href: connectHref() }, need.action) : (d.session.cloud && d.session.cloud.ready ? macBtn() : null)); return; }
+      const why = r.body && r.body.code === "no_video" ? "This cloud copy has no video the browser can play." : "Couldn’t load the video. Reload to try again.";
       say("Video not available", why, d.session.cloud && d.session.cloud.ready ? macBtn() : null);
     });
   }
@@ -218,10 +221,13 @@
   }
   // ---- Edit in Greenroom (W152 to W155). The page never edits: this opens the Mac app on this session, or says what is missing.
   const hostName = () => (d.session.owner && d.session.owner.name) || "the host";
+  // Connect when needed (docs/specs/connect-when-needed.md): every connect from this page comes back to this page (next).
+  const sessionNext = () => "/app/session/?id=" + encodeURIComponent(id);
+  const connectHref = () => "/api/workdrive/connect?next=" + encodeURIComponent(sessionNext());   // a plain link: same tab, the result page brings the person back
   const canEditInApp = () => ["owner", "editor"].includes(d.session.you.role);
   function editButton(cls) {
     if (!canEditInApp()) return null;   // Can view: no edit button anywhere on the page
-    if (d.session.you.role !== "owner" && wdConnected === false) return el("a", { class: cls, href: "/app/account/#connections" }, "Connect WorkDrive to edit");
+    if (d.session.you.role !== "owner" && wdConnected === false) return el("a", { class: cls, href: connectHref() }, "Connect WorkDrive to edit");
     const a = el("a", { class: cls, href: R.openInMacLink(d.session.id), "data-edit": "greenroom" }, "Edit in Greenroom");
     a.addEventListener("click", (e) => { e.preventDefault(); startEdit(a); });
     return a;
@@ -271,6 +277,7 @@
     }, opener);
   }
 
+  let openYouTube = null;   // set by header() when this person may upload; the same-tab return from connecting YouTube reopens it with what they had typed
   function header() {
     const s = d.session, now = Date.now();
     const meta = el("div", { class: "meta" }, el("span", null, R.dateTime(s.started, now)), R.lengthLabel(s.started, s.ended) ? el("span", null, R.lengthLabel(s.started, s.ended)) : null,
@@ -285,7 +292,7 @@
       let b;
       if (a.id === "share") { b = el("button", { class: cls, type: "button" }, ctx.icon("share"), a.label); b.addEventListener("click", () => shareDialog(b)); }
       else if (a.id === "edit") b = editButton(cls);
-      else if (a.id === "connect") b = el("a", { class: "btn primary", href: a.href }, ctx.icon("link"), a.label);
+      else if (a.id === "connect") b = el("a", { class: "btn primary", href: connectHref() }, ctx.icon("link"), a.label);
       else b = el("a", { class: cls, href: a.href, target: "_blank", rel: "noopener" }, a.label, ctx.icon("external"));
       group.append(b);
     }
@@ -295,14 +302,15 @@
     // Upload to YouTube (docs/specs/youtube-publish.md): the owner and Can edit people, once the cloud copy is ready; the server copies it from WorkDrive.
     if (s.hasPackage && (s.you.role === "owner" || s.canEdit) && typeof window.mountYouTubePublish === "function") {
       const yt = el("button", { class: "btn", type: "button" }, ctx.icon("video"), "Upload to YouTube");
-      yt.addEventListener("click", () => {
+      openYouTube = (draft, opener) => {
         let h = null;
         const dlg = Sh.dialog("Upload to YouTube", (body, close) => {
           const box = el("div"); body.append(box);
-          h = window.mountYouTubePublish(box, { sessionId: s.id, title: s.title, ownerName: (s.owner && s.owner.name) || "", youAreOwner: s.you.role === "owner", api: S.api, onDone: async () => { await reload(); render(); }, onClose: () => close() });
-        }, yt);
+          h = window.mountYouTubePublish(box, { sessionId: s.id, title: s.title, draft: draft || null, ownerName: (s.owner && s.owner.name) || "", youAreOwner: s.you.role === "owner", api: S.api, onDone: async () => { await reload(); render(); }, onClose: () => close() });
+        }, opener || yt);
         dlg.addEventListener("close", () => { if (h && h.destroy) h.destroy(); });
-      });
+      };
+      yt.addEventListener("click", () => openYouTube(null, yt));
       group.append(yt);
     }
     if (group.children.length) acts.append(group);
@@ -333,12 +341,28 @@
   let mailState = "";   // the sender\u2019s own Zoho Mail, once the share form has asked ("on" = invites can leave from their address)
   const known = {};   // email -> name, from what the people field knew when someone was picked
   function shareDialog(opener, pre) {
+    let stopDoneOf = null;
     const dlg = Sh.dialog("Share “" + d.session.title + "”", (body, close) => {
       shareOpen = true;
       const plan = R.sharePlan(d.session.you.role, d.canShare);
       const msg = el("p", { class: "msg", role: "status" });
       const list = el("ul", { class: "list people", "aria-label": "People with access" });
       const fresh = { ...((pre && pre.fresh) || {}) };   // email -> the server's delivery answer for people added or re-sent while this dialog is open
+      // CW4: after "Allow Zoho Mail" connects, the invites that left from the fallback address go again from the sender's own. `waiting` = a connect was started
+      // here (or the page came back from one with a list saved); `again` = who to send to when the page came back (their delivery answers are gone with the old page).
+      let waiting = !!(pre && pre.resend), again = pre && pre.resend ? pre.resend : null;
+      async function resendFallbacks() {
+        const list = again || R.fallbackResend(fresh, d.people); again = null;
+        if (!list.length) return;
+        const done = [];
+        for (const x of list) {
+          const r = await S.api("/api/library/sessions/" + encodeURIComponent(id) + "/share", "POST", { email: x.email, role: x.role, resend: true });
+          if (r.status === 200 && r.body.delivery) { fresh[x.email] = r.body.delivery; done.push({ email: x.email, delivery: r.body.delivery }); }
+        }
+        drawPeople();
+        if (done.length) { const t = R.shareToast(done); Sh.toast(t.text, t.bad); }
+      }
+      stopDoneOf = Sh.connect.onDone(async () => { await reload(); drawPeople(); });   // the owner's own reconnect, from a line under an editor
       const link = () => R.sessionLink(location.origin, id);
       const copyLink = async () => {
         try { await navigator.clipboard.writeText(link()); Sh.toast("Link copied. It opens only for people with access."); }
@@ -377,12 +401,21 @@
         if (r.status === 200) { delete fresh[p.email]; await reload(); drawPeople(); Sh.toast(nameOf(p) + " no longer has access."); }
         else Sh.toast((r.body && r.body.error) || "Couldn’t remove. Try again.", true);
       }
+      // CW4: what is not finished under an editor (their WorkDrive, or the owner's own), in plain words, with the owner's Reconnect when it is theirs.
+      const editLine = (p) => {
+        if (d.session.you.role !== "owner") return null;
+        const l = R.editorLine(p, nameOf(p).split(" ")[0]);
+        if (!l) return null;
+        const line = el("span", { class: "dline warn" }, el("span", null, l.text));
+        if (l.action) line.append(Sh.connectButton(l.action, "workdrive", { next: sessionNext() }, "linkbtn"));
+        return line;
+      };
       const drawPeople = () => {
         list.replaceChildren();
         const rows = (d.people || []).slice().sort((x, y) => (x.role === "owner" ? -1 : 0) - (y.role === "owner" ? -1 : 0) || (fresh[y.email] ? 1 : 0) - (fresh[x.email] ? 1 : 0));
         for (const p of rows) {
           const scopeLine = R.scopeLine(p, R.sectionList(d));
-          const li = el("li", null, Sh.avatar(nameOf(p), p.email, "md"), el("div", { class: "grow" }, el("b", null, nameOf(p)), el("span", { class: "em" }, p.email), statusFor(p), scopeLine ? el("span", { class: "scopeline" }, scopeLine) : null));
+          const li = el("li", null, Sh.avatar(nameOf(p), p.email, "md"), el("div", { class: "grow" }, el("b", null, nameOf(p)), el("span", { class: "em" }, p.email), statusFor(p), editLine(p), scopeLine ? el("span", { class: "scopeline" }, scopeLine) : null));
           const cur = p.role === "invited" && p.canEdit ? "editor" : p.role;
           if (p.role === "owner" || !plan.canRemove) li.append(el("span", { class: "rolelabel" }, R.roleLabel(cur)));
           else {
@@ -415,7 +448,10 @@
           seeBox.append(window.GreenroomSections.scopeEditor({ sections: secList, draft, role: mode, onChange: (nd) => { draft = nd; } }));
         };
         drawSee();
-        const mailNote = Sh.mailNote((m) => { mailState = m; drawPeople(); }).node;   // I12
+        const mailNote = Sh.mailNote((m) => {
+          const was = mailState; mailState = m; drawPeople();
+          if (m === "on" && was !== "on" && waiting) { waiting = false; R.resumeTake(sessionStorage, id, "share-resend", Date.now()); resendFallbacks(); }
+        }, { next: sessionNext(), before: () => R.resumeSave(sessionStorage, id, "share-resend", { people: R.fallbackResend(fresh, d.people) }, Date.now()), started: () => { waiting = true; } }).node;   // I12
         const form = el("form", { class: "shareform", novalidate: true }, emails.root, el("div", { class: "shareact" }, access.host, add), mailNote);
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
@@ -466,6 +502,7 @@
       drawPeople();
     }, opener);
     dlg.classList.add("sharedlg");
+    dlg.addEventListener("close", () => { if (stopDoneOf) stopDoneOf(); });
   }
 
   // ---- the video and versions (left)
@@ -791,6 +828,22 @@
     if (d.session.you.role === "editor") { const w = await S.api("/api/workdrive/status"); if (w.status === 200) wdConnected = !!(w.body && w.body.connected); }
     render();
     const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true });
+    // CW4: a Can edit person's "Connect WorkDrive to edit" is answered when they come back (focus, the tab showing, or the connect tab reporting).
+    if (d.session.you.role === "editor") {
+      const recheck = async () => {
+        const w = await S.api("/api/workdrive/status");
+        const now = w.status === 200 ? !!(w.body && w.body.connected) : wdConnected;
+        if (now !== wdConnected) { wdConnected = now; const head = ctx.content.firstElementChild; if (head) head.replaceWith(header()); if (now) Sh.toast("WorkDrive is connected."); }
+      };
+      window.addEventListener("focus", recheck);
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") recheck(); });
+      Sh.connect.onDone(recheck);
+    }
+    // CW4: back from connecting Zoho Mail in this tab: the share dialog opens and sends again the invites that went from Greenroom's address.
+    const ytBack = openYouTube ? R.resumeTake(sessionStorage, id, "youtube", Date.now()) : null;
+    if (ytBack) openYouTube(ytBack.data || {}, null);
+    const back = d.canShare && !ytBack ? R.resumeTake(sessionStorage, id, "share-resend", Date.now()) : null;
+    if (back) shareDialog(null, { resend: (back.data && back.data.people) || [] });
     // #demo&share (localhost demo only): open Share with one invite sent, one not set up and one failed, for a screenshot.
     if (R.demoMode(location.hostname, location.hash, sessionStorage.getItem("gr.app.demo")) && /[#&]share\b/.test(location.hash) && d.canShare) {
       const via = ctx.me.email;

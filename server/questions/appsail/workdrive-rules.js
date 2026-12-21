@@ -34,11 +34,13 @@ const scopesFor = (mail, blocked = false) => SCOPES + (mail ? ',' + MAIL_SCOPES 
 // The sign-in state carries how this attempt asks: '<userId>' = WorkDrive only (the retry), '<userId>~m' = with Mail, '<userId>~x' = WorkDrive only
 // because Mail was refused before (the link is saved as "mail not allowed").
 const MAIL_MARK = '~m', NOMAIL_MARK = '~x';
+const CR = require('./connect-rules');
+// The state may also carry where to go back to ('^<ctx>' after the mark, connect-rules.js): {next, tab} come back with the user id.
 const stateId = (v) => {
-  const s = String(v || '');
-  if (s.endsWith(MAIL_MARK)) return { userId: s.slice(0, -MAIL_MARK.length), mail: true, blocked: false };
-  if (s.endsWith(NOMAIL_MARK)) return { userId: s.slice(0, -NOMAIL_MARK.length), mail: false, blocked: true };
-  return { userId: s, mail: false, blocked: false };
+  const sp = CR.splitState(v), s = sp.id, ctx = sp.next || sp.tab ? { next: sp.next, tab: sp.tab } : {};
+  if (s.endsWith(MAIL_MARK)) return { userId: s.slice(0, -MAIL_MARK.length), mail: true, blocked: false, ...ctx };
+  if (s.endsWith(NOMAIL_MARK)) return { userId: s.slice(0, -NOMAIL_MARK.length), mail: false, blocked: true, ...ctx };
+  return { userId: s, mail: false, blocked: false, ...ctx };
 };
 // How a connect asks (the state mark to sign): Mail when asked (`wantMail`) or already held; WorkDrive only ('') otherwise; 'refused before' keeps the marker.
 const connectMark = (link, wantMail = false) => (wantMail ? MAIL_MARK : link && hasMailScopes(link.scopes) ? MAIL_MARK : link && mailBlockedIn(link.scopes) ? NOMAIL_MARK : '');

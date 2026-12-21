@@ -40,7 +40,7 @@
   R.mailNotice = (st) => {
     if (!st || st.configured === false) return null;
     if (st.connected && st.mailState === "on") return null;
-    if (st.connected && st.mailState === "blocked") return { text: "Your organization doesn\u2019t allow Greenroom to send from your mail, so invites come from " + (st.mailFrom || "Greenroom") + ".", action: "", href: "" };
+    if (st.connected && st.mailState === "blocked") return { text: "Your organization doesn\u2019t allow Greenroom to send from your mail. Sharing works; invites come from " + (st.mailFrom || "Greenroom\u2019s address") + ".", action: "", href: "", note: st.adminNote || "" };
     return { text: R.MAIL_ASK_LINE, action: R.MAIL_ALLOW_LABEL, href: R.MAIL_ALLOW_PATH };
   };
   // What a resend button says: from the person's own address once they have allowed Mail.
@@ -879,6 +879,61 @@
   };
   // A client id for one write (the server repeats the answer to a repeated id): at most 40 characters.
   R.cid = () => "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
+
+  // ---- connect when needed (docs/specs/connect-when-needed.md): a connection is asked for at the moment an action needs it, by the person it belongs to,
+  // and they land back on the action. The server checks `next` again; this copy keeps the page from ever sending a bad one.
+  R.cleanNext = (v) => {
+    if (typeof v !== "string") return "";
+    const t = v.trim();
+    if (!t || t.length > 300 || t[0] !== "/" || t[1] === "/" || t[1] === "\\" || t.includes("//") || /[\u0000-\u001f\u007f\\]/.test(t) || /^\/api(\/|$)/i.test(t)) return "";
+    return t;
+  };
+  // What a person was doing when they left to connect, kept in sessionStorage by session id: {action, data, at}. Used once, or dropped after 30 minutes.
+  R.RESUME_TTL_MS = 30 * 60 * 1000;
+  R.resumeKey = (sessionId) => "gr.resume." + String(sessionId);
+  R.resumeSave = (store, sessionId, action, data, now) => { try { store.setItem(R.resumeKey(sessionId), JSON.stringify({ action, data: data === undefined ? null : data, at: now })); } catch (_) { /* private mode: nothing to resume */ } };
+  // action = "" takes whatever is waiting. Returns {action, data} (and clears it) or null (nothing, another action, too old).
+  R.resumeTake = (store, sessionId, action, now) => {
+    let raw = null;
+    try { raw = store.getItem(R.resumeKey(sessionId)); } catch (_) { return null; }
+    if (!raw) return null;
+    let o = null;
+    try { o = JSON.parse(raw); } catch (_) { /* dropped below */ }
+    if (!o || typeof o !== "object" || now - Number(o.at) > R.RESUME_TTL_MS || Number(o.at) > now + 60000) { try { store.removeItem(R.resumeKey(sessionId)); } catch (_) {} return null; }
+    if (action && o.action !== action) return null;
+    try { store.removeItem(R.resumeKey(sessionId)); } catch (_) {}
+    return { action: o.action, data: o.data };
+  };
+  // The share dialog's line under an editor whose WorkDrive access is not done (4). p = a row of `people` ({edit:{state}}); null when nothing needs saying.
+  // needs_connect: theirs to do, nothing for the owner to press. owner_offline: the owner's own connect.
+  R.editorLine = (p, name) => {
+    const st = p && p.edit && p.edit.state, who = name || "They";
+    if (st === "needs_connect") return { text: who + " needs to connect WorkDrive. We\u2019ll set it up when they do.", action: "" };
+    if (st === "owner_offline") return { text: "Reconnect your WorkDrive to finish giving " + who + " access.", action: "Reconnect" };
+    return null;
+  };
+  // A structured connection error from the server ({code, who, message}): what to say and which button to show. null = not a connection problem.
+  //   who "you":   the person's own connection is the missing one -> a Connect button (the page sends next = here)
+  //   who "owner": the owner has to fix theirs; nobody else can, so no button
+  R.connectPrompt = (body, ownerName) => {
+    const b = body || {};
+    if (b.who === "you") return { who: "you", text: b.message || "Connect your WorkDrive to continue.", action: "Connect your WorkDrive" };
+    if (b.who === "owner") return { who: "owner", text: b.message || ((ownerName || "The owner") + " needs to reconnect WorkDrive. Greenroom has told them."), action: "" };
+    return null;
+  };
+  // A YouTube job that failed because the token ran out: the dialog and the page offer "Reconnect YouTube".
+  R.ytNeedsReconnect = (job) => !!job && job.state === "failed" && (job.code === "reconnect" || job.code === "not_connected");
+  // The people an invite went to from the fallback address (or not at all) who can be re-sent from the sender's own address once Mail is allowed.
+  R.fallbackResend = (fresh, people) => {
+    const out = [];
+    for (const [email, dv] of Object.entries(fresh || {})) {
+      if (!dv || !["sent_fallback", "not_set_up", "failed"].includes(dv.mail)) continue;
+      const p = (people || []).find((x) => x.email === email);
+      if (p && p.role !== "owner") out.push({ email, role: p.canEdit ? "edit" : "view" });
+    }
+    return out;
+  };
 
   if (typeof module !== "undefined" && module.exports) module.exports = R;
   else root.AppRules = R;

@@ -830,10 +830,50 @@ test('I12 which line sits under the invite and share forms (mailNotice), and the
   const ask = { text: 'Send from your own address?', action: 'Allow Zoho Mail', href: '/api/workdrive/connect?mail=1' };
   assert.deepEqual(R.mailNotice({ configured: true, connected: false }), ask);
   assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'off' }), ask);
-  assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'blocked', mailFrom: 'invites@gr.org' }), { text: 'Your organization doesn\u2019t allow Greenroom to send from your mail, so invites come from invites@gr.org.', action: '', href: '' });
+  assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'blocked', mailFrom: 'invites@gr.org' }), { text: 'Your organization doesn\u2019t allow Greenroom to send from your mail. Sharing works; invites come from invites@gr.org.', action: '', href: '', note: '' });
   assert.equal(R.resendLabel('on', 'Resend'), 'Resend from my address'); assert.equal(R.resendLabel('off', 'Resend'), 'Resend');
   assert.equal(R.deliveryLine({ mail: 'sent_fallback', via: 'hi@gr.org' }, 'on').action, 'resend');
   assert.equal(R.deliveryLine({ mail: 'not_set_up' }, 'on').action, 'resend');
   assert.equal(R.deliveryLine({ mail: 'not_set_up' }, 'off').action, 'copy');
   assert.equal(R.deliveryLine({ mail: 'sent', via: 'a@x.org' }, 'on').action, null);
+});
+
+// ---- connect when needed (docs/specs/connect-when-needed.md)
+test('CW1 the page refuses a bad next the same way the server does', () => {
+  assert.equal(R.cleanNext('/app/session/?id=4'), '/app/session/?id=4');
+  for (const bad of ['//evil.example', 'https://evil.example', 'javascript:x', '/\\evil', '/a//b', '/api/library', '', null, 4]) assert.equal(R.cleanNext(bad), '', String(bad));
+});
+test('CW4 resume: kept by session id, used once, dropped after 30 minutes or when another action asks', () => {
+  const mem = {}; const store = { setItem: (k, v) => { mem[k] = v; }, getItem: (k) => (k in mem ? mem[k] : null), removeItem: (k) => { delete mem[k]; } };
+  R.resumeSave(store, '7', 'share-resend', { emails: ['a@x.org'] }, 1000);
+  assert.equal(R.resumeTake(store, '8', '', 2000), null, 'another session');
+  assert.equal(R.resumeTake(store, '7', 'youtube', 2000), null, 'another action leaves it');
+  assert.deepEqual(R.resumeTake(store, '7', 'share-resend', 2000), { action: 'share-resend', data: { emails: ['a@x.org'] } });
+  assert.equal(R.resumeTake(store, '7', '', 2000), null, 'once');
+  R.resumeSave(store, '7', 'youtube', { title: 'T' }, 1000);
+  assert.equal(R.resumeTake(store, '7', 'youtube', 1000 + R.RESUME_TTL_MS + 1), null, 'too old');
+  assert.equal(Object.keys(mem).length, 0, 'and cleared');
+  mem[R.resumeKey('7')] = 'not json'; assert.equal(R.resumeTake(store, '7', '', 5), null);
+});
+test('CW4 the share dialog says what is missing under an editor, in plain words', () => {
+  assert.deepEqual(R.editorLine({ edit: { state: 'needs_connect' } }, 'Meera'), { text: 'Meera needs to connect WorkDrive. We\u2019ll set it up when they do.', action: '' });
+  assert.deepEqual(R.editorLine({ edit: { state: 'owner_offline' } }, 'Meera'), { text: 'Reconnect your WorkDrive to finish giving Meera access.', action: 'Reconnect' });
+  for (const st of ['active', 'applying', 'refused', 'needs_copy', undefined]) assert.equal(R.editorLine({ edit: { state: st } }, 'M'), null, String(st));
+  assert.equal(R.editorLine({}, 'M'), null);
+});
+test('CW5 CW6 the prompt is a Connect button only for the person whose connection it is; a viewer gets words only', () => {
+  assert.deepEqual(R.connectPrompt({ who: 'you', code: 'not_connected', message: 'Connect your WorkDrive in Greenroom to continue.' }), { who: 'you', text: 'Connect your WorkDrive in Greenroom to continue.', action: 'Connect your WorkDrive' });
+  assert.deepEqual(R.connectPrompt({ who: 'owner' }, 'Ada'), { who: 'owner', text: 'Ada needs to reconnect WorkDrive. Greenroom has told them.', action: '' });
+  assert.equal(R.connectPrompt({ error: 'x' }), null);
+});
+test('CW7 a YouTube job that failed on an expired token offers Reconnect YouTube', () => {
+  assert.equal(R.ytNeedsReconnect({ state: 'failed', code: 'reconnect' }), true);
+  assert.equal(R.ytNeedsReconnect({ state: 'failed', code: 'quota' }), false);
+  assert.equal(R.ytNeedsReconnect(null), false);
+});
+test('CW4 after Allow Zoho Mail, the invites that left from the fallback address are the ones sent again', () => {
+  const people = [{ email: 'o@x.org', role: 'owner' }, { email: 'a@x.org', role: 'invited', canEdit: false }, { email: 'b@x.org', role: 'editor', canEdit: true }, { email: 'c@x.org', role: 'invited', canEdit: false }];
+  const fresh = { 'a@x.org': { mail: 'sent_fallback' }, 'b@x.org': { mail: 'not_set_up' }, 'c@x.org': { mail: 'sent' } };
+  assert.deepEqual(R.fallbackResend(fresh, people), [{ email: 'a@x.org', role: 'view' }, { email: 'b@x.org', role: 'edit' }]);
+  assert.deepEqual(R.fallbackResend({}, people), []);
 });

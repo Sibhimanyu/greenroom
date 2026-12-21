@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Phone strip</title><meta name="robots" content="noindex">
+<style>body{margin:0;background:#ddd;font:12px system-ui}#g{display:grid;grid-template-columns:repeat(var(--c,4),auto);gap:14px;padding:14px;justify-content:start}
+.c{position:relative}.c b{position:absolute;top:-1px;left:4px;z-index:2;background:#000;color:#fff;padding:1px 5px;border-radius:4px}
+iframe{border:0;background:#fff;display:block;box-shadow:0 0 0 1px #999}</style></head><body><div id="g"></div>
+<script>
+const q=new URLSearchParams(location.search),p=q.get('p')||'index.html',w=+(q.get('w')||375),h=+(q.get('h')||760),
+n=+(q.get('n')||8),step=+(q.get('s')||h-60),start=+(q.get('o')||0),c=+(q.get('c')||4);
+const g=document.getElementById('g');g.style.setProperty('--c',c);
+for(let i=0;i<n;i++){const d=document.createElement('div');d.className='c';const y=start+i*step;
+d.innerHTML='<b>'+y+'</b>';const f=document.createElement('iframe');f.width=w;f.height=h;f.src=p+'?strip='+i;
+f.onload=()=>{const go=()=>{try{f.contentWindow.scrollTo(0,y)}catch(e){}};go();setTimeout(go,600);setTimeout(go,1800)};
+d.appendChild(f);g.appendChild(d)}
+</script></body></html>

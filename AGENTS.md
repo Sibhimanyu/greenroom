@@ -25,6 +25,7 @@ Read `DESIGN.md` before any visual change.
 | [ui.md](codemap/ui.md) | `App/UI` main surfaces: main window pages (Home, Record, Sessions, report, editor), Settings, menu bar, setup guide, notch island, control bar, Record's self view (bubble/window), shared components and design tokens |
 | [ui-meeting.md](codemap/ui-meeting.md) | Meeting window (`ParticipantGridWindowController`, `App/UI/MeetingWindow/`), view windows, toolbar, participant console, `App/UI/MeetingVideo` |
 | [build-test-release.md](codemap/build-test-release.md) | XcodeGen, schemes, build and test commands, Zoom SDK symlink, `Bench/`, `scripts/` (release.sh), the `docs/` website, what each test file covers |
+| [lab.md](codemap/lab.md) | `Lab/`: Greenroom Lab, the separate UX-testing host app (own XcodeGen project, compiles shared `App/` files in place, fake agent, Devices and Sessions screens); spec `docs/specs/lab.md` |
 
 ## Task router
 

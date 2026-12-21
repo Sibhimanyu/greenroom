@@ -50,3 +50,6 @@ apptics-config.plist
 
 # AppSail copy of the site (scripts/appsail-site.sh)
 server/questions/appsail/public/
+
+# Greenroom Lab: its project is generated from Lab/project.yml too
+Lab/GreenroomLab.xcodeproj/

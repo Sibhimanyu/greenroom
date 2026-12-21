@@ -40,7 +40,7 @@ struct ConnectionsTab: View {
     private func ready(_ s: R.Service) -> Bool {
         switch s {
         case .zoom: return coordinator.zoomRouteChoice.tone == .good
-        case .youtube: return signedIn && coordinator.youtubePage.readyToUpload
+        case .youtube: return coordinator.youtubePage.readyToUpload
         case .workdrive: return share.isConnected
         }
     }
@@ -52,7 +52,7 @@ struct ConnectionsTab: View {
     /// WorkDrive and YouTube are held by the account: with nobody signed in they are "Set up needed" (sign in first),
     /// never "On this Mac only".
     private func accountHeld(_ s: R.Service) -> R.ConnectorState {
-        (s == .workdrive || s == .youtube) && !signedIn ? .setUpNeeded : state(s)
+        (s == .workdrive && !signedIn) || (s == .youtube && !signedIn && !ready(s)) ? .setUpNeeded : state(s)
     }
     private var youtubeAware: R.ConnectorState { accountHeld(.youtube) }
 

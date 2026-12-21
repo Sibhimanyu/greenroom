@@ -84,6 +84,13 @@ final class YouTubeConnectionStore: ObservableObject {
     private var connectTask: Task<Void, Never>?
     private var bag = Set<AnyCancellable>()
     private static let noticeKey = "youtubeMigrationNoticeShown"
+    private static let moveOfferKey = "youtubeMoveToAccountOffered"
+    var legacyCredentials: () -> (String, String) = { ("", "") }
+    private var legacyChannel: YouTubeConnectedChannel? {
+        let saved = defaults.data(forKey: "youtubeChannel").flatMap { try? JSONDecoder().decode(YouTubeChannel.self, from: $0) }
+        return YouTubeServerRules.legacyChannel(saved: saved, tokenPresent: !(SecretStore.get("youtubeRefreshToken") ?? "").isEmpty,
+                                                serverChannelCount: listing?.channels.count ?? 0)
+    }
 
     init(api: YouTubeServerAPI? = nil, defaults: UserDefaults = .standard,
          open: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
@@ -104,17 +111,23 @@ final class YouTubeConnectionStore: ObservableObject {
             .store(in: &bag)
     }
 
-    var channels: [YouTubeConnectedChannel] { listing?.channels ?? [] }
+    var channels: [YouTubeConnectedChannel] { if let legacyChannel { return [legacyChannel] }; return listing?.channels ?? [] }
 
     func page(defaultID: String, accountAvailable: Bool = SettingsTabs.buildHasAccount) -> YouTubeServerRules.Page {
-        YouTubeServerRules.page(.init(signedIn: signedIn, accountAvailable: accountAvailable, listing: listing,
+        var page = YouTubeServerRules.page(.init(signedIn: signedIn, accountAvailable: accountAvailable, listing: listing,
                                       connecting: connecting, defaultID: defaultID, notice: migrationNotice))
+        if let legacyChannel {
+            page.status = "Connected as \(legacyChannel.name) · on this Mac"
+            page.tone = .good; page.readyToUpload = true
+            page.rows = [.init(id: legacyChannel.id, name: legacyChannel.name, avatarURL: legacyChannel.avatarURL, isDefault: false, needsReconnect: false, actions: [])]
+        }
+        return page
     }
 
     private func forgetAll() {
         connectTask?.cancel(); connecting = false
         listing = nil; message = nil; tokens.forgetAll()
-        decideMigration(serverChannels: 0, markShown: false)
+        migrationNotice = false
     }
 
     // MARK: Listing
@@ -128,14 +141,23 @@ final class YouTubeConnectionStore: ObservableObject {
         if let before, YouTubeServerRules.connectFinished(before: before, now: l.channels) { onConnected?() }
         for c in l.channels where c.needsReconnect { tokens.forget(channelID: c.id) }
         decideMigration(serverChannels: l.channels.count, markShown: false)
+        if YouTubeServerRules.offerMove(signedIn: signedIn, tokenPresent: legacyChannel != nil,
+                                       serverChannelCount: l.channels.count, offered: defaults.bool(forKey: Self.moveOfferKey)) {
+            let alert = NSAlert()
+            alert.messageText = "Move YouTube to your account"
+            alert.informativeText = "Connect your channel to use it on the web and your other Macs. Your current connection stays until the new one is ready."
+            alert.addButton(withTitle: "Move YouTube to your account")
+            alert.addButton(withTitle: "Not now")
+            let answer = alert.runModal()
+            defaults.set(true, forKey: Self.moveOfferKey)
+            if answer == .alertFirstButtonReturn { Task { await self.connect() } }
+        }
         return true
     }
 
     /// Runs while a YouTube view is on screen (call from `.task`; it ends when the view goes away).
     func watch() async {
-        decideMigration(serverChannels: signedIn ? listing?.channels.count : 0, markShown: true)
         await refresh()
-        decideMigration(serverChannels: signedIn ? listing?.channels.count : 0, markShown: true)
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: UInt64(YouTubeServerRules.refreshEvery * 1_000_000_000))
             if Task.isCancelled { break }
@@ -192,6 +214,10 @@ final class YouTubeConnectionStore: ObservableObject {
 
     /// A good access token for the channel: the cached one until 60 s before it expires, else a new one from the server.
     func accessToken(channelID: String) async throws -> String {
+        if let legacyChannel, legacyChannel.id == channelID {
+            let (id, secret) = legacyCredentials()
+            return try await YouTubeLegacyTokens.accessToken(clientID: id, clientSecret: secret, defaults: defaults)
+        }
         if let t = tokens.valid(channelID: channelID, now: Date()) { return t }
         guard signedIn else { throw YouTubeConnectionError.notSignedIn }
         switch await api.token(channelID: channelID) {
@@ -227,8 +253,33 @@ final class YouTubeConnectionStore: ObservableObject {
 /// The old Mac-only sign-in's leftovers: each refresh token is revoked at Google (best effort), then deleted.
 enum YouTubeLegacyTokens {
     private static let revokeEndpoint = URL(string: "https://oauth2.googleapis.com/revoke")!
+    @MainActor private static var cached: (id: String, token: String, expires: Date)?
 
-    static func purge(keys: [String], defaults: UserDefaults) async {
+    @MainActor static func accessToken(clientID: String, clientSecret: String, defaults: UserDefaults) async throws -> String {
+        guard let refresh = SecretStore.get("youtubeRefreshToken"), !refresh.isEmpty else { throw YouTubeConnectionError.notConnected }
+        let shared = YouTubeServerRules.legacyClientIsShared(issuedBy: defaults.string(forKey: "youtubeTokenApp"))
+        let sharedID = "586090482136-7v050te76etsgj9dk2nugtskciv3f5v3.apps.googleusercontent.com"
+        let sharedSecret = Bundle.main.url(forResource: "GoogleOAuth", withExtension: "plist").flatMap { NSDictionary(contentsOf: $0)?["ClientSecret"] as? String } ?? ""
+        let id = shared ? sharedID : clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = shared ? sharedSecret : clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, !secret.isEmpty else { throw YouTubeConnectionError.reconnect }
+        if let cached, cached.id == id, cached.expires.timeIntervalSinceNow > 300 { return cached.token }
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+        let fields = ["refresh_token": refresh, "client_id": id, "client_secret": secret, "grant_type": "refresh_token"]
+        let form = fields.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }.joined(separator: "&")
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = form.data(using: .utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let token = object["access_token"] as? String, !token.isEmpty else { throw YouTubeConnectionError.reconnect }
+        cached = (id, token, Date().addingTimeInterval((object["expires_in"] as? Double) ?? 3600))
+        return token
+    }
+
+    @MainActor static func purge(keys: [String], defaults: UserDefaults) async {
         for key in keys {
             guard let token = SecretStore.get(key), !token.isEmpty else { continue }
             var request = URLRequest(url: revokeEndpoint)

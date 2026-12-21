@@ -22,3 +22,5 @@ Extends `youtube-publish.md` (Y1) and `connections.md`. The Mac calls these rout
 **YT6. Web card** (`site/app/account/connections.js`, words in `rules.js` `youtubeView`). Own app: "Using your own Google app (…tail)" with Remove. A problem is shown in plain words and Connect is off; channels needing reconnect show Reconnect beside Disconnect. The card repaints every 30 seconds while the page is visible, so a Connect or Disconnect done on the Mac appears without a reload.
 
 Tests: `server/questions/test/youtube-server.test.js`.
+
+Upgrade rule U1: the 1.16 desktop token and saved channel continue to work on this Mac until a server channel exists; offer the account connection once after sign-in. See upgrade-from-1-16.md.

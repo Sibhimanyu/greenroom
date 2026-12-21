@@ -49,3 +49,5 @@ What YouTube allows (unchanged): a Google token is tied to one channel identity.
 Pure and tested: `App/YouTube/YouTubeServerRules.swift` (`Tests/YouTubeServerRulesTests.swift`), `YouTubeErrorRules.swift`, `YouTubeGuideFlowRules.swift`.
 Network and state: `App/YouTube/YouTubeConnectionStore.swift` (the `YouTubeServerAPI` seam), `CoordinatorController+YouTube.swift`, `App/Account/ConnectionsStore.swift` (`removeOwnApp`).
 Views: `UI/YouTubeAccountViews.swift` (`YouTubeConnectionView`), `YouTubeSettingsTab.swift`, `YouTubeUploadSheet.swift`, `YouTubeGuideStep.swift`. Render: `scripts/render/connections.sh`.
+
+Upgrade rule U1 preserves the 1.16 desktop channel for uploads until the account has a channel; see upgrade-from-1-16.md.

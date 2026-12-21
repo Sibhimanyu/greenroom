@@ -164,6 +164,17 @@ enum YouTubeServerRules {
 
     // MARK: Moving off the old Mac-only sign-in
 
+    /// The 1.16 sign-in remains usable until the account has a channel.
+    static func legacyChannel(saved: YouTubeChannel?, tokenPresent: Bool, serverChannelCount: Int) -> YouTubeConnectedChannel? {
+        guard tokenPresent, serverChannelCount == 0, let saved else { return nil }
+        return YouTubeConnectedChannel(id: saved.id.isEmpty ? "legacy" : saved.id, name: saved.name, avatarURL: saved.avatarURL)
+    }
+    static func legacyClientIsShared(issuedBy: String?) -> Bool { issuedBy == "shared" }
+    static func warnAutomaticUpload(automatic: Bool, ready: Bool) -> Bool { automatic && !ready }
+    static func offerMove(signedIn: Bool, tokenPresent: Bool, serverChannelCount: Int?, offered: Bool) -> Bool {
+        signedIn && tokenPresent && serverChannelCount == 0 && !offered
+    }
+
     enum Migration: Equatable {
         case nothing
         /// Tell the person, once: the old sign-in is gone, connect again.

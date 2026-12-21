@@ -2,6 +2,23 @@ import XCTest
 
 /// One YouTube connection per account, held by the server (docs/specs/youtube-channels.md M1-M12).
 final class YouTubeServerRulesTests: XCTestCase {
+    func testLegacyChannelAndMoveOffer() {
+        let old = YouTubeChannel(name: "Channel", avatarURL: nil)
+        XCTAssertEqual(YouTubeServerRules.legacyChannel(saved: old, tokenPresent: true, serverChannelCount: 0)?.id, "legacy")
+        XCTAssertNil(YouTubeServerRules.legacyChannel(saved: old, tokenPresent: false, serverChannelCount: 0))
+        XCTAssertNil(YouTubeServerRules.legacyChannel(saved: old, tokenPresent: true, serverChannelCount: 1))
+        XCTAssertNil(YouTubeServerRules.legacyChannel(saved: nil, tokenPresent: true, serverChannelCount: 0))
+        XCTAssertTrue(YouTubeServerRules.offerMove(signedIn: true, tokenPresent: true, serverChannelCount: 0, offered: false))
+        XCTAssertFalse(YouTubeServerRules.offerMove(signedIn: false, tokenPresent: true, serverChannelCount: 0, offered: false))
+        XCTAssertFalse(YouTubeServerRules.offerMove(signedIn: true, tokenPresent: true, serverChannelCount: nil, offered: false))
+        XCTAssertFalse(YouTubeServerRules.offerMove(signedIn: true, tokenPresent: true, serverChannelCount: 0, offered: true))
+        XCTAssertFalse(YouTubeServerRules.legacyClientIsShared(issuedBy: nil))
+        XCTAssertTrue(YouTubeServerRules.legacyClientIsShared(issuedBy: "shared"))
+        XCTAssertTrue(YouTubeServerRules.warnAutomaticUpload(automatic: true, ready: false))
+        XCTAssertFalse(YouTubeServerRules.warnAutomaticUpload(automatic: false, ready: false))
+        XCTAssertFalse(YouTubeServerRules.warnAutomaticUpload(automatic: true, ready: true))
+    }
+
     private typealias R = YouTubeServerRules
 
     private func ch(_ id: String, _ name: String = "", reconnect: Bool = false) -> YouTubeConnectedChannel {

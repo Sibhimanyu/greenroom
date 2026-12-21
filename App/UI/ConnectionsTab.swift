@@ -12,6 +12,7 @@
 //  (`ZoomSignInAvailability`); the own Zoom app is the way in until then (docs/specs/connections.md).
 //  Pure words and states are in `ConnectionsRules`; the pieces that take plain values are in `ConnectionsPieces.swift`.
 //
+import AppKit
 import SwiftUI
 
 /// Which connector's page the Connections tab shows. A deep link ("zoom", "youtube", "workdrive") sets it before the tab opens.
@@ -74,6 +75,16 @@ struct ConnectionsTab: View {
         .task {
             guard accountAvailable else { return }
             await store.refresh(); await account.refresh(); await share.refreshConnection()
+            // Looked at again every 30 s while Settings is open, so a change made on the web shows here (CM19).
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(ShareConnectRules.refreshEvery * 1_000_000_000))
+                if Task.isCancelled { break }
+                await share.refreshConnectionIfDue(); await store.refresh()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard accountAvailable else { return }
+            Task { await share.refreshConnectionIfDue(activated: true); await store.refresh() }
         }
     }
 

@@ -877,3 +877,20 @@ test('CW4 after Allow Zoho Mail, the invites that left from the fallback address
   assert.deepEqual(R.fallbackResend(fresh, people), [{ email: 'a@x.org', role: 'view' }, { email: 'b@x.org', role: 'edit' }]);
   assert.deepEqual(R.fallbackResend({}, people), []);
 });
+test('CM3 the Zoom card says what the Mac says, and a failed own app puts Remove first', () => {
+  const now = at(2026, 12, 21, 15, 0);
+  let v = R.zoomCard({ mac: { connected: true, name: 'Ada', at: at(2026, 12, 21, 14, 5) }, ownApp: { set: true } }, now);
+  assert.equal(v.macLine, 'Zoom: connected on your Mac (Ada) \u00b7 checked 2:05 pm');
+  assert.equal(v.problem, ''); assert.equal(v.removeIsPrimary, false);
+  assert.equal(R.zoomCard({ mac: { connected: false, name: '', at: now } }, now).macLine, 'Not connected on your Mac');
+  assert.equal(R.zoomCard({ mac: null }, now).macLine, 'Not connected on your Mac');
+  v = R.zoomCard({ mac: null, problem: 'own_app_broken', ownApp: { set: true } }, now);
+  assert.match(v.problem, /own Zoom app/); assert.equal(v.removeIsPrimary, true);
+  assert.equal(R.zoomCard({ problem: 'own_app_broken', ownApp: { set: false } }, now).problem, '', 'removed: no problem');
+});
+test('CM5 the session page offers Reconnect YouTube only when the last upload failed on the YouTube sign-in', () => {
+  assert.equal(R.ytReconnectNote({ state: 'failed', code: 'reconnect' }).action, 'Reconnect YouTube');
+  assert.equal(R.ytReconnectNote({ state: 'failed', code: 'not_connected' }), null, 'that one is WorkDrive');
+  assert.equal(R.ytReconnectNote({ state: 'done' }), null);
+  assert.equal(R.ytReconnectNote(null), null);
+});

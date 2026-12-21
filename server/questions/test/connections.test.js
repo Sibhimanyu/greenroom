@@ -200,3 +200,45 @@ test('last use is stamped when the Mac pulls', async () => {
   await new Promise((r) => setImmediate(r));
   assert.equal((await s.web(ADA, 'GET', P)).body.services[1].ownApp.lastUsed, s.state.now);
 });
+
+// CM1 to CM3: the Mac says whether Zoom is signed in on it and whether its own Zoom app keys work.
+test('CM1 zoom presence: device token only; the web list shows what the Mac said', async () => {
+  const s = await setup();
+  const body = { connected: true, name: 'Ada Lovelace', at: s.state.now - 60000 };
+  assert.equal((await s.web(ADA, 'POST', P + '/zoom/presence', body, PAGE)).status, 403, 'a page is not a Mac');
+  assert.equal((await s.mac('c'.repeat(64), 'POST', P + '/zoom/presence', body)).status, 401);
+  assert.equal((await s.web(ADA, 'GET', P)).body.services[0].mac, null);
+  assert.equal((await s.mac(TOKEN, 'POST', P + '/zoom/presence', body)).status, 200);
+  let z = (await s.web(ADA, 'GET', P)).body.services[0];
+  assert.deepEqual(z.mac, { connected: true, name: 'Ada Lovelace', at: s.state.now - 60000 });
+  assert.equal(z.problem, null);
+  assert.equal((await s.web(BOB, 'GET', P)).body.services[0].mac, null, 'not another account\'s');
+  await s.mac(TOKEN, 'POST', P + '/zoom/presence', { connected: false, at: s.state.now });
+  z = (await s.web(ADA, 'GET', P)).body.services[0];
+  assert.deepEqual(z.mac, { connected: false, name: '', at: s.state.now });
+  assert.equal(s.backend.tables.ConnectionVault.filter((r) => r.service === 'zoom-mac').length, 1, 'one row, updated in place');
+  assert.ok(!JSON.stringify(s.backend.tables.ConnectionVault).includes('secret'));
+});
+
+test('CM1 a future time is cut to now; a long name is cut; junk is not connected', async () => {
+  const s = await setup();
+  await s.mac(TOKEN, 'POST', P + '/zoom/presence', { connected: true, name: 'x'.repeat(300), at: s.state.now + 1e9 });
+  const z = (await s.web(ADA, 'GET', P)).body.services[0];
+  assert.equal(z.mac.at, s.state.now); assert.equal(z.mac.name.length, 80);
+  await s.mac(TOKEN, 'POST', P + '/zoom/presence', 'nonsense');
+  assert.equal((await s.web(ADA, 'GET', P)).body.services[0].mac.connected, false);
+});
+
+test('CM2 own_app_broken for zoom shows only while the own app is saved; Remove clears it; new keys clear it', async () => {
+  const s = await setup();
+  await s.mac(TOKEN, 'POST', P + '/zoom/presence', { connected: false, ownAppBroken: true, at: s.state.now });
+  assert.equal((await s.web(ADA, 'GET', P)).body.services[0].problem, null, 'nothing saved: nothing to blame');
+  await s.web(ADA, 'POST', P + '/zoom/own-app', { fields: { sdkClientId: 'a', sdkClientSecret: 'b' } }, PAGE);
+  // Saving new keys clears an earlier verdict on the old ones.
+  assert.equal((await s.web(ADA, 'GET', P)).body.services[0].problem, null);
+  await s.mac(TOKEN, 'POST', P + '/zoom/presence', { connected: false, ownAppBroken: true, at: s.state.now });
+  assert.equal((await s.web(ADA, 'GET', P)).body.services[0].problem, 'own_app_broken');
+  assert.equal((await s.web(ADA, 'POST', P + '/zoom/own-app/remove', {}, PAGE)).status, 200);
+  const z = (await s.web(ADA, 'GET', P)).body.services[0];
+  assert.equal(z.problem, null); assert.equal(z.ownApp.removed, true);
+});

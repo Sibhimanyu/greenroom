@@ -89,6 +89,14 @@ final class ShareEngineTests: XCTestCase {
         XCTAssertNil(tree["frames/f1.jpg"])
     }
 
+    func testTheEngineKeepsWhatTheServiceSaidAboutTheInvitationEmail() async throws {
+        let fake = FakeWorkDriveClient(), store = MemoryShareStore(), svc = FakePackageService(drive: fake)
+        svc.deliveryAnswer = InviteDelivery(email: "kim@example.com", mail: .sentFallback, via: "g@greenroom.app")
+        let done = try await run(engine(fake, store, svc), record())
+        XCTAssertEqual(done.deliveries?["kim@example.com"], InviteDelivery(email: "kim@example.com", mail: .sentFallback, via: "g@greenroom.app"))
+        XCTAssertEqual(store.load().first?.deliveries?["kim@example.com"]?.mail, .sentFallback, "kept on the record, so the sheet can show it later")
+    }
+
     func testAnUpdateUploadsOnlyWhatChangedAndNeverSharesTwice() async throws {
         let fake = FakeWorkDriveClient(), store = MemoryShareStore(), svc = FakePackageService(drive: fake)
         let e = engine(fake, store, svc)

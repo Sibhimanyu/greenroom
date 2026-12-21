@@ -132,6 +132,8 @@ enum DirectEditRules {
         case .active, .unknown: return nil
         default: break
         }
+        // The owner's two lines say what the web says (CM15), whatever words the service sent.
+        if forOwner, let line = ShareConnectRules.editorLine(grant.state, name: person) { return line.text }
         if !grant.message.isEmpty { return grant.message }
         let host = owner.isEmpty ? "The owner" : owner
         let name = person.isEmpty ? "This person" : person

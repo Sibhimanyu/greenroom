@@ -812,6 +812,16 @@
     const broken = body.problem === "own_app_broken";
     return { appLine: own ? "Using your own Google app (" + tail + ")" : (body.app ? "Using Greenroom\u2019s Google app" : ""), canRemoveOwn: own, removeIsPrimary: own && broken, problem, blocked: !!body.problem, channels: chans.map((c) => Object.assign({}, c, { reconnect: !!c.needsReconnect })) };
   };
+  // The Zoom card's words from the account list entry (docs/specs/connect-when-needed.md CM1 to CM3): what the Mac says about Zoom, and a failed own app.
+  //   svc.mac = {connected, name, at} | null; svc.problem = "own_app_broken" | null.
+  R.zoomCard = (svc, now) => {
+    const s = svc || {}, mac = s.mac, own = !!(s.ownApp && s.ownApp.set);
+    const clock = (ms) => { const d = R.dayLabel(ms, now); return (d && d !== "Today" ? d + ", " : "") + R.clock12(ms); };
+    const macLine = mac && mac.connected ? "Zoom: connected on your Mac" + (mac.name ? " (" + mac.name + ")" : "") + (mac.at ? " \u00b7 checked " + clock(mac.at) : "") : "Not connected on your Mac";
+    const broken = s.problem === "own_app_broken" && own;
+    const problem = broken ? "Zoom turned down your own Zoom app\u2019s details (a key is wrong or the app was deleted). Remove them to start again, or fix them in the Greenroom Mac app." : "";
+    return { macLine, connectedOnMac: !!(mac && mac.connected), problem, removeIsPrimary: broken };
+  };
   // How many own-app fields are set, as "3 of 5 saved"; "" when none.
   R.ownAppProgress = (own) => {
     const f = own && own.fields ? Object.values(own.fields) : [];
@@ -925,6 +935,8 @@
   };
   // A YouTube job that failed because the token ran out: the dialog and the page offer "Reconnect YouTube".
   R.ytNeedsReconnect = (job) => !!job && job.state === "failed" && (job.code === "reconnect" || job.code === "not_connected");
+  // The session page's own line (outside the dialog) when the last YouTube upload failed because the YouTube sign-in ran out: only code "reconnect" (CM5).
+  R.ytReconnectNote = (job) => (job && job.state === "failed" && job.code === "reconnect" ? { text: "The last YouTube upload stopped: YouTube needs to be connected again.", action: "Reconnect YouTube" } : null);
   // The people an invite went to from the fallback address (or not at all) who can be re-sent from the sender's own address once Mail is allowed.
   R.fallbackResend = (fresh, people) => {
     const out = [];

@@ -5,6 +5,7 @@
 //   GET    /api/account/connections/own-app               -> {ownApps: {zoom, youtube}}      DEVICE TOKEN ONLY (the Mac): the fields in full
 //   PUT|POST /api/account/connections/<zoom|youtube>/own-app  {fields:{key:value}}   -> the service's public view   ('' clears a field; absent keeps it)
 //   DELETE | POST .../<service>/own-app/remove            -> {ok}
+//   POST   .../zoom/presence {connected, name, at, ownAppBroken}  -> {ok}   DEVICE TOKEN ONLY: the Mac's Zoom sign-in and own-app health (CM1)
 // Who is the Mac: auth.userFor sets `deviceId` only for a valid `Authorization: Bearer <device token>` (a DeviceLink row). A browser
 // session (cookie) never has one, and a bearer header replaces the cookie, so a page cannot be a Mac. The secret route and the secrets
 // in it answer 403 `mac_only` to a cookie, and these routes send no CORS headers. Writes from a page also need `X-Greenroom: 1`.
@@ -42,7 +43,15 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
         const dc = link && link.dc ? String(link.dc).toUpperCase() : '';
         services.push({ id, name: R.NAMES[id], connected: !!link, mail: !!link && WD.hasMailScopes(link.scopes), mailState: link ? WD.mailStateOf(link.scopes) : '', configured: WD.readConfig(env).configured, label: link ? (dc ? 'Zoho WorkDrive · ' + dc : 'Zoho WorkDrive') : '', since: link ? Number(link.created) || 0 : 0, lastUsed: 0, comingSoon: false, ownApp: null });
       } else {
-        services.push({ id, name: R.NAMES[id], connected: false, configured: true, label: '', since: 0, lastUsed: 0, comingSoon: true, ownApp: ownAppView(id, open(await rowOf(lib, me.userId, id), me.userId, id)) });
+        const ownApp = ownAppView(id, open(await rowOf(lib, me.userId, id), me.userId, id));
+        const svc = { id, name: R.NAMES[id], connected: false, configured: true, label: '', since: 0, lastUsed: 0, comingSoon: true, ownApp };
+        if (id === 'zoom') {
+          // What this person's Mac says about Zoom (CM1); an own app that failed its check is a problem only while it is still saved.
+          const pr = R.readPresence(((await rowOf(lib, me.userId, R.PRESENCE_SERVICE)) || {}).creds);
+          svc.mac = pr ? { connected: pr.connected, name: pr.name, at: pr.at } : null;
+          svc.problem = pr && pr.ownAppBroken && ownApp.set ? 'own_app_broken' : null;
+        }
+        services.push(svc);
       }
     }
     return out(200, { vaultReady: !!R.keyOf(env), services });
@@ -76,6 +85,7 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
       return out(200, { ownApp: ownAppView(service, {}) });
     }
     const creds = R.encryptFields(fields, me.userId, service, env);
+    if (service === 'zoom') await clearBroken(lib, me.userId, now);
     if (o.row) await lib.update('ConnectionVault', o.row.id, { creds, updated: now });
     else await lib.insert('ConnectionVault', { user_id: String(me.userId), service, creds, created: now, updated: now, last_used: 0 });
     return out(200, { ownApp: ownAppView(service, { fields, row: { updated: now, last_used: o.row ? o.row.last_used : 0 } }) });
@@ -86,6 +96,24 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
     const creds = R.tombstone(now);
     if (row) await lib.update('ConnectionVault', row.id, { creds, updated: now });
     else await lib.insert('ConnectionVault', { user_id: String(userId), service, creds, created: now, updated: now, last_used: 0 });
+  }
+
+  // The Mac's own report (device token only): signed in to Zoom or not, as whom, and whether its own Zoom app keys failed their check.
+  async function presence(me, req, body) {
+    if (!me.deviceId) return err(403, 'Only a signed-in Mac can say this.', 'mac_only');
+    const lib = libFor(req), now = clock();
+    const p = R.presenceFrom(body, now);
+    const creds = R.presenceBlob(p);
+    const row = await rowOf(lib, me.userId, R.PRESENCE_SERVICE);
+    if (row) await lib.update('ConnectionVault', row.id, { creds, updated: now });
+    else await lib.insert('ConnectionVault', { user_id: String(me.userId), service: R.PRESENCE_SERVICE, creds, created: now, updated: now, last_used: 0 });
+    return out(200, { ok: true });
+  }
+
+  // New keys are untried: the Mac's earlier "broken" no longer says anything about them (CM3).
+  async function clearBroken(lib, userId, now) {
+    const row = await rowOf(lib, userId, R.PRESENCE_SERVICE), pr = row && R.readPresence(row.creds);
+    if (pr && pr.ownAppBroken) await lib.update('ConnectionVault', row.id, { creds: R.presenceBlob({ c: pr.connected, n: pr.name, a: pr.at, b: 0 }), updated: now });
   }
 
   async function remove(me, req, service) {
@@ -106,6 +134,7 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
     try {
       if (parts.length === 0) return method === 'GET' || method === 'HEAD' ? await list(me, req) : err(405, 'method not allowed');
       if (parts.length === 1 && parts[0] === 'own-app') return method === 'GET' ? await macPull(me, req) : err(405, 'method not allowed');
+      if (parts.length === 2 && parts[0] === 'zoom' && parts[1] === 'presence') return method === 'POST' ? await presence(me, req, body) : err(405, 'method not allowed');
       if (parts.length >= 2 && parts[1] === 'own-app' && R.isService(parts[0])) {
         const service = parts[0];
         if (parts.length === 2) {

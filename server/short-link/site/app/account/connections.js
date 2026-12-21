@@ -135,6 +135,15 @@
     const soonLine = svc.id === "zoom" ? "Coming soon: waiting for Zoom’s review" : "Coming soon: connect from the Mac app for now";
     c.append(el("div", { class: "pad soonrow" }, soon, el("span", { class: "muted small" }, soonLine)));
     if (!vaultReady) { c.append(el("p", { class: "muted pad" }, "Saving your own app isn’t set up on the server yet.")); return c; }
+    const zv = svc.id === "zoom" ? R.zoomCard(svc, Date.now()) : null;
+    if (zv) {
+      c.append(el("p", { class: "pad small " + (zv.connectedOnMac ? "" : "muted") }, zv.macLine));
+      if (zv.problem) {
+        const rm = el("button", { class: "btn small primary", type: "button" }, "Remove");
+        rm.addEventListener("click", async () => { rm.disabled = true; const d = await S.api("/api/account/connections/zoom/own-app/remove", "POST", {}); if (d.status !== 200) { rm.disabled = false; Sh.toast("Couldn\u2019t remove it. Try again.", true); return; } Sh.toast("Your own Zoom app was removed."); redraw(); });
+        c.append(el("div", { class: "pad soonrow" }, el("p", { class: "small", role: "alert", style: "color:var(--danger)" }, zv.problem), rm));
+      }
+    }
     if (svc.ownApp && svc.ownApp.broken) c.append(el("p", { class: "muted pad" }, "The saved details can’t be read any more. Save them again."));
     if (svc.id === "zoom") {
       // Not saved yet: the form is the point of the card, so it is open. Saved: one folded line (the IDs are noise once they work).

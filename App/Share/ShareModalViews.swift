@@ -209,6 +209,12 @@ struct ShareModalInput {
     /// The session's sections, and each existing person's limit by lowercased email (sections.md SC12).
     var sections: [SectionRules.Section] = []
     var existingScopes: [String: SharePersonScope] = [:]
+    /// What the service said about each invitation email (lowercased address), and whether the sender's Zoho Mail is refused or allowed.
+    var deliveries: [String: InviteDelivery] = [:]
+    var mailBlocked = false
+    var mailOn = false
+    /// The session has a ready cloud copy (otherwise Share uploads it first).
+    var inCloud = false
     /// "Share this section…" from the editor: ticked for the first Can view person added.
     var tickSection: String?
 }
@@ -222,6 +228,8 @@ struct ShareModalActions {
     var signIn: () -> Void = {}
     var connect: () -> Void = {}
     var copyLink: (String) -> Void = { _ in }
+    /// "Allow Zoho Mail" under an invitation that left from Greenroom's address.
+    var allowMail: () -> Void = {}
     var close: () -> Void = {}
 }
 
@@ -241,6 +249,8 @@ struct ShareModalView: View {
     /// A Can view person with a limit that was just changed to Can edit: asked before the limit is dropped.
     @State private var askDrop: String?
     @State private var copied = false
+    /// A share that asked for a sign-in or a connection and goes ahead by itself when it is there (CM10).
+    @State private var waiting: (people: [(email: String, role: ShareRole)], note: String, options: ShareOptions, scopes: [String: SharePersonScope])?
     /// Only the render passes one (to show the list open); the app lets the field make its own.
     var peopleModel: PeopleFieldModel?
 
@@ -264,7 +274,8 @@ struct ShareModalView: View {
     }
 
     private var rows: [SharePersonRow] {
-        ShareModalRules.rows(host: input.ownEmail, existing: input.existing, draft: draft, grants: input.grants, scopes: scopes)
+        ShareModalRules.rows(host: input.ownEmail, existing: input.existing, draft: draft, grants: input.grants, scopes: scopes,
+                             deliveries: input.deliveries, mailBlocked: input.mailBlocked, mailOn: input.mailOn)
     }
     private var sectionNames: [String: String] { Dictionary(uniqueKeysWithValues: input.sections.map { ($0.id, $0.name) }) }
     /// The first reason a limit cannot go yet: a panel open with nothing ticked, for someone not yet shared with.
@@ -276,8 +287,10 @@ struct ShareModalView: View {
     }
     private var pending: Int { draft.filter { d in !input.existing.contains { $0.email.caseInsensitiveCompare(d.email) == .orderedSame } }.count }
     private var uploading: Bool { if case .uploading = input.phase { return true }; return false }
+    private var step: ShareConnectRules.Step { ShareConnectRules.step(readiness: input.readiness, signingIn: input.signingIn) }
     private var reason: String? {
-        ShareModalRules.shareReason(readiness: input.readiness, pending: pending, typed: field, anotherJob: input.anotherJob, ownJobRunning: uploading,
+        if let r = ShareConnectRules.stepReason(step) { return r }
+        return ShareModalRules.shareReason(readiness: input.readiness, pending: pending, typed: field, anotherJob: input.anotherJob, ownJobRunning: uploading,
                                     scopeProblem: scopeProblem)
     }
     private var isShared: Bool { if case .shared = input.phase { return true }; return false }
@@ -290,7 +303,10 @@ struct ShareModalView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if input.readiness != .ready {
                         ShareMissingPanel(readiness: input.readiness, signingIn: input.signingIn,
-                                          action: input.readiness == .signedOut ? actions.signIn : actions.connect)
+                                          action: {
+                                              if !draft.isEmpty { waiting = (draft, note, ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions), scopes) }
+                                              if input.readiness == .signedOut { actions.signIn() } else { actions.connect() }
+                                          })
                     }
                     people.zIndex(1)   // the suggestion list opens over the note below
                     noteField
@@ -307,6 +323,13 @@ struct ShareModalView: View {
         .background(ShareInk.surface)
         .onAppear { applyIncoming() }
         .onChange(of: input.tickSection) { applyIncoming() }
+        .onChange(of: input.readiness) { _, r in
+            // The sign-in or the connection came through: the share that waited goes ahead, with the people that were typed.
+            if let w = waiting, ShareConnectRules.shouldResume(waiting: true, readiness: r) {
+                waiting = nil
+                actions.share(w.people, w.note, w.options, w.scopes)
+            }
+        }
         .onChange(of: input.existingScopes) { applyIncoming() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Share \(input.title)")
@@ -445,12 +468,28 @@ struct ShareModalView: View {
                 Text(row.isHost ? "\(row.email) (you)" : row.email).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 Text(ShareModalRules.subline(row)).font(.system(size: 11)).foregroundStyle(ShareInk.body)
                 if let line = row.grantLine {
-                    Label(line, systemImage: row.grantIsProblem ? "exclamationmark.triangle.fill" : "clock")
-                        .labelStyle(.titleAndIcon)
-                        .font(.system(size: 11))
-                        .foregroundStyle(row.grantIsProblem ? Brand.netText : ShareInk.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(line)
+                    HStack(spacing: 6) {
+                        Label(line, systemImage: row.grantIsProblem ? "exclamationmark.triangle.fill" : "clock")
+                            .labelStyle(.titleAndIcon)
+                            .font(.system(size: 11))
+                            .foregroundStyle(row.grantIsProblem ? Brand.netText : ShareInk.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(line)
+                        if let title = row.grantAction { Button(title, action: actions.connect).controlSize(.mini) }
+                    }
+                }
+                if let d = row.delivery {
+                    HStack(spacing: 6) {
+                        Label(d.text, systemImage: d.tone == .ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .labelStyle(.titleAndIcon)
+                            .font(.system(size: 11))
+                            .foregroundStyle(d.tone == .ok ? ShareInk.body : Brand.netText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(d.text)
+                        if let title = d.actionTitle {
+                            Button(title) { deliveryAction(d.action) }.controlSize(.mini)
+                        }
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -524,6 +563,10 @@ struct ShareModalView: View {
         case .form: EmptyView()
         case .uploading(let f, let done, let total, let paused):
             VStack(alignment: .leading, spacing: 6) {
+                if !input.inCloud {
+                    Text(ShareConnectRules.uploadHeadline(inCloud: false, sharing: true)).font(.system(size: 12, weight: .semibold))
+                    Text(ShareConnectRules.uploadFirstNote).font(.system(size: 11)).foregroundStyle(ShareInk.body)
+                }
                 ProgressView(value: f).progressViewStyle(.linear).tint(Brand.green)
                 HStack {
                     Text(ShareModalRules.uploadLine(fraction: f, done: done, total: total, paused: paused))
@@ -561,7 +604,7 @@ struct ShareModalView: View {
             }
             Spacer(minLength: 0)
             Button(isShared && pending == 0 ? "Done" : "Cancel", action: actions.close).keyboardShortcut(.cancelAction)
-            Button(ShareModalRules.primaryTitle(phase: input.phase, pending: pending), action: primary)
+            Button(step == .share ? ShareModalRules.primaryTitle(phase: input.phase, pending: pending) : ShareConnectRules.primaryTitle(step, pending: pending), action: primary)
                 .buttonStyle(.borderedProminent).tint(Brand.labelFill)
                 .keyboardShortcut(.defaultAction)
                 .unavailable(because: isShared && pending == 0 ? nil : reason, shortcut: .defaultAction)
@@ -571,12 +614,26 @@ struct ShareModalView: View {
 
     // MARK: actions
 
+    private func deliveryAction(_ a: ShareConnectRules.DeliveryAction?) {
+        switch a {
+        case .allowMail: actions.allowMail()
+        case .copyLink: if let link = input.pageLink { actions.copyLink(link) }
+        case .tryAgain, nil: break
+        }
+    }
+
     private func primary() {
         if isShared && pending == 0 { actions.close(); return }
         // Something typed that is a valid address counts as added.
         if ShareModalRules.canAdd(field) { add() }
         guard !draft.isEmpty, message == nil else { return }
-        actions.share(draft, note, ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions), scopes)
+        let opts = ShareOptions(includeChat: includeChat, includeQuestions: includeQuestions)
+        // What is missing is asked for here, with the people kept; the share goes ahead by itself when it is there (CM10).
+        switch step {
+        case .signIn: waiting = (draft, note, opts, scopes); actions.signIn()
+        case .connect: waiting = (draft, note, opts, scopes); actions.connect()
+        default: actions.share(draft, note, opts, scopes)
+        }
     }
 
     private func add() {

@@ -139,6 +139,12 @@ final class CarrierClient: ZohoTokenProviding, PackageService, PackageSource, Di
                            json: CarrierRules.shareBody(email: email, role: role, scope: scope))
     }
 
+    func shareReportingDelivery(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?, resend: Bool) async throws -> InviteDelivery? {
+        let d = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST",
+                               json: CarrierRules.shareBody(email: email, role: role, scope: scope, resend: resend))
+        return ShareConnectRules.decodeDelivery(d)
+    }
+
     /// A deliberate change of what an existing person sees (nil: back to the whole session).
     func setScope(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws {
         _ = try await call("/api/library/sessions/\(Self.segment(sessionID))/share", method: "POST",

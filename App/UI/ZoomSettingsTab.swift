@@ -31,6 +31,7 @@ import SwiftUI
 
 struct ZoomSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    @ObservedObject private var connections = ConnectionsStore.shared
     /// The connector header (icon, status, the one primary action), put on top by `ConnectionsTab`.
     var header: AnyView? = nil
 
@@ -49,6 +50,8 @@ struct ZoomSettingsTab: View {
                                           onAction: { coordinator.performZoomCheckAction($0, kind: .ownApps) }),
             setupEntry: coordinator.zoomSetupEntry,
             refusedNote: coordinator.zoomRouteNote,
+            ownAppProblem: coordinator.zoomOwnAppProblem,
+            removeOwnApp: { Task { _ = await connections.removeOwnApp(.zoom) } },
             onSignIn: { coordinator.signInWithZoom() },
             onCancelSignIn: { coordinator.cancelZoomSignIn() },
             openGuide: { _ in coordinator.openZoomSetupGuide() },
@@ -92,6 +95,9 @@ struct ZoomPageContent: View {
     var setupEntry = ZoomSetupEntry(title: "Set up Zoom\u{2026}", spot: .zoomStep)
     /// Zoom refused this account before (error 63): why, and what to do.
     var refusedNote: String? = nil
+    /// Zoom turned down the own app's keys (CM31): the words and Remove, first (the same on the web).
+    var ownAppProblem = false
+    var removeOwnApp: () -> Void = {}
     var onSignIn: () -> Void = {}
     var onCancelSignIn: () -> Void = {}
     /// Opens the setup guide's Zoom step at a spot.
@@ -156,6 +162,15 @@ struct ZoomPageContent: View {
     /// results, and one button into the setup guide, where the keys live.
     private var ownAppsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if ownAppProblem {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(ZoomPresenceRules.brokenTitle, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.semibold)).foregroundStyle(Brand.netText)
+                    Text(ZoomPresenceRules.brokenDetail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(ZoomPresenceRules.removeTitle, action: removeOwnApp)
+                        .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                }
+            }
             ZoomRouteStatusLine(choice: choice)
             if choice.check == .setup, let setupCheck { setupCheck }
             ZoomRouteStartNote(choice: choice)

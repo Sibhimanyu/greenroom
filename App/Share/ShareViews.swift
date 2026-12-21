@@ -45,6 +45,10 @@ struct ShareModal: View {
             }
         }
         .task { await controller.refreshConnection() }
+        .task { await Self.keepFresh(controller) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await controller.refreshConnectionIfDue(activated: true) }
+        }
         .task {
             let folder = request.folder
             sections = await Task.detached(priority: .utility) { SectionStore.sections(folder: folder) }.value
@@ -60,6 +64,15 @@ struct ShareModal: View {
         .task(id: record?.sessionID) { if let r = record { await controller.refreshOwn(r) } }
         .onAppear {
             if let r = record { includeChat = r.options.includeChat; includeQuestions = r.options.includeQuestions }
+        }
+    }
+
+    /// While the sheet is open, WorkDrive's state is read again every 30 s (CM19).
+    private static func keepFresh(_ c: ShareController) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: UInt64(ShareConnectRules.refreshEvery * 1_000_000_000))
+            if Task.isCancelled { break }
+            await c.refreshConnectionIfDue()
         }
     }
 
@@ -88,7 +101,9 @@ struct ShareModal: View {
             uploading = (j.progress.fraction, j.progress.doneBytes, j.progress.totalBytes, j.progress.paused)
         }
         let published = r?.lastUpdated != nil
-        let problem = controller.shareProblems[path] ?? r?.lastProblem ?? controller.problem?.message
+        // A sign-in or connection that ran out in the middle is asked for by the sheet's own prompt, not shown as an error.
+        let interrupted = controller.interrupted.contains(path)
+        let problem = interrupted ? nil : (controller.shareProblems[path] ?? r?.lastProblem ?? controller.problem?.message)
         return ShareModalInput(
             title: request.title, length: request.lengthSeconds, image: request.image, kindSymbol: request.kindSymbol,
             readiness: controller.readiness, signingIn: signingIn, ownEmail: account.profile?.email,
@@ -98,7 +113,9 @@ struct ShareModal: View {
             anotherJob: controller.job != nil && controller.job?.folderPath != path,
             includedLine: estimate.map { "The recording, its layers, voices, edits and saved versions. About \(ShareSizeRules.bytesLine($0.bytes))." },
             grants: grants, sections: sections,
-            existingScopes: (r?.personScopes ?? [:]), tickSection: tickSection)
+            existingScopes: (r?.personScopes ?? [:]),
+            deliveries: r?.deliveries ?? [:], mailBlocked: controller.carrierStatus?.mailState == "blocked", mailOn: MailNotice.isOn(controller.carrierStatus),
+            inCloud: r?.lastUpdated != nil, tickSection: tickSection)
     }
 
     private var actions: ShareModalActions {
@@ -111,6 +128,7 @@ struct ShareModal: View {
             signIn: { account.signIn() },
             connect: { controller.connectWorkDrive() },
             copyLink: { link in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(link, forType: .string) },
+            allowMail: { controller.allowZohoMail() },
             close: done)
     }
 }

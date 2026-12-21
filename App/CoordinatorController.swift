@@ -778,6 +778,8 @@ final class CoordinatorController: ObservableObject {
     var zoomRoute: ZoomRoute { zoomCredentials.route }
     /// What Settings -> Connections -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
     var zoomRouteChoice: ZoomRouteChoice { zoomCredentials.routeChoice }
+    /// What the last try of the own Zoom app keys said (CM31): set by `ensureZoomSDKReady`, cleared when the keys change.
+    var zoomOwnAppHealth: ZoomPresenceRules.Health = .unknown
     var zoomRESTSource: ZoomCredentialRules.RESTSource { zoomCredentials.restSource }
     /// nil when neither a Zoom sign-in nor pasted S2S credentials exist.
     var zoomAccess: ZoomRESTAccess? { zoomCredentials.access }
@@ -1590,6 +1592,8 @@ final class CoordinatorController: ObservableObject {
     @Published var youtubeUploadDraft: YouTubeUploadDraft?
     /// The last upload that failed, with its plain words and buttons.
     @Published var youtubeFailure: YouTubeUploadFailure?
+    /// Which failed uploads were already tried again after a connect (CM20).
+    var youtubeAutoRetry = ConnectRetryRules.Gate()
     @Published var isUploadingToYouTube = false
     /// 0...1 while an upload runs, for the menu bar; nil otherwise.
     @Published var youtubeUploadProgress: Double?
@@ -3761,7 +3765,7 @@ final class CoordinatorController: ObservableObject {
     /// What every meeting needs before the SDK connects, hosted or joined: the SDK ready, the display
     /// quiet, Greenroom's picture installed as the camera, its size and the microphone told to Zoom.
     private func prepareMeetingClient(signer: ZoomMeetingSDKClient.Signer) async throws {
-        try await zoomChatClient.ensureReady(signer: signer)
+        try await ensureZoomSDKReady(signer: signer)
         await settleBeforeJoining()
 
         try await ensurePictureInstalled()
@@ -4793,7 +4797,7 @@ final class CoordinatorController: ObservableObject {
     /// path carries the real error to the log.
     func prefetchSDKAuth() async {
         guard let signer = try? zoomSDKSigner() else { return }
-        try? await zoomChatClient.ensureReady(signer: signer)
+        try? await ensureZoomSDKReady(signer: signer)
     }
 
     /// Quietly gets the two slow, silent parts of Start done while idle: the
@@ -4810,7 +4814,7 @@ final class CoordinatorController: ObservableObject {
             await access?.warm()
             guard let self, let signer = try? self.zoomSDKSigner() else { return }
             guard !self.phase.isStartOrStopInFlight, !self.isConnectingChat else { return }
-            try? await self.zoomChatClient.ensureReady(signer: signer)
+            try? await self.ensureZoomSDKReady(signer: signer)
         }
     }
 

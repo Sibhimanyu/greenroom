@@ -44,6 +44,7 @@ final class ConnectionsStore: ObservableObject {
     func attach(_ coordinator: CoordinatorController) {
         guard self.coordinator == nil else { return }
         self.coordinator = coordinator
+        startPresenceTimer()
         // The publishers fire before the property changes: read one hop later.
         let changes: [AnyPublisher<Void, Never>] = [
             coordinator.$sdkClientID.map { _ in () }.eraseToAnyPublisher(),
@@ -58,6 +59,19 @@ final class ConnectionsStore: ObservableObject {
             .receive(on: DispatchQueue.main)
             .debounce(for: .seconds(1.5), scheduler: DispatchQueue.main)
             .sink { [weak self] in self?.pushChanges() }
+            .store(in: &bag)
+        // New Zoom keys are untried: an earlier "turned down" says nothing about them (CM31). The Mac's Zoom state is told to the
+        // account when it changes (CM30).
+        Publishers.MergeMany([coordinator.$sdkClientID, coordinator.$sdkClientSecret].map { $0.dropFirst().map { _ in () }.eraseToAnyPublisher() })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                guard let self, let c = self.coordinator, c.zoomOwnAppHealth != .unknown else { return }
+                c.zoomOwnAppHealth = .unknown
+                self.zoomPresenceChanged()
+            }
+            .store(in: &bag)
+        coordinator.objectWillChange.debounce(for: .seconds(3), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.reportZoomPresence() } }
             .store(in: &bag)
         AccountStore.shared.$state
             .map { $0.isSignedInState }
@@ -121,6 +135,7 @@ final class ConnectionsStore: ObservableObject {
         guard AccountStore.shared.isSignedIn, coordinator != nil, !syncing else { return }
         syncing = true; defer { syncing = false }
         await refresh()
+        await reportZoomPresence()
         guard let (d, st) = await call("/api/account/connections/own-app"), let pulled = ConnectionsRules.decodePulled(d, status: st) else { return }
         for (s, copy) in pulled {
             let server = copy.fields
@@ -135,6 +150,48 @@ final class ConnectionsStore: ObservableObject {
         }
     }
 
+    // MARK: Zoom on this Mac, told to the account (ZoomPresenceRules, CM30)
+
+    private var lastPresence: (report: ZoomPresenceRules.Report, at: Date)?
+    private var presenceTask: Task<Void, Never>?
+
+    /// The Mac's Zoom state or the own-app verdict changed: say so soon.
+    func zoomPresenceChanged() {
+        presenceTask?.cancel()
+        presenceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if !Task.isCancelled { await self?.reportZoomPresence() }
+        }
+    }
+
+    func reportZoomPresence() async {
+        guard AccountStore.shared.isSignedIn, let c = coordinator else { return }
+        let route = c.zoomRoute
+        var account: String?
+        var own = false
+        switch route {
+        case .greenroomApp(let a): account = a
+        case .ownApps: own = true
+        case .none: break
+        }
+        let report = ZoomPresenceRules.report(usable: route.isUsable, account: account, usingOwnApps: own, health: c.zoomOwnAppHealth)
+        let now = Date()
+        guard ZoomPresenceRules.shouldSend(last: lastPresence, now: report, at: now) else { return }
+        guard let (_, st) = await call("/api/account/connections/zoom/presence", method: "POST", json: ZoomPresenceRules.body(report, at: now)), st == 200 else { return }
+        lastPresence = (report, now)
+        if report.ownAppBroken { await refresh() }
+    }
+
+    /// Every 20 minutes while signed in, so "checked" on the web stays true.
+    private func startPresenceTimer() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(ZoomPresenceRules.refreshEvery * 1_000_000_000))
+                await self?.reportZoomPresence()
+            }
+        }
+    }
+
     /// Removes the service's own app from the account (DELETE .../own-app) and clears this Mac's copy. False when the server did
     /// not take it; nothing changes here then.
     func removeOwnApp(_ s: ConnectionsRules.Service) async -> Bool {
@@ -142,6 +199,7 @@ final class ConnectionsStore: ObservableObject {
         switch await service.call("/api/account/connections/\(s.rawValue)/own-app", method: "DELETE", headers: ["X-Greenroom": "1"]) {
         case .ok:
             fill(s, [:]); markEdited(s, nil); serverCopy[s] = [:]; problem = nil
+            if s == .zoom { coordinator?.zoomOwnAppHealth = .unknown; zoomPresenceChanged() }
             await refresh()
             return true
         default:
@@ -188,6 +246,7 @@ final class ConnectionsStore: ObservableObject {
     }
 
     private func reset() {
+        lastPresence = nil
         pushTask?.cancel(); synced = [:]; serverCopy = [:]; conflicts = []; listing = nil; problem = nil
     }
 }

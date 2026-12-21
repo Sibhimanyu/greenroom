@@ -47,7 +47,18 @@ extension CoordinatorController {
     /// At the end of launch: follow the Greenroom sign-in, and redraw views when the connection changes.
     func startYouTube() {
         youtubeStore.attach()
+        youtubeStore.onConnected = { [weak self] in self?.retryYouTubeAfterConnect() }
         youtubeStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &youtubeBag)
+    }
+
+    /// The channel is connected again: an upload that failed for want of it goes once more by itself (CM20).
+    func retryYouTubeAfterConnect() {
+        guard let f = youtubeFailure else { return }
+        let needs = f.problem.actions.contains { $0 == .connect || $0 == .reconnect }
+        guard ConnectRetryRules.wantsRetry(needsConnect: needs), youtubeAutoRetry.take(f.file.path) else { return }
+        log("YouTube is connected again \u{2014} trying the upload once more.")
+        ToastController.show(ConnectRetryRules.toastTitle, detail: ConnectRetryRules.toastDetail(title: f.details.title), kind: .working, dismissAfter: 4)
+        Task { await uploadToYouTube(f.file, details: f.details) }
     }
 
     /// The connected channels, as the server lists them.
@@ -260,6 +271,7 @@ extension CoordinatorController {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(result.url.absoluteString, forType: .string)
             log("Uploaded to YouTube (\(privacy)): \(result.url.absoluteString) \u{2014} link copied, and kept with the session.")
+            youtubeAutoRetry.reset(file.path)
             JobCenter.shared.finish(jobID, note: "The \(privacy) link is on your clipboard.")
         } catch {
             log("YouTube upload failed: \(error.localizedDescription) \u{2014} the recording is still in Documents/Greenroom.")

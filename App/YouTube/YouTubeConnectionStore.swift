@@ -74,6 +74,9 @@ final class YouTubeConnectionStore: ObservableObject {
     @Published private(set) var migrationNotice = false
     @Published private(set) var signedIn = false
 
+    /// A channel is connected, or one that needed reconnecting no longer does (from a connect here or one done on the web): what
+    /// waited for it goes ahead (CM20).
+    var onConnected: (() -> Void)?
     private var api: YouTubeServerAPI
     private let defaults: UserDefaults
     private let open: (URL) -> Void
@@ -120,7 +123,9 @@ final class YouTubeConnectionStore: ObservableObject {
     func refresh() async -> Bool {
         guard signedIn else { return false }
         guard case .answer(let status, let data) = await api.channels(), let l = YouTubeServerRules.decodeListing(data, status: status) else { return false }
+        let before = listing?.channels
         listing = l
+        if let before, YouTubeServerRules.connectFinished(before: before, now: l.channels) { onConnected?() }
         for c in l.channels where c.needsReconnect { tokens.forget(channelID: c.id) }
         decideMigration(serverChannels: l.channels.count, markShown: false)
         return true

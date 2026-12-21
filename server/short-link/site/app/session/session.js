@@ -299,6 +299,7 @@
     if (s.you.role !== "owner") acts.append(el("span", { class: "badge" }, s.hasPackage ? R.roleLabel(s.you.role) : "Shared with you"));
     if (s.cloud && !R.viewerScope(d)) acts.prepend(Sh.cloudBadge(s));
     if (R.viewerScope(d)) acts.prepend(el("span", { class: "badge part" }, "Part of this session"));
+    let ytSlot = null;
     // Upload to YouTube (docs/specs/youtube-publish.md): the owner and Can edit people, once the cloud copy is ready; the server copies it from WorkDrive.
     if (s.hasPackage && (s.you.role === "owner" || s.canEdit) && typeof window.mountYouTubePublish === "function") {
       const yt = el("button", { class: "btn", type: "button" }, ctx.icon("video"), "Upload to YouTube");
@@ -312,8 +313,27 @@
       };
       yt.addEventListener("click", () => openYouTube(null, yt));
       group.append(yt);
+      // A last upload that stopped because the YouTube sign-in ran out: say so here too, with the button (CM5). The click opens the tab; coming back re-checks.
+      const slot = el("p", { class: "askedit", hidden: true });
+      const checkYt = async () => {
+        const r = await S.api("/api/library/sessions/" + encodeURIComponent(s.id) + "/youtube", "GET");
+        const note = r.status === 200 ? R.ytReconnectNote(r.body && r.body.job) : null;
+        if (!note) { slot.hidden = true; slot.replaceChildren(); return; }
+        const go = el("button", { class: "btn small", type: "button" }, note.action);
+        go.addEventListener("click", async () => {
+          go.disabled = true;
+          const x = await Sh.connect.open("youtube", { next: "/app/session/?id=" + encodeURIComponent(s.id) });
+          go.disabled = false;
+          if (!x.ok) { Sh.toast((x.body && (x.body.message || x.body.error)) || "Couldn’t start. Try again.", true); return; }
+          const stop = Sh.connect.onDone(() => { stop(); checkYt(); });
+        });
+        slot.replaceChildren(note.text + " ", go); slot.hidden = false;
+      };
+      ytSlot = slot;
+      checkYt();
     }
     if (group.children.length) acts.append(group);
+    if (ytSlot) acts.append(ytSlot);
     if (plan.askEdit) acts.append(el("p", { class: "askedit" }, plan.askEdit));
     const h1 = el("h1", { id: "sessionTitle", tabindex: "-1" }, s.title, R.modeLabel(s) ? el("span", { class: "badge mode", style: "margin-left:10px;vertical-align:middle" }, R.modeLabel(s)) : null);
     // Rename (the owner and people who can edit) and Delete (the owner), L13 to L24.

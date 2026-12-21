@@ -28,7 +28,7 @@ extension ShareController {
         }
     }
 
-    private func startClip(_ want: SectionClipRules.Want, sessionID: String, folder: String) {
+    func startClip(_ want: SectionClipRules.Want, sessionID: String, folder: String) {
         let id = SectionClipRules.jobID(folder: folder, sectionID: want.sectionID)
         guard !JobCenter.shared.isActive(id) else { return }
         var item = JobItem(id: id, kind: .sectionClip, title: SectionClipRules.jobTitle(want.name), state: .queued)
@@ -58,7 +58,14 @@ extension ShareController {
                 await MainActor.run { JobCenter.shared.remove(id) }
             } catch {
                 let problem = ShareProblemRules.map(error: error)
-                await MainActor.run { JobCenter.shared.fail(id, reason: problem.message, network: problem == .noNetwork) }
+                await MainActor.run {
+                    if ShareConnectRules.interruptedByConnection(problem) {
+                        // WorkDrive ran out (or is not connected): ask for it, then make the clip again by itself (CM21).
+                        self?.clipsWaiting.append((want, sessionID, folder))
+                        self?.note(problem, askToast: "Connect WorkDrive to finish preparing \u{201C}\(want.name)\u{201D}. It carries on when you do.")
+                    }
+                    JobCenter.shared.fail(id, reason: problem.message, network: problem == .noNetwork)
+                }
             }
         }
         clipTasks[id] = (task, ctl)

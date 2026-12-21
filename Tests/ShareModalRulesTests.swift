@@ -46,7 +46,9 @@ final class ShareModalRulesTests: XCTestCase {
             ShareModalRules.shareReason(readiness: rd, pending: pending, typed: typed, anotherJob: other, ownJobRunning: own)
         }
         XCTAssertNil(r(.ready))
-        XCTAssertNotNil(r(.signedOut)); XCTAssertNotNil(r(.needsWorkDrive))
+        XCTAssertNil(r(.signedOut), "the button signs in"); XCTAssertNil(r(.needsWorkDrive), "the button connects")
+        XCTAssertNotNil(r(.notSetUp)); XCTAssertNotNil(r(.checking))
+        XCTAssertEqual(r(.signedOut, pending: 0), "Add at least one email address.")
         XCTAssertEqual(r(.ready, pending: 0), "Add at least one email address.")
         XCTAssertNil(r(.ready, pending: 0, typed: "kim@x.com"))
         XCTAssertTrue(r(.ready, pending: 0, typed: "kim")!.contains("not an email"))

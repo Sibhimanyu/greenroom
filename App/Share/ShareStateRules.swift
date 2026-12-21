@@ -47,6 +47,8 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     var jobOpen = false
     var lastProblem: String?
     var stopped = false
+    /// What the service said about each invitation email, by lower-case address (the lines under the people in the Share sheet).
+    var deliveries: [String: InviteDelivery]?
 }
 
 enum ShareStatusRules {

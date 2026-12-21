@@ -105,4 +105,19 @@ function tombstoneAt(blob) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-module.exports = { tombstone, tombstoneAt, SERVICES, OWN_APP_SERVICES, NAMES, OWN_APP, MAX_FIELD, isService, hasOwnApp, fieldDefs, sanitizePatch, mergeFields, publicFields, macFields, rawKeyOf, keyOf, encryptFields, decryptFields };
+// Zoom on this person's Mac (spec CM1): the Mac says whether it is signed in to Zoom, as whom, and whether its own Zoom app keys work.
+// Kept in the same table as the own app, in its own row (`service` = 'zoom-mac'): `creds` = `presence.` + JSON {c, n, a, b}, no secret in it.
+const PRESENCE_SERVICE = 'zoom-mac', PRESENCE = 'presence.';
+function presenceFrom(body, now) {
+  const b = body && typeof body === 'object' ? body : {};
+  const name = typeof b.name === 'string' ? clean(b.name).slice(0, 80) : '';
+  const at = Number(b.at);
+  return { c: b.connected === true ? 1 : 0, n: b.connected === true ? name : '', a: Number.isFinite(at) && at > 0 ? Math.min(Math.floor(at), now) : now, b: b.ownAppBroken === true ? 1 : 0 };
+}
+const presenceBlob = (p) => PRESENCE + JSON.stringify({ c: p.c ? 1 : 0, n: p.n || '', a: p.a || 0, b: p.b ? 1 : 0 });
+function readPresence(blob) {
+  if (typeof blob !== 'string' || !blob.startsWith(PRESENCE)) return null;
+  try { const o = JSON.parse(blob.slice(PRESENCE.length)); return { connected: !!o.c, name: String(o.n || ''), at: Number(o.a) || 0, ownAppBroken: !!o.b }; } catch (e) { return null; }
+}
+
+module.exports = { PRESENCE_SERVICE, presenceFrom, presenceBlob, readPresence, tombstone, tombstoneAt, SERVICES, OWN_APP_SERVICES, NAMES, OWN_APP, MAX_FIELD, isService, hasOwnApp, fieldDefs, sanitizePatch, mergeFields, publicFields, macFields, rawKeyOf, keyOf, encryptFields, decryptFields };

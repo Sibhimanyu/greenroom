@@ -498,6 +498,7 @@ targets:
       - path: App/Account/LibrarySyncRules.swift
       - path: App/Account/RecordingFactsRules.swift
       - path: App/Account/ConnectionsRules.swift
+      - path: App/Account/ZoomPresenceRules.swift
       - path: App/Account/ServiceClient.swift
       - path: App/Account/DirectoryClient.swift
       - path: App/UI/PeopleFieldRules.swift
@@ -539,6 +540,7 @@ targets:
       - path: App/Share/SessionLinkRules.swift
       - path: App/Share/CloudLifecycleRules.swift
       - path: App/Share/ShareModalRules.swift
+      - path: App/Share/ShareConnectRules.swift
       - path: App/Jobs/JobRules.swift
       - path: App/Share/ShareProblem.swift
       - path: App/Share/ShareManifestRules.swift
@@ -662,6 +664,7 @@ targets:
       - path: App/YouTube/YouTubeGuideFlowRules.swift
       - path: App/YouTube/YouTubeUploadRules.swift
       - path: App/YouTube/YouTubeErrorRules.swift
+      - path: App/YouTube/YouTubeRetryRules.swift
       - path: App/YouTube/YouTubeChapterRules.swift
     settings:
       base:

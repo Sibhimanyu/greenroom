@@ -39,6 +39,10 @@ struct SharePersonRow: Identifiable, Equatable {
     var grantLine: String?
     /// The line is a problem (Zoho refused), not a wait.
     var grantIsProblem = false
+    /// A button beside the line ("Reconnect": the owner's own WorkDrive connect); nil for words only.
+    var grantAction: String?
+    /// What happened to this person's invitation email (Sent / Sent from Greenroom's address / Didn't send); nil when not known.
+    var delivery: ShareConnectRules.DeliveryLine?
     /// A Can view person's section limit; nil is the whole session (sections.md SC12).
     var scope: SharePersonScope?
     var id: String { email.lowercased() }
@@ -192,7 +196,8 @@ enum ShareModalRules {
 
     /// The host first, then people who have it, then the draft; nobody twice.
     static func rows(host: String?, existing: [(email: String, role: ShareRole)], draft: [(email: String, role: ShareRole)],
-                     grants: [String: EditGrant] = [:], scopes: [String: SharePersonScope] = [:]) -> [SharePersonRow] {
+                     grants: [String: EditGrant] = [:], scopes: [String: SharePersonScope] = [:],
+                     deliveries: [String: InviteDelivery] = [:], mailBlocked: Bool = false, mailOn: Bool = false) -> [SharePersonRow] {
         var out: [SharePersonRow] = []
         func has(_ e: String) -> Bool { out.contains { $0.email.caseInsensitiveCompare(e) == .orderedSame } }
         if let host, !host.isEmpty { out.append(SharePersonRow(email: host, role: .editor, isHost: true)) }
@@ -201,7 +206,9 @@ enum ShareModalRules {
             if p.role == .editor, let g = grants[p.email.lowercased()] {
                 row.grantLine = DirectEditRules.grantLine(g, owner: "", person: DirectEditRules.firstName(email: p.email), forOwner: true)
                 row.grantIsProblem = row.grantLine != nil && !DirectEditRules.isWaiting(g)
+                row.grantAction = ShareConnectRules.editorLine(g.state, name: DirectEditRules.firstName(email: p.email))?.action
             }
+            if let d = deliveries[p.email.lowercased()] { row.delivery = ShareConnectRules.deliveryLine(d, mailBlocked: mailBlocked, mailOn: mailOn) }
             row.scope = ShareScopeRules.effective(scopes[p.email.lowercased()], role: p.role)
             out.append(row)
         }
@@ -239,12 +246,11 @@ enum ShareModalRules {
                             scopeProblem: String? = nil) -> String? {
         if ownJobRunning { return "Uploading now. It finishes first." }
         if let scopeProblem { return scopeProblem }
+        // A missing sign-in or WorkDrive is not a reason: the button asks for it and the share goes on (ShareConnectRules).
         switch readiness {
-        case .signedOut: return CloudRules.signInReason
         case .notSetUp: return CloudRules.notSetUpReason
-        case .needsWorkDrive, .connecting: return "Connect WorkDrive first."
         case .checking: return "Checking your account. One moment."
-        case .ready: break
+        case .signedOut, .needsWorkDrive, .connecting, .ready: break
         }
         if pending == 0 {
             let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)

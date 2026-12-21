@@ -362,7 +362,7 @@ final class DirectEditRulesTests: XCTestCase {
         XCTAssertEqual(line(grant(.refused, code: "R214")), "Zoho doesn\u{2019}t know the email you were added with. Connect WorkDrive with the account you use in Zoho.")
         XCTAssertEqual(line(grant(.removing), forOwner: true), "Meera still has WorkDrive access until you reconnect WorkDrive.")
         XCTAssertNil(line(grant(.removing)), "only the owner hears about it")
-        XCTAssertEqual(line(grant(.needsConnect), forOwner: true), "Meera needs to connect WorkDrive to edit. Until then they can view it.")
+        XCTAssertEqual(line(grant(.needsConnect), forOwner: true), "Meera needs to connect WorkDrive. We\u{2019}ll set it up when they do.")
         XCTAssertEqual(line(grant(.needsCopy), forOwner: true), "Meera can edit once this session is saved to the cloud.")
         XCTAssertEqual(line(grant(.refused, "The service's own words")), "The service's own words", "the service's words win")
         for s: EditGrantState in [.needsConnect, .needsCopy, .applying, .refused, .ownerOffline, .removing] {

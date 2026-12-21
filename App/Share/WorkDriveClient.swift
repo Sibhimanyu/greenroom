@@ -101,6 +101,9 @@ protocol PackageService: AnyObject {
     func share(sessionID: String, email: String, role: ShareRole) async throws
     /// With a section limit (sections.md SC12); an implementation that cannot limit shares the whole session only when `scope` is nil.
     func share(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws
+    /// Shares, and answers what the service said about the invitation email (nil: nothing, or an older service). `resend`: send the
+    /// email again (from the sender's own address once Zoho Mail is allowed). Default: `share`, no delivery.
+    func shareReportingDelivery(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?, resend: Bool) async throws -> InviteDelivery?
     func unshare(sessionID: String, email: String) async throws
     /// Ends the sharing. `deleteCopy` also removes the copy in the sharer's WorkDrive.
     func removePackage(sessionID: String, deleteCopy: Bool) async throws
@@ -109,6 +112,10 @@ protocol PackageService: AnyObject {
 extension PackageService {
     func share(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?) async throws {
         try await share(sessionID: sessionID, email: email, role: role)
+    }
+    func shareReportingDelivery(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?, resend: Bool) async throws -> InviteDelivery? {
+        try await share(sessionID: sessionID, email: email, role: role, scope: scope)
+        return nil
     }
 }
 

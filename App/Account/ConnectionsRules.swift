@@ -49,6 +49,8 @@ enum ConnectionsRules {
         var since: Date?
         var ownAppSet: Bool
         var ownAppBroken: Bool
+        /// The account's verdict on a service's setup ("own_app_broken"), nil when none.
+        var problem: String? = nil
     }
     struct Listing: Equatable {
         var vaultReady: Bool
@@ -66,7 +68,8 @@ enum ConnectionsRules {
             let since = (d["since"] as? Double).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
             return Row(service: s, connected: d["connected"] as? Bool ?? false, configured: d["configured"] as? Bool ?? true,
                        label: d["label"] as? String ?? "", since: since,
-                       ownAppSet: own?["set"] as? Bool ?? false, ownAppBroken: own?["broken"] as? Bool ?? false)
+                       ownAppSet: own?["set"] as? Bool ?? false, ownAppBroken: own?["broken"] as? Bool ?? false,
+                       problem: d["problem"] as? String)
         }
         return Listing(vaultReady: o["vaultReady"] as? Bool ?? false, rows: rows)
     }

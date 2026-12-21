@@ -171,6 +171,7 @@ final class ShareController: ObservableObject {
         c.installRenderRelay()
         c.installAutoSave()
         c.installReconcile()
+        c.watchAccount()
         Task { @MainActor in
             await c.flushPendingVersions()
             guard AccountStore.shared.isSignedIn else { return }
@@ -240,7 +241,7 @@ final class ShareController: ObservableObject {
                 let was = isConnected
                 connection = .connected(s.region)
                 if problem?.needsSignIn == true { problem = nil }
-                if !was { Task { await flushPendingVersions() } }
+                if !was { Task { await flushPendingVersions() }; resumeInterrupted() }
             }
             else if connection != .connecting { connection = .notConnected }
         } catch {
@@ -282,6 +283,8 @@ final class ShareController: ObservableObject {
                     CoordinatorController.sessionLog("WorkDrive: connected (\(s.region?.rawValue ?? "?")).")
                     await flushPendingVersions()
                     await resumeRenders()
+                    resumeInterrupted()
+                    if mail { await resendFallbacks() }
                     return
                 }
             }
@@ -304,9 +307,15 @@ final class ShareController: ObservableObject {
     }
 
     /// An API call said the sign-in or the connection is over: show it where the person looks.
-    private func note(_ p: ShareProblem) {
+    func note(_ p: ShareProblem, askToast: String? = nil) {
         guard p.needsSignIn else { return }
         problem = p
+        if let askToast {
+            ToastController.show("WorkDrive needs you", detail: askToast, kind: .failure, action: { [weak self] in
+                guard let self else { return }
+                if AccountStore.shared.isSignedIn { self.connectWorkDrive() } else { AccountStore.shared.signIn() }
+            })
+        }
         if p == .notConnected || p == .reconnect { connection = .notConnected }
     }
 
@@ -412,6 +421,58 @@ final class ShareController: ObservableObject {
 
     private var lengths: [String: Double?] = [:]
 
+    // MARK: connect when needed (docs/specs/connect-when-needed.md CM10 to CM20)
+
+    /// Session folders whose upload or share stopped because the sign-in or WorkDrive ran out in the middle: they carry on by
+    /// themselves when the person has signed in or connected again.
+    private(set) var interrupted = Set<String>()
+    /// Section clips that stopped for WorkDrive: made again when it is connected.
+    var clipsWaiting: [(want: SectionClipRules.Want, sessionID: String, folder: String)] = []
+    private var lastConnectionLook: Date?
+    private var accountWatch: AnyCancellable?
+
+    private func resumeInterrupted() {
+        let paths = interrupted; interrupted = []
+        for path in paths { if let r = record(for: path) { start(r, updating: r.lastUpdated != nil) } }
+        let clips = clipsWaiting; clipsWaiting = []
+        for c in clips { startClip(c.want, sessionID: c.sessionID, folder: c.folder) }
+    }
+
+    /// Looks at the sign-in again when it changes, so a sheet waiting for it carries on.
+    func watchAccount() {
+        guard accountWatch == nil else { return }
+        accountWatch = AccountStore.shared.$state.map { if case .signedIn = $0 { return true }; return false }
+            .removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] signedIn in if signedIn { Task { await self?.refreshConnection() } } }
+    }
+
+    /// Settings and the Share sheet ask again every 30 s while visible and when the app comes to the front (CM19), so a change made on
+    /// the web shows here. `activated`: the app just came to the front.
+    func refreshConnectionIfDue(activated: Bool = false) async {
+        guard ShareConnectRules.refreshDue(last: lastConnectionLook, now: Date(), activated: activated) else { return }
+        lastConnectionLook = Date()
+        await refreshConnection()
+    }
+
+    /// The invitations that left from Greenroom's address (or did not leave) go again from the sender's own, now that Zoho Mail is
+    /// allowed (CM14). Quiet: what comes back updates the lines under the people.
+    func resendFallbacks() async {
+        for var r in records {
+            guard let id = r.sessionID, let all = r.deliveries else { continue }
+            let todo = ShareConnectRules.fallbackResend(all, order: r.recipients.map { $0.lowercased() })
+            guard !todo.isEmpty else { continue }
+            var fresh = all
+            for email in todo {
+                let original = r.recipients.first { $0.lowercased() == email } ?? email
+                let d = try? await carrier.shareReportingDelivery(sessionID: id, email: original, role: ShareStatusRules.role(for: original, in: r),
+                                                                  scope: ShareStatusRules.scope(for: original, in: r), resend: true)
+                if let d { fresh[email] = d }
+            }
+            r.deliveries = fresh
+            upsert(r)
+        }
+    }
+
     func update(_ record: ShareRecord) { start(record, updating: true) }
 
     private func upsert(_ r: ShareRecord) {
@@ -509,6 +570,7 @@ final class ShareController: ObservableObject {
             } catch {
                 let p = ShareProblemRules.map(error: error)
                 self?.note(p)
+                if ShareConnectRules.interruptedByConnection(p) { self?.interrupted.insert(record.folderPath) }
                 self?.ended(folder: record.folderPath, message: p.message)
                 JobCenter.shared.fail(jobID, reason: p.message, network: p == .noNetwork)
             }

@@ -142,6 +142,11 @@ final class FakePackageService: PackageService, PackageSource {
     }
     func cancelUpload(sessionID: String) async throws -> Bool { events.append("cancel"); return cancelRemoves }
     func failUpload(sessionID: String) async throws { events.append("fail") }
+    var deliveryAnswer: InviteDelivery?
+    func shareReportingDelivery(sessionID: String, email: String, role: ShareRole, scope: SharePersonScope?, resend: Bool) async throws -> InviteDelivery? {
+        try await share(sessionID: sessionID, email: email, role: role)
+        return deliveryAnswer
+    }
     func share(sessionID: String, email: String, role: ShareRole) async throws {
         if let failure { throw failure }
         shared.append((sessionID, email, role))

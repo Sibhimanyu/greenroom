@@ -47,6 +47,8 @@ Lists the three with the account's state and this Mac's. Own-app sync, hooked on
 - **OA4** Migration: fields on this Mac with no recorded edit, and an account with no row and no tombstone: sent once (first-time sync works as before).
 - **OA5** When the problem `own_app_broken` shows (Mac and web), Remove is the primary button; after it the card says "Using Greenroom's Google app" and Connect YouTube is enabled. The web shows "Using your own Google app (…tail) · Remove" without opening the details.
 
+- **OA6** (2026-12-21, connect-when-needed.md CM30 to CM32) Zoom's own keys can be `own_app_broken` too: the Mac reports it (`POST .../zoom/presence`, row `zoom-mac` in `ConnectionVault`), both apps say so in plain words with Remove first, and the same tombstone remove route clears it. The Mac also reports whether Zoom works on it, shown on the web Account page.
+
 ## Phase 2 (partly built 2026-12-19): YouTube held by the server
 Built for the web upload (youtube-publish.md): web OAuth through `/api/connections/youtube/*`, a refresh token per channel encrypted in `ConnectionToken` (bound to user, service and channel), channels list, disconnect, and the server uploading a cloud session to the uploader's channel. **Not built:** handing the Mac short-lived access tokens, and the Mac's Settings and the web Account card using these connections (the card still says "Coming soon"). The rest of this section is the original plan.
 

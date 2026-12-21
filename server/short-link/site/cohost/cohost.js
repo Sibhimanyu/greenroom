@@ -1655,7 +1655,7 @@
     if (previewBusy) { previewAgain = true; return; }
     // A new frame only swaps the pictures' address (already decoded by the probe): nothing else on the page is redrawn.
     const show = (src) => { const first = !previewSrc; previewSrc = src; previewAt = Date.now(); if (first) update(); paintLive(); };
-    if (demo) return show(demo.program(state));
+    if (demo) { if (state && !dead) show(demo.program(state)); return; }
     previewBusy = true; previewAgain = false;
     const n = previewN, probe = new Image();
     probe.onload = () => { previewBusy = false; show(probe.src); if (previewAgain || n !== previewN) loadPreview(); };

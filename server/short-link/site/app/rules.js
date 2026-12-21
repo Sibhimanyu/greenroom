@@ -803,6 +803,14 @@
     if (own.set) return { tone: "on", text: "Your own app is saved" };
     return { tone: "soon", text: "Coming soon" };
   };
+  // The YouTube card's words from GET /api/connections/youtube/channels (docs/specs/youtube-server.md YT6).
+  R.youtubeView = (b) => {
+    const body = b || {}, chans = body.channels || [];
+    const own = !!(body.app && body.app.own), tail = (body.app && body.app.clientIdTail) || "";
+    const problem = body.problem === "own_app_broken" ? "Your own Google app no longer works (it was deleted or its secret changed). Remove it to use Greenroom’s, or fix it in the Greenroom Mac app."
+      : body.problem === "greenroom_app_broken" ? "Greenroom’s YouTube connection isn’t working on our side right now. Try again later." : "";
+    return { appLine: own ? "Using your own Google app (" + tail + ")" : "", canRemoveOwn: own, problem, blocked: !!body.problem, channels: chans.map((c) => Object.assign({}, c, { reconnect: !!c.needsReconnect })) };
+  };
   // How many own-app fields are set, as "3 of 5 saved"; "" when none.
   R.ownAppProgress = (own) => {
     const f = own && own.fields ? Object.values(own.fields) : [];

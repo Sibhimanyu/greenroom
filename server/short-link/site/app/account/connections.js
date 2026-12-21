@@ -83,32 +83,51 @@
       return c;
     }
     if (svc.id === "youtube") {
-      // The server holds the YouTube sign-in (youtube.js): connect opens Google's consent page in a new tab, the card polls until the channel shows.
+      // The server holds the one YouTube connection (youtube.js): Mac and web show the same card. Connect opens Google's consent page in a
+      // new tab; the card repaints every 30 s while the page is visible, so a Connect or Disconnect done on the Mac appears without reload.
       const box = el("div", { class: "pad" }, el("p", { class: "muted small" }, "Checking…"));
       c.append(box);
-      (async () => {
-        const r = await S.api("/api/connections/youtube/channels");
-        const chans = (r.status === 200 && r.body.channels) || [];
-        const configured = r.status === 200 && r.body.configured !== false;
-        const badge = c.querySelector(".chead .status"); if (badge && r.status === 200) { const st2 = R.connectionStatus(Object.assign({}, svc, { channelCount: chans.length })); badge.className = "status " + st2.tone; badge.textContent = st2.text; }
-        const connect = el("button", { class: chans.length ? "btn small" : "btn small primary", type: "button" }, chans.length ? "Connect another channel" : "Connect YouTube");
-        connect.disabled = !configured;
-        connect.addEventListener("click", async () => {
-          connect.disabled = true;
-          const x = await S.api("/api/connections/youtube/connect", "POST", {});
-          if (x.status !== 200 || !x.body.url) { connect.disabled = false; Sh.toast((x.body && x.body.error) || "Couldn’t start. Try again.", true); return; }
-          window.open(x.body.url, "_blank", "noopener");
-          let n = 0;
-          const poll = setInterval(async () => { const y = await S.api("/api/connections/youtube/channels"); if ((y.status === 200 && (y.body.channels || []).length > chans.length) || ++n > 100) { clearInterval(poll); redraw(); } }, 3000);
-          connect.disabled = false;
-        });
-        const rows = chans.map((ch) => {
-          const off = el("button", { class: "btn small ghost", type: "button" }, "Disconnect");
-          off.addEventListener("click", async () => { off.disabled = true; const d = await S.api("/api/connections/youtube/disconnect", "POST", { channelId: ch.id }); if (d.status !== 200) { off.disabled = false; Sh.toast("Couldn’t disconnect. Try again.", true); return; } redraw(); });
-          return el("div", { class: "soonrow" }, el("b", null, ch.name || ch.id), off);
-        });
-        box.replaceChildren(...rows, el("div", { class: "soonrow" }, connect, configured ? null : el("span", { class: "muted small" }, "YouTube isn’t set up on the server yet.")));
-      })();
+      let busy = false;
+      async function paint() {
+        if (busy) return; busy = true;
+        try {
+          const r = await S.api("/api/connections/youtube/channels");
+          if (r.status !== 200) return;
+          const v = R.youtubeView(r.body), chans = v.channels;
+          const configured = r.body.configured !== false;
+          const badge = c.querySelector(".chead .status"); if (badge) { const st2 = R.connectionStatus(Object.assign({}, svc, { channelCount: chans.length })); badge.className = "status " + st2.tone; badge.textContent = st2.text; }
+          const startConnect = (btn) => async () => {
+            btn.disabled = true;
+            const x = await S.api("/api/connections/youtube/connect", "POST", {});
+            if (x.status !== 200 || !x.body.url) { btn.disabled = false; Sh.toast((x.body && (x.body.message || x.body.error)) || "Couldn’t start. Try again.", true); paint(); return; }
+            window.open(x.body.url, "_blank", "noopener");
+            let n = 0;
+            const poll = setInterval(async () => { const y = await S.api("/api/connections/youtube/channels"); if ((y.status === 200 && (y.body.channels || []).filter((k) => !k.needsReconnect).length > chans.filter((k) => !k.reconnect).length) || ++n > 100) { clearInterval(poll); paint(); } }, 3000);
+            btn.disabled = false;
+          };
+          const connect = el("button", { class: chans.length ? "btn small" : "btn small primary", type: "button" }, chans.length ? "Connect another channel" : "Connect YouTube");
+          connect.disabled = !configured || v.blocked;
+          connect.addEventListener("click", startConnect(connect));
+          const out = [];
+          if (v.appLine) {
+            const rm = el("button", { class: "btn small ghost", type: "button" }, "Remove");
+            rm.addEventListener("click", async () => { rm.disabled = true; const d = await S.api("/api/account/connections/youtube/own-app", "DELETE"); if (d.status !== 200) { rm.disabled = false; Sh.toast("Couldn’t remove it. Try again.", true); return; } Sh.toast("Your own Google app was removed. Greenroom’s is used now."); paint(); });
+            out.push(el("div", { class: "soonrow" }, el("span", { class: "muted small" }, v.appLine), rm));
+          }
+          if (v.problem) out.push(el("p", { class: "small", role: "alert", style: "color:var(--danger)" }, v.problem));
+          for (const ch of chans) {
+            const off = el("button", { class: "btn small ghost", type: "button" }, "Disconnect");
+            off.addEventListener("click", async () => { off.disabled = true; const d = await S.api("/api/connections/youtube/disconnect", "POST", { channelId: ch.id }); if (d.status !== 200) { off.disabled = false; Sh.toast("Couldn’t disconnect. Try again.", true); return; } paint(); });
+            const again = ch.reconnect ? el("button", { class: "btn small", type: "button", disabled: v.blocked }, "Reconnect") : null;
+            if (again) again.addEventListener("click", startConnect(again));
+            out.push(el("div", { class: "soonrow" }, el("b", null, ch.name || ch.id), ch.reconnect ? el("span", { class: "muted small" }, "Needs reconnecting (the Google app changed)") : null, again, off));
+          }
+          out.push(el("div", { class: "soonrow" }, connect, configured ? null : el("span", { class: "muted small" }, "YouTube isn’t set up on the server yet.")));
+          box.replaceChildren(...out);
+        } finally { busy = false; }
+      }
+      paint();
+      const timer = setInterval(() => { if (!c.isConnected) { clearInterval(timer); return; } if (document.visibilityState === "visible") paint(); }, 30000);
       return c;
     }
     const soon = el("button", { class: "btn small", type: "button", disabled: true }, svc.id === "zoom" ? "Sign in with Zoom" : "Connect YouTube");

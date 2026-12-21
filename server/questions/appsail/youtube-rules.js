@@ -32,6 +32,25 @@ function clientFor(env, ownFields) {
   if (ownFields && ownFields.clientId && ownFields.clientSecret) return { clientId: ownFields.clientId, clientSecret: ownFields.clientSecret, app: 'own' };
   return greenroomClient(env);
 }
+// ---- one connection per account (docs/specs/youtube-server.md): which client issued a channel's token, and whether that client works
+const PROBE_TTL_MS = 10 * 60 * 1000;
+const idTail = (clientId) => '…' + String(clientId || '').slice(-6);
+// ConnectionToken.app = '<own|greenroom>:<8 hex of sha256(client id)>'. Older rows say just 'own' or 'greenroom' (kind only).
+const issuerOf = (client) => client.app + ':' + require('node:crypto').createHash('sha256').update(String(client.clientId)).digest('hex').slice(0, 8);
+// A channel needs reconnecting when the client in use is not the one that issued its token.
+function needsReconnect(rowApp, client) {
+  if (!client) return false;
+  const [kind, id] = String(rowApp || 'greenroom').split(':');
+  if (kind !== client.app) return true;
+  return !!id && id !== issuerOf(client).split(':')[1];
+}
+// Google's answer to a refresh with a made-up token: invalid_client = the client is deleted or its id/secret is wrong; invalid_grant = the client is fine.
+const probeVerdict = (json) => (json && json.error === 'invalid_client' ? 'broken' : json && json.error === 'invalid_grant' ? 'ok' : 'unknown');
+const problemFor = (client, verdict) => (!client || verdict !== 'broken' ? null : client.app === 'own' ? 'own_app_broken' : 'greenroom_app_broken');
+const PROBLEM_REFUSALS = {
+  own_app_broken: { status: 409, message: 'Your own Google app no longer works (it was deleted or its secret changed). Remove it to use Greenroom\'s, or fix it.' },
+  greenroom_app_broken: { status: 503, message: 'Greenroom\'s YouTube connection is not working on our side right now. Try again later.' },
+};
 const redirectUri = (origin) => origin + '/api/connections/youtube/callback';
 function authUrl({ clientId, origin, state }) {
   const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri(origin), response_type: 'code', scope: SCOPE, state, access_type: 'offline', prompt: 'select_account consent' });
@@ -141,6 +160,7 @@ function jobView(row, meId) {
 }
 
 module.exports = {
+  PROBE_TTL_MS, idTail, issuerOf, needsReconnect, probeVerdict, problemFor, PROBLEM_REFUSALS,
   SCOPE, AUTH_ENDPOINT, TOKEN_ENDPOINT, REVOKE_ENDPOINT, CHANNELS_URL, UPLOAD_START_URL, TICKET_TTL_MS, PRIVACY, DEFAULT_PRIVACY, KIB256, CHUNK_BYTES, MAX_BYTES, LEASE_MS, STATES, ACTIVE,
   greenroomClient, clientFor, redirectUri, authUrl, signTicket, verifyTicket, sealToken, openToken, sealUploadUrl, openUploadUrl, cleanTitle, cleanDescription, parseUpload, metadata,
   channelFromList, apiError, upstreamFailure, committedFromRange, nextChunk, contentRange, statusRange, backoffMs, leaseFree, percentOf, jobView,

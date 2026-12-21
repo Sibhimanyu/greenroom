@@ -33,6 +33,8 @@ const { fromOurPage } = require('./auth');
 const { makeSessionAccess, normEmail } = require('./session-access');
 const { makeCloudCopies } = require('./cloud-copies');
 const { WdError } = require('./workdrive');
+const CR = require('./connect-rules');
+const WDR = require('./workdrive-rules');
 const RR = require('./renders-rules');
 const TM = require('./timemap-rules');
 const LS = require('./library-sync-rules');   // L13 to L24: trashed rows, rev
@@ -43,6 +45,8 @@ const { Readable, Transform } = require('node:stream');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code) => out(status, code ? { error, code } : { error });
+// connect-when-needed.md CW5: a connection problem says WHOSE it is: who 'you' (connect yours) or 'owner' (they have been told); `message` repeats `error`.
+const whoErr = (status, message, code, who) => out(status, { error: message, code, who, message });
 const ID_RE = /^m?[0-9]{1,24}$/;
 const num = (v) => Number(v) || 0;
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -60,7 +64,7 @@ class PkgError extends Error { constructor(res) { super('pkg'); this.res = res; 
 
 // takesFor(req, row) -> [{no, lengthMs|null}]: the takes the ledger knows (live-truth.md LT17), so the preview can say which take has no video in the cloud.
 // sectionsFor(req, row, now) -> the resolved sections of a session (library-sections.js loadSectionData; app.js supplies it with the request's store).
-function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsFor = null, takesFor = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
+function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsFor = null, takesFor = null, notifyOwner = null, fetch = globalThis.fetch, clock = Date.now, env = process.env }) {
   const trees = new Map();       // folderId -> {until, files}
   const versionDirs = new Map(); // folderId -> versions folder id
   const rates = new Map();       // userId -> [ms]
@@ -68,9 +72,15 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   let liveTotal = 0;
 
   // ---- WorkDrive, with the owner's token (the token stays in this scope)
-  async function owner(row, req) {
+  // callerId: who is asking. Not the owner -> the problem is the owner's (who 'owner'); the owner, or no caller named (owner-only routes) -> yours.
+  async function owner(row, req, callerId) {
     try { return await workdrive.tokenFor(row.owner_id, req); } catch (e) {
-      if (e instanceof WdError && (e.code === 'not_connected' || e.code === 'reconnect')) throw new PkgError(err(409, `${row.owner_name || 'The owner'} needs to reconnect WorkDrive in Greenroom.`, 'owner_not_connected'));
+      if (e instanceof WdError && (e.code === 'not_connected' || e.code === 'reconnect')) {
+        const theirs = callerId !== undefined && String(callerId) !== String(row.owner_id);
+        const theirName = `${row.owner_name || 'The owner'} needs to reconnect WorkDrive in Greenroom.`;
+        // Owner-only routes (the Mac) name no caller: the old words stay. The owner on the web is told it is theirs.
+        throw new PkgError(theirs ? whoErr(409, theirName, 'owner_not_connected', 'owner') : whoErr(409, callerId === undefined ? theirName : 'Reconnect your WorkDrive in Greenroom to continue.', 'owner_not_connected', 'you'));
+      }
       if (e instanceof WdError && e.code === 'not_configured') throw new PkgError(err(503, "WorkDrive isn't set up on the server yet.", 'not_configured'));
       throw new PkgError(err(502, WD_TROUBLE));
     }
@@ -78,20 +88,44 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   // A person's OWN WorkDrive token (an editor writing or reading with their own connection). Same errors as owner().
   async function ownTokenOf(userId, req) {
     try { return await workdrive.tokenFor(String(userId), req); } catch (e) {
-      if (e instanceof WdError && (e.code === 'not_connected' || e.code === 'reconnect')) throw new PkgError(err(409, 'Connect WorkDrive in Greenroom first.', 'not_connected'));
+      if (e instanceof WdError && (e.code === 'not_connected' || e.code === 'reconnect')) throw new PkgError(whoErr(409, 'Connect your WorkDrive in Greenroom to continue.', 'not_connected', 'you'));
       if (e instanceof WdError && e.code === 'not_configured') throw new PkgError(err(503, "WorkDrive isn't set up on the server yet.", 'not_configured'));
       throw new PkgError(err(502, WD_TROUBLE));
     }
+  }
+  // CW5: tell the owner their WorkDrive needs reconnecting: one email per session in 24 hours, remembered in OwnerNudge (session, at) and in memory
+  // (the memory copy holds when the table is missing). Returns true when the owner has been told (now or within the day).
+  const nudged = new Map();   // session -> ms
+  async function nudgeOwner(lib, row, me, req) {
+    if (!notifyOwner || !row || !row.owner_email) return false;
+    const key = String(row.id), now = clock();
+    let last = nudged.get(key) || 0, saved = null;
+    try { saved = (await lib.select('OwnerNudge', { session: key }))[0] || null; if (saved) last = Math.max(last, Number(saved.at) || 0); } catch (_) { /* the memory copy stands in */ }
+    if (!CR.nudgeDue(last, now)) return true;
+    nudged.set(key, now);   // set first: two readers at once send one email
+    const origin = WDR.originOf((req && req.headers) || {}, env);
+    const mail = CR.nudgeMail({ ownerName: row.owner_name, requesterName: me && (me.name || me.email), title: row.title, link: (origin || '') + '/app/account/#connections' });
+    try { await notifyOwner({ req, to: row.owner_email, ...mail }); } catch (e) { nudged.delete(key); console.error('owner reconnect mail not sent', e && e.message ? e.message : String(e)); return false; }
+    try { if (saved) await lib.update('OwnerNudge', saved.id, { at: now }); else await lib.insert('OwnerNudge', { session: key, at: now }); } catch (_) { /* memory only */ }
+    return true;
   }
   // W171: reads use the OWNER's token. Only when it is broken (not connected, needs reconnecting) and the caller is an ACTIVE editor does the
   // caller's own token stand in, and `as` says so (the user id) so a ticket or a job can remember whose token it is. A viewer never gets
   // this (they have no WorkDrive permission), and nobody's token ever serves someone else (stream() holds a self ticket to its owner).
   async function reader(lib, row, who, req) {
-    try { return { t: await owner(row, req), as: '' }; } catch (e) {
+    const caller = who && who.me ? who.me.userId : undefined;
+    try { return { t: await owner(row, req, caller), as: '' }; } catch (e) {
       const broken = e instanceof PkgError && e.res.body && e.res.body.code === 'owner_not_connected';
-      if (broken && who && who.grant && who.grant.canEdit && !who.grant.isOwner && (await makeSessionAccess({ lib }).editFor(row, who.grant)).state === 'active') {
-        try { return { t: await ownTokenOf(who.me.userId, req), as: String(who.me.userId) }; } catch (_) { /* the owner's message below */ }
+      if (!broken) throw e;
+      const theirs = caller !== undefined && String(caller) !== String(row.owner_id);
+      const told = theirs ? await nudgeOwner(lib, row, who.me, req) : false;   // a viewer too: the owner needs to know, and it is once a day
+      if (who && who.grant && who.grant.canEdit && !who.grant.isOwner && (await makeSessionAccess({ lib }).editFor(row, who.grant)).state === 'active') {
+        try { return { t: await ownTokenOf(who.me.userId, req), as: String(who.me.userId) }; } catch (own) {
+          // The editor's own connection is what is missing: say so (CW5), not the owner's message.
+          if (own instanceof PkgError && own.res.body && own.res.body.code === 'not_connected') throw own;
+        }
       }
+      if (told && e.res.body.who === 'owner') e.res.body.error = e.res.body.message = `${row.owner_name || 'The owner'} needs to reconnect WorkDrive in Greenroom. Greenroom has told them.`;
       throw e;
     }
   }

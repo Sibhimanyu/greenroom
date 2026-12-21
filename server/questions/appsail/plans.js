@@ -365,7 +365,13 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     return n;
   }
 
-  return { handle, endBound, onRemoved, deliver };
+  // A plain notice from Greenroom's own address (the fixed sender), for the other web flows that must tell someone (packages.js: the owner's WorkDrive needs reconnecting).
+  async function sendPlain({ req, to, subject, text, html }) {
+    const from = mailFrom();
+    if (!from) throw new Error('no fixed sender');
+    await mail({ req, from, to, subject, text, html });
+  }
+  return { handle, endBound, onRemoved, deliver, sendPlain };
 }
 
 module.exports = { makePlans, originOf };

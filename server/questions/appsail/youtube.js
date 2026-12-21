@@ -14,7 +14,8 @@
 const R = require('./youtube-rules');
 const C = require('./connections-rules');
 const WD = require('./workdrive-rules');
-const { PAGE_CSS, TICK, BANG } = require('./workdrive');
+const { PAGE_CSS, TICK, BANG, tail } = require('./workdrive');
+const CR = require('./connect-rules');
 const { fromOurPage } = require('./auth');
 
 const out = (status, body) => ({ status, body });
@@ -26,17 +27,16 @@ const REFRESH_LEAD_MS = 2 * 60 * 1000;
 class YtError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 
 const YT_ICON = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" style="color:var(--body)"><rect x="3" y="6" width="18" height="12" rx="3.5"/><path d="M10.5 9.5v5l4.2-2.5z"/></svg>';
-const page = (title, message, ok) => ({
+const page = (title, message, ok, opts) => { const t = tail(ok, { ...opts, kind: 'youtube' }); return {
   status: ok ? 200 : 400,
-  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Greenroom</title>` +
+  html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${t.head}<title>${title} · Greenroom</title>` +
     '<link rel="icon" href="/favicon.svg"><style>' + PAGE_CSS + '</style></head>' +
-    '<body><header><a href="/app/" aria-label="Greenroom home"><img class="logo-l" src="/logo.svg" alt="Greenroom"><img class="logo-d" src="/logo-dark.svg" alt=""></a></header>' +
+    `<body${t.attrs}><header><a href="/app/" aria-label="Greenroom home"><img class="logo-l" src="/logo.svg" alt="Greenroom"><img class="logo-d" src="/logo-dark.svg" alt=""></a></header>` +
     `<main><section class="card ${ok ? 'ok' : 'no'}" role="${ok ? 'status' : 'alert'}">` +
     `<div class="pair"><div class="tile"><img src="/mark.svg" alt=""></div><div class="link"><i></i><i></i><i></i></div><div class="badge">${ok ? TICK : BANG}</div><div class="link"><i></i><i></i><i></i></div><div class="tile">${YT_ICON}</div></div>` +
-    `<h1>${title}</h1><p>${message}</p>` +
-    (ok ? '<a class="btn" href="/app/">Go to your sessions</a><p class="hint">You can close this tab.</p>' : '<a class="btn" href="/app/account/">Try again from your account</a>') +
+    `<h1>${title}</h1><p>${message}</p>` + t.body +
     '</section></main><footer>Greenroom uploads straight from your cloud copy to your channel.</footer></body></html>',
-});
+}; };
 
 function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env, clock = Date.now } = {}) {
   const cache = new Map();      // userId|channelId -> {accessToken, until}
@@ -108,24 +108,25 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
 
   async function callback({ query, headers, req }) {
     const q = query || {};
-    const userId = R.verifyTicket('s', q.state, env, clock());
+    const st = CR.splitState(R.verifyTicket('s', q.state, env, clock()) || '');
+    const userId = st.id, ctx = { next: st.next, tab: st.tab };
     if (!userId) return page('That link ran out', 'Go back to Greenroom and press Connect YouTube again.', false);
     const lib = libFor(req);
     const client = await clientOf(lib, userId);
-    if (!client) return page('YouTube is not set up', NOT_SET_UP, false);
-    if (q.error) return page('Not connected', q.error === 'access_denied' ? 'You chose not to connect YouTube. Go back to Greenroom and try again when you are ready.' : 'Google could not finish connecting. Go back to Greenroom and try again.', false);
-    if (typeof q.code !== 'string' || !q.code || q.code.length > 600) return page('Not connected', 'Google sent no sign-in code. Go back to Greenroom and try again.', false);
+    if (!client) return page('YouTube is not set up', NOT_SET_UP, false, ctx);
+    if (q.error) return page('Not connected', q.error === 'access_denied' ? 'You chose not to connect YouTube. Go back to Greenroom and try again when you are ready.' : 'Google could not finish connecting. Go back to Greenroom and try again.', false, ctx);
+    if (typeof q.code !== 'string' || !q.code || q.code.length > 600) return page('Not connected', 'Google sent no sign-in code. Go back to Greenroom and try again.', false, ctx);
     const origin = WD.originOf(headers, env);
     let r;
-    try { r = await google(R.TOKEN_ENDPOINT, { grant_type: 'authorization_code', client_id: client.clientId, client_secret: client.clientSecret, redirect_uri: R.redirectUri(origin), code: q.code }); } catch (_) { return page('Not connected', 'Google did not answer. Go back to Greenroom and try again.', false); }
-    if (r.json.error || !r.json.refresh_token || !r.json.access_token) return page('Not connected', 'Google refused the sign-in. Go back to Greenroom and try again.', false);
+    try { r = await google(R.TOKEN_ENDPOINT, { grant_type: 'authorization_code', client_id: client.clientId, client_secret: client.clientSecret, redirect_uri: R.redirectUri(origin), code: q.code }); } catch (_) { return page('Not connected', 'Google did not answer. Go back to Greenroom and try again.', false, ctx); }
+    if (r.json.error || !r.json.refresh_token || !r.json.access_token) return page('Not connected', 'Google refused the sign-in. Go back to Greenroom and try again.', false, ctx);
     const refreshToken = String(r.json.refresh_token);
     let channel = null;
     try {
       const res = await fetch(R.CHANNELS_URL, { headers: { Authorization: 'Bearer ' + r.json.access_token } });
       if (res.ok) channel = R.channelFromList(await res.json());
     } catch (_) { /* no channel read: handled below */ }
-    if (!channel) { await revoke(refreshToken); return page('No YouTube channel found', 'That Google account has no YouTube channel Greenroom can upload to. Brand-account channels you own or manage show up when Google asks which channel.', false); }
+    if (!channel) { await revoke(refreshToken); return page('No YouTube channel found', 'That Google account has no YouTube channel Greenroom can upload to. Brand-account channels you own or manage show up when Google asks which channel.', false, ctx); }
     const now = clock();
     try {
       const have = await channelRow(lib, userId, channel.id);
@@ -133,11 +134,11 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
       if (have) { await lib.update('ConnectionToken', have.id, row); const old = R.openToken(have.token, userId, channel.id, env); if (old && old !== refreshToken) await revoke(old); }
       else {
         const ins = await lib.insert('ConnectionToken', { ...row, created: now });
-        if (ins.stored === 'memory') { await lib.remove('ConnectionToken', ins.id); await revoke(refreshToken); return page('Not connected', NOT_READY, false); }
+        if (ins.stored === 'memory') { await lib.remove('ConnectionToken', ins.id); await revoke(refreshToken); return page('Not connected', NOT_READY, false, ctx); }
       }
-    } catch (e) { console.error('youtube store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false); }
+    } catch (e) { console.error('youtube store error', e && e.message ? e.message : String(e)); return page('Not connected', 'Greenroom could not save the connection. Try again.', false, ctx); }
     cache.delete(userId + '|' + channel.id);
-    return page('YouTube is connected', `Greenroom can now upload to ${esc(channel.name)}.`, true);
+    return page('YouTube is connected', `Greenroom can now upload to ${esc(channel.name)}.`, true, ctx);
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -148,20 +149,22 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
     try {
       if (route === 'callback') return method === 'GET' ? await callback({ query, headers, req }) : err(405, 'method not allowed');
       if (route === 'connect' && method === 'GET') {
-        let userId = query.t ? R.verifyTicket('t', query.t, env, clock()) : null;
+        const ticket = query.t ? CR.splitState(R.verifyTicket('t', query.t, env, clock()) || '') : null;
+        let userId = ticket ? ticket.id : null;
+        const ctx = ticket && (ticket.next || ticket.tab) ? { next: ticket.next, tab: ticket.tab } : CR.ctxFromRequest(query, null);
         if (query.t && !userId) return page('That link ran out', 'Go back to Greenroom and press Connect YouTube again.', false);
         if (!userId) {
           const me = await auth.userFor(req);
-          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/connections/youtube/connect') };
+          if (!me) return { status: 302, redirect: '/app/signin/?next=' + encodeURIComponent('/api/connections/youtube/connect' + (ctx.next || ctx.tab ? '?' + new URLSearchParams({ ...(ctx.next ? { next: ctx.next } : {}), ...(ctx.tab ? { tab: '1' } : {}) }).toString() : '')) };
           userId = me.userId;
         }
         const client = await clientOf(libFor(req), userId);
-        if (!client) return page('YouTube is not set up', NOT_SET_UP, false);
+        if (!client) return page('YouTube is not set up', NOT_SET_UP, false, ctx);
         const bad = await problemOf(client);
-        if (bad) return page('Not connected', R.PROBLEM_REFUSALS[bad].message, false);
+        if (bad) return page('Not connected', R.PROBLEM_REFUSALS[bad].message, false, ctx);
         const origin = WD.originOf(headers, env);
-        if (!origin) return page('Not connected', 'Greenroom could not tell its own address. Try again.', false);
-        return { status: 302, redirect: R.authUrl({ clientId: client.clientId, origin, state: R.signTicket('s', userId, env, clock()) }) };
+        if (!origin) return page('Not connected', 'Greenroom could not tell its own address. Try again.', false, ctx);
+        return { status: 302, redirect: R.authUrl({ clientId: client.clientId, origin, state: R.signTicket('s', CR.withCtx(userId, ctx), env, clock()) }) };
       }
       const me = await auth.userFor(req);
       if (!me) return err(401, 'Sign in first.');
@@ -180,7 +183,7 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
         if (bad) return refuse(bad);
         const origin = WD.originOf(headers, env);
         if (!origin) return err(400, 'bad request');
-        return out(200, { url: origin + '/api/connections/youtube/connect?t=' + R.signTicket('t', me.userId, env, clock()) });
+        return out(200, { url: origin + '/api/connections/youtube/connect?t=' + R.signTicket('t', CR.withCtx(me.userId, CR.ctxFromRequest(query, body)), env, clock()) });
       }
       if (route === 'token' && method === 'POST') {
         // The Mac's own upload (YT4): an access token for a channel this person connected. Device token only: no token ever reaches a page.

@@ -71,11 +71,12 @@
         const on = el("button", { class: "btn primary", type: "button" }, ctx.icon("link"), "Connect WorkDrive");
         on.addEventListener("click", async () => {
           on.disabled = true;
-          const x = await S.api("/api/workdrive/connect", "POST", {});
-          if (x.status !== 200 || !x.body.url) { on.disabled = false; Sh.toast(x.body.error || "Couldn’t start. Try again.", true); return; }
-          window.open(x.body.url, "_blank", "noopener");
+          // The tab is opened inside the click, before the address is known (docs/specs/connect-when-needed.md CW1); the result page tells this one when it is done.
+          const x = await Sh.connect.open("workdrive", { next: "/app/account/#connections" });
+          if (!x.ok) { on.disabled = false; Sh.toast((x.body && (x.body.message || x.body.error)) || "Couldn’t start. Try again.", true); return; }
+          const stop = Sh.connect.onDone(() => { stop(); redraw(); });
           let n = 0;
-          const poll = setInterval(async () => { const y = await S.api("/api/workdrive/status"); if ((y.body && y.body.connected) || ++n > 100) { clearInterval(poll); redraw(); } }, 3000);
+          const poll = setInterval(async () => { const y = await S.api("/api/workdrive/status"); if ((y.body && y.body.connected) || ++n > 100) { clearInterval(poll); stop(); redraw(); } }, 3000);
           on.disabled = false;
         });
         c.append(el("div", { class: "pad" }, on));
@@ -98,11 +99,11 @@
           const badge = c.querySelector(".chead .status"); if (badge) { const st2 = R.connectionStatus(Object.assign({}, svc, { channelCount: chans.length })); badge.className = "status " + st2.tone; badge.textContent = st2.text; }
           const startConnect = (btn) => async () => {
             btn.disabled = true;
-            const x = await S.api("/api/connections/youtube/connect", "POST", {});
-            if (x.status !== 200 || !x.body.url) { btn.disabled = false; Sh.toast((x.body && (x.body.message || x.body.error)) || "Couldn’t start. Try again.", true); paint(); return; }
-            window.open(x.body.url, "_blank", "noopener");
+            const x = await Sh.connect.open("youtube", { next: "/app/account/#connections" });   // the tab opens inside the click (CW1)
+            if (!x.ok) { btn.disabled = false; Sh.toast((x.body && (x.body.message || x.body.error)) || "Couldn’t start. Try again.", true); paint(); return; }
+            const stop = Sh.connect.onDone(() => { stop(); paint(); });
             let n = 0;
-            const poll = setInterval(async () => { const y = await S.api("/api/connections/youtube/channels"); if ((y.status === 200 && (y.body.channels || []).filter((k) => !k.needsReconnect).length > chans.filter((k) => !k.reconnect).length) || ++n > 100) { clearInterval(poll); paint(); } }, 3000);
+            const poll = setInterval(async () => { const y = await S.api("/api/connections/youtube/channels"); if ((y.status === 200 && (y.body.channels || []).filter((k) => !k.needsReconnect).length > chans.filter((k) => !k.reconnect).length) || ++n > 100) { clearInterval(poll); stop(); paint(); } }, 3000);
             btn.disabled = false;
           };
           const connect = el("button", { class: chans.length ? "btn small" : "btn small primary", type: "button" }, chans.length ? "Connect another channel" : "Connect YouTube");

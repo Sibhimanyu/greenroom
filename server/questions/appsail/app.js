@@ -88,8 +88,9 @@ const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUse
 const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
 const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
 const connections = makeConnections({ auth, libFor });
+// (notifyOwner: plans is made below; the arrow runs later)
 const packages = makePackages({
-  libFor, workdrive, grants, auth, sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
+  libFor, workdrive, grants, auth, notifyOwner: (o) => plans.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
   takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
 });
 const youtube = makeYouTube({ auth, libFor });
@@ -193,7 +194,7 @@ async function api(req, res, url) {
           : await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
       if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
       if (r && r.html) {
-        res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
+        res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
         return res.end(r.html);
       }
       return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });

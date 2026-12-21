@@ -1587,16 +1587,24 @@ h1,h2,h3{text-wrap:balance}
  .item .vis>.v .rv-w:has(.rx-main),.item .vis>.v .rv-w:has(.rx-call){width:100%;margin:0}
  .item .vis:has(.rx-main),.item .vis:has(.rx-ed){padding-right:18px}
  .item .vis{padding:16px 12px;border-radius:20px}
- .item .vis>.v .rv-w.ph{width:min(58%,210px)}
+ .item .vis>.v .rv-w.ph{width:min(52%,196px)}
+ /* report, phone edition */
+ .rx-rep .rx-in,.rx-ses .rx-in{--u:calc(100cqw / 360)}
+ .rw-body{padding:calc(12*var(--u)) calc(14*var(--u)) calc(16*var(--u))}
+ .rw-r{display:none}
+ .rr-h b,.rr-h span{font-size:calc(11.5*var(--u))}
+ .rr-h{height:calc(34*var(--u))}
  /* inner hero: photo card with the screen in it, words underneath */
  .hero{padding:6px 10px 0}
  .frame,.frame.short{height:auto;min-height:0;max-height:none;display:flex;flex-direction:column;border-radius:24px}
- .frame::after{background:linear-gradient(180deg,rgba(8,24,14,0) 0,rgba(8,24,14,.15) 40%,rgba(8,24,14,.78) 100%)}
+ .frame::after{background:linear-gradient(180deg,rgba(8,24,14,.62) 0,rgba(8,24,14,.4) 45%,rgba(8,24,14,.25) 100%)}
+ .frame .copy{order:-1}
+ .frame .rh-ui{margin:0 14px 16px}
  .frame>.slot{position:absolute;inset:0}
  .rh-ui{position:relative;left:auto;top:auto;transform:none;width:auto;margin:16px 14px 0}
  .rh.phones .rh-ui{width:auto}
  .rh-ui .rv-w.recp,.rh-ui .rv-w.bar{display:none}
- .copy{position:relative;left:auto;right:auto;bottom:auto;padding:26px 20px 24px}
+ .copy{position:relative;left:auto;right:auto;bottom:auto;padding:30px 20px 22px}
  .copy h1{font-size:48px}
  .copy .tag{font-size:17px}
 }

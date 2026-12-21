@@ -42,8 +42,11 @@ final class ConnectionsStore: ObservableObject {
         objectWillChange.send()
         if choice == .account { Task { await sync() } }
     }
+    private var askingKeySharing = Set<ConnectionsRules.Service>()
     private func askKeySharingIfNeeded(_ s: ConnectionsRules.Service) {
-        guard ConnectionsRules.askToShareKeys(choice: keySharing(s), hasLocalKeys: localSet(s), signedIn: AccountStore.shared.isSignedIn) else { return }
+        guard !askingKeySharing.contains(s), ConnectionsRules.askToShareKeys(choice: keySharing(s), hasLocalKeys: localSet(s), signedIn: AccountStore.shared.isSignedIn) else { return }
+        askingKeySharing.insert(s)
+        defer { askingKeySharing.remove(s) }
         let alert = NSAlert()
         alert.messageText = ConnectionsRules.keySharingQuestion(s)
         alert.addButton(withTitle: "Save to account")

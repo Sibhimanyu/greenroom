@@ -24,7 +24,7 @@
     const upBox = el("div", { class: "upbox" });
     const binBox = el("p", { class: "binlink" });
     let binCount = 0;
-    c.append(el("header", { class: "library-heading" }, el("h2", null, view === "shared" ? "Shared with me" : "Sessions"), el("p", { class: "sub" }, view === "shared" ? "Sessions shared with you, all in one place." : "Your sessions, from what’s live to what’s next and what’s past.")), liveBox, upBox, el("h2", { class: "past-heading" }, view === "mine" ? "Past" : ""), tools, out, binBox); c.focus({ preventScroll: true });
+    c.append(el("header", { class: "library-heading" }, el("h2", null, view === "shared" ? "Shared with me" : "Sessions"), view === "shared" ? el("p", { class: "sub" }, "Sessions shared with you, all in one place.") : null), liveBox, upBox, el("h2", { class: "past-heading" }, view === "mine" ? "Past" : ""), tools, out, binBox); c.focus({ preventScroll: true });
     if (view === "mine") window.GreenroomUpcoming.loadMerged().then((d) => { upBox.replaceChildren(window.GreenroomUpcoming.mergedSection(d)); if (location.hash === "#upcoming") upBox.scrollIntoView(); });   // Upcoming sits under Live now, above the past sessions
     tools.hidden = true;
 

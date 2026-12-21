@@ -983,3 +983,7 @@ dialog, dialog.sharedlg { border-radius: 28px; }
   .account-page #profile { padding: 20px; } .account-page .prof { flex-wrap: wrap; } .account-page .prof > .btn { width: 100%; }
   .account-page .card.conn { padding: 16px; }
 }
+@media(max-width: 860px) {
+  .sessions-page .livecard, .shared-page .livecard { grid-template-columns: auto minmax(0,1fr); }
+  .sessions-page .up-when { gap: 8px; }
+}

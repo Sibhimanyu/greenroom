@@ -123,6 +123,9 @@ function cleanHost(v, plannerEmail) {
   return { email, name };
 }
 const isHost = (plan, user) => !!plan && !!plan.host_email && normEmail(plan.host_email) === normEmail(user && user.email);
+// I42: an operator invite that gives its holder the right to invite moderators and presenters (on a live plan it must have joined; never withdrawn or expired).
+const isOperatorInvite = (row, user, plan) => !!row && row.role === 'operator' && normEmail(row.email) === normEmail(user && user.email) && !!normEmail(user && user.email)
+  && row.state !== 'revoked' && row.state !== 'expired' && (!plan || plan.state !== 'live' || row.state === 'joined');
 const isPlanner = (plan, user) => !!plan && String(plan.owner_id) === String(user && user.userId);
 
 const mailState = (v) => (v === 'sent' || v === 'failed' || v === 'needs_mail' ? v : 'not_set_up');
@@ -189,5 +192,5 @@ function hostMailFor({ plannerName, title, plannedAt, link }) {
 module.exports = {
   DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_PLANS, MAX_INVITES, ROLES, PLAN_STATES, ID_RE, EMAIL_RE,
   cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, expiresAt, stateFor, canStart, canCancel,
-  joinDecision, cleanHost, isHost, isPlanner, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText,
+  joinDecision, cleanHost, isHost, isPlanner, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText,
 };

@@ -293,7 +293,8 @@ test('I10 resend kills the old link and gives a new one', async () => {
   assert.equal((await look(c, c.tokenOf(inv.link))).status, 404);
   assert.equal((await join(c, MAYA, c.tokenOf(inv.link))).status, 404);
   assert.equal((await join(c, MAYA, c.tokenOf(r.body.invite.link))).status, 200);
-  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 404);   // not the owner
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 403);   // Maya is an operator now (I42), but the invite is not hers
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 404);   // a stranger
 });
 
 test('I11 revoke: the link says so and cannot join', async () => {
@@ -755,4 +756,83 @@ test('I29 the server ending a lost session (host silent 10 min) ends the bound p
   assert.equal(p.state, 'ended');
   assert.equal((await c.lib.select('CrewPlan', {}))[0].ended, c.T - 1000);
   assert.equal((await join(c, MAYA, tok)).status, 409);
+});
+
+// ---- I42 / I43: an operator invites moderators and presenters; the owner's web console makes its own plan
+test('I42 an operator can invite a moderator and a presenter, never an operator, and the mail names the operator', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  await join(c, MAYA, c.tokenOf(inv.link));
+  const opCall = (path, body) => c.pcall(MAYA, 'POST', path, body);
+  const m = await opCall(`/api/plans/${room.id}/invites`, { email: 'raj@zoho.com', role: 'moderator', send: true });
+  assert.equal(m.status, 200); assert.equal(m.body.invite.role, 'moderator'); assert.equal(m.body.invite.mail, 'sent');
+  const last = c.mails[c.mails.length - 1];
+  assert.match(last.subject, /^Maya invited you/); assert.equal(last.to, 'raj@zoho.com');
+  const pr = await opCall(`/api/plans/${room.id}/invites`, { email: 'pat@zoho.com', role: 'presenter', send: false });
+  assert.equal(pr.status, 200); assert.equal(pr.body.invite.role, 'presenter');
+  const no = await opCall(`/api/plans/${room.id}/invites`, { email: 'zed@zoho.com', role: 'operator', send: false });
+  assert.equal(no.status, 403); assert.equal(no.body.error, "Only the session's owner can invite operators.");
+  const rows = await c.lib.select('CrewInvite', {});
+  assert.equal(rows.find((r) => r.email === 'raj@zoho.com').invited_by, '7');
+  assert.equal(rows.some((r) => r.email === 'zed@zoho.com'), false);
+  // the owner's own rules are unchanged: the owner can still invite an operator
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites`, { email: 'zed@zoho.com', role: 'operator', send: false })).status, 200);
+});
+
+test('I42 a moderator cannot invite, and an operator who only found the plan by id sees nothing else of it', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const mod = await c.invite(room.id, 'raj@zoho.com', 'moderator');
+  await join(c, RAJ, c.tokenOf(mod.link));
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/${room.id}/invites`, { email: 'x@zoho.com', role: 'moderator', send: false })).status, 404);
+  const op = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  await join(c, MAYA, c.tokenOf(op.link));
+  for (const [m, p] of [['POST', 'cancel'], ['POST', 'rename'], ['POST', 'start']]) assert.equal((await c.pcall(MAYA, m, `/api/plans/${room.id}/${p}`, {})).status, 404);
+  // an operator who has not joined a LIVE plan has no right yet
+  const op2 = await c.invite(room.id, 'lee@zoho.com', 'operator');
+  assert.equal((await c.pcall({ user_id: 9, email_id: 'lee@zoho.com', first_name: 'Lee' }, 'POST', `/api/plans/${room.id}/invites`, { email: 'q@zoho.com', role: 'moderator', send: false })).status, 404);
+  assert.ok(op2);
+});
+
+test('I42 an operator revokes only the invites they sent, and sees only those', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const op = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  await join(c, MAYA, c.tokenOf(op.link));
+  const mine = (await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites`, { email: 'raj@zoho.com', role: 'moderator', send: false })).body.invite;
+  const owners = await c.invite(room.id, 'pat@zoho.com', 'presenter');
+  const view = (await c.pcall(MAYA, 'GET', `/api/plans/${room.id}`)).body.plan;
+  assert.deepEqual(view.invites.map((i) => i.email), ['raj@zoho.com']);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${owners.id}/revoke`)).status, 403);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${owners.id}/resend`)).status, 403);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites`, { email: 'pat@zoho.com', role: 'moderator', send: false })).status, 409);   // not theirs to rewrite
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${mine.id}/resend`)).status, 200);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${mine.id}/revoke`)).status, 200);
+  assert.equal((await c.lib.select('CrewInvite', { id: mine.id }))[0].state, 'revoked');
+});
+
+test('I42 the operator console finds its plan from its own invite; anyone else gets 404', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const op = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  await join(c, MAYA, c.tokenOf(op.link));
+  const r = await c.pcall(MAYA, 'POST', `/api/plans/invited/${op.id}/plan`);
+  assert.equal(r.status, 200); assert.equal(r.body.plan.id, room.id); assert.deepEqual(r.body.canInvite, ['moderator', 'presenter']);
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/invited/${op.id}/plan`)).status, 404);
+  const mod = await c.invite(room.id, 'raj@zoho.com', 'moderator');
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/invited/${mod.id}/plan`)).status, 404);   // moderators get no invite right
+});
+
+test('I43 the owner web console makes (or finds) the plan for its live session and may invite all three roles', async () => {
+  const c = await setup();
+  assert.equal((await c.lcall(ADA, 'POST', '/api/library/sessions', { code: c.aud, title: 'Optics', started: c.T - 1000 }, { ...PAGE, ...c.mac })).status, 200);
+  const row = (await c.lib.select('LibSession', {}))[0];
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/live/${row.id}`)).status, 404);   // not the owner
+  const a = await c.pcall(ADA, 'POST', `/api/plans/live/${row.id}`);
+  assert.equal(a.status, 200); assert.deepEqual(a.body.canInvite, ['operator', 'moderator', 'presenter']); assert.equal(a.body.plan.state, 'live');
+  const b = await c.pcall(ADA, 'POST', `/api/plans/live/${row.id}`);
+  assert.equal(b.body.plan.id, a.body.plan.id);   // one plan per live room
+  assert.equal((await c.lib.select('CrewPlan', {})).length, 1);
+  for (const role of ['operator', 'moderator', 'presenter']) assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${a.body.plan.id}/invites`, { email: role + '@zoho.com', role, send: false })).status, 200);
 });

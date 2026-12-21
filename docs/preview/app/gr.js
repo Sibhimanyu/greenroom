@@ -101,6 +101,19 @@ window.addEventListener('DOMContentLoaded',function(){
   function gtoast(t,undo){var x=document.querySelector('.gtoast');if(!x){x=document.createElement('div');x.className='toast gtoast';x.setAttribute('role','status');document.body.appendChild(x)}x.textContent=t;
     if(undo){var u=document.createElement('button');u.type='button';u.className='undo';u.textContent='Undo';u.addEventListener('click',function(){undo();x.style.display='none'});x.appendChild(u)}
     x.style.display='flex';clearTimeout(x._t);x._t=setTimeout(function(){x.style.display='none'},undo?6000:2600)}
+  // steps inside one dialog (Add to Screen: pick, review, progress, done)
+  function stepTo(d,name){var ps=d.querySelectorAll('[data-step]');if(!ps.length)return;var first=null;ps.forEach(function(p){if(!first)first=p.getAttribute('data-step');p.hidden=p.getAttribute('data-step')!==(name||first)});var cur=d.querySelector('[data-step]:not([hidden])'),t=d.querySelector('.dh h2');if(cur&&t&&cur.getAttribute('data-title'))t.innerHTML=cur.getAttribute('data-title')}
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-step-go]');if(!b)return;var d=b.closest('.dialog');if(d)stepTo(d,b.getAttribute('data-step-go'))});
+  // on a phone some menus open as a full-screen sheet, as in the app's phone layout
+  var phone=window.matchMedia('(max-width:760px)');
+  document.addEventListener('click',function(e){
+    var o=e.target.closest('[data-open]');if(o){var dd=document.getElementById(o.getAttribute('data-open'));if(dd)stepTo(dd.querySelector('.dialog')||dd,null)}
+    var b=e.target.closest('[data-ph-sheet]');if(!b||!phone.matches)return;
+    var d=document.getElementById(b.getAttribute('data-ph-sheet'));if(!d)return;
+    e.preventDefault();e.stopPropagation();$$('.menu.open').forEach(function(x){x.classList.remove('open')});
+    var q=b.getAttribute('data-q'),t=d.querySelector('[data-fill]');if(!q){var r=b.closest('.qrow'),l=r&&r.querySelector('.qlink');if(l)q=l.textContent}if(q&&t)t.textContent=q;
+    d.classList.add('open');var f=d.querySelector('[autofocus]')||d.querySelector('button');if(f)f.focus();
+  },true);
   // a plain toast for actions that just happen (no dialog)
   document.addEventListener('click',function(e){var b=e.target.closest('[data-gtoast]');if(!b)return;var m=b.closest('.menu');if(m)m.classList.remove('open');var c=b.closest('.scrim');if(c&&b.hasAttribute('data-close'))c.classList.remove('open');gtoast(b.getAttribute('data-gtoast'),b.hasAttribute('data-gtoast-undo')?function(){}:null)});
   // act now, offer Undo: for removals other people can see

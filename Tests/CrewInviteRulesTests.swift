@@ -193,7 +193,10 @@ final class CrewInviteRulesTests: XCTestCase {
     }
 
     func testPresenterRoleIsKeptAndIsNotCrew() {
-        XCTAssertEqual(R.roles, ["moderator", "operator", "presenter"])
+        XCTAssertEqual(R.roles, ["moderator", "operator"], "the Crew invite never offers a presenter")
+        XCTAssertEqual(R.planRoles, ["moderator", "operator", "presenter"])
+        let mixed = [R.Invite(id: "1", email: "a@x.com", role: "operator", state: "pending"), R.Invite(id: "2", email: "b@x.com", role: "presenter", state: "pending")]
+        XCTAssertEqual(R.crewInvites(mixed).map(\.id), ["1"]); XCTAssertEqual(R.presenterInvites(mixed).map(\.id), ["2"])
         XCTAssertEqual(object(R.inviteBody(email: "a@x.com", role: "presenter"))["role"] as? String, "presenter")
         XCTAssertEqual(R.invite(from: ["id": "1", "email": "a@x.com", "role": "presenter"])?.role, "presenter")
         XCTAssertEqual(R.roleTitle("presenter"), "Presenter")

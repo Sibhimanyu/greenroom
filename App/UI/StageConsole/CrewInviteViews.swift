@@ -37,11 +37,18 @@ struct CrewInviteList: View {
     let copy: (CrewInvite) -> Void
     let resend: (CrewInvite) -> Void
     let revoke: (CrewInvite) -> Void
+    /// The words when the list is empty (the presenter list says its own).
+    var emptyLine = CrewInviteRules.nobodyInvited
+    /// A small label above the list ("Crew", "Presenters"); nil for none.
+    var header: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let header {
+                Text(header.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8).foregroundStyle(.secondary).padding(.bottom, 2)
+            }
             if invites.isEmpty {
-                Text(CrewInviteRules.nobodyInvited).font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 6)
+                Text(emptyLine).font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 6)
             }
             ForEach(Array(invites.enumerated()), id: \.element.id) { n, invite in
                 if n > 0 { Divider().opacity(0.5) }
@@ -99,16 +106,24 @@ struct CrewInviteComposer: View {
     /// The addresses already picked or typed in full (each is a chip in the box).
     @State var chips: [String]
     @State var role: String = CrewInviteRules.roleModerator
+    /// The roles the picker offers (crew only, by default).
+    var roles = CrewInviteRules.roles
+    /// A role that is not chosen: no picker, every invite goes out as this one (the presenter invite).
+    var fixedRole: String?
+    /// The label over the box.
+    var label = CrewInviteRules.emailsLabel
     var directory: PeopleDirectory?
     var peopleModel: PeopleFieldModel?
     let send: (_ emails: [String], _ role: String) -> Void
 
     init(existing: [String] = [], busy: Bool = false, blockedReason: String? = nil, sendTitle: String = CrewInviteRules.sendTitle, text: String = "",
-         chips: [String] = [], role: String = CrewInviteRules.roleModerator, directory: PeopleDirectory? = nil, peopleModel: PeopleFieldModel? = nil,
+         chips: [String] = [], role: String = CrewInviteRules.roleModerator, roles: [String] = CrewInviteRules.roles, fixedRole: String? = nil,
+         label: String = CrewInviteRules.emailsLabel, directory: PeopleDirectory? = nil, peopleModel: PeopleFieldModel? = nil,
          send: @escaping ([String], String) -> Void) {
+        self.roles = roles; self.fixedRole = fixedRole; self.label = label
         self.existing = existing; self.busy = busy; self.blockedReason = blockedReason; self.sendTitle = sendTitle; self.send = send
         self.directory = directory; self.peopleModel = peopleModel
-        _text = State(initialValue: text); _chips = State(initialValue: chips); _role = State(initialValue: role)
+        _text = State(initialValue: text); _chips = State(initialValue: chips); _role = State(initialValue: fixedRole ?? role)
     }
 
     var body: some View {
@@ -117,28 +132,30 @@ struct CrewInviteComposer: View {
         let typing = PeopleFieldRules.token(of: text, several: true)
         let bad = parsed.bad.filter { $0 != typing || typing.contains("@") }
         VStack(alignment: .leading, spacing: 10) {
-            Text(CrewInviteRules.emailsLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             PeopleField(text: $text, chips: $chips, exclude: existing, placeholder: CrewInviteRules.emailsPlaceholder,
-                        label: CrewInviteRules.emailsLabel,
-                        onSubmit: { if parsed.good.count > 0, blockedReason == nil, !busy { send(parsed.good, role); chips = []; text = "" } },
+                        label: label,
+                        onSubmit: { if parsed.good.count > 0, blockedReason == nil, !busy { send(parsed.good, fixedRole ?? role); chips = []; text = "" } },
                         directory: directory, model: peopleModel ?? PeopleFieldModel())
             if let bad = CrewInviteRules.badEmailsLine(bad) {
                 Text(bad).font(.system(size: 11)).foregroundStyle(Brand.netText)
             } else {
                 Text(CrewInviteRules.emailsHint).font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            HStack(spacing: 10) {
-                Text(CrewInviteRules.roleLabel).font(.system(size: 12))
-                Picker("", selection: $role) {
-                    ForEach(CrewInviteRules.roles, id: \.self) { Text(CrewInviteRules.roleTitle($0)).tag($0) }
+            if fixedRole == nil {
+                HStack(spacing: 10) {
+                    Text(CrewInviteRules.roleLabel).font(.system(size: 12))
+                    Picker("", selection: $role) {
+                        ForEach(roles, id: \.self) { Text(CrewInviteRules.roleTitle($0)).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: CGFloat(roles.count) * 97)
+                    Spacer(minLength: 0)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 290)
-                Spacer(minLength: 0)
             }
-            Text(CrewInviteRules.roleHelp(role)).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(CrewInviteRules.roleHelp(fixedRole ?? role)).font(.system(size: 11)).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button(sendTitle) { send(parsed.good, role); chips = []; text = "" }
+                Button(sendTitle) { send(parsed.good, fixedRole ?? role); chips = []; text = "" }
                     .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
                     .unavailable(because: blockedReason ?? (busy ? "Sending\u{2026}" : parsed.good.isEmpty ? "Type an email address first." : nil))
             }
@@ -187,6 +204,8 @@ struct CrewInviteSheet: View {
     var directory: PeopleDirectory?
     var composerModel: PeopleFieldModel?
     var composerChips: [String] = []
+    /// The presenter invite: the role is fixed (no picker), and the list is presenters only. Otherwise crew only.
+    var forPresenter = false
     let send: ([String], String) -> Void
     let copy: (CrewInvite) -> Void
     let resend: (CrewInvite) -> Void
@@ -195,21 +214,28 @@ struct CrewInviteSheet: View {
     let done: () -> Void
 
     var body: some View {
+        let all = self.invites
+        let invites = forPresenter ? CrewInviteRules.presenterInvites(all) : CrewInviteRules.crewInvites(all)
         VStack(alignment: .leading, spacing: 14) {
-            SheetHeader(title: CrewInviteRules.sheetTitle, subtitle: subtitle)
+            SheetHeader(title: forPresenter ? CrewInviteRules.presenterSheetTitle : CrewInviteRules.sheetTitle, subtitle: subtitle)
             if !signedIn {
                 CrewSignedOutView(signIn: signIn)
             } else {
-                CrewInviteComposer(existing: invites.map(\.email), busy: busy, text: composerText, chips: composerChips, directory: directory,
-                                   peopleModel: composerModel, send: send)
+                // `existing` is every address on the plan, so nobody is added twice, whatever they were invited as.
+                CrewInviteComposer(existing: all.map(\.email), busy: busy, sendTitle: forPresenter ? CrewInviteRules.presenterSendTitle : CrewInviteRules.sendTitle,
+                                   text: composerText, chips: composerChips, role: forPresenter ? CrewInviteRules.rolePresenter : CrewInviteRules.roleModerator,
+                                   fixedRole: forPresenter ? CrewInviteRules.rolePresenter : nil,
+                                   label: forPresenter ? CrewInviteRules.presenterEmailsLabel : CrewInviteRules.emailsLabel,
+                                   directory: directory, peopleModel: composerModel, send: send)
                 if let notice { Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
                 CrewMailBanner(invites: invites, resend: resend)
-                if let cap = CrewInviteRules.capWords(invites) {
+                if !forPresenter, let cap = CrewInviteRules.capWords(invites) {
                     Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
-                ScrollView { CrewInviteList(invites: invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke) }
+                ScrollView { CrewInviteList(invites: invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke,
+                                            emptyLine: forPresenter ? CrewInviteRules.nobodyPresenterInvited : CrewInviteRules.nobodyInvited) }
                     .frame(maxHeight: 220)
             }
             HStack { Spacer(); Button(CrewInviteRules.doneTitle, action: done).keyboardShortcut(.cancelAction) }
@@ -323,8 +349,8 @@ struct PlanSessionSheet: View {
             Divider()
             CrewInviteComposer(busy: busy, blockedReason: title.trimmingCharacters(in: .whitespaces).isEmpty ? CrewInviteRules.planNeedsTitle
                                  : hostProblem ? CrewInviteRules.hostBadLine : nil,
-                               sendTitle: CrewInviteRules.savePlanTitle, text: composerText, chips: composerChips, directory: directory,
-                               peopleModel: composerModel) { emails, role in
+                               sendTitle: CrewInviteRules.savePlanTitle, text: composerText, chips: composerChips, roles: CrewInviteRules.planRoles,
+                               directory: directory, peopleModel: composerModel) { emails, role in
                 save(title, date, someoneElse ? hostText.trimmingCharacters(in: .whitespaces) : nil, emails, role)
             }
             if title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -373,10 +399,20 @@ struct PlanSessionSheet: View {
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Brand.netText) }
             CrewMailBanner(invites: plan.invites, resend: resend)
             if let cap = CrewInviteRules.capWords(plan.invites) { Text(cap).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            ScrollView { CrewInviteList(invites: plan.invites, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke) }.frame(maxHeight: 200)
+            let presenters = CrewInviteRules.presenterInvites(plan.invites)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    CrewInviteList(invites: CrewInviteRules.crewInvites(plan.invites), links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke,
+                                   header: presenters.isEmpty ? nil : CrewInviteRules.crewHeader)
+                    if !presenters.isEmpty {
+                        CrewInviteList(invites: presenters, links: links, copiedID: copiedID, copy: copy, resend: resend, revoke: revoke,
+                                       header: CrewInviteRules.presentersHeader)
+                    }
+                }
+            }.frame(maxHeight: 200)
             Divider()
-            CrewInviteComposer(existing: plan.invites.map(\.email), busy: busy, text: composerText, chips: composerChips, directory: directory,
-                               peopleModel: composerModel, send: invite)
+            CrewInviteComposer(existing: plan.invites.map(\.email), busy: busy, text: composerText, chips: composerChips, roles: CrewInviteRules.planRoles,
+                               directory: directory, peopleModel: composerModel, send: invite)
         }
     }
 }
@@ -447,8 +483,10 @@ struct CrewStartOffer: View {
 /// Under the Invite button: who is invited to this live session, "Ravi · joined". At most four, then "and 2 more".
 struct CrewInviteeLines: View {
     let invites: [CrewInvite]
+    /// The presenter card's list (presenter invites); otherwise the crew's.
+    var presenters = false
     var body: some View {
-        let shown = CrewInviteRules.active(invites)
+        let shown = CrewInviteRules.active(presenters ? CrewInviteRules.presenterInvites(invites) : CrewInviteRules.crewInvites(invites))
         VStack(alignment: .leading, spacing: 3) {
             ForEach(shown.prefix(4)) { i in
                 Text(CrewInviteRules.consoleLine(i)).font(.system(size: 11))
@@ -464,11 +502,13 @@ struct CrewInviteButtonRow: View {
     let signedIn: Bool
     let invite: () -> Void
     let signIn: () -> Void
+    /// The Presenter card's "Invite a presenter" instead of the Crew card's "Invite".
+    var presenter = false
     var body: some View {
         HStack(spacing: 10) {
             if signedIn {
-                Button(action: invite) { Label(CrewInviteRules.inviteTitle, systemImage: "person.badge.plus") }
-                    .controlSize(.small).help(CrewInviteRules.inviteHelp)
+                Button(action: invite) { Label(presenter ? CrewInviteRules.presenterInviteTitle : CrewInviteRules.inviteTitle, systemImage: "person.badge.plus") }
+                    .controlSize(.small).help(presenter ? CrewInviteRules.presenterInviteHelp : CrewInviteRules.inviteHelp)
             } else {
                 Text(CrewInviteRules.signedOutLine).font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer(minLength: 4)

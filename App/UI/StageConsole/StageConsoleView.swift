@@ -606,6 +606,8 @@ struct StageConsoleSidebar: View {
                     }
                     PresenterStatusLines()
                     if let knock = model.knock { knockRow(knock) }
+                    // A presenter is not crew: their invite lives here, not in the Crew card.
+                    if model.cohost.ready { CrewInviteSection(presenters: true) }
                     // S17: the screen slot is one of the sources of the layout; off leaves it out of every layout.
                     HStack(spacing: 10) {
                         Text(StageLayoutRules.screenSwitchTitle).font(.system(size: 12))

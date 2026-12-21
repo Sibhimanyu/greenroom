@@ -8,7 +8,7 @@ stage_layouts   # the meeting bar's cells (BarIconButton, EndConfirmStrip, ...) 
 # The real Unavailable.swift is compiled below, so the stub's copy of `unavailable` would be ambiguous.
 grep -v 'func unavailable(because' "$STAGE/PopStub.swift" > "$STAGE/PopStub.tmp" && mv "$STAGE/PopStub.tmp" "$STAGE/PopStub.swift"
 # The Screen pop-out (pulled in by LAYOUT_FILES) embeds these two panels; the console draws neither.
-printf 'import SwiftUI\nstruct CrewInviteSection: View { var body: some View { Color.clear } }\n' > "$STAGE/CrewStub.swift"
+printf 'import SwiftUI\nstruct CrewInviteSection: View { var presenters = false; var body: some View { Color.clear } }\n' > "$STAGE/CrewStub.swift"
 printf 'import SwiftUI\nstruct PresentationPanel: View { var body: some View { Color.clear } }\nstruct QuestionsPanel: View { var body: some View { Color.clear } }\nfinal class PresentationFeed { static let shared = PresentationFeed(); var projectorLine: String? { nil }; var quietNote: String? { nil } }\n' > "$STAGE/PanelStubs.swift"
 # Pieces cut out of their real files (the files themselves carry coordinators): the scene card, the meeting's level meter, the copy button,
 # (the switch row and Collapsible come with LAYOUT_FILES).

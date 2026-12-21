@@ -13,6 +13,8 @@ import UserNotifications
 // MARK: - Console: the Co-hosts card
 
 struct CrewInviteSection: View {
+    /// True: the Presenter card's "Invite a presenter" (role fixed, presenters listed); false: the Crew card's Invite (operator, moderator).
+    var presenters = false
     @ObservedObject private var client = CrewInviteClient.shared
     @ObservedObject private var account = AccountStore.shared
     @ObservedObject private var questions = QuestionsService.shared
@@ -22,8 +24,8 @@ struct CrewInviteSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CrewInviteButtonRow(signedIn: account.isSignedIn, invite: { sheet = true }, signIn: { account.signIn() })
-            if let plan = livePlan { CrewInviteeLines(invites: plan.invites) }
+            CrewInviteButtonRow(signedIn: account.isSignedIn, invite: { sheet = true }, signIn: { account.signIn() }, presenter: presenters)
+            if let plan = livePlan { CrewInviteeLines(invites: plan.invites, presenters: presenters) }
         }
         .task(id: account.isSignedIn) {
             guard account.isSignedIn else { return }
@@ -32,11 +34,12 @@ struct CrewInviteSection: View {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
             }
         }
-        .sheet(isPresented: $sheet) { CrewInviteLiveSheet { sheet = false } }
+        .sheet(isPresented: $sheet) { CrewInviteLiveSheet(forPresenter: presenters) { sheet = false } }
     }
 }
 
 struct CrewInviteLiveSheet: View {
+    var forPresenter = false
     let done: () -> Void
     @ObservedObject private var client = CrewInviteClient.shared
     @ObservedObject private var account = AccountStore.shared
@@ -49,7 +52,7 @@ struct CrewInviteLiveSheet: View {
 
     var body: some View {
         CrewInviteSheet(subtitle: livePlan?.title, signedIn: account.isSignedIn, invites: livePlan?.invites ?? [], links: client.links,
-                        problem: client.problem, notice: notice, busy: busy, copiedID: copiedID,
+                        problem: client.problem, notice: notice, busy: busy, copiedID: copiedID, forPresenter: forPresenter,
                         send: { emails, role in Task { await send(emails, role) } },
                         copy: { i in copy(i) },
                         resend: { i in Task { await resend(i) } },
@@ -67,7 +70,7 @@ struct CrewInviteLiveSheet: View {
             plan = await client.createLivePlan(title: CrewInviteRules.livePlanTitle(sessionName: CoordinatorController.shared?.className), code: creds.code, hostKey: creds.hostKey)
         }
         guard let plan else { return }
-        let added = await client.invite(emails, role: role, to: plan.id)
+        let added = await client.invite(emails, role: forPresenter ? CrewInviteRules.rolePresenter : role, to: plan.id)
         notice = CrewInviteRules.sentSummary(sent: added.invites.filter { $0.mail == "sent" }.count,
                                              handOver: added.invites.filter(CrewInviteRules.needsHandOver).count, failed: added.failed.count,
                                              from: CrewInviteRules.sentFromLine(added.invites))

@@ -71,8 +71,13 @@ enum CrewInviteRules {
     static let roleOperator = "operator"
     static let roleModerator = "moderator"
     static let rolePresenter = "presenter"
-    /// The roles the pickers offer, in order.
-    static let roles = [roleModerator, roleOperator, rolePresenter]
+    /// The roles the Crew invite offers, in order. A presenter is not crew, so it is not here.
+    static let roles = [roleModerator, roleOperator]
+    /// The roles the planned-session editor offers: crew, then presenter (its list keeps them in their own group).
+    static let planRoles = [roleModerator, roleOperator, rolePresenter]
+    /// The crew among invites (operators and moderators); presenter invites are listed apart.
+    static func crewInvites(_ invites: [Invite]) -> [Invite] { invites.filter { isCrew($0.role) } }
+    static func presenterInvites(_ invites: [Invite]) -> [Invite] { invites.filter { !isCrew($0.role) } }
 
     /// An unknown or missing word reads as a moderator (the least a person can do); `presenter` is kept.
     static func normalizedRole(_ s: String?) -> String { s == roleOperator || s == rolePresenter ? s! : roleModerator }
@@ -270,7 +275,15 @@ enum CrewInviteRules {
 
     static let inviteTitle = "Invite"
     static let inviteHelp = "Email someone a link to join this session. They sign in with that email and walk straight in: crew only join this way."
-    static let sheetTitle = "Invite people"
+    static let sheetTitle = "Invite crew"
+    static let presenterInviteTitle = "Invite a presenter"
+    static let presenterInviteHelp = "Email someone a link to present their screen. They are not crew: they open the presenter page and you do not have to let them in."
+    static let presenterSheetTitle = "Invite a presenter"
+    static let presenterEmailsLabel = "Email"
+    static let presenterSendTitle = "Send invite"
+    static let nobodyPresenterInvited = "No presenter is invited yet."
+    static let crewHeader = "Crew"
+    static let presentersHeader = "Presenters"
     static let emailsLabel = "Emails"
     static let emailsPlaceholder = "meera@zoho.com, ravi@zoho.com"
     static let emailsHint = "Separate with commas, spaces or new lines."

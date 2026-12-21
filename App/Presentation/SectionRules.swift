@@ -250,7 +250,7 @@ enum SectionRules {
 
     /// Said exactly as the crew page says it (`Rules.SECTION_HELD`, `sectionPanel`).
     static let heldWords = "Starts when recording starts."
-    static let queueHint = "Start one now and it opens the recording."
+    static let queueHint = "No section yet."
 
     /// "\u{201C}Welcome\u{201D} \u{00B7} Starts when recording starts."
     static func queuedLine(_ name: String) -> String { "\u{201C}\(name)\u{201D} \u{00B7} \(heldWords)" }
@@ -390,5 +390,5 @@ enum SectionSettings {
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
     static let title = "New section when the presenter changes"
-    static let help = "Each presenter gets their own part."
+    static let help = "Each presenter gets their own part."   // shown as a tooltip, not a line
 }

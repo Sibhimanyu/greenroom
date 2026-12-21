@@ -30,12 +30,12 @@ enum HopRules {
             case .hopDevice: return "Hop device"
             }
         }
-        /// The one short line under the choice, in plain words.
+        /// The one short line (8 words or fewer) shown under the chosen option only.
         var help: String {
             switch self {
-            case .presenterLaptop: return "The presenter plugs their laptop into the audience screen. This Mac only records."
-            case .thisMac: return "This Mac drives the audience screen; the presenter shares from any browser."
-            case .hopDevice: return "A hop device on the audience screen shows the presenter\u{2019}s share."
+            case .presenterLaptop: return "The presenter\u{2019}s laptop drives the screen."
+            case .thisMac: return "This Mac shows the presenter\u{2019}s share."
+            case .hopDevice: return "A laptop at the screen shows the share."
             }
         }
         /// The presenter is taken through Share only (no HDMI steps): the Projector, here or on a hop device, draws the room screen.

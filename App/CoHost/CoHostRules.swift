@@ -992,8 +992,8 @@ enum CoHostRules {
 
     // MARK: The owner's console from the web (session-ledger.md L11)
 
-    /// "Ada (owner, from the web)": how the owner's own console from the web shows in the list; everybody else keeps their label.
-    static func personLabel(_ p: Person) -> String { p.isOwner ? "\(p.name) (owner, from the web)" : p.label }
+    /// "Ada": the name once, how the owner's own console from the web shows in the list; everybody else keeps their label.
+    static func personLabel(_ p: Person) -> String { p.isOwner ? p.name : p.label }
     /// The line under the name: "Owner \u{00B7} Here now", else "Operator \u{00B7} Here now".
     static func personRole(_ p: Person) -> String { p.isOwner ? "Owner" : roleTitle(p.role) }
     static let ownerControlTitle = "Allow owner remote control"
@@ -1018,6 +1018,13 @@ enum CoHostRules {
     static func knockLine(_ label: String) -> String { "\(label) wants to co-host" }
     static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can join again from their invite." }
     static func personDetail(_ p: Person) -> String { p.connected ? "Here now" : "Not connected" }
+    /// The one status under the name: "Owner \u{00B7} on the web" for the owner's own console, else "Operator \u{00B7} Here now".
+    static func personStatus(_ p: Person) -> String {
+        p.isOwner ? personRole(p) + " \u{00B7} " + (p.connected ? "on the web" : "not connected") : personRole(p) + " \u{00B7} " + personDetail(p)
+    }
+    /// The owner's row says Disconnect (it closes the web console, which can open again); everybody else is removed.
+    static func removeTitle(for p: Person) -> String { p.isOwner ? disconnectTitle : removeTitle }
+    static let disconnectTitle = "Disconnect"
 
     /// "Three co-hosts are already in" is the server's own sentence; anything else is the generic one.
     static func problemText(status: Int, data: Data) -> String {

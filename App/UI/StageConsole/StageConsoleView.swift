@@ -246,6 +246,8 @@ extension View {
 private struct RoomPlaceRow: View {
     let place: HopRules.Place
     let selected: Bool
+    /// The one short line under the chosen option (nil: none).
+    var line: String?
     let action: () -> Void
     @State private var hovering = false
     @FocusState private var focused: Bool
@@ -259,7 +261,9 @@ private struct RoomPlaceRow: View {
                 .frame(width: 16, height: 16).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(place.title).font(.system(size: 13, weight: .semibold))
-                    Text(place.help).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if selected, let line {
+                        Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -272,9 +276,7 @@ private struct RoomPlaceRow: View {
         .buttonStyle(.plain)
         .focused($focused)
         .onHover { hovering = $0 }
-        .help(place.help)
         .accessibilityLabel(place.title)
-        .accessibilityHint(place.help)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
@@ -649,7 +651,7 @@ struct StageConsoleSidebar: View {
 
     /// "Room screen": who drives the screen in the room. Presenter's laptop (the old guided flow; the Mac only records), This Mac
     /// (the Projector window on a screen plugged into it) or Hop device (a laptop at the room screen). One short line explains the
-    /// choice. This Mac without a usable display says what to plug in, with a small "Use a hop device instead". With the hop device:
+    /// choice. This Mac without a usable display says so in that one line. With the hop device:
     /// its state, the link and QR, a knock to Allow, a quiet Remove.
     private var projectorSection: some View {
         let link = model.hopLink
@@ -661,20 +663,12 @@ struct StageConsoleSidebar: View {
                     // Three titles never fit one segmented row in a rail 280pt wide: a list does, drawn by hand so the ring reads on the dark card.
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(HopRules.Place.allCases) { place in
-                            RoomPlaceRow(place: place, selected: model.hopPlace == place) { model.actions.setProjectorPlace(place) }
+                            RoomPlaceRow(place: place, selected: model.hopPlace == place,
+                                         line: place == .hopDevice ? nil : (place == .thisMac ? note?.text : nil) ?? place.help) { model.actions.setProjectorPlace(place) }
                         }
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(HopRules.pickerLabel)
-                    if let note {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(note.text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                            if note.offersHop {
-                                Button(RoomScreenChoice.useHopTitle) { model.actions.setProjectorPlace(.hopDevice) }
-                                    .controlSize(.small).help(RoomScreenChoice.useHopHelp)
-                            }
-                        }
-                    }
                     if model.hopPlace == .hopDevice {
                         HStack(spacing: 8) {
                             Circle().fill(link == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary)).frame(width: 7, height: 7)
@@ -929,14 +923,14 @@ private struct CoHostCard: View {
             ConsoleGlyph(symbol: person.isOwner ? "globe" : person.kind == "phone" ? "iphone" : "laptopcomputer")
             VStack(alignment: .leading, spacing: 1) {
                 Text(CoHostRules.personLabel(person)).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(CoHostRules.personRole(person) + " \u{00B7} " + CoHostRules.personDetail(person)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(CoHostRules.personStatus(person)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 2) {
                 if let change = CoHostRules.roleChange(of: person, among: panel.people) {
                     ConsoleLinkButton(title: change.title, help: "Changes what \(person.name) can do in the session.") { actions.cohostSetRole(person.id, change.role) }
                 }
-                ConsoleLinkButton(title: CoHostRules.removeTitle, help: person.isOwner ? CoHostRules.ownerRemoveHelp(person.name) : CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
+                ConsoleLinkButton(title: CoHostRules.removeTitle(for: person), help: person.isOwner ? CoHostRules.ownerRemoveHelp(person.name) : CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
             }
         }
     }

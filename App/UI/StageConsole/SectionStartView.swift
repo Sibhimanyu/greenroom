@@ -24,7 +24,7 @@ struct SectionConsoleState: Equatable {
 
 enum SectionConsoleRules {
     static let heading = "Sections"
-    static let intro = "Split the recording into parts, like chapters. Each part can be shared on its own."
+    static let intro = "Split the recording into parts."
     static let buttonTitle = "Start new section"
     static let buttonHelp = "Start a new section of the recording now (N). Name it, or leave it for \u{201C}Section 2\u{201D}."
     static let queueHelp = "Name the section the recording opens with (N). It starts when recording starts. Asking again replaces it."
@@ -91,12 +91,10 @@ struct SectionStartCard: View {
             Text(SectionConsoleRules.line(state)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Toggle(isOn: Binding(get: { state.autoStart }, set: setAuto)) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(SectionSettings.title).font(.system(size: 12)).foregroundStyle(.primary)
-                    Text(SectionSettings.help).font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
+                Text(SectionSettings.title).font(.system(size: 12)).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .help(SectionSettings.help)
             .toggleStyle(.switch).controlSize(.small).tint(Brand.green)
         }
     }

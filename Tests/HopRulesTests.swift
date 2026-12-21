@@ -149,7 +149,7 @@ final class HopRulesTests: XCTestCase {
         XCTAssertFalse(R.Place.presenterLaptop.presenterSharesOnly)
         XCTAssertTrue(R.Place.thisMac.presenterSharesOnly)
         XCTAssertTrue(R.Place.hopDevice.presenterSharesOnly)
-        for p in R.Place.allCases { XCTAssertFalse(p.help.isEmpty) }
+        for p in R.Place.allCases { XCTAssertFalse(p.help.isEmpty); XCTAssertLessThanOrEqual(p.help.split(separator: " ").count, 8) }
     }
 
     func testAStillPictureIsSentAgainEverySecond() {

@@ -13,7 +13,7 @@ session, at most. Companion to `stage-webrtc.md` (the knock and allow machinery,
     records, `caps.projector` is false. A Projector window opened by hand (a layout, the Views menu) moves the choice to This Mac
     (`RoomScreenChoice.placeWhenWindowOpens`).
   - *This Mac*: choosing it opens the Projector window at once when an extended second display is there. Presenters get the share-only flow.
-    With no display the card says "Plug the audience screen into this Mac" (or "Set it to extended, not mirrored") with a small "Use a hop device instead".
+    With no display the card says "No second screen found." (or "Set the screen to extended, not mirrored.") under the chosen option; the radio already offers the hop device.
     **Decision:** while This Mac is chosen but nothing shows, `caps` still says `projector:true`, with `reason:"noDisplay"` (or `"off"` when the host hid
     the window), so the page keeps the share-only flow and its calm note "The audience screen isn't showing right now. Keep sharing." (S27 E2); a presenter is
     never sent to HDMI steps unexpectedly. The same holds for a hop device not yet let in (`RoomScreenChoice.capsFacts`).

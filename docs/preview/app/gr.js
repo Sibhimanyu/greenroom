@@ -101,6 +101,8 @@ window.addEventListener('DOMContentLoaded',function(){
   function gtoast(t,undo){var x=document.querySelector('.gtoast');if(!x){x=document.createElement('div');x.className='toast gtoast';x.setAttribute('role','status');document.body.appendChild(x)}x.textContent=t;
     if(undo){var u=document.createElement('button');u.type='button';u.className='undo';u.textContent='Undo';u.addEventListener('click',function(){undo();x.style.display='none'});x.appendChild(u)}
     x.style.display='flex';clearTimeout(x._t);x._t=setTimeout(function(){x.style.display='none'},undo?6000:2600)}
+  // a plain toast for actions that just happen (no dialog)
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-gtoast]');if(!b)return;var m=b.closest('.menu');if(m)m.classList.remove('open');var c=b.closest('.scrim');if(c&&b.hasAttribute('data-close'))c.classList.remove('open');gtoast(b.getAttribute('data-gtoast'),b.hasAttribute('data-gtoast-undo')?function(){}:null)});
   // act now, offer Undo: for removals other people can see
   document.addEventListener('click',function(e){var b=e.target.closest('[data-undo]');if(!b)return;var it=b.closest('[data-undo-item],.qrow');if(it)it.hidden=true;var m=b.closest('.menu');if(m)m.classList.remove('open');gtoast(b.getAttribute('data-undo'),function(){if(it)it.hidden=false})});
   window.gtoast=gtoast;

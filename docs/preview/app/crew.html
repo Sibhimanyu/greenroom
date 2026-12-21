@@ -142,7 +142,7 @@ body{background:var(--paper)}
   <aside class="rail" aria-label="Crew console">
     <div class="sess">
       <div class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span class="lbl">Crew</span></div>
-      <h1>Intro to Rust, Evening Class <button aria-label="Rename session"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg></button></h1>
+      <h1>Intro to Rust, Evening Class <button type="button" data-open="dlg-rename" aria-label="Rename session"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg></button></h1>
       <span class="codechip num">483 920<button aria-label="Copy the audience link"><svg class="ic s" aria-hidden="true"><use href="#i-copy"/></svg></button></span>
     </div>
     <nav class="nav" aria-label="Pages">
@@ -174,8 +174,8 @@ body{background:var(--paper)}
           <button type="button"><svg class="ic s" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
           <button class="ic-only" data-menu="airmenu" aria-label="More recording controls"><svg class="ic s" aria-hidden="true"><use href="#i-down"/></svg></button>
           <div class="menu" id="airmenu" style="color:var(--ink)">
-            <button><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Start new section <kbd style="margin-left:auto">S</kbd></button>
-            <button><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg>Clip last 2 min</button>
+            <button data-open="dlg-section"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Start new section <kbd style="margin-left:auto">S</kbd></button>
+            <button data-gtoast="Clipped the last 2 min. It’s in Recordings after the session."><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg>Clip last 2 min</button>
             <hr>
             <button type="button" style="color:var(--live)" data-open="dlg-stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop recording…</button>
           </div>
@@ -226,8 +226,8 @@ body{background:var(--paper)}
           <div class="rg">
             <button class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
             <button class="btn red-o" type="button" data-open="dlg-stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop…</button>
-            <button class="btn" type="button">New section</button>
-            <button class="btn" type="button">Clip last 2 min</button>
+            <button class="btn" type="button" data-open="dlg-section">New section</button>
+            <button class="btn" type="button" data-gtoast="Clipped the last 2 min. It’s in Recordings after the session.">Clip last 2 min</button>
           </div>
         </section>
 
@@ -236,7 +236,7 @@ body{background:var(--paper)}
             <h3 id="sec-h"><svg class="ic s" aria-hidden="true"><use href="#i-flag"/></svg>Sections</h3>
             <p class="small">Split the recording into parts, like chapters. Each part can be shared on its own.</p>
             <p style="font-size:14px;font-weight:600">Now: Opening · from 0:00</p>
-            <button class="btn sm" style="margin-top:auto">Start new section <kbd>S</kbd></button>
+            <button class="btn sm" style="margin-top:auto" data-open="dlg-section">Start new section <kbd>S</kbd></button>
           </section>
           <section class="tc t-wheat tinted" aria-labelledby="aud-h">
             <h3 id="aud-h"><svg class="ic s" aria-hidden="true"><use href="#i-smile"/></svg>Audience <span class="tiny" style="margin-left:auto;font-weight:500">last 10 s</span></h3>
@@ -267,7 +267,7 @@ body{background:var(--paper)}
             <div class="on" style="box-shadow:inset 0 0 0 2px var(--deep),var(--shadow-s)"><div class="th" data-take="Priya's screen" aria-pressed="true"><div class="slide" style="padding:8%"><small style="font-size:8px">LESSON 4</small><h3 style="font-size:12px;margin:3px 0 0">Borrowing, step by step</h3></div><span class="chip live"><span class="dot live"></span>Showing</span></div><div class="lb"><div><b>Priya's screen</b><small>Live from the presenter</small></div></div></div>
             <div class="on" data-undo-item><button type="button" class="th t-honey" data-take="Welcome" aria-pressed="false" aria-label="Pick Welcome" style="display:grid;place-items:center;font:inherit;font-weight:620;color:var(--ink);border:0;width:100%;cursor:pointer">Welcome</button><div class="lb"><div><b>Welcome</b><small>Slide</small></div><button class="btn xs ghost icon" type="button" data-undo="Welcome removed from the slides" aria-label="Remove Welcome" title="Remove"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg></button></div></div>
             <div class="on" data-undo-item><button type="button" class="th t-sage" data-take="Agenda" aria-pressed="false" aria-label="Pick Agenda" style="display:grid;place-items:center;font:inherit;font-weight:620;color:var(--ink);border:0;width:100%;cursor:pointer">Agenda</button><div class="lb"><div><b>Agenda</b><small>Slide</small></div><button class="btn xs ghost icon" type="button" data-undo="Agenda removed from the slides" aria-label="Remove Agenda" title="Remove"><svg class="ic s" aria-hidden="true"><use href="#i-trash"/></svg></button></div></div>
-            <button class="add"><svg class="ic l" aria-hidden="true"><use href="#i-plus"/></svg>Add slide<span class="tiny">Photo, PDF or paste</span></button>
+            <button class="add" type="button" data-open="dlg-add"><svg class="ic l" aria-hidden="true"><use href="#i-plus"/></svg>Add slide<span class="tiny">Photo, PDF or paste</span></button>
           </div>
           <div class="take" hidden><span>Next: <b>Agenda</b>. It replaces what the room sees now.</span><button class="btn sm ghost" type="button" data-take-cancel>Cancel</button><button class="btn sm primary" type="button" data-take-go>Show now</button></div>
         </section>
@@ -278,7 +278,7 @@ body{background:var(--paper)}
           <h3><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Presenter</h3>
           <div class="pres"><span class="ic-b"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg></span><div style="flex:1"><b style="display:block;font-size:14px">Priya's MacBook</b><span class="tiny">Presenting on the room screen</span></div><span class="chip white">In the recording</span></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" data-open="dlg-stoppres">Stop presenting…</button><button class="btn sm ghost danger" type="button" data-open="dlg-remove">Remove…</button></div>
-          <button class="btn sm" style="width:100%"><svg class="ic s" aria-hidden="true"><use href="#i-qr"/></svg>Add a presenter</button>
+          <button class="btn sm" type="button" style="width:100%" data-open="dlg-present"><svg class="ic s" aria-hidden="true"><use href="#i-qr"/></svg>Add a presenter</button>
         </section>
         <section class="rs">
           <h3><svg class="ic s" aria-hidden="true"><use href="#i-projector"/></svg>Room screens</h3>
@@ -287,7 +287,7 @@ body{background:var(--paper)}
         </section>
         <section class="rs">
           <div class="row"><div class="t"><b>Audience reactions</b><small>People on the ask page can send them</small></div><button class="sw" aria-checked="true" aria-label="Audience reactions"></button></div>
-          <div class="slots"><button aria-label="Slot 1, heart">❤️</button><button aria-label="Slot 2, thumbs up">👍</button><button aria-label="Slot 3, clap">👏</button><button aria-label="Slot 4, laughing">😂</button><button aria-label="Slot 5, thinking">🤔</button></div>
+          <div class="slots"><button type="button" aria-label="Slot 1, heart. Change it" data-open="dlg-slot">❤️</button><button type="button" aria-label="Slot 2, thumbs up. Change it" data-open="dlg-slot">👍</button><button type="button" aria-label="Slot 3, clap. Change it" data-open="dlg-slot">👏</button><button type="button" aria-label="Slot 4, laughing. Change it" data-open="dlg-slot">😂</button><button type="button" aria-label="Slot 5, thinking. Change it" data-open="dlg-slot">🤔</button></div>
         </section>
         <section class="rs">
           <h3><svg class="ic s" aria-hidden="true"><use href="#i-camera"/></svg>Cameras</h3>
@@ -304,12 +304,42 @@ body{background:var(--paper)}
         <section class="rs">
           <h3><svg class="ic s" aria-hidden="true"><use href="#i-scissors"/></svg>Clip</h3>
           <p class="small">Save the last few minutes. It is in Recordings after the session.</p>
-          <div class="clips"><button class="btn sm">1 min</button><button class="btn sm">2 min</button><button class="btn sm">5 min</button></div>
+          <div class="clips"><button class="btn sm" type="button" data-gtoast="Clipped the last 1 min. It’s in Recordings after the session.">1 min</button><button class="btn sm" type="button" data-gtoast="Clipped the last 2 min. It’s in Recordings after the session.">2 min</button><button class="btn sm" type="button" data-gtoast="Clipped the last 5 min. It’s in Recordings after the session.">5 min</button></div>
         </section>
       </aside>
     </div>
     <p class="fbk-ph"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></p>
 </main>
+<div class="scrim" id="dlg-rename"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-rename-t" style="width:min(440px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-rename-t">Rename the session</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="field"><label for="rn">Session name</label><input id="rn" class="input" type="text" maxlength="80" value="Intro to Rust, Evening Class" autocomplete="off"></div>
+  <p class="tiny">Everyone in the crew and on the Mac sees the new name.</p>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close data-gtoast="Renamed">Save</button></div>
+</div></div>
+
+<div class="scrim" id="dlg-section"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-section-t" style="width:min(480px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-section-t">Start new section</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">It starts now, at <b class="num">12:04</b> in the recording.</p>
+  <p class="small" style="margin-top:14px">Name it after a presenter, or type a name.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px"><button class="btn sm" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-laptop"/></svg>Priya</button></div>
+  <div class="field"><label for="secname">Section name</label><input id="secname" class="input" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="Section 2"></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close data-gtoast="Section 2 started at 12:04">Start section</button></div>
+</div></div>
+<div class="scrim" id="dlg-present"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-present-t" style="width:min(460px,100%)"><div class="dh"><h2 class="h2" id="dlg-present-t">Add a presenter</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="apd"><svg class="qr" viewBox="-2 -2 29 29" width="168" height="168" role="img" aria-label="QR code that lets a presenter join" shape-rendering="crispEdges"><rect x="-2" y="-2" width="29" height="29" fill="#fff"/><path fill="var(--ink)" d="M0 0h1v1h-1zM0 1h1v1h-1zM0 2h1v1h-1zM0 3h1v1h-1zM0 4h1v1h-1zM0 5h1v1h-1zM0 6h1v1h-1zM1 0h1v1h-1zM1 6h1v1h-1zM2 0h1v1h-1zM2 2h1v1h-1zM2 3h1v1h-1zM2 4h1v1h-1zM2 6h1v1h-1zM3 0h1v1h-1zM3 2h1v1h-1zM3 3h1v1h-1zM3 4h1v1h-1zM3 6h1v1h-1zM4 0h1v1h-1zM4 2h1v1h-1zM4 3h1v1h-1zM4 4h1v1h-1zM4 6h1v1h-1zM5 0h1v1h-1zM5 6h1v1h-1zM6 0h1v1h-1zM6 1h1v1h-1zM6 2h1v1h-1zM6 3h1v1h-1zM6 4h1v1h-1zM6 5h1v1h-1zM6 6h1v1h-1zM18 0h1v1h-1zM18 1h1v1h-1zM18 2h1v1h-1zM18 3h1v1h-1zM18 4h1v1h-1zM18 5h1v1h-1zM18 6h1v1h-1zM19 0h1v1h-1zM19 6h1v1h-1zM20 0h1v1h-1zM20 2h1v1h-1zM20 3h1v1h-1zM20 4h1v1h-1zM20 6h1v1h-1zM21 0h1v1h-1zM21 2h1v1h-1zM21 3h1v1h-1zM21 4h1v1h-1zM21 6h1v1h-1zM22 0h1v1h-1zM22 2h1v1h-1zM22 3h1v1h-1zM22 4h1v1h-1zM22 6h1v1h-1zM23 0h1v1h-1zM23 6h1v1h-1zM24 0h1v1h-1zM24 1h1v1h-1zM24 2h1v1h-1zM24 3h1v1h-1zM24 4h1v1h-1zM24 5h1v1h-1zM24 6h1v1h-1zM0 18h1v1h-1zM0 19h1v1h-1zM0 20h1v1h-1zM0 21h1v1h-1zM0 22h1v1h-1zM0 23h1v1h-1zM0 24h1v1h-1zM1 18h1v1h-1zM1 24h1v1h-1zM2 18h1v1h-1zM2 20h1v1h-1zM2 21h1v1h-1zM2 22h1v1h-1zM2 24h1v1h-1zM3 18h1v1h-1zM3 20h1v1h-1zM3 21h1v1h-1zM3 22h1v1h-1zM3 24h1v1h-1zM4 18h1v1h-1zM4 20h1v1h-1zM4 21h1v1h-1zM4 22h1v1h-1zM4 24h1v1h-1zM5 18h1v1h-1zM5 24h1v1h-1zM6 18h1v1h-1zM6 19h1v1h-1zM6 20h1v1h-1zM6 21h1v1h-1zM6 22h1v1h-1zM6 23h1v1h-1zM6 24h1v1h-1zM0 8h1v1h-1zM0 9h1v1h-1zM0 11h1v1h-1zM0 13h1v1h-1zM0 14h1v1h-1zM0 16h1v1h-1zM1 8h1v1h-1zM1 9h1v1h-1zM1 10h1v1h-1zM1 11h1v1h-1zM1 13h1v1h-1zM1 14h1v1h-1zM2 9h1v1h-1zM2 11h1v1h-1zM2 13h1v1h-1zM2 14h1v1h-1zM2 15h1v1h-1zM2 16h1v1h-1zM3 9h1v1h-1zM3 12h1v1h-1zM3 14h1v1h-1zM3 15h1v1h-1zM3 16h1v1h-1zM4 9h1v1h-1zM4 10h1v1h-1zM4 12h1v1h-1zM4 13h1v1h-1zM4 16h1v1h-1zM5 12h1v1h-1zM5 14h1v1h-1zM5 15h1v1h-1zM6 8h1v1h-1zM6 10h1v1h-1zM6 15h1v1h-1zM7 10h1v1h-1zM7 15h1v1h-1zM8 3h1v1h-1zM8 4h1v1h-1zM8 6h1v1h-1zM8 7h1v1h-1zM8 8h1v1h-1zM8 9h1v1h-1zM8 10h1v1h-1zM8 12h1v1h-1zM8 13h1v1h-1zM8 14h1v1h-1zM8 16h1v1h-1zM8 17h1v1h-1zM8 22h1v1h-1zM8 23h1v1h-1zM8 24h1v1h-1zM9 2h1v1h-1zM9 3h1v1h-1zM9 4h1v1h-1zM9 5h1v1h-1zM9 8h1v1h-1zM9 9h1v1h-1zM9 10h1v1h-1zM9 11h1v1h-1zM9 18h1v1h-1zM9 23h1v1h-1zM9 24h1v1h-1zM10 0h1v1h-1zM10 2h1v1h-1zM10 3h1v1h-1zM10 4h1v1h-1zM10 5h1v1h-1zM10 6h1v1h-1zM10 7h1v1h-1zM10 8h1v1h-1zM10 9h1v1h-1zM10 10h1v1h-1zM10 11h1v1h-1zM10 12h1v1h-1zM10 15h1v1h-1zM10 16h1v1h-1zM10 17h1v1h-1zM10 18h1v1h-1zM10 19h1v1h-1zM10 22h1v1h-1zM10 24h1v1h-1zM11 0h1v1h-1zM11 1h1v1h-1zM11 2h1v1h-1zM11 4h1v1h-1zM11 5h1v1h-1zM11 8h1v1h-1zM11 10h1v1h-1zM11 15h1v1h-1zM11 16h1v1h-1zM11 17h1v1h-1zM11 21h1v1h-1zM11 22h1v1h-1zM12 4h1v1h-1zM12 6h1v1h-1zM12 7h1v1h-1zM12 8h1v1h-1zM12 9h1v1h-1zM12 10h1v1h-1zM12 13h1v1h-1zM12 17h1v1h-1zM12 18h1v1h-1zM12 19h1v1h-1zM12 20h1v1h-1zM12 21h1v1h-1zM13 3h1v1h-1zM13 9h1v1h-1zM13 11h1v1h-1zM13 14h1v1h-1zM13 15h1v1h-1zM13 18h1v1h-1zM13 19h1v1h-1zM13 20h1v1h-1zM13 23h1v1h-1zM14 2h1v1h-1zM14 4h1v1h-1zM14 5h1v1h-1zM14 10h1v1h-1zM14 13h1v1h-1zM14 14h1v1h-1zM14 15h1v1h-1zM14 16h1v1h-1zM14 18h1v1h-1zM14 19h1v1h-1zM14 20h1v1h-1zM14 22h1v1h-1zM14 23h1v1h-1zM15 1h1v1h-1zM15 6h1v1h-1zM15 7h1v1h-1zM15 8h1v1h-1zM15 9h1v1h-1zM15 11h1v1h-1zM15 15h1v1h-1zM15 19h1v1h-1zM15 21h1v1h-1zM15 22h1v1h-1zM16 3h1v1h-1zM16 8h1v1h-1zM16 15h1v1h-1zM16 19h1v1h-1zM16 20h1v1h-1zM16 21h1v1h-1zM16 22h1v1h-1zM16 23h1v1h-1zM16 24h1v1h-1zM17 11h1v1h-1zM17 14h1v1h-1zM17 17h1v1h-1zM17 19h1v1h-1zM17 23h1v1h-1zM17 24h1v1h-1zM18 9h1v1h-1zM18 10h1v1h-1zM18 11h1v1h-1zM18 13h1v1h-1zM18 15h1v1h-1zM18 16h1v1h-1zM18 17h1v1h-1zM18 20h1v1h-1zM18 24h1v1h-1zM19 8h1v1h-1zM19 9h1v1h-1zM19 11h1v1h-1zM19 12h1v1h-1zM19 13h1v1h-1zM19 16h1v1h-1zM19 17h1v1h-1zM19 21h1v1h-1zM19 22h1v1h-1zM19 24h1v1h-1zM20 8h1v1h-1zM20 12h1v1h-1zM20 14h1v1h-1zM20 16h1v1h-1zM20 17h1v1h-1zM20 20h1v1h-1zM20 21h1v1h-1zM20 23h1v1h-1zM20 24h1v1h-1zM21 8h1v1h-1zM21 9h1v1h-1zM21 10h1v1h-1zM21 11h1v1h-1zM21 12h1v1h-1zM21 14h1v1h-1zM21 16h1v1h-1zM21 17h1v1h-1zM21 18h1v1h-1zM21 19h1v1h-1zM21 20h1v1h-1zM21 23h1v1h-1zM22 9h1v1h-1zM22 11h1v1h-1zM22 14h1v1h-1zM22 18h1v1h-1zM22 22h1v1h-1zM22 23h1v1h-1zM22 24h1v1h-1zM23 8h1v1h-1zM23 9h1v1h-1zM23 11h1v1h-1zM23 12h1v1h-1zM23 13h1v1h-1zM23 17h1v1h-1zM23 18h1v1h-1zM23 19h1v1h-1zM23 20h1v1h-1zM23 21h1v1h-1zM23 22h1v1h-1zM23 23h1v1h-1zM24 10h1v1h-1zM24 12h1v1h-1zM24 13h1v1h-1zM24 14h1v1h-1zM24 15h1v1h-1zM24 18h1v1h-1zM24 20h1v1h-1zM24 21h1v1h-1zM24 22h1v1h-1zM24 23h1v1h-1zM24 24h1v1h-1z"/></svg><p class="apcode num">483 920</p><span class="aplt">Or send the presenter the link</span><span class="aplink"><span>greenroom.catalystappsail.in/present/#483920</span><button class="btn xs primary" type="button"><svg class="ic s" aria-hidden="true"><use href="#i-copy"/></svg>Copy link</button></span><p class="aphint">Hold this up to the presenter’s laptop camera. On their laptop: greenroom.catalystappsail.in → Scan QR code.</p><p class="aptip">Turn your screen brightness up.</p><p class="apwait" role="status"><i aria-hidden="true"></i>Waiting for the presenter to scan…</p></div></div></div>
+<div class="scrim" id="dlg-add"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-add-t" style="width:min(520px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-add-t">Add to Screen</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="hold-lead" style="font-size:15px">These go in your Screen row. They will not show on the room screen until you switch to them.</p>
+  <div class="dz" role="button" tabindex="0" aria-label="Choose files, or drop them here" style="margin-top:12px"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg><b class="dt-only">Drop images or a PDF here</b><b class="ph-only">Add photos or a PDF</b><span class="dt-only">or click to choose. ⌘V pastes.</span></div>
+  <div class="choices"><button class="choice" type="button"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Photo library</button><button class="choice" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Paste</button><button class="choice" type="button"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Files</button></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button></div>
+  <p class="tiny" style="margin-top:10px">Review, progress and done are drawn in the <a href="crew-states.html" style="text-decoration:underline">crew gallery</a>.</p>
+</div></div>
+<div class="scrim" id="dlg-slot"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-slot-t" style="width:min(440px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-slot-t">Pick a reaction</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">Slot 3 of 5. If you pick one that is already there, the two swap.</p>
+  <div class="egrid"><button type="button" class="eb" data-close data-gtoast="Slot 3 is now ❤️" aria-label="❤️">❤️</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 👍" aria-label="👍">👍</button><button type="button" class="eb on" data-close data-gtoast="Slot 3 is now 👏" aria-label="👏">👏</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 😂" aria-label="😂">😂</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 🤔" aria-label="🤔">🤔</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 🎉" aria-label="🎉">🎉</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 🔥" aria-label="🔥">🔥</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 😮" aria-label="😮">😮</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 🙌" aria-label="🙌">🙌</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 💡" aria-label="💡">💡</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 👀" aria-label="👀">👀</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 🤯" aria-label="🤯">🤯</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 😍" aria-label="😍">😍</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 🥳" aria-label="🥳">🥳</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 👌" aria-label="👌">👌</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 💯" aria-label="💯">💯</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now 🙏" aria-label="🙏">🙏</button><button type="button" class="eb" data-close data-gtoast="Slot 3 is now ✅" aria-label="✅">✅</button></div>
+</div></div>
+
 <div class="scrim cf" id="dlg-stop"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-stop-t">
   <div class="dh"><h2 class="h2" id="dlg-stop-t">Stop recording?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <p class="small">The recording stops and is saved. You can start a new one after.</p>

@@ -149,7 +149,7 @@ body{background:var(--paper)}
   <aside class="rail" aria-label="Crew console">
     <div class="sess">
       <div class="brand"><svg class="mark" viewBox="0 0 965 1000" aria-hidden="true"><use href="#gr-mark"/></svg><span class="lbl">Crew</span></div>
-      <h1>Intro to Rust, Evening Class <button type="button" aria-label="Rename session"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg></button></h1>
+      <h1>Intro to Rust, Evening Class <button type="button" data-open="dlg-rename" aria-label="Rename session"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg></button></h1>
       <span class="codechip num">483 920<button type="button" aria-label="Copy the audience link"><svg class="ic s" aria-hidden="true"><use href="#i-copy"/></svg></button></span>
     </div>
     <nav class="nav" aria-label="Pages"><a href="crew.html"><svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg><span class="lbl">Stage</span></a><a href="crew-questions.html"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg><span class="lbl">Questions</span><span class="n new">3 new</span></a><a href="crew-feedback.html"><svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg><span class="lbl">Feedback</span><span class="n">6</span></a><a href="crew-messages.html"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span class="lbl">Messages</span><span class="n new">1</span></a><a href="crew-team.html" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-shared"/></svg><span class="lbl">Crew</span><span class="n">4</span></a></nav>
@@ -180,6 +180,13 @@ body{background:var(--paper)}
 </div>
     <p class="fbk-ph"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></p>
 </main>
+<div class="scrim" id="dlg-rename"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-rename-t" style="width:min(440px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-rename-t">Rename the session</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="field"><label for="rn">Session name</label><input id="rn" class="input" type="text" maxlength="80" value="Intro to Rust, Evening Class" autocomplete="off"></div>
+  <p class="tiny">Everyone in the crew and on the Mac sees the new name.</p>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close data-gtoast="Renamed">Save</button></div>
+</div></div>
+
 </div>
 
 <div class="pip" id="pip" hidden>

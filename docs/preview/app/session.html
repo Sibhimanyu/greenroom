@@ -112,6 +112,24 @@
   .side .seg{background:var(--soft)}
   .feed{overflow:visible}
 }
+.secbar{margin-top:14px;padding:14px;border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.sech{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.sech .tiny{flex:1}
+.secs{display:flex;gap:4px}
+.sc{display:grid;gap:2px;min-width:0;text-align:left;border:0;border-radius:12px;padding:8px 10px;font:inherit;font-size:13px;font-weight:620;color:var(--ink);cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sc small{font-size:11.5px;font-weight:500;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}
+.sc[aria-selected=true]{box-shadow:inset 0 0 0 2px var(--deep)}
+.secd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.secd>div:first-child{flex:1;min-width:200px;display:grid;gap:2px}
+.secd b{font-weight:620}
+.sa{display:flex;gap:6px;flex-wrap:wrap}
+.renameform{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.renameform .input{max-width:420px;font-size:22px;font-weight:560}
+.steps{margin:12px 0 4px 20px;display:grid;gap:6px;font-size:14.5px}
+.pick2{display:grid;gap:6px;margin-top:10px}
+.pick2 label{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;background:var(--soft);font-size:14px;font-weight:560}
+.pick2 small{margin-left:auto;color:var(--mute);font-weight:500}
+@media(max-width:860px){.secs{overflow-x:auto;scrollbar-width:none}.sc{flex:none!important;min-width:110px}.sech .tiny{display:none}.sa .btn{flex:1}}
 </style>
 </head>
 <body class="has-tabs">
@@ -151,23 +169,24 @@
   <div class="head">
     <div>
       <div class="chips"><span class="chip white">Stage</span><span class="chip green"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>In the cloud</span></div>
-      <div class="title"><h1 class="h1">Launch keynote edit</h1><button class="btn ghost sm icon" aria-label="Rename session" title="Rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg></button></div>
+      <div class="title" id="ttl"><h1 class="h1">Launch keynote edit</h1><button class="btn ghost sm icon" type="button" data-rename aria-label="Rename session" title="Rename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg></button></div>
+      <form class="renameform" id="ttlform" hidden onsubmit="return false"><input class="input" type="text" maxlength="80" value="Launch keynote edit" aria-label="Session name"><button class="btn primary sm" type="submit" data-rename-done data-gtoast="Renamed.">Save</button><button class="btn sm" type="button" data-rename-done>Cancel</button></form>
       <div class="meta"><span>Yesterday, 14:05</span><i></i><span>58 min</span><i></i><span>by Ada Lovelace</span><span class="stack"><span class="av sm a3">AL</span><span class="av sm a2">AR</span><span class="av sm a1">BO</span><span class="av sm a5">MI</span><span class="av sm a6">TB</span></span></div>
     </div>
     <div class="acts">
       <button class="btn" data-open="share"><svg class="ic s" aria-hidden="true"><use href="#i-share"/></svg><span class="lbl">Share</span></button>
       <button class="btn dt-only" data-open="yt"><svg class="ic s" aria-hidden="true"><use href="#i-youtube"/></svg><span class="lbl">Upload to YouTube</span></button>
       <a class="btn dt-only" href="#"><svg class="ic s" aria-hidden="true"><use href="#i-external"/></svg><span class="lbl">Open in WorkDrive</span></a>
-      <a class="btn primary dt-only" href="#"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg>Edit in Greenroom</a>
+      <a class="btn primary dt-only" href="#" data-open="dlg-noapp"><svg class="ic s" aria-hidden="true"><use href="#i-edit"/></svg>Edit in Greenroom</a>
       <div class="pos">
         <button class="btn icon" data-menu="more" aria-label="More actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
         <div class="menu sheet-ph" id="more">
           <button class="ph-only" data-open="yt"><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg>Upload to YouTube</button>
           <a class="ph-only" href="#"><svg class="ic" aria-hidden="true"><use href="#i-external"/></svg>Open in WorkDrive</a>
-          <button><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button>
-          <button><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg>Change video</button>
+          <button type="button" data-rename><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Rename</button>
+          <button type="button" data-open="dlg-video"><svg class="ic" aria-hidden="true"><use href="#i-youtube"/></svg>Change video</button>
           <hr>
-          <button style="color:var(--live)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button>
+          <button type="button" style="color:var(--live)" data-open="dlg-delete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button>
         </div>
       </div>
     </div>
@@ -188,8 +207,21 @@
         </div>
       </div>
       <div class="cut"><svg class="ic" aria-hidden="true"><use href="#i-scissors"/></svg><span><b>3 items were cut from this version.</b></span><button class="btn sm">Watch in the recording</button></div>
+      <section class="secbar" aria-labelledby="sec-h">
+        <div class="sech"><h2 class="h3" id="sec-h">Sections</h2><span class="tiny">Drag an edge to move it. Double-click to rename.</span><button class="btn sm" type="button" data-gtoast="Section added at 12:14. Double-click it to rename." title="Start a new section where the video is now"><svg class="ic s" aria-hidden="true"><use href="#i-plus"/></svg>New section</button></div>
+        <div class="secs" role="listbox" aria-label="Sections">
+          <button type="button" role="option" aria-selected="false" class="sc t-honey" style="flex:12.7">Opening<small>0:00</small></button>
+          <button type="button" role="option" aria-selected="true" class="sc t-sage" style="flex:18.4">Asha’s talk<small>12:40 · Asha Rao</small></button>
+          <button type="button" role="option" aria-selected="false" class="sc t-wheat" style="flex:21">Ben’s talk<small>31:05</small></button>
+          <button type="button" role="option" aria-selected="false" class="sc t-oat" style="flex:5.8">Wrap-up<small>52:10</small></button>
+        </div>
+        <div class="secd">
+          <div><b>Asha’s talk</b><span class="tiny">12:40 to 31:05 · Assigned to Asha Rao · 4 feedback, 2 questions</span></div>
+          <div class="sa"><button class="btn sm" type="button" data-open="dlg-secname">Rename</button><button class="btn sm" type="button" data-open="dlg-secwho">Change who</button><button class="btn sm" type="button" data-open="share">Share with Asha Rao</button><button class="btn sm ghost danger" type="button" data-open="dlg-secremove">Remove</button></div>
+        </div>
+      </section>
 
-      <div class="macrow ph-only"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg><span>Editing happens in Greenroom on your Mac.</span><button class="btn xs">Copy link</button></div>
+      <div class="macrow ph-only"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg><span>Editing happens in Greenroom on your Mac.</span><button class="btn xs" type="button" data-open="dlg-needmac">How to edit</button></div>
       <div class="seg ptabs ph-only" role="group" aria-label="Show">
         <button type="button" data-ptab="act" aria-pressed="true">Activity <span class="count">18</span></button>
         <button type="button" data-ptab="det" aria-pressed="false">Video details</button>
@@ -198,7 +230,7 @@
         <section class="box t-sage tinted" aria-labelledby="c-h">
           <h2 class="h3" id="c-h"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Stored in your WorkDrive</h2>
           <dl class="kv"><dt>Size</dt><dd>2.1 GB</dd><dt>Last updated</dt><dd>Today, 15:20</dd><dt>Versions</dt><dd>3</dd><dt>Sharing</dt><dd>Shared with 3 people</dd></dl>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto"><button class="btn sm">Edit in Greenroom</button><button class="btn sm ghost danger">Remove the cloud video</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto"><button class="btn sm" type="button" data-open="dlg-noapp">Edit in Greenroom</button><button class="btn sm ghost danger" type="button" data-open="dlg-cloud">Remove the cloud video</button></div>
         </section>
         <section class="box t-wheat tinted" aria-labelledby="r-h">
           <h2 class="h3" id="r-h"><svg class="ic" aria-hidden="true"><use href="#i-sessions"/></svg>Renders</h2>
@@ -275,6 +307,62 @@
 </main>
 
 <!-- Share dialog -->
+<div class="scrim cf" id="dlg-delete"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-delete-t">
+  <div class="dh"><h2 class="h2" id="dlg-delete-t">Delete this session?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too.</p>
+  <div class="df"><button class="btn" type="button" data-close autofocus>Cancel</button><button class="btn red" type="button" data-close data-gtoast="“Launch keynote edit” moved to Recently deleted." data-gtoast-undo>Delete</button></div>
+</div></div>
+<div class="scrim cf" id="dlg-cloud"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-cloud-t">
+  <div class="dh"><h2 class="h2" id="dlg-cloud-t">Remove the cloud video</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">This removes the video from your WorkDrive and everyone’s access to it. The session, its notes and questions stay here. To delete the whole session, use Delete.</p>
+  <div class="df"><button class="btn" type="button" data-close autofocus>Cancel</button><button class="btn red" type="button" data-close data-gtoast="The cloud video is removed.">Remove the cloud video</button></div>
+</div></div>
+<div class="scrim" id="dlg-noapp"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-noapp-t" style="width:min(480px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-noapp-t">Don’t have Greenroom yet?</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">We tried to open Greenroom on this Mac and nothing answered.</p>
+  <ol class="steps"><li>Install Greenroom and open it.</li><li>Sign in with ada@example.org.</li><li>This session is waiting under Shared with you. It also opens by itself.</li></ol>
+  <div class="df"><button class="btn" type="button" data-close data-gtoast="Opening Greenroom…">Try again</button><a class="btn primary" href="#"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download Greenroom for Mac</a></div>
+</div></div>
+<div class="scrim" id="dlg-needmac"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-needmac-t" style="width:min(480px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-needmac-t">Editing needs Greenroom on a Mac</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">Greenroom’s editor runs on a Mac. You can keep watching and reading here. To edit, open this session on your Mac.</p>
+  <div class="df"><button class="btn primary" type="button" data-close data-gtoast="Link copied. Open it on your Mac and choose Edit in Greenroom."><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Copy link</button></div>
+</div></div>
+<div class="scrim" id="dlg-video"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-video-t" style="width:min(480px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-video-t">Change video</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">Paste the YouTube link of this session’s video. Feedback with a take time jumps to that moment.</p>
+  <div class="field"><label for="ytl">YouTube link</label><input id="ytl" class="input" type="url" inputmode="url" placeholder="Paste a YouTube link" value="https://youtu.be/x8Kq2"></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close data-gtoast="Saved">Save</button></div>
+</div></div>
+<div class="scrim" id="dlg-secname"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-secname-t" style="width:min(440px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-secname-t">Rename the section</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="field"><label for="secn">Section name</label><input id="secn" class="input" type="text" maxlength="60" value="Asha’s talk" autocomplete="off"></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close data-gtoast="Renamed">Save</button></div>
+</div></div>
+<div class="scrim" id="dlg-secwho"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-secwho-t" style="width:min(460px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-secwho-t">Assign “Asha’s talk”</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">Assigning does not give anyone access. You choose that when you share.</p>
+  <div class="field"><label for="secem">Email</label><input id="secem" class="input" type="email" placeholder="Add people by name or email" value="asha.rao@example.org" autocomplete="off"></div>
+  <div class="field"><label for="secnm">Name <span style="font-weight:500;color:var(--mute)">optional</span></label><input id="secnm" class="input" type="text" value="Asha Rao" autocomplete="off"></div>
+  <div class="df"><button class="btn ghost" type="button" data-close data-gtoast="Assignment cleared">Clear the assignment</button><button class="btn primary" type="button" data-close data-open="share">Assign</button></div>
+  <p class="tiny" style="margin-top:8px">After you assign, Share opens so you can choose what they see.</p>
+</div></div>
+<div class="scrim cf" id="dlg-secremove"><div class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="dlg-secremove-t">
+  <div class="dh"><h2 class="h2" id="dlg-secremove-t">Remove the section</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p class="small">“Asha’s talk” goes from the timeline. Its feedback and questions stay; they just belong to no section.</p>
+  <div class="df"><button class="btn" type="button" data-close autofocus>Cancel</button><button class="btn red" type="button" data-close data-gtoast="Section removed">Remove the section</button></div>
+</div></div>
+<div class="scrim" id="dlg-sees"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-sees-t" style="width:min(480px,100%)">
+  <div class="dh"><h2 class="h2" id="dlg-sees-t">What asha.rao@example.org sees</h2><button class="btn sm icon ghost" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <fieldset class="scope" style="border:0;padding:0;margin:0"><legend class="sr">What they see</legend>
+    <label class="opt"><input type="radio" name="sc2"><span><b>Whole session</b><small>Every section and all the feedback</small></span></label>
+    <label class="opt"><input type="radio" name="sc2" checked><span><b>Only some sections</b><small>Pick the parts below</small></span></label>
+  </fieldset>
+  <div class="pick2"><label><input type="checkbox"> Opening <small>0:00</small></label><label><input type="checkbox" checked> Asha’s talk <small>12:40</small></label><label><input type="checkbox"> Ben’s talk <small>31:05</small></label><label><input type="checkbox"> Wrap-up <small>52:10</small></label></div>
+  <p class="small" style="font-weight:620;margin:14px 0 6px">What plays</p>
+  <div class="seg" role="group" aria-label="What plays"><button type="button" aria-pressed="true">Only their part</button><button type="button" aria-pressed="false">Whole video, their feedback</button></div>
+  <div class="df"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-close data-gtoast="Saved">Save</button></div>
+</div></div>
 <div class="scrim" id="share">
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="share-h">
     <div class="dh"><div><span class="eyebrow">Share</span><h2 class="h2" id="share-h" style="margin-top:6px">“Launch keynote edit”</h2></div><button class="btn ghost icon" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
@@ -305,8 +393,8 @@
     <div class="flabel" style="margin-top:20px">People with access</div>
     <div class="ppl">
       <div class="prow"><span class="av a3">AL</span><div><b>Ada Lovelace (you)</b><small>ada@example.org</small></div><div class="r"><span class="chip">Owner</span></div></div>
-      <div class="prow"><span class="av a2">MI</span><div><b>Meera Iyer</b><small>meera@example.org</small></div><div class="r"><span class="chip green">Can edit</span><button class="btn xs ghost">Change</button><button class="btn xs ghost danger">Remove</button></div></div>
-      <div class="prow"><span class="av a1">AR</span><div><b>Asha Rao</b><small>Shared: Asha's talk · only their part</small></div><div class="r"><span class="chip">Can view</span><button class="btn xs ghost">Change</button><button class="btn xs ghost danger">Remove</button></div></div>
+      <div class="prow"><span class="av a2">MI</span><div><b>Meera Iyer</b><small>meera@example.org</small></div><div class="r"><span class="chip green">Can edit</span><button class="btn xs ghost" type="button" data-open="dlg-sees">Change</button><button class="btn xs ghost danger" type="button" data-gtoast="Removed their access">Remove</button></div></div>
+      <div class="prow"><span class="av a1">AR</span><div><b>Asha Rao</b><small>Shared: Asha's talk · only their part</small></div><div class="r"><span class="chip">Can view</span><button class="btn xs ghost" type="button" data-open="dlg-sees">Change</button><button class="btn xs ghost danger" type="button" data-gtoast="Removed their access">Remove</button></div></div>
     </div>
     <p class="fine">They see it when they sign in to Greenroom with that email. Can edit lets them save new versions from the Mac app.</p>
   </div>
@@ -349,5 +437,10 @@ document.querySelectorAll('[data-ptab]').forEach(function(b){b.addEventListener(
 })});
 </script>
 <div class="mockbar" aria-label="Mock navigation">Mock 2 of 4 · try Share and Upload to YouTube<a href="index.html">All mocks</a><a href="crew.html">Next</a></div>
+<script>
+document.querySelectorAll('[data-rename]').forEach(function(b){b.addEventListener('click',function(){var m=b.closest('.menu');if(m)m.classList.remove('open');document.getElementById('ttl').hidden=true;var f=document.getElementById('ttlform');f.hidden=false;var i=f.querySelector('input');i.focus();i.select()})});
+document.querySelectorAll('[data-rename-done]').forEach(function(b){b.addEventListener('click',function(){document.getElementById('ttl').hidden=false;document.getElementById('ttlform').hidden=true})});
+document.querySelectorAll('.sc').forEach(function(b){b.addEventListener('click',function(){document.querySelectorAll('.sc').forEach(function(x){x.setAttribute('aria-selected',x===b)})});b.addEventListener('dblclick',function(){document.getElementById('dlg-secname').classList.add('open')})});
+</script>
 </body>
 </html>

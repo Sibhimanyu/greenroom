@@ -31,6 +31,17 @@ body{background:linear-gradient(180deg,#fff,var(--sand) 520px)}
   .photo{aspect-ratio:16/10;border-radius:26px}
   .jf .code input{height:54px;font-size:24px}
 }
+.scanner{width:min(520px,100%)}
+.cam{position:relative;aspect-ratio:4/3;border-radius:22px;overflow:hidden;background:var(--ink);display:grid;place-items:center}
+.cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.45;filter:blur(2px) saturate(.6)}
+.finder{position:relative;width:58%;aspect-ratio:1}
+.finder i{position:absolute;width:30%;height:30%;border:4px solid var(--lime);border-radius:4px}
+.finder i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0;border-top-left-radius:18px}
+.finder i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0;border-top-right-radius:18px}
+.finder i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0;border-bottom-left-radius:18px}
+.finder i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0;border-bottom-right-radius:18px}
+.scanmsg{margin-top:14px;font-size:15px;text-align:center;color:var(--ink-2)}
+@media(max-width:760px){.cam{aspect-ratio:3/4;border-radius:18px}}
 </style>
 </head>
 <body>
@@ -56,10 +67,18 @@ body{background:linear-gradient(180deg,#fff,var(--sand) 520px)}
     <div class="field"><label for="nm">Your name <span style="font-weight:500;color:var(--mute)">optional</span></label><input id="nm" class="input" maxlength="40" placeholder="So the speaker knows who asked" value="Neha" autocomplete="name"></div>
     <button class="btn primary wide" style="margin-top:16px" type="submit">Join</button>
     <div class="or">or</div>
-    <button class="btn wide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-qr"/></svg>Scan QR code</button>
+    <button class="btn wide" type="button" data-open="scanner"><svg class="ic" aria-hidden="true"><use href="#i-qr"/></svg>Scan QR code</button>
     <p class="tiny" style="margin-top:10px;text-align:center">Shown only when this browser can use a camera.</p>
   </form>
 </main>
+<div class="scrim" id="scanner">
+  <div class="dialog scanner" role="dialog" aria-modal="true" aria-labelledby="scanH">
+    <div class="dh"><h2 class="h2" id="scanH">Scan a QR code</h2><button class="btn ghost icon sm" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="cam"><img src="img/p5-640.webp" srcset="img/p5-640.webp 640w, img/p5.webp 1200w" sizes="(max-width:760px) 100vw, 60vw" width="1200" height="674" decoding="async" loading="lazy" alt=""><div class="finder" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
+    <p class="scanmsg" role="status">Point the camera at the QR code on the screen.</p>
+    <div class="df"><button class="btn" type="button" data-close>Cancel</button></div>
+  </div>
+</div>
 <footer class="foot"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></footer>
 <div class="mockbar" aria-label="Mock navigation">Ask a question · joining<a href="ask.html">In the room</a><a href="phone.html#ask-join">See it on a phone</a><a href="index.html">All mocks</a></div>
 </body>

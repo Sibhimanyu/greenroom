@@ -592,6 +592,9 @@ final class CoHostService: ObservableObject {
         case .reactions:
             requestReactionsPull()
             return
+        case .invites:
+            Task { await CrewInviteClient.shared.refresh() }
+            return
         case .reactionSet(let chosen):
             reactionStore.use(folder: feed?.coordinator.sessionFolder)
             reactionStore.set(chosen)
@@ -627,7 +630,7 @@ final class CoHostService: ObservableObject {
             Task { [weak self] in await self?.refreshListing(generation: mine) }
         case .action(let incoming):
             enqueue(incoming, generation: mine)
-        case .record, .reactions, .reactionSet, .slot, .other: break   // a crew rename (C10) arrives as .other with a title
+        case .record, .reactions, .reactionSet, .slot, .invites, .other: break   // a crew rename (C10) arrives as .other with a title
         }
     }
 

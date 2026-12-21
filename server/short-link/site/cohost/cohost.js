@@ -120,7 +120,7 @@
       for (const k of Object.keys(hk)) { if (k === "toast") continue; const f = hk[k]; hk[k] = (...a) => { lastEvt = Date.now(); return f(...a); }; }
       lastEvt = Date.now(); watchdogStart();
       demo.start(hk);
-      if (INV_DEMO) setTimeout(() => openInvite(INV_DEMO === "presenter" ? "presenter" : undefined), 600);
+      if (INV_DEMO && !/nodialog/.test(location.hash)) setTimeout(() => openInvite(INV_DEMO === "presenter" ? "presenter" : undefined), 600);
       setTimeout(() => { catchUp(); flushOutbox(); }, 0);
     };
     document.body.appendChild(sc);
@@ -329,7 +329,7 @@
       };
       const on = (name, fn) => es.addEventListener(name, (ev) => { if (gen !== streamGen) return; lastEvt = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } fn(m); });
       on("ping", () => {}); on("room", onRoom); on("state", (m) => onState(m.rev, m.state)); on("preview", (m) => onPreview(m.n)); on("cohosts", (m) => onCohosts(m.cohosts));
-      on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("live", (m) => m && onLive(m.key, m.value, m.at)); on("mac", onMac); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason, ownerMe()); endScreen(b.title, b.text, false); });
+      on("dm", onDm); on("question", onQuestion); on("slot", onSlot); on("presence", onPresence); on("title", onTitle); on("reactions", onReactions); on("reactionSet", onReactionSet); on("record", (m) => onRecord(m && m.record)); on("live", (m) => m && onLive(m.key, m.value, m.at)); on("mac", onMac); on("invites", () => loadPlanInvites(true)); on("levels", (m) => onLevels(m.levels)); on("ack", onAck); on("bye", (m) => { const b = R.byeMessage(m && m.reason, ownerMe()); endScreen(b.title, b.text, false); });
     }
     clearInterval(pollTimer);
     pollTimer = setInterval(() => { if (gen === streamGen && !esOpen) poll(gen); }, 1000);
@@ -979,8 +979,7 @@
   // I44: "Invite a presenter" under the presenter card, and the presenter invites (email and state). Owner and operators only.
   function presenterInviteHtml() {
     if (!canInvitePresenter()) return "";
-    return '<button type="button" class="btn block" style="margin-top:8px" data-local="invitePresenter">' + ic("plus", "sm") + "Invite a presenter</button>" +
-      (presInvites.length ? '<ul class="presinv" aria-label="Invited presenters">' + presInvites.map((i) => '<li><b>' + esc(i.email) + "</b><span>" + esc(R.presenterInviteWords(i)) + "</span></li>").join("") + "</ul>" : "");
+    return '<button type="button" class="btn block" style="margin-top:8px" data-local="invitePresenter">' + ic("plus", "sm") + 'Invite a presenter</button><div class="invmount" data-kind="presenter" aria-label="Invited presenters"></div>';
   }
   const crewHere = () => 1 + R.invitedOnly(cohosts).length;   // the owner's web console is the host, not one more person
 
@@ -1279,7 +1278,7 @@
       const row = (id, name, role, me, owner, avName) => '<div class="tr"><div class="who">' + av(avName || name, role) + '<div style="min-width:0"><b>' + esc(name) + '</b></div></div><div class="c c-role"><span class="badge ' + (role === "host" || owner ? "host" : "") + '">' + (owner ? "Owner" : R.roleLabel(role)) + "</span>" + (me && !owner ? ' <span class="badge you">You</span>' : "") + '</div><div class="c c-msg" style="text-align:right">' + (me || owner ? "" : '<button type="button" class="btn sm" data-local="dmopen" data-val="' + esc(id) + '">' + ic("messages", "sm") + "Message</button>") + "</div></div>";
       const crewList = R.invitedOnly(cohosts), ops = crewList.filter((c) => R.roleOf(c.role) === "operator").length, mods = crewList.length - ops;
       return '<div class="page-h"><div><h2>Crew</h2><p>' + crewHere() + " here: host, " + ops + " operator" + (ops === 1 ? "" : "s") + ", " + mods + " moderator" + (mods === 1 ? "" : "s") + '</p></div>' + (inviteRoles().length ? '<button type="button" class="b pri" data-local="invite">' + ic("plus", "sm") + "Invite</button>" : "") + '</div>' +
-        '<div class="seats"><div class="seat"><b>' + ops + "/" + R.SEATS.operator + "</b><span>Operators<br>run the show</span></div><div class=\"seat\"><b>" + mods + "</b><span>Moderators<br>look after questions</span></div><div class=\"seat\"><b>1</b><span>Host " + esc(st.hostName || "") + "<br>on the Mac</span></div></div>" +
+        '<div class="invmount" data-kind="crew" aria-label="Pending invites"></div>' + '<div class="seats"><div class="seat"><b>' + ops + "/" + R.SEATS.operator + "</b><span>Operators<br>run the show</span></div><div class=\"seat\"><b>" + mods + "</b><span>Moderators<br>look after questions</span></div><div class=\"seat\"><b>1</b><span>Host " + esc(st.hostName || "") + "<br>on the Mac</span></div></div>" +
         '<div class="table tr3" role="table"><div class="tr th" role="row"><div>Name</div><div>Role</div><div></div></div>' + row(R.HOST_ID, st.hostName || "Host", "host", false) + cohosts.map((c) => row(c.id, c.label || c.name || "Crew", R.roleOf(c.role), c.id === myId, !!c.owner, c.name)).join("") + "</div>";
     },
     // ----- More (an operator's phone)
@@ -1516,7 +1515,8 @@
     });
     if (page === "messages" && dmPeer) { const th = root.querySelector('[data-sec="dmbody"]'); if (th && stickNext) th.scrollTop = th.scrollHeight; }
     root.classList.toggle("is-mod", isMod());
-    if (page === "stage") loadPresInvites();
+    if (page === "stage" || page === "crew") loadPlanInvites(false);
+    mountInvites();
     if (sheet) renderSheet(false);
     if (apOpen) apStatus();
     applyLevels(); dmSync(); stickNext = false;
@@ -1937,13 +1937,59 @@
   // console's own signed-in door (the owner: the library row; an operator: their invite), never with the Mac's key.
   const inviteRoles = () => (INV_DEMO ? (INV_DEMO === "operator" ? ["moderator"] : INV_DEMO === "crew" ? ["operator", "moderator"] : []) : GATE_DEMO ? [] : ownerOpen && ownerLib ? R.inviteRoles(null, true) : inviteId ? R.inviteRoles(myRole(), false) : []);
   const canInvitePresenter = () => INV_DEMO === "presenter" || !INV_DEMO && !GATE_DEMO && ((ownerOpen && !!ownerLib) || !!inviteId) && R.presenterInviteAllowed(ownerOpen ? null : myRole(), ownerOpen && !!ownerLib);
-  let presInvites = [], presInvitesFor = null;   // the plan's presenter invites, for the Stage page (read through the same signed-in door)
-  async function loadPresInvites() {
-    if (!canInvitePresenter()) return;
-    const key = ownerOpen ? "o" + ownerLib : "i" + inviteId; if (presInvitesFor === key) return; presInvitesFor = key;
-    const pid = await invitePlanId(); if (typeof pid !== "string") { presInvitesFor = null; return; }
-    const r = await (await loadSignin()).api("/api/plans/" + enc(pid), "GET");
-    if (r.status === 200 && r.body && r.body.plan) { presInvites = R.presenterInvites(r.body.plan.invites); update(true); } else presInvitesFor = null;
+  // The plan's invites, ONE list for every console (crew-invites.md I46): the server is the source. Read when the Crew or Stage page opens, whenever the crew stream
+  // says "invites" (anyone invited, resent, withdrew or joined), and every 20 s as a safety. An operator sees all of them, and may act on the ones they sent (`mine`).
+  const canSeeInvites = () => canInvitePresenter() || inviteRoles().length > 0;
+  let planInvites = [], planInvitesFor = null, planInvitesBusy = false, planInvitesAt = 0;
+  const demoInvites = () => { const n = Date.now(); return [
+    { id: "d1", email: "ravi.menon@zoho.com", role: "moderator", state: "pending", mail: "sent", sentAt: n - 5 * 60000, by: "Meera Iyer", mine: false },
+    { id: "d2", email: "asha@greenroom.example", role: "operator", state: "pending", mail: "needs_mail", sentAt: 0, by: "You", mine: true },
+    { id: "d3", email: "lee.park@zoho.com", role: "presenter", state: "pending", mail: "sent", sentAt: n - 2 * 3600000, by: "You", mine: true },
+    { id: "d4", email: "sam.ortiz@zoho.com", role: "moderator", state: "joined", mail: "sent", sentAt: n - 26 * 3600000, by: "You", mine: true }]; };
+  async function loadPlanInvites(force) {
+    if (!canSeeInvites() || planInvitesBusy) return;
+    const key = INV_DEMO ? "demo" : ownerOpen ? "o" + ownerLib : "i" + inviteId;
+    if (!force && planInvitesFor === key) return;
+    planInvitesFor = key; planInvitesBusy = true;
+    try {
+      if (INV_DEMO) { planInvites = demoInvites(); await loadInviteUI(); update(true); return; }
+      const pid = await invitePlanId(); if (typeof pid !== "string") { planInvitesFor = null; return; }
+      const r = await (await loadSignin()).api("/api/plans/" + enc(pid), "GET");
+      if (r.status === 200 && r.body && r.body.plan) { planInvites = r.body.plan.invites || []; planInvitesAt = Date.now(); await loadInviteUI(); update(true); } else planInvitesFor = null;
+    } finally { planInvitesBusy = false; }
+  }
+  setInterval(() => { if (!document.hidden && planInvitesFor && (page === "crew" || page === "stage")) loadPlanInvites(true); }, 20000);
+  let iuLoad = null;
+  function loadInviteUI() {
+    if (window.GreenroomInviteUI && window.GreenroomInviteUI.inviteRows) return Promise.resolve();
+    if (iuLoad) return iuLoad;
+    const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/shared/invite-ui.css?t=" + Date.now(); document.head.appendChild(l);
+    iuLoad = new Promise((ok) => { const x = document.createElement("script"); x.src = "/shared/invite-ui.js?t=" + Date.now(); x.onload = ok; x.onerror = ok; document.body.appendChild(x); });
+    return iuLoad;
+  }
+  const BTN = { base: "b", primary: "pri", ghost: "ghost", small: "sm", danger: "dng" };
+  // Fills the `.invmount` boxes the pages leave (Crew: pending crew invites; Stage: the presenters). Only when the list changed, never over an open "Withdraw?" or a "Sent again".
+  function mountInvites() {
+    const IU = window.GreenroomInviteUI; if (!IU || !IU.inviteRows) return;
+    document.querySelectorAll("#console .invmount").forEach((m) => {
+      const kind = m.dataset.kind, list = planInvites.filter((i) => (kind === "presenter" ? i.role === "presenter" : i.role !== "presenter"));
+      const sig = JSON.stringify([kind, list, ownerOpen, Math.floor(Date.now() / 60000)]);
+      if (m._sig === sig || m.querySelector(".iu-ask, .iu-acts .done, .iu-say:not(:empty)")) return;
+      m._sig = sig; m.replaceChildren();
+      if (!list.length || (kind === "crew" && !list.some((i) => i.state === "pending" || i.state === "expired"))) return;
+      m.append(IU.inviteRows({
+        invites: list, only: kind === "crew" ? "pending" : "", buttons: BTN, onChange: () => loadPlanInvites(true),
+        canAct: (i) => ownerOpen || i.mine !== false,
+        resend: async (i) => {
+          if (INV_DEMO) return { status: 200, body: { invite: { mail: "sent" } } };
+          const Si = await loadSignin(), pid = await invitePlanId();
+          const r = await Si.api("/api/plans/" + enc(pid) + "/invites/" + enc(i.id) + "/resend", "POST", {});
+          if (r.status === 200 && r.body.invite.mail !== "sent" && r.body.invite.link) { try { await navigator.clipboard.writeText(r.body.invite.link); toast("Email not sent. The new link is copied."); } catch (_) { /* the dialog's Copy link is the way */ } }
+          return r;
+        },
+        revoke: async (i) => { if (INV_DEMO) { planInvites = planInvites.filter((x) => x.id !== i.id); return { status: 200, body: {} }; } const Si = await loadSignin(), pid = await invitePlanId(); return Si.api("/api/plans/" + enc(pid) + "/invites/" + enc(i.id) + "/revoke", "POST", {}); },
+      }));
+    });
   }
   let invitePlan = null;   // {id}: the plan this console invites to
   async function invitePlanId() {
@@ -1969,60 +2015,27 @@
   async function openInvite(kind) {
     const presenter = kind === "presenter", roles = presenter ? (canInvitePresenter() ? ["presenter"] : []) : inviteRoles(); if (!roles.length || $("inviteW")) return;
     const from = document.activeElement;
-    await loadPeopleField(); if ($("inviteW")) return;
-    const Si = await loadSignin(), E = Si.el;
+    await Promise.all([loadPeopleField(), loadInviteUI()]); if ($("inviteW")) return;
+    const Si = await loadSignin();
     const w = document.createElement("div"); w.id = "inviteW"; w.className = "holdw";
-    w.innerHTML = '<div class="holdbg" data-local="inviteclose"></div><form class="holdp invp" role="dialog" aria-modal="true" aria-labelledby="invT" tabindex="-1" novalidate>' +
-      '<h2 class="holdh" id="invT">' + (presenter ? "Invite a presenter" : "Invite crew") + '</h2>' +
-      '<div class="invf"><label class="invlab" for="invE">Person</label><div id="invSlot"></div></div>' +
-      (presenter ? "" : '<div class="invf"><span class="invlab" id="invRL">Role</span><div class="invseg" role="radiogroup" aria-labelledby="invRL">' + roles.map((x) => '<button type="button" role="radio" class="invopt" data-role="' + x + '" aria-checked="false">' + R.INVITE_ROLE_NAME[x] + "</button>").join("") + "</div></div>") +
-      '<p class="invhelp" id="invH"></p>' +
-      '<label class="invchk"><input type="checkbox" id="invS" checked> Email them the link</label>' +
-      '<p class="msg" id="invM" role="status" aria-live="polite"></p><div id="invRes" class="invres" hidden></div>' +
-      '<div class="invbtns"><button type="button" class="b ghost" data-local="inviteclose">Cancel</button><button type="submit" class="b pri" id="invGo">Send invite</button></div></form>';
+    w.innerHTML = '<div class="holdbg" data-local="inviteclose"></div><div class="holdp invp" role="dialog" aria-modal="true" aria-labelledby="invT" tabindex="-1"><h2 class="holdh" id="invT">' + (presenter ? "Invite a presenter" : "Invite crew") + '</h2><div id="invBody"></div></div>';
     document.body.append(w); $("main").inert = true;
-    let role = presenter ? "presenter" : R.inviteDefaultRole(roles), field = null, input = null;
-    const sayHelp = () => { $("invH").textContent = R.inviteRoleHelp(role); w.querySelectorAll(".invopt").forEach((b) => b.setAttribute("aria-checked", b.dataset.role === role ? "true" : "false")); };
-    sayHelp();
-    w.querySelectorAll(".invopt").forEach((b) => b.addEventListener("click", () => { role = b.dataset.role; sayHelp(); }));
-    if (window.GreenroomPeopleField) {
-      field = window.GreenroomPeopleField.create({ id: "invE", label: "Person", placeholder: "Add people by name or email" }); input = field.input;
-      $("invSlot").append(field.root);
-    } else {   // the picker could not load: a typed address still works
-      input = E("input", { class: "field", id: "invE", type: "email", autocomplete: "off", placeholder: "name@example.com" }); $("invSlot").append(input);
-    }
     const close = () => { w.remove(); $("main").inert = !!(apOpen || sheet || hc); if (from && from.focus) from.focus({ preventScroll: true }); };
+    const f = window.GreenroomInviteUI.inviteForm({
+      id: "inv", roles, buttons: BTN, onCancel: close,
+      copy: async (t) => { await navigator.clipboard.writeText(t); toast("Link copied"); },
+      send: async (email, role, wanted) => {
+        if (INV_DEMO) return { status: 200, body: { invite: { email, role, link: "https://greenroom.catalystappsail.in/join/#i=demo", mail: wanted ? "sent" : "none" } } };
+        const pid = await invitePlanId();
+        if (typeof pid !== "string") return { status: 0, body: { error: pid.error } };
+        return Si.api("/api/plans/" + enc(pid) + "/invites", "POST", { email, role, send: wanted });
+      },
+      onSent: () => { loadPlanInvites(true); },
+    });
+    $("invBody").append(f.form);
     w.addEventListener("click", (e) => { if (e.target.closest('[data-local="inviteclose"]')) close(); });
     w.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } });
-    const msg = $("invM"), go = $("invGo"), res = $("invRes");
-    w.querySelector("form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = (field ? field.value() : input.value).trim(), wanted = $("invS").checked;
-      if (!email) { msg.textContent = "Type a name or an email address."; msg.className = "msg err"; input.focus(); return; }
-      go.disabled = true; msg.textContent = "Sending\u2026"; msg.className = "msg"; res.hidden = true;
-      let r;
-      if (INV_DEMO) r = { status: 200, body: { invite: { email, role, link: "https://greenroom.catalystappsail.in/join/#i=demo", mail: wanted ? "sent" : "none" } } };
-      else {
-        const pid = await invitePlanId();
-        if (typeof pid !== "string") { go.disabled = false; msg.textContent = pid.error; msg.className = "msg err"; return; }
-        r = await Si.api("/api/plans/" + enc(pid) + "/invites", "POST", { email, role, send: wanted });
-      }
-      go.disabled = false;
-      if (r.status !== 200 || !r.body || !r.body.invite) { msg.textContent = (r.body && r.body.error) || "Couldn\u2019t invite. Try again."; msg.className = "msg err"; return; }
-      const i = r.body.invite, out = R.inviteResult(i, wanted);
-      msg.textContent = out.text; msg.className = "msg" + (out.ok ? " ok" : " warn");
-      res.replaceChildren();
-      if (!out.ok && i.link) {   // not emailed: the link is the way to still get them in
-        const link = E("input", { class: "field mono", readonly: true, value: i.link, "aria-label": "Invite link" });
-        const cp = E("button", { type: "button", class: "b" }, "Copy link");
-        cp.addEventListener("click", async () => { try { await navigator.clipboard.writeText(i.link); toast("Link copied"); } catch (_) { link.select(); } });
-        res.append(link, cp); res.hidden = false;
-      }
-      if (field) field.clear(); else input.value = "";
-      input.focus();
-      if (presenter) { presInvitesFor = null; loadPresInvites(); }
-    });
-    setTimeout(() => input.focus(), 0);
+    setTimeout(() => f.focus(), 0);
   }
 
   function openConfirm(key) {

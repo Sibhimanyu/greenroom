@@ -562,3 +562,18 @@ test('restart: open says created, a room made after a restart starts its numbers
   const ev = (await call2('GET', `/${c.code}/host/actions`, { headers: c.host, query: { after: String(Math.max(...before)) } })).body.events;
   assert.ok(ev.length > 0 && ev.every((e) => e.seq > Math.max(...before)));
 });
+
+test('I46 invitesChanged: the crew stream and the Mac host stream both hear "invites"; a stranger key hears nothing', async () => {
+  const c = await setup();
+  const a = await joined(c, 'A');
+  const key = require('../appsail/ledger-rules').sessionKey(c.store.sessions[c.code] || c.store.sessions[c.audienceCode]);
+  const crew = fakeRes(), mac = fakeRes();
+  c.cohost.subscribe(crew, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  c.cohost.subscribe(mac, (await c.call('GET', `/${c.code}/host/stream`, { headers: c.host })).stream, { ip: '9.9.9.9' });
+  assert.doesNotMatch(crew.text(), /event: invites/);
+  c.cohost.invitesChanged('zzzzzzzz');
+  assert.doesNotMatch(crew.text(), /event: invites/);
+  c.cohost.invitesChanged(key);
+  assert.match(crew.text(), /event: invites\ndata: {"at":\d+}/);
+  assert.match(mac.text(), /"type":"invites"/);
+});

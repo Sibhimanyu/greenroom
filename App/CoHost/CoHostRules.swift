@@ -203,6 +203,8 @@ enum CoHostRules {
             case reactionSet(ReactionsRules.ChosenSet)
             /// Who put the question and the join card on the room screen, and the last things anyone did (a nudge: seq 0).
             case slot(CoHostConcurrency.SlotInfo)
+            /// The invite list changed (anyone invited, resent, withdrew or joined; a nudge: seq 0): read the plan again.
+            case invites
             case other
         }
         var seq: Int
@@ -267,6 +269,7 @@ enum CoHostRules {
         case "watching": payload = .watching(max(0, int(d["count"]) ?? 0))
         case "record": payload = .record
         case "reactions": payload = .reactions
+        case "invites": payload = .invites
         case "slot": payload = .slot(CoHostConcurrency.decodeSlot(d))
         case "reactionSet": payload = ReactionsRules.decodeSet(d).map { .reactionSet($0) } ?? .other
         case "action":

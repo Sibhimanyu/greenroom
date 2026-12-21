@@ -128,23 +128,32 @@ const isOperatorInvite = (row, user, plan) => !!row && row.role === 'operator' &
   && row.state !== 'revoked' && row.state !== 'expired' && (!plan || plan.state !== 'live' || row.state === 'joined');
 const isPlanner = (plan, user) => !!plan && String(plan.owner_id) === String(user && user.userId);
 
+// I45: one resend a minute per invite. Seconds still to wait (0 = go ahead). Only a mail that really left starts the clock (`sent_at`).
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const resendWait = (row, now) => {
+  const at = num(row && row.sent_at);
+  return at > 0 && now - at < RESEND_COOLDOWN_MS ? Math.max(1, Math.ceil((at + RESEND_COOLDOWN_MS - now) / 1000)) : 0;
+};
+
 const mailState = (v) => (v === 'sent' || v === 'failed' || v === 'needs_mail' ? v : 'not_set_up');
 // What a route says about one invite. `live` (a plan that is running) adds the state words the Mac shows ("joined").
-function publicInvite(row, { link = null, mailFrom = '' } = {}) {
+function publicInvite(row, { link = null, mailFrom = '', by = '' } = {}) {
   return {
     id: String(row.id), email: row.email, role: row.role,
     state: row.state === 'joined' || row.state === 'revoked' || row.state === 'expired' ? row.state : 'pending',
     mail: mailState(row.mail_state),
     ...(mailFrom && row.mail_state === 'sent' ? { mailFrom } : {}),
+    ...(by ? { by: String(by).slice(0, 80) } : {}),   // I46: who sent it ("by Ravi")
+    ...(num(row.sent_at) > 0 ? { sentAt: num(row.sent_at) } : {}),   // I45: when the email last went out ("sent 5 min ago")
     ...(link ? { link } : {}),
   };
 }
-function publicPlan(plan, invites = [], links = {}) {
+function publicPlan(plan, invites = [], links = {}, names = {}) {
   return {
     id: String(plan.id), title: plan.title, plannedAt: num(plan.planned_at), state: plan.state,
     ...(plan.session_code ? { sessionCode: plan.session_code } : {}),
     host: plan.host_email ? { email: plan.host_email, name: plan.host_name || '' } : null,   // I34
-    invites: invites.map((r) => publicInvite(r, { link: links[String(r.id)] || null })),
+    invites: invites.map((r) => publicInvite(r, { link: links[String(r.id)] || null, by: names[String(r.invited_by)] || '' })),
   };
 }
 
@@ -192,5 +201,5 @@ function hostMailFor({ plannerName, title, plannedAt, link }) {
 module.exports = {
   DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_PLANS, MAX_INVITES, ROLES, PLAN_STATES, ID_RE, EMAIL_RE,
   cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, expiresAt, stateFor, canStart, canCancel,
-  joinDecision, cleanHost, isHost, isPlanner, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText,
+  joinDecision, cleanHost, isHost, isPlanner, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText, RESEND_COOLDOWN_MS, resendWait,
 };

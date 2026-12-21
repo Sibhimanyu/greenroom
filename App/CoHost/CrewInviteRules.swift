@@ -29,6 +29,9 @@ enum CrewInviteRules {
         var name: String?
         /// The address the email left from, when it went out from the inviter's own Zoho Mail (shown only in the answer to the invite).
         var mailFrom: String? = nil
+        /// When the email last left (the service's `sentAt`), and who sent the invite ("by Ravi"). Both only when the service said.
+        var sentAt: Date? = nil
+        var by: String? = nil
     }
 
     struct Plan: Equatable, Identifiable {
@@ -133,7 +136,8 @@ enum CrewInviteRules {
         guard let id = string(o["id"]), let email = string(o["email"]) else { return nil }
         let role = normalizedRole(string(o["role"]))
         return Invite(id: id, email: email, role: role, state: string(o["state"]) ?? "pending",
-                      mail: string(o["mail"] ?? o["mailState"] ?? o["mail_state"]), link: string(o["link"]), name: string(o["name"]), mailFrom: string(o["mailFrom"]))
+                      mail: string(o["mail"] ?? o["mailState"] ?? o["mail_state"]), link: string(o["link"]), name: string(o["name"]), mailFrom: string(o["mailFrom"]),
+                      sentAt: date(o["sentAt"]), by: string(o["by"]))
     }
 
     /// A plan the account hosts but did not plan: `{id, title, plannedAt, state, ownerName, invites, canStart}`.
@@ -279,16 +283,16 @@ enum CrewInviteRules {
     static let presenterInviteTitle = "Invite a presenter"
     static let presenterInviteHelp = "Email someone a link to present their screen. They are not crew: they open the presenter page and you do not have to let them in."
     static let presenterSheetTitle = "Invite a presenter"
-    static let presenterEmailsLabel = "Email"
+    static let presenterEmailsLabel = "Person"
     static let presenterSendTitle = "Send invite"
     static let nobodyPresenterInvited = "No presenter is invited yet."
     static let crewHeader = "Crew"
     static let presentersHeader = "Presenters"
-    static let emailsLabel = "Emails"
+    static let emailsLabel = "Person"
     static let emailsPlaceholder = "meera@zoho.com, ravi@zoho.com"
     static let emailsHint = "Separate with commas, spaces or new lines."
-    static let roleLabel = "They join as"
-    static let sendTitle = "Send invites"
+    static let roleLabel = "Role"
+    static let sendTitle = "Send invite"
     static let signedOutLine = "Sign in to invite people"
     static let signedOutHelp = "Invites belong to your Greenroom account, so the link can say who invited them."
     static let signInTitle = "Sign in"
@@ -298,6 +302,18 @@ enum CrewInviteRules {
     static let resendTitle = "Resend"
     static let revokeTitle = "Revoke"
     static let doneTitle = "Done"
+    static let cancelTitle = "Cancel"
+    static let sentAgainTitle = "Sent again"
+    static let revokeAsk = "Withdraw this invite?"
+    static let revokeKeepTitle = "Keep"
+    static let revokeConfirmTitle = "Withdraw"
+    /// A resend is allowed once a minute per invite (the service says so with a 429; this is the Mac\u{2019}s own pre-check).
+    static let resendCooldown: TimeInterval = 60
+    static func resendWait(_ i: Invite, now: Date) -> Int {
+        guard let at = i.sentAt else { return 0 }
+        let left = resendCooldown - now.timeIntervalSince(at)
+        return left > 0 ? Int(left.rounded(.up)) : 0
+    }
     static let linkGoneLine = "The link is shown once. Resend makes a new one."
     static let couldNotReach = "Couldn\u{2019}t reach Greenroom. Try again."
     static let didNotGoThrough = "That didn\u{2019}t go through. Try again."
@@ -325,13 +341,36 @@ enum CrewInviteRules {
         case "expired": return "Expired"
         default:
             switch i.mail {
-            case "sent": return "Sent"
-            case "not_set_up": return "Email not set up"
-            case "needs_mail": return "Email not sent"
-            case "failed": return "Email did not send"
-            default: return "Invited"
+            case "not_set_up", "needs_mail", "failed": return "Email not sent"
+            default: return "Invited \u{00B7} not joined yet"
             }
         }
+    }
+
+    /// The service's own sentence for a refused call (`{error}`), or nil.
+    static func errorText(_ data: Data) -> String? {
+        (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// "5 min ago", "2 hours ago", "3 days ago", "just now" (the same words as the web console).
+    static func ago(_ at: Date, now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(at)))
+        if s < 45 { return "just now" }
+        let m = Int((Double(s) / 60).rounded()); if m < 60 { return "\(m) min ago" }
+        let h = Int((Double(m) / 60).rounded()); if h < 24 { return h == 1 ? "1 hour ago" : "\(h) hours ago" }
+        let d = Int((Double(h) / 24).rounded()); return d == 1 ? "1 day ago" : "\(d) days ago"
+    }
+    /// "sent 5 min ago \u{00B7} by Ravi"; nil when the service said neither.
+    static func sentLine(_ i: Invite, now: Date) -> String? {
+        let parts = [i.sentAt.map { "sent " + ago($0, now: now) }, (i.by ?? "").isEmpty ? nil : "by " + (i.by ?? "")].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+    }
+    /// After Send, for one person: the same two sentences as the web dialog.
+    static func sendResult(_ added: [Invite], failed: Int, wanted: Bool = true) -> String? {
+        guard added.count == 1, failed == 0, let i = added.first else { return nil }
+        if i.mail == "sent" { return "Invite sent to \(i.email)" }
+        let why = i.mail == "failed" ? "the email did not go out" : i.mail == "needs_mail" ? "your Zoho Mail is not allowed yet" : "email is not set up on this server"
+        return "Invite added. Email not sent: \(why)"
     }
 
     /// Whether the state asks the host to hand the link over themselves.

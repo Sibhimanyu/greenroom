@@ -71,7 +71,7 @@ struct CrewInviteLiveSheet: View {
         }
         guard let plan else { return }
         let added = await client.invite(emails, role: forPresenter ? CrewInviteRules.rolePresenter : role, to: plan.id)
-        notice = CrewInviteRules.sentSummary(sent: added.invites.filter { $0.mail == "sent" }.count,
+        notice = CrewInviteRules.sendResult(added.invites, failed: added.failed.count) ?? CrewInviteRules.sentSummary(sent: added.invites.filter { $0.mail == "sent" }.count,
                                              handOver: added.invites.filter(CrewInviteRules.needsHandOver).count, failed: added.failed.count,
                                              from: CrewInviteRules.sentFromLine(added.invites))
     }
@@ -204,7 +204,7 @@ struct PlanSessionLiveSheet: View {
         guard let id = savedID else { return }
         busy = true; defer { busy = false }
         let added = await client.invite(emails, role: role, to: id)
-        notice = CrewInviteRules.sentSummary(sent: added.invites.filter { $0.mail == "sent" }.count,
+        notice = CrewInviteRules.sendResult(added.invites, failed: added.failed.count) ?? CrewInviteRules.sentSummary(sent: added.invites.filter { $0.mail == "sent" }.count,
                                              handOver: added.invites.filter(CrewInviteRules.needsHandOver).count, failed: added.failed.count,
                                              from: CrewInviteRules.sentFromLine(added.invites))
     }

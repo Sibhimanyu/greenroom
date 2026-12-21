@@ -114,7 +114,8 @@ test('P13 every web email box uses the component, and each page loads it', () =>
   assert.match(read('app/session/session.js'), /GreenroomPeopleField\.create\(\{ label: "Add people by name or email"[^)]*multi: true/, 'the share dialog (also the onward and the section share)');
   const planned = read('app/planned/planned.js');
   assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ph"/, 'the host');
-  assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ie"/, 'the invite');
+  assert.match(planned, /GreenroomInviteUI|IU\.inviteForm/, 'the invite dialog is the shared one');
+  assert.match(read('shared/invite-ui.js'), /GreenroomPeopleField\.create\(\{ id: id \+ "E"/, 'the shared invite dialog uses the picker');
   assert.match(read('app/session/sections.js'), /GreenroomPeopleField\.create\(\{ label: "Email"/, 'the section assignee');
   for (const page of ['app/session', 'app/planned']) {
     const html = read(page + '/index.html');

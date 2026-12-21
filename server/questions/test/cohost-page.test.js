@@ -1060,13 +1060,19 @@ assert.match(R.inviteMailResult({ mail: 'sent', email: 'a@b.c' }, true), /Email 
   assert.match(R.inviteMailResult({ mail: 'failed', email: 'a@b.c' }, true), /did not go out/);
 });
 
-test('the invite dialog uses the shared people picker, a segmented role and plain labels (source check)', () => {
+test('the invite dialog is the shared one: picker, a segmented role, plain labels, Cancel and Send invite (source check, I47)', () => {
   const fs = require('fs'), path = require('path');
-  const src = fs.readFileSync(path.join(__dirname, '../../short-link/site/cohost/cohost.js'), 'utf8');
+  const site = path.join(__dirname, '../../short-link/site');
+  const src = fs.readFileSync(path.join(site, 'cohost/cohost.js'), 'utf8');
   const i = src.indexOf('async function openInvite'), body = src.slice(i, src.indexOf('function openConfirm', i));
-  assert.match(body, /GreenroomPeopleField\.create/);
-  assert.match(body, /role="radiogroup"/);
-  assert.doesNotMatch(body, /<select|>Email<|>Done</);
-  assert.match(body, />Cancel</);
-  assert.match(body, /Send invite/);
+  assert.match(body, /GreenroomInviteUI\.inviteForm/);
+  const ui = fs.readFileSync(path.join(site, 'shared/invite-ui.js'), 'utf8');
+  assert.match(ui, /GreenroomPeopleField\.create/);
+  assert.match(ui, /role: "radiogroup"/);
+  assert.doesNotMatch(ui, /<select|"select"|>Email<|"Done"/);
+  assert.match(ui, /"Cancel"/);
+  assert.match(ui, /"Send invite"/);
+  assert.match(ui, /"Email them the link"|Email them the link/);
+  // the Scheduled page builds the very same form
+  assert.match(fs.readFileSync(path.join(site, 'app/planned/planned.js'), 'utf8'), /IU\.inviteForm/);
 });

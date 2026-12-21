@@ -277,7 +277,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // Hands a message to this process's streams.
   function deliverTo(room, msg) {
-    if (msg.type === 'record') publishRecord(room, msg.event);
+    if (msg.type === 'invites') { send(room, 'invites', { at: msg.at }); hostNudge(room, 'invites', {}, msg.at); }   // I46: the invite list changed, read it again
+    else if (msg.type === 'record') publishRecord(room, msg.event);
     else if (msg.type === 'live') publishLive(room, msg.key, msg.value, msg.at);
   }
   // What the fan-out says reaches this process's streams (a message from another instance first goes into the ledger's memory).
@@ -286,7 +287,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (!room) return;
     const remote = !!(meta && meta.remote);
     if (msg.type === 'poke') { if (remote) ledger.refresh(key, room.store, { force: true }).catch(() => {}); return; }
-    if (remote) ledger.ingest(key, msg);
+    if (remote && msg.type !== 'invites') ledger.ingest(key, msg);
     deliverTo(room, msg);
   });
   const hostActor = (room) => ({ id: 'host', role: 'host', name: (room.state && room.state.state && typeof room.state.state.hostName === 'string' && room.state.state.hostName) || 'Host' });
@@ -1298,6 +1299,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // The room's code for a normal knock, when this session key is open here ('' when not).
   // LT24: 'live' | 'lost' | '' (no room of this key in memory): what a library row's Live is judged by.
   function liveOf(key) { const room = roomByKey.get(key); if (!room || room.expiresAt <= clock()) return ''; return room.hostLost ? 'lost' : 'live'; }
+  // I46: plans.js says an invite was made, sent again, withdrawn or joined: every crew stream and the Mac's host stream (any instance) read the list again.
+  function invitesChanged(key) { if (key) fanout.publish(key, { type: 'invites', at: clock() }); }
   function codeOfKey(key) { const room = roomByKey.get(key); return room && room.expiresAt > clock() ? room.code : ''; }
 
   // The crew of a room, live or just ended: [{id, name, role, userId?, email?}] (only signed-in people carry an email).
@@ -1332,7 +1335,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // A call with the host key that reached the stage side (stage.js): the Mac is there.
   function hostCall(code, now) { const r = rooms.get(R.normalizeCode(code)); if (r) touchHost(r, now); }
   function hostUpdate(code, blocked) { const room = rooms.get(R.normalizeCode(code)); if (room) send(room, 'room', { ...roomStateOf(room), hostUpdateRequired: blocked }); }
-  return { handle, subscribe, sweep, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

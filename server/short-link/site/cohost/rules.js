@@ -373,7 +373,7 @@
   // L11, the session owner's console from the web: the same person as the Mac host, an operator the 2-operator cap does not count.
   Rules.consoleLink = (hash) => { const m = /^#console=([0-9]{1,24})$/.exec(String(hash || "")); return m ? m[1] : null; };   // /cohost/#console=<library session id>
   // What a refused "Open console" says. The server's own words win when it sent some.
-  Rules.consoleRefusal = (status, body) => (status === 401 ? "Sign in to Greenroom on the web with the account that runs this session, then open the console from your Sessions list." : body && body.error ? String(body.error) : status === 0 ? "Couldn\u2019t reach Greenroom. Check your connection and try again." : "That did not work. Try again from your Sessions list.");
+  Rules.consoleRefusal = (status, body) => (body && body.error === "host_update_required" ? body.message : status === 401 ? "Sign in to Greenroom on the web with the account that runs this session, then open the console from your Sessions list." : body && body.error ? String(body.error) : status === 0 ? "Couldn\u2019t reach Greenroom. Check your connection and try again." : "That did not work. Try again from your Sessions list.");
   Rules.OWNER_YOU = "You (from the web)";
   Rules.ownerName = (c, myId) => (c && c.id === myId ? Rules.OWNER_YOU : String((c && (c.name || c.label)) || "Owner") + " (owner, from the web)");
   Rules.crewLabel = (c, myId) => (c && c.owner ? Rules.ownerName(c, myId) : String((c && (c.label || c.name)) || "Crew"));

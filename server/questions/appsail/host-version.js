@@ -35,7 +35,7 @@ function makeHostVersions() {
   async function blocked(store, session) {
     if (!session) return false;
     const key = sessionKey(session);
-    if (memory.has(key)) return memory.get(key);
+    if (memory.has(key)) { const value = memory.get(key); for (const c of [session.code, session.team_code]) if (c) codes.set(c, value); return value; }
     if (store.listSessionState) try {
       const rows = await store.listSessionState(key);
       const row = rows.filter(x => x.key === STATE).sort((a,b) => b.updated - a.updated)[0];

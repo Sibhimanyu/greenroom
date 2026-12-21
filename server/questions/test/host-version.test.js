@@ -17,7 +17,9 @@ test('old host state persists and a verified updated host clears it', async () =
   assert.equal(state.cached(session.team_code), true);
   assert.equal(await state.hostCall(store, session.code, 'wrong', false), false);
   state = makeHostVersions();
+  assert.equal(await state.blockedKey(store, "16"), true);
   assert.equal(await state.blocked(store, session), true);
+  assert.equal(state.cached(session.code), true);
   assert.equal((await state.hostCall(store, session.team_code, 'secret', false)).changed, true);
   assert.equal(await state.blocked(store, session), false);
   await state.hostCall(store, session.team_code, 'secret', false);

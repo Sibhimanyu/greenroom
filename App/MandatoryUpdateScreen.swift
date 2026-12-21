@@ -11,6 +11,7 @@ final class MandatoryUpdateScreen {
     private var observers: [NSObjectProtocol] = []
     private var existingWindows = Set<Int>()
     private var checking = false
+    private var allowingUpdaterWindows = false
     var isBlocking: Bool { window != nil }
 
     func start(update: @escaping () -> Void) {
@@ -35,6 +36,7 @@ final class MandatoryUpdateScreen {
         panel.contentView = NSHostingView(rootView: MandatoryUpdateView(update: { [weak self] in
             guard let self else { return }
             // Sparkle's own new windows remain usable while all existing app windows stay blocked.
+            self.allowingUpdaterWindows = true
             self.window?.level = .normal
             self.update?()
         }, quit: { NSApp.terminate(nil) }))
@@ -42,7 +44,7 @@ final class MandatoryUpdateScreen {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak self, weak panel] event in
             guard let self, let panel, self.window != nil else { return event }
             if event.window === panel { return event }
-            if let number = event.window?.windowNumber, !self.existingWindows.contains(number) { return event }
+            if self.allowingUpdaterWindows, let number = event.window?.windowNumber, !self.existingWindows.contains(number) { return event }
             return nil
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -60,6 +62,7 @@ final class MandatoryUpdateScreen {
               (response as? HTTPURLResponse)?.statusCode == 200 else { return }
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         window?.close(); window = nil
+        allowingUpdaterWindows = false
     }
 }
 

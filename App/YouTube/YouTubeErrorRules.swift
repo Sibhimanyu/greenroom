@@ -13,12 +13,13 @@ import Foundation
 
 /// A button under a YouTube problem.
 enum YouTubeAction: String, Equatable, CaseIterable {
-    case signIn, signInAnother, addChannel, openStudio, tryAgain, createChannel, openCloudConsole
+    case signIn, connect, reconnect, addChannel, openStudio, tryAgain, createChannel, openCloudConsole
 
     var title: String {
         switch self {
-        case .signIn: return "Sign in again"
-        case .signInAnother: return "Use another account"
+        case .signIn: return "Sign in to Greenroom"
+        case .connect: return "Connect YouTube"
+        case .reconnect: return "Reconnect YouTube"
         case .addChannel: return "Add a channel"
         case .openStudio: return "Upload in YouTube Studio"
         case .tryAgain: return "Try again"
@@ -34,9 +35,12 @@ struct YouTubeProblem: Equatable {
         case quotaUsedUp
         /// YouTube's own per-account limit on uploads.
         case accountUploadLimit
-        /// The refresh token was revoked, expired, or refused.
+        /// The account's YouTube connection ended or needs connecting again.
         case signInEnded
+        /// Nobody is signed in to Greenroom.
         case notSignedIn
+        /// Signed in to Greenroom, but no channel is connected.
+        case notConnected
         /// A token from before the scope widened.
         case needsPermission
         /// The Google account has no YouTube channel.
@@ -137,24 +141,29 @@ enum YouTubeErrorRules {
                 actions: [.openStudio])
         case .signInEnded:
             return YouTubeProblem(
-                kind: kind, title: "Your Google sign-in has ended",
-                detail: "It was signed out or access was removed. Sign in again, then upload.",
-                actions: [.signIn, .openStudio])
+                kind: kind, title: "The YouTube connection has ended",
+                detail: "It was removed or needs a new permission. Reconnect YouTube, then upload.",
+                actions: [.reconnect, .openStudio])
         case .notSignedIn:
             return YouTubeProblem(
-                kind: kind, title: "Not signed in to YouTube",
-                detail: "Sign in with Google to upload from Greenroom, or upload in YouTube Studio.",
+                kind: kind, title: "Sign in to Greenroom to connect YouTube",
+                detail: "YouTube is kept in your Greenroom account. You can also upload in YouTube Studio.",
                 actions: [.signIn, .openStudio])
+        case .notConnected:
+            return YouTubeProblem(
+                kind: kind, title: "YouTube isn\u{2019}t connected",
+                detail: "Connect YouTube to upload from Greenroom, or upload in YouTube Studio.",
+                actions: [.connect, .openStudio])
         case .needsPermission:
             return YouTubeProblem(
                 kind: kind, title: "Google needs a new permission",
-                detail: "Sign in again and allow Greenroom to manage your YouTube videos.",
-                actions: [.signIn])
+                detail: "Reconnect YouTube and allow Greenroom to manage your YouTube videos.",
+                actions: [.reconnect])
         case .noChannel:
             return YouTubeProblem(
                 kind: kind, title: "This Google account has no YouTube channel yet",
-                detail: "Create a channel on YouTube, or sign in with the account that has one.",
-                actions: [.createChannel, .signInAnother])
+                detail: "Create a channel on YouTube, or connect the account that has one.",
+                actions: [.createChannel, .reconnect])
         case .apiNotEnabled:
             return YouTubeProblem(
                 kind: kind, title: "YouTube is turned off for your Google app",

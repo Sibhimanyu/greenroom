@@ -5,15 +5,9 @@
 //  Settings -> Connections -> YouTube (docs/specs/connections-ux.md): the connector header (`ConnectionsTab`), the YouTube
 //  account and its channels, then what happens to recordings.
 //
-//  The account is one choice of two (owner, 2026-11-26), like Settings ->
-//  Zoom: "Greenroom's Google app | Your own Google app", one segmented
-//  control bound to `youtubeUsesOwnApp`. The pick IS what signing in and
-//  uploading use, and only its section shows; the other folds away. Your own
-//  app's section is a summary (setup status, the account, one "Set up… /
-//  Edit setup…" button into the setup guide); the Client ID, Secret and the
-//  Google Cloud steps live only in the guide's YouTube step. The words come
-//  from `YouTubeAccountRules`; the choice row and the account line are shared
-//  with the guide (YouTubeAccountViews.swift).
+//  The account's YouTube connection is held by the Greenroom server (docs/specs/youtube-server.md), so this page only shows it:
+//  `YouTubeConnectionView` (shared with the setup guide). Signed out of Greenroom it says "Sign in to Greenroom to connect
+//  YouTube". Opening the page lists the channels from the server and keeps listing every 30 seconds while it is on screen.
 //
 //  The one feature that sends meeting content off the Mac, so the page opens on
 //  a picture of exactly that: this Mac, an arrow, YouTube. The arrow is amber
@@ -31,6 +25,7 @@ import SwiftUI
 
 struct YouTubeSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    @ObservedObject private var store = YouTubeConnectionStore.shared
     /// The connector header (icon, status, the channels), put on top by `ConnectionsTab`.
     var header: AnyView? = nil
 
@@ -40,22 +35,17 @@ struct YouTubeSettingsTab: View {
             uploadMode: $coordinator.youtubeUploadMode,
             privacy: $coordinator.youtubePrivacy,
             madeForKids: $coordinator.youtubeMadeForKids,
-            usesOwnApp: $coordinator.youtubeUsesOwnApp,
-            account: coordinator.youtubeAccountFacts,
-            channel: coordinator.youtubeChannel,
-            channelRows: YouTubeChannelRules.rows(coordinator.youtubeChannelsHere, defaultID: coordinator.youtubeDefaultChannelID),
+            page: coordinator.youtubePage,
+            message: store.message,
             uploading: coordinator.isUploadingToYouTube,
-            status: coordinator.youtubeStatus,
-            signIn: { await coordinator.signInToYouTube() },
-            signOut: { await coordinator.signOutOfYouTube() },
+            signIn: { coordinator.openSettings(tab: "account") },
+            connect: { Task { await store.connect() } },
             makeDefault: { coordinator.makeYouTubeChannelDefault($0) },
-            removeChannel: { id in await coordinator.removeYouTubeChannel(id) },
+            disconnect: { id in Task { await coordinator.disconnectYouTubeChannel(id) } },
+            removeOwnApp: { Task { await coordinator.removeYouTubeOwnApp() } },
             openSetup: { coordinator.openYouTubeSetupGuide(at: $0) })
-            .onAppear { coordinator.loadSecretsIfNeeded() }
-            .task {
-                // A sign-in from before channels were listed, or one saved without a name: read it once.
-                if coordinator.youtubeConnected { await coordinator.refreshYouTubeChannel() }
-            }
+            // Lists on opening and every 30 s while visible; ends with the page.
+            .task { await store.watch() }
     }
 }
 
@@ -67,54 +57,28 @@ struct YouTubePageContent: View {
     @Binding var uploadMode: YouTubeUploadMode
     @Binding var privacy: String
     @Binding var madeForKids: Bool?
-    /// The choice: true = your own Google app, false = Greenroom's. It is what signing in and uploading use.
-    @Binding var usesOwnApp: Bool
-    /// The sign-in, the stored token's app and the own app's fields, for `YouTubeAccountRules`.
-    let account: YouTubeAccountFacts
-    let channel: YouTubeChannel?
-    /// The chosen app's connected channels, as Settings lists them (`YouTubeChannelRules.rows`).
-    var channelRows: [YouTubeChannelRules.Row] = []
+    let page: YouTubeServerRules.Page
+    var message: String? = nil
     let uploading: Bool
-    /// The coordinator's last word on the account, or empty.
-    let status: String
-    let signIn: () async -> Void
-    let signOut: () async -> Void
+    var signIn: () -> Void = {}
+    var connect: () -> Void = {}
     var makeDefault: (String) -> Void = { _ in }
-    var removeChannel: (String) async -> Void = { _ in }
+    var disconnect: (String) -> Void = { _ in }
+    var removeOwnApp: () -> Void = {}
     /// Opens the setup guide's YouTube step at a spot (your own app's part).
     var openSetup: (YouTubeGuideSpot) -> Void = { _ in }
-
-    /// What an option's section says. Each section reads its own option, so the
-    /// one folding away keeps its words while it goes.
-    private func choice(_ option: YouTubeAppOption) -> YouTubeAccountChoice {
-        var f = account
-        f.route.prefersOwnApp = option.prefersOwnApp
-        return YouTubeAccountRules.choice(f)
-    }
-
-    private var current: YouTubeAccountChoice { choice(YouTubeAppOption(prefersOwnApp: usesOwnApp)) }
-
-    /// A failed sign-in, or a signed-in account with no channel: in the chosen section.
-    private var problem: String? {
-        if !account.signedIn && !account.signingIn && status.hasPrefix("Not connected:") {
-            return String(status.dropFirst("Not connected: ".count))
-        }
-        if account.signedIn && !account.signingIn && !status.isEmpty {
-            return status.hasPrefix("Not connected: ") ? String(status.dropFirst("Not connected: ".count)) : status
-        }
-        return nil
-    }
 
     var body: some View {
         Form {
             if let header { Section { header } }
             if header == nil { recordingsSection }
             Section {
-                YouTubeAppChoiceRow(usesOwnApp: $usesOwnApp)
-                Collapsible(hidden: usesOwnApp) { greenroomSection }
-                Collapsible(hidden: !usesOwnApp) { ownSection }
+                YouTubeConnectionView(page: page, message: message, signIn: signIn, connect: connect,
+                                      makeDefault: makeDefault, reconnect: connect, disconnect: disconnect,
+                                      removeOwnApp: removeOwnApp, setUpOwnApp: { openSetup(.ownApp) })
+                    .padding(.vertical, 4)
             } header: {
-                Text(header == nil ? "How Greenroom connects to YouTube" : "Your own app and channels")
+                Text(header == nil ? "YouTube" : "Channels")
             } footer: {
                 Text("Upload in YouTube Studio needs no sign-in: it is on every upload sheet.")
                     .font(.caption)
@@ -129,73 +93,10 @@ struct YouTubePageContent: View {
 
     private var recordingsSection: some View {
         Section("Recordings") {
-            UploadFlowPicture(mode: uploadMode, connected: current.readyToUpload, uploading: uploading)
+            UploadFlowPicture(mode: uploadMode, connected: page.readyToUpload, uploading: uploading)
             uploadChoices
             // Do nothing: no upload, so no visibility or audience to choose.
             Collapsible(hidden: uploadMode == .off) { uploadDefaults }
-        }
-    }
-
-    // MARK: Account
-
-    /// Greenroom's Google app: the account line and its buttons.
-    private var greenroomSection: some View {
-        accountLine(choice(.greenroom))
-            .padding(.vertical, 4)
-    }
-
-    /// Your own Google app: its setup status, the account line, and one button
-    /// into the setup guide, where the Client ID, Secret and Google Cloud steps live.
-    private var ownSection: some View {
-        let c = choice(.own)
-        return VStack(alignment: .leading, spacing: 10) {
-            if let status = c.setupStatus, let tone = c.setupTone {
-                HStack(spacing: 12) {
-                    StatusBadge(text: status, tone: StatusBadge.Tone(tone))
-                    Spacer(minLength: 8)
-                    if let entry = c.setupEntry {
-                        Button(entry.title) { openSetup(entry.spot) }
-                            .help("Opens the setup guide\u{2019}s YouTube step, where the Client ID, Client Secret and the Google Cloud steps live.")
-                    }
-                }
-            }
-            Divider()
-            accountLine(c)
-        }
-        .padding(.vertical, 4)
-    }
-
-    @ViewBuilder
-    private func accountLine(_ c: YouTubeAccountChoice) -> some View {
-        let isCurrent = c.selected == current.selected
-        if c.signedInHere && isCurrent && !channelRows.isEmpty {
-            // Signed in: the channels, one row each, and Add a channel.
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(c.selected == .greenroom ? "Through Greenroom\u{2019}s Google app" : "Through your own Google app")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    if uploading { ProgressView().controlSize(.small) }
-                }
-                YouTubeChannelList(rows: channelRows, addReason: c.signInReason, waiting: c.waiting,
-                                   makeDefault: makeDefault,
-                                   remove: { id in Task { await removeChannel(id) } },
-                                   add: { Task { await signIn() } },
-                                   signOutAll: { Task { await signOut() } })
-                if let note = problem {
-                    Text(note)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        } else {
-            YouTubeAccountLine(choice: c, avatarURL: channel?.avatarURL, uploading: uploading,
-                               problem: isCurrent ? problem : nil,
-                               signIn: { Task { await signIn() } },
-                               signOut: { Task { await signOut() } })
         }
     }
 

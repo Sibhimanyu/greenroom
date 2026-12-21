@@ -178,7 +178,7 @@ struct OnboardingView: View {
     }
 
     private var connectFacts: ConnectionsRules.GuideFacts {
-        let channels = coordinator.youtubeChannelsHere
+        let channels = coordinator.youtubeStore.signedIn ? coordinator.youtubeChannels.filter { !$0.needsReconnect } : []
         var connecting = false
         if case .connecting = share.connection { connecting = true }
         return ConnectionsRules.GuideFacts(
@@ -444,21 +444,21 @@ struct OnboardingView: View {
     // know uploads can land on the channel before the first meeting.
 
     private var youtubeStep: some View {
-        let status = coordinator.youtubeStatus
-        return YouTubeGuideStep(
-            usesOwnApp: $coordinator.youtubeUsesOwnApp,
+        YouTubeGuideStep(
             clientID: $coordinator.youtubeClientID,
             clientSecret: $coordinator.youtubeClientSecret,
             uploadMode: $coordinator.youtubeUploadMode,
             madeForKids: $coordinator.youtubeMadeForKids,
-            account: coordinator.youtubeAccountFacts,
-            channel: coordinator.youtubeChannel,
-            problem: !coordinator.youtubeConnected && !coordinator.youtubeSigningIn && status.hasPrefix("Not connected:")
-                ? String(status.dropFirst("Not connected: ".count)) : nil,
-            signIn: { Task { await coordinator.signInToYouTube() } },
-            signOut: { Task { await coordinator.signOutOfYouTube() } },
+            page: coordinator.youtubePage,
+            message: coordinator.youtubeStore.message,
+            signIn: { coordinator.openSettings(tab: "account") },
+            connect: { Task { await coordinator.youtubeStore.connect() } },
+            makeDefault: { coordinator.makeYouTubeChannelDefault($0) },
+            disconnect: { id in Task { await coordinator.disconnectYouTubeChannel(id) } },
+            removeOwnApp: { Task { await coordinator.removeYouTubeOwnApp() } },
             jump: $youtubeJump)
         .id(SetupPage.youtube)
+        .task { await coordinator.youtubeStore.watch() }
     }
 
     // MARK: Cues (optional) - the same rows as Settings → Cues. In the

@@ -304,9 +304,9 @@ Code lives in `App/YouTube/`.
 
 **Sign in with Google**: the one way to connect a YouTube channel from Greenroom. Any Google account, chosen in Google's account chooser in the browser. _Avoid_: Connect Google account, Disconnect (say **Sign out**).
 
-**Greenroom's Google app**: the one shared Google OAuth client every copy of Greenroom signs in through (`YouTubeOAuth.sharedClient`). Unverified by Google on purpose, so Google warns "Google hasn't verified this app" and allows 100 people in total.
+**Greenroom's Google app**: the one shared Google OAuth client the Greenroom server connects YouTube through (`GOOGLE_CLIENT_ID` on the server). Unverified by Google on purpose, so Google warns "Google hasn't verified this app" and allows 100 people in total.
 
-**Your own Google app**: a Google Cloud OAuth client (Desktop app) the person made and pasted into Settings -> YouTube, for when Greenroom's Google app is full. Which of the two signs in is `YouTubeRouteRules`.
+**Your own Google app**: a Google Cloud OAuth client the person made and pasted into the setup guide's YouTube step (saved to their Greenroom account), for when Greenroom's Google app is full. The server uses it when the account has one (`app.own`).
 
 **Upload sheet**: the sheet where a recording is sent to YouTube: title, description, visibility, **Made for kids**, YouTube's terms line, and the Upload button. Every upload from Greenroom starts here, except Upload automatically.
 

@@ -55,8 +55,8 @@ rm -f "$STAGE/AdvancedDisclosure.swift"
 render connections-render connections-main.swift "$STAGE/ZoomSettingsTab.swift" "$STAGE/YouTubeSettingsTab.swift" "$STAGE/YouTubeUploadSheet.swift" \
   "$STAGE/ZoomSignInSection.swift" "$STAGE/YouTubeTypes.swift" "$STAGE/Brand.swift" "$STAGE/Stub.swift" "$STAGE/UnavailableStub.swift" "$STAGE/MorePanelRules.swift" \
   App/UI/SettingsKit.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift App/UI/Tiles.swift App/UI/TileAppearance.swift App/UI/Glass.swift \
-  App/UI/YouTubeAccountViews.swift App/YouTube/YouTubeAccountChoiceRules.swift App/YouTube/YouTubeChannelRules.swift \
-  App/YouTube/YouTubeOAuth.swift App/YouTube/YouTubeRouteRules.swift App/YouTube/YouTubeUploadRules.swift App/YouTube/YouTubeErrorRules.swift \
+  App/UI/YouTubeAccountViews.swift App/YouTube/YouTubeServerRules.swift \
+  App/YouTube/YouTubeUploadRules.swift App/YouTube/YouTubeErrorRules.swift \
   App/Zoom/ZoomScopes.swift App/Zoom/ZoomMarketplaceGuide.swift App/Zoom/ZoomMarketplacePages.swift App/Zoom/ZoomStartOverRules.swift App/UI/ZoomStartOverButton.swift \
   App/Zoom/ZoomUserAuthRules.swift App/Zoom/ZoomRouteRules.swift App/Zoom/ZoomRouteChoiceRules.swift App/Zoom/ZoomSignInAvailability.swift App/Zoom/ZoomGuideFlowRules.swift App/Zoom/ZoomSetupFlow.swift App/Zoom/ZoomPageSnapshot.swift App/Zoom/ZoomPage.swift App/Zoom/ZoomSetupCheckRules.swift App/Zoom/ZoomCheckActionRules.swift \
   "$STAGE/ZoomCheckPanel.swift" "$STAGE/CheckRowStub.swift" \

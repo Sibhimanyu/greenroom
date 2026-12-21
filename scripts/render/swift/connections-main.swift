@@ -52,7 +52,7 @@ struct World {
     func state(_ s: R.Service) -> R.ConnectorState {
         let ready: Bool
         switch s { case .zoom: ready = zoomReady; case .youtube: ready = youtubeChannels > 0; case .workdrive: ready = workDriveReady }
-        if s == .workdrive && !signedIn { return .setUpNeeded }
+        if (s == .workdrive || s == .youtube) && !signedIn { return .setUpNeeded }
         return R.connectorState(ready: ready, signedIn: signedIn, accountAvailable: accountAvailable)
     }
     var items: [ConnectorRowItem] { R.listed(accountAvailable: accountAvailable).map { ConnectorRowItem(service: $0, state: state($0)) } }
@@ -127,30 +127,20 @@ struct ZoomSample: View {
 struct YouTubePage: View {
     let world: World
     let channels: [YouTubeConnectedChannel]
-    var ownApp = false
-    var ownSet = false
+    var own = false
+    var problem: YouTubeAppProblem? = nil
     @State var mode: YouTubeUploadMode = .ask
     @State var privacy = "unlisted"
     @State var kids: Bool? = false
-    @State var usesOwn = false
-
-    init(world: World, channels: [YouTubeConnectedChannel], ownApp: Bool = false, ownSet: Bool = false) {
-        self.world = world; self.channels = channels; self.ownApp = ownApp; self.ownSet = ownSet
-        _usesOwn = State(initialValue: ownApp)
-    }
 
     var body: some View {
-        let facts = YouTubeAccountFacts(
-            route: YouTubeRouteFacts(prefersOwnApp: ownApp, sharedClientID: "123-sample.apps.googleusercontent.com",
-                                     ownClientID: ownSet ? "1234-sample.apps.googleusercontent.com" : "", ownClientSecret: ownSet ? "secret" : ""),
-            signedIn: !channels.isEmpty, tokenApp: ownApp ? .own : .shared, channelName: channels.first?.name, signingIn: false)
-        let header = AnyView(ConnectorHeader(service: .youtube, state: world.state(.youtube),
-                                             line: R.channelsLine(count: channels.count, firstName: channels.first?.name)) { EmptyView() })
-        YouTubePageContent(
-            header: header, uploadMode: $mode, privacy: $privacy, madeForKids: $kids, usesOwnApp: $usesOwn,
-            account: facts, channel: channels.first?.channel,
-            channelRows: YouTubeChannelRules.rows(channels, defaultID: channels.first?.id ?? ""),
-            uploading: false, status: "", signIn: {}, signOut: {})
+        let page = YouTubeServerRules.page(.init(
+            signedIn: world.signedIn,
+            listing: YouTubeListing(configured: true, channels: channels, ownApp: own, clientIdTail: "\u{2026}a1b2c3", problem: problem),
+            defaultID: channels.first?.id ?? ""))
+        let header = AnyView(ConnectorHeader(service: .youtube, state: world.state(.youtube), line: page.status) { EmptyView() })
+        YouTubePageContent(header: header, uploadMode: $mode, privacy: $privacy, madeForKids: $kids,
+                           page: page, uploading: false)
     }
 }
 
@@ -239,8 +229,8 @@ struct TabStrip: View {
 
 MainActor.assumeIsolated {
     let avatar = sampleAvatar()
-    func ch(_ id: String, _ name: String, app: YouTubeGoogleApp = .shared) -> YouTubeConnectedChannel {
-        YouTubeConnectedChannel(id: id, name: name, avatarURL: avatar, app: app)
+    func ch(_ id: String, _ name: String, reconnect: Bool = false) -> YouTubeConnectedChannel {
+        YouTubeConnectedChannel(id: id, name: name, avatarURL: avatar, needsReconnect: reconnect)
     }
     let one = [ch("c1", "Sample Classroom")]
     let three = [ch("c1", "Sample Classroom"), ch("c2", "Sample Lab Notes"), ch("c3", "Sample Talks")]
@@ -267,9 +257,11 @@ MainActor.assumeIsolated {
         shoot(Shell(world: y1, selected: .youtube) { YouTubePage(world: y1, channels: one) }, "11-youtube-one-channel-\(t)", dark: dark, width: W, height: 800)
         var y3 = y0; y3.youtubeChannels = 3; y3.workDriveReady = true
         shoot(Shell(world: y3, selected: .youtube) { YouTubePage(world: y3, channels: three) }, "12-youtube-three-channels-\(t)", dark: dark, width: W, height: 860)
-        shoot(Shell(world: y0, selected: .youtube) { YouTubePage(world: y0, channels: [], ownApp: true) }, "13-youtube-own-app-not-set-up-\(t)", dark: dark, width: W, height: 800)
+        shoot(Shell(world: y1, selected: .youtube) { YouTubePage(world: y1, channels: one, own: true) }, "13-youtube-own-app-in-use-\(t)", dark: dark, width: W, height: 800)
         var y4 = y1; y4.signedIn = false
-        shoot(Shell(world: y4, selected: .youtube) { YouTubePage(world: y4, channels: one) }, "14-youtube-signed-out-on-this-mac-only-\(t)", dark: dark, width: W, height: 800)
+        shoot(Shell(world: y4, selected: .youtube) { YouTubePage(world: y4, channels: []) }, "14-youtube-signed-out-\(t)", dark: dark, width: W, height: 800)
+        shoot(Shell(world: y1, selected: .youtube) { YouTubePage(world: y1, channels: one, own: true, problem: .ownAppBroken) }, "15-youtube-own-app-broken-\(t)", dark: dark, width: W, height: 800)
+        shoot(Shell(world: y1, selected: .youtube) { YouTubePage(world: y1, channels: [ch("c1", "Sample Classroom", reconnect: true), ch("c2", "Sample Talks")]) }, "16-youtube-reconnect-\(t)", dark: dark, width: W, height: 800)
 
         // WorkDrive
         var d0 = World(); d0.zoomReady = true

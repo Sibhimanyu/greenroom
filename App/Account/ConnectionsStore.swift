@@ -128,6 +128,21 @@ final class ConnectionsStore: ObservableObject {
         }
     }
 
+    /// Removes the service's own app from the account (DELETE .../own-app) and clears this Mac's copy. False when the server did
+    /// not take it; nothing changes here then.
+    func removeOwnApp(_ s: ConnectionsRules.Service) async -> Bool {
+        guard AccountStore.shared.isSignedIn, coordinator != nil else { return false }
+        switch await service.call("/api/account/connections/\(s.rawValue)/own-app", method: "DELETE", headers: ["X-Greenroom": "1"]) {
+        case .ok:
+            fill(s, [:]); serverCopy[s] = [:]; problem = nil
+            await refresh()
+            return true
+        default:
+            problem = "Couldn\u{2019}t remove your own \(s.title) app from your account. Try again."
+            return false
+        }
+    }
+
     private func save(_ s: ConnectionsRules.Service, _ f: ConnectionsRules.Fields) async {
         let n = ConnectionsRules.normalized(f, s)
         guard let (_, st) = await call("/api/account/connections/\(s.rawValue)/own-app", method: "POST", json: ConnectionsRules.pushBody(n, s)) else {

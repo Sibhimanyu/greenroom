@@ -5,8 +5,9 @@
 //  What happens to a recording after it is saved, and the YouTube account.
 //
 //  Two ways to YouTube, both always offered:
-//  - Upload from Greenroom: Sign in with Google (Greenroom's shared Google
-//    app by default, or your own, YouTubeRouteRules), then the upload sheet
+//  - Upload from Greenroom: the account's YouTube connection (held by the
+//    server, YouTubeConnectionStore; connected from Settings, here or on the
+//    web), then the upload sheet
 //    (YouTubeUploadSheet): title and description from the session, Unlisted
 //    by default, a required Made for Kids answer, and the YouTube Terms line
 //    (API Services Terms §9.1). The upload runs in the background with its
@@ -41,124 +42,59 @@ struct YouTubeUploadFailure: Equatable {
 
 extension CoordinatorController {
 
-    // MARK: Which Google app
+    // MARK: The account's YouTube connection (the server's truth, YouTubeConnectionStore)
 
-    var youtubeRouteFacts: YouTubeRouteFacts {
-        YouTubeRouteFacts(prefersOwnApp: youtubeUsesOwnApp, sharedClientID: YouTubeOAuth.sharedClient.id,
-                          ownClientID: youtubeClientID, ownClientSecret: youtubeClientSecret)
+    /// At the end of launch: follow the Greenroom sign-in, and redraw views when the connection changes.
+    func startYouTube() {
+        youtubeStore.attach()
+        youtubeStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &youtubeBag)
     }
 
-    /// What Sign in with Google uses now. Read from views, so it does not
-    /// load the secret itself: whoever shows it calls loadSecretsIfNeeded().
-    var youtubeSignInRoute: YouTubeRoute {
-        YouTubeRouteRules.signInRoute(youtubeRouteFacts)
-    }
+    /// The connected channels, as the server lists them.
+    var youtubeChannels: [YouTubeConnectedChannel] { youtubeStore.channels }
 
-    /// The chosen option's account, for Settings, the guide and the upload sheet.
-    var youtubeAccountFacts: YouTubeAccountFacts {
-        // The chosen app's channels decide "signed in here"; with none there, the sign-in that exists is the other app's.
-        let here = youtubeChannelsHere
-        return YouTubeAccountFacts(route: youtubeRouteFacts, signedIn: youtubeConnected,
-                                   tokenApp: here.isEmpty ? (youtubeChannels.first?.app ?? youtubeChosenApp) : youtubeChosenApp,
-                                   channelName: youtubeDefaultChannel?.name, signingIn: youtubeSigningIn,
-                                   channelCount: max(here.count, 1))
-    }
+    /// A channel is connected to the account.
+    var youtubeConnected: Bool { youtubeStore.signedIn && !youtubeChannels.isEmpty }
 
-    // MARK: Which channels
-
-    /// The Google app Sign in and uploads use now.
-    var youtubeChosenApp: YouTubeGoogleApp { youtubeUsesOwnApp ? .own : .shared }
-
-    /// The connected channels of the chosen app: what the upload sheet's picker and Settings' list show.
-    var youtubeChannelsHere: [YouTubeConnectedChannel] { YouTubeChannelRules.channels(youtubeChannels, for: youtubeChosenApp) }
-
-    /// The chosen app's default channel: where uploads start and automatic uploads go.
+    /// The default channel: where uploads start and automatic uploads go.
     var youtubeDefaultChannel: YouTubeConnectedChannel? {
-        YouTubeChannelRules.defaultChannel(in: youtubeChannelsHere, defaultID: youtubeDefaultChannelID)
+        YouTubeServerRules.defaultChannel(in: youtubeChannels, defaultID: youtubeDefaultChannelID)
     }
 
-    /// The channel for an id, or the default when it is nil, empty (old records) or no longer connected. Falls back
-    /// to any connected channel when the chosen app has none, so records from the other app can still be renamed or deleted.
+    /// The default channel's name and picture, for "Connected as".
+    var youtubeChannel: YouTubeChannel? { youtubeDefaultChannel?.channel }
+
+    /// The channel for an id, or the default when it is nil, empty (old records) or no longer connected.
     func youtubeChannel(for id: String?) -> YouTubeConnectedChannel? {
-        if let id, !id.isEmpty, let hit = youtubeChannels.first(where: { $0.id == id }) { return hit }
-        return youtubeDefaultChannel ?? YouTubeChannelRules.defaultChannel(in: youtubeChannels, defaultID: youtubeDefaultChannelID)
+        YouTubeServerRules.resolved(requested: id, in: youtubeChannels, defaultID: youtubeDefaultChannelID)
     }
 
-    /// The saved list at launch, without channels whose token is gone, plus the sign-in from before several channels
-    /// as a legacy entry (YouTubeChannelRules.migration).
-    static func initialYouTubeChannels(defaults: UserDefaults) -> [YouTubeConnectedChannel] {
-        var list = YouTubeChannelRules.keeping(SavedSettings.youtubeChannels.load(from: defaults)) {
-            YouTubeAuth.hasToken(channelID: $0)
-        }
-        if YouTubeChannelRules.migration(legacyTokenPresent: YouTubeAuth.hasLegacyToken, list: list, readChannel: nil) == .keepAsLegacy {
-            let old = SavedSettings.youtubeChannel.load(from: defaults)
-            list.append(YouTubeConnectedChannel(id: YouTubeChannelRules.legacyID, name: old?.name ?? "",
-                                                avatarURL: old?.avatarURL, app: YouTubeAuth.legacyTokenApp))
-        }
-        return list
-    }
+    /// What Settings, the guide and the upload sheet show.
+    var youtubePage: YouTubeServerRules.Page { youtubeStore.page(defaultID: youtubeDefaultChannelID) }
 
-    /// Keeps the default and the "Signed in as" mirror in step with the list.
-    func youtubeChannelsDidChange() {
-        let id = YouTubeChannelRules.defaultID(afterChangeTo: youtubeChannels, current: youtubeDefaultChannelID)
-        if id != youtubeDefaultChannelID { youtubeDefaultChannelID = id }
-        syncYouTubeChannelMirror()
-    }
+    /// Uploads can go: signed in to Greenroom, a usable channel, no problem with the Google app.
+    var youtubeReadyToUpload: Bool { youtubePage.readyToUpload }
 
-    func syncYouTubeChannelMirror() {
-        let now = youtubeDefaultChannel?.channel
-        if youtubeChannel != now { youtubeChannel = now }
-    }
+    /// Whether the connection is through the account's own Google app (words only).
+    private var youtubeUsesOwnApp: Bool { youtubeStore.listing?.ownApp ?? false }
 
-    /// At the end of launch: the mirror, and moving a legacy sign-in under its channel when it needs no secret to refresh.
-    func startYouTubeChannelsAtLaunch() {
-        syncYouTubeChannelMirror()
-        if youtubeChannels.contains(where: { $0.id == YouTubeChannelRules.legacyID && $0.app == .shared }) {
-            Task { @MainActor [weak self] in await self?.upgradeLegacyYouTubeSignIn() }
-        }
-    }
-
-    var youtubeAccountChoice: YouTubeAccountChoice { YouTubeAccountRules.choice(youtubeAccountFacts) }
-
-    /// Uploads can go: signed in through the CHOSEN Google app. A sign-in from
-    /// the other app never stands in for it (no silent fallback).
-    var youtubeReadyToUpload: Bool {
-        loadSecretsIfNeeded()
-        return youtubeAccountChoice.readyToUpload
-    }
-
-    /// The setup guide's YouTube step, at a spot (Settings' "Set up… / Edit setup…").
+    /// The setup guide's YouTube step, at a spot (Settings' "Use your own Google app…").
     func openYouTubeSetupGuide(at spot: YouTubeGuideSpot = .ownApp) {
         NSApp.activate(ignoringOtherApps: true)
         youtubeGuideSpot = spot
         presentOnboarding()
     }
 
-    /// The client for an app. Your own: the pasted fields, trimmed (a pasted
-    /// secret often arrives with a trailing newline, and Google answers that
-    /// with "invalid secret").
-    private func youtubeClient(_ app: YouTubeGoogleApp) -> YouTubeOAuthClient {
-        switch app {
-        case .shared: return YouTubeOAuth.sharedClient
-        case .own:
-            loadSecretsIfNeeded()
-            return YouTubeOAuthClient(id: youtubeClientID.trimmingCharacters(in: .whitespacesAndNewlines),
-                                      secret: youtubeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-    }
-
-    /// Access tokens for one channel's sign-in, refreshed with the app that issued it. No id (or an unknown one):
-    /// the default channel.
+    /// Access tokens for one channel, from the server (cached until 60 s before they expire). No id (or an unknown one): the
+    /// default channel.
     func youtubeTokenProvider(channelID: String? = nil) -> () async throws -> String {
         guard let channel = youtubeChannel(for: channelID) else {
-            return { throw YouTubeAuth.AuthError.notConnected }
+            return { throw YouTubeConnectionError.notConnected }
         }
-        let client = youtubeClient(channel.app)
         let id = channel.id
-        return { try await YouTubeAuth.accessToken(channelID: id, client: client) }
+        let store = youtubeStore
+        return { try await store.accessToken(channelID: id) }
     }
-
-    private var youtubeTokenIsShared: Bool { (youtubeDefaultChannel?.app ?? youtubeChosenApp) == .shared }
 
     // MARK: After a recording
 
@@ -173,7 +109,7 @@ extension CoordinatorController {
         if !phase.isSessionUp { presentFinishedSession() }
         guard youtubeUploadMode == .automatic else { return }
         guard youtubeReadyToUpload else {
-            log("YouTube upload is on, but nobody is signed in through the chosen Google app \u{2014} the card after the meeting has Upload to YouTube.")
+            log("YouTube upload is on, but YouTube isn\u{2019}t connected to the Greenroom account \u{2014} the card after the meeting has Upload to YouTube.")
             return
         }
         guard let madeForKids = youtubeMadeForKids else {
@@ -190,7 +126,7 @@ extension CoordinatorController {
     /// Opens the upload sheet for a recording. `title` is the session's name
     /// when the caller knows it.
     func presentYouTubeUpload(_ file: URL, title: String? = nil) {
-        loadSecretsIfNeeded()
+        Task { await youtubeStore.refresh() }
         var draft = youtubeDraft(for: file)
         if let title, !title.trimmingCharacters(in: .whitespaces).isEmpty { draft.title = title }
         youtubeUploadDraft = draft
@@ -243,28 +179,14 @@ extension CoordinatorController {
         Task { await uploadToYouTube(file, details: details) }
     }
 
-    /// After a failed call: if Google ended a channel's sign-in, its stored token is
-    /// already cleared, so drop just that channel from the list (the others stay).
-    /// Returns true when that happened.
-    @discardableResult
-    private func noteSignInLostIfNeeded() -> Bool {
-        let kept = YouTubeChannelRules.keeping(youtubeChannels) { YouTubeAuth.hasToken(channelID: $0) }
-        guard kept.count != youtubeChannels.count else { return false }
-        let lost = youtubeChannels.filter { c in !kept.contains { $0.id == c.id } }.map(YouTubeChannelRules.displayName)
-        youtubeChannels = kept
-        youtubeStatus = kept.isEmpty
-            ? "Not connected: your Google sign-in has ended. Sign in again."
-            : "Google ended the sign-in for \(lost.joined(separator: ", ")). Add the channel again."
-        return true
-    }
-
     /// Asks for an upload: it joins the Activity centre and starts when no other YouTube upload runs (one at a time).
     func uploadToYouTube(_ file: URL, details given: YouTubeUploadDetails) async {
-        // The secret is only read from storage when Settings opens; a recording
-        // can finish before that on a fresh launch.
-        loadSecretsIfNeeded()
+        // The server's answer right before an upload, so what is shown and what is used agree.
+        await youtubeStore.refresh()
         guard youtubeReadyToUpload else {
-            reportYouTubeFailure(file, given, YouTubeErrorRules.problem(.notSignedIn, sharedApp: !youtubeUsesOwnApp))
+            let kind: YouTubeProblem.Kind = !youtubeStore.signedIn ? .notSignedIn
+                : youtubeChannels.isEmpty ? .notConnected : .signInEnded
+            reportYouTubeFailure(file, given, YouTubeErrorRules.problem(kind, sharedApp: !youtubeUsesOwnApp))
             return
         }
         // The channel is settled now, so a retry goes to the same one even if the default changes meanwhile.
@@ -297,7 +219,7 @@ extension CoordinatorController {
 
         let privacy = details.privacy
         let channel = youtubeChannel(for: details.channelID)
-        let channelNote = channel.map { " to \(YouTubeChannelRules.displayName($0))" } ?? ""
+        let channelNote = channel.map { " to \(YouTubeServerRules.displayName($0))" } ?? ""
         log("Uploading to YouTube\(channelNote) (\(privacy), made for kids: \(details.madeForKids ? "yes" : "no")): \(details.title)\u{2026} Progress is in the menu bar.")
         ToastController.show("Uploading to YouTube in the background", detail: "\(details.title) \u{2014} progress in the menu bar, a notification when it is done.", kind: .working, dismissAfter: 4)
 
@@ -334,14 +256,13 @@ extension CoordinatorController {
             // under the recording, and the folder carries it.
             SessionMetadata.recordUpload(of: file, videoID: result.videoID, url: result.url.absoluteString,
                                          privacy: privacy, title: YouTubeUploadRules.title(details.title),
-                                         channelID: channel.flatMap { $0.id == YouTubeChannelRules.legacyID ? nil : $0.id })
+                                         channelID: channel?.id)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(result.url.absoluteString, forType: .string)
             log("Uploaded to YouTube (\(privacy)): \(result.url.absoluteString) \u{2014} link copied, and kept with the session.")
             JobCenter.shared.finish(jobID, note: "The \(privacy) link is on your clipboard.")
         } catch {
             log("YouTube upload failed: \(error.localizedDescription) \u{2014} the recording is still in Documents/Greenroom.")
-            noteSignInLostIfNeeded()
             let problem = youtubeProblem(for: error, channel: channel)
             reportYouTubeFailure(file, details, problem, notify: false)
             var network = error is URLError
@@ -353,21 +274,23 @@ extension CoordinatorController {
     /// Plain words and buttons for any error from sign-in or upload.
     /// `channel`: the one the call was for, so a refusal can name it.
     func youtubeProblem(for error: Error, channel: YouTubeConnectedChannel? = nil) -> YouTubeProblem {
-        let shared = channel.map { $0.app == .shared } ?? youtubeTokenIsShared
+        let shared = !youtubeUsesOwnApp
         switch error {
-        case YouTubeAuth.AuthError.signInExpired:
+        case YouTubeConnectionError.reconnect:
             return YouTubeErrorRules.problem(.signInEnded, sharedApp: shared)
-        case YouTubeAuth.AuthError.notConnected:
+        case YouTubeConnectionError.notSignedIn:
             return YouTubeErrorRules.problem(.notSignedIn, sharedApp: shared)
-        case YouTubeAuth.AuthError.noChannel:
-            return YouTubeErrorRules.problem(.noChannel, sharedApp: shared)
+        case YouTubeConnectionError.notConnected:
+            return YouTubeErrorRules.problem(.notConnected, sharedApp: shared)
+        case YouTubeConnectionError.unreachable:
+            return YouTubeErrorRules.problem(.connection, sharedApp: shared)
         case YouTubeUploader.UploadError.unreadable:
             return YouTubeErrorRules.problem(.unreadable, sharedApp: shared)
         case YouTubeUploader.UploadError.gaveUp, is URLError:
             return YouTubeErrorRules.problem(.connection, sharedApp: shared)
         case YouTubeUploader.UploadError.api(let status, let reason, let message):
             return YouTubeErrorRules.problem(status: status, reason: reason, message: message, sharedApp: shared,
-                                            channelName: channel.map(YouTubeChannelRules.displayName))
+                                            channelName: channel.map(YouTubeServerRules.displayName))
         default:
             var p = YouTubeErrorRules.problem(.other, sharedApp: shared)
             p.detail = error.localizedDescription
@@ -392,8 +315,10 @@ extension CoordinatorController {
     /// A problem's button.
     func performYouTubeAction(_ action: YouTubeAction, failure: YouTubeUploadFailure?) {
         switch action {
-        case .signIn, .signInAnother, .addChannel:
-            Task { await signInToYouTube() }
+        case .signIn:
+            openSettings(tab: "account")
+        case .connect, .reconnect, .addChannel:
+            Task { await youtubeStore.connect() }
         case .openStudio:
             if let failure {
                 uploadInYouTubeStudio(failure.file, title: failure.details.title, description: failure.details.description)
@@ -433,7 +358,7 @@ extension CoordinatorController {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "The title cannot be empty." }
         // The channel it was uploaded to; a record from before several channels uses the default.
-        guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeAuth.AuthError.notConnected.localizedDescription }
+        guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeConnectionError.notConnected.localizedDescription }
         do {
             try await YouTubeUploader.rename(
                 videoID: upload.videoID, title: trimmed, description: "Recorded with Greenroom.",
@@ -442,7 +367,6 @@ extension CoordinatorController {
             log("Renamed on YouTube: \u{201C}\(trimmed)\u{201D} (\(upload.url)).")
             return nil
         } catch {
-            noteSignInLostIfNeeded()
             log("Couldn't rename on YouTube: \(error.localizedDescription)")
             let p = youtubeProblem(for: error, channel: channel)
             return "\(p.title). \(p.detail)"
@@ -455,50 +379,20 @@ extension CoordinatorController {
     /// The recording on this Mac is not touched. Returns nil on success, or
     /// the message to show.
     func deleteYouTubeVideo(_ upload: SessionMetadata.Upload, in folder: URL) async -> String? {
-        guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeAuth.AuthError.notConnected.localizedDescription }
+        guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeConnectionError.notConnected.localizedDescription }
         do {
             try await YouTubeUploader.delete(videoID: upload.videoID, token: youtubeTokenProvider(channelID: channel.id))
             SessionMetadata.forgetUpload(videoID: upload.videoID, in: folder)
             log("Deleted from YouTube: \u{201C}\(upload.title)\u{201D} (\(upload.url)). The recording is still in Documents/Greenroom.")
             return nil
         } catch {
-            noteSignInLostIfNeeded()
             log("Couldn't delete from YouTube: \(error.localizedDescription)")
             let p = youtubeProblem(for: error, channel: channel)
             return "\(p.title). \(p.detail)"
         }
     }
 
-    // MARK: Channels: add, default, remove (Settings → Connections → YouTube, the upload sheet)
-
-    /// Sign in with Google, through the chosen Google app, to add a channel. Google always shows its account
-    /// chooser and, for an account with several channels, asks which one: the token is for that channel only. A
-    /// channel already connected has its sign-in replaced (the old token revoked); any other is added, and the
-    /// other channels' sign-ins are left alone.
-    func signInToYouTube() async {
-        loadSecretsIfNeeded()
-        let route = youtubeSignInRoute
-        guard let app = route.app else {
-            if case .none(let gap) = route { youtubeStatus = "Not connected: \(gap.message)" }
-            return
-        }
-        youtubeSigningIn = true
-        defer { youtubeSigningIn = false }
-        youtubeStatus = "Waiting for Google in your browser\u{2026}"
-        do {
-            let channel = try await YouTubeAuth.connect(client: youtubeClient(app), app: app)
-            let entry = YouTubeConnectedChannel(id: channel.id, name: channel.name, avatarURL: channel.avatarURL, app: app)
-            youtubeChannels = YouTubeChannelRules.adding(entry, to: youtubeChannels).list
-            // The first channel becomes the default; a later one is added without taking the default away.
-            if youtubeChannels.count == 1 || youtubeDefaultChannelID.isEmpty { youtubeDefaultChannelID = entry.id }
-            youtubeStatus = ""
-            log("YouTube signed in to \(channel.name) (\(app == .shared ? "Greenroom's Google app" : "your own Google app")).")
-            await upgradeLegacyYouTubeSignIn()
-        } catch {
-            youtubeStatus = "Not connected: \(error.localizedDescription)"
-            log("YouTube sign-in failed: \(error.localizedDescription)")
-        }
-    }
+    // MARK: Channels: connect, default, disconnect (Settings \u{2192} Connections \u{2192} YouTube, the upload sheet)
 
     /// Makes a channel the one uploads start on.
     func makeYouTubeChannelDefault(_ id: String) {
@@ -506,65 +400,17 @@ extension CoordinatorController {
         youtubeDefaultChannelID = id
     }
 
-    /// Removes one channel: revokes its token at Google and forgets it here. The others stay.
-    func removeYouTubeChannel(_ id: String) async {
+    /// Disconnects one channel from the account (the server forgets it, here and on the web). The others stay.
+    func disconnectYouTubeChannel(_ id: String) async {
         guard let channel = youtubeChannels.first(where: { $0.id == id }) else { return }
-        await YouTubeAuth.disconnect(channelID: id)
-        youtubeChannels = YouTubeChannelRules.removing(id: id, from: youtubeChannels)
-        youtubeStatus = ""
-        ToastController.show("Removed \(YouTubeChannelRules.displayName(channel))",
-                             detail: "Google has been told to remove Greenroom\u{2019}s access to it.")
-        log("YouTube channel removed: \(YouTubeChannelRules.displayName(channel)).")
+        await youtubeStore.disconnect(id)
+        if youtubeDefaultChannelID == id { youtubeDefaultChannelID = "" }
+        log("YouTube channel disconnected: \(YouTubeServerRules.displayName(channel)).")
     }
 
-    /// Reads what the list still lacks: a legacy sign-in's channel (moving its token under that channel), and the
-    /// name and picture of any channel saved without them.
-    func refreshYouTubeChannel() async {
-        guard youtubeConnected else { return }
-        await upgradeLegacyYouTubeSignIn()
-        for entry in youtubeChannels where entry.id != YouTubeChannelRules.legacyID && entry.name.isEmpty {
-            do {
-                let token = try await youtubeTokenProvider(channelID: entry.id)()
-                guard let read = try await YouTubeAuth.channel(token: token),
-                      let at = youtubeChannels.firstIndex(where: { $0.id == entry.id }) else { continue }
-                youtubeChannels[at].name = read.name
-                youtubeChannels[at].avatarURL = read.avatarURL
-            } catch {
-                noteSignInLostIfNeeded()
-                log("Couldn't read the YouTube channel: \(error.localizedDescription)")
-            }
-        }
-    }
-
-    /// The sign-in from before several channels is kept working under its own entry; once its channel can be read,
-    /// its token moves under that channel's key (YouTubeChannelRules.migration). Offline or refused: it stays as it is.
-    func upgradeLegacyYouTubeSignIn() async {
-        guard let legacy = youtubeChannels.first(where: { $0.id == YouTubeChannelRules.legacyID }) else { return }
-        do {
-            let token = try await YouTubeAuth.accessToken(channelID: legacy.id, client: youtubeClient(legacy.app))
-            let read = try await YouTubeAuth.channel(token: token)
-            guard case .moveTo(let channel) = YouTubeChannelRules.migration(
-                legacyTokenPresent: YouTubeAuth.hasLegacyToken, list: youtubeChannels, readChannel: read) else { return }
-            await YouTubeAuth.moveLegacyToken(to: channel.id)
-            var list = YouTubeChannelRules.removing(id: legacy.id, from: youtubeChannels)
-            if !list.contains(where: { $0.id == channel.id }) {
-                list.append(YouTubeConnectedChannel(id: channel.id, name: channel.name, avatarURL: channel.avatarURL, app: legacy.app))
-            }
-            if youtubeDefaultChannelID == legacy.id { youtubeDefaultChannelID = channel.id }
-            youtubeChannels = list
-            log("The earlier YouTube sign-in is now kept for \(channel.name).")
-        } catch {
-            if !noteSignInLostIfNeeded() { log("Couldn't read the earlier YouTube sign-in's channel yet: \(error.localizedDescription)") }
-        }
-    }
-
-    /// Sign out of every channel: revokes each token at Google and forgets them here.
-    func signOutOfYouTube() async {
-        for channel in youtubeChannels { await YouTubeAuth.disconnect(channelID: channel.id) }
-        youtubeChannels = []
-        // A result, not a state: a toast, never a line left on the page.
-        youtubeStatus = ""
-        ToastController.show("Signed out of YouTube", detail: "Google has been told to remove Greenroom\u{2019}s access.")
-        log("YouTube signed out.")
+    /// Removes the account's own Google app (the account's vault; Greenroom's app is used again), then lists again.
+    func removeYouTubeOwnApp() async {
+        _ = await ConnectionsStore.shared.removeOwnApp(.youtube)
+        await youtubeStore.refresh()
     }
 }

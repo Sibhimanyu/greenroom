@@ -258,10 +258,12 @@ extension ConnectionsRules {
                                  line: f.zoomReady ? f.zoomLine : "Runs your meetings. Greenroom\u{2019}s own Zoom sign-in is coming soon, so set up your own Zoom app.",
                                  primary: f.zoomReady ? "Edit setup\u{2026}" : "Set up your own Zoom app")
             case .youtube:
-                card = GuideCard(service: s, state: connectorState(ready: f.youtubeChannels > 0, signedIn: f.signedIn, accountAvailable: f.accountAvailable),
+                // YouTube is held by the account, like WorkDrive: nobody signed in means sign in first.
+                card = GuideCard(service: s, state: f.signedIn ? connectorState(ready: f.youtubeChannels > 0, signedIn: true, accountAvailable: true) : .setUpNeeded,
                                  line: f.youtubeChannels > 0 ? channelsLine(count: f.youtubeChannels, firstName: f.youtubeFirstName)
                                                              : "Optional. Upload recordings to your channels.",
-                                 primary: f.youtubeChannels > 0 ? "Add a channel" : "Connect YouTube")
+                                 primary: f.youtubeChannels > 0 ? "Add a channel" : "Connect YouTube",
+                                 primaryReason: f.signedIn ? nil : "Sign in to Greenroom first.")
             case .workdrive:
                 let ready = f.workDriveReady
                 card = GuideCard(service: s, state: f.signedIn ? connectorState(ready: ready, signedIn: true, accountAvailable: true) : .setUpNeeded,

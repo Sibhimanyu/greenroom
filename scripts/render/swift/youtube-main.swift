@@ -41,79 +41,65 @@ func sampleAvatar() -> String {
     return URL(fileURLWithPath: path).absoluteString
 }
 
-let shared = "123-sample.apps.googleusercontent.com"
-let placeholder = "PLACEHOLDER.apps.googleusercontent.com"
-
 struct Settings: View {
-    var connected = false
-    var channel: YouTubeChannel? = nil
-    var tokenApp: YouTubeGoogleApp = .shared
-    var sharedID = shared
-    var signingIn = false
-    var status = ""
+    var page: YouTubeServerRules.Page
+    var message: String? = nil
     @State var mode: YouTubeUploadMode = .ask
     @State var privacy = "unlisted"
     @State var kids: Bool? = false
-    @State var ownApp = false
-    var clientID = ""
-    var secret = ""
 
-    init(connected: Bool = false, channel: YouTubeChannel? = nil, tokenApp: YouTubeGoogleApp = .shared,
-         sharedID: String = shared, signingIn: Bool = false, status: String = "",
-         mode: YouTubeUploadMode = .ask, kids: Bool? = false, ownApp: Bool = false, ownPasted: Bool = false) {
-        self.connected = connected; self.channel = channel; self.tokenApp = tokenApp
-        self.sharedID = sharedID; self.signingIn = signingIn; self.status = status
-        _mode = State(initialValue: mode); _kids = State(initialValue: kids); _ownApp = State(initialValue: ownApp)
-        if ownPasted { clientID = "1234-sample.apps.googleusercontent.com"; secret = "secret" }
+    init(signedIn: Bool = true, channels: [YouTubeConnectedChannel] = [], own: Bool = false, problem: YouTubeAppProblem? = nil,
+         connecting: Bool = false, notice: Bool = false, message: String? = nil, mode: YouTubeUploadMode = .ask, kids: Bool? = false) {
+        page = YouTubeServerRules.page(.init(
+            signedIn: signedIn,
+            listing: YouTubeListing(configured: true, channels: channels, ownApp: own, clientIdTail: "\u{2026}a1b2c3", problem: problem),
+            connecting: connecting, defaultID: channels.first?.id ?? "", notice: notice))
+        self.message = message
+        _mode = State(initialValue: mode); _kids = State(initialValue: kids)
     }
 
     var body: some View {
-        let facts = YouTubeAccountFacts(
-            route: YouTubeRouteFacts(prefersOwnApp: ownApp, sharedClientID: sharedID, ownClientID: clientID, ownClientSecret: secret),
-            signedIn: connected, tokenApp: tokenApp, channelName: channel?.name, signingIn: signingIn)
-        YouTubePageContent(uploadMode: $mode, privacy: $privacy, madeForKids: $kids, usesOwnApp: $ownApp,
-                           account: facts, channel: channel, uploading: false, status: status,
-                           signIn: {}, signOut: {})
+        YouTubePageContent(uploadMode: $mode, privacy: $privacy, madeForKids: $kids, page: page, message: message, uploading: false)
     }
 }
 
-func sheet(signedIn: Bool, channel: YouTubeChannel?, kids: Bool?, sharedID: String = shared) -> some View {
+func sheet(channels: [YouTubeConnectedChannel], signedIn: Bool = true, kids: Bool?) -> some View {
     let draft = YouTubeUploadDraft(file: URL(fileURLWithPath: "/tmp/sample.mp4"),
                                    title: "Year 8 Science \u{00B7} 26 Nov 2026",
                                    description: "Recorded with Greenroom on 26 November 2026.")
-    let route = YouTubeRouteRules.signInRoute(YouTubeRouteFacts(
-        prefersOwnApp: false, sharedClientID: sharedID, ownClientID: "", ownClientSecret: ""))
-    return YouTubeUploadSheetContent(draft: draft, privacy: "unlisted", madeForKids: kids, signedIn: signedIn,
-                                     channel: channel, signingIn: false, route: route, uploading: false,
-                                     signIn: {}, upload: { _ in }, openStudio: { _, _ in }, cancel: {})
+    let page = YouTubeServerRules.page(.init(
+        signedIn: signedIn,
+        listing: YouTubeListing(configured: true, channels: channels, ownApp: false, clientIdTail: "", problem: nil),
+        defaultID: channels.first?.id ?? ""))
+    return YouTubeUploadSheetContent(draft: draft, privacy: "unlisted", madeForKids: kids, page: page,
+                                     channel: channels.first?.channel, uploading: false, channels: channels,
+                                     signIn: {}, connect: {}, upload: { _ in }, openStudio: { _, _ in }, cancel: {})
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 }
 
 MainActor.assumeIsolated {
     let avatar = sampleAvatar()
-    let channel = YouTubeChannel(name: "Sample Classroom", avatarURL: avatar)
+    let one = [YouTubeConnectedChannel(id: "c1", name: "Sample Classroom", avatarURL: avatar)]
+    let two = one + [YouTubeConnectedChannel(id: "c2", name: "Sample Talks", avatarURL: avatar)]
     for dark in [false, true] {
         let tag = dark ? "dark" : "light"
         let w: CGFloat = 640, h: CGFloat = 860
-        shoot(Settings(), "settings-1-greenroom-not-signed-in-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(connected: true, channel: channel), "settings-2-greenroom-signed-in-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(ownApp: true), "settings-3-own-not-set-up-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(connected: true, channel: channel, tokenApp: .own, ownApp: true, ownPasted: true),
-              "settings-4-own-set-up-signed-in-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(connected: true, channel: channel, tokenApp: .shared, ownApp: true, ownPasted: true),
-              "settings-5-own-chosen-signed-in-through-greenroom-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(signingIn: true), "settings-6-signing-in-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(sharedID: placeholder), "settings-7-not-available-yet-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(status: "Not connected: Google refused the sign-in: access_denied."),
-              "settings-8-sign-in-failed-\(tag)", dark: dark, width: w, height: h)
-        shoot(Settings(connected: true, channel: channel, mode: .automatic, kids: nil),
-              "settings-9-automatic-needs-answer-\(tag)", dark: dark, width: w, height: 960)
+        shoot(Settings(signedIn: false), "settings-1-signed-out-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(), "settings-2-no-channel-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(channels: one), "settings-3-connected-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(channels: two, own: true), "settings-4-own-app-two-channels-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(channels: [YouTubeConnectedChannel(id: "c1", name: "Sample Classroom", avatarURL: avatar, needsReconnect: true)]),
+              "settings-5-reconnect-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(channels: one, own: true, problem: .ownAppBroken), "settings-6-own-app-broken-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(channels: one, problem: .greenroomAppBroken), "settings-7-greenroom-app-broken-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(connecting: true), "settings-8-waiting-for-google-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(signedIn: false, notice: true), "settings-9-migration-notice-\(tag)", dark: dark, width: w, height: h)
+        shoot(Settings(channels: one, mode: .automatic, kids: nil), "settings-10-automatic-needs-answer-\(tag)", dark: dark, width: w, height: 960)
 
         let sw: CGFloat = 540, sh: CGFloat = 640
-        shoot(sheet(signedIn: true, channel: channel, kids: nil), "sheet-1-signed-in-needs-answer-\(tag)", dark: dark, width: sw, height: sh)
-        shoot(sheet(signedIn: true, channel: channel, kids: false), "sheet-2-signed-in-ready-\(tag)", dark: dark, width: sw, height: sh)
-        shoot(sheet(signedIn: false, channel: nil, kids: nil), "sheet-3-not-signed-in-\(tag)", dark: dark, width: sw, height: sh)
-        shoot(sheet(signedIn: false, channel: nil, kids: nil, sharedID: placeholder),
-              "sheet-4-not-available-yet-\(tag)", dark: dark, width: sw, height: sh)
+        shoot(sheet(channels: one, kids: nil), "sheet-1-connected-needs-answer-\(tag)", dark: dark, width: sw, height: sh)
+        shoot(sheet(channels: two, kids: false), "sheet-2-two-channels-ready-\(tag)", dark: dark, width: sw, height: sh)
+        shoot(sheet(channels: [], signedIn: false, kids: nil), "sheet-3-signed-out-\(tag)", dark: dark, width: sw, height: sh)
+        shoot(sheet(channels: [], kids: nil), "sheet-4-no-channel-\(tag)", dark: dark, width: sw, height: sh)
     }
 }

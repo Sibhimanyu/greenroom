@@ -1577,42 +1577,22 @@ final class CoordinatorController: ObservableObject {
             SecretStore.set(youtubeClientSecret, forKey: "youtubeClientSecret")
         }
     }
-    /// Settings -> Connections -> YouTube's choice, "Your own Google app" (true) or
-    /// "Greenroom's Google app" (false): what signing in and uploading use
-    /// (YouTubeRouteRules, YouTubeAccountRules).
-    @Published var youtubeUsesOwnApp: Bool {
-        didSet {
-            SavedSettings.youtubeUsesOwnApp.save(youtubeUsesOwnApp, to: defaults)
-            syncYouTubeChannelMirror()
-        }
-    }
     /// The Made for Kids answer, nil until the person first gives one (the
     /// upload sheet preselects it; automatic uploads need it).
     @Published var youtubeMadeForKids: Bool? = SavedSettings.youtubeMadeForKids.load(from: .standard)
-    /// The default channel of the chosen Google app, for "Signed in as" (a mirror of `youtubeDefaultChannel`, kept in step by
-    /// `syncYouTubeChannelMirror()`; saved under its old key so an older build still reads one channel).
-    @Published var youtubeChannel: YouTubeChannel? = SavedSettings.youtubeChannel.load(from: .standard)
-    /// Every connected YouTube channel, each with its own Keychain token (YouTubeChannelRules). A sign-in from before
-    /// several channels is in it as the legacy entry until its channel can be read.
-    @Published var youtubeChannels: [YouTubeConnectedChannel] = CoordinatorController.initialYouTubeChannels(defaults: .standard) {
-        didSet { youtubeChannelsDidChange() }
-    }
     /// The channel uploads start on and automatic uploads use; the last one an upload went to. Empty: the first.
-    @Published var youtubeDefaultChannelID: String = SavedSettings.youtubeDefaultChannelID.load(from: .standard) {
-        didSet { syncYouTubeChannelMirror() }
-    }
+    @Published var youtubeDefaultChannelID: String = SavedSettings.youtubeDefaultChannelID.load(from: .standard)
+    /// The account's one YouTube connection, held by the server (YouTubeConnectionStore). Its changes redraw whatever reads
+    /// the coordinator's YouTube properties.
+    let youtubeStore = YouTubeConnectionStore.shared
+    var youtubeBag = Set<AnyCancellable>()
     /// The upload sheet, when it is up (main window).
     @Published var youtubeUploadDraft: YouTubeUploadDraft?
     /// The last upload that failed, with its plain words and buttons.
     @Published var youtubeFailure: YouTubeUploadFailure?
-    @Published var youtubeSigningIn = false
-    /// A channel is connected, through either Google app (`youtubeReadyToUpload` is the chosen app's).
-    var youtubeConnected: Bool { !youtubeChannels.isEmpty }
     @Published var isUploadingToYouTube = false
     /// 0...1 while an upload runs, for the menu bar; nil otherwise.
     @Published var youtubeUploadProgress: Double?
-    /// The last connect / disconnect outcome, shown under the button.
-    @Published var youtubeStatus = ""
     /// Which display the screen capture shares. Empty means "the main one",
     /// which is what almost everyone wants and what this always did. Stored by
     /// display UUID so the choice survives unplugging and reconnecting.
@@ -1805,10 +1785,6 @@ final class CoordinatorController: ObservableObject {
         browserSearchSuggestions = searchSuggestions
         BrowserWindowController.searchSuggestions = searchSuggestions
         youtubeClientSecret = "" // loaded lazily via loadSecretsIfNeeded()
-        youtubeUsesOwnApp = YouTubeRouteRules.initialPrefersOwnApp(
-            saved: SavedSettings.youtubeUsesOwnApp.load(from: defaults),
-            ownClientComplete: !SavedSettings.youtubeClientID.load(from: defaults).isEmpty
-                && !(SecretStore.get("youtubeClientSecret") ?? "").isEmpty)
         // On unless the teacher turned it off; Macs that stored the old default
         // (off) are flipped once, so the new default actually reaches them.
         // R23.9: auto-record starts off at every launch; a change this run is saved as usual.
@@ -1984,7 +1960,7 @@ final class CoordinatorController: ObservableObject {
             MainActor.assumeIsolated { self?.recorder?.appendTrack(.phoneMic(id: id, name: name), samples, at: time, mono: true) }
         }
         mergeDuplicateWifiDevicesOnce()   // R57.1
-        startYouTubeChannelsAtLaunch()
+        startYouTube()
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }

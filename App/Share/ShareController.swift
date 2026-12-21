@@ -203,7 +203,11 @@ final class ShareController: ObservableObject {
 
     func reconcile() {
         guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded else { return }
-        let busy = Set(records.filter { JobCenter.shared.isActive(Self.jobID($0.folderPath)) || $0.folderPath == job?.folderPath }.map(\.folderPath))
+        let busy = Set(records.filter { r in
+            let meta = SessionMetadata.load(in: URL(fileURLWithPath: r.folderPath))
+            return JobCenter.shared.isActive(Self.jobID(r.folderPath)) || r.folderPath == job?.folderPath
+                || LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: r.sessionID)
+        }.map(\.folderPath))
         let fixed = ShareReconcileRules.reconcile(records, rows: LibraryClient.shared.rows.map(AccountRules.info), skipping: busy)
         for (old, new) in zip(records, fixed) where old != new { upsert(new) }
     }

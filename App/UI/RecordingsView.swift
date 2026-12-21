@@ -736,7 +736,7 @@ struct RecordingsView: View {
                     Button("Download") { downloadRemote(row) }.unavailable(because: a.reason)
                 } else if a.action == .deleteEverywhere {
                     Divider()
-                    Button("Delete everywhere\u{2026}", role: .destructive) { confirmingDeleteRemote = row }.unavailable(because: a.reason)
+                    Button("Delete from cloud\u{2026}", role: .destructive) { confirmingDeleteRemote = row }.unavailable(because: a.reason)
                 }
             }
             if !row.mine, let shared = share.row(for: row.id) {

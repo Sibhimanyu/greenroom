@@ -172,7 +172,7 @@ enum CloudAction: String, CaseIterable, Identifiable {
     case share = "Share\u{2026}"
     case download = "Download"
     case removeFromMac = "Remove from this Mac"
-    case deleteEverywhere = "Delete everywhere"
+    case deleteEverywhere = "Delete from cloud"
     var id: String { rawValue }
 
     var symbol: String {
@@ -270,10 +270,9 @@ enum CloudRules {
 
     static let removeFromMacMessage = "It stays in the cloud, so you can download it again whenever you need it. The files on this Mac go to the Trash and free the space."
 
-    static func deleteEverywhereTitle(_ title: String) -> String { "Delete \u{201C}\(title)\u{201D} everywhere?" }
+    static func deleteEverywhereTitle(_ title: String) -> String { "Delete \u{201C}\(title)\u{201D} from the cloud?" }
 
-    /// The same words as the web (library-sync.md): the session is trashed for 30 days, then purged, on every Mac too. `onThisMac` no
-    /// longer changes them: the folder here goes to the Finder Trash either way.
+    /// The cloud session is trashed for 30 days; local copies remain on their Macs.
     static func deleteEverywhereMessage(onThisMac: Bool, sharedWith: Int) -> String {
         var text = LibrarySyncRules.deleteMessage
         if sharedWith > 0 { text += " \(CloudWords.people(sharedWith).prefix(1).uppercased() + CloudWords.people(sharedWith).dropFirst()) lose\(sharedWith == 1 ? "s" : "") access at once." }

@@ -129,18 +129,17 @@ final class LibrarySync: ObservableObject {
 
     // MARK: Delete everywhere, Restore, Delete now
 
-    /// Delete the cloud row through the outbox and keep the local folder. An unlinked local-only deletion still uses the Finder Trash.
+    /// Delete the cloud row through the outbox and keep the local folder. Without a row, do not delete anything.
     @discardableResult
     func deleteEverywhere(id: String, folder: URL?) -> String? {
-        if let folder {
-            if id.isEmpty {
-                do { try FileManager.default.trashItem(at: folder, resultingItemURL: nil) }
-                catch { problem = "That could not be moved to the Trash."; return problem }
-            } else {
-                guard unlink(folder, id: id) else { problem = "Couldn’t keep the local copy. Try again."; return problem }
-            }
+        guard LibrarySyncRules.canDeleteFromCloud(id: id) else {
+            problem = "The cloud session isn’t available yet. Try again."
+            return problem
         }
-        guard !id.isEmpty else { NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil); return nil }
+        if let folder, !unlink(folder, id: id) {
+            problem = "Couldn’t keep the local copy. Try again."
+            return problem
+        }
         LibraryClient.shared.hideLocally(id: id)
         enqueue(LibrarySyncRules.OutboxItem(cid: UUID().uuidString, op: .trash, id: id, title: nil, baseRev: nil))
         NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)

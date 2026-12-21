@@ -443,7 +443,9 @@ struct CloudHooks: ViewModifier {
                     if let id = share.libraryRowSessionID(forFolder: s.id) {
                         LibrarySync.shared.deleteEverywhere(id: id, folder: s.folder)
                     } else if let folder = s.folder {
-                        LibrarySync.shared.deleteEverywhere(id: "", folder: folder)   // no row: the local Move to Trash
+                        if let problem = LibrarySync.shared.deleteEverywhere(id: "", folder: folder) {
+                            ToastController.show(problem, kind: .failure)
+                        }
                     }
                 }
                 deleteEverywhere = nil

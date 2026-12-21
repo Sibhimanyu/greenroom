@@ -385,7 +385,7 @@ enum ShareConfirmRules {
     static func deleteEverywhere(title: String, onThisMac: Bool, sharedWith: Int) -> ShareConfirm {
         ShareConfirm(title: CloudRules.deleteEverywhereTitle(title),
                      message: CloudRules.deleteEverywhereMessage(onThisMac: onThisMac, sharedWith: sharedWith),
-                     symbol: "trash", choices: [.init(id: "delete", label: "Delete everywhere", destructive: true)])
+                     symbol: "trash", choices: [.init(id: "delete", label: "Delete from cloud", destructive: true)])
     }
 
     static func removeFromMac(title: String) -> ShareConfirm {

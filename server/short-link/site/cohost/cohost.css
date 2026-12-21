@@ -1300,3 +1300,7 @@ body.con main#main { height: 100vh; height: 100dvh; }
 .screen .btn.wide { max-width: 360px; }
 #console .tname .code { display: block; margin-top: 2px; line-height: 1.2; }
 @media (max-width: 560px) { #main > .screen { margin: 8px; padding: 28px 18px; border-radius: 22px; } }
+#console .msgwrap { padding: 4px 26px 16px; }
+#console .msgwrap .composer { background: #fff; border: 0; }
+#console .msgwrap .composer .cbox { background: var(--band); box-shadow: none; }
+@media (max-width: 760px) { #console .msgwrap { padding: 0; } }

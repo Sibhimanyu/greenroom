@@ -1312,6 +1312,7 @@
     if (!force && want === layout && builtRole === myRole()) return;
     const was = layout; layout = want; builtRole = myRole(); bodyMode(want);
     if (demo && !page) page = (/[?&#]page=([a-z]+)/.exec(location.search + location.hash) || [])[1] || null;   // demo only: #demo&page=questions
+    if (demo && !dmPeer) { const w = (/[?&#]dm=(\w+)/.exec(location.search + location.hash) || [])[1]; if (w) dmPeer = w; }   // demo only: #demo&page=messages&dm=c2
     page = R.pageFor(builtRole, page || R.homePage(builtRole), layout);
     if (layout !== "phone" && page === "more") page = R.homePage(builtRole);
     if (force || was !== layout) buildPage();

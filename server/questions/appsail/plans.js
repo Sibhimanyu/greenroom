@@ -117,6 +117,8 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     for (const p of rows.slice(0, 100)) plans.push(view(p, await invitesOf(lib, p), now));
     return out(200, { plans, invitedTo: await invitedTo({ lib, me, now }), hosting: await hosting({ lib, me, now }) });
   }
+  // The same three lists, for One Upcoming (upcoming.js): mine still to come or live, ones that name me Host, ones I am invited to.
+  async function upcomingFor({ lib, me, now }) { return (await list({ lib, me, query: { upcoming: '1' }, now })).body; }
 
   // I32: the plans somebody else made that this account is invited to (its email is on a live invite): still to come or live. `id` is the invite's, for
   // POST /api/plans/invited/<id>/join (the signed-in person's own door in, since the link's token is not kept).
@@ -371,7 +373,7 @@ function makePlans({ auth, libFor, joinInvited = null, codeOfKey = () => '', joi
     if (!from) throw new Error('no fixed sender');
     await mail({ req, from, to, subject, text, html });
   }
-  return { handle, endBound, onRemoved, deliver, sendPlain };
+  return { handle, endBound, onRemoved, deliver, sendPlain, upcomingFor };
 }
 
 module.exports = { makePlans, originOf };

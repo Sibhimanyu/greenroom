@@ -21,7 +21,7 @@
     const tag = R.planTag(p);
     const people = p.invites.length ? el("div", { class: "up-people" }, ...p.invites.slice(0, 4).map(personChip), p.invites.length > 4 ? el("span", { class: "muted" }, "+" + (p.invites.length - 4)) : null) : null;
     return el("li", { class: "up" + (p.state === "live" ? " live" : ""), "data-plan": p.id },
-      el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), U.when(p.plannedAt, p.state)), el("a", { class: "name up-name", href: "/app/scheduled/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites) + (R.hostLine(p) ? " · " + R.hostLine(p) : ""))),
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), el("span", { class: "badge pl-plain" }, "Stage"), U.when(p.plannedAt, p.state)), el("a", { class: "name up-name", href: "/app/planned/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites) + (R.hostLine(p) ? " · " + R.hostLine(p) : ""))),
       people,
       p.invites.some((i) => i.mail === "needs_mail" && i.state === "pending") ? el("p", { class: "up-note" }, "Some invites were not emailed. " + R.MAIL_ASK_LINE + " ", Sh.connectButton(R.MAIL_ALLOW_LABEL, "workdrive", { mail: true }, "linkbtn")) : null);
   };
@@ -30,7 +30,7 @@
   U.hostingCard = (h) => {
     const people = h.invites.length ? el("div", { class: "up-people" }, ...h.invites.slice(0, 4).map(personChip), h.invites.length > 4 ? el("span", { class: "muted" }, "+" + (h.invites.length - 4)) : null) : null;
     return el("li", { class: "up hosting" + (h.state === "live" ? " live" : ""), "data-hosting": h.id },
-      el("div", { class: "up-main" }, el("div", { class: "up-top" }, el("span", { class: "badge pl-plain" }, "You’re hosting"), U.when(h.plannedAt, h.state)), el("a", { class: "name up-name", href: "/app/scheduled/" }, h.title), el("div", { class: "facts" }, "Planned by " + (h.ownerName || "someone") + " · " + R.inviteSummary(h.invites)),
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, el("span", { class: "badge pl-plain" }, "You’re hosting"), el("span", { class: "badge pl-plain" }, "Stage"), U.when(h.plannedAt, h.state)), el("a", { class: "name up-name", href: "/app/planned/" }, h.title), el("div", { class: "facts" }, "Planned by " + (h.ownerName || "someone") + " · " + R.inviteSummary(h.invites)),
         h.canStart ? el("p", { class: "up-note" }, "Start it from Greenroom on your Mac") : null),
       people);
   };
@@ -47,7 +47,7 @@
       if (r.body.notice) { Sh.toast(r.body.notice); setTimeout(() => { location.href = "/cohost/"; }, 2200); } else location.href = "/cohost/";
     });
     return el("li", { class: "up invited" + (x.state === "live" ? " live" : ""), "data-invite": x.id },
-      el("div", { class: "up-main" }, el("div", { class: "up-top" }, x.state === "live" ? null : el("span", { class: "badge pl-plain" }, "Invited"), U.when(x.plannedAt, x.state)), el("span", { class: "name up-name" }, x.title), el("div", { class: "facts" }, "You’re invited as " + R.roleName(x.role) + (x.ownerName ? ", hosted by " + x.ownerName : ""))),
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, x.state === "live" ? null : el("span", { class: "badge pl-plain" }, "Invited"), el("span", { class: "badge pl-plain" }, "Stage"), U.when(x.plannedAt, x.state)), el("span", { class: "name up-name" }, x.title), el("div", { class: "facts" }, "You’re invited as " + R.roleName(x.role) + (x.ownerName ? ", hosted by " + x.ownerName : ""))),
       open);
   };
 
@@ -56,10 +56,29 @@
     const own = R.planOrder((data.plans || []).filter((p) => p.state === "live" || (p.state === "planned" && !p.expired)));
     const inv = data.invitedTo || [], host = R.planOrder((data.hosting || []).map((h) => ({ ...h })));
     if (!own.length && !inv.length && !host.length) return null;
-    const head = el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming"), el("a", { href: "/app/scheduled/" }, "Schedule a session"));
+    const head = el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming"), el("a", { href: "/app/planned/" }, "Schedule a session"));
     return el("section", { class: "upcoming", "aria-labelledby": "up-h" }, head, el("ul", { class: "uplist" }, ...own.map(U.ownCard), ...host.map(U.hostingCard), ...inv.map(U.invitedCard)));
   };
 
   U.load = async () => { const r = await S.api("/api/plans?upcoming=1"); return r.status === 200 ? r.body : { plans: [], invitedTo: [], hosting: [] }; };
+
+  // A meeting from the person's Zoom account (docs/specs/upcoming.md U12): title, time, "Meeting · Zoom", and where to start it. No crew here: only Stage sessions have crew.
+  U.meetingCard = (m) => el("li", { class: "up meeting", "data-zoom": m.zoomMeetingId },
+    el("div", { class: "up-main" }, el("div", { class: "up-top" }, el("span", { class: "badge pl-plain" }, "Meeting · Zoom"), U.when(m.start, "planned")), el("span", { class: "name up-name" }, m.title), el("div", { class: "facts" }, "Start on your Mac" + (m.recurring ? " · repeats" : ""))));
+
+  // The merged list, GET /api/schedule/upcoming: {items, zoom}. Always drawn (the header carries Schedule a session); Zoom's state is one quiet line.
+  U.zoomLine = (z) => (!z || z.status === "ok" ? null : el("p", { class: "muted up-zoom", role: "status" }, z.status === "not_set_up" ? "Add your Zoom app on your Mac to see your Zoom meetings here." : (z.message || "Your Zoom meetings could not be loaded right now.")));
+  U.mergedSection = (data) => {
+    const cards = (data.items || []).map((i) => i.kind === "zoom" ? U.meetingCard(i) : i.relation === "hosting" ? U.hostingCard(i) : i.relation === "invited" ? U.invitedCard(i) : U.ownCard({ ...i, invites: i.invites || [] }));
+    const head = el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming"), el("a", { href: "/app/planned/" }, "Schedule a session"));
+    return el("section", { class: "upcoming", id: "upcoming", "aria-labelledby": "up-h" }, head, cards.length ? el("ul", { class: "uplist" }, ...cards) : el("p", { class: "muted" }, "Nothing coming up."), U.zoomLine(data.zoom));
+  };
+  U.loadMerged = async () => {
+    const r = await S.api("/api/schedule/upcoming");
+    if (r.status === 200 && r.body && Array.isArray(r.body.items)) return r.body;
+    const d = await U.load();   // the merged route failed: the plans alone
+    const rows = [...(d.plans || []).filter((p) => p.state === "live" || (p.state === "planned" && !p.expired)).map((p) => ({ ...p, kind: "plan", relation: "owner", start: p.plannedAt })), ...(d.hosting || []).map((h) => ({ ...h, kind: "plan", relation: "hosting", start: h.plannedAt })), ...(d.invitedTo || []).map((x) => ({ ...x, kind: "plan", relation: "invited", start: x.plannedAt }))].sort((a, b) => a.start - b.start);
+    return { items: rows, zoom: { status: "ok" } };
+  };
   window.GreenroomUpcoming = U;
 })();

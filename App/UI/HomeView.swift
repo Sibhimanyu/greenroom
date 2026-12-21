@@ -30,6 +30,8 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject var coordinator: CoordinatorController
+    /// My Stage sessions still to come, listed in My Meetings beside the Zoom meetings (signed in only).
+    @ObservedObject var crewClient = CrewInviteClient.shared
     @Environment(\.openSettings) var openSettings
     @Environment(\.undoManager) var undoManager
     @Environment(\.accessibilityReduceMotion) var reduceMotion

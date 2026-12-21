@@ -116,7 +116,7 @@ test('P13 every web email box uses the component, and each page loads it', () =>
   assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ph"/, 'the host');
   assert.match(planned, /GreenroomPeopleField\.create\(\{ id: "ie"/, 'the invite');
   assert.match(read('app/session/sections.js'), /GreenroomPeopleField\.create\(\{ label: "Email"/, 'the section assignee');
-  for (const page of ['app/session', 'app/planned', 'app/scheduled']) {
+  for (const page of ['app/session', 'app/planned']) {
     const html = read(page + '/index.html');
     assert.ok(html.includes('/shared/people-field-rules.js') && html.includes('/shared/people-field.js') && html.includes('/shared/people-field.css'), page);
   }

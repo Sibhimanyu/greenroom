@@ -10,7 +10,6 @@
   R.NAV = [
     { id: "home", label: "Home", href: "/app/", icon: "home" },
     { id: "sessions", label: "Sessions", href: "/app/sessions/", icon: "film" },
-    { id: "planned", label: "Scheduled", href: "/app/scheduled/", icon: "calendar" },
     { id: "shared", label: "Shared with me", href: "/app/shared/", icon: "people" },
   ];
   R.ACCOUNT = { id: "account", label: "Account", href: "/app/account/", icon: "gear" };

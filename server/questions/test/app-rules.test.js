@@ -8,7 +8,7 @@ const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
 const NOW = at(2026, 12, 18, 15, 0);
 
 test('the sidebar has Home, Sessions, Planned and Shared with me; a session lights the list it came from', () => {
-  assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Scheduled', 'Shared with me']);
+  assert.deepEqual(R.NAV.map((n) => n.label), ['Home', 'Sessions', 'Shared with me']);
   assert.ok(R.NAV.every((n) => n.href.startsWith('/app/')), 'nothing leaves the app');
   assert.equal(R.activeNav('session', true), 'sessions');
   assert.equal(R.activeNav('session', false), 'shared');

@@ -9,6 +9,7 @@
 //   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
 //   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
 //   /api/plans/..., /api/invite/...   planned sessions and crew invites: the owner's routes and the invitee's link page and join (plans.js; crew-invites.md)
+//   /api/schedule/upcoming       One Upcoming: plans + own Zoom meetings (upcoming.js)
 //   /api/account/connections/... Connections: WorkDrive's state and the encrypted own-app credentials (connections.js)
 //   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
 //   /health      health check
@@ -40,6 +41,7 @@ const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
 const { makePlans } = require('./plans');
+const { makeUpcoming } = require('./upcoming');
 const { makeZohoMail } = require('./zoho-mail');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
@@ -97,6 +99,7 @@ const youtube = makeYouTube({ auth, libFor });
 const publisher = makePublisher({ libFor, packages, youtube });
 const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
 const plans = makePlans({ auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+const upcoming = makeUpcoming({ auth, libFor, plans });
 const library = makeLibrary({ deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
 reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
 // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
@@ -163,6 +166,11 @@ async function api(req, res, url) {
   if (url.pathname === '/api/directory/search' || url.pathname === '/api/directory/recent' || url.pathname === '/api/directory/people') {
     try { const q = Object.fromEntries(url.searchParams); const r = url.pathname.endsWith('/recent') ? await directory.recent({ req }) : url.pathname.endsWith('/people') ? await directory.lookup({ req, query: q }) : await directory.search({ req, query: q }); return json(res, r.status, r.body); }
     catch (e) { console.error('directory error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+  }
+  // One Upcoming (upcoming.js): plans and the person's own Zoom meetings in one list. Same-origin pages and the Mac, so no CORS headers.
+  if (url.pathname === '/api/schedule/upcoming') {
+    try { const r = await upcoming.handle({ method: req.method, path: url.pathname, req }); return json(res, r.status, r.body); }
+    catch (e) { console.error('api error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
   }
   if (url.pathname === '/api/plans' || url.pathname.startsWith('/api/plans/') || url.pathname.startsWith('/api/invite/')) {
     const body = req.method === 'POST' ? await readBody(req, 10000) : {};

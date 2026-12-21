@@ -63,6 +63,7 @@ extension HomeView {
                 if coordinator.scheduledMeetings.isEmpty && coordinator.zoomHostingReady {
                     coordinator.refreshScheduledMeetings()
                 }
+                Task { await crewClient.refreshUpcoming() }
             }
         } else {
             nameField

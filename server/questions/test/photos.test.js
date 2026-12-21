@@ -45,7 +45,7 @@ test('P3 the photo rules in code: no referrer, gone on error or a tiny image, no
 });
 
 test('P3 every page that draws avatars or the people box loads photos.js', () => {
-  const pages = ['app/index.html', 'app/shared/index.html', 'app/sessions/index.html', 'app/planned/index.html', 'app/scheduled/index.html', 'app/account/index.html', 'app/session/index.html'];
+  const pages = ['app/index.html', 'app/shared/index.html', 'app/sessions/index.html', 'app/planned/index.html', 'app/account/index.html', 'app/session/index.html'];
   for (const f of pages) {
     const html = fs.readFileSync(path.join(SITE, f), 'utf8');
     const at = html.indexOf('/shared/photos.js');

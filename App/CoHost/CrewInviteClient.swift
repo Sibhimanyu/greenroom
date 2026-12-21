@@ -16,6 +16,8 @@ final class CrewInviteClient: ObservableObject {
 
     @Published private(set) var plans: [Plan] = []
     @Published private(set) var loaded = false
+    /// My Stage sessions still to come, from the merged Upcoming route (Home's My Meetings lists them beside the Zoom meetings).
+    @Published private(set) var upcomingStage: [UpcomingRules.StageRow] = []
     /// One plain sentence when the last call did not work; cleared by the next one that does.
     @Published private(set) var problem: String?
     /// The plan the person chose at Start; bound to the room once it is up.
@@ -39,7 +41,7 @@ final class CrewInviteClient: ObservableObject {
 
     func noteProblem(_ s: String) { problem = s }
 
-    func clear() { plans = []; loaded = false; problem = nil; chosenPlanID = nil; links = [:] }
+    func clear() { plans = []; upcomingStage = []; loaded = false; problem = nil; chosenPlanID = nil; links = [:] }
 
     /// The plans offered at Start.
     var offered: [Plan] { CrewInviteRules.todayPlans(plans, now: now(), me: me) }
@@ -60,6 +62,16 @@ final class CrewInviteClient: ObservableObject {
             guard let list = CrewInviteRules.decodePlans(data) else { problem = CrewInviteRules.didNotGoThrough; loaded = true; return }
             absorb(list)
             problem = nil; loaded = true
+        }
+    }
+
+    /// GET /api/schedule/upcoming, keeping only the Stage sessions (this Mac reads its Zoom meetings itself). A failure keeps the last list.
+    func refreshUpcoming() async {
+        guard isSignedIn() else { upcomingStage = []; return }
+        switch await service.call(UpcomingRules.path) {
+        case .signedOut: upcomingStage = []
+        case .unreachable, .refused: break
+        case .ok(let data): if let rows = UpcomingRules.decode(data) { upcomingStage = rows }
         }
     }
 

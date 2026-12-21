@@ -69,6 +69,7 @@ extension HomeView {
         let isNew = mode == .create
         let chosen = isNew ? nil : chosenScheduledEntry
         let entries = coordinator.scheduledEntries
+        let rows = UpcomingRules.rows(entries: entries, stage: crewClient.upcomingStage)
         return Menu {
             // R107: a new meeting is the first choice, not a tab of its own.
             Button {
@@ -78,7 +79,7 @@ extension HomeView {
             }
             .help("A fresh meeting under your Zoom account, with you as host.")
             Section("Your meetings") {
-            if entries.isEmpty {
+            if rows.isEmpty {
                 if coordinator.isLoadingScheduled {
                     Text("Loading\u{2026}")
                 } else if !hasS2SCredentials {
@@ -87,19 +88,26 @@ extension HomeView {
                     Text("No scheduled meetings yet")
                 }
             } else {
-                ForEach(entries) { entry in
-                    if entry.canEdit {
-                        scheduledMenuItem(entry, chosen: chosen)
-                    } else {
-                        scheduledMenuItem(entry, chosen: chosen).help(ZoomPersonalRoom.help)
-                        Text(ZoomPersonalRoom.note)
-                        if entries.count > 1 { Divider() }
+                ForEach(rows) { row in
+                    switch row {
+                    case .meeting(let entry):
+                        if entry.canEdit {
+                            scheduledMenuItem(entry, chosen: chosen)
+                        } else {
+                            scheduledMenuItem(entry, chosen: chosen).help(ZoomPersonalRoom.help)
+                            Text(ZoomPersonalRoom.note)
+                            if rows.count > 1 { Divider() }
+                        }
+                    case .stage(let stage):
+                        // A Stage session of this account (it has crew): listed here, started from its own offer.
+                        Text(UpcomingRules.label(stage))
+                            .help("A Stage session you scheduled. Start Stage mode to run it.")
                     }
                 }
             }
             }
             Divider()
-            Button("Refresh") { coordinator.refreshScheduledMeetings() }
+            Button("Refresh") { coordinator.refreshScheduledMeetings(); Task { await crewClient.refreshUpcoming() } }
             // No long note here: a menu never wraps, so one long line made the whole menu that
             // wide (owner, 2026-11-29). The note is the picker's hover help instead.
         } label: {

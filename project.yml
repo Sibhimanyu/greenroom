@@ -518,6 +518,7 @@ targets:
       - path: App/CoHost/CrewRules.swift
       - path: App/CoHost/CrewInviteRules.swift
       - path: App/CoHost/CrewInviteClient.swift
+      - path: App/CoHost/UpcomingRules.swift
       - path: App/CoHost/PlanCountdown.swift
       - path: App/CoHost/LedgerRules.swift
       - path: App/CoHost/LiveTruthRules.swift

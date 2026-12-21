@@ -1288,7 +1288,15 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .seat:nth-child(1) { background: var(--sage); } #console .seat:nth-child(2) { background: #F1DBAB; } #console .seat:nth-child(3) { background: var(--band-2); }
 @media (max-width: 760px) { #console .seats { grid-template-columns: 1fr 1fr 1fr; gap: 8px; } #console .seat { padding: 12px; border-radius: 18px; } #console .seat b { font-size: 28px; } #console .seat span { font-size: 12.5px; } }
 #console .seat b { font-family: var(--sans); }
-#console .tname { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
-#console .tname .code { flex-basis: 100%; }
 #console .onscreen-mini { background: var(--sage); border: 0; border-radius: 18px; }
 #console .onscreen-mini .eyebrow { font: 650 12.5px/16px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
+
+/* Pass 2 (states): the full-page screens (joining, signing in, ended, removed) sit on a white card like the mock's gallery. */
+#main > .screen { max-width: 520px; margin: 24px auto; padding: 40px 32px 36px; background: #fff; border-radius: 28px; box-shadow: 0 1px 2px rgba(92,54,22,.08), 0 0 0 1px var(--line); }
+#main > .screen h1 { font-weight: 560; letter-spacing: -.03em; }
+.mark.still { opacity: 1; }
+.screen .btn { border-radius: 99px; font-weight: 600; }
+.screen .btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+.screen .btn.wide { max-width: 360px; }
+#console .tname .code { display: block; margin-top: 2px; line-height: 1.2; }
+@media (max-width: 560px) { #main > .screen { margin: 8px; padding: 28px 18px; border-radius: 22px; } }

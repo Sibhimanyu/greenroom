@@ -73,7 +73,7 @@ const fanout = dsEnv
     channel: makeDataStreamsChannel({
       ...dsEnv,
       sdk: () => ({ ...require('@zcatalyst/datastreams') }),
-      getApp: async () => { if (!lastReq) throw new Error('no request yet'); return require('@zcatalyst/auth').zcAuth.init(lastReq); },
+      getApp: async () => { if (!lastReq) throw new Error('no request yet'); return require('@zcatalyst/auth').zcAuth.init(lastReq, { scope: 'admin' }); }   // publishData and getTokenPair are admin calls: the visitor's own sign-in gets 'invalid oauth scope',
     }),
     onResync: () => cohost.refreshAll(),
   })

@@ -53,7 +53,11 @@
     const ctx = await Sh.boot({ page: "home", search: { placeholder: "Search sessions" } });
     const now = Date.now(), me = ctx.me, c = ctx.content;
     const first = R.firstName(me.name, me.email);
-    c.append(el("h2", { class: "hello" }, R.greeting(new Date(now).getHours(), first)), el("p", { class: "sub" }, "Here is what is happening in your Greenroom."), joinCard());
+    const greeting = R.greeting(new Date(now).getHours(), first);
+    const lives = el("section", { class: "home-lives", "aria-label": "Live now" });
+    const hero = el("div", { class: "home-hero" }, el("div", { class: "home-welcome" }, el("img", { src: "/app/img/talk-wide.webp", alt: "" }), el("div", null, el("span", { class: "home-eyebrow" }, "Your Greenroom"), el("h2", { class: "hello" }, greeting), el("p", null, "Here is what is happening in your Greenroom."))), joinCard());
+    c.classList.add("home-page");
+    c.append(el("h2", { class: "home-mobile-hello" }, greeting), lives, hero);
     const body = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading sessions" }));
     c.append(body);
     c.focus({ preventScroll: true });
@@ -63,6 +67,11 @@
     const upcoming = U.section(plansData);
     if (r.status !== 200) { body.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     const list = r.body.sessions || [];
+    const live = R.liveNow(list);
+    lives.replaceChildren(...live.map((s) => {
+      const action = R.liveAction(s);
+      return el("div", { class: "home-live" }, el("span", { class: "livetag" }, el("i", { class: "pulse", "aria-hidden": "true" }), "Live"), el("div", { class: "home-live-copy" }, el("a", { href: "/app/session/?id=" + encodeURIComponent(s.id) }, s.title), el("div", { class: "facts" }, [R.liveFor(s, now), R.liveWhere(s)].filter(Boolean).join(" · "))), action ? el("a", { class: "btn primary small", href: action.href }, action.label) : null);
+    }));
     const mine = R.recent(list, "mine", 6), shared = R.recent(list, "shared", 3), n = R.counts(list);
     body.replaceChildren();
     if (!list.length) {

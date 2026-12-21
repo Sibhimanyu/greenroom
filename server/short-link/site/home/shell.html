@@ -3,16 +3,16 @@
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
+    <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
   </a>
   <span class="grow"></span>
   <nav id="acct" class="acct" aria-label="Account"><a id="signinLink" class="signin" href="/app/signin/">Sign in</a></nav>
 </header>
 <main id="main">
   <section class="screen" aria-labelledby="homeTitle">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="homeTitle" tabindex="-1">What brings you here?</h1>
-    <p id="homeLede" class="lede">Type the code shown in Greenroom.</p>
+    <span class="eyebrow">Join a session</span>
+    <h1 id="homeTitle" tabindex="-1">Enter your code</h1>
+    <p id="homeLede" class="lede">It’s on the room screen, or the host can send it to you.</p>
     <form id="hform" class="hform" autocomplete="off" novalidate>
       <div id="hboxes" class="boxes" role="group" aria-label="Code, six digits"></div>
       <input id="hcode" type="hidden" name="team">
@@ -20,13 +20,16 @@
     </form>
     <p id="hmsg" class="hmsg" role="status"></p>
     <div id="scanWrap" class="scan-wrap" hidden>
+      <div class="or">or</div>
       <button type="button" class="scanbtn" id="scan">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg>
         Scan QR code
       </button>
     </div>
+    <div class="where"><p>An <b>audience code</b> opens Ask a question.</p><p>A <b>presenter code</b> opens Present.</p><p>Crew join from their email invite, no code needed.</p></div>
     <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
   </section>
+  <aside class="entry-photo" aria-hidden="true"><img src="/home/img/talk.webp" alt=""><div class="code-example"><b>On the room screen</b><div>QR code here</div><strong>••• •••</strong><small>Your six-digit code shows here</small></div><div class="photo-caption"><span>Look for the code on the screen</span><p>Run the session. Keep the record.</p></div></aside>
 </main>
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Scan a QR code" hidden>
   <video id="cam" playsinline muted></video>

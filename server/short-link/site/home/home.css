@@ -96,3 +96,40 @@ html { background: var(--bg); }
 .fbk { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--faint); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 10px; }
 .fbk:hover { color: var(--ink); }
 .fbk [data-heresay-mark] { display: inline-flex; flex: none; width: 18px; height: 18px; }
+
+/* Approved code-entry layout. The scanner and code logic stay in home.js. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { color-scheme: light; --bg: #fff; --soft: #fff; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A; --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --danger: #B42318; --sans: "Mona Sans", system-ui, sans-serif; }
+body { font: 450 15px/1.5 var(--sans); }
+.bar { min-height: 68px; width: 100%; max-width: 1440px; margin: auto; padding: 0 28px; border: 0; }
+main { max-width: 1440px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 56px; align-items: center; padding: 24px 28px 96px; }
+.screen { text-align: left; max-width: 500px; margin: 0; }
+.eyebrow { display: flex; align-items: center; gap: 8px; color: var(--net-text); font-size: 13px; font-weight: 600; }
+.eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent-lime); }
+h1 { font-size: clamp(36px,4.6vw,60px); font-weight: 560; letter-spacing: -.04em; line-height: 1; margin: 14px 0 12px; }
+.lede { font-size: 17px; color: var(--faint); margin: 0; }
+.hform { margin: 28px 0 0; gap: 14px; justify-items: stretch; }
+.boxes { width: 100%; justify-content: flex-start; }
+.boxes input { width: 64px; height: 76px; border-radius: 18px; font: 600 32px/1 var(--sans); }
+.hgo { max-width: none; min-height: 54px; border-radius: 99px; background: var(--brand-deep); color: white; font-weight: 560; }
+.scan-wrap { max-width: none; margin: 0; }
+.scanbtn, .signin, .yours { border-radius: 99px; font-weight: 560; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 13px; margin: 10px 0 14px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.hmsg:empty { min-height: 0; margin: 0; }
+.where { display: grid; gap: 8px; margin-top: 26px; padding: 14px 16px; border-radius: 18px; background: #F5F2EC; font-size: 14px; }
+.where p { margin: 0; display: flex; gap: 10px; align-items: baseline; }
+.where p::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--accent-lime); }
+.where p { display: block; } .where p::before { display: inline-block; margin-right: 10px; }
+.fbkrow { text-align: left; margin-top: 26px; } .fbk { padding-left: 0; }
+.entry-photo { position: relative; height: min(720px,calc(100vh - 190px)); min-height: 480px; aspect-ratio: 4/5; border-radius: 32px; overflow: hidden; }
+.entry-photo img { width: 100%; height: 100%; object-fit: cover; }
+.entry-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg,transparent 45%,rgba(8,24,14,.7)); }
+.photo-caption { position: absolute; z-index: 1; left: 32px; right: 32px; bottom: 30px; color: white; }
+.photo-caption span { font-size: 13px; } .photo-caption p { max-width: 13ch; font-size: clamp(30px,3.4vw,44px); line-height: 1.04; letter-spacing: -.035em; margin: 8px 0 0; }
+@media(max-width: 860px) { .bar { min-height: 60px; padding: 0 16px; } main { display: block; padding: 8px 16px 40px; } .screen { max-width: none; } h1 { font-size: 36px; margin: 8px 0 6px; } .hform { margin-top: 20px; } .boxes { gap: 6px; } .boxes input { flex: 1; width: 0; height: 60px; font-size: 26px; border-radius: 14px; } .boxes input:nth-child(3) { margin-right: 4px; } .entry-photo { display: none; } }
+.code-example { position: absolute; z-index: 1; right: 26px; top: 26px; width: 212px; padding: 16px; border-radius: 22px; background: rgba(255,255,255,.94); box-shadow: 0 30px 60px -30px rgba(0,0,0,.6); }
+.code-example b { display: block; font-size: 13px; }
+.code-example div { display: grid; place-items: center; height: 180px; margin: 12px 0 10px; border-radius: 14px; background: #F5F2EC; color: var(--body); font-size: 12px; }
+.code-example strong { display: block; font-size: 26px; letter-spacing: .18em; color: var(--faint); line-height: 1.1; }
+.code-example small { color: var(--faint); font-size: 11.5px; }

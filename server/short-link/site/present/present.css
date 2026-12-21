@@ -424,3 +424,19 @@ html { background: var(--bg); }
   background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); font-size: 15px; font-weight: 600; line-height: 1.45; text-align: left; box-shadow: 0 6px 24px rgba(16, 24, 40, .12); }
 .hostlost[hidden] { display: none; }
 body[data-scr="ended"] .bar { position: static; }
+
+/* Presenter entry and setup use the approved warm web palette. The full-screen
+   audience surface keeps its own black treatment and its rendering pipeline. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { color-scheme: light; --bg: #FCFAF6; --soft: #fff; --soft2: #F5F2EC; --band: #F7F2EA; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A; --deep: var(--brand-deep); --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --lime-tint: #EEF6DC; --warn-bg: #FEF6E7; --warn-text: var(--net-text); --danger: #B42318; --danger-fill: #B42318; --danger-bg: #FEF3F2; --danger-line: #F1B3AC; --sans: "Mona Sans", system-ui, sans-serif; }
+body { font-weight: 450; }
+.bar { min-height: 68px; padding-left: 28px; padding-right: 28px; background: var(--soft); border: 0; }
+h1 { font-weight: 560; letter-spacing: -.035em; }
+.btn { border-radius: 99px; font-weight: 560; }
+.btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+.boxes input, .namefield input { border-radius: 14px; }
+.boxes input { font-family: var(--sans); font-weight: 600; }
+#ready h1, #ready h1.long { font-weight: 560; letter-spacing: -.035em; }
+#ready .btnrow .btn.wide { border-radius: 99px; }
+.steps i[data-s="now"] { background: var(--brand-deep); }
+@media(max-width: 860px) { .bar { min-height: 60px; padding-left: 16px; padding-right: 16px; } }

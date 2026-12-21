@@ -683,8 +683,8 @@ Ranked by user-visible impact. None of these block anything today.
 
 ### Web app redesign (approved mockups, 2026-12-21)
 
-The web app and crew console use Mona Sans, a white and warm sand palette, pill
+The web app, crew console and presenter setup use Mona Sans, a white and warm sand palette, pill
 buttons and larger rounded cards. The web app uses horizontal navigation; the
-crew console keeps its sidebar and phone tabs. These replace their earlier
+crew console keeps its sidebar and phone tabs. The presenter keeps its guided setup and black audience surface. These replace their earlier
 system-font, cool-grey treatments; other surfaces retain their own appearance. Brand green remains the token for green
 text and lime remains a fill. The approved web mockups use a light appearance.

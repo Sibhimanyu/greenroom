@@ -1,0 +1,94 @@
+# Greenroom Lab session helper
+
+The per-user half of the tester-device agent: a small macOS app (`GreenroomLabHelper.app`, bundle id
+`com.sibhimanyu.greenroom.lab.agent.helper`, `LSUIElement`, team R5H6Z6H9Y7) that the root `labagent` service talks to over a Unix
+socket ([../PROTOCOL.md](../PROTOCOL.md) section 9). It is an app bundle so the macOS privacy permissions attach to it and
+System Settings shows a name. A LaunchAgent starts it in the tester's login session with `--socket <path>` (`src/service.rs`).
+
+It captures the whole display (ScreenCaptureKit), the camera and the microphone, encodes H.264 (VideoToolbox) and Opus
+(AudioToolbox), and sends them in **exactly** the `WifiCamWire` framing the host already decodes. It draws the control room's
+marks on a click-through overlay, logs the tester's clicks and shortcuts, injects input during take control, and plays the
+control room's voice (talk-back).
+
+```
+Lab/Agent/helper/build.sh          # pairing-ffi, xcodegen, build, 54 tests, then tests/swift_helper.rs against the real agent
+GreenroomLabHelper --socket PATH [--selftest]     # --selftest: synthetic devices, no GUI; prints "SELFTEST {json}" lines
+```
+
+Own XcodeGen project (`project.yml`, generated `LabAgentHelper.xcodeproj` is gitignored), own derived data
+`.build/LabHelperDerivedData`. It does not touch Greenroom's project, the Lab project or any file under `App/`.
+
+## Reuse map: feature to Greenroom file
+
+"In place" means the file under `App/` is compiled into this project as it is (listed in `project.yml` with `../../../App/...`);
+"copied" means the original cannot be compiled in (it needs the coordinator, Zoom, the take files or Stage rules), so the part
+that is needed is rewritten here with a header comment naming the original.
+
+| Feature | Greenroom file | How | Helper file |
+|---|---|---|---|
+| Frame format (9-byte header, kinds, `avcC` parsing) | `App/WifiCam/WifiCamWire.swift` | in place | used by `HelperController`, `H264Encoder`, tests |
+| 48 kHz mono blocks | `App/WifiCam/PhoneMicRules.swift` (`rate`) | in place | `HelperMediaRules.swift` |
+| Marks: model, painter, projection, renderer | `App/Recording/ScreenAnnotation.swift` (`ScreenAnnotationModel`, `AnnotationPainter`, `AnnotationMarksRenderer`, `MarkProjection`) | in place | `HelperMarkRules.swift`, `HelperOverlay.swift` |
+| Overlay window (draws marks over the screen) | `App/Recording/ScreenAnnotationController.swift` | **copied in spirit**: that is an interactive drawing window (toolbar, mouse, follow-window); the helper's panel is click-through and only paints the model | `HelperOverlay.swift` |
+| Screen capture (display) | `App/Stage/StageScreenSource.swift` (`.display`) | **copied (trimmed)**: it logs through `CoordinatorController` and uses Stage share-window rules; kept: one display, BGRA, complete frames only, cursor, permission words. Adds `SCContentFilter(display:excludingWindows:)` for the overlay | `HelperScreenCapture.swift` |
+| Camera capture | `App/Stage/CutoutPublisher.swift` (capture half), `CameraProbe` | **copied (trimmed)**: AVCaptureSession + BGRA output; no cutout, look or mirroring | `HelperCameraCapture.swift` |
+| Microphone | `App/Recording/MicrophoneTap.swift`, `MicRules.swift` (`MicStartOutcome`), `AudioMixer.floats(from:)`, `SoundGuards.swift` | in place | `HelperMicCapture.swift` (mono downmix = `TakeVoices.mono`, 3 lines copied) |
+| H.264 settings (bitrate by size, rate cap, keyframe every 2 s) | `App/Recording/StageEncoderRules.swift`, `StageEncoder.swift` (settings) | rules in place; settings **copied** onto a `VTCompressionSession` (StageEncoder writes a file through AVAssetWriter) | `H264Encoder.swift` |
+| Opus encode | mirror of `OpusPacketDecoder` in `App/WifiCam/WifiMicIngest.swift`; `AVAudioConverter` encodes `kAudioFormatOpus` natively on macOS 11+ (no dependency) | new, same format | `OpusEncoder.swift` |
+| Opus decode (talk-back) | `OpusPacketDecoder` in `App/WifiCam/WifiMicIngest.swift` | in place | `HelperSpeaker.swift` |
+| Input log: privacy rule, key names | `App/Recording/InputEventTracker.swift` (`recordKey`, `display(for:)`: shortcuts and special keys only, never typing, never under secure input); event format `App/Editor/RecordingEvents.swift` | **copied rule**: the tracker uses NSEvent monitors and the take files; the helper needs a `CGEventTap` with more detail (button, scroll, move, 0..1 coordinates) | `HelperInputRules.swift` (`HelperKeys.shouldLog`), `HelperInput.swift` |
+| Take control | none in Greenroom | new: `CGEvent.post` after Accessibility check | `HelperInput.swift`, `HelperInputRules.swift` (`InjectRules`, `ControlGate`) |
+| Device kind names | `App/WifiCam/WifiDeviceRules.swift`, `App/Stage/Camera2Rules.swift` | in place (`WifiCamWire` names `WifiDeviceKind`) | none |
+| Pairing | none (new) | `../pairing-ffi` | not part of the helper |
+
+## How it is laid out
+
+```
+Sources/main.swift                 options, runner (connect / reconnect), NSApplication or --selftest
+Sources/HelperController.swift     the brain: protocol in, capture/encode/overlay/input/speaker out
+Sources/IPC/                       HelperMessages (JSON twin of helper_ipc.rs), HelperFraming, HelperLink (POSIX socket client)
+Sources/Rules/                     pure: marks board and mapping, input and key rules, clock, media (avcC, 20 ms blocker, size fit), audio route
+Sources/Media/                     H264Encoder (VideoToolbox), OpusEncoder (AVAudioConverter)
+Sources/Capture/                   ScreenCaptureKit, camera, microphone
+Sources/Platform/                  the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
+Tests/                             54 XCTests
+```
+
+Everything the controller needs from the machine is a protocol (`HelperPlatform.swift`); `SyntheticPlatform` implements all of it
+without a window server, which is what makes the rest testable.
+
+## What is tested, and how
+
+* **Unit tests** (`xcodebuild test`, 54): IPC messages (every message in `../tests/fixtures/helper_ipc.json` round-trips), framing,
+  media tag, mark board and mapping (against `MarkProjection`, and painted by Greenroom's own `AnnotationMarksRenderer`), eraser,
+  key names, privacy rule, display coordinates, move throttle, `CGEvent` plans (click, scroll direction, keys), control gate,
+  size fit, `avcC` (parsed by `WifiCamWire.parseAVCC`), codec string, the 20 ms Opus blocker, agent-clock mapping, audio route,
+  **real VideoToolbox H.264** (config before key frame, delta frames, AVCC length prefixes, requested key frame, restart repeats
+  config) and **real Opus** (round trip through Greenroom's `OpusPacketDecoder`), the **controller** over synthetic devices
+  (clock stamps, ordering of `config`/`audio` before frames, key frame request, marks, take-control gating and denial, link loss,
+  talk-back), the **link** over a real Unix socket, and the **pairing FFI** (both roles in Swift, and the host role against the
+  real Rust agent side).
+* **Cross-language** (`../tests/swift_helper.rs`, run by `build.sh`, skipped without `LABHELPER_BIN`): the built helper in
+  `--selftest` against the real agent, with a paired host over mutual TLS: parses the helper's `avcC`, checks H.264/Opus frames and
+  stamps on the agent clock, marks painted by the overlay model, take control acting only between start and end, talk-back
+  decoded. The two JSON sides are held together by the shared fixture.
+
+## NOT tested (needs a window server, hardware or permissions; try on a real Mac)
+
+* ScreenCaptureKit capture (`HelperScreenCapture`), that the overlay window is actually left out of it, and `showsCursor`.
+* The camera (`HelperCameraCapture`) and the microphone path through `MicrophoneTap` in this app bundle (TCC prompts attach to the bundle).
+* The overlay panel itself (`HelperOverlay`): that it is click-through, above full-screen apps, on all Spaces, and follows display changes.
+  Its drawing is Greenroom's painter on the same model, tested off-screen.
+* The `CGEventTap` input log (needs Input Monitoring) and `CGEvent` injection (needs Accessibility), including that injected events are
+  not logged back as the tester's (marker in `eventSourceUserData`).
+* Talk-back playback, voice processing and the mic hand-over to the echo-cancelled path (`HelperSpeaker`), and the headset check against real devices.
+* Multi-display set-ups: only the main display is captured, the overlay covers its `NSScreen`.
+* Retina scaling of the overlay's drawing, and the CPU cost of 1080p30 encoding on an older Mac.
+* Running as a LaunchAgent, and Gatekeeper / notarisation of the bundle (only Debug-signed builds were made).
+
+## Permissions the tester must grant
+
+Screen & System Audio Recording (screen), Camera, Microphone, Input Monitoring (the input log: without it, no `input.event`),
+Accessibility (take control: without it `control.start` is answered `control.denied`). A missing permission is reported as
+`capture.state … denied`. macOS shows its own prompt for Camera, Microphone and Input Monitoring the first time; for Screen Recording
+and Accessibility the helper only reports (the person grants them in System Settings).

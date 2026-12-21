@@ -56,3 +56,6 @@ Lab/GreenroomLab.xcodeproj/
 
 # Greenroom Lab agent (Rust) build output
 Lab/Agent/target/
+
+# Greenroom Lab session helper (Swift): its project is generated from Lab/Agent/helper/project.yml
+Lab/Agent/helper/LabAgentHelper.xcodeproj/

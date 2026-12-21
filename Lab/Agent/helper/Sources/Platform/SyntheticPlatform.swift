@@ -1,0 +1,161 @@
+//
+//  SyntheticPlatform.swift
+//
+//  A stand-in for the whole machine, for `--selftest`: pictures are a moving test pattern, the microphone a tone, the
+//  overlay, injector, input log and speaker only record what they are asked to do and print it as `SELFTEST {json}`
+//  lines on stdout. No window server, no permissions, no devices. The encoders, framing, clock stamping, IPC and
+//  controller are the REAL ones, so a test that drives this over the Unix socket checks everything except capture,
+//  the overlay window, the event tap, CGEvent posting and audio playback.
+//
+import CoreGraphics
+import CoreMedia
+import CoreVideo
+import Foundation
+
+enum SelftestReport {
+    private static let lock = NSLock()
+    static func emit(_ object: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return }
+        lock.lock()
+        FileHandle.standardOutput.write(Data("SELFTEST ".utf8) + data + Data("\n".utf8))
+        lock.unlock()
+    }
+}
+
+final class SyntheticPlatform: HelperPlatform {
+    var displayFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    var displayPixels = CGSize(width: 2880, height: 1800)
+    var helperVersion: String { "0.1.0-selftest" }
+    var capabilities: HelperCapabilities {
+        HelperCapabilities(screen: true, camera: true, mic: true, speaker: true, overlay: true, inputLog: true, inputInject: true)
+    }
+
+    func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { SyntheticPictures(width: 1280, height: 800, name: "screen") }
+    func makeCamera() -> PictureSource { SyntheticPictures(width: 640, height: 360, name: "camera") }
+    func makeMic() -> MicSource { SyntheticMic() }
+    func makeOverlay() -> OverlayPresenting { SyntheticOverlay(size: displayFrame.size) }
+    func makeInputLogger() -> InputLogging { SyntheticInputLogger() }
+    func makeInjector() -> InputInjecting { SyntheticInjector() }
+    func makeSpeaker() -> TalkPlaying { SyntheticSpeaker() }
+    func needsEchoCancellation() -> Bool { false }
+}
+
+private final class SyntheticPictures: PictureSource {
+    let width: Int, height: Int, name: String
+    private var timer: DispatchSourceTimer?
+    private let queue = DispatchQueue(label: "greenroom.lab.helper.synthetic.pictures")
+    init(width: Int, height: Int, name: String) { self.width = width; self.height = height; self.name = name }
+
+    func start(maxDimension: Int?, fps: Int, onFrame: @escaping (CVPixelBuffer, Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
+        let size = VideoSizeRules.fit(width: width, height: height, maxDimension: maxDimension)
+        var n = 0
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 0.05, repeating: 1.0 / Double(fps))
+        t.setEventHandler {
+            n += 1
+            if let pb = Self.pixels(size.width, size.height, phase: n) {
+                onFrame(pb, CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+            }
+        }
+        timer = t
+        t.resume()
+        onState(.running, "synthetic \(name) \(size.width)x\(size.height)")
+    }
+
+    func stop() { timer?.cancel(); timer = nil }
+
+    private static func pixels(_ w: Int, _ h: Int, phase: Int) -> CVPixelBuffer? {
+        var pb: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb) == kCVReturnSuccess, let pb else { return nil }
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        guard let base = CVPixelBufferGetBaseAddress(pb)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let stride = CVPixelBufferGetBytesPerRow(pb)
+        let bar = (phase * 8) % w
+        for y in 0..<h {
+            let row = base + y * stride
+            for x in 0..<w {
+                let on = abs(x - bar) < 12
+                row[x * 4] = on ? 255 : UInt8(truncatingIfNeeded: x * 255 / w)       // B
+                row[x * 4 + 1] = on ? 255 : UInt8(truncatingIfNeeded: y * 255 / h)   // G
+                row[x * 4 + 2] = on ? 255 : 90                                       // R
+                row[x * 4 + 3] = 255
+            }
+        }
+        return pb
+    }
+}
+
+private final class SyntheticMic: MicSource {
+    private var timer: DispatchSourceTimer?
+    private let queue = DispatchQueue(label: "greenroom.lab.helper.synthetic.mic")
+    func start(onSamples: @escaping ([Float], Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
+        var phase = 0.0
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 0.02, repeating: 0.01)
+        t.setEventHandler {
+            // 10 ms of a 440 Hz tone per tick: buffers are not 20 ms on purpose (the blocker must regroup them).
+            var block = [Float](repeating: 0, count: 480)
+            for i in 0..<480 { block[i] = Float(sin(phase)) * 0.3; phase += 2 * .pi * 440 / 48_000 }
+            onSamples(block, CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+        }
+        timer = t
+        t.resume()
+        onState(.running, "synthetic tone")
+    }
+    func stop() { timer?.cancel(); timer = nil }
+}
+
+private final class SyntheticOverlay: OverlayPresenting {
+    let size: CGSize
+    var windowID: UInt32 { 4242 }
+    init(size: CGSize) { self.size = size }
+    func show() { SelftestReport.emit(["event": "overlay.show"]) }
+    func hide() { SelftestReport.emit(["event": "overlay.hide"]) }
+    func update(_ board: MarkBoard) {
+        let marks: [[String: Any]] = board.marks.map { m in
+            let pts = m.points.map { MarkMapping.point($0, size: size) }
+            return ["id": m.id, "tool": m.tool.rawValue, "color": m.colorHex, "count": pts.count,
+                    "last": pts.last.map { [Double($0.x), Double($0.y)] } ?? []]
+        }
+        // Paint through Greenroom's model too, so a selftest exercises the same replay the real overlay does.
+        var painted = 0
+        DispatchQueue.main.sync {
+            MainActor.assumeIsolated {
+                let model = ScreenAnnotationModel()
+                MarkMapping.replay(board, size: size, into: model)
+                painted = model.marks.count
+            }
+        }
+        SelftestReport.emit(["event": "overlay.update", "marks": marks, "painted": painted])
+    }
+}
+
+private final class SyntheticInputLogger: InputLogging {
+    func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) {
+            onEvent(LoggedInput(kind: .click, x: 0.4, y: 0.6, button: .left, hostSeconds: CMClockGetTime(CMClockGetHostTimeClock()).seconds))
+        }
+        return true
+    }
+    func stop() {}
+}
+
+private final class SyntheticInjector: InputInjecting {
+    var isTrusted: Bool { true }
+    func post(_ actions: [InjectAction]) {
+        for a in actions { SelftestReport.emit(["event": "inject", "action": String(describing: a)]) }
+    }
+}
+
+private final class SyntheticSpeaker: TalkPlaying {
+    private let decoder = OpusPacketDecoder(channels: 1)
+    func start(voiceProcessing: Bool, onMic: (([Float], Double) -> Void)?) -> Bool {
+        SelftestReport.emit(["event": "speaker.start", "voiceProcessing": voiceProcessing])
+        return true
+    }
+    func play(opus packet: Data) {
+        SelftestReport.emit(["event": "speaker.play", "bytes": packet.count, "decodedSamples": decoder?.decode(packet).count ?? -1])
+    }
+    func stop() { SelftestReport.emit(["event": "speaker.stop"]) }
+}

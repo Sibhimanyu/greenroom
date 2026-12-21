@@ -1,5 +1,5 @@
 [workspace]
-members = ["."]
+members = [".", "pairing-ffi"]
 resolver = "2"
 
 [package]

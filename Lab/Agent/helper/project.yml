@@ -1,0 +1,107 @@
+name: LabAgentHelper
+options:
+  bundleIdPrefix: com.sibhimanyu.greenroom.lab
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+# The Greenroom Lab session helper: the per-user program (a LaunchAgent) that the root labagent service talks to
+# over the Unix socket in ../PROTOCOL.md section 9. It is an .app bundle so macOS privacy permissions (Screen
+# Recording, Camera, Microphone, Accessibility, Input Monitoring) attach to it and show a name in System Settings.
+#
+# A SEPARATE project from Greenroom's and from Lab/project.yml. Greenroom's own source files are compiled IN PLACE
+# (paths below start with ../../../App) and are never edited; what could not be compiled in (it needs the
+# coordinator, Zoom or the take files) is copied into Sources/ with a comment naming the origin file.
+# The reuse map is in README.md. Generated: Lab/Agent/helper/LabAgentHelper.xcodeproj (gitignored).
+# Build: Lab/Agent/helper/build.sh
+
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    SWIFT_VERSION: "5.0"
+    ENABLE_HARDENED_RUNTIME: YES
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: "R5H6Z6H9Y7"
+
+targets:
+  labagent-helper:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      # ---- Greenroom, compiled in place from ../../../App ----
+      - path: ../../../App/WifiCam/WifiCamWire.swift          # the media frame format (header, avcC parsing)
+      - path: ../../../App/WifiCam/PhoneMicRules.swift        # PhoneMicRules.rate: 48 kHz mono blocks
+      - path: ../../../App/WifiCam/WifiDeviceRules.swift      # WifiDeviceKind (WifiCamWire names it)
+      - path: ../../../App/Stage/Camera2Rules.swift           # (WifiDeviceRules names it)
+      - path: ../../../App/Recording/ScreenAnnotation.swift   # ScreenAnnotationModel, AnnotationPainter, MarkProjection
+      - path: ../../../App/Recording/MicrophoneTap.swift      # the microphone, 48 kHz Float32
+      - path: ../../../App/Recording/MicRules.swift           # MicStartOutcome
+      - path: ../../../App/Recording/AudioMixer.swift         # AudioMixer.floats(from:)
+      - path: ../../../App/Recording/SoundGuards.swift
+      - path: ../../../App/Recording/StageEncoderRules.swift  # bitrate / rate-limit numbers for H.264
+      - path: ../../../App/Recording/RecordingSafety.swift    # (StageEncoderRules names its fragment length)
+      - path: ../../../App/WifiCam/WifiMicIngest.swift        # OpusPacketDecoder (talk-back playback)
+    settings:
+      base:
+        # service.rs DEFAULT_HELPER launches .../GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper
+        PRODUCT_NAME: GreenroomLabHelper
+        PRODUCT_BUNDLE_IDENTIFIER: com.sibhimanyu.greenroom.lab.agent.helper
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Greenroom Lab Helper
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab sends this device's camera picture to the control room during a test session.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab sends this device's microphone to the control room during a test session.
+        CODE_SIGN_ENTITLEMENTS: Support/helper.entitlements
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+
+  labagent-helperTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      # The pure rules under test, compiled directly (the app target is not hosted).
+      - path: Sources/IPC
+      - path: Sources/Rules
+      - path: Sources/Media
+      - path: Sources/Platform/HelperPlatform.swift
+      - path: Sources/Platform/SyntheticPlatform.swift
+      - path: Sources/HelperController.swift
+      - path: ../pairing-ffi/swift/LabPairingFFI.swift
+      - path: ../../../App/WifiCam/WifiMicIngest.swift
+      - path: ../../../App/WifiCam/WifiCamWire.swift
+      - path: ../../../App/WifiCam/PhoneMicRules.swift
+      - path: ../../../App/WifiCam/WifiDeviceRules.swift
+      - path: ../../../App/Stage/Camera2Rules.swift
+      - path: ../../../App/Recording/ScreenAnnotation.swift
+      - path: ../../../App/Recording/StageEncoderRules.swift
+      - path: ../../../App/Recording/RecordingSafety.swift
+    settings:
+      base:
+        PRODUCT_NAME: labagent-helperTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.sibhimanyu.greenroom.lab.agent.helper.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: NO
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Tests/LabPairing-Bridging-Header.h"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/../pairing-ffi/include"
+        OTHER_LDFLAGS: "$(SRCROOT)/../target/universal/liblabpairing.a"
+
+schemes:
+  labagent-helper:
+    build:
+      targets:
+        labagent-helper: all
+    run:
+      config: Debug
+  labagent-helperTests:
+    build:
+      targets:
+        labagent-helperTests: all
+    test:
+      targets:
+        - labagent-helperTests

@@ -1,0 +1,17 @@
+[package]
+name = "labpairing"
+version = "0.1.0"
+edition = "2021"
+description = "C ABI for the Greenroom Lab pairing exchange (SPAKE2-Ed25519 + confirmation MACs), for the Swift host"
+license = "UNLICENSED"
+publish = false
+
+[lib]
+name = "labpairing"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+labagent = { path = ".." }
+
+[dev-dependencies]
+base64 = "0.23.1"

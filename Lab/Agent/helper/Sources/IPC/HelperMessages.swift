@@ -1,0 +1,305 @@
+//
+//  HelperMessages.swift
+//
+//  The JSON of the service <-> helper protocol (Lab/Agent/PROTOCOL.md section 9), the Swift twin of
+//  Lab/Agent/src/helper_ipc.rs and the host messages in src/protocol.rs. Pure Foundation.
+//
+//  The two sides are kept from drifting by tests/fixtures/helper_ipc.json: the Rust tests and HelperMessagesTests
+//  both parse every message in it and write it back out unchanged.
+//
+import Foundation
+
+enum HelperIPC {
+    static let version = 1
+}
+
+/// Which media stream a binary message belongs to (the tag byte in front of a WifiCamWire frame).
+enum HelperStream: UInt8 {
+    case screen = 1, camera = 2, mic = 3
+    /// Service to helper: the control room's voice.
+    case talk = 4
+
+    /// The name the JSON uses (`StreamKind` in protocol.rs).
+    var jsonName: String {
+        switch self {
+        case .screen: "screen"
+        case .camera: "camera"
+        case .mic: "mic"
+        case .talk: "talk"
+        }
+    }
+    init?(jsonName: String) {
+        switch jsonName {
+        case "screen": self = .screen
+        case "camera": self = .camera
+        case "mic": self = .mic
+        case "talk": self = .talk
+        default: return nil
+        }
+    }
+}
+
+struct HelperCapabilities: Codable, Equatable {
+    var screen = false, camera = false, mic = false, speaker = false, overlay = false, inputLog = false, inputInject = false
+    enum CodingKeys: String, CodingKey {
+        case screen, camera, mic, speaker, overlay
+        case inputLog = "input_log", inputInject = "input_inject"
+    }
+}
+
+enum HelperCaptureStatus: String, Codable { case running, stopped, denied, unavailable }
+
+struct UnitPoint: Codable, Equatable {
+    var x: Double
+    var y: Double
+}
+
+enum HostTool: String, Codable { case pointer, pen, highlighter, arrow, eraser }
+enum HostMouseButton: String, Codable { case left, right, middle }
+enum HostButtonAction: String, Codable { case down, up, click }
+enum HostInputKind: String, Codable { case click, key, scroll, move }
+
+/// The host messages the helper acts on or relays. Anything else the service might pass decodes as `.other`.
+enum HostMessage: Equatable {
+    case markBegin(id: String, tool: HostTool, color: String, points: [UnitPoint])
+    case markPoints(id: String, points: [UnitPoint])
+    case markEnd(id: String)
+    case markErase(id: String)
+    case markClear
+    case talkOn
+    case talkOff
+    case controlStart(controlID: String)
+    case controlStarted(controlID: String)
+    case controlDenied(controlID: String, reason: String)
+    case controlClick(x: Double, y: Double, button: HostMouseButton, action: HostButtonAction)
+    case controlMove(x: Double, y: Double)
+    case controlScroll(x: Double, y: Double, dx: Double, dy: Double)
+    case controlKey(key: String, down: Bool, modifiers: [String])
+    case controlEnd(controlID: String?)
+    case inputEvent(t: UInt64, kind: HostInputKind, x: Double?, y: Double?, button: HostMouseButton?, key: String?, down: Bool?, modifiers: [String])
+    case deviceConnected(device: String, detail: String?)
+    case deviceLost(device: String, reason: String)
+    case other(type: String)
+}
+
+private struct DynamicKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init(_ s: String) { stringValue = s }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
+extension HostMessage: Codable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: DynamicKey.self)
+        func key(_ s: String) -> DynamicKey { DynamicKey(s) }
+        let type = try c.decode(String.self, forKey: key("type"))
+        switch type {
+        case "mark.begin":
+            self = .markBegin(id: try c.decode(String.self, forKey: key("id")), tool: try c.decode(HostTool.self, forKey: key("tool")),
+                              color: try c.decode(String.self, forKey: key("color")), points: try c.decode([UnitPoint].self, forKey: key("points")))
+        case "mark.points":
+            self = .markPoints(id: try c.decode(String.self, forKey: key("id")), points: try c.decode([UnitPoint].self, forKey: key("points")))
+        case "mark.end": self = .markEnd(id: try c.decode(String.self, forKey: key("id")))
+        case "mark.erase": self = .markErase(id: try c.decode(String.self, forKey: key("id")))
+        case "mark.clear": self = .markClear
+        case "talk.on": self = .talkOn
+        case "talk.off": self = .talkOff
+        case "control.start": self = .controlStart(controlID: try c.decode(String.self, forKey: key("control_id")))
+        case "control.started": self = .controlStarted(controlID: try c.decode(String.self, forKey: key("control_id")))
+        case "control.denied":
+            self = .controlDenied(controlID: try c.decode(String.self, forKey: key("control_id")), reason: try c.decode(String.self, forKey: key("reason")))
+        case "control.click":
+            self = .controlClick(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")),
+                                 button: try c.decode(HostMouseButton.self, forKey: key("button")),
+                                 action: try c.decodeIfPresent(HostButtonAction.self, forKey: key("action")) ?? .click)
+        case "control.move": self = .controlMove(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")))
+        case "control.scroll":
+            self = .controlScroll(x: try c.decode(Double.self, forKey: key("x")), y: try c.decode(Double.self, forKey: key("y")),
+                                  dx: try c.decode(Double.self, forKey: key("dx")), dy: try c.decode(Double.self, forKey: key("dy")))
+        case "control.key":
+            self = .controlKey(key: try c.decode(String.self, forKey: key("key")), down: try c.decode(Bool.self, forKey: key("down")),
+                               modifiers: try c.decodeIfPresent([String].self, forKey: key("modifiers")) ?? [])
+        case "control.end": self = .controlEnd(controlID: try c.decodeIfPresent(String.self, forKey: key("control_id")))
+        case "input.event":
+            self = .inputEvent(t: try c.decode(UInt64.self, forKey: key("t")), kind: try c.decode(HostInputKind.self, forKey: key("kind")),
+                               x: try c.decodeIfPresent(Double.self, forKey: key("x")), y: try c.decodeIfPresent(Double.self, forKey: key("y")),
+                               button: try c.decodeIfPresent(HostMouseButton.self, forKey: key("button")),
+                               key: try c.decodeIfPresent(String.self, forKey: key("key")), down: try c.decodeIfPresent(Bool.self, forKey: key("down")),
+                               modifiers: try c.decodeIfPresent([String].self, forKey: key("modifiers")) ?? [])
+        case "device.connected":
+            self = .deviceConnected(device: try c.decode(String.self, forKey: key("device")), detail: try c.decodeIfPresent(String.self, forKey: key("detail")))
+        case "device.lost": self = .deviceLost(device: try c.decode(String.self, forKey: key("device")), reason: try c.decode(String.self, forKey: key("reason")))
+        default: self = .other(type: type)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: DynamicKey.self)
+        func put<T: Encodable>(_ k: String, _ v: T) throws { try c.encode(v, forKey: DynamicKey(k)) }
+        func putIf<T: Encodable>(_ k: String, _ v: T?) throws { if let v { try c.encode(v, forKey: DynamicKey(k)) } }
+        switch self {
+        case let .markBegin(id, tool, color, points):
+            try put("type", "mark.begin"); try put("id", id); try put("tool", tool); try put("color", color); try put("points", points)
+        case let .markPoints(id, points): try put("type", "mark.points"); try put("id", id); try put("points", points)
+        case let .markEnd(id): try put("type", "mark.end"); try put("id", id)
+        case let .markErase(id): try put("type", "mark.erase"); try put("id", id)
+        case .markClear: try put("type", "mark.clear")
+        case .talkOn: try put("type", "talk.on")
+        case .talkOff: try put("type", "talk.off")
+        case let .controlStart(id): try put("type", "control.start"); try put("control_id", id)
+        case let .controlStarted(id): try put("type", "control.started"); try put("control_id", id)
+        case let .controlDenied(id, reason): try put("type", "control.denied"); try put("control_id", id); try put("reason", reason)
+        case let .controlClick(x, y, button, action):
+            try put("type", "control.click"); try put("x", x); try put("y", y); try put("button", button); try put("action", action)
+        case let .controlMove(x, y): try put("type", "control.move"); try put("x", x); try put("y", y)
+        case let .controlScroll(x, y, dx, dy):
+            try put("type", "control.scroll"); try put("x", x); try put("y", y); try put("dx", dx); try put("dy", dy)
+        case let .controlKey(key, down, modifiers):
+            try put("type", "control.key"); try put("key", key); try put("down", down); try put("modifiers", modifiers)
+        case let .controlEnd(id): try put("type", "control.end"); try putIf("control_id", id)
+        case let .inputEvent(t, kind, x, y, button, key, down, modifiers):
+            try put("type", "input.event"); try put("t", t); try put("kind", kind)
+            try putIf("x", x); try putIf("y", y); try putIf("button", button); try putIf("key", key); try putIf("down", down)
+            if !modifiers.isEmpty { try put("modifiers", modifiers) }
+        case let .deviceConnected(device, detail): try put("type", "device.connected"); try put("device", device); try putIf("detail", detail)
+        case let .deviceLost(device, reason): try put("type", "device.lost"); try put("device", device); try put("reason", reason)
+        case let .other(type): try put("type", type)
+        }
+    }
+}
+
+/// Service to helper.
+enum ToHelper: Equatable {
+    case serviceHello(v: Int)
+    case captureStart(sessionID: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64)
+    case captureStop
+    case keyframe(stream: String)
+    case forward(HostMessage)
+}
+
+extension ToHelper: Codable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: DynamicKey.self)
+        func key(_ s: String) -> DynamicKey { DynamicKey(s) }
+        switch try c.decode(String.self, forKey: key("type")) {
+        case "service.hello": self = .serviceHello(v: try c.decode(Int.self, forKey: key("v")))
+        case "capture.start":
+            self = .captureStart(sessionID: try c.decode(String.self, forKey: key("session_id")), screen: try c.decode(Bool.self, forKey: key("screen")),
+                                 camera: try c.decode(Bool.self, forKey: key("camera")), mic: try c.decode(Bool.self, forKey: key("mic")),
+                                 fps: try c.decodeIfPresent(Int.self, forKey: key("fps")), maxDimension: try c.decodeIfPresent(Int.self, forKey: key("max_dimension")),
+                                 agentClockUS: try c.decode(UInt64.self, forKey: key("agent_clock_us")))
+        case "capture.stop": self = .captureStop
+        case "keyframe": self = .keyframe(stream: try c.decode(String.self, forKey: key("stream")))
+        case "forward": self = .forward(try c.decode(HostMessage.self, forKey: key("message")))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown service message \(other)")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: DynamicKey.self)
+        func put<T: Encodable>(_ k: String, _ v: T) throws { try c.encode(v, forKey: DynamicKey(k)) }
+        switch self {
+        case let .serviceHello(v): try put("type", "service.hello"); try put("v", v)
+        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, clock):
+            try put("type", "capture.start"); try put("session_id", sessionID); try put("screen", screen); try put("camera", camera); try put("mic", mic)
+            try put("fps", fps); try put("max_dimension", maxDimension); try put("agent_clock_us", clock)   // None is `null`, as serde writes it
+        case .captureStop: try put("type", "capture.stop")
+        case let .keyframe(stream): try put("type", "keyframe"); try put("stream", stream)
+        case let .forward(message): try put("type", "forward"); try put("message", message)
+        }
+    }
+}
+
+/// The `config` / `audio` / `audioOff` text messages of a media stream (`MediaText` in media.rs).
+enum HelperMediaText: Equatable {
+    case config(codec: String, width: Int, height: Int, description: String)
+    case audio(codec: String, rate: Int, channels: Int)
+    case audioOff(reason: String)
+}
+
+extension HelperMediaText: Codable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: DynamicKey.self)
+        func key(_ s: String) -> DynamicKey { DynamicKey(s) }
+        switch try c.decode(String.self, forKey: key("type")) {
+        case "config":
+            self = .config(codec: try c.decode(String.self, forKey: key("codec")), width: try c.decode(Int.self, forKey: key("width")),
+                           height: try c.decode(Int.self, forKey: key("height")), description: try c.decode(String.self, forKey: key("description")))
+        case "audio":
+            self = .audio(codec: try c.decode(String.self, forKey: key("codec")), rate: try c.decode(Int.self, forKey: key("rate")),
+                          channels: try c.decode(Int.self, forKey: key("channels")))
+        case "audioOff": self = .audioOff(reason: try c.decode(String.self, forKey: key("reason")))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unsupported media text \(other)")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: DynamicKey.self)
+        func put<T: Encodable>(_ k: String, _ v: T) throws { try c.encode(v, forKey: DynamicKey(k)) }
+        switch self {
+        case let .config(codec, width, height, description):
+            try put("type", "config"); try put("codec", codec); try put("width", width); try put("height", height); try put("description", description)
+        case let .audio(codec, rate, channels):
+            try put("type", "audio"); try put("codec", codec); try put("rate", rate); try put("channels", channels)
+        case let .audioOff(reason): try put("type", "audioOff"); try put("reason", reason)
+        }
+    }
+}
+
+/// Helper to service.
+enum FromHelper: Equatable {
+    case helperHello(v: Int, helperVersion: String, uid: UInt32, capabilities: HelperCapabilities, displayWidth: Int, displayHeight: Int)
+    case captureState(device: String, status: HelperCaptureStatus, detail: String?)
+    case streamText(stream: String, text: HelperMediaText)
+    case relay(HostMessage)
+}
+
+extension FromHelper: Codable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: DynamicKey.self)
+        func key(_ s: String) -> DynamicKey { DynamicKey(s) }
+        switch try c.decode(String.self, forKey: key("type")) {
+        case "helper.hello":
+            self = .helperHello(v: try c.decode(Int.self, forKey: key("v")), helperVersion: try c.decode(String.self, forKey: key("helper_version")),
+                                uid: try c.decode(UInt32.self, forKey: key("uid")), capabilities: try c.decode(HelperCapabilities.self, forKey: key("capabilities")),
+                                displayWidth: try c.decode(Int.self, forKey: key("display_width")), displayHeight: try c.decode(Int.self, forKey: key("display_height")))
+        case "capture.state":
+            self = .captureState(device: try c.decode(String.self, forKey: key("device")), status: try c.decode(HelperCaptureStatus.self, forKey: key("status")),
+                                 detail: try c.decodeIfPresent(String.self, forKey: key("detail")))
+        case "stream.text": self = .streamText(stream: try c.decode(String.self, forKey: key("stream")), text: try c.decode(HelperMediaText.self, forKey: key("text")))
+        case "relay": self = .relay(try c.decode(HostMessage.self, forKey: key("message")))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown helper message \(other)")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: DynamicKey.self)
+        func put<T: Encodable>(_ k: String, _ v: T) throws { try c.encode(v, forKey: DynamicKey(k)) }
+        switch self {
+        case let .helperHello(v, helperVersion, uid, capabilities, w, h):
+            try put("type", "helper.hello"); try put("v", v); try put("helper_version", helperVersion); try put("uid", uid)
+            try put("capabilities", capabilities); try put("display_width", w); try put("display_height", h)
+        case let .captureState(device, status, detail):
+            try put("type", "capture.state"); try put("device", device); try put("status", status)
+            if let detail { try put("detail", detail) }
+        case let .streamText(stream, text): try put("type", "stream.text"); try put("stream", stream); try put("text", text)
+        case let .relay(message): try put("type", "relay"); try put("message", message)
+        }
+    }
+}
+
+enum HelperJSON {
+    static func decode<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(text.utf8))
+    }
+    static func encode<T: Encodable>(_ value: T) -> String {
+        let e = JSONEncoder()
+        e.outputFormatting = [.withoutEscapingSlashes]
+        return String(decoding: (try? e.encode(value)) ?? Data("{}".utf8), as: UTF8.self)
+    }
+}

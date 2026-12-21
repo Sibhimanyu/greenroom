@@ -144,10 +144,12 @@ handshake ("swap and confirm"); a mismatch aborts.
 * The host sends its confirmation first; the agent answers only after verifying it (so a wrong guess learns nothing about the agent's side).
 * Compare MACs in constant time.
 
-> **Decision for the Swift host: SPAKE2 on Ed25519 is not in CryptoKit** (it has no point addition or scalar
-> multiplication on arbitrary points), and the construction must match the Rust crate byte for byte. Recommended: build
-> `src/pairing.rs` (`Spake`, `confirm_mac`) as a small static library with a C ABI and link it into the Lab
-> target, rather than re-implementing the group arithmetic in Swift. This crate has no such FFI yet.
+> **For the Swift host:** SPAKE2 on Ed25519 is not in CryptoKit (no point addition or scalar multiplication on arbitrary
+> points) and the construction must match the Rust crate byte for byte, so the host links this code as a static library with
+> a C ABI: `pairing-ffi/include/labpairing.h` + `target/universal/liblabpairing.a` (`pairing-ffi/build-universal.sh`), with the
+> Swift wrapper `pairing-ffi/swift/LabPairingFFI.swift` (`LabPairingSession`). Host flow: `new(host, code)`, send `message`,
+> `finish(agentMessage, hostFingerprint, agentFingerprint)` with the fingerprints the host observed in TLS, send `mac()`, check the
+> agent's MAC with `verifyPeerMAC`, then send `pair.done`. See README.md.
 
 ### After success
 
@@ -387,6 +389,20 @@ Helper to service:
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
 * `relay.message` is passed to the host: only `input.event`, `control.started`, `control.denied`, `device.connected`, `device.lost`.
+* The Swift helper (`helper/`) implements this section; `tests/fixtures/helper_ipc.json` holds one example of every message
+  (and two media frames), and both `tests/helper_fixture.rs` and `helper/Tests/HelperMessagesTests.swift` parse each and write it
+  back unchanged, so the two sides cannot drift. Add a message to the fixture when you add one to either side.
+* Frame stamps: the helper stamps a frame with the capture time the OS gave the buffer (host-time clock), mapped as above
+  (`AgentClockMap`), not with the time it left the encoder. A screen that stops changing sends nothing, so the helper re-encodes
+  the last picture after 1 s idle (and within 250 ms when a key frame is waiting), keeping the stream alive and answering
+  `keyframe` on a still screen.
+* Back-pressure: a delta video frame or audio block that would queue behind more than 4 MiB is dropped and a key frame is
+  requested from the encoder; text messages and key frames are never dropped.
+* `capture.state.device` names used: `screen`, `camera`, `mic`, `input` (the event tap), `speaker` (talk-back). With no Input
+  Monitoring permission, `input` is `denied` and no `input.event` is sent; with no Accessibility permission, `control.start`
+  is answered `control.denied{reason:"accessibility_not_granted"}`.
+* Talk-back with no headset: the helper turns on voice processing (echo cancellation) and, while `talk.on` lasts, takes the
+  microphone from that same audio path (only it is echo-cancelled) instead of `MicrophoneTap`; the `mic` stream is continuous.
 * Overlay: the helper draws marks in a borderless, click-through, all-spaces panel and excludes it from the screen capture
   (`SCContentFilter(excludingWindows:)`). The agent draws **nothing** of its own; the OS's own camera/mic/screen-recording indicators stay.
 
@@ -416,7 +432,7 @@ This is not a network interface; the host never uses it.
 
 1. Make and keep a self-signed P-256 identity; pin the agent's fingerprint (verify block); accept any certificate only while pairing.
 2. Bind every socket to the wired interface (`requiredInterface`); browse `_greenroomlab._tcp`; read `id`, `name`, `v` from TXT.
-3. Pair: SPAKE2/Ed25519 + HMAC exactly as in 5 (link the Rust code via a C ABI; CryptoKit cannot do it).
+3. Pair: SPAKE2/Ed25519 + HMAC exactly as in 5 (link `liblabpairing.a` through `labpairing.h`, wrapped by `LabPairingFFI.swift`; CryptoKit cannot do it).
 4. Per device: control connection, then `clock.ping` every second from the first second; refuse to start if `wired.ok` is false.
 5. `session.start`, wait for `session.started`, open the media/talk streams with the same `session_id`; decode with the existing `WifiCamDecoder`/`WifiMicIngest`.
 6. Map agent stamps with the min-RTT offset; write them on the take clock.

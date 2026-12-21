@@ -39,7 +39,7 @@ final class CoHostConcurrencyTests: XCTestCase {
         XCTAssertEqual(C.change(of: .record, facts: C.Facts()), .started)
         XCTAssertEqual(C.change(of: .setPaused(true), facts: C.Facts(recording: true)), .paused)
         XCTAssertEqual(C.change(of: .togglePause, facts: C.Facts(recording: true, paused: true)), .resumed)
-        XCTAssertNil(C.change(of: .stopRecording, facts: C.Facts(recording: true)), "the first Stop only asks")
+        XCTAssertEqual(C.change(of: .stopRecording, facts: C.Facts(recording: true)), .stopped, "the crew page already confirmed by holding")
         XCTAssertEqual(C.change(of: .stopRecording, facts: C.Facts(recording: true, endAskOpen: true)), .stopped)
     }
 

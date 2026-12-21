@@ -119,7 +119,7 @@ enum CoHostConcurrency {
         case .record: return .started
         case .setPaused(let on): return on ? .paused : .resumed
         case .togglePause: return f.paused ? .resumed : .paused
-        case .stopRecording: return f.endAskOpen ? .stopped : nil
+        case .stopRecording: return .stopped   // a crew Stop is already confirmed on the crew page (hold), so it always stops
         default: return nil
         }
     }

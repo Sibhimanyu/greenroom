@@ -1005,7 +1005,11 @@ final class CoHostService: ObservableObject {
         switch command {
         case .record: a.record()
         case .togglePause: a.togglePause()
-        case .stopRecording: a.stopRecording()   // the first press arms `endAsk`, a second confirms (C2.5)
+        case .stopRecording:
+            // The crew page already asked (hold to confirm), so this is a confirmed stop: a press that only armed the Mac's own
+            // "Stop recording?" is pressed again at once, and the crew are never asked twice.
+            a.stopRecording()
+            if feed.model().endAsk != nil { a.stopRecording() }
         case .keepRecording: a.keepRecording()
         case .pickLayout(let id):
             guard feed.model().layoutCards.contains(where: { $0.id == id }) else { return "That layout is not here any more." }

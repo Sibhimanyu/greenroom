@@ -909,3 +909,21 @@ dialog, dialog.sharedlg { border-radius: 28px; }
 .section-strip-list { display: flex; gap: 6px; overflow-x: auto; }
 .section-tile { display: grid; gap: 2px; flex: 1 0 130px; padding: 9px 10px; border-radius: 12px; background: var(--band); font-size: 13px; }
 .section-tile span { color: var(--faint); font-size: 12px; }
+
+/* Shared library uses the same cards and table as Sessions. */
+.shared-page .livenow { margin: 28px 0 40px; }
+.shared-page .lc-h { font-size: 22px; font-weight: 600; margin-bottom: 18px; }
+.shared-page .livelist { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+.shared-page .livecard { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 12px; padding: 18px; border: 1px solid var(--danger-line); border-radius: 24px; box-shadow: var(--shadow); }
+.shared-page .lc-main { grid-column: 1 / -1; gap: 6px; }
+.shared-page .lc-name { white-space: normal; }
+.shared-page .livetag { background: var(--danger-bg); color: var(--danger); }
+.shared-page .livetag .pulse, .shared-page .livetag .pulse::after { background: var(--danger); }
+.shared-page .table { border: 0; border-radius: 0; }
+.shared-page .table th { background: transparent; }
+.shared-page .table .ttl .th { width: 96px; aspect-ratio: 16/10; border-radius: 12px; }
+.shared-page .seg { border: 0; border-radius: 99px; }
+.shared-page .seg button { border-radius: 99px; }
+.shared-page .seg button[aria-pressed="true"] { background: var(--brand-deep); color: white; }
+.shared-page .empty { background: var(--band); border: 0; border-radius: 24px; }
+@media(max-width: 860px) { .shared-page .livelist { grid-template-columns: 1fr; } .shared-page .livecard .btn { width: 100%; } }

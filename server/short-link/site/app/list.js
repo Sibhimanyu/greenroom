@@ -31,7 +31,7 @@
     // L11 "Live now": the sessions in progress at the top, a pulsing Live tag, and one button (Open console for the owner, Join as crew for crew).
     const liveTag = () => el("span", { class: "livetag" }, el("i", { class: "pulse", "aria-hidden": "true" }), "Live");
     function drawLive() {
-      const live = R.liveNow(all);
+      const live = R.liveNow(view === "shared" ? all.filter((s) => !s.mine) : all);
       liveBox.hidden = !live.length;
       if (!live.length) { liveBox.replaceChildren(); return; }
       const cards = live.map((s) => {

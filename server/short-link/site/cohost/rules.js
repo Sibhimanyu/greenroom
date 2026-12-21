@@ -940,10 +940,10 @@
   };
   // The Sections block, the same words as the Mac's card (SectionConsoleRules): a heading, one plain line, the button, and a status line in secondary text.
   Rules.SECTIONS_TITLE = "Sections";
-  Rules.SECTIONS_INTRO = "Split the recording into parts, like chapters. Each part can be shared on its own.";
+  Rules.SECTIONS_INTRO = "Split the recording into parts.";
   Rules.SECTION_BUTTON = "Start new section";
   // Before recording the button queues one (sections.md SC26): the same words on the Mac (SectionConsoleRules.queueHint).
-  Rules.SECTION_QUEUE_HINT = "Start one now and it opens the recording.";
+  Rules.SECTION_QUEUE_HINT = "No section yet.";
   Rules.sectionPanel = (store, recMs, recording, open = true) => {
     const n = Rules.sectionNow(store, recMs, recording);
     let line;

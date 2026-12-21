@@ -965,7 +965,7 @@ test('section records: the highest version wins, a removal hides, a held one wai
   assert.deepEqual(R.sectionNow(s, 0, false), { name: 'Ben', held: true });
   assert.equal(R.SECTION_HELD, 'Starts when recording starts.');
   assert.equal(R.sectionPanel(s, 724000, true).line, 'Now: Asha \u00B7 from 0:05', 'now line carries the start');
-  assert.deepEqual(R.sectionPanel(R.recStore(), 0, false), { enabled: true, line: 'Start one now and it opens the recording.' }, 'before recording the button queues one (SC26)');
+  assert.deepEqual(R.sectionPanel(R.recStore(), 0, false), { enabled: true, line: 'No section yet.' }, 'before recording the button queues one (SC26)');
   assert.equal(R.sectionPanel(R.recStore(), 0, false, false).enabled, false, 'host lost or session ended: off');
   assert.equal(R.sectionPanel(s, 0, false).line, '\u201CBen\u201D \u00B7 Starts when recording starts.', 'a queued name shows as the web has always said it');
   assert.equal(R.canQueueSection({ host: 'live', recording: 'off' }, false), true);

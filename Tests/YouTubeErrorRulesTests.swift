@@ -3,6 +3,14 @@ import XCTest
 /// Google's upload and sign-in errors, in plain words, each with the
 /// buttons that get the person going again.
 final class YouTubeErrorRulesTests: XCTestCase {
+    func testLegacyVideoChannelErrorsOfferStudio() {
+        XCTAssertTrue(YouTubeLegacyVideoRules.needsStudio(channelID: nil, status: 403))
+        XCTAssertTrue(YouTubeLegacyVideoRules.needsStudio(channelID: "", status: 404))
+        XCTAssertFalse(YouTubeLegacyVideoRules.needsStudio(channelID: "channel", status: 404))
+        XCTAssertFalse(YouTubeLegacyVideoRules.needsStudio(channelID: nil, status: 500))
+        XCTAssertEqual(YouTubeLegacyVideoRules.studioURL(videoID: "abc_12")?.absoluteString, "https://studio.youtube.com/video/abc_12/edit")
+        XCTAssertNil(YouTubeLegacyVideoRules.studioURL(videoID: "../bad"))
+    }
 
     private func body(_ reason: String, _ message: String = "detail") -> Data {
         Data(#"{"error":{"code":403,"message":"\#(message)","errors":[{"reason":"\#(reason)","message":"\#(message)"}]}}"#.utf8)

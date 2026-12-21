@@ -380,6 +380,10 @@ extension CoordinatorController {
             return nil
         } catch {
             log("Couldn't rename on YouTube: \(error.localizedDescription)")
+            if let uploadError = error as? YouTubeUploader.UploadError, case .api(let status, _, _) = uploadError,
+               YouTubeLegacyVideoRules.needsStudio(channelID: upload.channelID, status: status) {
+                return YouTubeLegacyVideoRules.message
+            }
             let p = youtubeProblem(for: error, channel: channel)
             return "\(p.title). \(p.detail)"
         }
@@ -393,12 +397,16 @@ extension CoordinatorController {
     func deleteYouTubeVideo(_ upload: SessionMetadata.Upload, in folder: URL) async -> String? {
         guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeConnectionError.notConnected.localizedDescription }
         do {
-            try await YouTubeUploader.delete(videoID: upload.videoID, token: youtubeTokenProvider(channelID: channel.id))
+            try await YouTubeUploader.delete(videoID: upload.videoID, acceptNotFound: !(upload.channelID?.isEmpty ?? true), token: youtubeTokenProvider(channelID: channel.id))
             SessionMetadata.forgetUpload(videoID: upload.videoID, in: folder)
             log("Deleted from YouTube: \u{201C}\(upload.title)\u{201D} (\(upload.url)). The recording is still in Documents/Greenroom.")
             return nil
         } catch {
             log("Couldn't delete from YouTube: \(error.localizedDescription)")
+            if let uploadError = error as? YouTubeUploader.UploadError, case .api(let status, _, _) = uploadError,
+               YouTubeLegacyVideoRules.needsStudio(channelID: upload.channelID, status: status) {
+                return YouTubeLegacyVideoRules.message
+            }
             let p = youtubeProblem(for: error, channel: channel)
             return "\(p.title). \(p.detail)"
         }

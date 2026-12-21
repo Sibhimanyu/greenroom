@@ -11,6 +11,17 @@
 //
 import Foundation
 
+enum YouTubeLegacyVideoRules {
+    static let message = "This video was uploaded from a channel that isn’t connected. Open it in YouTube Studio."
+    static func needsStudio(channelID: String?, status: Int) -> Bool {
+        (channelID?.isEmpty ?? true) && (status == 403 || status == 404)
+    }
+    static func studioURL(videoID: String) -> URL? {
+        guard !videoID.isEmpty, videoID.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+        return URL(string: "https://studio.youtube.com/video/\(videoID)/edit")
+    }
+}
+
 /// A button under a YouTube problem.
 enum YouTubeAction: String, Equatable, CaseIterable {
     case signIn, connect, reconnect, addChannel, openStudio, tryAgain, createChannel, openCloudConsole

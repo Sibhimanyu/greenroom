@@ -205,6 +205,7 @@ enum YouTubeServerRules {
         static let useOwnTitle = "Use your own Google app\u{2026}"
         static let removeOwnTitle = "Remove"
 
+        static let greenroomApp = "Using Greenroom\u{2019}s Google app"
         static func ownApp(tail: String) -> String {
             tail.isEmpty ? "Using your own Google app" : "Using your own Google app (\(tail))"
         }
@@ -269,6 +270,8 @@ enum YouTubeServerRules {
         /// An upload can start now.
         var readyToUpload: Bool
         var connecting: Bool
+        /// Signed in, listed, and no own Google app: the card says Greenroom’s is in use.
+        var usesGreenroomApp = false
     }
 
     static func page(_ f: Facts) -> Page {
@@ -313,7 +316,8 @@ enum YouTubeServerRules {
                     ownAppLine: l.ownApp && l.problem != .ownAppBroken ? Words.ownApp(tail: l.clientIdTail) : nil,
                     problem: problem, notice: f.notice ? Words.notice : nil,
                     offersOwnAppSetup: !l.ownApp && l.problem == nil && l.configured,
-                    readyToUpload: !usable.isEmpty && l.problem == nil, connecting: f.connecting)
+                    readyToUpload: !usable.isEmpty && l.problem == nil, connecting: f.connecting,
+                    usesGreenroomApp: !l.ownApp && l.problem != .greenroomAppBroken)
     }
 
     static func title(_ a: RowAction) -> String {

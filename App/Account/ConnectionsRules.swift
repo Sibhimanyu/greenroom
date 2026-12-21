@@ -85,6 +85,28 @@ enum ConnectionsRules {
         return out
     }
 
+    /// What the account says about one service's own app on pull: its fields, and when it was removed (ms since 1970) if a
+    /// tombstone is all it holds.
+    struct Pulled: Equatable {
+        var fields: Fields
+        var removedAt: Double?
+    }
+
+    /// Like `decodePull`, but keeps the tombstone: `{removed:true, at}` (server/questions/appsail/connections.js).
+    static func decodePulled(_ data: Data, status: Int) -> [Service: Pulled]? {
+        guard status == 200, let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let apps = o["ownApps"] as? [String: Any] else { return nil }
+        var out: [Service: Pulled] = [:]
+        for s in Service.allCases where s.hasOwnApp {
+            guard let a = apps[s.rawValue] as? [String: Any], a["broken"] as? Bool != true else { continue }
+            let raw = (a["fields"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
+            let removed = a["removed"] as? Bool == true
+            let at = (a["at"] as? Double) ?? (a["at"] as? Int).map(Double.init)
+            out[s] = Pulled(fields: normalized(raw, s), removedAt: removed ? (at ?? 0) : nil)
+        }
+        return out
+    }
+
     /// The body of a save: every key, "" for the ones this Mac does not have, so a field cleared here is cleared in the account.
     static func pushBody(_ local: Fields, _ s: Service) -> Data {
         let n = normalized(local, s)
@@ -110,6 +132,33 @@ enum ConnectionsRules {
         if l == r { return .nothing }
         if l.isEmpty { return .fillLocal(r) }
         if r.isEmpty { return .upload(l) }
+        return .ask
+    }
+
+    // MARK: The account is the single truth: a removal sticks
+
+    enum PullDecision: Equatable {
+        case nothing
+        case fillLocal(Fields)
+        /// The account removed it after this Mac last edited it: clear this Mac's fields and do not push.
+        case clearLocal
+        case upload(Fields)
+        case ask
+    }
+
+    /// The decision on pull. `editedAt` is when a person last edited this service's fields on this Mac (ms), nil if never recorded.
+    /// A tombstone newer than the last edit clears this Mac. This Mac pushes only what a person edited here; the one exception is
+    /// the migration: fields with no recorded edit and an account with no row and no tombstone are sent once (first-time sync).
+    static func decidePull(local: Fields, server: Pulled, editedAt: Double?, _ s: Service) -> PullDecision {
+        let l = normalized(local, s)
+        if let removed = server.removedAt {
+            if editedAt == nil || editedAt! < removed { return l.isEmpty ? .nothing : .clearLocal }
+            return l.isEmpty ? .nothing : .upload(l)
+        }
+        let r = normalized(server.fields, s)
+        if l == r { return .nothing }
+        if l.isEmpty { return .fillLocal(r) }
+        if r.isEmpty { return .upload(l) }   // edited here, or the migration: both are sent
         return .ask
     }
 

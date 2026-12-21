@@ -809,7 +809,8 @@
     const own = !!(body.app && body.app.own), tail = (body.app && body.app.clientIdTail) || "";
     const problem = body.problem === "own_app_broken" ? "Your own Google app no longer works (it was deleted or its secret changed). Remove it to use Greenroom’s, or fix it in the Greenroom Mac app."
       : body.problem === "greenroom_app_broken" ? "Greenroom’s YouTube connection isn’t working on our side right now. Try again later." : "";
-    return { appLine: own ? "Using your own Google app (" + tail + ")" : "", canRemoveOwn: own, problem, blocked: !!body.problem, channels: chans.map((c) => Object.assign({}, c, { reconnect: !!c.needsReconnect })) };
+    const broken = body.problem === "own_app_broken";
+    return { appLine: own ? "Using your own Google app (" + tail + ")" : (body.app ? "Using Greenroom\u2019s Google app" : ""), canRemoveOwn: own, removeIsPrimary: own && broken, problem, blocked: !!body.problem, channels: chans.map((c) => Object.assign({}, c, { reconnect: !!c.needsReconnect })) };
   };
   // How many own-app fields are set, as "3 of 5 saved"; "" when none.
   R.ownAppProgress = (own) => {

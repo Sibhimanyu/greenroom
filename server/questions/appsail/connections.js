@@ -8,6 +8,7 @@
 // Who is the Mac: auth.userFor sets `deviceId` only for a valid `Authorization: Bearer <device token>` (a DeviceLink row). A browser
 // session (cookie) never has one, and a bearer header replaces the cookie, so a page cannot be a Mac. The secret route and the secrets
 // in it answer 403 `mac_only` to a cookie, and these routes send no CORS headers. Writes from a page also need `X-Greenroom: 1`.
+// Removing keeps a tombstone row (`creds` = `removed.<ms>`); GET own-app answers {removed:true, at} for it until a save clears it.
 // Table ConnectionVault (columns in server/questions/README.md): one row per user and service; `creds` is the encrypted blob.
 const R = require('./connections-rules');
 const { fromOurPage } = require('./auth');
@@ -22,12 +23,14 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
   // The fields of a row: {fields} | {broken: true} (a row we cannot read: the key changed or the blob is damaged) | {} (no row).
   function open(row, userId, service) {
     if (!row) return {};
+    const removed = R.tombstoneAt(row.creds);
+    if (removed) return { removed, row };
     const fields = R.decryptFields(row.creds, userId, service, env);
     return fields ? { fields, row } : { broken: true, row };
   }
   const ownAppView = (service, o) => {
     const set = !!(o.fields && Object.values(o.fields).some((v) => v));
-    return { set, broken: !!o.broken, fields: R.publicFields(service, o.fields), updated: o.row ? Number(o.row.updated) || 0 : 0, lastUsed: o.row ? Number(o.row.last_used) || 0 : 0 };
+    return { set, broken: !!o.broken, removed: !!o.removed, fields: R.publicFields(service, o.fields), updated: o.row ? Number(o.row.updated) || 0 : 0, lastUsed: o.row ? Number(o.row.last_used) || 0 : 0 };
   };
 
   async function list(me, req) {
@@ -54,7 +57,8 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
       if (o.fields) {
         ownApps[s] = { fields: R.macFields(s, o.fields), updated: Number(o.row.updated) || 0 };
         lib.update('ConnectionVault', o.row.id, { last_used: now }).catch(() => {});
-      } else ownApps[s] = { fields: R.macFields(s, {}), updated: 0, ...(o.broken ? { broken: true } : {}) };
+      } else if (o.removed) ownApps[s] = { removed: true, at: o.removed, fields: R.macFields(s, {}), updated: 0 };
+      else ownApps[s] = { fields: R.macFields(s, {}), updated: 0, ...(o.broken ? { broken: true } : {}) };
     }
     return out(200, { ownApps });
   }
@@ -68,7 +72,7 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
     const o = open(await rowOf(lib, me.userId, service), me.userId, service);
     const fields = R.mergeFields(service, o.fields, s.patch);
     if (!Object.keys(fields).length) {
-      if (o.row) await lib.remove('ConnectionVault', o.row.id);
+      if (o.row && !o.removed) await tombstoneRow(lib, me.userId, service, o.row, now);
       return out(200, { ownApp: ownAppView(service, {}) });
     }
     const creds = R.encryptFields(fields, me.userId, service, env);
@@ -77,11 +81,17 @@ function makeConnections({ auth, libFor, env = process.env, clock = Date.now } =
     return out(200, { ownApp: ownAppView(service, { fields, row: { updated: now, last_used: o.row ? o.row.last_used : 0 } }) });
   }
 
+  // Removing leaves a tombstone (see connections-rules.js) so the removal sticks on every Mac.
+  async function tombstoneRow(lib, userId, service, row, now) {
+    const creds = R.tombstone(now);
+    if (row) await lib.update('ConnectionVault', row.id, { creds, updated: now });
+    else await lib.insert('ConnectionVault', { user_id: String(userId), service, creds, created: now, updated: now, last_used: 0 });
+  }
+
   async function remove(me, req, service) {
     if (!R.hasOwnApp(service)) return err(404, 'not found');
-    const lib = libFor(req);
-    const row = await rowOf(lib, me.userId, service);
-    if (row) await lib.remove('ConnectionVault', row.id);
+    const lib = libFor(req), now = clock();
+    await tombstoneRow(lib, me.userId, service, await rowOf(lib, me.userId, service), now);
     return out(200, { ok: true });
   }
 

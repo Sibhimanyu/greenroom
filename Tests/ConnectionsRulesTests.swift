@@ -32,6 +32,39 @@ final class ConnectionsRulesTests: XCTestCase {
         XCTAssertNil(R.decodePull(d, status: 403), "a page's answer carries no secrets and is not read")
     }
 
+    func testPulledKeepsTheTombstone() {
+        let d = json(["ownApps": [
+            "zoom": ["fields": ["sdkClientId": "sid"], "updated": 5],
+            "youtube": ["fields": ["clientId": "", "clientSecret": ""], "removed": true, "at": 1_700_000_000_000.0, "updated": 0]]])
+        let p = R.decodePulled(d, status: 200)
+        XCTAssertNil(p?[.zoom]?.removedAt)
+        XCTAssertEqual(p?[.zoom]?.fields, ["sdkClientId": "sid"])
+        XCTAssertEqual(p?[.youtube]?.removedAt, 1_700_000_000_000.0)
+        XCTAssertTrue(p?[.youtube]?.fields.isEmpty ?? false)
+        XCTAssertNil(R.decodePulled(d, status: 403))
+    }
+
+    func testATombstoneNewerThanTheLastEditClearsThisMacAndNeverPushes() {
+        let mine: R.Fields = ["clientId": "a", "clientSecret": "b"]
+        let gone = R.Pulled(fields: [:], removedAt: 2000)
+        XCTAssertEqual(R.decidePull(local: mine, server: gone, editedAt: 1000, .youtube), .clearLocal)
+        XCTAssertEqual(R.decidePull(local: mine, server: gone, editedAt: nil, .youtube), .clearLocal, "no recorded edit: the account wins")
+        XCTAssertEqual(R.decidePull(local: [:], server: gone, editedAt: nil, .youtube), .nothing)
+    }
+
+    func testAnEditAfterTheRemovalIsSentAgain() {
+        let mine: R.Fields = ["clientId": "a"]
+        XCTAssertEqual(R.decidePull(local: mine, server: R.Pulled(fields: [:], removedAt: 2000), editedAt: 3000, .youtube), .upload(mine))
+    }
+
+    func testAnEmptyAccountWithoutATombstoneStillTakesTheFirstUpload() {
+        let mine: R.Fields = ["sdkClientId": "x"]
+        XCTAssertEqual(R.decidePull(local: mine, server: R.Pulled(fields: [:], removedAt: nil), editedAt: nil, .zoom), .upload(mine))
+        XCTAssertEqual(R.decidePull(local: [:], server: R.Pulled(fields: mine, removedAt: nil), editedAt: nil, .zoom), .fillLocal(mine))
+        XCTAssertEqual(R.decidePull(local: mine, server: R.Pulled(fields: mine, removedAt: nil), editedAt: 5, .zoom), .nothing)
+        XCTAssertEqual(R.decidePull(local: mine, server: R.Pulled(fields: ["sdkClientId": "y"], removedAt: nil), editedAt: 5, .zoom), .ask)
+    }
+
     func testPushBodyCarriesEveryKeySoClearedFieldsAreCleared() throws {
         let body = R.pushBody(["clientId": " a ", "junk": "z"], .youtube)
         let o = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: [String: String]])

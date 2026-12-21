@@ -162,8 +162,9 @@ test('web card words: own app line with the tail, problems in plain words, recon
   const W = require('../../short-link/site/app/rules.js');
   const v = W.youtubeView({ configured: true, app: { own: true, clientIdTail: '…ABCDEF' }, problem: 'own_app_broken', channels: [{ id: 'UC1', name: 'A', needsReconnect: true }, { id: 'UC2', name: 'B' }] });
   assert.equal(v.appLine, 'Using your own Google app (…ABCDEF)');
+  assert.equal(v.removeIsPrimary, true); assert.equal(v.canRemoveOwn, true);
   assert.match(v.problem, /no longer works/); assert.equal(v.blocked, true);
   assert.deepEqual(v.channels.map((c) => c.reconnect), [true, false]);
   const g = W.youtubeView({ app: { own: false, clientIdTail: '…1' }, problem: null, channels: [] });
-  assert.equal(g.appLine, ''); assert.equal(g.problem, ''); assert.equal(g.blocked, false);
+  assert.equal(g.appLine, 'Using Greenroom\u2019s Google app'); assert.equal(g.canRemoveOwn, false); assert.equal(g.removeIsPrimary, false); assert.equal(g.problem, ''); assert.equal(g.blocked, false);
 });

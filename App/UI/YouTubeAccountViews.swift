@@ -66,6 +66,12 @@ struct YouTubeConnectionView: View {
                     Button(YouTubeServerRules.Words.removeOwnTitle, action: removeOwnApp)
                         .help("Removes your own Google app from your Greenroom account. Greenroom\u{2019}s app is used instead, and channels connected through yours need connecting again.")
                 }
+            } else if page.usesGreenroomApp {
+                Text(YouTubeServerRules.Words.greenroomApp).font(.callout).foregroundStyle(.secondary)
+                if page.offersOwnAppSetup {
+                    Button(YouTubeServerRules.Words.useOwnTitle, action: setUpOwnApp)
+                        .help("Opens the setup guide\u{2019}s YouTube step: for when Greenroom\u{2019}s Google app has reached Google\u{2019}s 100-person limit, or to have your own daily upload limit.")
+                }
             } else if page.offersOwnAppSetup {
                 Button(YouTubeServerRules.Words.useOwnTitle, action: setUpOwnApp)
                     .help("Opens the setup guide\u{2019}s YouTube step: for when Greenroom\u{2019}s Google app has reached Google\u{2019}s 100-person limit, or to have your own daily upload limit.")
@@ -79,6 +85,7 @@ struct YouTubeConnectionView: View {
                     Spacer(minLength: 8)
                     if problem.canRemoveOwnApp {
                         Button(YouTubeServerRules.Words.removeOwnTitle, action: removeOwnApp)
+                            .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
                     }
                 }
             }

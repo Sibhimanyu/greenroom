@@ -95,4 +95,14 @@ function decryptFields(blob, userId, service, env) {
   try { const j = JSON.parse(text); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch (_) { return null; }
 }
 
-module.exports = { SERVICES, OWN_APP_SERVICES, NAMES, OWN_APP, MAX_FIELD, isService, hasOwnApp, fieldDefs, sanitizePatch, mergeFields, publicFields, macFields, rawKeyOf, keyOf, encryptFields, decryptFields };
+// A removed own app leaves a tombstone, not a hole: the row stays with `creds` = `removed.<ms>` (no new column), so a Mac that still
+// holds the fields learns they were removed instead of pushing them back up.
+const TOMBSTONE = 'removed.';
+const tombstone = (at) => TOMBSTONE + String(Math.max(0, Math.floor(Number(at) || 0)));
+function tombstoneAt(blob) {
+  if (typeof blob !== 'string' || !blob.startsWith(TOMBSTONE)) return 0;
+  const n = Number(blob.slice(TOMBSTONE.length));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+module.exports = { tombstone, tombstoneAt, SERVICES, OWN_APP_SERVICES, NAMES, OWN_APP, MAX_FIELD, isService, hasOwnApp, fieldDefs, sanitizePatch, mergeFields, publicFields, macFields, rawKeyOf, keyOf, encryptFields, decryptFields };

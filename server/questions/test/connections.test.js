@@ -86,7 +86,7 @@ test('a page (cookie) can never read the secrets; the Mac can, and only its own'
   assert.ok(!JSON.stringify((await s.mac(BOB_TOKEN, 'GET', P + '/own-app')).body).includes('ZSECRET'));
 });
 
-test('the Mac writes with its token (no header needed); empty clears one field; the last clear removes the row', async () => {
+test('the Mac writes with its token (no header needed); empty clears one field; the last clear leaves a tombstone', async () => {
   const s = await setup();
   let r = await s.mac(TOKEN, 'POST', P + '/youtube/own-app', { fields: { clientId: 'a', clientSecret: 'b' } });
   assert.equal(r.status, 200);
@@ -95,7 +95,28 @@ test('the Mac writes with its token (no header needed); empty clears one field; 
   assert.equal(r.body.ownApp.fields.clientId.value, 'a');
   r = await s.mac(TOKEN, 'PUT', P + '/youtube/own-app', { fields: { clientId: '' } });
   assert.equal(r.body.ownApp.set, false);
+  assert.equal((s.backend.tables.ConnectionVault || []).length, 1);
+  assert.equal((await s.mac(TOKEN, 'GET', P + '/own-app')).body.ownApps.youtube.removed, true);
+});
+
+test('remove leaves a tombstone: GET own-app says removed with the time; a later save clears it; a no-op clear makes none', async () => {
+  const s = await setup();
+  assert.equal((await s.mac(TOKEN, 'PUT', P + '/zoom/own-app', { fields: { sdkClientId: '' } })).status, 200);
   assert.equal((s.backend.tables.ConnectionVault || []).length, 0);
+  await s.mac(TOKEN, 'PUT', P + '/youtube/own-app', { fields: { clientId: 'a' } });
+  s.state.now += 5;
+  assert.equal((await s.web(ADA, 'POST', P + '/youtube/own-app/remove', {}, PAGE)).status, 200);
+  const p = await s.mac(TOKEN, 'GET', P + '/own-app');
+  assert.deepEqual([p.body.ownApps.youtube.removed, p.body.ownApps.youtube.at], [true, s.state.now]);
+  assert.deepEqual(p.body.ownApps.youtube.fields, { clientId: '', clientSecret: '' });
+  assert.equal(p.body.ownApps.zoom.removed, undefined);
+  const l = await s.web(ADA, 'GET', P, null);
+  assert.equal(l.body.services[1].ownApp.set, false); assert.equal(l.body.services[1].ownApp.broken, false);
+  await s.mac(TOKEN, 'DELETE', P + '/youtube/own-app');
+  assert.equal((s.backend.tables.ConnectionVault || []).length, 1);
+  await s.mac(TOKEN, 'PUT', P + '/youtube/own-app', { fields: { clientId: 'again' } });
+  const q = await s.mac(TOKEN, 'GET', P + '/own-app');
+  assert.equal(q.body.ownApps.youtube.removed, undefined); assert.equal(q.body.ownApps.youtube.fields.clientId, 'again');
 });
 
 test('a write merges: sending one field keeps the others', async () => {
@@ -116,7 +137,27 @@ test('remove: DELETE and the POST alias; from a page needs the header; never tou
   assert.equal((await s.mac(TOKEN, 'GET', P + '/own-app')).body.ownApps.youtube.fields.clientId, '');
   assert.equal((await s.mac(BOB_TOKEN, 'GET', P + '/own-app')).body.ownApps.youtube.fields.clientId, 'bob');
   assert.equal((await s.mac(BOB_TOKEN, 'POST', P + '/youtube/own-app/remove')).status, 200);
+  assert.equal((s.backend.tables.ConnectionVault || []).length, 2);
+});
+
+test('remove leaves a tombstone: GET own-app says removed with the time; a later save clears it; a no-op clear makes none', async () => {
+  const s = await setup();
+  assert.equal((await s.mac(TOKEN, 'PUT', P + '/zoom/own-app', { fields: { sdkClientId: '' } })).status, 200);
   assert.equal((s.backend.tables.ConnectionVault || []).length, 0);
+  await s.mac(TOKEN, 'PUT', P + '/youtube/own-app', { fields: { clientId: 'a' } });
+  s.state.now += 5;
+  assert.equal((await s.web(ADA, 'POST', P + '/youtube/own-app/remove', {}, PAGE)).status, 200);
+  const p = await s.mac(TOKEN, 'GET', P + '/own-app');
+  assert.deepEqual([p.body.ownApps.youtube.removed, p.body.ownApps.youtube.at], [true, s.state.now]);
+  assert.deepEqual(p.body.ownApps.youtube.fields, { clientId: '', clientSecret: '' });
+  assert.equal(p.body.ownApps.zoom.removed, undefined);
+  const l = await s.web(ADA, 'GET', P, null);
+  assert.equal(l.body.services[1].ownApp.set, false); assert.equal(l.body.services[1].ownApp.broken, false);
+  await s.mac(TOKEN, 'DELETE', P + '/youtube/own-app');
+  assert.equal((s.backend.tables.ConnectionVault || []).length, 1);
+  await s.mac(TOKEN, 'PUT', P + '/youtube/own-app', { fields: { clientId: 'again' } });
+  const q = await s.mac(TOKEN, 'GET', P + '/own-app');
+  assert.equal(q.body.ownApps.youtube.removed, undefined); assert.equal(q.body.ownApps.youtube.fields.clientId, 'again');
 });
 
 test('bad input and unknown routes', async () => {

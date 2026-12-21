@@ -16,6 +16,17 @@ final class YouTubeServerRulesTests: XCTestCase {
         R.page(.init(signedIn: signedIn, accountAvailable: account, listing: l, connecting: connecting, defaultID: defaultID, notice: notice))
     }
 
+    func testTheCardSaysWhichGoogleAppIsInUseAndRemoveSitsOnTheBrokenOne() {
+        XCTAssertTrue(page(listing()).usesGreenroomApp)
+        XCTAssertFalse(page(listing(own: true, tail: "\u{2026}1")).usesGreenroomApp)
+        let broken = page(listing(own: true, problem: .ownAppBroken))
+        XCTAssertEqual(broken.problem?.canRemoveOwnApp, true)
+        XCTAssertFalse(broken.usesGreenroomApp)
+        // After Remove the next listing has no own app and no problem: the card flips and Connect opens.
+        let after = page(listing())
+        XCTAssertTrue(after.usesGreenroomApp); XCTAssertNil(after.problem); XCTAssertNil(after.connect?.reason)
+    }
+
     // MARK: Decoding
 
     func testTheChannelListDecodes() {

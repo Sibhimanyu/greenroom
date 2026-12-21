@@ -106,14 +106,14 @@
             const poll = setInterval(async () => { const y = await S.api("/api/connections/youtube/channels"); if ((y.status === 200 && (y.body.channels || []).filter((k) => !k.needsReconnect).length > chans.filter((k) => !k.reconnect).length) || ++n > 100) { clearInterval(poll); stop(); paint(); } }, 3000);
             btn.disabled = false;
           };
-          const connect = el("button", { class: chans.length ? "btn small" : "btn small primary", type: "button" }, chans.length ? "Connect another channel" : "Connect YouTube");
+          const connect = el("button", { class: chans.length || v.removeIsPrimary ? "btn small" : "btn small primary", type: "button" }, chans.length ? "Connect another channel" : "Connect YouTube");
           connect.disabled = !configured || v.blocked;
           connect.addEventListener("click", startConnect(connect));
           const out = [];
           if (v.appLine) {
-            const rm = el("button", { class: "btn small ghost", type: "button" }, "Remove");
+            const rm = el("button", { class: v.removeIsPrimary ? "btn small primary" : "btn small ghost", type: "button" }, "Remove");
             rm.addEventListener("click", async () => { rm.disabled = true; const d = await S.api("/api/account/connections/youtube/own-app", "DELETE"); if (d.status !== 200) { rm.disabled = false; Sh.toast("Couldn’t remove it. Try again.", true); return; } Sh.toast("Your own Google app was removed. Greenroom’s is used now."); paint(); });
-            out.push(el("div", { class: "soonrow" }, el("span", { class: "muted small" }, v.appLine), rm));
+            out.push(el("div", { class: "soonrow" }, el("span", { class: "muted small" }, v.canRemoveOwn ? v.appLine + " \u00b7" : v.appLine), v.canRemoveOwn ? rm : null));
           }
           if (v.problem) out.push(el("p", { class: "small", role: "alert", style: "color:var(--danger)" }, v.problem));
           for (const ch of chans) {

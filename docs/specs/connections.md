@@ -20,9 +20,9 @@ Not synced: which of the two YouTube apps this Mac prefers (`youtubeUsesOwnApp`,
 | Who | Call | Answer |
 |---|---|---|
 | signed in (cookie or device token) | `GET /api/account/connections` | `{vaultReady, services:[{id, name, connected, configured, label, since, lastUsed, comingSoon, ownApp}]}`; `ownApp` = `{set, broken, fields, updated, lastUsed}` where `fields[key]` is `{secret, set, value?}`: **a value only for non-secret fields, never a secret** |
-| signed in (page: header `X-Greenroom: 1`) | `PUT` or `POST /api/account/connections/<zoom\|youtube>/own-app` `{fields:{key:text}}` | the service's `ownApp`; absent key = keep, `""` = clear that field; unknown key = 400; a write that leaves nothing deletes the row |
-| signed in (page: header) | `DELETE` or `POST .../own-app/remove` | `{ok}` |
-| **device token only (the Mac)** | `GET /api/account/connections/own-app` | `{ownApps:{zoom:{fields,updated}, youtube:{...}}}` with the fields in full (`""` for unset); stamps `last_used` |
+| signed in (page: header `X-Greenroom: 1`) | `PUT` or `POST /api/account/connections/<zoom\|youtube>/own-app` `{fields:{key:text}}` | the service's `ownApp`; absent key = keep, `""` = clear that field; unknown key = 400; a write that leaves nothing leaves a tombstone (OA1) |
+| signed in (page: header) | `DELETE` or `POST .../own-app/remove` | `{ok}`; leaves a tombstone (OA1) |
+| **device token only (the Mac)** | `GET /api/account/connections/own-app` | `{ownApps:{zoom:{fields,updated}, youtube:{...}}}` with the fields in full (`""` for unset); stamps `last_used`; a removed service is `{removed:true, at, fields:{all ""}}` |
 `POST` is accepted beside `PUT`/`DELETE` because the gateway is only known to pass GET and POST; both apps use POST.
 
 ### How a Mac is told from a browser
@@ -39,6 +39,13 @@ Lists the three with the account's state and this Mac's. Own-app sync, hooked on
 - On sign-in (and at launch while signed in) the Mac pulls the account's own apps and decides per service: equal = nothing; this Mac empty = fill its fields (Keychain through the coordinator, so every local flow works unchanged); the account empty = save this Mac's; both present and different = **ask once** ("Use the ones saved in your Greenroom account" / "Keep this Mac's and save them to the account"). Nothing is overwritten before the answer, and nothing is saved while a question is open.
 - A field edited while signed in is saved 1.5 s after the last keystroke (only when it differs from the account's copy; a field cleared here is cleared there).
 - Signing out forgets the sync state; the Mac keeps its local fields.
+
+### Removal sticks (OA1-OA5, owner rule 2026-12-21: the account is the single truth)
+- **OA1** Removing an own app (web, Mac, or the last field cleared) keeps the `ConnectionVault` row as a **tombstone**: `creds` = `removed.<ms>` (no extra column). The server reads it as "removed", never "broken". A later save writes real fields and clears it.
+- **OA2** The Mac sends own-app fields only after a person edited them on this Mac (`connections.ownAppEditedAt.<service>`, ms, in UserDefaults), never because the account is empty.
+- **OA3** On pull, a tombstone newer than the Mac's last edit clears the Mac's fields (Keychain, via the coordinator) and sends nothing. An edit made after the removal is sent again.
+- **OA4** Migration: fields on this Mac with no recorded edit, and an account with no row and no tombstone: sent once (first-time sync works as before).
+- **OA5** When the problem `own_app_broken` shows (Mac and web), Remove is the primary button; after it the card says "Using Greenroom's Google app" and Connect YouTube is enabled. The web shows "Using your own Google app (…tail) · Remove" without opening the details.
 
 ## Phase 2 (partly built 2026-12-19): YouTube held by the server
 Built for the web upload (youtube-publish.md): web OAuth through `/api/connections/youtube/*`, a refresh token per channel encrypted in `ConnectionToken` (bound to user, service and channel), channels list, disconnect, and the server uploading a cloud session to the uploader's channel. **Not built:** handing the Mac short-lived access tokens, and the Mac's Settings and the web Account card using these connections (the card still says "Coming soon"). The rest of this section is the original plan.

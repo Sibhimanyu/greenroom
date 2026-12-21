@@ -28,6 +28,11 @@ final class ConnectionsStore: ObservableObject {
     /// What the account holds, as last pulled or saved: a change is only saved when it differs.
     private var synced: [ConnectionsRules.Service: ConnectionsRules.Fields] = [:]
     private var serverCopy: [ConnectionsRules.Service: ConnectionsRules.Fields] = [:]
+    /// When a person last edited each service's own-app fields on this Mac (ms). A removal on the account newer than this clears
+    /// the Mac; fields are only sent up after an edit here (ConnectionsRules.decidePull).
+    private let defaults = UserDefaults.standard
+    private func editedAt(_ s: ConnectionsRules.Service) -> Double? { defaults.object(forKey: "connections.ownAppEditedAt.\(s.rawValue)") as? Double }
+    private func markEdited(_ s: ConnectionsRules.Service, _ at: Double?) { defaults.set(at, forKey: "connections.ownAppEditedAt.\(s.rawValue)") }
     private var pushTask: Task<Void, Never>?
     private var syncing = false
 
@@ -116,12 +121,14 @@ final class ConnectionsStore: ObservableObject {
         guard AccountStore.shared.isSignedIn, coordinator != nil, !syncing else { return }
         syncing = true; defer { syncing = false }
         await refresh()
-        guard let (d, st) = await call("/api/account/connections/own-app"), let pulled = ConnectionsRules.decodePull(d, status: st) else { return }
-        for (s, server) in pulled {
+        guard let (d, st) = await call("/api/account/connections/own-app"), let pulled = ConnectionsRules.decodePulled(d, status: st) else { return }
+        for (s, copy) in pulled {
+            let server = copy.fields
             serverCopy[s] = server
-            switch ConnectionsRules.decide(local: local(s), server: server, s) {
+            switch ConnectionsRules.decidePull(local: local(s), server: copy, editedAt: editedAt(s), s) {
             case .nothing: synced[s] = server
             case .fillLocal(let f): fill(s, f)
+            case .clearLocal: fill(s, [:]); markEdited(s, nil)
             case .upload(let f): await save(s, f)
             case .ask: synced[s] = nil; if !conflicts.contains(s) { conflicts.append(s) }
             }
@@ -134,7 +141,7 @@ final class ConnectionsStore: ObservableObject {
         guard AccountStore.shared.isSignedIn, coordinator != nil else { return false }
         switch await service.call("/api/account/connections/\(s.rawValue)/own-app", method: "DELETE", headers: ["X-Greenroom": "1"]) {
         case .ok:
-            fill(s, [:]); serverCopy[s] = [:]; problem = nil
+            fill(s, [:]); markEdited(s, nil); serverCopy[s] = [:]; problem = nil
             await refresh()
             return true
         default:
@@ -162,7 +169,7 @@ final class ConnectionsStore: ObservableObject {
             for s in ConnectionsRules.Service.allCases where s.hasOwnApp {
                 guard !conflicts.contains(s), let have = synced[s] else { continue }
                 let now = ConnectionsRules.normalized(local(s), s)
-                if now != have { await save(s, now) }
+                if now != have { markEdited(s, Date().timeIntervalSince1970 * 1000); await save(s, now) }
             }
         }
     }
@@ -176,6 +183,7 @@ final class ConnectionsStore: ObservableObject {
     func keepThisMac(_ s: ConnectionsRules.Service) {
         conflicts.removeAll { $0 == s }
         let f = local(s)
+        markEdited(s, Date().timeIntervalSince1970 * 1000)
         Task { await save(s, f) }
     }
 

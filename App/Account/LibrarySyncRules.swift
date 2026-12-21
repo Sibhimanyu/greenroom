@@ -4,7 +4,7 @@
 //
 //  Phase C of one-truth (docs/specs/library-sync.md, session-ledger.md L25): the account's library is the list and this Mac is a working copy.
 //  The pure decisions: whose title is newer (rev), the outbox of library writes (rename, trash, restore) and what each answer does to it, which
-//  folders another Mac must move to the Trash (only rows it has SEEN in the trashed list, never merely missing ones), whether a card is hidden,
+//  folders another Mac must unlink (only rows it has SEEN in the trashed list, never merely missing ones), whether a card is hidden,
 //  where a trashed folder is put back, whether an automatic upload may start now, and how a folder finds its library id once. Foundation only;
 //  the tests compile this file as it is. The network and the disk are in `LibrarySync` and `LibraryClient`.
 //
@@ -15,9 +15,9 @@ enum LibrarySyncRules {
     // MARK: Words
 
     static let deleteTitle = "Delete this session?"
-    static let deleteMessage = "Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too."
+    static let deleteMessage = "Delete this session from the cloud? It moves to Recently deleted for 30 days. Copies on your Macs stay there."
     static let deleteButton = "Delete everywhere"
-    static let deleteNowMessage = "Delete this session for good? It is removed from every Mac and the cloud, with its recording, questions, notes and chat. This cannot be undone."
+    static let deleteNowMessage = "Delete this session from the cloud for good? Copies on your Macs stay there. This cannot be undone."
     static let recentlyDeleted = "Recently deleted"
     static let workDriveFull = "WorkDrive is full"
     static let autoUploadSwitch = "Save new sessions to the cloud automatically"
@@ -172,14 +172,20 @@ enum LibrarySyncRules {
         var linkID: String?
     }
 
-    /// Folders this Mac moves to the Trash because the owner deleted the session elsewhere. A folder goes only when its row was SEEN in the
+    /// Folders this Mac unlinks because the owner deleted the session elsewhere. A folder is unlinked only when its row was SEEN in the
     /// trashed list (`seenTrashed`), is not also live (a restore), and is not busy (the running session). A missing row is never a reason.
-    static func foldersToTrash(seenTrashed: Set<String>, live: Set<String>, folders: [FolderRef], busy: Set<String>, signedIn: Bool) -> [FolderRef] {
+    static func foldersToUnlink(seenTrashed: Set<String>, live: Set<String>, folders: [FolderRef], busy: Set<String>, signedIn: Bool) -> [FolderRef] {
         guard signedIn else { return [] }
         return folders.filter { f in
             guard let id = f.linkID, !id.isEmpty else { return false }
             return seenTrashed.contains(id) && !live.contains(id) && !busy.contains(f.path)
         }
+    }
+
+    /// Relink only a positively observed live row, after pending local deletes are settled.
+    static func restoredLink(_ link: LibraryLink?, live: Set<String>, outbox: [OutboxItem]) -> LibraryLink? {
+        guard let link, live.contains(link.id), !outbox.contains(where: { $0.id == link.id && $0.op == .trash }) else { return nil }
+        return link
     }
 
     /// A card whose row is trashed is not drawn, even before its folder has moved.

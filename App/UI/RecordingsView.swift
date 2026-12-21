@@ -640,7 +640,7 @@ struct RecordingsView: View {
                 card.cloud = share.cloudStatus(forFolder: session.id, rows: rows)
                 if let row = share.libraryRow(forFolder: session.id, rows: rows) { matched.insert(row.id) }
                 // A Stage session recorded on this Mac: its live-room row is this card, not a second "No recording" one.
-                if let local = accountCandidate(session), let row = AccountRules.rowCovering(local, rows: rows) { matched.insert(row.id) }
+                if SessionMetadata.load(in: session.folder!).deletedFromCloud != true, let local = accountCandidate(session), let row = AccountRules.rowCovering(local, rows: rows) { matched.insert(row.id) }
             }
             return card
         }

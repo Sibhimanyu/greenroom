@@ -866,8 +866,8 @@
   R.videoSourceToSend = (choice, selectedAtStart) => (choice && choice !== selectedAtStart ? choice : "");
 
   // ---- rename, delete and Recently deleted (docs/specs/session-ledger.md L13 to L24)
-  R.DELETE_WORDS = "Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too.";
-  R.PURGE_WORDS = "Delete this session for good? Its recording, questions, notes and chat are removed now, on every Mac too. This cannot be undone.";
+  R.DELETE_WORDS = "Delete this session from the cloud? It moves to Recently deleted for 30 days. Copies on your Macs stay there.";
+  R.PURGE_WORDS = "Delete this session from the cloud for good? Copies on your Macs stay there. This cannot be undone.";
   R.canRename = (s) => !!s && (s.mine === true || s.canEdit === true);
   R.canDelete = (s) => !!s && s.mine === true;
   // "Deletes on 19 Jan 2027" for a session in Recently deleted; with how long is left once it is close.

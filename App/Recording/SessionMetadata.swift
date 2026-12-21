@@ -92,6 +92,10 @@ struct SessionMetadata: Codable {
     var library: LibraryLink?
     /// The person chose to keep this session only on this Mac (the adoption sheet): never asked again.
     var localOnly: Bool?
+    /// A cloud deletion left this folder on the Mac.
+    var deletedFromCloud: Bool?
+    /// The former cloud link, kept only to recognize a later restore.
+    var deletedCloudLink: LibraryLink?
 
     enum Kind: String {
         case screen

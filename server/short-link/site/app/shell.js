@@ -1,4 +1,4 @@
-// The web app's frame (docs/specs/accounts.md A7): sidebar (icon rail on a tablet, bottom tabs on a phone), top bar with the page title and search,
+// The web app's frame (docs/specs/accounts.md A7): top navigation and search (bottom tabs on a phone),
 // the user's menu, a toast, the sign-in gate. Every page of /app/ calls Shell.boot({page, ...}) and draws into the content element it gets back.
 // Builds elements only (never HTML from text); icons are SVG nodes made with the SVG namespace. The pure rules are in rules.js.
 "use strict";

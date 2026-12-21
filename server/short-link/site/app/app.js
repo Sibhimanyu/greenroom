@@ -64,7 +64,11 @@
 
     const U = window.GreenroomUpcoming;
     const [r, plansData] = await Promise.all([S.api("/api/library/sessions"), U.load()]);
-    const upcoming = U.section(plansData);
+    const upSlot = el("div", { class: "upslot" });   // Upcoming's place; kept true while the page is open
+    const drawUp = (d) => { const s = U.section(d); upSlot.replaceChildren(...(s ? [s] : [])); return s; };
+    drawUp(plansData);
+    const upcoming = upSlot;   // always in the page, so a plan that turns up later has a place
+    U.keepFresh(upSlot, async () => { drawUp(await U.load()); });
     if (r.status !== 200) { body.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     const paint = (list) => {
     const now = Date.now();

@@ -80,5 +80,20 @@
     const rows = [...(d.plans || []).filter((p) => p.state === "live" || (p.state === "planned" && !p.expired)).map((p) => ({ ...p, kind: "plan", relation: "owner", start: p.plannedAt })), ...(d.hosting || []).map((h) => ({ ...h, kind: "plan", relation: "hosting", start: h.plannedAt })), ...(d.invitedTo || []).map((x) => ({ ...x, kind: "plan", relation: "invited", start: x.plannedAt }))].sort((a, b) => a.start - b.start);
     return { items: rows, zoom: { status: "ok" } };
   };
+  // Keeps a drawn Upcoming true: `redraw()` fetches and draws again, every 30 s while the tab is visible and the moment it becomes visible
+  // (a plan the Mac or the server ended meanwhile goes). `anchor` is a node of the page; once it has left the document the watch stops.
+  U.REFRESH_MS = 30000;
+  U.keepFresh = (anchor, redraw) => {
+    let busy = false;
+    const run = async () => {
+      if (!anchor.isConnected) { clearInterval(timer); document.removeEventListener("visibilitychange", run); return; }
+      if (document.hidden || busy) return;
+      busy = true;
+      try { await redraw(); } catch (_) { /* keep what is drawn */ } finally { busy = false; }
+    };
+    const timer = setInterval(run, U.REFRESH_MS);
+    document.addEventListener("visibilitychange", run);
+    return run;
+  };
   window.GreenroomUpcoming = U;
 })();

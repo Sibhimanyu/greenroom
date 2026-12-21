@@ -288,8 +288,13 @@ enum PlanNotice {
 
 extension CrewInviteClient {
     /// The plans Home lists now (own and invited-to, live first, the missed left out).
-    func homeUpcoming(now: Date = Date()) -> [CrewPlan] { signedIn ? CrewUpcomingRules.upcoming(plans, now: now) : [] }
-    func sessionsUpcoming(now: Date = Date()) -> [CrewPlan] { signedIn ? CrewUpcomingRules.upcoming(plans, now: now, includeMissed: true) : [] }
+    func homeUpcoming(now: Date = Date()) -> [CrewPlan] { signedIn ? CrewUpcomingRules.upcoming(shownPlans, now: now) : [] }
+    func sessionsUpcoming(now: Date = Date()) -> [CrewPlan] { signedIn ? CrewUpcomingRules.upcoming(shownPlans, now: now, includeMissed: true) : [] }
+    /// Without the live plan of the session this Mac is hosting, and without the ones it just ended.
+    private var shownPlans: [CrewPlan] {
+        let q = QuestionsService.shared
+        return CrewUpcomingRules.shown(plans, hostingCode: q.sessionStarted ? q.code : nil, endedCodes: endedCodes)
+    }
 }
 
 /// How much taller Home's window is with the card: nothing outside Stage mode or with no plans.
@@ -311,15 +316,20 @@ struct UpcomingHomeCard: View {
     @ObservedObject private var client = CrewInviteClient.shared
     @ObservedObject private var account = AccountStore.shared
 
+    @ObservedObject private var questions = QuestionsService.shared   // hosting here changes what the card lists
+
     var body: some View {
         let plans = account.isSignedIn ? client.homeUpcoming() : []
-        if !plans.isEmpty {
-            UpcomingCard(plans: plans, me: client.me,
-                         start: { CrewPlanningState.shared.startPlan($0.id, coordinator: coordinator) },
-                         edit: { CrewPlanningState.shared.sheet = .manage($0.id) },
-                         invite: { CrewPlanningState.shared.sheet = .manage($0.id) },
-                         openCrew: openCrewPage)
+        Group {
+            if !plans.isEmpty {
+                UpcomingCard(plans: plans, me: client.me,
+                             start: { CrewPlanningState.shared.startPlan($0.id, coordinator: coordinator) },
+                             edit: { CrewPlanningState.shared.sheet = .manage($0.id) },
+                             invite: { CrewPlanningState.shared.sheet = .manage($0.id) },
+                             openCrew: openCrewPage)
+            }
         }
+        .keepsUpcomingFresh()
     }
 }
 
@@ -328,14 +338,46 @@ struct UpcomingSessionsGroup: View {
     @ObservedObject private var client = CrewInviteClient.shared
     @ObservedObject private var account = AccountStore.shared
 
+    @ObservedObject private var questions = QuestionsService.shared
+
     var body: some View {
         let plans = account.isSignedIn ? client.sessionsUpcoming() : []
-        if !plans.isEmpty {
-            UpcomingGroup(plans: plans, me: client.me,
-                          start: { CrewPlanningState.shared.startPlan($0.id, coordinator: coordinator) },
-                          edit: { CrewPlanningState.shared.sheet = .manage($0.id) },
-                          invite: { CrewPlanningState.shared.sheet = .manage($0.id) },
-                          openCrew: openCrewPage)
+        Group {
+            if !plans.isEmpty {
+                UpcomingGroup(plans: plans, me: client.me,
+                              start: { CrewPlanningState.shared.startPlan($0.id, coordinator: coordinator) },
+                              edit: { CrewPlanningState.shared.sheet = .manage($0.id) },
+                              invite: { CrewPlanningState.shared.sheet = .manage($0.id) },
+                              openCrew: openCrewPage)
+            }
         }
+        .keepsUpcomingFresh()
     }
+}
+
+// MARK: - Keeping the list true
+
+/// Re-reads the plans while the view that shows them is on screen: when it appears, every 60 s while the app is in front, when the
+/// app comes to the front, and when the network returns. A plan the service ended meanwhile (End session on another Mac, the host
+/// silent for 10 minutes) goes from the card without a restart.
+private struct KeepsUpcomingFresh: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .task {
+                while !Task.isCancelled {
+                    if NSApp.isActive { await CrewInviteClient.shared.refresh() }
+                    try? await Task.sleep(nanoseconds: UInt64(CrewUpcomingRules.refreshEvery * 1_000_000_000))
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                Task { await CrewInviteClient.shared.refresh() }
+            }
+            .onReceive(NetworkPathWatch.shared.events) { event in
+                if event.change != .none { Task { await CrewInviteClient.shared.refresh() } }
+            }
+    }
+}
+
+extension View {
+    func keepsUpcomingFresh() -> some View { modifier(KeepsUpcomingFresh()) }
 }

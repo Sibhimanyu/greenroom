@@ -196,6 +196,7 @@ final class QuestionsService: ObservableObject {
         }
         recordingFacts = nil
         openedAt = nil
+        if let code = closing.0 { CrewInviteClient.shared.noteSessionEnded(code: code) }
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
         await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
@@ -224,10 +225,13 @@ final class QuestionsService: ObservableObject {
         }
         recordingFacts = nil
         openedAt = nil
+        let wasLive = sessionStarted
+        if wasLive, let code = closing.0 { CrewInviteClient.shared.noteSessionEnded(code: code) }   // its live plan leaves Upcoming now
         reset()
         if let code = closing.0, let key = closing.1 {
             await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
         }
+        if wasLive { Task { await CrewInviteClient.shared.refresh() } }   // the service has ended the plan by now
         if running { begin(forceNew: false, replacing: nil) }
     }
 
@@ -302,6 +306,7 @@ final class QuestionsService: ObservableObject {
     /// session had started).
     private func roomLost(generation mine: Int) {
         guard mine == generation, running else { return }
+        if sessionStarted, let code { CrewInviteClient.shared.noteSessionEnded(code: code); Task { await CrewInviteClient.shared.refresh() } }   // the service ended it
         reset()
         begin(forceNew: false, replacing: nil)
     }
@@ -334,7 +339,11 @@ final class QuestionsService: ObservableObject {
                 sessionStarted = true; problem = nil; openedAt = Date()
                 publishCards()
                 listFromStart(code: code, key: key)
-                Task { await CrewInviteClient.shared.bindChosen(code: code, hostKey: key) }   // crew invites: the plan chosen at Start
+                Task {   // crew invites: the plan chosen at Start (binding refreshes the list); with none chosen, the list is read anyway
+                    let chosen = CrewInviteClient.shared.chosenPlanID != nil
+                    await CrewInviteClient.shared.bindChosen(code: code, hostKey: key)
+                    if !chosen { await CrewInviteClient.shared.refresh() }
+                }
             case .newRoom:
                 roomLost(generation: mine)
                 return

@@ -16,6 +16,12 @@ final class CrewInviteClientTests: XCTestCase {
         XCTAssertEqual(t.requests[0].url?.path, "/api/plans")
     }
 
+    func testEndingASessionRemembersItsCode() {
+        let c = make(FakeServiceTransport())
+        c.noteSessionEnded(code: "ROOM1"); c.noteSessionEnded(code: "")
+        XCTAssertEqual(c.endedCodes, ["ROOM1"])
+    }
+
     func testSignedOutSendsNothing() async {
         let t = FakeServiceTransport()
         let c = make(t, signedIn: false)

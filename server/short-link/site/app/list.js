@@ -25,7 +25,11 @@
     const binBox = el("p", { class: "binlink" });
     let binCount = 0;
     c.append(el("header", { class: "library-heading" }, el("h2", null, view === "shared" ? "Shared with me" : "Sessions"), view === "shared" ? el("p", { class: "sub" }, "Sessions shared with you, all in one place.") : null), liveBox, upBox, el("h2", { class: "past-heading" }, view === "mine" ? "Past" : ""), tools, out, binBox); c.focus({ preventScroll: true });
-    if (view === "mine") window.GreenroomUpcoming.loadMerged().then((d) => { upBox.replaceChildren(window.GreenroomUpcoming.mergedSection(d)); if (location.hash === "#upcoming") upBox.scrollIntoView(); });   // Upcoming sits under Live now, above the past sessions
+    if (view === "mine") {
+      const GU = window.GreenroomUpcoming, drawUp = async () => upBox.replaceChildren(GU.mergedSection(await GU.loadMerged()));
+      drawUp().then(() => { if (location.hash === "#upcoming") upBox.scrollIntoView(); });
+      GU.keepFresh(upBox, drawUp);   // re-read every 30 s while visible
+    }   // Upcoming sits under Live now, above the past sessions
     tools.hidden = true;
 
     // L11 "Live now": the sessions in progress at the top, a pulsing Live tag, and one button (Open console for the owner, Join as crew for crew).

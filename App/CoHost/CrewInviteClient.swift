@@ -24,6 +24,8 @@ final class CrewInviteClient: ObservableObject {
     @Published var chosenPlanID: String?
     /// Links the service showed us (it shows each only once), by invite id, kept so Copy link still works after a refresh.
     private(set) var links: [String: String] = [:]
+    /// Codes of sessions this Mac ended: a live plan bound to one is gone from Upcoming now, before the service's list says so.
+    private(set) var endedCodes: Set<String> = []
 
     private let service: ServiceClient
     private let isSignedIn: () -> Bool
@@ -38,6 +40,13 @@ final class CrewInviteClient: ObservableObject {
     var me: String? { let e = email(); return (e ?? "").isEmpty ? nil : e }
 
     var signedIn: Bool { isSignedIn() }
+
+    /// This Mac ended (or lost) the live session `code`. Its live plan leaves Upcoming at once; the caller refreshes after the service has closed the room.
+    func noteSessionEnded(code: String) {
+        guard !code.isEmpty else { return }
+        endedCodes.insert(code)
+        objectWillChange.send()
+    }
 
     func noteProblem(_ s: String) { problem = s }
 

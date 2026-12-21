@@ -147,3 +147,31 @@ final class PlanCountdownTests: XCTestCase {
         XCTAssertEqual((o(CrewInviteRules.createPlanBody(title: "T", at: now, host: "Meera@X.com"))["host"] as? [String: String])?["email"], "meera@x.com")
     }
 }
+
+/// Upcoming stays true: what is left out of the list for a session this Mac hosts or just ended.
+final class UpcomingShownTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_797_760_800)
+    private func plan(_ id: String, _ state: String, code: String? = nil) -> CrewInviteRules.Plan {
+        CrewInviteRules.Plan(id: id, title: id, plannedAt: now, state: state, sessionCode: code)
+    }
+
+    func testTheLivePlanOfTheSessionThisMacHostsIsLeftOut() {
+        let list = [plan("a", "live", code: "ROOM1"), plan("b", "planned")]
+        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: []).map(\.id), ["b"])
+    }
+
+    func testALivePlanHostedElsewhereStays() {
+        let list = [plan("a", "live", code: "OTHER"), plan("b", "live")]
+        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: []).map(\.id), ["a", "b"])
+    }
+
+    func testALivePlanOfASessionThisMacEndedGoesAtOnce() {
+        let list = [plan("a", "live", code: "ROOM1"), plan("b", "live", code: "ROOM2")]
+        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: nil, endedCodes: ["ROOM1"]).map(\.id), ["b"])
+    }
+
+    func testPlannedPlansAreNeverTouched() {
+        let list = [plan("a", "planned", code: "ROOM1")]
+        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: ["ROOM1"]).count, 1)
+    }
+}

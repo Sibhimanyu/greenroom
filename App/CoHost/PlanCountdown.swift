@@ -81,6 +81,19 @@ enum CrewUpcomingRules {
         }
     }
 
+    /// What Upcoming shows of the plans it was given: a live plan is left out while THIS Mac hosts its session (`hostingCode`: the
+    /// console is where it is invited to) and once this Mac ended that session (`endedCodes`), without waiting for the service to say so.
+    /// Live plans hosted elsewhere stay ("Live now").
+    static func shown(_ plans: [Plan], hostingCode: String?, endedCodes: Set<String>) -> [Plan] {
+        plans.filter { p in
+            guard p.state == "live", let code = p.sessionCode, !code.isEmpty else { return true }
+            return code != hostingCode && !endedCodes.contains(code)
+        }
+    }
+
+    /// Seconds between refreshes of the plan list while Home or Sessions shows it.
+    static let refreshEvery: TimeInterval = 60
+
     /// The Start button: the account's own plans that have not started.
     static func canStart(_ p: Plan, me: String?) -> Bool { CrewInviteRules.canStart(p, me: me) }
 

@@ -438,6 +438,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       else if (pick && pick.kind === 'recording' && tv.length) { /* no number found: the picked file stays */ }
       pick = pick && { ...pick, takes };
     }
+    // Never recorded: no video in the folder and no take in the server's ledger. Said plainly, not as a playback problem.
+    if (!pick && !asked && !tv.length && !ledgerTakes.length && !(files || []).some((f) => f && R.videoType(f.path)) && !(renders || []).length) return err(404, 'Nothing was recorded in this session.', 'not_recorded');
     if (!pick) return asked ? err(404, 'That video is not in this cloud copy.', 'no_source') : err(404, 'This cloud copy has no video to play.', 'no_video');
     const claims = { s: String(row.id), u: String(me.userId), e: normEmail(me.email), ...(rd.as ? { o: 'self' } : {}) };
     const ticket = R.signPreview({ ...claims, f: pick.file.id, k: 'v' }, env, now);

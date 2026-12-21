@@ -28,7 +28,7 @@
   let preview = null, viewSource = "", mapState = { map: null, mode: "identity" }, noticeBox = null, wdConnected, tl = null, model = null, selected = null, stopAt = null, stopFrom = 0, durTimer = 0, lastDur = 0, tabSelect = null;
 
   // ---- the YouTube player (IFrame API from www.youtube.com, the frame itself from youtube-nocookie.com). Without the API the plain embed still plays; notes just do not seek.
-  let apiPromise = null;
+  let apiPromise = null, notRecorded = false;
   const youtubeApi = () => {
     if (window.YT && window.YT.Player) return Promise.resolve();
     if (!apiPromise) apiPromise = new Promise((ok, no) => {
@@ -101,6 +101,7 @@
       // CW5: a connection problem says whose it is. Yours: a Connect button that brings you back here. The owner's: words only, and the owner has been told.
       const need = R.connectPrompt(r.body, hostName());
       if (need) { say("Video not available", need.text, need.action ? el("a", { class: "btn primary", href: connectHref() }, need.action) : (d.session.cloud && d.session.cloud.ready ? macBtn() : null)); return; }
+      if (r.body && r.body.code === "not_recorded") { notRecorded = true; cloudNote = "Nothing was recorded."; say("Nothing was recorded", "Recording was never started in this session, so there is no video, feedback or questions.", null); const none = document.getElementById("cloudNone"); if (none) none.textContent = "Nothing was recorded, so there is no feedback or questions."; return; }
       const why = r.body && r.body.code === "no_video" ? "This cloud copy has no video the browser can play." : "Couldn’t load the video. Reload to try again.";
       say("Video not available", why, d.session.cloud && d.session.cloud.ready ? macBtn() : null);
     });
@@ -789,7 +790,7 @@
     return wrap;
   }
   function tabsPanel() {
-    if (cloudOnly()) return el("section", { class: "panel", "aria-label": "Session content" }, el("div", { class: "tabbody" }, el("p", { class: "none" }, "This session has no live-room feedback or questions; it is a saved editable session.")));
+    if (cloudOnly()) return el("section", { class: "panel", "aria-label": "Session content" }, el("div", { class: "tabbody" }, el("p", { class: "none", id: "cloudNone" }, notRecorded ? "Nothing was recorded, so there is no feedback or questions." : "This session has no live-room feedback or questions; it is a saved editable session.")));
     const tabs = R.tabs(d).filter((t) => !(partOn() && t.id === "reactions"));
     if (!tabs.some((t) => t.id === activeTab)) activeTab = "timeline";
     const bar = el("div", { class: "tabsbar", role: "tablist", "aria-label": "Session content" });

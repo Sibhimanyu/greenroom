@@ -99,7 +99,7 @@ test('preview: owner and shared people get an address; outsiders and signed-out 
 test('preview: no package, no video, and an owner who has to reconnect', async () => {
   const none = setup({ files: [{ name: 'session.json' }] });
   const id = await published(none);
-  assert.equal((await none.call(ADA, 'GET', `/api/library/sessions/${id}/preview`)).body.code, 'no_video');
+  assert.equal((await none.call(ADA, 'GET', `/api/library/sessions/${id}/preview`)).body.code, 'not_recorded');   // no video and no take anywhere: never recorded
   const off = setup({ files: FILES }); const id2 = await published(off); off.st.connected = false;
   assert.equal((await off.call(VIC, 'GET', `/api/library/sessions/${id2}/preview`)).body.code, 'owner_not_connected');
   const c = await off.call(ADA, 'POST', '/api/library/packages', { key: 'k2' });

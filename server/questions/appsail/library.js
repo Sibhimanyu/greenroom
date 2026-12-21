@@ -416,7 +416,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can delete a session.');
     if (LS.isTrashed(row)) return out(200, { id: String(row.id), ...LS.trashedView(row), rev: LS.revOf(row) });
     let stored = false;
-    for (const v of [new Date(now).toISOString(), dsTime(now)]) {
+    for (const v of [now, new Date(now).toISOString(), dsTime(now)]) {
       try { await lib.update('LibSession', row.id, { trashed: v }); } catch (_) { continue; }
       if (LS.isTrashed(await rowOf(lib, row.id))) { stored = true; break; }
     }

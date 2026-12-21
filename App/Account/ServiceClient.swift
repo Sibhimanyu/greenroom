@@ -19,6 +19,36 @@ enum GreenroomServerVersion {
     }
 }
 
+enum MandatoryUpdateRules {
+    static let required = Notification.Name("GreenroomUpdateRequired")
+    static func isRequired(status: Int, data: Data) -> Bool {
+        guard status == 426,
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        return object["error"] as? String == "update_required"
+    }
+    static func observe(_ response: URLResponse, data: Data) {
+        guard let http = response as? HTTPURLResponse, isRequired(status: http.statusCode, data: data) else { return }
+        NotificationCenter.default.post(name: required, object: nil)
+    }
+}
+
+extension URLSession {
+    func greenroomData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let (data, response) = try await data(for: request)
+        MandatoryUpdateRules.observe(response, data: data)
+        return (data, response)
+    }
+    func greenroomBytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        let (bytes, response) = try await bytes(for: request)
+        if (response as? HTTPURLResponse)?.statusCode == 426 {
+            var body = Data()
+            for try await byte in bytes { body.append(byte); if body.count > 8192 { break } }
+            MandatoryUpdateRules.observe(response, data: body)
+        }
+        return (bytes, response)
+    }
+}
+
 /// How a request reaches the network. One adapter is URLSession; the tests' is a script.
 protocol ServiceTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
@@ -102,6 +132,7 @@ final class ServiceClient: Sendable {
         if let json { r.httpBody = json; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         do {
             let (data, http) = try await transport.send(r)
+            MandatoryUpdateRules.observe(http, data: data)
             if (200...299).contains(http.statusCode) { return .ok(data) }
             if http.statusCode == 401, case .account = auth { onSignedOut(); return .signedOut }
             return .refused(http.statusCode, data)

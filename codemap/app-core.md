@@ -175,4 +175,4 @@ Library sync (Phase C, `docs/specs/session-ledger.md` L25): `App/Account/Library
 
 - **Stage mode (`MeetingMode.stage`).** A Record-style mode: every check that means "Record" on a `MeetingMode` uses `MeetingMode.isRecordStyle` (or `case .record, .stage`); `startMode`/`syncSessionMode` map it to the Record flow and `.record`. The Presentation source is described in `codemap/stage.md`.
 
-- Mandatory-update work in progress: `GreenroomServerVersion` in `App/Account/ServiceClient.swift` sets the service header; the blocking response UI is not yet built. See `docs/specs/update-gate.md` before continuing.
+- Mandatory-update work in progress: `GreenroomServerVersion` in `App/Account/ServiceClient.swift` sets the service header; `App/MandatoryUpdateScreen.swift` shows the blocking update window and rechecks on activation. See `docs/specs/update-gate.md` before continuing.

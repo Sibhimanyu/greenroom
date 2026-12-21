@@ -97,6 +97,7 @@ final class ShortcutRuntime {
     // MARK: - Actions
 
     static func perform(_ slot: ShortcutSlot) {
+        guard !MandatoryUpdateScreen.shared.isBlocking else { return }
         guard let c = CoordinatorController.shared else { return }
         switch slot {
         case .layout(let id):

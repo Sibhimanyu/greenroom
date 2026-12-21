@@ -528,7 +528,7 @@ final class CoHostService: ObservableObject {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = StageSignalRules.streamIdleTimeout
         do {
-            let (bytes, response) = try await streamSession.bytes(for: request)
+            let (bytes, response) = try await streamSession.greenroomBytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if CoHostRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
@@ -1420,7 +1420,7 @@ final class CoHostService: ObservableObject {
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             request.httpBody = raw
         }
-        guard let (data, response) = try? await session.data(for: request) else { return nil }
+        guard let (data, response) = try? await session.greenroomData(for: request) else { return nil }
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 

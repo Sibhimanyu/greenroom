@@ -107,7 +107,7 @@ final class CrewLink: ObservableObject {
         request.setValue(creds.hostKey, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = json
-        guard let (data, response) = try? await session.data(for: request) else { return nil }
+        guard let (data, response) = try? await session.greenroomData(for: request) else { return nil }
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }

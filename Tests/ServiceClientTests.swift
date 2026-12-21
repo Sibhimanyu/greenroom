@@ -37,6 +37,12 @@ final class ServiceClientTests: XCTestCase {
         XCTAssertNil(r.value(forHTTPHeaderField: "X-Host-Key"))
     }
 
+    func testUpdateRequiredNeedsBothStatusAndBody() {
+        XCTAssertTrue(MandatoryUpdateRules.isRequired(status: 426, data: Data(#"{"error":"update_required"}"#.utf8)))
+        XCTAssertFalse(MandatoryUpdateRules.isRequired(status: 426, data: Data(#"{"error":"other"}"#.utf8)))
+        XCTAssertFalse(MandatoryUpdateRules.isRequired(status: 200, data: Data(#"{"error":"update_required"}"#.utf8)))
+    }
+
     func testAGetHasNoBodyHeaders() async {
         let t = FakeServiceTransport()
         _ = await make(t).call("/api/x")

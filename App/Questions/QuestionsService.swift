@@ -433,7 +433,7 @@ final class QuestionsService: ObservableObject {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = QuestionsRules.streamIdleTimeout
         do {
-            let (bytes, response) = try await streamSession.bytes(for: request)
+            let (bytes, response) = try await streamSession.greenroomBytes(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
             for try await line in bytes.lines {
                 if Task.isCancelled || mine != generation { return }
@@ -691,7 +691,7 @@ final class QuestionsService: ObservableObject {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: json)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.greenroomData(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
@@ -705,6 +705,6 @@ final class QuestionsService: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // `end`: the session is over, so the service forgets both codes now (S9.15).
         request.httpBody = Data((reason.map { "{\"end\":true,\"reason\":\"\($0)\"}" } ?? "{\"end\":true}").utf8)
-        _ = try? await session.data(for: request)
+        _ = try? await session.greenroomData(for: request)
     }
 }

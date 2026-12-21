@@ -387,9 +387,18 @@
   // The presenter invites among a plan's invites (not withdrawn, not expired), newest last as the server gives them.
   Rules.presenterInvites = (invites) => (invites || []).filter((i) => i && i.role === "presenter" && (i.state === "pending" || i.state === "joined"));
   Rules.presenterInviteWords = (i) => (i.state === "joined" ? "Joined" : i.mail === "sent" ? "Invited" : "Invited, link not emailed");
-  Rules.PRESENTER_INVITE_HELP = "A presenter shows their screen and is not part of the crew. They sign in with this email and open the presenter page; you do not have to let them in.";
   Rules.INVITE_ROLE_NAME = { operator: "Operator", moderator: "Moderator", presenter: "Presenter" };
-  Rules.inviteHelp = (roles) => (roles.indexOf("operator") >= 0 ? "An operator runs the show with you (two at most). " : "") + "A moderator looks after questions and notes. They sign in with this email and walk straight in.";
+  // One short line under the role choice; it changes with the role (the presenter has no choice, so its line stands alone).
+  Rules.INVITE_ROLE_HELP = { operator: "Runs the show with you. Two at most.", moderator: "Looks after questions and notes.", presenter: "Shows their screen. Not part of the crew." };
+  Rules.inviteRoleHelp = (role) => Rules.INVITE_ROLE_HELP[role] || "";
+  Rules.inviteDefaultRole = (roles) => ((roles || []).indexOf("moderator") >= 0 ? "moderator" : (roles || [])[0] || "");
+  // After Send: the result line. { ok, text }. "Invite sent to <email>" only when the mail really went; else the invite is kept and the reason is said.
+  Rules.inviteResult = (i, wanted) => {
+    const email = (i && i.email) || "";
+    if (i && i.mail === "sent") return { ok: true, text: "Invite sent to " + email };
+    const why = !wanted ? "you chose not to send it" : i && i.mail === "failed" ? "the email did not go out" : i && i.mail === "needs_mail" ? "your Zoho Mail is not allowed yet" : "email is not set up on this server";
+    return { ok: false, text: "Invite added. Email not sent: " + why };
+  };
   // The words under a sent invite (the same as the Scheduled page's).
   Rules.inviteMailResult = (i, wanted) => {
     if (i.mail === "sent") return i.mailFrom ? "Sent from " + i.mailFrom + " to " + i.email + "." : "Email sent to " + i.email + ".";

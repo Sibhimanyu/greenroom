@@ -1310,18 +1310,34 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .air.idle .seg:first-child .ic,#console .air .stopseg .ic{color:#F97066}
 @media (max-width:760px){#console .air .seg{padding:0 10px;gap:6px}}
 
-/* Invite (docs/specs/crew-invites.md I42, I43): the dialog on the Crew page. Tokens only; lime is a fill, never text. */
-.invp { gap: 10px; }
-.invrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-.invgrow { flex: 1 1 200px; min-width: 0; }
-.invp .field { width: 100%; box-sizing: border-box; margin: 4px 0 0; }
-.invhelp { font-size: 13.5px; }
-.invchk { display: flex; align-items: center; gap: 8px; color: var(--body); font-size: 14px; }
+/* Invite (docs/specs/crew-invites.md I42, I43): the dialog on the Crew page. Tokens only; lime is a fill, never text. The email box is the shared people picker. */
+.invp { gap: 14px; overflow: visible; }
+.invf { display: grid; gap: 6px; min-width: 0; }
+.invlab { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.invp .field, .invp .pf-input.field { width: 100%; box-sizing: border-box; min-height: 42px; margin: 0; padding: 8px 12px; font: inherit; font-size: 15px; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line-strong); border-radius: 10px; outline: none; }
+.invp .field::placeholder { color: var(--faint); }
+.invp .field:focus { border-color: var(--green-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green-text) 18%, transparent); }
+.invp .pf-list { z-index: 60; }
+.invseg { display: flex; gap: 2px; padding: 2px; background: var(--soft2); border: 1px solid var(--line); border-radius: 10px; }
+.invopt { flex: 1 1 0; min-height: 38px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--body); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.invopt:hover { color: var(--ink); }
+.invopt[aria-checked="true"] { background: var(--soft); color: var(--ink); box-shadow: 0 1px 2px rgba(16, 24, 40, .14), 0 0 0 1px var(--line-strong); }
+.invhelp { margin: -6px 0 0; font-size: 13.5px; color: var(--body); min-height: 1.4em; }
+.invchk { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14.5px; font-weight: 600; }
+.invchk input { width: 18px; height: 18px; margin: 0; accent-color: var(--green-text); }
+.invp .msg { margin: 0; min-height: 0; }
+.invp .msg:empty { display: none; }
 .invp .msg.ok { color: var(--green-text); }
 .invp .msg.warn { color: var(--net-text, var(--warn-text)); }
 .invres { display: flex; gap: 8px; align-items: center; }
-.invres .field { flex: 1; min-width: 0; margin: 0; }
+.invres[hidden] { display: none; }
+.invres .field { flex: 1; min-width: 0; font-size: 13px; }
 .invbtns { display: flex; justify-content: flex-end; gap: 8px; }
+.invbtns .b { min-height: 40px; padding: 0 16px; }
+@media (max-width: 560px) {
+  .invp .pf-list { position: static; margin-top: 6px; max-height: 220px; box-shadow: none; min-width: 0; }
+  .invbtns .b { flex: 1; }
+}
 
 /* Invited presenters (I44): under the presenter card on the Stage page. */
 .presinv { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }

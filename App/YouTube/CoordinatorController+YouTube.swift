@@ -125,7 +125,7 @@ extension CoordinatorController {
         if !phase.isSessionUp { presentFinishedSession() }
         guard youtubeUploadMode == .automatic else { return }
         if YouTubeServerRules.warnAutomaticUpload(automatic: true, ready: youtubeReadyToUpload) {
-            ToastController.show("Automatic YouTube upload did not start", detail: "YouTube isn’t connected. Open Settings → Connections → YouTube.", kind: .failure, dismissAfter: nil, action: { [weak self] in self?.openSettings(tab: "connections") })
+            ToastController.show("Automatic YouTube upload did not start", detail: "YouTube isn’t connected. Open Settings → Connections → YouTube.", kind: .failure, dismissAfter: nil, action: { [weak self] in Task { @MainActor in self?.openSettings(tab: "connections") } })
             return
         }
         guard let madeForKids = youtubeMadeForKids else {

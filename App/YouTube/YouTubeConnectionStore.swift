@@ -85,7 +85,7 @@ final class YouTubeConnectionStore: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private static let noticeKey = "youtubeMigrationNoticeShown"
     private static let moveOfferKey = "youtubeMoveToAccountOffered"
-    var legacyCredentials: () -> (String, String) = { ("", "") }
+    var legacyCredentials: @MainActor () -> (String, String) = { ("", "") }
     private var legacyChannel: YouTubeConnectedChannel? {
         let saved = defaults.data(forKey: "youtubeChannel").flatMap { try? JSONDecoder().decode(YouTubeChannel.self, from: $0) }
         return YouTubeServerRules.legacyChannel(saved: saved, tokenPresent: !(SecretStore.get("youtubeRefreshToken") ?? "").isEmpty,

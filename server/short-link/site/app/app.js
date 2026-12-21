@@ -68,7 +68,7 @@
     const drawUp = (d) => { const s = U.section(d); upSlot.replaceChildren(...(s ? [s] : [])); return s; };
     drawUp(plansData);
     const upcoming = upSlot;   // always in the page, so a plan that turns up later has a place
-    U.keepFresh(upSlot, async () => { drawUp(await U.load()); });
+    Changes.on("plans", async () => { if (!upSlot.isConnected) return; drawUp(await U.load()); });   // a plan or invite moved
     if (r.status !== 200) { body.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     const paint = (list) => {
     const now = Date.now();
@@ -93,8 +93,8 @@
     };
     const firstList = r.body.sessions || [];
     paint(firstList);
-    // Live: Home asks again while the tab is visible (R.pollDelay) and re-draws only when the list moved.
-    Sh.pollLive({ path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: firstList, signature: R.listSignature, delay: (list, at, t) => R.pollDelay(list, at, t), onChange: paint });
+    // Live: Home reads the list again when the change feed says "sessions" moved, and re-draws only when the list differs.
+    Sh.pollLive({ topic: "sessions", path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: firstList, signature: R.listSignature, onChange: paint });
   }
   start();
 })();

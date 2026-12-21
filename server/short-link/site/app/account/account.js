@@ -41,6 +41,7 @@
     // ---- Connections (Zoom, YouTube, WorkDrive): connections.js
     window.AppConnections.mount(ctx, wd);
     drawMacs();
+    Changes.on("devices", drawMacs);   // a Mac linked or removed elsewhere
   }
   start();
 })();

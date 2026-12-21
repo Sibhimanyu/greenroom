@@ -174,7 +174,7 @@
   // localhost only: /cohost/#gate=out|none|live|soon draws those states with made-up answers.
   const GATE_DEMO = (location.hostname === "localhost" || location.hostname === "127.0.0.1") && /^#gate=(out|none|live|soon)$/.test(location.hash || "") ? location.hash.slice(6) : "";
   const GATE_POLL_MS = 15000;
-  let gateGen = 0, gateTimer = 0, gateTick = 0;
+  let gateGen = 0, gateTimer = 0, gateTick = 0, gateWatch = false;   // gateWatch: the invite list is on screen, so a "plans" change redraws it
   function gateSay(t, bad) { $("crewMsg").textContent = t || ""; $("crewMsg").className = "msg" + (bad ? " err" : ""); }
   function gateShow(o) {
     $("crewHead").textContent = o.head; $("crewLede").textContent = o.lede || "";
@@ -196,7 +196,7 @@
     return (await loadSignin()).api("/api/plans");
   }
   async function showGate(msg) {
-    const gen = ++gateGen; clearTimeout(gateTimer); clearInterval(gateTick); dead = false;
+    const gen = ++gateGen; clearTimeout(gateTimer); clearInterval(gateTick); dead = false; gateWatch = false;
     gateShow({ head: "Join the crew", lede: "Checking your account\u2026" }); gateSay(msg || "", !!msg);
     if (!GATE_DEMO && API !== location.origin) { gateShow({ head: "Join the crew", lede: "Crew join by invite, signed in on Greenroom\u2019s own address.", other: true }); $("crewOtherLink").href = API + "/cohost/"; return; }
     let me, Si;
@@ -217,13 +217,13 @@
     const email = me.email || "your email";
     if (!mine.live.length && !mine.soon.length) {
       gateShow({ head: "You are not on a crew yet", lede: "Ask the host to add your email to their session as an operator or a moderator. Then come back to this page.", ask: email, present: mine.presenter });
-      gateTimer = setTimeout(() => showGate(), GATE_POLL_MS);   // an invite added live shows up by itself
+      gateWatch = true; watchPlans();   // an invite added live shows up by itself (the change feed)
       return;
     }
     gateShow({ head: mine.live.length ? "Join the crew" : "You are invited", lede: mine.live.length ? "Signed in as " + email + ". These sessions are live." : "Signed in as " + email + ". The Join button appears when the host starts the session.", items: mine.live.concat(mine.soon), present: mine.presenter });
     drawGateList(mine.live.concat(mine.soon));
     gateTick = setInterval(() => { for (const n of document.querySelectorAll("#crewList .cd[data-at]")) n.textContent = window.PlanCountdown.countdown(Number(n.dataset.at), Date.now(), n.dataset.state); }, 30000);
-    gateTimer = setTimeout(() => showGate(), GATE_POLL_MS);
+    gateWatch = true; watchPlans();
   }
   function drawGateList(items) {
     const ul = $("crewList"); ul.replaceChildren();
@@ -248,7 +248,7 @@
     if (r.status === 200 && r.body && r.body.cohostToken) {
       code = String(r.body.code); token = r.body.cohostToken; myId = r.body.id; joinRole = r.body.role || null; inviteId = String(x.id);
       knownSigned = typeof r.body.signedIn === "boolean" ? r.body.signedIn : true; persist();
-      clearTimeout(gateTimer); clearInterval(gateTick); gateGen++;
+      clearTimeout(gateTimer); clearInterval(gateTick); gateGen++; gateWatch = false;
       useOrigin(await Api.originFor(code));
       if (r.body.notice) toast(r.body.notice);
       return enter();
@@ -1948,9 +1948,8 @@
     { id: "d4", email: "sam.ortiz@zoho.com", role: "moderator", state: "joined", mail: "sent", sentAt: n - 26 * 3600000, by: "You", mine: true }]; };
   async function loadPlanInvites(force) {
     if (!canSeeInvites() || planInvitesBusy) return;
-    const key = INV_DEMO ? "demo" : ownerOpen ? "o" + ownerLib : "i" + inviteId;
-    if (!force && planInvitesFor === key) return;
-    planInvitesFor = key; planInvitesBusy = true;
+    planInvitesFor = INV_DEMO ? "demo" : ownerOpen ? "o" + ownerLib : "i" + inviteId; planInvitesBusy = true;   // read every time the page asks; "plans" in the change feed asks again
+    watchPlans();
     try {
       if (INV_DEMO) { planInvites = demoInvites(); await loadInviteUI(); update(true); return; }
       const pid = await invitePlanId(); if (typeof pid !== "string") { planInvitesFor = null; return; }
@@ -1958,7 +1957,15 @@
       if (r.status === 200 && r.body && r.body.plan) { planInvites = r.body.plan.invites || []; planInvitesAt = Date.now(); await loadInviteUI(); update(true); } else planInvitesFor = null;
     } finally { planInvitesBusy = false; }
   }
-  setInterval(() => { if (!document.hidden && planInvitesFor && (page === "crew" || page === "stage")) loadPlanInvites(true); }, 20000);
+  // The change feed (shared/changes.js): a plan or invite moved (the Mac, another operator, the owner's web page) -> read the plan again, and forget the cached plan id (a new session may have a new plan).
+  let plansWatch = false;
+  function watchPlans() {
+    if (plansWatch || INV_DEMO || GATE_DEMO || demo) return;
+    plansWatch = true;
+    loadScript("/shared/changes.js").then(() => {
+      window.Changes.on("plans", () => { invitePlan = null; if (planInvitesFor && (page === "crew" || page === "stage")) loadPlanInvites(true); if (gateWatch) showGate(); });
+    }).catch(() => { plansWatch = false; });
+  }
   let iuLoad = null;
   function loadInviteUI() {
     if (window.GreenroomInviteUI && window.GreenroomInviteUI.inviteRows) return Promise.resolve();

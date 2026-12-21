@@ -126,9 +126,8 @@
     const dlg = /[#&]dialog=(new|edit|invite)/.exec(location.hash);
     if (dlg && R.isLocal(location.hostname)) { const next = plans.find((p) => p.state === "planned" && !p.expired && !p.hostingFor); if (dlg[1] === "new") planDialog(null, add); else if (next) (dlg[1] === "edit" ? planDialog : inviteDialog)(next, add); }
     if (/[#&]blur/.test(location.hash) && R.isLocal(location.hostname)) setTimeout(() => { const a = document.activeElement; if (a && a.blur) a.blur(); }, 500);   // demo only, to see the dialog without the suggestions
-    // One list for everyone (I46): the server is the source; read it again every 15 s while visible and when the tab is focused again. Never while a dialog is open.
-    const again = () => { if (!document.hidden && !document.querySelector("dialog[open]")) load(); };
-    setInterval(again, 15000); window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
+    // One list for everyone (I46): the server is the source; read it again when the change feed says "plans" moved. Never while a dialog is open (it waits for the next change).
+    Changes.on("plans", () => { if (!document.querySelector("dialog[open]")) load(); });
   }
   start();
 })();

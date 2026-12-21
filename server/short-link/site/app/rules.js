@@ -961,7 +961,7 @@
   // The same for one session page: its state, takes and recording facts.
   R.sessionSignature = (d) => {
     const s = (d && d.session) || {};
-    return [s.id, s.rev || 0, s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.youtubeId || "", s.cloud ? (s.cloud.state || "") + ":" + (s.cloud.versions || 0) : "-", R.takeNos(d).join(".")].join(",");
+    return [s.id, s.rev || 0, s.open ? 1 : 0, s.endedUnexpectedly ? 1 : 0, s.ended || 0, s.recorded === false ? 0 : 1, s.youtubeId || "", s.cloud ? (s.cloud.state || "") + ":" + (s.cloud.versions || 0) : "-", R.takeNos(d).join("."), (d && d.people ? d.people.map((x) => (x.email || "") + ":" + (x.role || "")).join("|") : "")].join(",");
   };
   // A page that is live (or whose session is live) keeps asking; one that has ended stops.
   R.sessionPollDelay = (d) => (d && d.session && d.session.open ? R.POLL_FAST_MS : 0);

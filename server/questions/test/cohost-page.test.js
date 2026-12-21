@@ -1035,9 +1035,20 @@ test('I42/I43/I44 the Crew Invite: owner operator+moderator, operator moderator,
   assert.strictEqual(R.presenterInviteAllowed('operator', false), true);
   assert.strictEqual(R.presenterInviteAllowed('moderator', false), false);
   assert.strictEqual(R.presenterInviteAllowed(undefined, false), false);
-  assert.doesNotMatch(R.inviteHelp(['operator', 'moderator']), /presenter/i);
-  assert.match(R.inviteHelp(['moderator']), /^A moderator/);
-  assert.match(R.inviteHelp(['operator', 'moderator']), /^An operator/);
+  // The dialog's one line under the role changes with the choice; the presenter has no choice.
+  assert.strictEqual(R.inviteRoleHelp('operator'), 'Runs the show with you. Two at most.');
+  assert.strictEqual(R.inviteRoleHelp('moderator'), 'Looks after questions and notes.');
+  assert.match(R.inviteRoleHelp('presenter'), /not part of the crew/i);
+  assert.strictEqual(R.inviteRoleHelp('nobody'), '');
+  assert.strictEqual(R.inviteDefaultRole(['operator', 'moderator']), 'moderator');
+  assert.strictEqual(R.inviteDefaultRole(['presenter']), 'presenter');
+  assert.strictEqual(R.inviteDefaultRole([]), '');
+  // The result after Send says whether the mail went.
+  assert.deepStrictEqual(R.inviteResult({ email: 'a@b.c', mail: 'sent' }, true), { ok: true, text: 'Invite sent to a@b.c' });
+  assert.strictEqual(R.inviteResult({ email: 'a@b.c', mail: 'failed' }, true).text, 'Invite added. Email not sent: the email did not go out');
+  assert.strictEqual(R.inviteResult({ email: 'a@b.c', mail: 'needs_mail' }, true).ok, false);
+  assert.match(R.inviteResult({ email: 'a@b.c', mail: 'none' }, false).text, /^Invite added\. Email not sent: you chose not to/);
+  assert.match(R.inviteResult({ email: 'a@b.c' }, true).text, /not set up/);
   // Presenters are not crew: not counted, no seat; the presenter list keeps live invites only.
   const mixed = [{ id: 'a', role: 'operator' }, { id: 'b', role: 'presenter' }, { id: 'c', role: 'moderator' }, { id: 'o', owner: true, role: 'operator' }];
   assert.deepStrictEqual(R.invitedOnly(mixed).map((c) => c.id), ['a', 'c']);
@@ -1047,4 +1058,15 @@ test('I42/I43/I44 the Crew Invite: owner operator+moderator, operator moderator,
   assert.strictEqual(R.presenterInviteWords({ state: 'pending', mail: 'sent' }), 'Invited');
 assert.match(R.inviteMailResult({ mail: 'sent', email: 'a@b.c' }, true), /Email sent to a@b\.c/);
   assert.match(R.inviteMailResult({ mail: 'failed', email: 'a@b.c' }, true), /did not go out/);
+});
+
+test('the invite dialog uses the shared people picker, a segmented role and plain labels (source check)', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '../../short-link/site/cohost/cohost.js'), 'utf8');
+  const i = src.indexOf('async function openInvite'), body = src.slice(i, src.indexOf('function openConfirm', i));
+  assert.match(body, /GreenroomPeopleField\.create/);
+  assert.match(body, /role="radiogroup"/);
+  assert.doesNotMatch(body, /<select|>Email<|>Done</);
+  assert.match(body, />Cancel</);
+  assert.match(body, /Send invite/);
 });

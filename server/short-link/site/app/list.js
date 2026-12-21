@@ -10,6 +10,7 @@
     let q = q0, dir = "new", all = [], cloud = false;
     const ctx = await Sh.boot({ page: view === "shared" ? "shared" : "sessions", search: { placeholder: "Search sessions", value: q0, live: (v) => { q = v; draw(); } } });
     const now = Date.now(), c = ctx.content;
+    c.classList.add(view === "mine" ? "sessions-page" : "shared-page");
     const count = el("p", { class: "muted", role: "status", "aria-live": "polite" });
     const sort = el("button", { class: "btn small", type: "button" });
     sort.addEventListener("click", () => { dir = dir === "new" ? "old" : "new"; draw(); });

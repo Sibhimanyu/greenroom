@@ -828,3 +828,41 @@ dialog, dialog.sharedlg { border-radius: 28px; }
   .home-hero .join { padding: 22px; } .home-hero .join h2 { font-size: 26px; }
   .home-hero .boxes input { height: 54px; }
 }
+
+/* Sessions: live cards, agenda rows and the past library. */
+.sessions-page .livenow { margin: 28px 0 40px; }
+.sessions-page .lc-h { font-size: 22px; font-weight: 600; margin-bottom: 18px; }
+.sessions-page .livelist { grid-template-columns: repeat(auto-fill,minmax(min(300px,100%),1fr)); gap: 14px; }
+.sessions-page .livecard { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 12px; padding: 18px; border: 1px solid var(--danger-line); border-radius: 24px; box-shadow: var(--shadow); }
+.sessions-page .lc-main { grid-column: 1 / -1; gap: 6px; }
+.sessions-page .lc-name { white-space: normal; }
+.sessions-page .livecard .btn { justify-self: end; }
+.sessions-page .upcoming .sec { margin-top: 40px; margin-bottom: 18px; }
+.sessions-page .uplist { grid-template-columns: 1fr; gap: 6px; padding: 8px; border-radius: 24px; background: var(--band); }
+.sessions-page .up { display: grid; grid-template-columns: 190px minmax(0,1fr) auto; column-gap: 20px; row-gap: 6px; padding: 14px 16px; border: 0; border-radius: 18px; }
+.sessions-page .up-main { display: contents; }
+.sessions-page .up-top { grid-column: 1; grid-row: 1 / span 4; display: flex; align-content: start; align-items: start; }
+.sessions-page .up-when { width: 100%; display: grid; gap: 1px; }
+.sessions-page .up-when .cd { font-size: 19px; font-weight: 600; color: var(--ink); }
+.sessions-page .up-name, .sessions-page .up-main > .facts, .sessions-page .up-people, .sessions-page .up-note { grid-column: 2; }
+.sessions-page .up > .btn { grid-column: 3; grid-row: 1 / span 3; align-self: center; }
+.sessions-page .up-name { font-weight: 620; }
+.sessions-page .table { border: 0; border-radius: 0; }
+.sessions-page .table th { background: transparent; }
+.sessions-page .table .ttl .th { width: 96px; aspect-ratio: 16/10; border-radius: 12px; }
+.sessions-page .seg { border: 0; border-radius: 99px; }
+.sessions-page .seg button { border-radius: 99px; }
+.sessions-page .seg button[aria-pressed="true"] { background: var(--brand-deep); color: white; }
+.sessions-page .empty { background: var(--band); border: 0; border-radius: 24px; }
+@media(max-width: 860px) {
+  .sessions-page .livecard .btn { width: 100%; }
+  .sessions-page .up { grid-template-columns: minmax(0,1fr); gap: 4px; padding: 14px; }
+  .sessions-page .up-top, .sessions-page .up-name, .sessions-page .up-main > .facts, .sessions-page .up-people, .sessions-page .up-note, .sessions-page .up > .btn { grid-column: 1; grid-row: auto; }
+  .sessions-page .up-when { display: flex; width: auto; }
+  .sessions-page .up-when .cd { font-size: 16px; }
+  .sessions-page .up > .btn { width: 100%; margin-top: 8px; }
+}
+.sessions-page .livelist { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.sessions-page .livetag, .home-page .livetag { background: var(--danger-bg); color: var(--danger); }
+.sessions-page .livetag .pulse, .sessions-page .livetag .pulse::after, .home-page .livetag .pulse, .home-page .livetag .pulse::after { background: var(--danger); }
+@media(max-width: 860px) { .sessions-page .livelist { grid-template-columns: 1fr; } }

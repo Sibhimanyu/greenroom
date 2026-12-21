@@ -1172,3 +1172,41 @@ body.con main#main { height: 100vh; height: 100dvh; }
 .crewask { display: grid; gap: 10px; justify-items: center; margin: 4px auto 0; }
 .crewask-email { margin: 0; padding: 12px 16px; border: 1.5px dashed var(--line-strong); border-radius: 12px; color: var(--ink); font-size: 17px; overflow-wrap: anywhere; }
 .lede.small { font-size: 14.5px; margin-top: 20px; }
+
+/* Approved crew-console appearance. State and role decisions remain in rules.js. */
+@font-face { font-family: "Mona Sans"; src: url("/app/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+:root { color-scheme: light; --bg: #FCFAF6; --soft: #fff; --soft2: #F5F2EC; --band: #F7F2EA; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --line: #E8E1D5; --line-strong: #DCD2C2; --brand-deep: #00401C; --brand-green: #2F6118; --accent-lime: #78C000; --net-text: #96600A; --green: var(--accent-lime); --green-text: var(--brand-green); --on-green: var(--ink); --warn-text: var(--net-text); --sans: "Mona Sans", system-ui, sans-serif; }
+#console { --font: var(--sans); --bg: #FCFAF6; --soft: #fff; --soft2: #F5F2EC; --line: #E8E1D5; --line-strong: #DCD2C2; --ink: #0E2416; --body: #2B3A2F; --faint: #5A6A5E; --deep: var(--brand-deep); --green-text: var(--brand-green); --lime: var(--accent-lime); --on-lime: var(--ink); --tint: #EEF6DC; --tint-line: #CFDAAE; --primary-bg: var(--brand-deep); --primary-hover: var(--brand-green); --primary-fg: #fff; --warn-text: var(--net-text); --sel-bg: var(--brand-deep); --sel-fg: #fff; --track: #F5F2EC; --shadow: 0 10px 24px -16px rgba(92,54,22,.38), 0 0 0 1px rgba(120,80,40,.08); }
+#console .app { --side-w: 268px; }
+#console .side, #console .side-in { background: var(--band); }
+#console .side-in { padding: 18px 14px 56px; }
+#console .sess { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+#console .sess b { font-size: 17px; line-height: 1.25; font-weight: 620; }
+#console .nav { margin-top: 14px; gap: 2px; }
+#console .nav .ni { height: 42px; border-radius: 14px; font-size: 14.5px; }
+#console .nav .ni.on { background: var(--brand-deep); color: #fff; }
+#console .nav .ni.on svg.i { color: #fff; }
+#console .nav .ni.on .count { color: #fff; }
+#console .me { padding: 10px; border: 0; border-radius: 18px; background: var(--soft); box-shadow: var(--shadow); }
+#console .topbar { height: 72px; border: 0; }
+#console .topbar h1 { font-size: 24px; font-weight: 580; letter-spacing: -.03em; }
+#console .air { background: var(--ink); color: #fff; border: 0; }
+#console .air .t { color: #fff; }
+#console .air button.seg:hover { background: rgba(255,255,255,.12); }
+#console .btn, #console .b { border-radius: 99px; }
+#console .btn.primary, .screen .btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+#console .card { border: 0; border-radius: 24px; box-shadow: var(--shadow); }
+#console .prog { padding: 14px; border-radius: 28px; }
+#console .shot { border-radius: 20px; }
+#console .stage-room { background: var(--band); border: 0; }
+#console .rsec { padding: 16px; margin-bottom: 8px; border-radius: 20px; background: var(--soft); }
+#console .rsec > h3 { color: var(--body); font: 650 14px/1.4 var(--font); letter-spacing: 0; text-transform: none; }
+#console .thumb { border-radius: 18px; padding: 8px; background: var(--soft); box-shadow: var(--shadow); }
+#console .thumb .pic { border-radius: 12px; }
+#console .seg-c { border-radius: 99px; padding: 4px; }
+#console .seg-c button { border-radius: 99px; }
+#console .field { border-radius: 14px; }
+@media(max-width:1200px) and (min-width:761px) { #console .app { --side-w: 64px; } }
+@media(max-width:760px) { #console .app { --side-w: 0px; } #console .topbar { height: 60px; } #console .topbar h1 { font-size: 18px; } #console .rsec { padding: 14px; } }
+:root { --warn-bg: #FEF6E7; --warn-line: #F1D9A8; --danger: #B42318; --danger-fill: #B42318; --danger-bg: #FEF3F2; --danger-line: #F1B3AC; --on-danger: #fff; }
+#console { --warn-bg: #FEF6E7; --warn-line: #F1D9A8; --net: #B9770E; --danger: #B42318; --danger-text: #B42318; }

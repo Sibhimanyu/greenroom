@@ -3,7 +3,7 @@
 <div id="chrome">
 <header class="bar">
   <a class="brand" href="/" aria-label="Greenroom home">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/logo-dark.svg"><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
+    <picture><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
   </a>
   <span class="grow"></span>
   <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="chiptext">Connecting</span></p>
@@ -11,7 +11,7 @@
 
 <main id="main">
   <section id="crewScreen" class="screen" hidden aria-labelledby="crewHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="crewHead" tabindex="-1">Join the crew</h1>
     <p id="crewLede" class="lede"></p>
     <div id="crewSignin" class="signinbox" aria-live="polite" hidden></div>
@@ -26,14 +26,14 @@
   </section>
 
   <section id="knockScreen" class="screen" hidden aria-labelledby="knockHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
     <p class="quiet"><span id="knockName"></span></p>
     <div class="row"><button id="knockCancel" class="textbtn" type="button">Cancel</button></div>
   </section>
 
   <section id="endScreen" class="screen" hidden aria-labelledby="endHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="endHead" tabindex="-1"></h1>
     <p id="endText" class="lede"></p>
     <div class="row"><a id="endLink" class="btn primary wide" href="/app/sessions/" hidden>Open in Sessions</a>
@@ -41,7 +41,7 @@
   </section>
 
   <section id="signinScreen" class="screen" hidden aria-labelledby="signinHead">
-    <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="signinHead" tabindex="-1">Sign in to run the show</h1>
     <p id="signinLede" class="lede">Operators sign in with a Zoho account, so the host knows who is running the show.</p>
     <div id="signinBox" class="signinbox" aria-live="polite"></div>
@@ -51,7 +51,7 @@
   </section>
 
   <section id="connectScreen" class="screen" hidden aria-label="Connecting">
-    <div class="orb" data-s="spin"><picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="" width="40" height="42"></picture></div>
+    <div class="orb" data-s="spin"><picture><img class="mark" src="/mark.svg" alt="" width="40" height="42"></picture></div>
     <h1>Connecting&hellip;</h1>
   </section>
 

@@ -156,6 +156,15 @@
     useOrigin(await Api.originFor(code));
     enter();
   }
+  // The owner's seat token stopped working (a server restart forgets the room's crew; the Mac opens the room again): ask the library for a fresh seat,
+  // as a reload would. If the Mac really turned control from the web off, that answer says so. At most once a minute, so a real refusal never loops.
+  let lastReseat = 0;
+  function ownerReseat() {
+    const lib = ownerLib;
+    if (!lib || Date.now() - lastReseat < 60000) { const o = R.byeMessage("removed", true); forget(); return endScreen(o.title, o.text, false); }
+    lastReseat = Date.now(); streamGen++; forget();
+    return openOwnerConsole(lib);
+  }
   function restart() { showGate(); }
   function busy(b, on) { b.disabled = on; if (on) b.setAttribute("aria-busy", "true"); else b.removeAttribute("aria-busy"); }
 
@@ -263,7 +272,7 @@
       if (r.status === 404 && resume && ownerOpen) { forget(); return endScreen("The session ended", "This session is not live any more. Open the console again from your Sessions list if it is.", false); }
       if (r.status === 404 && resume) { forget(); return restart(); }
       if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false);
-      if (r.status === 403 && ownerOpen) { const o = R.byeMessage("removed", true); forget(); return endScreen(o.title, o.text, false); }
+      if (r.status === 403 && ownerOpen) return ownerReseat();
       if (r.status === 403) { forget(); return resume ? restart() : endScreen("You are no longer on the list", "Ask the host to invite you again.", false); }
       const st = r.ok && r.body && r.body.state;
       if (st === "allowed") {
@@ -358,6 +367,7 @@
     const k = r.status === 0 ? "retry" : R.failKind(r.status);
     if (k === "over") return sessionOver(r.body);
     if (k === "ended") return roomVanished();
+    if (k === "gone" && ownerOpen && ownerLib) return ownerReseat();
     if (k === "gone") { const mine = ownerMe(); forget(); const b = R.byeMessage("removed", mine); return mine ? endScreen(b.title, b.text, false) : endScreen("You are no longer on the crew", "The host removed you. Ask them to invite you again.", false); }
     if (!r.ok || !r.body) { if (r.status !== 429) setConn("problem"); return; }
     setConn("live", "Connected (slow link)");

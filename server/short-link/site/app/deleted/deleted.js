@@ -7,8 +7,9 @@
   async function start() {
     const ctx = await Sh.boot({ page: "deleted", search: false });
     const c = ctx.content, now = Date.now();
+    c.classList.add("deleted-page");
     const head = el("div", { class: "sec" }, el("h2", null, "Recently deleted"), el("a", { href: "/app/sessions/" }, "Back to Sessions"));
-    const note = el("p", { class: "sub" }, "A deleted session stays here for 30 days. Restore it and it comes back for everyone it was shared with. After that it is gone for good, with its recording, questions, notes and chat, on every Mac too.");
+    const note = el("p", { class: "sub bin-note" }, "A deleted session stays here for 30 days. Restore it and it comes back for everyone it was shared with. After that it is gone for good, with its recording, questions, notes and chat, on every Mac too.");
     const out = el("div", null, el("div", { class: "skeleton", role: "status", "aria-label": "Loading" }));
     c.append(head, note, out); c.focus({ preventScroll: true });
     let rows = [];

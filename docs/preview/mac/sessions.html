@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sessions · Greenroom for Mac redesign preview</title>
+<style>
+body{margin:0}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.si{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:7px;font-size:13px}
+.si b{margin-left:auto;font-weight:500;color:#5A6A5E;font-size:12px}
+.sh{font-size:11px;font-weight:600;color:#7A877D;padding:12px 8px 4px}
+.r{display:flex;align-items:center;gap:16px;padding:12px;border-radius:14px}
+.th{width:150px;height:84px;border-radius:10px;background:#FCFAF6;box-shadow:0 0 0 1px rgba(14,36,22,.08);position:relative;overflow:hidden;flex:none}
+.chip{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;font-size:11.5px;font-weight:600}
+.btn{height:30px;padding:0 12px;border:0;border-radius:99px;background:rgba(14,36,22,.06);font:inherit;font-size:12.5px;font-weight:600;color:#0E2416}
+</style>
+<style>
+.pv-nav{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);border-bottom:1px solid #E8E1D5;font:500 13px/1.3 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416}
+.pv-nav a{padding:6px 11px;border-radius:99px;color:#2B3A2F;text-decoration:none}
+.pv-nav a:hover{background:#EFE6D8}
+.pv-nav a[aria-current]{background:#00401C;color:#fff}
+.pv-nav b{margin-right:8px}
+.pv-wrap{overflow-x:auto;padding:32px 24px 64px}
+.pv-wrap>div{margin:0 auto}
+.pv-note{max-width:960px;margin:24px auto 0;padding:14px 18px;border-radius:14px;background:#EEF6DC;color:#00401C;font:500 14px/1.45 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+</style>
+</head>
+<body style="background:#FCFAF6">
+<nav class="pv-nav" aria-label="Screens"><b>Greenroom for Mac · redesign preview</b><a href="index.html">What changes</a><a href="home-meeting.html">Home · Meeting</a><a href="home-stage.html">Home · Stage</a><a href="live.html">Live: island, bar, ending, menu bar</a><a href="stage-console.html">Stage console</a><a href="sessions.html" aria-current="page">Sessions</a><a href="session.html">A session</a><a href="settings.html">Settings</a></nav>
+
+<div class="pv-wrap"><div style="width:1200px;height:800px;box-sizing:border-box;border-radius:14px;overflow:hidden;background:#F3F1ED;box-shadow:0 0 0 1px rgba(0,0,0,.12);font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416;display:flex">
+<div style="width:230px;background:rgba(255,255,255,.45);border-right:1px solid rgba(14,36,22,.06);padding:14px 10px;display:flex;flex-direction:column">
+<div style="display:flex;gap:8px;padding:0 6px 14px"><span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span></div>
+<div class="sh">LIBRARY</div>
+<div class="si" style="background:#00401C;color:#fff">All sessions<b style="color:#CFE3B5">24</b></div>
+<div class="si">On this Mac<b>19</b></div>
+<div class="si">In the cloud<b>11</b></div>
+<div class="si">Shared with me<b>3</b></div>
+<div class="sh">KIND</div>
+<div class="si"><span style="width:9px;height:9px;border-radius:3px;background:#EBC183"></span>Meetings<b>12</b></div>
+<div class="si"><span style="width:9px;height:9px;border-radius:3px;background:#CFDAAE"></span>Studio<b>8</b></div>
+<div class="si"><span style="width:9px;height:9px;border-radius:3px;background:#E9A98B"></span>Stage<b>4</b></div>
+<div class="sh">NEEDS YOU</div>
+<div class="si">Not shared yet<b>5</b></div>
+<div class="si">Feedback ready<b>2</b></div>
+<div style="flex:1"></div>
+<div style="font-size:11.5px;color:#5A6A5E;padding:0 8px;line-height:1.4">About 14 hours of recording left on this Mac</div>
+</div>
+
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div style="height:52px;display:flex;align-items:center;gap:10px;padding:0 18px">
+<button class="btn" style="background:transparent">‹ Home</button>
+<span style="font-size:14px;font-weight:600">Sessions</span>
+<span style="flex:1"></span>
+<button class="btn">Newest first</button>
+<label style="display:flex;align-items:center;gap:8px;width:300px;height:32px;padding:0 12px;border-radius:99px;background:#fff;box-shadow:0 0 0 1px rgba(14,36,22,.1);font-size:13px;color:#7A877D"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input placeholder="Search titles and what was said" aria-label="Search sessions" style="border:0;background:transparent;font:inherit;flex:1;outline:none"></label>
+</div>
+
+<div style="padding:4px 22px 22px;display:flex;flex-direction:column;gap:16px;overflow:hidden">
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+<div style="display:flex;align-items:center;gap:12px;padding:14px;border-radius:16px;background:#fff;box-shadow:0 0 0 1px rgba(14,36,22,.08)"><span class="chip" style="background:#FDECEA;color:#A3170D"><span style="width:7px;height:7px;border-radius:50%;background:#D92D20;margin-right:6px"></span>Live now</span><span style="flex:1;font-size:13.5px"><strong>Design review</strong> <span style="color:#5A6A5E">· Meeting · 18 people</span></span><button class="btn">Open</button></div>
+<div style="display:flex;align-items:center;gap:12px;padding:14px;border-radius:16px;background:#fff;box-shadow:0 0 0 1px rgba(14,36,22,.08)"><span class="chip" style="background:#F7F2EA;color:#5b3a12">4:00 PM</span><span style="flex:1;font-size:13.5px"><strong>Product talk</strong> <span style="color:#5A6A5E">· Stage · 2 crew</span></span><button class="btn" style="background:#00401C;color:#fff">Start</button></div>
+</div>
+
+<div style="display:flex;align-items:baseline;gap:8px;padding-top:4px"><span style="font-size:17px;font-weight:650">Today</span><span style="font-size:13px;color:#5A6A5E">Monday 21 December</span></div>
+<div class="r" style="background:#fff;box-shadow:0 0 0 1px rgba(14,36,22,.08)">
+<div class="th"><div style="position:absolute;inset:0 0 auto 0;height:4px;background:#00401C"></div><div style="position:absolute;left:12px;top:14px;width:80px;height:7px;border-radius:3px;background:#0E2416"></div><div style="position:absolute;left:12px;top:28px;width:60px;height:5px;border-radius:3px;background:#C9C2B4"></div><div style="position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:50%;background:#DCC9A7"></div><span style="position:absolute;left:6px;bottom:6px;padding:1px 6px;border-radius:5px;background:rgba(14,36,22,.75);color:#fff;font-size:10.5px">0:58</span></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:600">Biology: how leaves make food</span><span style="font-size:12.5px;color:#5A6A5E">9:00 AM · 58 min</span><div style="display:flex;gap:6px"><span class="chip" style="background:#EBC183;color:#3B2A10">Meeting</span><span class="chip" style="background:#EEF6DC;color:#00401C">Feedback ready</span></div></div>
+<button class="btn" style="background:#00401C;color:#fff">Watch</button><button class="btn">Share…</button><button class="btn" aria-label="More">…</button>
+</div>
+<div class="r">
+<div class="th"><div style="position:absolute;inset:0;background:#DCC9A7"></div><div style="position:absolute;left:58px;top:16px;width:34px;height:40px;border-radius:50%;background:#8A6A4A"></div><div style="position:absolute;left:40px;top:58px;width:70px;height:40px;border-radius:35px 35px 0 0;background:#2B3A2F"></div><span style="position:absolute;left:6px;bottom:6px;padding:1px 6px;border-radius:5px;background:rgba(14,36,22,.75);color:#fff;font-size:10.5px">12:40</span></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:600">Weekly update for parents</span><span style="font-size:12.5px;color:#5A6A5E">7:30 AM · 13 min</span><div style="display:flex;gap:6px"><span class="chip" style="background:#CFDAAE;color:#1F3310">Studio</span><span class="chip" style="background:#F1DBAB;color:#5b3a12">Not shared yet</span></div></div>
+</div>
+
+<div style="display:flex;align-items:baseline;gap:8px;padding-top:4px"><span style="font-size:17px;font-weight:650">Friday</span><span style="font-size:13px;color:#5A6A5E">18 December</span></div>
+<div class="r">
+<div class="th"><div style="position:absolute;inset:0 0 auto 0;height:4px;background:#00401C"></div><div style="position:absolute;left:12px;top:14px;width:96px;height:7px;border-radius:3px;background:#0E2416"></div><div style="position:absolute;right:8px;bottom:8px;width:44px;height:26px;border-radius:5px;background:#A4552C"></div><span style="position:absolute;left:6px;bottom:6px;padding:1px 6px;border-radius:5px;background:rgba(14,36,22,.75);color:#fff;font-size:10.5px">46:12</span></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:600">Launch talk rehearsal</span><span style="font-size:12.5px;color:#5A6A5E">4:00 PM · 46 min · 3 pieces of feedback</span><div style="display:flex;gap:6px"><span class="chip" style="background:#E9A98B;color:#4A1F0C">Stage</span><span class="chip" style="background:rgba(14,36,22,.06);color:#2B3A2F">In the cloud</span></div></div>
+</div>
+<p style="margin:0;font-size:12.5px;color:#5A6A5E">Each row shows its kind and the one thing that needs you, never more than two chips. Everything else is in the session.</p>
+</div>
+</div>
+</div></div>
+</body>
+</html>

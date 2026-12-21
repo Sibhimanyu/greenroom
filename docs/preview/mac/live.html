@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Live: island, bar, ending, menu bar · Greenroom for Mac redesign preview</title>
+<style>
+body{margin:0}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.bar{display:flex;align-items:center;gap:2px;height:48px;padding:0 6px;border-radius:99px;background:rgba(255,255,255,.86);box-shadow:0 0 0 1px rgba(14,36,22,.1),0 16px 30px -18px rgba(40,30,10,.55)}
+.b{height:36px;min-width:32px;padding:0 7px;border:0;border-radius:99px;background:transparent;color:#0E2416;display:flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:12.5px;font-weight:600;position:relative}
+.sep{width:1px;height:22px;background:rgba(14,36,22,.12);margin:0 4px}
+.cap{font-size:11.5px;font-weight:600;color:#A4552C;margin-bottom:6px}
+.mi{padding:4px 12px;font-size:13px;border-radius:6px}
+</style>
+<style>
+.pv-nav{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);border-bottom:1px solid #E8E1D5;font:500 13px/1.3 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416}
+.pv-nav a{padding:6px 11px;border-radius:99px;color:#2B3A2F;text-decoration:none}
+.pv-nav a:hover{background:#EFE6D8}
+.pv-nav a[aria-current]{background:#00401C;color:#fff}
+.pv-nav b{margin-right:8px}
+.pv-wrap{overflow-x:auto;padding:32px 24px 64px}
+.pv-wrap>div{margin:0 auto}
+.pv-note{max-width:960px;margin:24px auto 0;padding:14px 18px;border-radius:14px;background:#EEF6DC;color:#00401C;font:500 14px/1.45 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+</style>
+</head>
+<body style="background:#FCFAF6">
+<nav class="pv-nav" aria-label="Screens"><b>Greenroom for Mac · redesign preview</b><a href="index.html">What changes</a><a href="home-meeting.html">Home · Meeting</a><a href="home-stage.html">Home · Stage</a><a href="live.html" aria-current="page">Live: island, bar, ending, menu bar</a><a href="stage-console.html">Stage console</a><a href="sessions.html">Sessions</a><a href="session.html">A session</a><a href="settings.html">Settings</a></nav>
+
+<div class="pv-wrap"><div style="width:1200px;height:840px;box-sizing:border-box;padding:40px;background:#E9E4DA;font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416;display:flex;gap:40px">
+<div style="flex:1;display:flex;flex-direction:column;gap:26px;min-width:0">
+
+<div>
+<div class="cap">The island, while starting and once live</div>
+<div style="display:flex;gap:16px">
+<div style="width:380px;height:44px;border-radius:0 0 22px 22px;background:#000;color:#fff;display:flex;align-items:center;gap:10px;padding:0 16px;font-size:13px;font-weight:600"><span style="width:16px;height:16px;border-radius:4px;background:#fff;position:relative"><span style="position:absolute;right:2px;top:2px;width:5px;height:5px;background:#78C000"></span></span><span style="flex:1">Getting your camera and screen ready…</span><span style="color:#9AA59D;font-weight:500">2 of 5</span></div>
+<div style="width:260px;height:44px;border-radius:0 0 22px 22px;background:#000;color:#fff;display:flex;align-items:center;gap:10px;padding:0 16px;font-size:13px;font-weight:600"><span style="width:8px;height:8px;border-radius:50%;background:#78C000"></span><span>Live</span><span style="width:6px;height:6px;border-radius:50%;background:#FF4D3D"></span><span style="font-weight:500">Recording</span><span style="flex:1"></span><span style="font-variant-numeric:tabular-nums;color:#C9D2CB">12:04</span></div>
+</div>
+</div>
+
+<div>
+<div class="cap">One bar, same order in every mode: mode · you · the room · the session</div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:center;gap:12px"><span style="width:52px;font-size:12px;color:#5A6A5E">Meeting</span>
+<div class="bar">
+<button class="b" style="background:#EBC18355"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>Meeting</button>
+<button class="b" aria-label="Views"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+<span class="sep"></span>
+<button class="b" aria-label="Mute"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<button class="b" aria-label="Camera"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg></button>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Share</button>
+<button class="b" aria-label="Draw"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c4-1 6-3 7-6l7-9 2 2-9 7c-3 1-5 3-6 6z"/></svg></button>
+<span class="sep"></span>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/></svg>18</button>
+<button class="b" aria-label="Chat, 2 new"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span style="position:absolute;top:3px;right:3px;min-width:15px;height:15px;border-radius:8px;background:#78C000;color:#0E2416;font-size:10px;line-height:15px">2</span></button>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg>Feedback</button>
+<span class="sep"></span>
+<button class="b" style="color:#B42318"><span style="width:8px;height:8px;border-radius:50%;background:#D92D20"></span><span style="font-variant-numeric:tabular-nums">12:04</span></button>
+<button class="b" aria-label="Pause recording"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg></button>
+<button class="b" style="background:#D92D20;color:#fff;padding:0 16px">End</button>
+</div></div>
+
+<div style="display:flex;align-items:center;gap:12px"><span style="width:52px;font-size:12px;color:#5A6A5E">Studio</span>
+<div class="bar">
+<button class="b" style="background:#CFDAAE88"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Me</button>
+<span class="sep"></span>
+<button class="b" aria-label="Mute"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<button class="b" aria-label="Camera"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg></button>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Share</button>
+<button class="b" aria-label="Draw, share something first" style="opacity:.4"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c4-1 6-3 7-6l7-9 2 2-9 7c-3 1-5 3-6 6z"/></svg></button>
+<span class="sep"></span>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg>Feedback</button>
+<span class="sep"></span>
+<button class="b" style="color:#B42318"><span style="width:8px;height:8px;border-radius:50%;background:#D92D20"></span><span style="font-variant-numeric:tabular-nums">03:41</span></button>
+<button class="b" aria-label="Pause recording"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg></button>
+<button class="b" style="background:#D92D20;color:#fff;padding:0 16px">End</button>
+</div></div>
+
+<div style="display:flex;align-items:center;gap:12px"><span style="width:52px;font-size:12px;color:#5A6A5E">Stage</span>
+<div class="bar">
+<button class="b" style="background:#E9A98B66"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 9h18M8 21h8"/></svg>Console</button>
+<span class="sep"></span>
+<button class="b" aria-label="Mute"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<button class="b" aria-label="Cameras"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg></button>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Share</button>
+<button class="b" aria-label="Draw"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c4-1 6-3 7-6l7-9 2 2-9 7c-3 1-5 3-6 6z"/></svg></button>
+<span class="sep"></span>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h6"/></svg>Questions 7</button>
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg>Feedback</button>
+<span class="sep"></span>
+<button class="b"><span style="width:8px;height:8px;border-radius:50%;border:1.6px solid #D92D20"></span>Record</button>
+<button class="b" style="background:#D92D20;color:#fff;padding:0 16px">End</button>
+</div></div>
+</div>
+<p style="margin:10px 0 0;font-size:12.5px;color:#5A6A5E;max-width:640px">Same cells as today. Labels stay on the cells people hunt for (Share, Feedback, the mode button); the rest show their name on hover. Draw fades with its reason instead of disappearing.</p>
+</div>
+
+<div>
+<div class="cap">Ending: the same strip in place of the bar, one verb each</div>
+<div style="display:flex;flex-direction:column;gap:12px">
+<div class="bar" style="width:640px;padding:0 6px 0 20px"><span style="flex:1;font-size:14px;font-weight:600">End the meeting for everyone?</span><button class="b" style="background:rgba(14,36,22,.07);padding:0 14px">Keep going</button><button class="b" style="background:linear-gradient(90deg,#D92D20 62%,#E8726A 62%);color:#fff;padding:0 16px">End meeting</button></div>
+<div class="bar" style="width:640px;padding:0 6px 0 20px"><span style="flex:1;font-size:14px;font-weight:600">Stop recording? The meeting keeps going.</span><button class="b" style="background:rgba(14,36,22,.07);padding:0 14px">Keep recording</button><button class="b" style="background:linear-gradient(90deg,#D92D20 35%,#E8726A 35%);color:#fff;padding:0 16px">Stop recording</button></div>
+</div>
+</div>
+</div>
+
+<div style="width:260px;display:flex;flex-direction:column">
+<div class="cap">Menu bar, before a session</div>
+<div style="border-radius:12px;background:rgba(255,255,255,.92);box-shadow:0 0 0 1px rgba(14,36,22,.1),0 20px 40px -20px rgba(40,30,10,.5);padding:6px;display:flex;flex-direction:column;gap:1px">
+<div class="mi" style="display:flex;align-items:center;gap:8px;font-weight:600"><span style="width:8px;height:8px;border-radius:50%;background:#78C000"></span>Greenroom · ready</div>
+<div class="mi" style="color:#5A6A5E;font-size:12px">Next: Product talk, 4:00 PM</div>
+<div style="height:1px;background:rgba(14,36,22,.1);margin:4px 8px"></div>
+<div class="mi" style="background:#00401C;color:#fff">New meeting</div>
+<div class="mi" style="display:flex">Your meetings<span style="flex:1"></span>›</div>
+<div class="mi">Studio recording…</div>
+<div class="mi">Stage session…</div>
+<div class="mi" style="display:flex">Workspace: Teaching<span style="flex:1"></span>›</div>
+<div style="height:1px;background:rgba(14,36,22,.1);margin:4px 8px"></div>
+<div class="mi">Sessions…</div>
+<div class="mi">Show Greenroom</div>
+<div class="mi">Settings…</div>
+<div style="height:1px;background:rgba(14,36,22,.1);margin:4px 8px"></div>
+<div class="mi">Check for updates…</div>
+<div class="mi">How it works and privacy…</div>
+<div class="mi">Quit Greenroom</div>
+</div>
+<p style="margin:12px 0 0;font-size:12.5px;color:#5A6A5E;line-height:1.45">Sentence case, today's mode names, one "Show Greenroom". While live it lists the same items as the bar, in the bar's order.</p>
+</div>
+</div></div>
+</body>
+</html>

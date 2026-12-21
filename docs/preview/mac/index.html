@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>What changes · Greenroom for Mac redesign preview</title>
+<style>
+body{margin:0}
+a{color:#00401C}a:hover{color:#0B5A2C}
+.row{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:20px;padding:12px 0;border-top:1px solid #E8E1D5;font-size:13.5px;line-height:1.45}
+.k{font-weight:600;color:#0E2416}
+.was{color:#5A6A5E}
+.now{color:#0E2416}
+.dec{background:#fff;border-radius:16px;padding:16px 18px;box-shadow:0 0 0 1px #E8E1D5;display:flex;flex-direction:column;gap:6px}
+</style>
+<style>
+.pv-nav{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);border-bottom:1px solid #E8E1D5;font:500 13px/1.3 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416}
+.pv-nav a{padding:6px 11px;border-radius:99px;color:#2B3A2F;text-decoration:none}
+.pv-nav a:hover{background:#EFE6D8}
+.pv-nav a[aria-current]{background:#00401C;color:#fff}
+.pv-nav b{margin-right:8px}
+.pv-wrap{overflow-x:auto;padding:32px 24px 64px}
+.pv-wrap>div{margin:0 auto}
+.pv-note{max-width:960px;margin:24px auto 0;padding:14px 18px;border-radius:14px;background:#EEF6DC;color:#00401C;font:500 14px/1.45 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+</style>
+</head>
+<body style="background:#FCFAF6">
+<nav class="pv-nav" aria-label="Screens"><b>Greenroom for Mac · redesign preview</b><a href="index.html" aria-current="page">What changes</a><a href="home-meeting.html">Home · Meeting</a><a href="home-stage.html">Home · Stage</a><a href="live.html">Live: island, bar, ending, menu bar</a><a href="stage-console.html">Stage console</a><a href="sessions.html">Sessions</a><a href="session.html">A session</a><a href="settings.html">Settings</a></nav>
+<p class="pv-note">A preview, not the app. Every feature stays as it is today. Four choices are still open (listed at the end), and these mockups use the answers I suggested: deep green accent, press-then-confirm to stop on the Mac with the web app's words, no More tile, and the system font.</p>
+<div class="pv-wrap"><div style="width:960px;height:1820px;box-sizing:border-box;padding:56px 56px;background:#FCFAF6;font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#A4552C"><span style="width:7px;height:7px;border-radius:2px;background:#78C000"></span>Greenroom for Mac · light redesign · every feature stays</div>
+<h1 style="margin:0;font-size:44px;line-height:1.05;letter-spacing:-0.03em;font-weight:650">Same app. Easier to run.</h1>
+<p style="margin:0;font-size:17px;line-height:1.45;color:#5A6A5E;max-width:720px">Read from the crew-v2 code (Dec 20). Nothing in the repo changed. Each change below moves, renames or groups something that exists today; nothing is added or taken away.</p>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+<div class="dec" style="background:#EEF6DC;box-shadow:none"><strong style="font-size:15px">One look with the web app</strong><span style="font-size:13.5px;color:#2B3A2F">Deep green does the work. Lime only means live or on. Earthy tints name the kind: Meeting, Studio, Stage.</span></div>
+<div class="dec" style="background:#F7F2EA;box-shadow:none"><strong style="font-size:15px">Words before icons</strong><span style="font-size:13.5px;color:#2B3A2F">Every setup tile and bar button says what it is, then what it is set to.</span></div>
+<div class="dec" style="background:#F7F2EA;box-shadow:none"><strong style="font-size:15px">One way to do each thing</strong><span style="font-size:13.5px;color:#2B3A2F">One live bar, one way to end, one home for each setting, one name for each thing.</span></div>
+</div>
+
+<div style="display:flex;flex-direction:column">
+<div class="row" style="border-top:0;font-size:12px;font-weight:600;color:#A4552C;padding-bottom:6px"><span>Where</span><span>Today</span><span>Redesign</span></div>
+<div class="row"><span class="k">Modes</span><span class="was">Meeting / Record / Stage. The Settings tab says Recording, specs say Studio.</span><span class="now">Meeting / Studio / Stage everywhere, each with its own tint and a one-line description under the tabs.</span></div>
+<div class="row"><span class="k">Home layout</span><span class="was">Setup column left, 288 pt preview right. Six icon tiles show only a value ("Auto-start", "Off").</span><span class="now">The picture leads on the left. A labelled setup list on the right: Camera, Microphone, Screen, Workspace, Recording or Layout. Start sits under it.</span></div>
+<div class="row"><span class="k">Ready to start</span><span class="was">"Finish setup" stands in for camera, mic and screen, so you can't see which one is missing.</span><span class="now">The row that needs you says so in place ("Not allowed · Fix"). The ready line counts what's left.</span></div>
+<div class="row"><span class="k">More tile</span><span class="was">Repeats Settings and Setup guide, which are already in the toolbar.</span><span class="now">Gone from the dock. Toolbar keeps Settings and Help; each row's pop-out keeps its "More … settings" link.</span></div>
+<div class="row"><span class="k">Live bar</span><span class="was">Meeting bar up to 13 cells; the Record bar has a different set and order. Draw comes and goes with sharing.</span><span class="now">One bar in three groups, same order in every mode: You (mic, camera, share, draw) · Room (people, chat, feedback) · Session (REC, End). Draw stays, faded with its reason.</span></div>
+<div class="row"><span class="k">Ending</span><span class="was">Same strip, six labels: End for everyone, Confirm, End recording, Stop and save, End session, End Session….</span><span class="now">Two verbs only: "End meeting", "End recording", "End session"; and "Stop recording" for a recording inside a session. Strip and 6 s drain kept.</span></div>
+<div class="row"><span class="k">Island</span><span class="was">Step words, then "Live".</span><span class="now">Same, plus a step count ("2 of 5") while starting and a running clock once live.</span></div>
+<div class="row"><span class="k">Stage console</span><span class="was">Sidebar stacks eight sections. The code shows in three places.</span><span class="now">Sidebar in three tabs: Show, Sources, Crew. The code shows once, in the header, with Copy.</span></div>
+<div class="row"><span class="k">Sessions</span><span class="was">Up to a dozen chip kinds per row; Live now is only a chip.</span><span class="now">At most two chips per row. Live now and Upcoming sit in a strip at the top, as on the web Home.</span></div>
+<div class="row"><span class="k">A session</span><span class="was">Report has three entry points and three names. Side panel can reach six tabs.</span><span class="now">One "Report" button. Three side tabs: Timeline, Feedback, Transcript. Takes and clips move to a picker over the player. Share is one menu.</span></div>
+<div class="row"><span class="k">Settings</span><span class="was">Recording audio sits under Devices beside a separate Recording tab.</span><span class="now">Devices: camera, mic, phones. Recording: scenes, audio tracks, countdown, after recording. Tabs ordered by how often they're used.</span></div>
+<div class="row"><span class="k">Menu bar</span><span class="was">Title Case, old names (New Meeting, My Meetings…), Show Greenroom and Open Greenroom Window.</span><span class="now">Sentence case, Meeting / Studio / Stage, one "Show Greenroom".</span></div>
+<div class="row"><span class="k">Colour</span><span class="was">Five greens in use: #5FA83C, #4E8C30, #2F6118, #00401C, #78C000.</span><span class="now">Deep #00401C for actions and selection, lime #78C000 for live and on, earthy tints for kinds, red only for recording and ending.</span></div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:22px;letter-spacing:-0.02em">Your calls</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+<div class="dec"><strong>1. Accent colour</strong><span style="font-size:13.5px;color:#5A6A5E">Move the Mac tint from #5FA83C to deep #00401C, as the web app does. I suggest yes.</span></div>
+<div class="dec"><strong>2. How to stop</strong><span style="font-size:13.5px;color:#5A6A5E">The web mocks use Hold to stop. The Mac uses press, then confirm. I suggest the same words on both, and press-then-confirm on the Mac, since it works by keyboard and VoiceOver.</span></div>
+<div class="dec"><strong>3. The More tile</strong><span style="font-size:13.5px;color:#5A6A5E">Take it off Home, since the toolbar already has Settings and Help. I suggest yes.</span></div>
+<div class="dec"><strong>4. Typeface</strong><span style="font-size:13.5px;color:#5A6A5E">Keep the system font in the app and use Mona Sans only for the Greenroom name. I suggest yes, so it stays a real Mac app.</span></div>
+</div>
+</div>
+</div></div>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Home · Stage · Greenroom for Mac redesign preview</title>
+<style>
+body{margin:0}
+a{color:#00401C}a:hover{color:#0B5A2C}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.tb{width:34px;height:30px;border-radius:8px;border:0;background:transparent;color:#2B3A2F;display:flex;align-items:center;justify-content:center}
+.srow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:0 14px;border:0;border-radius:12px;background:#fff;box-shadow:0 0 0 1px rgba(14,36,22,.07);text-align:left;font:inherit;color:#0E2416}
+.lab{font-size:12px;color:#5A6A5E;font-weight:500}
+.val{font-size:14px;font-weight:600}
+</style>
+<style>
+.pv-nav{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);border-bottom:1px solid #E8E1D5;font:500 13px/1.3 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416}
+.pv-nav a{padding:6px 11px;border-radius:99px;color:#2B3A2F;text-decoration:none}
+.pv-nav a:hover{background:#EFE6D8}
+.pv-nav a[aria-current]{background:#00401C;color:#fff}
+.pv-nav b{margin-right:8px}
+.pv-wrap{overflow-x:auto;padding:32px 24px 64px}
+.pv-wrap>div{margin:0 auto}
+.pv-note{max-width:960px;margin:24px auto 0;padding:14px 18px;border-radius:14px;background:#EEF6DC;color:#00401C;font:500 14px/1.45 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+</style>
+</head>
+<body style="background:#FCFAF6">
+<nav class="pv-nav" aria-label="Screens"><b>Greenroom for Mac · redesign preview</b><a href="index.html">What changes</a><a href="home-meeting.html">Home · Meeting</a><a href="home-stage.html" aria-current="page">Home · Stage</a><a href="live.html">Live: island, bar, ending, menu bar</a><a href="stage-console.html">Stage console</a><a href="sessions.html">Sessions</a><a href="session.html">A session</a><a href="settings.html">Settings</a></nav>
+
+<div class="pv-wrap"><div style="width:1200px;height:760px;box-sizing:border-box;border-radius:14px;overflow:hidden;background:#F3F1ED;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 30px 60px -30px rgba(40,30,10,.45);font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416;display:flex;flex-direction:column">
+<div style="height:52px;display:flex;align-items:center;padding:0 16px;gap:12px">
+<div style="display:flex;gap:8px;width:120px"><span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span></div>
+<div style="flex:1;display:flex;justify-content:center">
+<div role="tablist" aria-label="Mode" style="display:flex;padding:3px;border-radius:99px;background:rgba(14,36,22,.06)">
+<button role="tab" aria-selected="false" style="border:0;border-radius:99px;padding:6px 18px;background:transparent;color:#2B3A2F;font:inherit;font-size:13px;font-weight:500">Meeting</button>
+<button role="tab" aria-selected="false" style="border:0;border-radius:99px;padding:6px 18px;background:transparent;color:#2B3A2F;font:inherit;font-size:13px;font-weight:500">Studio</button>
+<button role="tab" aria-selected="true" style="border:0;border-radius:99px;padding:6px 18px;background:#00401C;color:#fff;font:inherit;font-size:13px;font-weight:600">Stage</button>
+</div>
+</div>
+<div style="display:flex;gap:4px;width:120px;justify-content:flex-end;position:relative">
+<button class="tb" aria-label="Plan a session" style="position:absolute;right:122px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg></button>
+<button class="tb" aria-label="Sessions"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M6 3h12M8 6v13M16 6v13"/></svg></button>
+<button class="tb" aria-label="Help"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4M12 17h.01"/></svg></button>
+<button class="tb" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+</div>
+</div>
+
+<div style="flex:1;display:flex;gap:24px;padding:12px 28px 28px">
+<div style="flex:1;display:flex;flex-direction:column;gap:12px;min-width:0">
+<div style="display:flex;align-items:center;justify-content:space-between">
+<div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="width:8px;height:8px;border-radius:50%;background:#78C000"></span>What the room and the recording see</div>
+<span style="font-size:12.5px;color:#5A6A5E">Drag a box to move it</span>
+</div>
+<div style="position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#FCFAF6;box-shadow:0 0 0 1px rgba(14,36,22,.08),0 18px 36px -24px rgba(40,30,10,.5)">
+<div style="position:absolute;left:0;right:0;top:0;height:6px;background:#00401C"></div>
+<div style="position:absolute;left:44px;top:44px;display:flex;flex-direction:column;gap:10px;width:330px">
+<span style="font-size:11px;font-weight:700;color:#A4552C;letter-spacing:.04em">BIOLOGY · LESSON 4</span>
+<span style="font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.1">How leaves make food</span>
+<span style="font-size:14px;color:#2B3A2F;line-height:1.7">• Light, water and carbon dioxide go in<br>• Sugar and oxygen come out<br>• It all happens in the chloroplast</span>
+</div>
+<div style="position:absolute;right:150px;top:70px;width:170px;height:190px;border-radius:14px;background:#E4EBD2"></div>
+<div style="position:absolute;right:205px;top:100px;width:62px;height:62px;border-radius:50%;background:#5F8A3A"></div>
+<div style="position:absolute;right:22px;bottom:22px;width:150px;height:150px;border-radius:50%;background:#DCC9A7;overflow:hidden;box-shadow:0 0 0 4px #fff">
+<div style="position:absolute;left:50px;top:30px;width:50px;height:58px;border-radius:50%;background:#8A6A4A"></div>
+<div style="position:absolute;left:22px;top:92px;width:106px;height:90px;border-radius:50px 50px 0 0;background:#2B3A2F"></div>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;font-size:12.5px;color:#5A6A5E">
+<span style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:#F1DBAB;color:#5b3a12"><svg class="ic" style="width:15px;height:15px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></svg>The room screen isn't connected</span><button style="border:0;background:transparent;font:inherit;font-weight:600;color:#00401C">Open Displays settings</button>
+<span style="flex:1"></span>
+<button style="border:0;background:transparent;font:inherit;font-weight:600;color:#00401C">Reset layout</button>
+</div>
+<div style="display:flex;align-items:center;gap:10px;font-size:12px;color:#5A6A5E">
+<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+<div style="flex:1;height:6px;border-radius:3px;background:rgba(14,36,22,.08);overflow:hidden"><div style="width:46%;height:100%;background:#78C000"></div></div>
+<span>MacBook Pro microphone</span>
+</div>
+</div>
+
+<div style="width:400px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:8px"><span style="padding:3px 10px;border-radius:99px;background:#E9A98B;font-size:12px;font-weight:600;color:#4A1F0C">Stage</span><span style="font-size:12.5px;color:#5A6A5E">A talk in a room: big screen, phone questions, remote crew.</span></div>
+<div style="display:flex;gap:8px">
+<label style="flex:1;display:flex"><span style="position:absolute;width:1px;height:1px;overflow:hidden">Session name</span><input placeholder="Session name (optional)" style="flex:1;height:40px;border:0;border-radius:10px;padding:0 12px;background:#fff;box-shadow:0 0 0 1px rgba(14,36,22,.1);font:inherit;font-size:13.5px"></label>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<button class="srow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></svg><span style="flex:1;display:flex;flex-direction:column"><span class="lab">Cameras</span><span class="val">iPhone · MacBook Pro</span></span><svg class="ic" style="color:#5A6A5E" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="srow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span style="flex:1;display:flex;flex-direction:column"><span class="lab">Microphones</span><span class="val">Lapel mic · room mic, own tracks</span></span><svg class="ic" style="color:#5A6A5E" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="srow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span style="flex:1;display:flex;flex-direction:column"><span class="lab">Presenter</span><span class="val">Code 482 913 · nobody yet</span></span><span style="padding:2px 8px;border-radius:99px;background:#EEF6DC;color:#00401C;font-size:11.5px;font-weight:600">Copy</span><svg class="ic" style="color:#5A6A5E" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="srow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h6"/></svg><span style="flex:1;display:flex;flex-direction:column"><span class="lab">Questions</span><span class="val">From phones · join card on</span></span><svg class="ic" style="color:#5A6A5E" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="srow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="13" y="12" width="6" height="6" rx="1"/></svg><span style="flex:1;display:flex;flex-direction:column"><span class="lab">Layout</span><span class="val">Slides with camera in the corner</span></span><svg class="ic" style="color:#5A6A5E" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#F7F2EA;font-size:12.5px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span style="flex:1"><strong style="font-weight:600">Product talk</strong> · today 4:00 PM · 2 crew invited</span><button style="border:0;background:transparent;font:inherit;font-weight:600;color:#00401C">Use this</button></div>
+<div style="flex:1"></div>
+<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:#2B3A2F"><span style="width:8px;height:8px;border-radius:50%;background:#78C000"></span>Ready to start<span style="flex:1"></span><button style="border:0;background:transparent;font:inherit;font-size:12.5px;color:#5A6A5E">What happens on Start</button></div>
+<button style="height:52px;border:0;border-radius:14px;background:#00401C;color:#fff;font:inherit;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>Start session</button>
+</div>
+</div>
+</div></div>
+</body>
+</html>

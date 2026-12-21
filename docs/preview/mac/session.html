@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>A session · Greenroom for Mac redesign preview</title>
+<style>
+body{margin:0}
+.ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{height:30px;padding:0 12px;border:0;border-radius:99px;background:rgba(14,36,22,.06);font:inherit;font-size:12.5px;font-weight:600;color:#0E2416;display:inline-flex;align-items:center;gap:6px}
+.chip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:99px;font-size:12px;font-weight:600;background:rgba(14,36,22,.06)}
+.ev{display:flex;gap:10px;font-size:13px;line-height:1.4;padding:8px 0;border-top:1px solid rgba(14,36,22,.06)}
+.t{font-variant-numeric:tabular-nums;color:#00401C;font-weight:600;min-width:38px}
+.mi{padding:6px 12px;border-radius:7px;font-size:13px;display:flex;align-items:center;gap:8px}
+</style>
+<style>
+.pv-nav{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);border-bottom:1px solid #E8E1D5;font:500 13px/1.3 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416}
+.pv-nav a{padding:6px 11px;border-radius:99px;color:#2B3A2F;text-decoration:none}
+.pv-nav a:hover{background:#EFE6D8}
+.pv-nav a[aria-current]{background:#00401C;color:#fff}
+.pv-nav b{margin-right:8px}
+.pv-wrap{overflow-x:auto;padding:32px 24px 64px}
+.pv-wrap>div{margin:0 auto}
+.pv-note{max-width:960px;margin:24px auto 0;padding:14px 18px;border-radius:14px;background:#EEF6DC;color:#00401C;font:500 14px/1.45 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+</style>
+</head>
+<body style="background:#FCFAF6">
+<nav class="pv-nav" aria-label="Screens"><b>Greenroom for Mac · redesign preview</b><a href="index.html">What changes</a><a href="home-meeting.html">Home · Meeting</a><a href="home-stage.html">Home · Stage</a><a href="live.html">Live: island, bar, ending, menu bar</a><a href="stage-console.html">Stage console</a><a href="sessions.html">Sessions</a><a href="session.html" aria-current="page">A session</a><a href="settings.html">Settings</a></nav>
+
+<div class="pv-wrap"><div style="width:1200px;height:800px;box-sizing:border-box;border-radius:14px;overflow:hidden;background:#F3F1ED;box-shadow:0 0 0 1px rgba(0,0,0,.12);font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416;display:flex;flex-direction:column;position:relative">
+<div style="height:52px;display:flex;align-items:center;gap:10px;padding:0 16px">
+<div style="display:flex;gap:8px"><span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span></div>
+<button class="btn" style="background:transparent;margin-left:10px">‹ Sessions</button>
+<span style="flex:1"></span>
+<div style="display:flex;padding:3px;border-radius:99px;background:rgba(14,36,22,.06)"><button style="border:0;border-radius:99px;padding:5px 18px;background:#00401C;color:#fff;font:inherit;font-size:13px;font-weight:600">Watch</button><button style="border:0;border-radius:99px;padding:5px 18px;background:transparent;font:inherit;font-size:13px">Edit</button></div>
+<span style="flex:1"></span>
+<button class="btn">Report</button>
+<button class="btn" style="background:#00401C;color:#fff">Share<svg class="ic" style="width:13px;height:13px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+<button class="btn" aria-label="More">…</button>
+</div>
+
+<div style="position:absolute;right:56px;top:46px;width:250px;border-radius:12px;background:rgba(255,255,255,.97);box-shadow:0 0 0 1px rgba(14,36,22,.1),0 20px 40px -16px rgba(40,30,10,.5);padding:6px;z-index:2">
+<div class="mi" style="background:#EEF6DC">Upload to YouTube…</div>
+<div class="mi">Save to cloud</div>
+<div class="mi">Share with people…</div>
+<div style="height:1px;background:rgba(14,36,22,.1);margin:4px 8px"></div>
+<div class="mi" style="color:#5A6A5E">Copy link</div>
+</div>
+
+<div style="flex:1;display:flex;gap:20px;padding:6px 24px 24px;min-height:0">
+<div style="flex:1;display:flex;flex-direction:column;gap:12px;min-width:0">
+<div style="display:flex;align-items:flex-end;gap:12px">
+<div style="flex:1;display:flex;flex-direction:column;gap:4px"><span style="font-size:24px;font-weight:650;letter-spacing:-.02em">Launch talk rehearsal</span><span style="font-size:13px;color:#5A6A5E">Friday 4:00 PM · 46 min · <span style="padding:1px 8px;border-radius:99px;background:#E9A98B;color:#4A1F0C;font-size:11.5px;font-weight:600">Stage</span></span></div>
+<button class="btn" style="background:#fff;box-shadow:0 0 0 1px rgba(14,36,22,.1)">Take 2 of 2 · 3 clips<svg class="ic" style="width:13px;height:13px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+</div>
+<div style="position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#FCFAF6;box-shadow:0 0 0 1px rgba(14,36,22,.08)">
+<div style="position:absolute;inset:0 0 auto 0;height:5px;background:#00401C"></div>
+<div style="position:absolute;left:40px;top:40px;display:flex;flex-direction:column;gap:8px"><span style="font-size:11px;font-weight:700;color:#A4552C;letter-spacing:.04em">PRICING</span><span style="font-size:28px;font-weight:700;letter-spacing:-.02em">Free for every teacher</span></div>
+<div style="position:absolute;right:18px;bottom:18px;width:180px;height:102px;border-radius:12px;background:#DCC9A7;box-shadow:0 0 0 3px #fff;overflow:hidden"><div style="position:absolute;left:70px;top:16px;width:40px;height:46px;border-radius:50%;background:#8A6A4A"></div><div style="position:absolute;left:46px;top:64px;width:88px;height:50px;border-radius:44px 44px 0 0;background:#2B3A2F"></div></div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;font-size:12.5px">
+<button class="btn" aria-label="Back 10 seconds">−10</button>
+<button class="btn" style="width:36px;height:36px;padding:0;justify-content:center;background:#00401C;color:#fff" aria-label="Play"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
+<button class="btn" aria-label="Forward 10 seconds">+10</button>
+<span style="font-variant-numeric:tabular-nums">21:40</span>
+<div style="flex:1;height:6px;border-radius:3px;background:rgba(14,36,22,.1);position:relative"><div style="width:47%;height:100%;border-radius:3px;background:#00401C"></div><span style="position:absolute;left:30%;top:-4px;width:3px;height:14px;border-radius:2px;background:#A4552C"></span><span style="position:absolute;left:47%;top:-4px;width:3px;height:14px;border-radius:2px;background:#78C000"></span><span style="position:absolute;left:71%;top:-4px;width:3px;height:14px;border-radius:2px;background:#A4552C"></span></div>
+<span style="font-variant-numeric:tabular-nums;color:#5A6A5E">46:12</span>
+<button class="btn">1×</button>
+</div>
+</div>
+
+<div style="width:340px;display:flex;flex-direction:column;gap:10px;background:#fff;border-radius:16px;box-shadow:0 0 0 1px rgba(14,36,22,.08);padding:14px 16px;min-height:0">
+<div style="display:flex;gap:18px;font-size:13.5px;font-weight:600;border-bottom:1px solid rgba(14,36,22,.08)"><span style="padding-bottom:8px;border-bottom:2px solid #00401C">Timeline</span><span style="padding-bottom:8px;color:#5A6A5E">Feedback 3</span><span style="padding-bottom:8px;color:#5A6A5E">Transcript</span></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#00401C;color:#fff">All</span><span class="chip">Questions</span><span class="chip">Feedback</span><span class="chip">Chat</span><span class="chip">Clips</span></div>
+<div style="display:flex;flex-direction:column;flex:1;overflow:hidden">
+<div class="ev"><span class="t">12:30</span><span style="flex:1"><strong>Section 2 · Demo</strong></span></div>
+<div class="ev"><span class="t">14:05</span><span style="flex:1">Question: "Can the presenter join from a phone?" <span style="color:#5A6A5E">▲ 14</span></span></div>
+<div class="ev"><span class="t">21:40</span><span style="flex:1">"Slow down on the pricing slide." <span style="color:#5A6A5E">· Meera</span></span></div>
+<div class="ev"><span class="t">32:50</span><span style="flex:1">Clip: Pricing answer <span style="color:#5A6A5E">· 1 min</span></span></div>
+<div class="ev"><span class="t">40:12</span><span style="flex:1">"Great close." <span style="color:#5A6A5E">· Ben</span></span></div>
+</div>
+<label style="display:flex;align-items:center;gap:8px;height:38px;padding:0 6px 0 12px;border-radius:99px;background:#F7F2EA;font-size:13px"><span style="font-variant-numeric:tabular-nums;color:#00401C;font-weight:600">21:40</span><input placeholder="Add feedback at this moment" aria-label="Add feedback" style="flex:1;border:0;background:transparent;font:inherit;outline:none"><button class="btn" style="height:28px;background:#00401C;color:#fff">Add</button></label>
+</div>
+</div>
+</div></div>
+</body>
+</html>

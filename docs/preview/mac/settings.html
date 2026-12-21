@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Settings · Greenroom for Mac redesign preview</title>
+<style>
+body{margin:0}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;width:84px;padding:6px 0;border:0;border-radius:8px;background:transparent;font:inherit;font-size:11.5px;color:#2B3A2F}
+.fr{display:flex;align-items:center;gap:16px;padding:12px 16px;border-top:1px solid rgba(14,36,22,.06)}
+.fr span.l{flex:1;display:flex;flex-direction:column;gap:2px;font-size:13.5px;font-weight:500}
+.fr small{font-size:12px;color:#5A6A5E;font-weight:400}
+.sw{width:34px;height:20px;border-radius:10px;position:relative;flex:none}
+.sw i{position:absolute;top:2px;width:16px;height:16px;border-radius:50%;background:#fff}
+.grp{background:#fff;border-radius:12px;box-shadow:0 0 0 1px rgba(14,36,22,.07);overflow:hidden}
+.gh{font-size:12px;font-weight:600;color:#5A6A5E;margin:0 0 6px 4px}
+</style>
+<style>
+.pv-nav{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;background:rgba(252,250,246,.92);backdrop-filter:blur(10px);border-bottom:1px solid #E8E1D5;font:500 13px/1.3 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416}
+.pv-nav a{padding:6px 11px;border-radius:99px;color:#2B3A2F;text-decoration:none}
+.pv-nav a:hover{background:#EFE6D8}
+.pv-nav a[aria-current]{background:#00401C;color:#fff}
+.pv-nav b{margin-right:8px}
+.pv-wrap{overflow-x:auto;padding:32px 24px 64px}
+.pv-wrap>div{margin:0 auto}
+.pv-note{max-width:960px;margin:24px auto 0;padding:14px 18px;border-radius:14px;background:#EEF6DC;color:#00401C;font:500 14px/1.45 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+</style>
+</head>
+<body style="background:#FCFAF6">
+<nav class="pv-nav" aria-label="Screens"><b>Greenroom for Mac · redesign preview</b><a href="index.html">What changes</a><a href="home-meeting.html">Home · Meeting</a><a href="home-stage.html">Home · Stage</a><a href="live.html">Live: island, bar, ending, menu bar</a><a href="stage-console.html">Stage console</a><a href="sessions.html">Sessions</a><a href="session.html">A session</a><a href="settings.html" aria-current="page">Settings</a></nav>
+
+<div class="pv-wrap"><div style="width:960px;height:700px;box-sizing:border-box;border-radius:14px;overflow:hidden;background:#F3F1ED;box-shadow:0 0 0 1px rgba(0,0,0,.12);font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif;color:#0E2416;display:flex;flex-direction:column">
+<div style="padding:10px 16px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;border-bottom:1px solid rgba(14,36,22,.06)">
+<div style="align-self:stretch;display:flex;align-items:center"><div style="display:flex;gap:8px"><span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span></div><span style="flex:1;text-align:center;font-size:13px;font-weight:600;margin-right:52px">Recording</span></div>
+<div style="display:flex;gap:2px">
+<button class="tab" style="background:rgba(0,64,28,.1);color:#00401C;font-weight:600"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>Recording</button>
+<button class="tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></svg>Devices</button>
+<button class="tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/></svg>Workspaces</button>
+<button class="tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7H6a5 5 0 0 0 0 10h3M15 7h3a5 5 0 0 1 0 10h-3M8 12h8"/></svg>Connections</button>
+<button class="tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l3-7 4 14 3-7h3"/></svg>Cues</button>
+<button class="tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Shortcuts</button>
+<button class="tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v13M3 13l4 4 4-4M17 20V7M13 11l4-4 4 4"/></svg>Transfer</button>
+</div>
+</div>
+<div style="flex:1;padding:20px 80px;display:flex;flex-direction:column;gap:18px;overflow:hidden">
+<div><div class="gh">When a recording starts</div><div class="grp">
+<div class="fr" style="border-top:0"><span class="l">Countdown before recording<small>3, 2, 1 in the island, so you can settle.</small></span><div class="sw" style="background:#78C000"><i style="right:2px"></i></div></div>
+<div class="fr"><span class="l">Scenes<small>Use your saved scenes when a recording starts.</small></span><div class="sw" style="background:rgba(14,36,22,.18)"><i style="left:2px"></i></div></div>
+</div></div>
+<div><div class="gh">Sound in the recording <span style="font-weight:400">· moved here from Devices</span></div><div class="grp">
+<div class="fr" style="border-top:0"><span class="l">Include the meeting's audio<small>Other people's voices go into the recording.</small></span><div class="sw" style="background:#78C000"><i style="right:2px"></i></div></div>
+<div class="fr"><span class="l">Save each person's voice separately<small>Lets you fix one voice later in Edit.</small></span><div class="sw" style="background:#78C000"><i style="right:2px"></i></div></div>
+</div></div>
+<div><div class="gh">After a recording <span style="font-weight:400">· YouTube's choice moved here from Connections</span></div><div class="grp">
+<div class="fr" style="border-top:0"><span class="l">Upload to YouTube<small>Your channel is set up in Connections.</small></span><div style="display:flex;padding:2px;border-radius:99px;background:rgba(14,36,22,.06);font-size:12px"><span style="padding:4px 12px;border-radius:99px;background:#00401C;color:#fff;font-weight:600">Ask</span><span style="padding:4px 12px">Upload automatically</span><span style="padding:4px 12px">Do nothing</span></div></div>
+<div class="fr"><span class="l">Save in<small>Documents › Greenroom · about 14 hours left</small></span><button style="height:28px;padding:0 12px;border:0;border-radius:99px;background:rgba(14,36,22,.06);font:inherit;font-size:12.5px;font-weight:600">Show in Finder</button></div>
+</div></div>
+</div>
+</div></div>
+</body>
+</html>

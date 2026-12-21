@@ -441,3 +441,11 @@ h1 { font-weight: 560; letter-spacing: -.035em; }
 .steps i[data-s="now"] { background: var(--brand-deep); }
 @media(max-width: 860px) { .bar { min-height: 60px; padding-left: 16px; padding-right: 16px; } }
 :root { --focus-bg: #fff; --apm-bg: #fff; --scrim: rgba(30,20,10,.32); --scrim-hi: rgba(30,20,10,.55); --toast-bg: #0E2416; --toast-fg: #fff; --lime-fill: var(--accent-lime); }
+
+/* Pass 2: a light, rounded panel behind the laptop pictures; the Start form as in the mock. */
+.ss-pic { background: var(--band); border-radius: 28px; overflow: hidden; }
+.ss-i { mix-blend-mode: multiply; }
+#start .form { max-width: 400px; }
+#start .namefield input, #ready .namefield input, .namefield input { min-height: 52px; background: #fff; border: 1px solid var(--line-strong); border-radius: 14px; padding: 0 16px; }
+#start .btn.wide { width: 100%; max-width: 400px; min-height: 52px; font-size: 16px; border-radius: 99px; }
+#start .namefield, #start .namefield input { max-width: none; width: 100%; }

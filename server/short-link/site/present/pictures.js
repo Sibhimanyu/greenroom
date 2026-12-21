@@ -35,7 +35,7 @@ export function createPictures(host) {
   // two opaque renders per picture, each on the exact page colour (no transparency, so no halo): the dark one for a dark page
   const picture = (name, cls) => {
     const pic = document.createElement("picture"), src = document.createElement("source"), im = document.createElement("img");
-    src.media = "(prefers-color-scheme: dark)"; src.srcset = "/present/img/" + name + "-dark.webp";
+    src.media = "(prefers-color-scheme: dark)"; src.srcset = "/present/img/" + name + "-light.webp";   // the page is light in every mode (present.css), so the light picture always
     im.className = "ss-i " + cls; im.src = "/present/img/" + name + "-light.webp"; im.alt = ""; im.decoding = "async"; im.draggable = false;
     pic.append(src, im); return pic;
   };

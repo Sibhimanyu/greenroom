@@ -88,6 +88,11 @@ targets:
       - path: ../App/Recording/MicRules.swift
       - path: ../App/Recording/SoundCheckRules.swift
       - path: ../App/Recording/AudioMixer.swift
+      - path: ../App/Recording/StayAwake.swift
+      - path: ../App/Recording/StayAwakeRules.swift
+      # Where the tester was talking (tester.speech); SpeechActivity names ScreenroomSpokenWord, StayAwakeRules SessionPhase (shim)
+      - path: ../App/Audio/SpeechActivity.swift
+      - path: ../App/Screenroom/ScreenroomSpeechMetrics.swift
       # LAN streaming (decoders, wire format, device words)
       - path: ../App/WifiCam/WebSocketFraming.swift
       - path: ../App/WifiCam/WifiCamWire.swift
@@ -200,6 +205,134 @@ targets:
       - path: ../App/Recording/SessionMetadata.swift
       - path: ../App/UI/TakesAndClipsRules.swift
       - path: ../App/WifiCam/WifiCamWire.swift
+      # M2 pure rules (the tests' subjects) and the shims and shared files they reach
+      - path: App/LabEventRules.swift
+      - path: App/LabEventStore.swift
+      - path: App/LabTakeFiles.swift
+      - path: App/LabMarkRules.swift
+      - path: App/LabConsoleRules.swift
+      - path: App/LabClock.swift
+      - path: App/LabSpeechRules.swift
+      - path: App/LabTimelineRules.swift
+      - path: App/LabTakeLoader.swift
+      - path: App/Shims
+      - path: ../App/Recording/TakeLayers.swift
+      - path: ../App/Recording/TakeVoices.swift
+      - path: ../App/Recording/LayerRules.swift
+      - path: ../App/Recording/VoiceRules.swift
+      - path: ../App/Recording/RecordingSafety.swift
+      - path: ../App/Recording/PauseClock.swift
+      - path: ../App/Recording/FirstFrameRules.swift
+      - path: ../App/Recording/LayerTimeline.swift
+      - path: ../App/Recording/StageEncoderRules.swift
+      - path: ../App/Recording/StageEncoder.swift
+      - path: ../App/Recording/SoundGuards.swift
+      - path: ../App/Recording/SharedSoundRules.swift
+      - path: ../App/Recording/OwnSharedSoundRules.swift
+      - path: ../App/Recording/RecorderError.swift
+      - path: ../App/Recording/LayerCameraPixels.swift
+      - path: ../App/Recording/LayerAlphaProbe.swift
+      - path: ../App/Recording/TakeFiles.swift
+      - path: ../App/Recording/TakeFolder.swift
+      - path: ../App/Recording/TakeFolderRules.swift
+      - path: ../App/Recording/TakeLayerManifest.swift
+      - path: ../App/Recording/SessionFolderRules.swift
+      - path: ../App/Recording/StorageEstimateRules.swift
+      - path: ../App/Recording/TakeEditDocument.swift
+      - path: ../App/Recording/SessionTimelineRules.swift
+      - path: ../App/Recording/ProgramLayoutTimeline.swift
+      - path: ../App/Recording/QuestionLog.swift
+      - path: ../App/Recording/SessionClips.swift
+      - path: ../App/Recording/QuestionTrack.swift
+      - path: ../App/Recording/OverlayBurnIn.swift
+      - path: ../App/Recording/SessionClipExporter.swift
+      - path: ../App/Recording/FinishedVideo.swift
+      - path: ../App/Recording/FinishedVideoRules.swift
+      - path: ../App/Recording/CrashRecoveryRules.swift
+      - path: ../App/Recording/CrashRecovery.swift
+      - path: ../App/Recording/ChatLogRules.swift
+      - path: ../App/Editor/RecordingEvents.swift
+      - path: ../App/Recording/InputEventTracker.swift
+      - path: ../App/Screenroom/ScreenroomNote.swift
+      - path: ../App/Recording/ScreenAnnotation.swift
+      - path: ../App/Recording/ScreenAnnotationController.swift
+      - path: ../App/UI/AnnotationToolbar.swift
+      - path: ../App/Recording/MicrophoneTap.swift
+      - path: ../App/Recording/MicRules.swift
+      - path: ../App/Recording/SoundCheckRules.swift
+      - path: ../App/Recording/AudioMixer.swift
+      - path: ../App/Recording/StayAwake.swift
+      - path: ../App/Recording/StayAwakeRules.swift
+      - path: ../App/Audio/SpeechActivity.swift
+      - path: ../App/Screenroom/ScreenroomSpeechMetrics.swift
+      - path: ../App/WifiCam/WebSocketFraming.swift
+      - path: ../App/WifiCam/WifiCamDecoder.swift
+      - path: ../App/WifiCam/WifiMicIngest.swift
+      - path: ../App/WifiCam/PhoneMicRules.swift
+      - path: ../App/WifiCam/WifiCamIdentity.swift
+      - path: ../App/WifiCam/WifiFeedRules.swift
+      - path: ../App/Stage/StageFrames.swift
+      - path: ../App/Stage/StageFrame.swift
+      - path: ../App/Stage/StageRenderer.swift
+      - path: ../App/Stage/OverlayRules.swift
+      - path: ../App/Stage/WebcamShape.swift
+      - path: ../App/Stage/CameraBackgroundChoice.swift
+      - path: ../App/Stage/GreenScreenKey.swift
+      - path: ../App/Stage/ShotDesign.swift
+      - path: ../App/Stage/PictureKit.swift
+      - path: ../App/Stage/PresenceGeometry.swift
+      - path: ../App/Stage/StageLayout.swift
+      - path: ../App/Stage/DirectorRules.swift
+      - path: ../App/Stage/GreenScreenRules.swift
+      - path: ../App/Stage/CameraEffects.swift
+      - path: ../App/Stage/OverlayDrawing.swift
+      - path: ../App/Stage/PictureFitRules.swift
+      - path: ../App/Stage/PictureLook.swift
+      - path: ../App/Stage/CameraShapeRules.swift
+      - path: ../App/Stage/ShotOutlineRules.swift
+      - path: ../App/Stage/ShotStandard.swift
+      - path: ../App/Stage/StageLayoutRules.swift
+      - path: ../App/Stage/MainPersonSelector.swift
+      - path: ../App/Stage/RecordCameraRules.swift
+      - path: ../App/Stage/RecordArrangementRules.swift
+      - path: ../App/Stage/RecordLayoutRules.swift
+      - path: ../App/Stage/Room.swift
+      - path: ../App/Stage/CameraModeRules.swift
+      - path: ../App/Stage/CameraPictureRules.swift
+      - path: ../App/Stage/CameraSourceRules.swift
+      - path: ../App/Stage/ShotTileRules.swift
+      - path: ../App/Stage/RecordModeRules.swift
+      - path: ../App/Stage/RecordTileRules.swift
+      - path: ../App/Stage/SessionMode.swift
+      - path: ../App/Stage/PhoneCameraRules.swift
+      - path: ../App/Stage/StudioPageRules.swift
+      - path: ../App/Editor/TakeComposeRules.swift
+      - path: ../App/Editor/TakeComposeSource.swift
+      - path: ../App/Editor/VoiceTracksRules.swift
+      - path: ../App/Editor/LegacyLayerAdapter.swift
+      - path: ../App/Editor/TimelineLaneRules.swift
+      - path: ../App/Editor/LayerEdits.swift
+      - path: ../App/Editor/ViewerDirectRules.swift
+      - path: ../App/Editor/TakeEditRules.swift
+      - path: ../App/Editor/EditComposition.swift
+      - path: ../App/Editor/EditSequence.swift
+      - path: ../App/Editor/FollowRules.swift
+      - path: ../App/Editor/LayerEditUIRules.swift
+      - path: ../App/Editor/LayerEditRules.swift
+      - path: ../App/Editor/LayerRecomposeRules.swift
+      - path: ../App/Editor/LayerCompositor.swift
+      - path: ../App/Editor/FastExportEngine.swift
+      - path: ../App/Editor/ExportScaler.swift
+      - path: ../App/Editor/SaveSheetRules.swift
+      - path: ../App/UI/Glass.swift
+      - path: ../App/UI/Unavailable.swift
+      - path: ../App/UI/GreenroomPopover.swift
+      - path: ../App/UI/PopoverPlacement.swift
+      - path: ../App/UI/Fields.swift
+      - path: ../App/UI/Tiles.swift
+      - path: ../App/UI/TileAppearance.swift
+      - path: ../App/UI/UnavailableNote.swift
+      - path: ../App/Layout/UnitRect.swift
     settings:
       base:
         PRODUCT_NAME: GreenroomLabTests

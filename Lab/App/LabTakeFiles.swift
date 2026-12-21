@@ -1,0 +1,108 @@
+//
+//  LabTakeFiles.swift
+//
+//  The one place that knows the NAMES of a Lab take's files, as `TakeFiles` (App/Recording/TakeFiles.swift)
+//  is for Greenroom's. `TakeFiles` has no cases for the Lab event log or a per-device events sidecar, and it is
+//  shared and not edited, so Lab keeps its own names here and builds them the same way: from a "take URL"
+//  (`<session>/Take 1.mp4`, which Lab never writes; it only gives the stem), with `TakeFiles.layersFolder` and
+//  `TakeFiles.voicesFolder` for the two companion folders. Every store and the player ask this file for a path.
+//
+//  Session folder (docs/specs/lab.md R26):
+//    Take 1 layers/<Device>/screen.mp4, camera.mov, layers.json   one TakeLayers per device (see below)
+//    Take 1 voices/<Device> mic.m4a, Control room.m4a, voices.json
+//    Take 1.lab.jsonl -> Take 1.lab.json                           the event log
+//    Take 1.<Device>.events.json                                   clicks and keys (RecordingEvents)
+//    notes.jsonl, take-in-progress.json                            session level
+//
+//  Why a folder per device under "Take 1 layers": `TakeLayers` writes fixed file names (`screen.mp4`, `camera.mov`,
+//  `layers.json`) and one instance can hold one screen and one camera, so each device gets its own instance and
+//  its own subfolder. Pure (Foundation, TakeFiles, VoiceRules); tested.
+//
+import Foundation
+
+enum LabTakeFiles {
+    enum Sidecar {
+        case eventsLines, eventsJSON
+        var fileExtension: String { self == .eventsLines ? "lab.jsonl" : "lab.json" }
+    }
+
+    /// The virtual take file: `Take 1.mp4` in the session folder. Never created; only its stem and folder are used.
+    static func takeURL(name: String, in session: URL) -> URL {
+        session.appendingPathComponent("\(name).mp4")
+    }
+
+    static func url(_ sidecar: Sidecar, for take: URL) -> URL {
+        take.deletingPathExtension().appendingPathExtension(sidecar.fileExtension)
+    }
+
+    /// `Take 1.<Device>.events.json`: one device's clicks and keys (`RecordingEvents`).
+    static func eventsURL(device folderName: String, for take: URL) -> URL {
+        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("events.json")
+    }
+
+    static func layersFolder(for take: URL) -> URL { TakeFiles.layersFolder(for: take) }
+    static func voicesFolder(for take: URL) -> URL { TakeFiles.voicesFolder(for: take) }
+
+    /// `Take 1 layers/<Device>/`.
+    static func layersFolder(device folderName: String, for take: URL) -> URL {
+        layersFolder(for: take).appendingPathComponent(folderName, isDirectory: true)
+    }
+
+    // MARK: Device names on disk
+
+    /// The name a device has in file and folder names: safe for a path, 40 characters at most (`VoiceRules.safeName`),
+    /// and unique among the session's devices ("Lab Mac", "Lab Mac (2)").
+    static func folderNames(for deviceNames: [String]) -> [String] {
+        var used = Set<String>()
+        return deviceNames.map { raw in
+            let base = VoiceRules.safeName(raw, fallback: "Device")
+            var candidate = base
+            var n = 2
+            while !used.insert(candidate.lowercased()).inserted { candidate = "\(base) (\(n))"; n += 1 }
+            return candidate
+        }
+    }
+
+    // MARK: Voices
+
+    static let controlRoomVoiceName = "Control room"
+
+    /// The voice shown for a tester's microphone: "<Device> mic".
+    static func micVoiceName(device folderName: String) -> String { "\(folderName) mic" }
+
+    /// The file `TakeVoices` makes for a voice called `name` (its `VoiceNamer`: safe name, ".m4a"; a repeat gets "(2)").
+    static func voiceFile(named name: String) -> String { "\(VoiceRules.safeName(name)).m4a" }
+
+    static func micVoiceFile(device folderName: String) -> String { voiceFile(named: micVoiceName(device: folderName)) }
+    static var controlRoomVoiceFile: String { voiceFile(named: controlRoomVoiceName) }
+}
+
+enum LabTakeRules {
+    /// "Take 1", "Take 2", ...: one more than the highest number in use.
+    static func nextTakeName(existing: [String]) -> String {
+        let highest = existing.compactMap(number(of:)).max() ?? 0
+        return "Take \(highest + 1)"
+    }
+
+    static func number(of takeName: String) -> Int? {
+        guard takeName.hasPrefix("Take ") else { return nil }
+        return Int(takeName.dropFirst(5))
+    }
+
+    /// The takes a session folder holds, from the names inside it: an event log (live or final), or a layers or
+    /// voices folder. Oldest first ("Take 2" before "Take 10").
+    static func takeNames(inFolderNames names: [String]) -> [String] {
+        var found = Set<String>()
+        for name in names {
+            for suffix in [".lab.json", ".lab.jsonl", TakeFiles.layersFolderSuffix, TakeFiles.voicesFolderSuffix]
+            where name.hasSuffix(suffix) {
+                let stem = String(name.dropLast(suffix.count))
+                if number(of: stem) != nil { found.insert(stem) }
+            }
+        }
+        return found.sorted { (number(of: $0) ?? 0) < (number(of: $1) ?? 0) }
+    }
+
+    /// Device sub-folders of a take's layers folder.
+    static func isDeviceFolder(_ name: String) -> Bool { !name.hasPrefix(".") }
+}

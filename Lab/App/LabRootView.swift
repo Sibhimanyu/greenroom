@@ -19,8 +19,10 @@ struct LabRootView: View {
             switch model.screen {
             case .devices: LabDevicesView(model: model, hub: model.hub)
             case .sessions:
-                if let session = model.openSession {
-                    ControlRoomView(session: session) { model.openSession = nil }
+                if let room = model.controlRoom {
+                    ControlRoomView(model: room) { model.closeControlRoom() }
+                } else if let session = model.openSession {
+                    LabSessionPage(model: model, session: session)
                 } else {
                     LabSessionsView(model: model)
                 }

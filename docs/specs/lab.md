@@ -113,12 +113,12 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 ### R19. Control room placeholder
 
 - Opening or creating a session shows a Control room screen. In M1 it is an empty state naming the session, with a back link. M2 fills it in (`ControlRoomView` is the slot).
-- Status: built (M1) as the empty state.
+- Status: replaced by the real control room in M2 (R24).
 
 ### R20. The fake agent
 
 - `FakeAgent` lives inside the host and appears as one device, "This Mac (demo)", behind the same `LabAgent` seam the real agent will use. M1: it only reports status. M2: it streams this Mac's screen, camera and mic so the control room and recorder can be finished before the real agent exists. It stays afterwards as a demo and a test fixture.
-- Status: built (M1) for status; streaming is M2.
+- Status: built (M1) for status; streaming built (M2, R29). It can appear as up to four devices in DEBUG (R29).
 
 ### R21. The demo device is always pairable
 
@@ -141,7 +141,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 - A grid of device tiles, each the tester's screen with their camera in a corner; click to focus. Per tile: tester audio level and mute, talk button, pen tools, network profile, take control. Across the top: Record, Pause, Stop, the take clock, task start and end, and a notes field that stamps each note on the take clock.
 - Pen tools draw over a tile, and marks go to the agent in device-normalised (0 to 1) coordinates. A talk button sends the observer's voice to one device or all.
 - The Lab target will not add a pixel-buffer entry point to `TakeLayers` (that file is shared and untouched). Lab builds a `StageLayerFrame` from each incoming pixel buffer (or wraps it) and calls the existing `TakeLayers.offer(_:mapped:)`.
-- Status: not started (M2).
+- Status: built (M2). Details in R29 to R33. Untested by eye: the UI was never launched.
 
 ### R25. Valid results only (M3)
 
@@ -152,18 +152,53 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 - Records separate tracks, not one picture: one `TakeLayers` track per device screen and per camera, `TakeVoices` with one file per tester and one for the control room (new `Speaker` cases are Lab's own, not an edit to the shared enum), the Lab event log, per-device `RecordingEvents`, and `notes.jsonl`. All share the host take clock (`PauseClock`). Disk watchdog, take marker and crash recovery work as in Greenroom.
 - No overview video in Phase 1.
-- Status: not started (M2). The shared writers it composes compile in Lab today (M0).
+- Status: built (M2). `LabRecorder`; details in R30. One `TakeLayers` per device in `Take N layers/<Device>/` (TakeLayers' file names are fixed). `TakeVoices.Speaker` is a closed enum, so voices use the existing `.phoneMic(id:name:)` case: the tester is "<Device> mic", the control room is "Control room"; `voices.json` marks them `beside: true`.
 
 ### R27. Event log (M2)
 
 - Every observer action and device signal is one stamped line in `T.lab.jsonl` (live), `T.lab.json` (final): `v`, `id`, `t` (ms into the take), `kind`, `device`, `actor`, payload. Kinds: `mark.*`, `talk.*`, `tester.speech`, `control.*`, `network.profile`, `task.*`, `note`, `device.connected`, `device.lost`.
-- Status: not started (M2).
+- Status: built (M2). `LabEventRules`, `LabEventStore`, tested. `control.*` kinds are reserved and logged by the UI now; injection is M7. `tester.speech` is found after the take (R31).
 
 ### R28. The agent (M3 and later)
 
 - Rust core, a small native capture module per OS, one binary. A system service plus a session helper per device. CLI: `labagent install, pair, status, unpair <host>, profile clear, uninstall, logs`. Video and audio go out in the existing `WifiCamWire` frame format (H.264 and Opus) so the host's `WifiCamDecoder` and `WifiMicIngest` decode them.
 - Bonjour service `_greenroomlab._tcp` on the wired interface only.
 - Status: not started. Order: macOS (M3, M4), shaping (M5), Windows and Linux (M6), take control (M7).
+
+### R29. The agent connection and the fake's streams (M2)
+
+- `LabAgentConnection` is the one path media and signals take from a device into the host (video pictures, tester audio, input events, device signals), and the one path host commands (marks, talk audio, network, control) take out. `FakeAgent` implements it now; M4's real connection implements the same protocol. `LabAgentFeed` wraps Greenroom's `WifiCamDecoder` (H.264 to pixel buffers, with the `WifiFeedRules` drop gate) and `WifiMicIngest` for the real one.
+- The fake streams this Mac's screen (ScreenCaptureKit, excluding Lab's own windows, long edge up to 1920, 30 fps), camera and microphone. In DEBUG, Devices has a "Demo devices" stepper (1 to 4): each extra fake shares the same capture, so the grid can be tried with four tiles. The demo device starts muted in the monitor mix, so the room's own mic never feeds back.
+- Opus: nothing in `App/` encodes it, so talk-back goes through `LabTalkEncoder`, with a PCM16 default (the wire's `pcm16` kind). An Opus encoder drops in behind the same protocol (open problem).
+- Status: built (M2).
+
+### R30. Recording a take (M2)
+
+- Record starts a take on every connected device in the session; devices with no link are left out and the console says how many record (`LabConsoleRules.recordingNote`). Pause and Resume cut the pause out of every track (`PauseClock`, via `LabTakeClock`). Stop closes everything, then reads each tester voice for speech (R31).
+- Session folder per take `Take N`: `Take N layers/<Device>/` (`screen.mp4`, `camera.mov`, `layers.json`), `Take N voices/` (`<Device> mic.m4a`, `Control room.m4a`, `voices.json`), `Take N.lab.jsonl` then `Take N.lab.json`, `Take N.<Device>.events.json` (clicks and keys, with the same privacy rules as `InputEventTracker`), `notes.jsonl` (session level; each note's `timedFrom` is the take). `Take N.mp4` is never written: it is only the name the shared file helpers take their stem from. Names come from `LabTakeFiles` (a Lab equivalent of `TakeFiles`, which it calls).
+- A take marker (`TakeMarkerStore`, `Take N.mp4` in the marker's `take-in-progress.json`) exists while recording. The Mac stays awake while a take runs (`StayAwake`).
+- Disk watchdog every 5 s from Lab's own folder: under 4 GB a warning, under 2 GB the take stops itself with "The take was stopped because under 2 GB of disk is left. Everything recorded so far is saved."
+- Crash recovery on launch (`LabCrashRecovery`) walks only `~/Documents/Greenroom Lab/`: it finishes the event log, rebuilds each device's `layers.json` (`LayerRecovery`) and `voices.json` (`VoiceRecovery`), and clears the marker, skipping a take another running copy owns. `CrashRecovery.run` is not called: it scans Greenroom's folder and keys on `.mp4`.
+- Status: built (M2). Not exercised on a real take: the app was never launched.
+
+### R31. Control room console (M2)
+
+- Top bar: Record, Pause or Resume, Stop (dimmed with a reason via `.unavailable(because:)`), the take clock, a task menu (start a task, end it; starting one ends the one before), "Talk to all", then notes at the bottom. A note is stamped where its first keystroke fell and written to `notes.jsonl`; notes need a running take.
+- Tile: tester screen with camera in a corner, level meter and mute, hold-to-talk, pen tools (R32), network profile menu (the presets of R17; logs `network.profile`; the shaping itself is M5), take-control button (logs `control.start` and `control.end` and tells the device; injection is M7). A device that drops during a take logs `device.lost` and its tile says so.
+- Tester speech: after Stop, each tester voice is read with Greenroom's `SpeechActivity` and the spans become `tester.speech` events.
+- Status: built (M2).
+
+### R32. Pen tools over a tile (M2)
+
+- The tile uses Greenroom's own `ScreenAnnotationModel`, `AnnotationCanvasView`, `AnnotationPainter` and `AnnotationToolbarView` (`LabAnnotationCanvas` hosts them), aimed at the tile's picture rect instead of the real screen. Marks live in a fixed reference space (1000 wide, the device's aspect) and scale with the tile; they go to the device and the log in device-normalised 0 to 1 coordinates (`MarkProjection`). The toolbar's Whiteboard button is inert here (it says so); Done clears the marks.
+- Logged: `mark.begin` (first point), `mark.end` (the stroke), `mark.erase` (the full set that remains, which also covers move and resize), `mark.clear`.
+- Status: built (M2).
+
+### R33. Sessions: the multi-track player (M2)
+
+- Opening a session shows its devices, tasks and takes. Play opens the player for a take: one `AVPlayer` over a composition of the device's screen and camera layers (camera in a corner) with its tester voice and the control-room voice, with a device picker, voice toggles, a seek bar with the tester's speech lane under it, the marks replayed over the picture (`LabMarkRules.replay`), and the event and note timeline beside it (click a line to seek). It reads files through `LabTakeLoader` (`TakeLayerManifest`, `LayerStore.readFinal`).
+- Greenroom's editor playback (`TakeComposer`) is not reused: it is tied to one `layers.json` and a layout timeline.
+- Status: built (M2). Not played back by eye or ear.
 
 ## M0: what was delivered
 
@@ -178,7 +213,20 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 - Pure rules with tests (`Lab/Tests/`): `LabPairingRules`, `LabDeviceRules`, `NetworkProfileRules`, `LabSessionRules`, plus the two small stores.
 - `LabDeviceHub` (the one place that knows every agent; M2 grows it into the real device hub), `LabModel`, `FakeAgent`.
 
+## M2: what was delivered
+
+- R24, R26, R27 and R29 to R33 above. New pure rules with tests: `LabEventRules`, `LabEventStore`, `LabTakeFiles`, `LabMarkRules`, `LabConsoleRules`, `LabClock`, `LabSpeechRules` (and the recovery rules), `LabTimelineRules`, `LabTakeLoader`.
+- Shared files added to Lab's build: `StayAwake`, `StayAwakeRules`, `SpeechActivity`, `ScreenroomSpeechMetrics`. One more shim: `SessionPhase` (the real one pulls in Zoom-side types; the stay-awake rule reads only two flags).
+
 ## M2 concerns: shared code that hardcodes Greenroom's identity
+
+How M2 routed around each (the list below was the M1 warning):
+
+- Recordings folder, free space and used space: Lab reads its own folder (`LabIdentity`) and free bytes through the volume resource key. `SessionFolders.recordingsDirectory` and `recordingsFreeBytes` are never called.
+- Crash recovery: `LabCrashRecovery` (R30). `CrashRecovery.run` and `TakeFolder` scanning are not called.
+- `WifiCamIdentity`'s certificate path is untouched by M2 (it arrives with real pairing, M3).
+
+The M1 notes, for reference:
 
 None of this is edited or called in M1. M2 must route around it (a Lab-side wrapper that passes Lab's paths) or ask the owner before touching a shared file.
 

@@ -1,0 +1,228 @@
+//
+//  LabPlayerModel.swift
+//
+//  The multi-track player behind Sessions (docs/specs/lab.md R30): one device's screen layer and camera layer in sync with
+//  its microphone voice and the control room's voice, with the take's notes and event timeline beside it, and the marks
+//  that were on the tester's screen drawn back over the picture.
+//
+//  Playback is ONE `AVPlayer` over an `AVMutableComposition`: the screen and camera files and the two voices all start at
+//  the take's first frame (that is how `LabRecorder` writes them), so putting them at time zero lines them up, and the
+//  player's own clock keeps them in step. The camera is composed into the corner the tile shows it in
+//  (`LabGeometryRules.cameraRect`). Greenroom's editor playback (`TakeComposer`, `LayerCompositor`) is built for one take's
+//  single `layers.json` plus a layout timeline; a Lab take has neither, so it is not used here. What is reused: the
+//  manifest (`TakeLayerManifest`), the voice list (`VoiceStore`), the painter (`AnnotationPainter`), the clock words.
+//
+import AVFoundation
+import AppKit
+import Combine
+import Foundation
+
+@MainActor
+final class LabPlayerModel: ObservableObject {
+    let session: LabSessionSummary
+    let takeName: String
+    private let folder: URL
+    private let deviceIDs: [String: String]   // folderName -> device id
+    private let deviceNames: [String: String] // device id -> name
+
+    @Published private(set) var contents: LabTakeContents
+    @Published var selected: String
+    @Published private(set) var items: [LabTimelineItem] = []
+    @Published private(set) var currentMs = 0
+    @Published private(set) var totalMs = 0
+    @Published private(set) var isPlaying = false
+    @Published private(set) var screenAspect: CGFloat = 16.0 / 9
+    @Published private(set) var marks: [LabMarkRecord] = []
+    @Published private(set) var speech: [ClosedRange<Double>] = []
+    @Published var hearTester = true { didSet { applyMix() } }
+    @Published var hearControlRoom = true { didSet { applyMix() } }
+    @Published private(set) var message: String?
+
+    let player = AVPlayer()
+    private var events: [LabEvent] = []
+    private var observer: Any?
+    private var mix: [AVMutableAudioMixInputParameters] = []
+    private var micTrackID: CMPersistentTrackID?
+    private var controlTrackID: CMPersistentTrackID?
+    private var cameraRect = CGRect.zero
+
+    init(session: LabSessionSummary, file: LabSessionFile, folder: URL, takeName: String) {
+        self.session = session
+        self.takeName = takeName
+        self.folder = folder
+        let folderNames = LabTakeFiles.folderNames(for: file.devices.map(\.name))
+        self.deviceIDs = Dictionary(uniqueKeysWithValues: zip(folderNames, file.devices.map(\.id)))
+        self.deviceNames = Dictionary(uniqueKeysWithValues: file.devices.map { ($0.id, $0.name) })
+        let contents = LabTakeLoader.load(takeName: takeName, in: folder, deviceFolders: folderNames)
+        self.contents = contents
+        self.selected = contents.devices.first(where: LabPlayerRules.isPlayable)?.folderName ?? contents.devices.first?.folderName ?? ""
+        let take = LabTakeFiles.takeURL(name: takeName, in: folder)
+        events = LabEventStore.load(for: take)
+        let notes = LabNoteRules.notes(ScreenroomNotesFile.load(in: folder), take: takeName)
+        items = LabTimelineRules.items(events: events, notes: notes, deviceNames: deviceNames)
+        observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated { self?.timeChanged(time) }
+        }
+        NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isPlaying = false }
+        }
+        Task { await select(selected) }
+    }
+
+    deinit { if let observer { player.removeTimeObserver(observer) } }
+
+    var deviceChoices: [LabTakeContents.DeviceTracks] { contents.devices }
+
+    var selectedDeviceID: String? { deviceIDs[selected] }
+
+    /// The timeline beside the video: this device's lines plus the ones for everybody.
+    var visibleItems: [LabTimelineItem] { LabTimelineRules.filtered(items, device: selectedDeviceID) }
+
+    var currentIndex: Int? { LabTimelineRules.currentIndex(in: visibleItems, atMs: currentMs) }
+
+    // MARK: Choosing a device
+
+    func select(_ folderName: String) async {
+        selected = folderName
+        player.pause(); isPlaying = false
+        guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
+        guard LabPlayerRules.isPlayable(device) || device.micFile != nil else {
+            message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
+        }
+        message = nil
+        let built = await Self.compose(device: device, control: contents.controlRoomVoice)
+        guard let built else { message = "This take could not be opened."; return }
+        mix = []
+        micTrackID = built.micID; controlTrackID = built.controlID
+        screenAspect = built.screenSize.map { $0.width / max(1, $0.height) } ?? 16.0 / 9
+        totalMs = Int((built.duration * 1000).rounded())
+        let item = AVPlayerItem(asset: built.composition)
+        item.videoComposition = built.video
+        player.replaceCurrentItem(with: item)
+        applyMix()
+        currentMs = 0; marks = []
+        await loadSpeech(device: device)
+    }
+
+    private struct Built {
+        var composition: AVMutableComposition
+        var video: AVVideoComposition?
+        var screenSize: CGSize?
+        var duration: Double
+        var micID: CMPersistentTrackID?
+        var controlID: CMPersistentTrackID?
+    }
+
+    private static func compose(device: LabTakeContents.DeviceTracks, control: URL?) async -> Built? {
+        let comp = AVMutableComposition()
+        var duration = 0.0
+        var screenSize: CGSize?
+        var screenTrack: AVMutableCompositionTrack?
+        var cameraTrack: AVMutableCompositionTrack?
+        var cameraSize: CGSize?
+
+        func addVideo(_ url: URL) async -> (AVMutableCompositionTrack, CGSize)? {
+            let asset = AVURLAsset(url: url)
+            guard let source = try? await asset.loadTracks(withMediaType: .video).first,
+                  let range = try? await source.load(.timeRange), let size = try? await source.load(.naturalSize),
+                  let track = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+            try? track.insertTimeRange(range, of: source, at: .zero)
+            duration = max(duration, range.end.seconds)
+            return (track, size)
+        }
+        func addAudio(_ url: URL) async -> CMPersistentTrackID? {
+            let asset = AVURLAsset(url: url)
+            guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let range = try? await source.load(.timeRange),
+                  let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+            try? track.insertTimeRange(range, of: source, at: .zero)
+            duration = max(duration, range.end.seconds)
+            return track.trackID
+        }
+        if let url = device.screenFile, let (track, size) = await addVideo(url) { screenTrack = track; screenSize = size }
+        if let url = device.cameraFile, let (track, size) = await addVideo(url) { cameraTrack = track; cameraSize = size }
+        let micID = await device.micFile.asyncFlatMap(addAudio)
+        let controlID = await control.asyncFlatMap(addAudio)
+        guard screenTrack != nil || cameraTrack != nil || micID != nil else { return nil }
+
+        var video: AVVideoComposition?
+        if let screenTrack, let screenSize {
+            let render = screenSize
+            let instruction = AVMutableVideoCompositionInstruction()
+            instruction.timeRange = CMTimeRange(start: .zero, duration: comp.duration)
+            var layers: [AVMutableVideoCompositionLayerInstruction] = []
+            if let cameraTrack, let cameraSize {
+                let rect = LabGeometryRules.cameraRect(in: CGRect(origin: .zero, size: render), cameraAspect: cameraSize.width / max(1, cameraSize.height))
+                let li = AVMutableVideoCompositionLayerInstruction(assetTrack: cameraTrack)
+                let scale = rect.width / max(1, cameraSize.width)
+                li.setTransform(CGAffineTransform(scaleX: scale, y: scale).concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)), at: .zero)
+                layers.append(li)
+            }
+            layers.append(AVMutableVideoCompositionLayerInstruction(assetTrack: screenTrack))
+            instruction.layerInstructions = layers
+            let vc = AVMutableVideoComposition()
+            vc.renderSize = render
+            vc.frameDuration = CMTime(value: 1, timescale: 30)
+            vc.instructions = [instruction]
+            video = vc
+        }
+        return Built(composition: comp, video: video, screenSize: screenSize, duration: duration, micID: micID, controlID: controlID)
+    }
+
+    private func applyMix() {
+        guard let item = player.currentItem else { return }
+        let audio = AVMutableAudioMix()
+        var params: [AVMutableAudioMixInputParameters] = []
+        for (id, on) in [(micTrackID, hearTester), (controlTrackID, hearControlRoom)] {
+            guard let id, let track = item.asset.track(withTrackID: id) else { continue }
+            let p = AVMutableAudioMixInputParameters(track: track)
+            p.setVolume(on ? 1 : 0, at: .zero)
+            params.append(p)
+        }
+        audio.inputParameters = params
+        item.audioMix = audio
+    }
+
+    private func loadSpeech(device: LabTakeContents.DeviceTracks) async {
+        guard let id = deviceIDs[device.folderName] else { speech = []; return }
+        let spans = events.filter { $0.kind == .testerSpeech && $0.device == id }.map { (start: $0.t, end: $0.payload.endMs ?? $0.t) }
+        speech = LabPlayerRules.laneFractions(spans: spans, totalMs: totalMs)
+    }
+
+    // MARK: Transport
+
+    func togglePlay() {
+        if isPlaying { player.pause(); isPlaying = false }
+        else {
+            if totalMs > 0, currentMs >= totalMs - 100 { seek(toMs: 0) }
+            player.play(); isPlaying = true
+        }
+    }
+
+    func seek(toMs ms: Int) {
+        let clamped = min(max(0, ms), max(totalMs, 0))
+        player.seek(to: CMTime(value: Int64(clamped), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+        currentMs = clamped
+        updateMarks()
+    }
+
+    private func timeChanged(_ time: CMTime) {
+        guard time.isNumeric else { return }
+        currentMs = Int((time.seconds * 1000).rounded())
+        updateMarks()
+    }
+
+    private func updateMarks() {
+        guard let id = selectedDeviceID else { marks = []; return }
+        marks = LabMarkRules.replay(events, device: id, atMs: currentMs)
+    }
+
+    var timeLabel: String { LabPlayerRules.timeLabel(currentMs: currentMs, totalMs: totalMs) }
+}
+
+private extension Optional {
+    func asyncFlatMap<T>(_ transform: (Wrapped) async -> T?) async -> T? {
+        guard let value = self else { return nil }
+        return await transform(value)
+    }
+}

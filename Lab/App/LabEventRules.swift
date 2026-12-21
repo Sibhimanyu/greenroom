@@ -1,0 +1,181 @@
+//
+//  LabEventRules.swift
+//
+//  The Lab event log (docs/specs/lab.md R27): every observer action and device signal is one stamped
+//  line of `T.lab.jsonl` while the take runs and `T.lab.json` once it is closed. Each line: `v`, `id`,
+//  `t` (ms into the take, on the host take clock), `kind`, `device` (or none), `actor`, and a small payload.
+//
+//  The pattern is ChatLogRules / ReactionLogStore / QuestionLogStore (App/Recording): a live `.jsonl`
+//  appended per event, a final `.json` at stop, and a recovery step that finishes the final from the live
+//  file. The pure parts are here (value types, one-line encoding, parsing, ordering); `LabEventStore` is the
+//  thin file runner. Foundation only, tested in Lab/Tests/LabEventRulesTests.swift.
+//
+import Foundation
+
+enum LabEventKind: String, Codable, CaseIterable, Equatable {
+    case markBegin = "mark.begin", markEnd = "mark.end", markErase = "mark.erase", markClear = "mark.clear"
+    case talkStart = "talk.start", talkEnd = "talk.end"
+    /// Derived after the take from the tester's voice file (silence detection), not live.
+    case testerSpeech = "tester.speech"
+    /// Reserved now, implemented by M7 (take control): the UI logs them today.
+    case controlStart = "control.start", controlClick = "control.click", controlEnd = "control.end"
+    case networkProfile = "network.profile"
+    case taskStart = "task.start", taskEnd = "task.end"
+    case note
+    case deviceConnected = "device.connected", deviceLost = "device.lost"
+}
+
+enum LabActor: String, Codable, Equatable { case observer, tester }
+
+/// One stroke, in device-normalised coordinates: `points` are `[x, y]` pairs, 0 to 1, top-left origin.
+struct LabMarkRecord: Codable, Equatable {
+    var tool: String
+    /// "#RRGGBB" (sRGB).
+    var color: String
+    var points: [[Double]]
+}
+
+/// The small payload. Only the fields a kind uses are written; the rest are absent from the line.
+struct LabEventPayload: Codable, Equatable {
+    // mark.begin / mark.end: the stroke (begin carries only its first point).
+    var tool: String?
+    var color: String?
+    var points: [[Double]]?
+    /// mark.erase: every stroke still on the screen after the erase (a move or resize counts as one).
+    var marks: [LabMarkRecord]?
+    // talk.*: a device id, or "all".
+    var target: String?
+    // control.*: where, and which button ("left" or "right"), in 0 to 1 device coordinates.
+    var x: Double?
+    var y: Double?
+    var button: String?
+    // network.profile: the preset asked for, and the values the agent confirmed (nil until it confirms).
+    var preset: String?
+    var values: NetworkProfileValues?
+    // task.*
+    var taskID: String?
+    var title: String?
+    // note: the text lives in notes.jsonl.
+    var noteID: String?
+    // device.lost, device.connected
+    var reason: String?
+    // tester.speech: the span's end (`t` is its start), ms into the take.
+    var endMs: Int?
+
+    init() {}
+}
+
+struct LabEvent: Codable, Equatable, Identifiable {
+    static let schemaVersion = 1
+
+    var v: Int = LabEvent.schemaVersion
+    var id: String
+    /// Milliseconds into the take (host take clock, pauses removed).
+    var t: Int
+    var kind: LabEventKind
+    var device: String?
+    var actor: LabActor
+    var payload: LabEventPayload
+}
+
+enum LabEventRules {
+    /// Who does it: the observer in the control room, or the tester's device.
+    static func actor(for kind: LabEventKind) -> LabActor {
+        switch kind {
+        case .testerSpeech, .deviceConnected, .deviceLost: return .tester
+        default: return .observer
+        }
+    }
+
+    static func make(_ kind: LabEventKind, at ms: Int, device: String? = nil, id: String = UUID().uuidString,
+                     payload: LabEventPayload = LabEventPayload()) -> LabEvent {
+        LabEvent(id: id, t: max(0, ms), kind: kind, device: device, actor: actor(for: kind), payload: payload)
+    }
+
+    // MARK: Constructors (the payload shapes live here, once)
+
+    static func mark(_ kind: LabEventKind, at ms: Int, device: String, stroke: LabMarkRecord) -> LabEvent {
+        var p = LabEventPayload()
+        p.tool = stroke.tool; p.color = stroke.color; p.points = stroke.points
+        return make(kind, at: ms, device: device, payload: p)
+    }
+
+    static func markErase(at ms: Int, device: String, remaining: [LabMarkRecord]) -> LabEvent {
+        var p = LabEventPayload()
+        p.marks = remaining
+        return make(.markErase, at: ms, device: device, payload: p)
+    }
+
+    static func markClear(at ms: Int, device: String) -> LabEvent { make(.markClear, at: ms, device: device) }
+
+    static func talk(_ on: Bool, target: String, at ms: Int) -> LabEvent {
+        var p = LabEventPayload(); p.target = target
+        return make(on ? .talkStart : .talkEnd, at: ms, device: target == allTarget ? nil : target, payload: p)
+    }
+
+    /// Talk-back to every device at once.
+    static let allTarget = "all"
+
+    static func network(preset: LabNetworkPreset, confirmed: NetworkProfileValues?, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.preset = preset.rawValue; p.values = confirmed
+        return make(.networkProfile, at: ms, device: device, payload: p)
+    }
+
+    static func task(_ start: Bool, task: LabTask, at ms: Int) -> LabEvent {
+        var p = LabEventPayload(); p.taskID = task.id; p.title = task.title
+        return make(start ? .taskStart : .taskEnd, at: ms, payload: p)
+    }
+
+    static func note(id: String, at ms: Int) -> LabEvent {
+        var p = LabEventPayload(); p.noteID = id
+        return make(.note, at: ms, payload: p)
+    }
+
+    static func device(connected: Bool, reason: String?, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.reason = reason
+        return make(connected ? .deviceConnected : .deviceLost, at: ms, device: device, payload: p)
+    }
+
+    static func control(_ kind: LabEventKind, at ms: Int, device: String, x: Double? = nil, y: Double? = nil,
+                        button: String? = nil) -> LabEvent {
+        var p = LabEventPayload(); p.x = x; p.y = y; p.button = button
+        return make(kind, at: ms, device: device, payload: p)
+    }
+
+    static func speech(device: String, startMs: Int, endMs: Int) -> LabEvent {
+        var p = LabEventPayload(); p.endMs = endMs
+        return make(.testerSpeech, at: startMs, device: device, payload: p)
+    }
+
+    // MARK: Encoding
+
+    private static func encoder(pretty: Bool) -> JSONEncoder {
+        let e = JSONEncoder()
+        e.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
+        return e
+    }
+
+    /// One event as one line of the `.jsonl` (no newline inside).
+    static func jsonLine(_ event: LabEvent) -> Data? { try? encoder(pretty: false).encode(event) }
+
+    /// Events from `.jsonl` content; a line that does not decode (a truncated last line after a crash) is skipped.
+    static func parseLines(_ data: Data) -> [LabEvent] {
+        let d = JSONDecoder()
+        return data.split(separator: UInt8(ascii: "\n")).compactMap { try? d.decode(LabEvent.self, from: Data($0)) }
+    }
+
+    static func encodeList(_ events: [LabEvent]) -> Data? { try? encoder(pretty: true).encode(sorted(events)) }
+
+    static func decodeList(_ data: Data) -> [LabEvent]? { try? JSONDecoder().decode([LabEvent].self, from: data) }
+
+    /// Time order; events at the same millisecond keep the order they were written.
+    static func sorted(_ events: [LabEvent]) -> [LabEvent] {
+        events.enumerated().sorted { $0.element.t != $1.element.t ? $0.element.t < $1.element.t : $0.offset < $1.offset }
+            .map(\.element)
+    }
+
+    /// The events of one device and the ones that belong to nobody in particular (tasks, notes, talk to all).
+    static func forDevice(_ events: [LabEvent], device: String) -> [LabEvent] {
+        events.filter { $0.device == nil || $0.device == device }
+    }
+}

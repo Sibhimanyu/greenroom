@@ -1,0 +1,133 @@
+//
+//  LabTimelineRules.swift
+//
+//  The read side of a take for the Sessions player (docs/specs/lab.md R30): the events and the notes merged into one
+//  timeline beside the video, each line in plain words, and which line is current at a moment. Pure; tested.
+//
+import Foundation
+
+struct LabTimelineItem: Equatable, Identifiable {
+    var id: String
+    var ms: Int
+    /// An SF Symbol name.
+    var symbol: String
+    var text: String
+    var device: String?
+    var isNote: Bool
+}
+
+enum LabTimelineRules {
+    /// Events and notes in time order. `deviceNames` maps a device id to the name people know it by.
+    /// `note` events are folded into the note itself (they say "a note exists here"; the text is in notes.jsonl).
+    /// Strokes show once, when they end; `mark.begin` is the log's, not the person's.
+    static func items(events: [LabEvent], notes: [ScreenroomNote], deviceNames: [String: String]) -> [LabTimelineItem] {
+        var out: [LabTimelineItem] = []
+        for e in events {
+            if e.kind == .markBegin || e.kind == .note { continue }
+            out.append(LabTimelineItem(id: e.id, ms: e.t, symbol: symbol(for: e.kind),
+                                       text: describe(e, deviceNames: deviceNames), device: e.device, isNote: false))
+        }
+        for n in notes {
+            // The `note` event is skipped above; the note itself is the one line (and shows even if its event was lost).
+            out.append(LabTimelineItem(id: n.id.uuidString, ms: n.atMs, symbol: "note.text", text: n.text, device: nil, isNote: true))
+        }
+        return out.enumerated().sorted { $0.element.ms != $1.element.ms ? $0.element.ms < $1.element.ms : $0.offset < $1.offset }
+            .map(\.element)
+    }
+
+    static func symbol(for kind: LabEventKind) -> String {
+        switch kind {
+        case .markBegin, .markEnd: return "pencil.tip"
+        case .markErase, .markClear: return "eraser"
+        case .talkStart, .talkEnd: return "mic.fill"
+        case .testerSpeech: return "waveform"
+        case .controlStart, .controlClick, .controlEnd: return "cursorarrow.click"
+        case .networkProfile: return "network"
+        case .taskStart, .taskEnd: return "checklist"
+        case .note: return "note.text"
+        case .deviceConnected, .deviceLost: return "display"
+        }
+    }
+
+    static func describe(_ e: LabEvent, deviceNames: [String: String]) -> String {
+        func name(_ id: String?) -> String {
+            guard let id else { return "everyone" }
+            return id == LabEventRules.allTarget ? "everyone" : (deviceNames[id] ?? "a device")
+        }
+        let who = e.device.map { deviceNames[$0] ?? "a device" } ?? "the control room"
+        switch e.kind {
+        case .markBegin, .markEnd:
+            let tool = e.payload.tool.map { toolWord($0) } ?? "mark"
+            return "Drew \(tool) on \(who)"
+        case .markErase: return "Rubbed out a mark on \(who)"
+        case .markClear: return "Cleared the marks on \(who)"
+        case .talkStart: return "Started talking to \(name(e.payload.target ?? e.device))"
+        case .talkEnd: return "Stopped talking to \(name(e.payload.target ?? e.device))"
+        case .testerSpeech:
+            let seconds = max(0, ((e.payload.endMs ?? e.t) - e.t) / 1000)
+            return "\(who) spoke for \(seconds) s"
+        case .controlStart: return "Took control of \(who)"
+        case .controlClick: return "Clicked on \(who)"
+        case .controlEnd: return "Gave control of \(who) back"
+        case .networkProfile:
+            let preset = e.payload.preset.flatMap(LabNetworkPreset.init(rawValue:))?.title ?? "a custom network"
+            return "\(who): network set to \(preset)"
+        case .taskStart: return "Task started: \(e.payload.title ?? e.payload.taskID ?? "")"
+        case .taskEnd: return "Task ended: \(e.payload.title ?? e.payload.taskID ?? "")"
+        case .note: return "Note"
+        case .deviceConnected: return "\(who) connected"
+        case .deviceLost: return "\(who) lost" + (e.payload.reason.map { " (\($0))" } ?? "")
+        }
+    }
+
+    private static func toolWord(_ tool: String) -> String {
+        switch tool {
+        case "arrow": return "an arrow"
+        case "pen": return "a line"
+        case "highlighter": return "a highlight"
+        default: return "a mark"
+        }
+    }
+
+    /// The index of the last item at or before `ms`, nil before the first.
+    static func currentIndex(in items: [LabTimelineItem], atMs ms: Int) -> Int? {
+        items.lastIndex { $0.ms <= ms }
+    }
+
+    /// Items for one device plus the ones for nobody in particular (notes, tasks, talk to all).
+    static func filtered(_ items: [LabTimelineItem], device: String?) -> [LabTimelineItem] {
+        guard let device else { return items }
+        return items.filter { $0.device == nil || $0.device == device }
+    }
+}
+
+/// What a take on disk offers the player.
+struct LabTakeContents: Equatable {
+    struct DeviceTracks: Equatable, Identifiable {
+        /// The device's name in file names (the folder under "Take N layers").
+        var folderName: String
+        var screenFile: URL?
+        var cameraFile: URL?
+        var micFile: URL?
+        var id: String { folderName }
+    }
+    var name: String
+    var devices: [DeviceTracks]
+    var controlRoomVoice: URL?
+}
+
+enum LabPlayerRules {
+    /// Whether a device has anything to play.
+    static func isPlayable(_ d: LabTakeContents.DeviceTracks) -> Bool { d.screenFile != nil || d.cameraFile != nil }
+
+    /// The seek bar's time label: "1:05 / 12:30".
+    static func timeLabel(currentMs: Int, totalMs: Int) -> String {
+        "\(ChatLogRules.clock(ms: currentMs)) / \(ChatLogRules.clock(ms: totalMs))"
+    }
+
+    /// The tester's spans in a window, for the thin speech lane under the seek bar, as fractions of `totalMs`.
+    static func laneFractions(spans: [(start: Int, end: Int)], totalMs: Int) -> [ClosedRange<Double>] {
+        guard totalMs > 0 else { return [] }
+        return spans.map { min(1, Double($0.start) / Double(totalMs))...min(1, Double(max($0.end, $0.start)) / Double(totalMs)) }
+    }
+}

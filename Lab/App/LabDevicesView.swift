@@ -89,6 +89,12 @@ struct LabDevicesView: View {
                 ForEach(FakeAgent.Availability.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 320)
+            Text("DEMO DEVICES").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
+                .foregroundStyle(.secondary)
+            Stepper(value: Binding(get: { hub.demoCount }, set: { hub.setDemoCount($0) }), in: 1...FakeAgent.maxCount) {
+                Text("\(hub.demoCount)").font(.system(size: 12, design: .monospaced))
+            }
+            .help("Show up to four fake devices (all stream this Mac) to try the grid")
         }
     }
     #endif

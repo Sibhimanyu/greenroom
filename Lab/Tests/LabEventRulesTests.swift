@@ -1,0 +1,58 @@
+import XCTest
+
+final class LabEventRulesTests: XCTestCase {
+    private let stroke = LabMarkRecord(tool: "arrow", color: "#FF0000", points: [[0.1, 0.2], [0.5, 0.6]])
+
+    func testEveryKindRoundTripsThroughTheJSONList() {
+        let task = LabTask(id: "t1", title: "Find the cart")
+        let events: [LabEvent] = [
+            LabEventRules.mark(.markBegin, at: 10, device: "d1", stroke: stroke),
+            LabEventRules.mark(.markEnd, at: 20, device: "d1", stroke: stroke),
+            LabEventRules.markErase(at: 30, device: "d1", remaining: [stroke]),
+            LabEventRules.markClear(at: 40, device: "d1"),
+            LabEventRules.talk(true, target: "d1", at: 50), LabEventRules.talk(false, target: "d1", at: 60),
+            LabEventRules.speech(device: "d1", startMs: 70, endMs: 900),
+            LabEventRules.control(.controlStart, at: 80, device: "d1"),
+            LabEventRules.control(.controlClick, at: 90, device: "d1", x: 0.2, y: 0.3, button: "left"),
+            LabEventRules.control(.controlEnd, at: 95, device: "d1"),
+            LabEventRules.network(preset: .slow3G, confirmed: nil, at: 100, device: "d1"),
+            LabEventRules.task(true, task: task, at: 110), LabEventRules.task(false, task: task, at: 120),
+            LabEventRules.note(id: "n1", at: 130),
+            LabEventRules.device(connected: true, reason: nil, at: 140, device: "d1"),
+            LabEventRules.device(connected: false, reason: "cable", at: 150, device: "d1"),
+        ]
+        XCTAssertEqual(Set(events.map(\.kind)), Set(LabEventKind.allCases), "every kind is exercised")
+        let data = try! XCTUnwrap(LabEventRules.encodeList(events))
+        XCTAssertEqual(LabEventRules.decodeList(data), events)
+    }
+
+    func testActorsFollowWhoDidIt() {
+        XCTAssertEqual(LabEventRules.actor(for: .testerSpeech), .tester)
+        XCTAssertEqual(LabEventRules.actor(for: .deviceLost), .tester)
+        XCTAssertEqual(LabEventRules.actor(for: .markEnd), .observer)
+        XCTAssertEqual(LabEventRules.actor(for: .talkStart), .observer)
+    }
+
+    func testParseLinesSkipsAHalfWrittenLine() throws {
+        let a = LabEventRules.talk(true, target: LabEventRules.allTarget, at: 5)
+        let b = LabEventRules.markClear(at: 9, device: "d1")
+        var data = Data()
+        for e in [a, b] { data.append(try XCTUnwrap(LabEventRules.jsonLine(e))); data.append(0x0A) }
+        data.append(Data("{\"v\":1,\"id\":\"x\",\"t\":".utf8))
+        XCTAssertEqual(LabEventRules.parseLines(data), [a, b])
+    }
+
+    func testSortedKeepsInsertionOrderForEqualTimes() {
+        let a = LabEventRules.make(.talkStart, at: 10, id: "a")
+        let b = LabEventRules.make(.talkEnd, at: 10, id: "b")
+        let c = LabEventRules.make(.note, at: 5, id: "c")
+        XCTAssertEqual(LabEventRules.sorted([a, b, c]).map(\.id), ["c", "a", "b"])
+    }
+
+    func testForDeviceKeepsOwnAndGlobalEvents() {
+        let mine = LabEventRules.markClear(at: 1, device: "d1")
+        let other = LabEventRules.markClear(at: 2, device: "d2")
+        let global = LabEventRules.talk(true, target: "all", at: 3)
+        XCTAssertEqual(LabEventRules.forDevice([mine, other, global], device: "d1").map(\.id), [mine.id, global.id].filter { _ in true })
+    }
+}

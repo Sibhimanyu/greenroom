@@ -58,6 +58,17 @@ struct LabSessionStore {
         return LabSessionRules.sorted(found)
     }
 
+    /// What a session was set up with (`lab-session.json`), nil when the folder is not a Lab session.
+    func file(in folderName: String) -> LabSessionFile? {
+        let url = root.appendingPathComponent(folderName, isDirectory: true).appendingPathComponent(LabSessionRules.sessionFileName)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? decoder.decode(LabSessionFile.self, from: data)
+    }
+
+    func folder(_ folderName: String) -> URL { root.appendingPathComponent(folderName, isDirectory: true) }
+
     enum CreateError: Error, Equatable { case blocked(String), disk }
 
     /// Makes the folder and writes `session.json` (SessionMetadata, kind "lab") and `lab-session.json`.

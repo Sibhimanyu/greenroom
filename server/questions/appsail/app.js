@@ -117,6 +117,7 @@ function cors(res) {
   res.setHeader('Access-Control-Max-Age', '600');
 }
 
+const LibSync = require('./library-sync-rules');
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -207,6 +208,12 @@ async function api(req, res, url) {
     if (body === null) return json(res, 400, { error: 'bad request' });
     try {
       const r = await plans.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, store: storeFor(req), ip: clientIp(req), limits });
+      if (r && kind === 'library' && req.method === 'GET' && r.status === 200 && /^\/api\/library\/sessions(\/[^/]+)?\/?$/.test(url.pathname)) {
+        // The live lists and the live session page re-ask often: an unchanged answer is a 304 (the browser keeps the body and revalidates).
+        const tag = LibSync.etagOf(r.body), head = { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-cache', ETag: tag };
+        if (LibSync.etagMatches(req.headers['if-none-match'], tag)) { res.writeHead(304, head); return res.end(); }
+        res.writeHead(200, head); return res.end(JSON.stringify(r.body));
+      }
       return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
     } catch (e) {
       console.error('api error', e && e.message ? e.message : String(e));

@@ -66,7 +66,8 @@
     const [r, plansData] = await Promise.all([S.api("/api/library/sessions"), U.load()]);
     const upcoming = U.section(plansData);
     if (r.status !== 200) { body.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
-    const list = r.body.sessions || [];
+    const paint = (list) => {
+    const now = Date.now();
     const live = R.liveNow(list);
     lives.replaceChildren(...live.map((s) => {
       const action = R.liveAction(s);
@@ -85,6 +86,11 @@
     body.append(section("Recent sessions", n.mine ? "/app/sessions/" : null, "See all " + n.mine));
     body.append(mine.length ? el("div", { class: "grid" }, ...mine.map((s) => Sh.card(s, now))) : el("div", { class: "card dashed" }, Sh.empty("film", "Nothing of yours yet", "A session you run in the Mac app while signed in appears here.")));
     if (shared.length) { body.append(section("Shared with me", "/app/shared/", "See all " + n.shared), el("div", { class: "grid" }, ...shared.map((s) => Sh.card(s, now)))); }
+    };
+    const firstList = r.body.sessions || [];
+    paint(firstList);
+    // Live: Home asks again while the tab is visible (R.pollDelay) and re-draws only when the list moved.
+    Sh.pollLive({ path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: firstList, signature: R.listSignature, delay: (list, at, t) => R.pollDelay(list, at, t), onChange: paint });
   }
   start();
 })();

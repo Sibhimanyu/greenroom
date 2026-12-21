@@ -131,6 +131,8 @@
     const r = await S.api("/api/library/sessions");
     if (r.status !== 200) { out.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     all = r.body.sessions || []; draw(); drawBin();
+    // Live: the list asks again while the tab is visible (rules: R.pollDelay) and re-draws only when something moved.
+    Sh.pollLive({ path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: all, signature: R.listSignature, delay: (list, at, now) => R.pollDelay(list, at, now), onChange: (list) => { all = list; draw(); } });
     await loadBin();
     // A delete made on the session page: its Undo comes here (the page it went back to).
     try { const k = sessionStorage.getItem("gr.deleted"); if (k) { sessionStorage.removeItem("gr.deleted"); const j = JSON.parse(k); if (j && j.id) Sh.undoToast({ id: j.id, title: j.title || "Session" }, () => reloadAll()); } } catch (_) { /* no toast */ }

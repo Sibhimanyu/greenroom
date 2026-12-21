@@ -401,5 +401,40 @@
     Shell.connect.onDone(refresh);
     return { node, refresh };
   };
+  // Live refresh (2026-12-21). Shell.pollLive({path, read(body) -> list or value, signature(value), delay(value, changedAt, now) (ms; 0 stops), onChange(value), first}):
+  // asks again while the tab is visible (at once on visibilitychange and online), sends If-None-Match through the browser's own cache (cache: "no-cache"; the server answers 304),
+  // and calls onChange only when the signature moved. Never while a dialog or menu is open or a text field has focus: it waits and tries again in 1.5 s.
+  // Scroll position and the focused link survive the re-draw. Returns {stop, seed}.
+  const busyNow = () => { const a = document.activeElement; return !!document.querySelector("dialog[open], .menu, [role=menu]") || !!(a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)); };
+  Shell.pollLive = (o) => {
+    let timer = 0, sig = null, value = o.first, changedAt = 0, pending = null, stopped = false, inflight = false;
+    if (o.first !== undefined) sig = o.signature(o.first);
+    const apply = (v) => {
+      const y = window.scrollY, a = document.activeElement, href = a && a.getAttribute ? a.getAttribute("href") : null;
+      o.onChange(v);
+      window.scrollTo(window.scrollX, y);
+      if (href && document.activeElement === document.body) { const again = [...document.querySelectorAll("a[href]")].find((n) => n.getAttribute("href") === href); if (again) again.focus({ preventScroll: true }); }
+    };
+    const schedule = (ms) => { clearTimeout(timer); if (stopped || !(ms > 0) || document.visibilityState !== "visible") return; timer = setTimeout(tick, ms); };
+    const tick = async () => {
+      if (stopped || inflight || document.visibilityState !== "visible" || !(o.delay(value, changedAt, Date.now()) > 0)) return;
+      if (pending) { if (busyNow()) return schedule(1500); const v = pending; pending = null; sig = o.signature(v); value = v; changedAt = Date.now(); apply(v); return schedule(o.delay(v, changedAt, Date.now())); }
+      inflight = true;
+      let r = null;
+      try { r = await fetch(o.path, { cache: "no-cache", credentials: "include" }); } catch (_) { r = null; }
+      let v = null;
+      if (r && r.status === 200) { try { v = o.read(await r.json()); } catch (_) { v = null; } }
+      inflight = false;
+      if (stopped) return;
+      if (v === null) return schedule(o.delay(value, changedAt, Date.now()));   // offline or an error: keep what is shown, try again later
+      if (o.signature(v) !== sig) { pending = v; return tick(); }
+      schedule(o.delay(value, changedAt, Date.now()));
+    };
+    const wake = () => { if (document.visibilityState === "visible") { clearTimeout(timer); tick(); } };
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); else clearTimeout(timer); });
+    window.addEventListener("online", wake);
+    schedule(o.delay(value, changedAt, Date.now()));
+    return { stop() { stopped = true; clearTimeout(timer); }, seed(v) { value = v; sig = o.signature(v); } };
+  };
   window.GreenroomShell = Shell;
 })();

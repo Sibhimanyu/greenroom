@@ -101,6 +101,15 @@ final class SessionsQueryTests: XCTestCase {
 
 /// Status chips, day headings and transcript search (SessionsQuery.swift).
 final class SessionsTimelineTests: XCTestCase {
+    func testRetainedFolderShowsItsCloudDeletion() {
+        var card = SessionCardModel(id: "a", title: "A", kind: .recording, date: Date(), duration: nil,
+                                    isUploaded: false, isAnalysed: false)
+        card.deletedFromCloud = true
+        XCTAssertEqual(SessionChips.chips(for: card).first?.text, "Deleted from the cloud · still on this Mac")
+        card.deletedFromCloud = false
+        XCTAssertFalse(SessionChips.chips(for: card).contains { $0.id == "deletedCloud" })
+    }
+
     func testChipsSayWhatIsLeft() {
         var c = SessionCardModel(id: "a", title: "A", kind: .classSession, date: Date(), duration: 60,
                                  isUploaded: false, isAnalysed: false)

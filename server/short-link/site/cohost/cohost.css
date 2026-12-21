@@ -1322,3 +1322,9 @@ body.con main#main { height: 100vh; height: 100dvh; }
 .invres { display: flex; gap: 8px; align-items: center; }
 .invres .field { flex: 1; min-width: 0; margin: 0; }
 .invbtns { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Invited presenters (I44): under the presenter card on the Stage page. */
+.presinv { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.presinv li { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; color: var(--body); }
+.presinv li b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presinv li span { color: var(--faint); flex: none; }

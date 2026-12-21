@@ -1025,13 +1025,26 @@ test('site standard: no page has the floating Heresay pill, and each has its own
   }
 });
 
-test('I42/I43 the Invite action: owner all three roles, operator moderator and presenter, moderator none', () => {
-  assert.deepStrictEqual(R.inviteRoles('operator', true), ['operator', 'moderator', 'presenter']);
-  assert.deepStrictEqual(R.inviteRoles('operator', false), ['moderator', 'presenter']);
+test('I42/I43/I44 the Crew Invite: owner operator+moderator, operator moderator, moderator none; a presenter is never crew', () => {
+  assert.deepStrictEqual(R.inviteRoles('operator', true), ['operator', 'moderator']);
+  assert.deepStrictEqual(R.inviteRoles('operator', false), ['moderator']);
   assert.deepStrictEqual(R.inviteRoles('moderator', false), []);
   assert.deepStrictEqual(R.inviteRoles(undefined, false), []);
-  assert.match(R.inviteHelp(['moderator', 'presenter']), /^A moderator/);
-  assert.match(R.inviteHelp(['operator', 'moderator', 'presenter']), /^An operator/);
-  assert.match(R.inviteMailResult({ mail: 'sent', email: 'a@b.c' }, true), /Email sent to a@b\.c/);
+  assert.ok(!R.inviteRoles('operator', true).includes('presenter'));
+  assert.strictEqual(R.presenterInviteAllowed(null, true), true);
+  assert.strictEqual(R.presenterInviteAllowed('operator', false), true);
+  assert.strictEqual(R.presenterInviteAllowed('moderator', false), false);
+  assert.strictEqual(R.presenterInviteAllowed(undefined, false), false);
+  assert.doesNotMatch(R.inviteHelp(['operator', 'moderator']), /presenter/i);
+  assert.match(R.inviteHelp(['moderator']), /^A moderator/);
+  assert.match(R.inviteHelp(['operator', 'moderator']), /^An operator/);
+  // Presenters are not crew: not counted, no seat; the presenter list keeps live invites only.
+  const mixed = [{ id: 'a', role: 'operator' }, { id: 'b', role: 'presenter' }, { id: 'c', role: 'moderator' }, { id: 'o', owner: true, role: 'operator' }];
+  assert.deepStrictEqual(R.invitedOnly(mixed).map((c) => c.id), ['a', 'c']);
+  assert.strictEqual(R.seatsLeft(mixed, 'operator'), 1);
+  assert.deepStrictEqual(R.presenterInvites([{ id: 1, role: 'presenter', state: 'pending' }, { id: 2, role: 'presenter', state: 'revoked' }, { id: 3, role: 'moderator', state: 'pending' }, { id: 4, role: 'presenter', state: 'joined' }]).map((i) => i.id), [1, 4]);
+  assert.strictEqual(R.presenterInviteWords({ state: 'joined' }), 'Joined');
+  assert.strictEqual(R.presenterInviteWords({ state: 'pending', mail: 'sent' }), 'Invited');
+assert.match(R.inviteMailResult({ mail: 'sent', email: 'a@b.c' }, true), /Email sent to a@b\.c/);
   assert.match(R.inviteMailResult({ mail: 'failed', email: 'a@b.c' }, true), /did not go out/);
 });

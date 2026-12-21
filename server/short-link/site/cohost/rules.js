@@ -378,11 +378,18 @@
   Rules.ownerName = (c, myId) => (c && c.id === myId ? Rules.OWNER_YOU : String((c && (c.name || c.label)) || "Owner") + " (owner, from the web)");
   Rules.crewLabel = (c, myId) => (c && c.owner ? Rules.ownerName(c, myId) : String((c && (c.label || c.name)) || "Crew"));
   Rules.labelled = (list, myId) => (list || []).map((c) => (c && c.owner ? Object.assign({}, c, { label: Rules.ownerName(c, myId) }) : c));
-  Rules.invitedOnly = (list) => (list || []).filter((c) => c && !c.owner);   // who counts as crew, as seats and as people here
-  // I42/I43: which roles the Invite action offers. The owner on the web: all three. An operator: moderator and presenter (never operator). A moderator: none.
-  Rules.inviteRoles = (role, owner) => (owner ? ["operator", "moderator", "presenter"] : role === "operator" ? ["moderator", "presenter"] : []);
+  Rules.invitedOnly = (list) => (list || []).filter((c) => c && !c.owner && c.role !== "presenter");   // who counts as crew, as seats and as people here (a presenter is not crew, I44)
+  // I42/I43/I44: which roles the CREW page's Invite offers. The owner on the web: operator and moderator. An operator: moderator (never operator). A moderator: none.
+  // A presenter is not crew, so it is never here: see presenterInviteAllowed.
+  Rules.inviteRoles = (role, owner) => (owner ? ["operator", "moderator"] : role === "operator" ? ["moderator"] : []);
+  // I44: the Stage page's "Invite a presenter": the owner and an operator may; a moderator may not.
+  Rules.presenterInviteAllowed = (role, owner) => !!owner || role === "operator";
+  // The presenter invites among a plan's invites (not withdrawn, not expired), newest last as the server gives them.
+  Rules.presenterInvites = (invites) => (invites || []).filter((i) => i && i.role === "presenter" && (i.state === "pending" || i.state === "joined"));
+  Rules.presenterInviteWords = (i) => (i.state === "joined" ? "Joined" : i.mail === "sent" ? "Invited" : "Invited, link not emailed");
+  Rules.PRESENTER_INVITE_HELP = "A presenter shows their screen and is not part of the crew. They sign in with this email and open the presenter page; you do not have to let them in.";
   Rules.INVITE_ROLE_NAME = { operator: "Operator", moderator: "Moderator", presenter: "Presenter" };
-  Rules.inviteHelp = (roles) => (roles.indexOf("operator") >= 0 ? "An operator runs the show with you (two at most). " : "") + "A moderator looks after questions and notes. A presenter shows their screen and is not part of the crew. They sign in with this email and walk straight in.";
+  Rules.inviteHelp = (roles) => (roles.indexOf("operator") >= 0 ? "An operator runs the show with you (two at most). " : "") + "A moderator looks after questions and notes. They sign in with this email and walk straight in.";
   // The words under a sent invite (the same as the Scheduled page's).
   Rules.inviteMailResult = (i, wanted) => {
     if (i.mail === "sent") return i.mailFrom ? "Sent from " + i.mailFrom + " to " + i.email + "." : "Email sent to " + i.email + ".";
@@ -393,7 +400,7 @@
   Rules.roleLabel = (role) => (role === "host" ? "Host" : role === "moderator" ? "Moderator" : "Operator");
   // Seats still free for a role: list is the crew [{role}] (never counting the host).
   Rules.seatsLeft = (list, role) => role === "moderator" ? Infinity : Math.max(0, (Rules.SEATS[role] || 0) - Rules.invitedOnly(list).filter((c) => Rules.roleOf(c.role) === role).length);
-  Rules.seatsText = (list) => "Operators " + (Rules.SEATS.operator - Rules.seatsLeft(list, "operator")) + " of " + Rules.SEATS.operator + " \u00B7 Moderators " + (list || []).filter((c) => c && Rules.roleOf(c.role) === "moderator").length;
+  Rules.seatsText = (list) => "Operators " + (Rules.SEATS.operator - Rules.seatsLeft(list, "operator")) + " of " + Rules.SEATS.operator + " \u00B7 Moderators " + (list || []).filter((c) => c && c.role !== "presenter" && Rules.roleOf(c.role) === "moderator").length;
   // "You · Moderator", for the top bar.
   Rules.youText = (role) => "You · " + Rules.roleLabel(role);
   // A moderator's top bar shows the recording as words, never a button.

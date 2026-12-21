@@ -894,3 +894,10 @@ test('CM5 the session page offers Reconnect YouTube only when the last upload fa
   assert.equal(R.ytReconnectNote({ state: 'done' }), null);
   assert.equal(R.ytReconnectNote(null), null);
 });
+
+test('I44 a scheduled session lists crew and presenters apart', () => {
+  const g = R.splitInvites([{ id: 1, role: 'operator' }, { id: 2, role: 'presenter' }, { id: 3, role: 'moderator' }]);
+  assert.deepEqual(g.crew.map((i) => i.id), [1, 3]);
+  assert.deepEqual(g.presenters.map((i) => i.id), [2]);
+  assert.deepEqual(R.splitInvites(undefined), { crew: [], presenters: [] });
+});

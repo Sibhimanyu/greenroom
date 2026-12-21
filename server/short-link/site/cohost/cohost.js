@@ -965,6 +965,12 @@
   const layoutTitle = (st) => ((st.layoutCards || []).find((c) => c.selected) || {}).title || "";
   const onAirTitle = (st) => ((st.slideCards || []).find((c) => c.onAir) || {}).title || "Nothing";
   const openQs = (st) => (st.questions || []).filter((q) => q.status === "new" || q.status === "shown");
+  // I44: "Invite a presenter" under the presenter card, and the presenter invites (email and state). Owner and operators only.
+  function presenterInviteHtml() {
+    if (!canInvitePresenter()) return "";
+    return '<button type="button" class="btn block" style="margin-top:8px" data-local="invitePresenter">' + ic("plus", "sm") + "Invite a presenter</button>" +
+      (presInvites.length ? '<ul class="presinv" aria-label="Invited presenters">' + presInvites.map((i) => '<li><b>' + esc(i.email) + "</b><span>" + esc(R.presenterInviteWords(i)) + "</span></li>").join("") + "</ul>" : "");
+  }
   const crewHere = () => 1 + R.invitedOnly(cohosts).length;   // the owner's web console is the host, not one more person
 
   // ---------- the program picture: one still, shown in the Stage page and in the floating preview
@@ -1125,7 +1131,7 @@
         '<div class="sec blk"><div class="sec-h"><h3>Layout</h3><span>Pick one</span></div><div class="lopts">' + cards + "</div></div>" +
         '<div class="sec blk"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
     },
-    stageRoom(st) {
+    stageRoom(st) {   // presenter invites (I44) sit in its Presenter section: `presenterInviteHtml`
       const p = st.presenter || {}, c = R.controls(st, macUp());
       const tiles = R.tiles(st, macUp()).tiles, T = (id) => tiles.find((x) => x.id === id);
       const pj = T("projector"), jc = T("joincard");
@@ -1137,7 +1143,7 @@
       const meter = (k, lab) => '<div class="meter" role="img" aria-label="' + esc(lab) + ' level" data-meter="' + k + '"><i></i></div>';
       const camIcon = (n) => /phone|iphone/i.test(n) ? "phone" : /mac|built|laptop/i.test(n) ? "laptop" : "cam";
       return (macUp() ? "" : '<p class="why">Waiting for the Mac</p>') +
-        '<div class="rsec"><h3>Presenter</h3>' + knockHtml(c) + pres + '<button type="button" class="btn block" style="margin-top:12px" data-local="addPresenter">' + ic("qr", "sm") + "Add a presenter</button></div>" +
+        '<div class="rsec"><h3>Presenter</h3>' + knockHtml(c) + pres + '<button type="button" class="btn block" style="margin-top:12px" data-local="addPresenter">' + ic("qr", "sm") + "Add a presenter</button>" + presenterInviteHtml() + "</div>" +
         '<div class="rsec"><h3>Audience screen</h3>' + (pj ? Srow("proj", pj.title, pj.on ? "On" : "Opens on the Mac’s second screen", pj.on, pj.act, pj.args) : "") + (jc ? Srow("qr", "Join card", joinCardSub(st), jc.on, jc.act, jc.args) : "") + "</div>" +
         '<div class="rsec"><h3>Audience reactions</h3>' + audienceSettings() + "</div>" +
         '<div class="rsec"><h3>Cameras</h3>' + ((st.cameras || []).map((cm) => Srow(camIcon(cm.name), cm.name, cm.on ? "On" : "Off", cm.on, "setCamera", { cameraId: cm.id, on: !cm.on })).join("") || '<p class="muted" style="font-size:13px">No cameras yet.</p>') + (st.cameraNote ? '<p class="small warn">' + esc(st.cameraNote) + "</p>" : "") + "</div>" +
@@ -1499,6 +1505,7 @@
     });
     if (page === "messages" && dmPeer) { const th = root.querySelector('[data-sec="dmbody"]'); if (th && stickNext) th.scrollTop = th.scrollHeight; }
     root.classList.toggle("is-mod", isMod());
+    if (page === "stage") loadPresInvites();
     if (sheet) renderSheet(false);
     if (apOpen) apStatus();
     applyLevels(); dmSync(); stickNext = false;
@@ -1737,6 +1744,7 @@
       if (el.dataset.local === "confirm") return openConfirm(v);
       if (el.dataset.local === "holdclose") return closeConfirm();
       if (el.dataset.local === "invite") return openInvite();
+      if (el.dataset.local === "invitePresenter") return openInvite("presenter");
       if (el.dataset.local === "noteSend") return submitNote();
       if (el.dataset.local === "noteEdit") return openNoteEdit(v);
       if (el.dataset.local === "noteEnd") { if (sheet) closeSheet(); return queueOut("noteEnd", { noteId: v }); }
@@ -1913,10 +1921,19 @@
     }
     $("holdBody").innerHTML = hc.cfg.rebody();
   }
-  // ---------- Invite (docs/specs/crew-invites.md I42, I43): the owner on the web offers Operator, Moderator and Presenter; an operator offers Moderator and
-  // Presenter; a moderator has no button. The server decides again (an operator asking for operator is a 403). The plan is found or made through the
+  // ---------- Invite (docs/specs/crew-invites.md I42, I43, I44): the Crew page's Invite offers Operator and Moderator (the owner) or Moderator (an operator); a
+  // moderator has no button. A presenter is not crew: "Invite a presenter" is on the Stage page (owner and operators), with the role fixed. The server decides again (an operator asking for operator is a 403). The plan is found or made through the
   // console's own signed-in door (the owner: the library row; an operator: their invite), never with the Mac's key.
   const inviteRoles = () => (GATE_DEMO ? [] : ownerOpen && ownerLib ? R.inviteRoles(null, true) : inviteId ? R.inviteRoles(myRole(), false) : []);
+  const canInvitePresenter = () => !GATE_DEMO && ((ownerOpen && !!ownerLib) || !!inviteId) && R.presenterInviteAllowed(ownerOpen ? null : myRole(), ownerOpen && !!ownerLib);
+  let presInvites = [], presInvitesFor = null;   // the plan's presenter invites, for the Stage page (read through the same signed-in door)
+  async function loadPresInvites() {
+    if (!canInvitePresenter()) return;
+    const key = ownerOpen ? "o" + ownerLib : "i" + inviteId; if (presInvitesFor === key) return; presInvitesFor = key;
+    const pid = await invitePlanId(); if (typeof pid !== "string") { presInvitesFor = null; return; }
+    const r = await (await loadSignin()).api("/api/plans/" + enc(pid), "GET");
+    if (r.status === 200 && r.body && r.body.plan) { presInvites = R.presenterInvites(r.body.plan.invites); update(true); } else presInvitesFor = null;
+  }
   let invitePlan = null;   // {id}: the plan this console invites to
   async function invitePlanId() {
     if (invitePlan) return invitePlan;
@@ -1925,15 +1942,15 @@
     if (r.status === 200 && r.body && r.body.plan) invitePlan = r.body.plan.id;
     return invitePlan ? invitePlan : { error: (r.body && r.body.error) || "Couldn\u2019t reach the invite service. Try again." };
   }
-  function openInvite() {
-    const roles = inviteRoles(); if (!roles.length || $("inviteW")) return;
+  function openInvite(kind) {
+    const presenter = kind === "presenter", roles = presenter ? (canInvitePresenter() ? ["presenter"] : []) : inviteRoles(); if (!roles.length || $("inviteW")) return;
     const from = document.activeElement;
     const w = document.createElement("div"); w.id = "inviteW"; w.className = "holdw";
     w.innerHTML = '<div class="holdbg" data-local="inviteclose"></div><form class="holdp invp" role="dialog" aria-modal="true" aria-labelledby="invT" tabindex="-1" novalidate>' +
-      '<h2 class="holdh" id="invT">Invite to this session</h2>' +
+      '<h2 class="holdh" id="invT">' + (presenter ? "Invite a presenter" : "Invite crew") + '</h2>' +
       '<div class="invrow"><div class="invgrow"><label class="hlab" for="invE">Email</label><input class="field" id="invE" type="email" autocomplete="off" placeholder="name@example.com"></div>' +
-      '<div><label class="hlab" for="invR">Role</label><select class="field" id="invR">' + roles.map((x) => '<option value="' + x + '">' + R.INVITE_ROLE_NAME[x] + "</option>").join("") + "</select></div></div>" +
-      '<p class="holdmsg invhelp">' + esc(R.inviteHelp(roles)) + '</p><label class="invchk"><input type="checkbox" id="invS" checked> Email them the link</label>' +
+      (presenter ? "" : '<div><label class="hlab" for="invR">Role</label><select class="field" id="invR">' + roles.map((x) => '<option value="' + x + '">' + R.INVITE_ROLE_NAME[x] + "</option>").join("") + "</select></div>") + "</div>" +
+      '<p class="holdmsg invhelp">' + esc(presenter ? R.PRESENTER_INVITE_HELP : R.inviteHelp(roles)) + '</p><label class="invchk"><input type="checkbox" id="invS" checked> Email them the link</label>' +
       '<p class="msg" id="invM" role="status"></p><div id="invRes" class="invres" hidden></div>' +
       '<div class="invbtns"><button type="button" class="b" data-local="inviteclose">Done</button><button type="submit" class="b pri" id="invGo">Send invite</button></div></form>';
     document.body.append(w); $("main").inert = true;
@@ -1943,7 +1960,7 @@
     const msg = $("invM"), go = $("invGo"), res = $("invRes");
     w.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = $("invE").value.trim(), role = $("invR").value, wanted = $("invS").checked;
+      const email = $("invE").value.trim(), role = presenter ? "presenter" : $("invR").value, wanted = $("invS").checked;
       if (!email) { msg.textContent = "Type an email address."; msg.className = "msg err"; $("invE").focus(); return; }
       go.disabled = true; msg.textContent = "Sending\u2026"; msg.className = "msg";
       const pid = await invitePlanId();
@@ -1958,6 +1975,7 @@
       const cp = document.createElement("button"); cp.type = "button"; cp.className = "b"; cp.textContent = "Copy link";
       cp.addEventListener("click", async () => { try { await navigator.clipboard.writeText(i.link); toast("Link copied"); } catch (_) { link.select(); } });
       res.append(link, cp); $("invE").value = ""; $("invE").focus();
+      if (presenter) { presInvitesFor = null; loadPresInvites(); }
     });
     setTimeout(() => $("invE").focus(), 0);
   }

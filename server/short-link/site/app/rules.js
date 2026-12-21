@@ -50,6 +50,8 @@
     if (i.mail === "needs_mail") return { text: "Copy the link and send it yourself.", allow: false };
     return { text: wanted ? "Email is not set up on this server yet. Copy the link and send it yourself." : "Not emailed. Copy the link and send it yourself.", allow: false };
   };
+  // I44: a presenter is not crew, so a plan's people are shown in two groups: the crew (operators, moderators) and the presenters.
+  R.splitInvites = (invites) => ({ crew: (invites || []).filter((i) => i.role !== "presenter"), presenters: (invites || []).filter((i) => i.role === "presenter") });
   // "2 invited, 1 joined" for a plan's people; "Nobody invited yet" for none.
   R.inviteSummary = (invites) => {
     const list = (invites || []).filter((i) => i.state !== "revoked"), joined = list.filter((i) => i.state === "joined").length;

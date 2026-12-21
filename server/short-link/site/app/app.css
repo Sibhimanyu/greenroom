@@ -1001,3 +1001,7 @@ dialog, dialog.sharedlg { border-radius: 28px; }
   .session-page .split > .panel { order: 2; }
   .session-page .left > .panel { order: 3; }
 }
+
+/* Crew and presenters listed apart on a scheduled session (crew-invites.md I44). */
+.pl-group { margin: 0; padding: 12px 18px 4px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.pl-group + .pl-people { border-top: 0; }

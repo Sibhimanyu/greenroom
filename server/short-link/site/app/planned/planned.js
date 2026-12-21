@@ -57,7 +57,9 @@
     if (can.edit) { const b = el("button", { class: "btn small ghost", type: "button" }, "Edit"); b.addEventListener("click", () => planDialog(p, b)); acts.append(b); }
     if (can.cancel) { const b = el("button", { class: "btn small ghost danger", type: "button" }, "Cancel session"); b.addEventListener("click", () => cancelDialog(p, b)); acts.append(b); }
     const n = p.invites.length;
-    const who = n ? el("ul", { class: "list pl-people" }, ...p.invites.map((i) => inviteRow(p, i))) : el("p", { class: "pl-none" }, can.invite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
+    const g = R.splitInvites(p.invites);   // I44: crew and presenters are listed apart
+    const group = (title, list) => [title ? el("h3", { class: "pl-group" }, title) : null, el("ul", { class: "list pl-people" }, ...list.map((i) => inviteRow(p, i)))].filter(Boolean);
+    const who = n ? el("div", { class: "pl-groups" }, ...(g.presenters.length ? [].concat(g.crew.length ? group("Crew", g.crew) : [], group("Presenters", g.presenters)) : group(null, g.crew))) : el("p", { class: "pl-none" }, can.invite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
     return el("section", { class: "card pl" + (p.state === "live" ? " live" : ""), "aria-label": p.title },
       el("div", { class: "pl-head" }, el("div", { class: "pl-t" }, el("h2", null, p.title), el("p", { class: "facts" }, U.when(p.plannedAt, p.state), n ? " · " + R.inviteSummary(p.invites) : "", R.hostLine(p) ? " · " + R.hostLine(p) : "", p.hostingFor ? " · You’re hosting, planned by " + (p.ownerName || "someone") : "")), badge(tag.label, tag.tone), acts), who);
   }

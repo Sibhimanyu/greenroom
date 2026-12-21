@@ -11,10 +11,12 @@
 <link rel="stylesheet" href="/app/app.css">
 </head>
 <body>
+<header class="signin-header"><a href="/" aria-label="Greenroom home"><img src="/logo.svg" alt="Greenroom" width="120" height="29"></a></header>
 <div class="gate signin-page">
   <main class="card-wrap">
     <div class="box">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="/mark-dark.svg"><img class="mark" src="/mark.svg" alt="Greenroom" width="52" height="54"></picture>
+      <div class="signin-banner" aria-hidden="true"><img src="/app/img/signin-wide.webp" alt=""></div>
+      <span class="signin-eyebrow">Your account</span>
       <h1 id="title" tabindex="-1">Sign in to Greenroom</h1>
       <p id="lede" class="lede">Use your Zoho account to run and review your sessions.</p>
       <div id="signinBox" class="signin-box" data-state="loading" aria-live="polite">
@@ -24,9 +26,9 @@
       <p class="trust"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Greenroom never sees your password.</p>
       <p class="fine">Joining with a code? <a href="/">Enter it here</a></p>
     </div>
-    <p class="tag">Run the session. Keep the record.</p>
     <p class="fbkrow"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark="currentColor"></span>App feedback</button></p>
   </main>
+  <aside class="signin-photo" aria-hidden="true"><img src="/app/img/signin.webp" alt=""><div><span>Greenroom</span><p>Run the session. Keep the record.</p></div></aside>
 </div>
 <script src="/shared/signin.js"></script>
 <script src="/app/rules.js"></script>

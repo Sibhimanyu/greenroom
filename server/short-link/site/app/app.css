@@ -760,3 +760,35 @@ dialog, dialog.sharedlg { border-radius: 28px; }
   .boxes { gap: 5px; }
   .boxes input { width: min(12vw, 48px); height: 56px; }
 }
+
+/* Sign-in keeps Catalyst's embedded form and its loading/error states. */
+.signin-header { max-width: 1440px; margin: 0 auto; padding: 20px 28px; height: 68px; }
+.signin-header img { display: block; height: 28px; width: auto; }
+.gate.signin-page { max-width: 1440px; margin: 0 auto; min-height: calc(100vh - 68px); padding: 24px 28px 96px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 56px; align-items: center; background: var(--bg); }
+.signin-page .card-wrap { width: min(500px,100%); gap: 0; }
+.gate.signin-page .box { width: 100%; display: flex; flex-direction: column; align-items: stretch; text-align: left; padding: 0; border: 0; box-shadow: none; background: transparent; }
+.signin-eyebrow { color: var(--net-text); font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.signin-eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent-lime); }
+.gate.signin-page .box h1 { margin: 14px 0 10px; font-size: clamp(30px,3.4vw,44px); line-height: 1.04; font-weight: 560; letter-spacing: -.035em; }
+.gate.signin-page .box .lede { margin: 0; font-size: 17px; color: var(--faint); }
+.gate.signin-page .box .signin-box { margin: 30px 0 0; }
+.signin-page .trust { justify-content: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--lime-tint); color: var(--body); }
+.signin-page .fine { padding: 0; border: 0; }
+.signin-page .fbkrow { text-align: left; margin-top: 14px; }
+.signin-page .fbk { padding-left: 0; }
+.signin-photo { position: relative; height: min(720px,calc(100vh - 190px)); min-height: 480px; aspect-ratio: 4/5; overflow: hidden; border-radius: 32px; }
+.signin-photo img { width: 100%; height: 100%; object-fit: cover; }
+.signin-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg,transparent 45%,rgba(8,24,14,.7)); }
+.signin-photo div { position: absolute; z-index: 1; left: 32px; right: 32px; bottom: 30px; color: white; }
+.signin-photo p { max-width: 13ch; margin-top: 8px; font-size: clamp(30px,3.4vw,44px); line-height: 1.04; letter-spacing: -.035em; font-weight: 560; }
+.signin-banner { display: none; }
+@media (max-width: 860px) {
+  .signin-header { height: 60px; padding: 16px; }
+  .gate.signin-page { display: block; min-height: 0; padding: 8px 16px 40px; }
+  .signin-page .card-wrap { width: 100%; }
+  .signin-photo { display: none; }
+  .signin-banner { display: block; overflow: hidden; border-radius: 22px; aspect-ratio: 16/9; margin: 4px 0 18px; }
+  .signin-banner img { width: 100%; height: 100%; object-fit: cover; }
+  .gate.signin-page .box h1 { font-size: 32px; }
+  .top .search { display: block; width: min(40vw,260px); flex: 0 1 260px; }
+}

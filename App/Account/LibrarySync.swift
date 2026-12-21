@@ -194,13 +194,15 @@ final class LibrarySync: ObservableObject {
         guard client.loaded, client.listProblem == nil else { return }
         let all = folders
         let live = Set(client.rows.filter(\.mine).map(\.id))
+        var relinked = false
         for folder in all {
             var meta = SessionMetadata.load(in: folder)
             if let link = LibrarySyncRules.restoredLink(meta.deletedCloudLink, live: live, outbox: outbox) {
                 meta.library = link; meta.deletedCloudLink = nil; meta.deletedFromCloud = nil; meta.localOnly = nil
-                meta.save(in: folder)
+                if meta.save(in: folder) { relinked = true }
             }
         }
+        if relinked { NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil) }
         let states = all.map { f -> LibrarySyncRules.FolderState in
             let m = SessionMetadata.load(in: f)
             return .init(path: f.path, link: m.library, title: m.title)

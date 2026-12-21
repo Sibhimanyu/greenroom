@@ -93,7 +93,9 @@ final class SessionsIndex: ObservableObject {
                 let folder = URL(fileURLWithPath: id, isDirectory: true)
                 let modified = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?
                     .contentModificationDate?.timeIntervalSince1970 ?? 0
-                let stamp = "\(modified)|\(uploaded)|\(analysed)|\(title)"
+                let metaModified = (try? SessionMetadata.url(in: folder).resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate?.timeIntervalSince1970 ?? 0
+                let stamp = "\(modified)|\(metaModified)|\(uploaded)|\(analysed)|\(title)"
                 if known[id] == stamp { continue }
                 out.append((id, stamp, Self.read(folder)))
             }

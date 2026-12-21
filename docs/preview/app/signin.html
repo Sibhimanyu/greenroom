@@ -5,39 +5,45 @@
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in · Greenroom</title>
-<meta name="claude:search" content="A mock of the Greenroom sign-in page: Continue with Zoho or Google, the never-sees-your-password line, and a way back to code entry. Its loading and error states are in the entry states gallery. Sample data.">
+<meta name="claude:search" content="A mock of the Greenroom sign-in page: Continue with Zoho, the never-sees-your-password line, and a way back to code entry.">
 <link rel="stylesheet" href="gr.css">
 <style>
+.entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:56px;align-items:center;min-height:calc(100vh - 68px);padding:24px 0 96px}
+.pane{padding:0;display:flex;flex-direction:column;max-width:500px;width:100%;justify-self:start}
+.photo{position:relative;border-radius:var(--r-xl);overflow:hidden;isolation:isolate;height:min(720px,calc(100vh - 190px));min-height:480px;aspect-ratio:4/5;justify-self:end;align-self:center}
+.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.photo::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(8,24,14,0) 45%,rgba(8,24,14,.7))}
+.ptxt{position:absolute;left:32px;right:32px;bottom:30px;color:#fff}
+.ptxt .eyebrow{color:rgba(255,255,255,.9)}
+.ptxt .h1{max-width:13ch;margin-top:8px}
+@media(max-width:1100px){.entry{gap:36px}.photo{min-height:420px}}
+
 .acct{margin-left:auto}
-.entry{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr);gap:28px;padding:10px 0 36px;min-height:calc(100vh - 68px)}
-.pane{padding:48px 40px 28px 12px;display:flex;flex-direction:column;justify-content:center;max-width:560px}
 .pane .h1{margin:14px 0 10px}
-.prov{display:grid;gap:12px;margin-top:30px;max-width:440px}
+.prov{display:grid;gap:12px;margin-top:30px}
 .pbtn{height:58px;justify-content:flex-start;gap:14px;padding:0 20px 0 12px;font-size:16px;width:100%}
 .pbtn .disc{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;font-weight:700;font-size:16px}
 .pbtn .disc.z{background:var(--deep);color:#fff}
 .pbtn .disc.g{background:var(--sand-2);color:var(--ink)}
 .pbtn .ic{margin-left:auto;color:var(--mute)}
 .msg{min-height:22px;font-size:14px;color:var(--mute);margin-top:12px}
-.trust{display:flex;align-items:center;gap:10px;margin-top:22px;font-size:14px;color:var(--ink-2);background:var(--lime-soft);border-radius:14px;padding:12px 14px;max-width:440px}
+.trust{display:flex;align-items:center;gap:10px;margin-top:22px;font-size:14px;color:var(--ink-2);background:var(--lime-soft);border-radius:14px;padding:12px 14px}
 .trust .ic{color:var(--deep)}
 .fine{margin-top:22px;font-size:14px;color:var(--mute)}
 .fine a{color:var(--deep);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .fbk{display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:8px 0;font-size:13.5px;font-weight:560;color:var(--mute)}
 .fbk:hover{color:var(--ink)}
-.photo{position:relative;border-radius:var(--r-xl);overflow:hidden;min-height:560px;isolation:isolate}
-.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
-.photo::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(8,24,14,0) 40%,rgba(8,24,14,.66))}
-.ptxt{position:absolute;left:32px;right:32px;bottom:30px;color:#fff}
-.ptxt .h1{max-width:13ch}
 .tag{display:none}
+
+
+.phban{display:none}
 @media(max-width:860px){
-  .entry{grid-template-columns:1fr;min-height:0;padding:4px 0 32px}
+  .entry{grid-template-columns:1fr;gap:0;min-height:0;padding:8px 0 40px;align-items:start}
   .photo{display:none}
-  .pane{padding:18px 2px 0;max-width:none}
+  .phban{display:block;margin:4px 0 18px;border-radius:22px;overflow:hidden;aspect-ratio:16/9}
+  .phban img{width:100%;height:100%;object-fit:cover;display:block}
+  .pane{max-width:none}
   .pane .h1{font-size:32px}
-  .prov,.trust{max-width:none}
-  .tag{display:block;margin-top:28px;font-size:15px;font-weight:600;color:var(--ink-2)}
 }
 </style>
 </head>
@@ -52,21 +58,20 @@
 <main class="wrap">
   <div class="entry">
     <section class="pane" aria-labelledby="title">
+      <div class="phban" aria-hidden="true"><img src="img/signin-wide.webp" width="800" height="450" alt="" decoding="async" fetchpriority="high"></div>
       <span class="eyebrow">Your account</span>
       <h1 id="title" class="h1" tabindex="-1">Sign in to Greenroom</h1>
-      <p class="lead">Use your Zoho or Google account to run and review your sessions.</p>
+      <p class="lead">Use your Zoho account to run and review your sessions.</p>
       <div class="prov" aria-live="polite">
         <button class="btn pbtn" type="button"><span class="disc z" aria-hidden="true">Z</span>Continue with Zoho<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></button>
-        <button class="btn pbtn" type="button"><span class="disc g" aria-hidden="true">G</span>Continue with Google<svg class="ic s" aria-hidden="true"><use href="#i-right"/></svg></button>
       </div>
       <p class="msg" role="status"></p>
       <p class="trust"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Greenroom never sees your password.</p>
       <p class="fine">Joining with a code? <a href="code.html">Enter it here</a></p>
-      <p class="tag">Run the session. Keep the record.</p>
-      <p style="margin-top:14px"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></p>
+            <p style="margin-top:14px"><button type="button" class="fbk" data-heresay-open><span data-heresay-mark></span>App feedback</button></p>
     </section>
     <aside class="photo" aria-hidden="true">
-      <img src="img/p3-640.webp" srcset="img/p3-640.webp 640w, img/p3.webp 1200w" sizes="(max-width:760px) 100vw, 60vw" width="1200" height="674" decoding="async" loading="lazy" alt="">
+      <img src="img/signin-480.webp" srcset="img/signin-480.webp 480w, img/signin.webp 692w" sizes="(max-width:1100px) 420px, 576px" width="692" height="865" alt="" decoding="async" fetchpriority="high">
       <div class="ptxt"><span class="eyebrow" style="color:rgba(255,255,255,.9)">Greenroom</span><p class="h1" style="margin-top:8px">Run the session. Keep the record.</p></div>
     </aside>
   </div>

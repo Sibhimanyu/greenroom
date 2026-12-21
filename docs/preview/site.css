@@ -1453,3 +1453,144 @@ h1,h2,h3{text-wrap:balance}
  /* footer */
  .gfoot{padding-top:48px}
 }
+
+/* ================= phone edition v2 (max 640px; desktop untouched) =================
+   Rule: on a phone every app screen is shown at a size you can read, reflowed into one column,
+   never a shrunken desktop window. Photos stay only in the hero. Everything reads left-aligned. */
+@media(max-width:640px){
+ :root{--gut:20px}
+ .wrap{padding-left:var(--gut);padding-right:var(--gut)}
+ /* header: logo, Download, menu */
+ .nav .in{gap:10px}
+ .nav .dl{display:inline-flex;margin-left:auto;font-size:14px;padding:8px 14px;line-height:1}
+ .nav .menu{margin-left:0}
+ .crumb{display:none}
+ /* one type scale */
+ main h2,.scn h2,.sec h2,.crs-head h2{font-size:34px;line-height:1.06;letter-spacing:-.035em}
+ .item>h3{font-size:22px}
+ .item>p,.room-copy p:not(.eyebrow),.edit-copy p,.orbit-copy p,.fb-copy p,.sec .open p{font-size:16px;line-height:1.5}
+ /* left-aligned sections */
+ .wipe-head,.steps-head,.crs-head,.fb-copy,.orbit,.orbit-copy,.open{text-align:left;justify-items:start}
+ .wipe-head .eyebrow,.steps-head .eyebrow,.crs-head .eyebrow{justify-content:flex-start}
+ .wipe-foot,.fb-sub,.steps-aside{text-align:left;margin-left:0}
+ .scn,.sec,.crs{padding-top:72px}
+ .scn-pin{padding-bottom:0}
+ /* soft cards replace photo backdrops below the hero */
+ .pbg{display:none}
+ .wipe-card,.room-big,.orbit-stage{background:var(--sand);box-shadow:inset 0 0 0 1px rgba(120,80,40,.08)}
+
+ /* ---------- app window, phone edition ---------- */
+ .rx-main .rx-in{--u:calc(100cqw / 340)}
+ .mw-top{justify-content:flex-start;gap:calc(14*var(--u))}
+ .mw-r{display:none}
+ .mseg{margin-left:auto;margin-right:auto;transform:translateX(calc(-22*var(--u)))}
+ .mseg b,.mseg button{width:calc(78*var(--u));font-size:calc(13*var(--u))}
+ .mw-body{grid-template-columns:1fr;gap:calc(16*var(--u));padding:calc(14*var(--u)) calc(16*var(--u)) 0}
+ .mw-rt{order:-1}
+ .mw-logo{font-size:calc(19*var(--u));margin-bottom:calc(10*var(--u))}
+ .mw-logo .mark{width:calc(28*var(--u))}
+ .mw-field{font-size:calc(14*var(--u));padding:calc(8*var(--u)) calc(11*var(--u))}
+ .mw-tools,.mw-tools.n7{grid-template-columns:repeat(4,1fr);row-gap:calc(12*var(--u));padding:calc(12*var(--u)) calc(4*var(--u))}
+ .mw-tools.n6{grid-template-columns:repeat(3,1fr)}
+ .tool{font-size:calc(11*var(--u));gap:calc(6*var(--u))}
+ .tool b{width:calc(38*var(--u));height:calc(38*var(--u));font-size:calc(17*var(--u));border-radius:calc(11*var(--u))}
+ .ready,.hp{font-size:calc(12*var(--u))}
+ .mw-start{height:calc(40*var(--u));font-size:calc(15*var(--u))}
+ .lp{font-size:calc(10*var(--u))}
+
+ /* ---------- Zoom call, phone edition ---------- */
+ .rx-call .rx-in{--u:calc(100cqw / 340)}
+ .zc-top{height:calc(32*var(--u));font-size:calc(11*var(--u))}
+ .zc-top b{display:none}
+ .zc-sh{font-size:calc(10*var(--u));padding:calc(3*var(--u)) calc(8*var(--u))}
+ .zc-b{grid-template-columns:1fr}
+ .zc-side{grid-template-columns:repeat(4,1fr)}
+ .zt small{font-size:calc(8.5*var(--u))}
+ .zt .ini{width:calc(26*var(--u));height:calc(26*var(--u));font-size:calc(10*var(--u))}
+
+ /* ---------- editor, phone edition ---------- */
+ .rx-ed .rx-in{--u:calc(100cqw / 340)}
+ .edit-v,.item .vis>.v .rv-w:has(.rx-ed){width:100%;overflow:visible}
+ .edit-v>*{width:100%}
+ .ed-top{height:calc(38*var(--u))}
+ .ed-top .ttl small{display:none}
+ .ed-lk i{font-size:calc(11*var(--u));padding:calc(5*var(--u)) calc(10*var(--u))}
+ .ed-box{width:92%}
+ .ln{grid-template-columns:calc(50*var(--u)) 1fr}
+ .ln b{font-size:calc(10.5*var(--u))}
+ .lt2{height:calc(14*var(--u))}
+
+ /* ---------- meeting control bar: two rows ---------- */
+ .rx-bar .rx-in{--u:calc(100cqw / 330)}
+ .cb{flex-wrap:wrap;height:auto;padding:calc(8*var(--u));gap:calc(4*var(--u));border-radius:calc(22*var(--u));justify-content:space-between}
+ .cb .sep{display:none}
+ .cb .recb{order:-1;flex:1 1 100%;height:calc(32*var(--u));background:rgba(0,0,0,.08);border-radius:calc(99*var(--u));font-size:calc(13*var(--u))}
+ .cb .chip,.cb .ppl{font-size:calc(13*var(--u))}
+ .cb .rend{height:calc(32*var(--u));padding:0 calc(16*var(--u));font-size:calc(13*var(--u))}
+
+ /* ---------- room screen: slide on top, question and join code below ---------- */
+ .rx-room .rx-in{--u:calc(100cqw / 340)}
+ .rm{aspect-ratio:auto;display:grid;grid-template-columns:1.45fr 1fr;gap:calc(10*var(--u));padding:0 0 calc(10*var(--u))}
+ .rm-slide{position:relative;inset:auto;grid-column:1/-1;aspect-ratio:16/9}
+ .rm .qc,.rm .jc,.qc,.jc{position:relative;left:auto;right:auto;top:auto;bottom:auto;transform:none;width:auto;margin:0}
+ .rm .qc{margin-left:calc(10*var(--u));padding:calc(12*var(--u))}
+ .rm .jc{margin-right:calc(10*var(--u));padding:calc(10*var(--u))}
+ .rm .qc p{font-size:calc(15*var(--u))}
+ .rm .qc-h span{font-size:calc(9*var(--u))}
+ .rm .jc-h{font-size:calc(11*var(--u))}
+ .rm .jc b{font-size:calc(17*var(--u))}
+ .rm .jc small{font-size:calc(9.5*var(--u))}
+ .rm .qr{width:70%}
+
+ /* ---------- Home hero: copy, then the app window on the photo ---------- */
+ .hh-pin{padding-top:36px}
+ .hh-copy{padding:0 var(--gut)}
+ .hh-stage{height:auto;max-height:none;margin:32px 10px 0;padding:16px 14px 18px;border-radius:24px}
+ .hh-win{position:relative;left:auto;top:auto;width:100%;max-width:none}
+ .hh-photo .slot img{object-position:60% 50%}
+
+ /* ---------- Meetings scene: the two versions, one under the other ---------- */
+ .wipe{margin-top:24px}
+ .wipe-card{padding:14px 12px 14px;border-radius:22px}
+ .wipe-tags{display:none}
+ .wipe-in{display:grid;gap:12px}
+ .wipe-a::before,.wipe-b::before{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;margin:2px 4px 8px;color:var(--mute)}
+ .wipe-a::before{content:"What the call sees"}
+ .wipe-b::before{content:"What you keep";color:var(--deep)}
+ .wipe-b{position:relative;inset:auto;display:block;clip-path:none;background:transparent;border-radius:0}
+ .wipe-b .rx-recv{width:100%}
+ .wipe-line{display:none}
+
+ /* ---------- Stage scene ---------- */
+ .room-wrap{gap:20px}
+ .room-big{padding:14px 12px;border-radius:22px}
+ .room-big .callout{background:#fff}
+ .room-lap{display:none}
+
+ /* ---------- phone remote ---------- */
+ .orbit-stage{padding:22px 14px 16px;border-radius:22px;height:auto}
+ .orbit-phone{width:58vw;max-width:230px}
+
+ /* ---------- Studio: QR and phone, no Mac window ---------- */
+ .pcam-mac{display:none}
+ .pcam-stage{grid-template-columns:1fr 1fr;align-items:center;gap:14px;background:var(--sand);border-radius:22px;padding:18px 14px}
+ .pcam-ph{max-width:170px;justify-self:center}
+ .pcam-steps{gap:12px}
+
+ /* ---------- inner pages ---------- */
+ .item .vis>.v .rv-w:has(.rx-main),.item .vis>.v .rv-w:has(.rx-call){width:100%;margin:0}
+ .item .vis:has(.rx-main),.item .vis:has(.rx-ed){padding-right:18px}
+ .item .vis{padding:16px 12px;border-radius:20px}
+ .item .vis>.v .rv-w.ph{width:min(58%,210px)}
+ /* inner hero: photo card with the screen in it, words underneath */
+ .hero{padding:6px 10px 0}
+ .frame,.frame.short{height:auto;min-height:0;max-height:none;display:flex;flex-direction:column;border-radius:24px}
+ .frame::after{background:linear-gradient(180deg,rgba(8,24,14,0) 0,rgba(8,24,14,.15) 40%,rgba(8,24,14,.78) 100%)}
+ .frame>.slot{position:absolute;inset:0}
+ .rh-ui{position:relative;left:auto;top:auto;transform:none;width:auto;margin:16px 14px 0}
+ .rh.phones .rh-ui{width:auto}
+ .rh-ui .rv-w.recp,.rh-ui .rv-w.bar{display:none}
+ .copy{position:relative;left:auto;right:auto;bottom:auto;padding:26px 20px 24px}
+ .copy h1{font-size:48px}
+ .copy .tag{font-size:17px}
+}

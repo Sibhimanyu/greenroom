@@ -31,7 +31,7 @@ test('cleanup: stops with a minute left', () => {
 });
 
 function fakeDb(now, { sessions, questions, votes, crew = {}, ledger = {}, missing = [], lib = null }) {
-  const db = { ledger: { SessionEvent: [...(ledger.SessionEvent || [])], SessionState: [...(ledger.SessionState || [])] }, sessions: [...sessions], questions: [...questions], votes: [...votes], crew: { CrewNote: [...(crew.CrewNote || [])], CrewMessage: [...(crew.CrewMessage || [])] }, deletes: [] };
+  const db = { ledger: { SessionEvent: [...(ledger.SessionEvent || [])], SessionState: [...(ledger.SessionState || [])] }, sessions: [...sessions], questions: [...questions], votes: [...votes], crew: { CrewNote: [...(crew.CrewNote || [])], CrewMessage: [...(crew.CrewMessage || [])], QReaction: [...(crew.QReaction || [])] }, deletes: [] };
   const cut = R.cutoffMs(now);
   db.run = async (q) => {
     let m;
@@ -45,7 +45,7 @@ function fakeDb(now, { sessions, questions, votes, crew = {}, ledger = {}, missi
       if (missing.includes(m[1])) throw new Error('INVALID_TABLE: no such table ' + m[1]);
       return db.ledger[m[1]].filter((x) => x.code === m[2]).slice(0, 300).map((x) => ({ [m[1]]: { ROWID: x.ROWID } }));
     }
-    if ((m = q.match(/FROM (CrewNote|CrewMessage) WHERE code = '(\d+)'/))) {
+    if ((m = q.match(/FROM (CrewNote|CrewMessage|QReaction) WHERE code = '(\d+)'/))) {
       if (missing.includes(m[1])) throw new Error('INVALID_TABLE: no such table ' + m[1]);
       return db.crew[m[1]].filter((x) => x.code === m[2]).slice(0, 300).map((x) => ({ [m[1]]: { ROWID: x.ROWID } }));
     }
@@ -88,7 +88,7 @@ test('cleanup: removes old sessions with their questions and votes, keeps the re
     ledger: { SessionEvent: [{ ROWID: 'e1', code: '1' }, { ROWID: 'e2', code: '2' }, { ROWID: 'e3', code: '3' }], SessionState: [{ ROWID: 's1', code: '1' }] },
   });
   const r = await sweep({ run: db.run, del: db.del, now });
-  assert.deepEqual(r, { sessions: 2, questions: 651, votes: 701, crewNotes: 2, crewMessages: 1, ledgerRows: 3, stopped: false });
+  assert.deepEqual(r, { sessions: 2, questions: 651, votes: 701, crewNotes: 2, crewMessages: 1, reactions: 0, ledgerRows: 3, stopped: false });
   assert.deepEqual(db.ledger.SessionEvent.map((x) => x.ROWID), ['e3']);
   assert.equal(db.ledger.SessionState.length, 0);
   assert.deepEqual(db.crew.CrewNote.map((x) => x.ROWID), ['n3']);
@@ -133,6 +133,18 @@ test('cleanup: a session saved in a library keeps its rows, and the sessions aft
   assert.deepEqual(db.sessions.map((s) => s.code), ['111111']);
   assert.deepEqual(db.questions.map((q) => q.ROWID), ['10']);
   assert.deepEqual(db.crew.CrewNote.map((x) => x.ROWID), ['n1']);
+});
+
+test('cleanup: the reaction buckets of an expired room go with it, a kept room keeps them', async () => {
+  const now = 30 * DAY;
+  const db = fakeDb(now, {
+    sessions: [{ ROWID: '1', code: '111111', expires_at: 1 * DAY }, { ROWID: '2', code: '222222', expires_at: 2 * DAY }],
+    questions: [], votes: [], crew: { QReaction: [{ ROWID: 'r1', code: '111111' }, { ROWID: 'r2', code: '222222' }] },
+    lib: [{ ROWID: 'L1', code: '111111' }],
+  });
+  const r = await sweep({ run: db.run, del: db.del, now });
+  assert.equal(r.reactions, 1);
+  assert.deepEqual(db.crew.QReaction.map((x) => x.ROWID), ['r1']);
 });
 
 test('cleanup: only a code can be looked up in the library', () => {

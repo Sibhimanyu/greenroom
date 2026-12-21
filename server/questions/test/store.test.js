@@ -198,3 +198,19 @@ test('deleteSessionLedger and deleteCrewRecords page: 650 rows go, other session
   await store.deleteSessionLedger('abc');
   assert.deepStrictEqual(data.SessionEvent.map((r) => r.code), ['keep', 'keep']);
 });
+
+test('deleteQuestions: the room\'s questions, their votes and reaction buckets go; another room and its votes stay; a missing table is skipped', async () => {
+  const { store, data } = load({ tables: {
+    Question: [{ ROWID: 11, session_code: '111111' }, { ROWID: 12, session_code: '111111' }, { ROWID: 13, session_code: '222222' }],
+    QVote: [{ question_id: '11', device_id: 'a' }, { question_id: '11', device_id: 'b' }, { question_id: '12', device_id: 'a' }, { question_id: '13', device_id: 'a' }],
+    QReaction: [{ code: '111111', bucket_ms: 1 }, { code: '222222', bucket_ms: 1 }],
+  } });
+  await store.deleteQuestions('111111');
+  assert.deepStrictEqual(data.Question.map((r) => r.session_code), ['222222']);
+  assert.deepStrictEqual(data.QVote.map((r) => r.question_id), ['13']);
+  assert.deepStrictEqual(data.QReaction.map((r) => r.code), ['222222']);
+  const f = load({ tables: { Question: [{ ROWID: 21, session_code: '111111' }] }, missing: ['QVote', 'QReaction'] });
+  await f.store.deleteQuestions('111111');
+  assert.deepStrictEqual(f.data.Question, []);
+  await load({ missing: ['Question', 'QVote', 'QReaction'] }).store.deleteQuestions('111111');
+});

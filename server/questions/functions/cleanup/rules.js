@@ -31,7 +31,8 @@ function votesQuery(questionIds, limit = BATCH) {
 }
 
 // The crew's notes and messages of a session (CrewNote, CrewMessage: one row per version, all carry `code`).
-const CREW_TABLES = ['CrewNote', 'CrewMessage'];
+// QReaction (the audience's reaction buckets) is keyed by the same room code and goes with them.
+const CREW_TABLES = ['CrewNote', 'CrewMessage', 'QReaction'];
 // The session ledger (docs/specs/session-ledger.md): events and live state, also keyed by `code`.
 const LEDGER_TABLES = ['SessionEvent', 'SessionState'];
 // The ledger's `code` column holds the SESSION KEY: the QSession ROWID in base 36 (same as appsail/ledger-rules.js sessionKey), never the room code.

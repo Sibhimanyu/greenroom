@@ -273,7 +273,8 @@ enum CloudRules {
     static func deleteEverywhereTitle(_ title: String) -> String { "Delete \u{201C}\(title)\u{201D} everywhere?" }
 
     /// The same words as the web (library-sync.md): the session is trashed for 30 days, then purged, on every Mac too. `onThisMac` no
-    /// longer changes them: the folder here goes to the Finder Trash either way.
+    /// longer changes them: the copy here stays on this Mac either way (`LibrarySync.deleteEverywhere` unlinks the folder from the library;
+    /// only a folder with no library id goes to the Finder Trash).
     static func deleteEverywhereMessage(onThisMac: Bool, sharedWith: Int) -> String {
         var text = LibrarySyncRules.deleteMessage
         if sharedWith > 0 { text += " \(CloudWords.people(sharedWith).prefix(1).uppercased() + CloudWords.people(sharedWith).dropFirst()) lose\(sharedWith == 1 ? "s" : "") access at once." }

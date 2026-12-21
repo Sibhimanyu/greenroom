@@ -19,6 +19,8 @@ function makeFakeDatastore({ tables = {}, missing = [], missingColumns = {}, str
   const out = (r) => (stringBooleans ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'boolean' ? String(v) : v])) : { ...r });
 
   function test(row, clause) {
+    const inn = /^(\w+) IN \((.+)\)$/.exec(clause);
+    if (inn) return inn[2].split(',').map((x) => x.trim().replace(/^'|'$/g, '')).includes(String(row[inn[1]]));
     const m = /^(\w+) (=|>=|>|<=|<) (.+)$/.exec(clause);
     if (!m) throw new Error('fake: cannot read ' + clause);
     const [, col, op, raw] = m;

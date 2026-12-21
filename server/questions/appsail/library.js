@@ -447,6 +447,8 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         const key = await ledgerKeyOf({ store, row });
         if (key && isLedgerKey(key) && typeof store.deleteSessionLedger === 'function') await store.deleteSessionLedger(key);
         if (row.code && typeof store.deleteCrewRecords === 'function') await store.deleteCrewRecords(row.code);
+        // The audience's questions, their votes and the reaction buckets are keyed by the same room code (session_code / code), so the same guard holds.
+        if (row.code && typeof store.deleteQuestions === 'function') await store.deleteQuestions(row.code);
       } catch (e) { console.error('library purge: ledger not removed', e && e.message ? e.message : String(e)); }
     }
     await lib.remove('LibSession', row.id);
@@ -476,6 +478,13 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     if (sweeping || now - lastSweep < 3600000) return;
     lastSweep = now; sweeping = true;
     try { const lib = libFor(req); await purgeDueOf({ lib, rows: (await lib.select('LibSession', {})).filter((r) => LS.isTrashed(r)), store, req, now, max: 10 }); } finally { sweeping = false; }
+  }
+  // The scheduled purge (the cleanup cron calls it through an AppSail endpoint): not throttled by the hourly request sweep, a few more rows at a time.
+  // Answers how many rows it purged; `busy` when a sweep is already running.
+  async function sweepNow(req, store, max = 25) {
+    if (sweeping) return { busy: true, purged: 0 };
+    sweeping = true; lastSweep = clock();
+    try { const lib = libFor(req); const purged = await purgeDueOf({ lib, rows: (await lib.select('LibSession', {})).filter((r) => LS.isTrashed(r)), store, req, now: clock(), max }); return { busy: false, purged }; } finally { sweeping = false; }
   }
 
   async function listTrashed({ lib, me, store, req, now }) {
@@ -629,7 +638,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       return err(503, 'That did not work. Try again.');
     }
   }
-  return { handle, sweep, sweepGone, endedByServer };
+  return { handle, sweep, sweepNow, sweepGone, endedByServer };
 }
 
 module.exports = { makeLibrary, youtubeId, normEmail, EMAIL_RE };

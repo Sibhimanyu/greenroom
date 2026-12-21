@@ -153,7 +153,23 @@ async function thumbStream(req, res, url, id) {
   }
 }
 
+// The scheduled purge (docs/specs/session-ledger.md L17): the nightly cleanup Job calls this with the shared secret, so sessions trashed over 30 days ago
+// go even when nobody opens the site. Off (404) until PURGE_SECRET is set. The request itself carries the admin context the Data Store and the owners'
+// WorkDrive tokens need, which is why a timer inside AppSail (no request, no SDK context) would not do.
+async function scheduledPurge(req, res) {
+  const want = process.env.PURGE_SECRET || '';
+  if (!want) return json(res, 404, { error: 'not found' });
+  if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+  const got = String(req.headers['x-purge-secret'] || '');
+  const a = Buffer.from(got), b = Buffer.from(want);
+  if (a.length !== b.length || !require('node:crypto').timingSafeEqual(a, b)) return json(res, 403, { error: 'forbidden' });
+  lastReq = req;
+  try { const r = await library.sweepNow(req, storeFor(req)); return json(res, 200, { ok: true, ...r }); }
+  catch (e) { console.error('scheduled purge error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+}
+
 async function api(req, res, url) {
+  if (url.pathname === '/api/internal/library-purge') return scheduledPurge(req, res);
   if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
   if (req.method !== 'OPTIONS') {
     const refusal = macVersion.check(req.headers);

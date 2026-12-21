@@ -163,7 +163,7 @@ it on the next read).
 ## Cleanup job (`functions/cleanup`)
 
 A Catalyst **Job function** (node20) that deletes every `QSession` whose `expires_at` is more than 7 days in the past, together with
-its `Question`, `QVote`, `CrewNote` and `CrewMessage` rows (a crew table that does not exist yet is skipped). It selects 300 rows at a time (the ZCQL limit), deletes votes, then questions, then the session
+its `Question`, `QVote`, `QReaction`, `CrewNote` and `CrewMessage` rows (a crew table that does not exist yet is skipped). It selects 300 rows at a time (the ZCQL limit), deletes votes, then questions, then the session
 (100 ids per delete call), and stops with a minute left so the job can close; the next day's run carries on. Sessions with no
 `expires_at` are never touched. The deciding parts are `functions/cleanup/rules.js` and `sweep.js`, tested in `test/cleanup.test.js`.
 
@@ -180,6 +180,9 @@ catalyst deploy --only functions:cleanup -ni
 2. Job Scheduling, Cron, Create: type **Calendar**, repeat **Daily**, an off-hours time (e.g. 03:00, your timezone), target = Function
    `cleanup`, the pool above, 1 retry with a 60 s interval.
 3. Run it once by hand and read the log line `cleanup {"sessions":...}`.
+4. The same job also starts the 30-day library purge (docs/specs/session-ledger.md L17): it POSTs `PURGE_URL + /api/internal/library-purge` with the header `x-purge-secret`.
+   Set the same random `PURGE_SECRET` as an environment variable on the AppSail service and on the `cleanup` function, and `PURGE_URL` (the AppSail origin, no trailing slash) on the function.
+   Either missing: the call is skipped (function) or answers 404 (AppSail), and the hourly request-driven sweep still works.
 
 ## Stage presenter path (`/api/stage`)
 

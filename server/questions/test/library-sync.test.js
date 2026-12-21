@@ -22,11 +22,11 @@ function setup({ wdDown = false } = {}) {
   const fetch = async (url, o = {}) => { calls.push({ url, method: o.method }); if (wdDown) throw new Error('network'); return jres({ data: {} }); };
   const workdrive = { async tokenFor() { return { accessToken: 'T', dc: 'in', api: 'https://www.zohoapis.in', upload: 'u', download: 'd' }; } };
   const packages = makePackages({ libFor: () => lib, workdrive, fetch, clock: () => T0 });
-  const ledgerGone = [], notesGone = [];
-  const store = { async getSession() { return null; }, async listSessionEvents() { return []; }, async listQuestions() { return []; }, async deleteSessionLedger(k) { ledgerGone.push(k); }, async deleteCrewRecords(c) { notesGone.push(c); } };
+  const ledgerGone = [], notesGone = [], questionsGone = [];
+  const store = { async getSession() { return null; }, async listSessionEvents() { return []; }, async listQuestions() { return []; }, async deleteSessionLedger(k) { ledgerGone.push(k); }, async deleteCrewRecords(c) { notesGone.push(c); }, async deleteQuestions(c) { questionsGone.push(c); } };
   const library = makeLibrary({ auth, libFor: () => lib, packages, crewFor: () => [] });
   const call = (user, method, path, o = {}) => library.handle({ method, path, req: { user, headers: PAGE }, headers: PAGE, body: o.body || {}, query: o.query || {}, store, now: o.now || T0 });
-  return { call, backend, lib, calls, ledgerGone, notesGone, library };
+  return { call, backend, lib, calls, ledgerGone, notesGone, questionsGone, library };
 }
 const start = (s, user, key = 'k1', title = 'Standup') => s.call(user, 'POST', '/api/library/sessions', { body: { key, title, started: T0 - 3600_000, ended: T0 - 1800_000 } });
 const S = (id, tail = '') => `/api/library/sessions/${id}${tail}`;
@@ -153,6 +153,7 @@ test('DELETE: owner only, only from Recently deleted, removes WorkDrive then eve
   for (const t of ['LibSession', 'LibPackage', 'LibVersion', 'LibRender', 'LibAccess', 'LibGrant']) assert.equal((s.backend.tables[t] || []).length, 0, t);
   assert.deepEqual(s.ledgerGone.length, 1);
   assert.deepEqual(s.notesGone, ['123456']);
+  assert.deepEqual(s.questionsGone, ['123456'], 'the audience questions, votes and reactions of the room go with it');
 });
 
 test('DELETE: the session\'s section clips go too (rows and their own WorkDrive files); a failing WorkDrive keeps them', async () => {
@@ -187,7 +188,7 @@ test('DELETE: WorkDrive unreachable keeps everything and says so; a room shared 
   s2.backend.tables.LibSession.push({ id: '999', owner_id: '1', code: '123456', started: T0 - 9 * DAY, title: 'Earlier visit' });
   await s2.call(ADA, 'POST', S(id2, '/trash'));
   assert.equal((await s2.call(ADA, 'DELETE', S(id2))).status, 200);
-  assert.equal(s2.ledgerGone.length, 0); assert.equal(s2.notesGone.length, 0);
+  assert.equal(s2.ledgerGone.length, 0); assert.equal(s2.notesGone.length, 0); assert.equal(s2.questionsGone.length, 0, 'questions stay while another row uses the room code');
 });
 
 test('purge after 30 days: the owner\'s list call and the sweep remove due rows only', async () => {
@@ -260,4 +261,21 @@ test('removing the cloud video keeps a roomless Record row (it has its key); a p
   const lone = (await s.call(ADA, 'POST', '/api/library/packages', { body: { key: 'lonely', title: 'L' } })).body.id;
   await s.call(ADA, 'POST', S(lone, '/package/remove'), { body: {} });
   assert.ok(!s.backend.tables.LibSession.some((r) => r.id === lone));
+});
+
+test('sweepNow (the scheduled purge): purges due rows even right after the hourly sweep was throttled, with the room\'s questions', async () => {
+  const s = setup();
+  const b = (await start(s, ADA, 'k2', 'Fresh')).body.id;
+  await s.call(ADA, 'POST', S(b, '/trash'), { now: Date.now() });
+  await s.library.sweep({}, {});   // nothing is due; the hourly throttle is now on
+  const a = (await start(s, ADA, 'k1', 'Old')).body.id;
+  s.backend.tables.LibSession.find((r) => r.id === a).code = '654321';
+  await s.call(ADA, 'POST', S(a, '/trash'), { now: T0 });
+  await s.library.sweep({}, {});   // throttled: does nothing
+  assert.equal(s.backend.tables.LibSession.length, 2);
+  const store = { async getSession() { return null; }, async deleteQuestions(c) { s.questionsGone.push(c); }, async deleteCrewRecords() {}, async deleteSessionLedger() {} };
+  const r = await s.library.sweepNow({}, store);
+  assert.equal(r.busy, false);
+  assert.deepEqual(s.backend.tables.LibSession.map((x) => x.id), [b], 'only the row trashed over 30 days ago is gone');
+  assert.deepEqual(s.questionsGone, ['654321']);
 });

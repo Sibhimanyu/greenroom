@@ -40,7 +40,7 @@ struct ConnectionsTab: View {
     private func ready(_ s: R.Service) -> Bool {
         switch s {
         case .zoom: return coordinator.zoomRouteChoice.tone == .good
-        case .youtube: return signedIn && coordinator.youtubePage.readyToUpload
+        case .youtube: return coordinator.youtubePage.readyToUpload
         case .workdrive: return share.isConnected
         }
     }
@@ -49,10 +49,9 @@ struct ConnectionsTab: View {
         R.listed(accountAvailable: accountAvailable).map { ConnectorRowItem(service: $0, state: accountHeld($0)) }
     }
 
-    /// WorkDrive and YouTube are held by the account: with nobody signed in they are "Set up needed" (sign in first),
-    /// never "On this Mac only".
+    /// WorkDrive requires the account; YouTube may also have a legacy connection on this Mac.
     private func accountHeld(_ s: R.Service) -> R.ConnectorState {
-        (s == .workdrive || s == .youtube) && !signedIn ? .setUpNeeded : state(s)
+        (s == .workdrive && !signedIn) || (s == .youtube && !signedIn && !ready(s)) ? .setUpNeeded : state(s)
     }
     private var youtubeAware: R.ConnectorState { accountHeld(.youtube) }
 
@@ -68,6 +67,14 @@ struct ConnectionsTab: View {
                     }
                     .padding(.horizontal, 20).padding(.top, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if signedIn && nav.selected.hasOwnApp {
+                    Picker("App keys", selection: Binding(
+                        get: { store.keySharing(nav.selected) ?? .macOnly },
+                        set: { store.setKeySharing($0, for: nav.selected) })) {
+                        Text("Keep on this Mac only").tag(ConnectionsRules.KeySharing.macOnly)
+                        Text("Save to account").tag(ConnectionsRules.KeySharing.account)
+                    }.pickerStyle(.menu).padding(.horizontal, 20).padding(.top, 12)
                 }
                 page
             }

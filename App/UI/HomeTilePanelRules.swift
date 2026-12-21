@@ -261,7 +261,7 @@ enum RecordPanelRules {
 /// The Settings tabs, in toolbar order (derived from `MorePanelRules`' one list). Pure, so the order, the shortcuts and
 /// the Home "More" panel stay in step (HomeTilePanelRulesTests).
 enum SettingsTabs {
-    /// The Account tab is a mock that only exists in Debug.
+    /// The real Account tab is currently exposed only in Debug builds.
     #if DEBUG
     static let buildHasAccount = true
     #else
@@ -311,7 +311,7 @@ enum MorePanelRules {
         var beta = false
     }
 
-    /// The Account tab is a mock that only exists in Debug (SettingsView), so
+    /// The Account tab is currently exposed only in Debug (SettingsView), so
     /// a Release More panel must not list it.
     #if DEBUG
     static let tabs: [Tab] = tabs(includingAccount: true)

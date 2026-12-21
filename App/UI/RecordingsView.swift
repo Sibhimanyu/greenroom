@@ -213,6 +213,7 @@ struct RecordingsView: View {
     @State private var renameDraft = ""
     @State private var renamingVideo: (upload: SessionMetadata.Upload, folder: URL)?
     @State private var videoTitleDraft = ""
+    @State private var legacyVideoStudioURL: URL?
     @State private var renameError: String?
     @State private var deletingVideo: (upload: SessionMetadata.Upload, folder: URL)?
     @State private var deleteVideoError: String?
@@ -527,6 +528,7 @@ struct RecordingsView: View {
                 renamingVideo = nil
                 Task {
                     if let failure = await coordinator.renameYouTubeVideo(target.upload, in: target.folder, to: videoTitleDraft) {
+                        legacyVideoStudioURL = failure == YouTubeLegacyVideoRules.message ? YouTubeLegacyVideoRules.studioURL(videoID: target.upload.videoID) : nil
                         renameError = failure
                     } else {
                         ToastController.show("Renamed on YouTube", detail: videoTitleDraft)
@@ -541,6 +543,7 @@ struct RecordingsView: View {
         .alert("Couldn't rename on YouTube",
                isPresented: Binding(get: { renameError != nil },
                                     set: { if !$0 { renameError = nil } })) {
+            if let url = legacyVideoStudioURL { Button("Open YouTube Studio") { NSWorkspace.shared.open(url) } }
             Button("OK", role: .cancel) {}
         } message: {
             Text(renameError ?? "")
@@ -556,6 +559,7 @@ struct RecordingsView: View {
                 deletingVideo = nil
                 Task {
                     if let failure = await coordinator.deleteYouTubeVideo(target.upload, in: target.folder) {
+                        legacyVideoStudioURL = failure == YouTubeLegacyVideoRules.message ? YouTubeLegacyVideoRules.studioURL(videoID: target.upload.videoID) : nil
                         deleteVideoError = failure
                     } else {
                         ToastController.show("Deleted from YouTube", detail: "The recording is still on this Mac.")
@@ -572,6 +576,7 @@ struct RecordingsView: View {
         .alert("Couldn't delete from YouTube",
                isPresented: Binding(get: { deleteVideoError != nil },
                                     set: { if !$0 { deleteVideoError = nil } })) {
+            if let url = legacyVideoStudioURL { Button("Open YouTube Studio") { NSWorkspace.shared.open(url) } }
             Button("OK", role: .cancel) {}
         } message: {
             Text(deleteVideoError ?? "")
@@ -640,7 +645,7 @@ struct RecordingsView: View {
                 card.cloud = share.cloudStatus(forFolder: session.id, rows: rows)
                 if let row = share.libraryRow(forFolder: session.id, rows: rows) { matched.insert(row.id) }
                 // A Stage session recorded on this Mac: its live-room row is this card, not a second "No recording" one.
-                if let local = accountCandidate(session), let row = AccountRules.rowCovering(local, rows: rows) { matched.insert(row.id) }
+                if SessionMetadata.load(in: session.folder!).deletedFromCloud != true, let local = accountCandidate(session), let row = AccountRules.rowCovering(local, rows: rows) { matched.insert(row.id) }
             }
             return card
         }

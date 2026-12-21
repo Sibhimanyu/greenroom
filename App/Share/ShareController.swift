@@ -689,6 +689,7 @@ final class ShareController: ObservableObject {
 
     /// The library's row for a folder on this Mac (this Mac's own record first, then the folder's key), nil when none.
     func libraryRow(forFolder path: String, rows: [AccountRules.Row]) -> AccountRules.Row? {
+        if SessionMetadata.load(in: URL(fileURLWithPath: path)).deletedFromCloud == true { return nil }
         // The id the folder stores (its session.json `library`) is the join; the guesses below are for folders that have none (one-truth Phase A).
         if let linked = SessionLibraryRules.row(for: SessionMetadata.load(in: URL(fileURLWithPath: path)).library, in: rows) { return linked }
         let infos = rows.map(AccountRules.info)
@@ -699,12 +700,13 @@ final class ShareController: ObservableObject {
 
     /// Where a session folder on this Mac is kept, for its card and its page.
     func cloudStatus(forFolder path: String, rows: [AccountRules.Row], localVersions: Int = 0) -> CloudStatus {
-        let rec = record(for: path)
+        let removed = SessionMetadata.load(in: URL(fileURLWithPath: path)).deletedFromCloud == true
+        let rec = removed ? nil : record(for: path)
         let row = libraryRow(forFolder: path, rows: rows)
         return CloudMerge.status(row: row.map(AccountRules.info), uploading: uploadFraction(for: path),
                                  problem: shareProblems[path] ?? rec?.lastProblem, changedSinceUpload: changedFolders.contains(path),
                                  localVersions: localVersions, published: rec?.sessionID != nil && rec?.lastUpdated != nil,
-                                 shared: receivedRecord(forFolder: path) != nil, sharedCanEdit: receivedRecord(forFolder: path)?.canEdit ?? false)
+                                 shared: !removed && receivedRecord(forFolder: path) != nil, sharedCanEdit: !removed && (receivedRecord(forFolder: path)?.canEdit ?? false))
     }
 
     /// "Save to cloud": the same upload as sharing (the sharer's own WorkDrive, resumable, one file at a time, the pill shows

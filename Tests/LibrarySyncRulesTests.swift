@@ -9,8 +9,8 @@ final class LibrarySyncRulesTests: XCTestCase {
         return r
     }
 
-    func testTheConfirmWordsMatchTheWeb() {
-        XCTAssertEqual(R.deleteMessage, "Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too.")
+    func testTheConfirmWordsDescribeRetainedCopies() {
+        XCTAssertEqual(R.deleteMessage, "Delete this session from the cloud? It moves to Recently deleted for 30 days. Copies on your Macs stay there.")
         XCTAssertEqual(R.workDriveFull, "WorkDrive is full")
     }
 
@@ -78,13 +78,21 @@ final class LibrarySyncRulesTests: XCTestCase {
         XCTAssertEqual(R.decode(R.encode(box) + "{\"cid\":\"3\",\"op\":\"tr").count, 2)
     }
 
-    func testOnlyRowsSeenTrashedMoveFolders() {
+    func testOnlyRowsSeenTrashedUnlinkFolders() {
         let folders = [R.FolderRef(path: "/seen", linkID: "t"), R.FolderRef(path: "/missing", linkID: "gone"), R.FolderRef(path: "/none", linkID: nil),
                        R.FolderRef(path: "/restored", linkID: "r"), R.FolderRef(path: "/busy", linkID: "t2")]
-        let go = R.foldersToTrash(seenTrashed: ["t", "r", "t2"], live: ["r"], folders: folders, busy: ["/busy"], signedIn: true)
+        let go = R.foldersToUnlink(seenTrashed: ["t", "r", "t2"], live: ["r"], folders: folders, busy: ["/busy"], signedIn: true)
         XCTAssertEqual(go.map(\.path), ["/seen"])
-        XCTAssertTrue(R.foldersToTrash(seenTrashed: ["t"], live: [], folders: folders, busy: [], signedIn: false).isEmpty)
-        XCTAssertTrue(R.foldersToTrash(seenTrashed: [], live: [], folders: folders, busy: [], signedIn: true).isEmpty)
+        XCTAssertTrue(R.foldersToUnlink(seenTrashed: ["t"], live: [], folders: folders, busy: [], signedIn: false).isEmpty)
+        XCTAssertTrue(R.foldersToUnlink(seenTrashed: [], live: [], folders: folders, busy: [], signedIn: true).isEmpty)
+    }
+
+    func testRestoredFolderRelinksOnlyAfterLiveRowAndPendingTrash() {
+        let link = LibraryLink(id: "s", key: "k", rev: 3)
+        XCTAssertNil(R.restoredLink(link, live: [], outbox: []))
+        XCTAssertNil(R.restoredLink(link, live: ["s"], outbox: [.init(cid: "c", op: .trash, id: "s")]))
+        XCTAssertEqual(R.restoredLink(link, live: ["s"], outbox: []), link)
+        XCTAssertNil(R.restoredLink(nil, live: ["s"], outbox: []))
     }
 
     func testHiddenCardAndPutBack() {

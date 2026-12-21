@@ -1757,6 +1757,14 @@ final class EditorViewModel: ObservableObject {
             // People sharing this session are told (small file only; docs/specs/workdrive-sharing.md W90).
             NotificationCenter.default.post(name: .takeVersionSaved, object: take, userInfo: ["id": version.id])
             errorMessage = nil
+            let noteKey = "editor.saveVersionUpgradeNoteDismissed"
+            if VersionRules.showSaveUpgradeNote(alreadyDismissed: UserDefaults.standard.bool(forKey: noteKey), saveSucceeded: true) {
+                let alert = NSAlert()
+                alert.messageText = VersionRules.saveUpgradeNote
+                alert.addButton(withTitle: "OK")
+                alert.runModal()
+                UserDefaults.standard.set(true, forKey: noteKey)
+            }
             exportMessage = versions.entries.first { $0.id == version.id }.map(VersionRules.savedMessage) ?? "Saved"
             return version
         } catch {

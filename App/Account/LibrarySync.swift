@@ -4,7 +4,7 @@
 //
 //  Phase C of one-truth (docs/specs/library-sync.md): the runtime of rename, delete everywhere, Recently deleted and the migration on this Mac.
 //  Writes go through `Application Support/Greenroom/library-outbox.jsonl` (replayed at launch, at sign-in and when the network returns); a
-//  refresh brings other Macs' renames into session.json and moves the folders of sessions the owner deleted to the Finder Trash. Every
+//  refresh brings other Macs' renames into session.json and unlinks folders of sessions deleted from the cloud. Every
 //  decision is in `LibrarySyncRules`.
 //
 import Foundation
@@ -87,6 +87,7 @@ final class LibrarySync: ObservableObject {
         if changed {
             await LibraryClient.shared.refresh()
             await LibraryClient.shared.refreshTrashed()
+            apply()
             NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
         }
     }
@@ -128,22 +129,18 @@ final class LibrarySync: ObservableObject {
 
     // MARK: Delete everywhere, Restore, Delete now
 
-    /// The one Delete: the account's row is trashed (through the outbox), then this Mac's folder goes to the Finder Trash, its place
-    /// remembered so Restore can put it back. Returns a sentence when the folder could not be moved.
+    /// Delete the cloud row through the outbox and keep the local folder. An unlinked local-only deletion still uses the Finder Trash.
     @discardableResult
     func deleteEverywhere(id: String, folder: URL?) -> String? {
         if let folder {
-            var memory = loadTrashMemory()
-            var result: NSURL?
-            do {
-                try FileManager.default.trashItem(at: folder, resultingItemURL: &result)
-                if !id.isEmpty { memory[id] = TrashMemory(original: folder.path, trashed: (result as URL?)?.path); saveTrashMemory(memory) }
-            } catch {
-                problem = "That could not be moved to the Trash."
-                return problem
+            if id.isEmpty {
+                do { try FileManager.default.trashItem(at: folder, resultingItemURL: nil) }
+                catch { problem = "That could not be moved to the Trash."; return problem }
+            } else {
+                guard unlink(folder, id: id) else { problem = "Couldn’t keep the local copy. Try again."; return problem }
             }
         }
-        guard !id.isEmpty else { NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil); return nil }   // no row: only the folder
+        guard !id.isEmpty else { NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil); return nil }
         LibraryClient.shared.hideLocally(id: id)
         enqueue(LibrarySyncRules.OutboxItem(cid: UUID().uuidString, op: .trash, id: id, title: nil, baseRev: nil))
         NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
@@ -154,6 +151,7 @@ final class LibrarySync: ObservableObject {
         enqueue(LibrarySyncRules.OutboxItem(cid: UUID().uuidString, op: .restore, id: id, title: nil, baseRev: nil))
         Task {
             await replay()
+            await sync()
             var memory = loadTrashMemory()
             if let m = memory[id],
                let move = LibrarySyncRules.putBack(trashedAt: m.trashed, originalPath: m.original, exists: { FileManager.default.fileExists(atPath: $0) }) {
@@ -190,11 +188,19 @@ final class LibrarySync: ObservableObject {
         apply()
     }
 
-    /// Other Macs' renames come into session.json; sessions the owner deleted elsewhere leave this Mac for the Trash.
+    /// Other Macs' renames come into session.json; cloud deletions leave local folders in place.
     private func apply() {
         let client = LibraryClient.shared
         guard client.loaded, client.listProblem == nil else { return }
         let all = folders
+        let live = Set(client.rows.filter(\.mine).map(\.id))
+        for folder in all {
+            var meta = SessionMetadata.load(in: folder)
+            if let link = LibrarySyncRules.restoredLink(meta.deletedCloudLink, live: live, outbox: outbox) {
+                meta.library = link; meta.deletedCloudLink = nil; meta.deletedFromCloud = nil; meta.localOnly = nil
+                meta.save(in: folder)
+            }
+        }
         let states = all.map { f -> LibrarySyncRules.FolderState in
             let m = SessionMetadata.load(in: f)
             return .init(path: f.path, link: m.library, title: m.title)
@@ -209,18 +215,24 @@ final class LibrarySync: ObservableObject {
         var busy = Set<String>()
         if let running = SessionLibrary.shared.folder { busy.insert(running.path) }
         let refs = states.map { LibrarySyncRules.FolderRef(path: $0.path, linkID: $0.link?.id) }
-        let go = LibrarySyncRules.foldersToTrash(seenTrashed: Set(client.trashed.map(\.id)), live: Set(client.rows.map(\.id)), folders: refs, busy: busy,
+        let go = LibrarySyncRules.foldersToUnlink(seenTrashed: Set(client.trashed.map(\.id)), live: Set(client.rows.map(\.id)), folders: refs, busy: busy,
                                                  signedIn: AccountStore.shared.isSignedIn)
         guard !go.isEmpty else { return }
-        var memory = loadTrashMemory()
-        for ref in go {
-            var result: NSURL?
-            if (try? FileManager.default.trashItem(at: URL(fileURLWithPath: ref.path), resultingItemURL: &result)) != nil, let id = ref.linkID {
-                memory[id] = TrashMemory(original: ref.path, trashed: (result as URL?)?.path)
-            }
-        }
-        saveTrashMemory(memory)
+        for ref in go { _ = unlink(URL(fileURLWithPath: ref.path), id: ref.linkID ?? "") }
         NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
+    }
+
+    @discardableResult
+    private func unlink(_ folder: URL, id: String) -> Bool {
+        let url = SessionMetadata.url(in: folder)
+        let metadataOnDisk = try? Data(contentsOf: url)
+        guard !FileManager.default.fileExists(atPath: url.path) || metadataOnDisk.flatMap({ try? JSONDecoder().decode(SessionMetadata.self, from: $0) }) != nil else { return false }
+        var metadata = SessionMetadata.load(in: folder)
+        metadata.deletedCloudLink = metadata.library ?? LibraryLink(id: id, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), rev: nil)
+        metadata.library = nil
+        metadata.localOnly = true
+        metadata.deletedFromCloud = true
+        return metadata.save(in: folder)
     }
 
     // MARK: Migration (once per install, signed in)

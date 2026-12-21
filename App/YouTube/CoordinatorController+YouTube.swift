@@ -46,6 +46,11 @@ extension CoordinatorController {
 
     /// At the end of launch: follow the Greenroom sign-in, and redraw views when the connection changes.
     func startYouTube() {
+        youtubeStore.legacyCredentials = { [weak self] in
+            guard let self else { return ("", "") }
+            self.loadSecretsIfNeeded()
+            return (self.youtubeClientID, self.youtubeClientSecret)
+        }
         youtubeStore.attach()
         youtubeStore.onConnected = { [weak self] in self?.retryYouTubeAfterConnect() }
         youtubeStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &youtubeBag)
@@ -65,7 +70,7 @@ extension CoordinatorController {
     var youtubeChannels: [YouTubeConnectedChannel] { youtubeStore.channels }
 
     /// A channel is connected to the account.
-    var youtubeConnected: Bool { youtubeStore.signedIn && !youtubeChannels.isEmpty }
+    var youtubeConnected: Bool { !youtubeChannels.isEmpty }
 
     /// The default channel: where uploads start and automatic uploads go.
     var youtubeDefaultChannel: YouTubeConnectedChannel? {
@@ -119,8 +124,8 @@ extension CoordinatorController {
         lastFinishedRecording = file
         if !phase.isSessionUp { presentFinishedSession() }
         guard youtubeUploadMode == .automatic else { return }
-        guard youtubeReadyToUpload else {
-            log("YouTube upload is on, but YouTube isn\u{2019}t connected to the Greenroom account \u{2014} the card after the meeting has Upload to YouTube.")
+        if YouTubeServerRules.warnAutomaticUpload(automatic: true, ready: youtubeReadyToUpload) {
+            ToastController.show("Automatic YouTube upload did not start", detail: "YouTube isn’t connected. Open Settings → Connections → YouTube.", kind: .failure, dismissAfter: nil, action: { [weak self] in Task { @MainActor in self?.openSettings(tab: "connections") } })
             return
         }
         guard let madeForKids = youtubeMadeForKids else {
@@ -380,6 +385,10 @@ extension CoordinatorController {
             return nil
         } catch {
             log("Couldn't rename on YouTube: \(error.localizedDescription)")
+            if let uploadError = error as? YouTubeUploader.UploadError, case .api(let status, _, _) = uploadError,
+               YouTubeLegacyVideoRules.needsStudio(channelID: upload.channelID, status: status) {
+                return YouTubeLegacyVideoRules.message
+            }
             let p = youtubeProblem(for: error, channel: channel)
             return "\(p.title). \(p.detail)"
         }
@@ -393,12 +402,16 @@ extension CoordinatorController {
     func deleteYouTubeVideo(_ upload: SessionMetadata.Upload, in folder: URL) async -> String? {
         guard let channel = youtubeChannel(for: upload.channelID) else { return YouTubeConnectionError.notConnected.localizedDescription }
         do {
-            try await YouTubeUploader.delete(videoID: upload.videoID, token: youtubeTokenProvider(channelID: channel.id))
+            try await YouTubeUploader.delete(videoID: upload.videoID, acceptNotFound: !(upload.channelID?.isEmpty ?? true), token: youtubeTokenProvider(channelID: channel.id))
             SessionMetadata.forgetUpload(videoID: upload.videoID, in: folder)
             log("Deleted from YouTube: \u{201C}\(upload.title)\u{201D} (\(upload.url)). The recording is still in Documents/Greenroom.")
             return nil
         } catch {
             log("Couldn't delete from YouTube: \(error.localizedDescription)")
+            if let uploadError = error as? YouTubeUploader.UploadError, case .api(let status, _, _) = uploadError,
+               YouTubeLegacyVideoRules.needsStudio(channelID: upload.channelID, status: status) {
+                return YouTubeLegacyVideoRules.message
+            }
             let p = youtubeProblem(for: error, channel: channel)
             return "\(p.title). \(p.detail)"
         }

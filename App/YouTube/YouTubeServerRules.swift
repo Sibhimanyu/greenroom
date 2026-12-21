@@ -164,6 +164,17 @@ enum YouTubeServerRules {
 
     // MARK: Moving off the old Mac-only sign-in
 
+    /// The 1.16 sign-in remains usable until the account has a channel.
+    static func legacyChannel(saved: YouTubeChannel?, tokenPresent: Bool, serverChannelCount: Int) -> YouTubeConnectedChannel? {
+        guard tokenPresent, serverChannelCount == 0, let saved else { return nil }
+        return YouTubeConnectedChannel(id: saved.id.isEmpty ? "legacy" : saved.id, name: saved.name, avatarURL: saved.avatarURL)
+    }
+    static func legacyClientIsShared(issuedBy: String?) -> Bool { issuedBy == "shared" }
+    static func warnAutomaticUpload(automatic: Bool, ready: Bool) -> Bool { automatic && !ready }
+    static func offerMove(signedIn: Bool, tokenPresent: Bool, serverChannelCount: Int?, offered: Bool) -> Bool {
+        signedIn && tokenPresent && serverChannelCount == 0 && !offered
+    }
+
     enum Migration: Equatable {
         case nothing
         /// Tell the person, once: the old sign-in is gone, connect again.
@@ -198,7 +209,7 @@ enum YouTubeServerRules {
         static let greenroomAppBroken = "Greenroom\u{2019}s YouTube connection isn\u{2019}t working right now. Try again later."
         static let removeOwnFirst = "Remove your own Google app first."
         static let notice = "YouTube is now shared with your Greenroom account on the web. Connect once more."
-        static let noAccountBuild = "YouTube is kept in your Greenroom account, which this build does not have."
+        static let noAccountBuild = "YouTube isn’t connected on this Mac."
         static let connectFailed = "Couldn\u{2019}t start the connection. Check the internet connection and try again."
         static let signInTitle = "Sign in to Greenroom"
         static let reconnectNote = "Needs to be connected again."

@@ -776,7 +776,7 @@ test('rename and delete: who may, the words, what a rename answer means, Recentl
   assert.equal(R.canRename({ mine: false, canEdit: false }), false);
   assert.equal(R.canDelete({ mine: true }), true);
   assert.equal(R.canDelete({ mine: false, canEdit: true }), false, 'only the owner deletes');
-  assert.match(R.DELETE_WORDS, /Recently deleted for 30 days.*on every Mac too/);
+  assert.match(R.DELETE_WORDS, /Recently deleted for 30 days.*Copies on your Macs stay there/);
   assert.deepEqual(R.renameOutcome(200, { title: 'A', rev: 2 }), { kind: 'ok', title: 'A', rev: 2 });
   const c = R.renameOutcome(409, { error: 'conflict', title: 'Theirs', rev: 3 });
   assert.equal(c.kind, 'conflict'); assert.equal(c.message, 'Renamed elsewhere to \u201cTheirs\u201d'); assert.equal(c.rev, 3);

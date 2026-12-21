@@ -85,6 +85,7 @@ struct SessionCardModel: Identifiable, Hashable {
     // know these; SessionsIndex reads them from the folder and merges them in
     // (SessionsIndex.enrich), so the defaults mean "not known yet".
     /// The folder holds a recording that could be shared.
+    var deletedFromCloud = false
     var hasVideo = false
     /// Clips plus notes: the marks drawn on the session's timeline.
     var momentCount = 0
@@ -142,8 +143,10 @@ enum SessionChips {
     static func chips(for card: SessionCardModel) -> [SessionChip] {
         var out: [SessionChip] = []
         let c = card.cloud
+        if card.deletedFromCloud { out.append(.init(id: "deletedCloud", text: "Deleted from the cloud · still on this Mac", symbol: nil, tone: .plain)) }
         if c.noRecording {
-            return [.init(id: "cloud", text: c.isLive ? "Live now" : "No recording", symbol: c.isLive ? "antenna.radiowaves.left.and.right" : "text.bubble", tone: .plain)]
+            out.append(.init(id: "cloud", text: c.isLive ? "Live now" : "No recording", symbol: c.isLive ? "antenna.radiowaves.left.and.right" : "text.bubble", tone: .plain))
+            return out
         }
         switch c.presence {
         case .uploading: out.append(.init(id: "cloud", text: "Uploading \(Int(min(max(c.uploading ?? 0, 0), 1) * 100))%", symbol: c.symbol, tone: .amber))

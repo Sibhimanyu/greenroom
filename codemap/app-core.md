@@ -174,3 +174,7 @@ Library sync (Phase C, `docs/specs/session-ledger.md` L25): `App/Account/Library
 - Microphone (R98.1): one choice, `CoordinatorController.micDeviceUID` (`didSet` tells the recorder, Zoom while starting or live via `MeetingMicRules`, and remakes the shared-sound route). The meeting toolbar's mic menu goes through `pickMeetingMicrophone`, never straight to Zoom. Pure rules: `App/Recording/MeetingMicRules.swift`.
 
 - **Stage mode (`MeetingMode.stage`).** A Record-style mode: every check that means "Record" on a `MeetingMode` uses `MeetingMode.isRecordStyle` (or `case .record, .stage`); `startMode`/`syncSessionMode` map it to the Record flow and `.record`. The Presentation source is described in `codemap/stage.md`.
+
+Own-app key sharing consent is per service, remembered by `ConnectionsStore` and changeable in Settings > Connections; `ConnectionsRules` gates every push. See upgrade-from-1-16 U2.
+
+The 1.16 YouTube desktop token remains usable via `YouTubeConnectionStore` and its old Google desktop client until an account channel is connected (upgrade-from-1-16 U1).

@@ -368,6 +368,11 @@ enum VersionScan {
 // MARK: - Decisions
 
 enum VersionRules {
+    static let saveUpgradeNote = "Save now keeps a version. Export makes the video file."
+    static func showSaveUpgradeNote(alreadyDismissed: Bool, saveSucceeded: Bool) -> Bool {
+        saveSucceeded && !alreadyDismissed
+    }
+
     /// The version Watch plays when nobody picked one: the newest that can be opened and is not deleted. Nil: the original.
     static func latest(_ entries: [VersionEntry]) -> VersionEntry? {
         entries.last { $0.isReadable && !$0.isDeleted }

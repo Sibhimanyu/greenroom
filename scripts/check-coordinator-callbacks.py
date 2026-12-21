@@ -22,6 +22,7 @@ import re, sys, pathlib
 MAIN_ONLY = {
     "retry": "JobCenter is @MainActor and calls a job's Controls closures only from its own methods (Try again, a network return)",
     "onConnected": "YouTubeConnectionStore is @MainActor and fires it from refresh(), on main",
+    "legacyCredentials": "YouTubeConnectionStore and its token lookup are @MainActor; the provider is @MainActor too",
     "start": "JobCenter is @MainActor and calls a job's start closure only from schedule(), on main",
     "onSelfViewPlaced": "LayoutEngine is @MainActor and fires it from placeRecordWindows, a main-thread placing pass",
     "logEvents": "QuestionsService is @MainActor and calls it from its own methods (the one place its list is replaced)",

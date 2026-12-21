@@ -364,8 +364,6 @@ final class SourceScanTests: XCTestCase {
                       "nothing to act on (undo, redo, clear, find next, reset): the greyed state is the whole message"),
             Allowance("App/UI/ShortcutsSettingsTab.swift", ".disabled(store.bindings.entries.isEmpty)",
                       "nothing to act on (undo, redo, clear, find next, reset): the greyed state is the whole message"),
-            Allowance("App/UI/YouTubeUploadSheet.swift", ".disabled(signingIn)",
-                      "busy for a moment, with visible progress; nothing is missing"),
             Allowance("App/UI/AnalysisProgressViews.swift", ".disabled(progress.isStopping)",
                       "busy for a moment, with visible progress; nothing is missing"),
             Allowance("App/Browser/BrowserWindow.swift", ".disabled(!tab.canGoBack)",

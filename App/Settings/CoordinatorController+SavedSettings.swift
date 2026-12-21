@@ -9,7 +9,7 @@
 //  Adding a setting: declare it in SavedSettings (key, default, file role), add
 //  `@Published var x = SavedSettings.x.load(from: .standard)` to the coordinator, and one line here.
 //
-//  Not bound, and why: `youtubeUsesOwnApp` (a Bool property over a setting that may be absent),
+//  Not bound, and why: `youtubeChannels` (the old sign-in's ids, only read by the clean-up),
 //  `speakerTileShortcutEnabled` (not published), `camera2UID`, `cameraArrangement` (both saved by `CameraSetup`) and `shotLibrary`
 //  (saved in another shape than they are held), the three Keychain secrets and the camera look.
 //
@@ -39,8 +39,6 @@ extension CoordinatorController {
         .bind(SavedSettings.youtubePrivacy, \.youtubePrivacy, \.$youtubePrivacy),
         .bind(SavedSettings.youtubeClientID, \.youtubeClientID, \.$youtubeClientID),
         .bind(SavedSettings.youtubeMadeForKids, \.youtubeMadeForKids, \.$youtubeMadeForKids),
-        .bind(SavedSettings.youtubeChannel, \.youtubeChannel, \.$youtubeChannel),
-        .bind(SavedSettings.youtubeChannels, \.youtubeChannels, \.$youtubeChannels),
         .bind(SavedSettings.youtubeDefaultChannelID, \.youtubeDefaultChannelID, \.$youtubeDefaultChannelID),
         .bind(SavedSettings.screenCaptureDisplayUUID, \.screenCaptureDisplayUUID, \.$screenCaptureDisplayUUID),
         .bind(SavedSettings.autoRecordOnStart, \.autoRecordOnStart, \.$autoRecordOnStart),

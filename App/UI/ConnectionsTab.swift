@@ -39,19 +39,21 @@ struct ConnectionsTab: View {
     private func ready(_ s: R.Service) -> Bool {
         switch s {
         case .zoom: return coordinator.zoomRouteChoice.tone == .good
-        case .youtube: return !coordinator.youtubeChannelsHere.isEmpty
+        case .youtube: return signedIn && coordinator.youtubePage.readyToUpload
         case .workdrive: return share.isConnected
         }
     }
 
     private var items: [ConnectorRowItem] {
-        R.listed(accountAvailable: accountAvailable).map { ConnectorRowItem(service: $0, state: workDriveAware($0)) }
+        R.listed(accountAvailable: accountAvailable).map { ConnectorRowItem(service: $0, state: accountHeld($0)) }
     }
 
-    /// WorkDrive is held by the account: with nobody signed in it is "Set up needed" (sign in first), never "On this Mac only".
-    private func workDriveAware(_ s: R.Service) -> R.ConnectorState {
-        s == .workdrive && !signedIn ? .setUpNeeded : state(s)
+    /// WorkDrive and YouTube are held by the account: with nobody signed in they are "Set up needed" (sign in first),
+    /// never "On this Mac only".
+    private func accountHeld(_ s: R.Service) -> R.ConnectorState {
+        (s == .workdrive || s == .youtube) && !signedIn ? .setUpNeeded : state(s)
     }
+    private var youtubeAware: R.ConnectorState { accountHeld(.youtube) }
 
     var body: some View {
         ConnectionsShell(items: items,
@@ -97,13 +99,12 @@ struct ConnectionsTab: View {
     }
 
     private var youtubeHeader: AnyView {
-        let rows = coordinator.youtubeChannelsHere
-        return AnyView(ConnectorHeader(service: .youtube, state: state(.youtube),
-                                       line: R.channelsLine(count: rows.count, firstName: rows.first?.name)) { EmptyView() })
+        let page = coordinator.youtubePage
+        return AnyView(ConnectorHeader(service: .youtube, state: youtubeAware, line: page.status) { EmptyView() })
     }
 
     private var workDriveHeader: AnyView {
-        AnyView(ConnectorHeader(service: .workdrive, state: workDriveAware(.workdrive), line: WorkDriveConnectorPage.line(share, signedIn: signedIn)) {
+        AnyView(ConnectorHeader(service: .workdrive, state: accountHeld(.workdrive), line: WorkDriveConnectorPage.line(share, signedIn: signedIn)) {
             WorkDriveConnectorPage.primary(share, signedIn: signedIn)
         })
     }

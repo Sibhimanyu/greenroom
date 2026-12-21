@@ -100,6 +100,8 @@ final class ConnectionsRulesTests: XCTestCase {
         XCTAssertEqual(cards[0].state, .setUpNeeded)
         XCTAssertTrue(cards[0].line.contains("coming soon"))
         XCTAssertEqual(cards[1].primary, "Connect YouTube")
+        XCTAssertEqual(cards[1].primaryReason, "Sign in to Greenroom first.", "YouTube is held by the account")
+        XCTAssertEqual(cards[1].state, .setUpNeeded)
         XCTAssertEqual(cards[2].primaryReason, "Sign in to Greenroom first.")
         f.signedIn = true; f.zoomReady = true; f.zoomLine = "Your own Zoom apps are ready"; f.youtubeChannels = 2; f.workDriveReady = true
         cards = R.guideCards(f)

@@ -25,9 +25,11 @@ grep -q AdvancedDisclosure "$STAGE/AdvancedDisclosure.swift" || { echo "render: 
 { echo "import Foundation"
   awk '/^\/\/\/ The upload sheet.s starting values/{p=1} /^\/\/\/ An upload that did not go through/{exit} p{print}' App/YouTube/CoordinatorController+YouTube.swift
 } > "$STAGE/YouTubeTypes.swift"
+# The "faded, with a reason" modifier is AppKit-popover bound: a stand-in that fades the same way.
+printf 'import SwiftUI\nextension View { func unavailable(because reason: String?, shortcut: KeyboardShortcut? = nil) -> some View { self.opacity(reason == nil ? 1 : 0.45).help(reason ?? "") } }\n' > "$STAGE/UnavailableStub.swift"
 render youtube-render youtube-main.swift "$STAGE/YouTubeSettingsTab.swift" "$STAGE/YouTubeUploadSheet.swift" \
-  "$STAGE/AdvancedDisclosure.swift" "$STAGE/YouTubeTypes.swift" "$STAGE/Brand.swift" \
+  "$STAGE/AdvancedDisclosure.swift" "$STAGE/YouTubeTypes.swift" "$STAGE/Brand.swift" "$STAGE/UnavailableStub.swift" \
   App/UI/SettingsKit.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift App/UI/Tiles.swift App/UI/TileAppearance.swift App/UI/Glass.swift \
-  App/UI/YouTubeAccountViews.swift App/YouTube/YouTubeAccountChoiceRules.swift \
-  App/YouTube/YouTubeOAuth.swift App/YouTube/YouTubeRouteRules.swift App/YouTube/YouTubeUploadRules.swift App/YouTube/YouTubeErrorRules.swift
+  App/UI/YouTubeAccountViews.swift App/YouTube/YouTubeServerRules.swift \
+  App/YouTube/YouTubeUploadRules.swift App/YouTube/YouTubeErrorRules.swift
 finish

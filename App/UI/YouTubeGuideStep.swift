@@ -6,37 +6,36 @@
 //  guided step in the Zoom step's language (owner, 2026-11-26): two cards,
 //  one open at a time, each with its state in its header.
 //
-//  1. Your YouTube account: the same choice as Settings -> Connections -> YouTube (the
-//     shared `YouTubeAppChoiceRow`, not a copy). Greenroom's Google app: Sign
-//     in with Google or the signed-in account. Your own Google app: Open
-//     Google Cloud and its numbered steps, the Client ID and Secret, then Sign
-//     in. These fields live here and only here; Settings opens this card at
-//     the own-app part (`YouTubeGuideSpot.ownApp`).
+//  1. Your YouTube account: the account's YouTube connection, held by the Greenroom server (the shared
+//     `YouTubeConnectionView`, not a copy): Sign in to Greenroom, then Connect YouTube. Below it, "Use your own Google
+//     app": Open Google Cloud and its numbered steps, then the Client ID and Secret, which are saved to the account. These
+//     fields live here and only here; Settings opens this card at the own-app part (`YouTubeGuideSpot.ownApp`).
 //  2. After each recording: Ask / Upload automatically / Do nothing, one
 //     plain line, and for Upload automatically the Made for Kids answer and
 //     the §9.1 line.
 //
 //  Then one quiet footnote about Upload in YouTube Studio. A sign-out's
 //  result is a toast, never a line here. States and words come from
-//  `YouTubeGuideFlowRules` and `YouTubeAccountRules`. Plain values, bindings
+//  `YouTubeGuideFlowRules` and `YouTubeServerRules`. Plain values, bindings
 //  and closures only, so it renders off screen (scripts/render/youtube-guide.sh).
 //  OnboardingView feeds it.
 //
 import SwiftUI
 
 struct YouTubeGuideStep: View {
-    @Binding var usesOwnApp: Bool
     @Binding var clientID: String
     @Binding var clientSecret: String
     @Binding var uploadMode: YouTubeUploadMode
     @Binding var madeForKids: Bool?
-    /// The sign-in, the stored token's app and the fields, for `YouTubeAccountRules`.
-    let account: YouTubeAccountFacts
-    var channel: YouTubeChannel? = nil
-    /// A failed sign-in's words, or nil.
-    var problem: String? = nil
+    /// The account's connection, for `YouTubeServerRules`.
+    let page: YouTubeServerRules.Page
+    /// A connect that did not start, in words.
+    var message: String? = nil
     var signIn: () -> Void = {}
-    var signOut: () -> Void = {}
+    var connect: () -> Void = {}
+    var makeDefault: (String) -> Void = { _ in }
+    var disconnect: (String) -> Void = { _ in }
+    var removeOwnApp: () -> Void = {}
     /// Where a deep link asked the step to open; cleared once used.
     @Binding var jump: YouTubeGuideSpot?
     /// Starts with this card open; for the off-screen render only.
@@ -49,14 +48,8 @@ struct YouTubeGuideStep: View {
 
     static let topID = "youtubeStepTop"
 
-    private func choice(_ option: YouTubeAppOption) -> YouTubeAccountChoice {
-        var f = account
-        f.route.prefersOwnApp = option.prefersOwnApp
-        return YouTubeAccountRules.choice(f)
-    }
-    private var current: YouTubeAccountChoice { choice(YouTubeAppOption(prefersOwnApp: usesOwnApp)) }
     private var flow: YouTubeGuideFlow {
-        YouTubeGuideFlowRules.flow(account: current, mode: uploadMode, madeForKids: madeForKids)
+        YouTubeGuideFlowRules.flow(account: page, mode: uploadMode, madeForKids: madeForKids)
     }
     private var openCard: YouTubeGuideCard? { chosenSet ? chosen : (initiallyOpen ?? flow.open) }
     private var anim: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
@@ -200,19 +193,20 @@ struct YouTubeGuideStep: View {
 
     private var accountCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            YouTubeAppChoiceRow(usesOwnApp: $usesOwnApp)
-            Collapsible(hidden: usesOwnApp) {
-                accountLine(choice(.greenroom))
-            }
-            Collapsible(hidden: !usesOwnApp) {
-                ownApp
-            }
+            YouTubeConnectionView(page: page, message: message, signIn: signIn, connect: connect,
+                                  makeDefault: makeDefault, reconnect: connect, disconnect: disconnect,
+                                  removeOwnApp: removeOwnApp, setUpOwnApp: {})
+            Divider()
+            ownApp
         }
     }
 
     private var ownApp: some View {
-        let c = choice(.own)
-        return VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Use your own Google app").font(.callout.weight(.semibold))
+            Text("For when Greenroom\u{2019}s Google app has reached Google\u{2019}s 100-person limit, or to have your own daily upload limit.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
                 Link(destination: YouTubeCloudGuide.url) {
                     Label(YouTubeCloudGuide.linkTitle, systemImage: "arrow.up.right")
@@ -248,15 +242,7 @@ struct YouTubeGuideStep: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Divider()
-            accountLine(c)
         }
-    }
-
-    private func accountLine(_ c: YouTubeAccountChoice) -> some View {
-        YouTubeAccountLine(choice: c, avatarURL: channel?.avatarURL,
-                           problem: c.selected == current.selected ? problem : nil,
-                           signIn: signIn, signOut: signOut)
     }
 
     // MARK: 2 · After each recording

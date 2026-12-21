@@ -341,16 +341,15 @@ enum SavedSettings {
     static let youtubeUploadMode = SavedSetting<YouTubeUploadMode>.choice(key: "youtubeUploadMode", default: YouTubeUploadMode.off, file: .travels("youtubeUploadMode", raw: \.youtubeUploadMode))
     static let youtubePrivacy = SavedSetting<String>.string(key: "youtubePrivacy", default: "unlisted", file: .travels("youtubePrivacy", \.youtubePrivacy))
     static let youtubeClientID = SavedSetting<String>.string(key: "youtubeClientID", default: "", file: .travels("youtubeClientID", \.youtubeClientID))
-    /// Absent until chosen; `YouTubeRouteRules.initialPrefersOwnApp` decides what absent means.
-    static let youtubeUsesOwnApp = SavedSetting<Bool?>.optionalBool(key: "youtubeUsesOwnApp", file: .excluded("Picks between Greenroom's Google app and the pasted one for this Mac's sign-in; the sign-in does not travel, so neither does the choice."), catalogDefault: .derived("your own Google app when one was pasted before, else Greenroom's"))
     static let youtubeMadeForKids = SavedSetting<Bool?>.optionalBool(key: "youtubeMadeForKids", file: .excluded("An answer the person gives about their own videos, on their own Mac."))
-    static let youtubeChannel = SavedSetting<YouTubeChannel?>.optionalJSON(key: "youtubeChannel", other: YouTubeChannel(name: "A", avatarURL: nil), file: .excluded("The signed-in account's channel name and picture; each Mac signs in itself."))
-    static let youtubeChannels = SavedSetting<[YouTubeConnectedChannel]>.json(
-        key: "youtubeChannels", default: [YouTubeConnectedChannel](),
-        other: [YouTubeConnectedChannel(id: "UC1", name: "A", avatarURL: nil, app: .shared)],
-        file: .excluded("The channels this Mac is signed in to (names and pictures; the tokens are in the Keychain); each Mac signs in itself."))
+    /// The channels the old Mac-only sign-in knew (ids only are read): where its Keychain tokens are found, to revoke them
+    /// once the account holds a channel (YouTubeServerRules.migration). Nothing writes it any more.
+    static let youtubeChannels = SavedSetting<[YouTubeLegacyChannel]>.json(
+        key: "youtubeChannels", default: [YouTubeLegacyChannel](),
+        other: [YouTubeLegacyChannel(id: "UC1")],
+        file: .excluded("The channels this Mac was signed in to before YouTube moved to the Greenroom account; kept only to clean up the old sign-in."))
     static let youtubeDefaultChannelID = SavedSetting<String>.string(key: "youtubeDefaultChannelID", default: "",
-        file: .excluded("Which signed-in channel uploads start on; it goes with the sign-ins."))
+        file: .excluded("Which channel uploads start on; it follows the channels of this Mac's account."))
 
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
@@ -366,7 +365,7 @@ enum SavedSettings {
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,
         cuesUseWhisper.info, cuesLocaleIdentifier.info,
-        youtubeUploadMode.info, youtubePrivacy.info, youtubeClientID.info, youtubeUsesOwnApp.info,
-        youtubeMadeForKids.info, youtubeChannel.info, youtubeChannels.info, youtubeDefaultChannelID.info,
+        youtubeUploadMode.info, youtubePrivacy.info, youtubeClientID.info,
+        youtubeMadeForKids.info, youtubeChannels.info, youtubeDefaultChannelID.info,
     ]
 }

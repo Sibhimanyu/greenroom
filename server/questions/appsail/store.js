@@ -310,6 +310,20 @@ function makeStore(t) {
         try { await t.table(table).deleteRow(id); } catch (e) { throw libError(e); }
       },
     },
+    // The audience's side of a session, for good (library purge): its Question rows (keyed by the audience code, session_code), their QVote rows
+    // and the QReaction buckets. A table not made yet is skipped. Never touches the QSession row (the nightly cleanup takes that when it expires).
+    async deleteQuestions(code) {
+      for (;;) {
+        const qs = await t.scan('Question', `session_code = '${code}'`, { select: 'ROWID', max: 100, retry: true });
+        if (!qs || !qs.length) break;
+        const ids = qs.map((x) => String(x.ROWID)).filter((i) => /^[0-9]{1,24}$/.test(i));
+        if (!ids.length) break;
+        await t.removeWhere('QVote', `question_id IN (${ids.map((i) => `'${i}'`).join(', ')})`, { retry: true });
+        for (const id of ids) await t.remove('Question', id, { retry: true });
+        if (qs.length < 100) break;
+      }
+      await t.removeWhere('QReaction', `code = '${code}'`, { retry: true });
+    },
     async deleteCrewRecords(code) {
       for (const table of ['CrewNote', 'CrewMessage']) await t.removeWhere(table, `code = '${code}'`);
     },

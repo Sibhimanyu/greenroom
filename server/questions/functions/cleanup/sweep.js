@@ -9,7 +9,7 @@ async function deleteAll(del, table, ids) {
   for (const part of R.chunk(ids)) await del(table, part);
 }
 
-// Returns { sessions, questions, votes, crewNotes, crewMessages, stopped }. `stopped` is true when time ran short (the rest is for the next run).
+// Returns { sessions, questions, votes, crewNotes, crewMessages, reactions, stopped }. `stopped` is true when time ran short (the rest is for the next run).
 // Sessions saved in a library are skipped (their rows stay, and the next page of the query starts after them).
 async function sweep({ run, del, now, remainingMs = () => Infinity }) {
   const keptCache = new Map();
@@ -22,7 +22,7 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
     return keptCache.get(code);
   };
   let offset = 0;
-  const done = { sessions: 0, questions: 0, votes: 0, crewNotes: 0, crewMessages: 0, stopped: false };
+  const done = { sessions: 0, questions: 0, votes: 0, crewNotes: 0, crewMessages: 0, reactions: 0, stopped: false };
   for (;;) {
     if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
     const sessions = rowsOf(await run(R.expiredSessionsQuery(now, R.BATCH, offset)), 'QSession').filter((s) => R.isCode(String(s.code)));
@@ -50,7 +50,7 @@ async function sweep({ run, del, now, remainingMs = () => Infinity }) {
           try { ids = rowsOf(await run(R.crewRowsQuery(table, String(s.code))), table).map((x) => String(x.ROWID)); } catch (e) { if (R.isMissingTable(e)) break; throw e; }
           if (!ids.length) break;
           await deleteAll(del, table, ids);
-          done[table === 'CrewNote' ? 'crewNotes' : 'crewMessages'] += ids.length;
+          done[table === 'CrewNote' ? 'crewNotes' : table === 'QReaction' ? 'reactions' : 'crewMessages'] += ids.length;
         }
       }
       // The session ledger's rows go with their session too; they are keyed by the session (its ROWID in base 36), not by the room code.

@@ -189,7 +189,7 @@ enum LiveTruthRules {
         }
         let decoded = SectionRules.decode(ledgerText: mirrorText)
         for e in decoded.events where e.takeNo == takeNo && e.kind == "section.start" { consider(e.takeMs, e.eid, deleted: e.deleted) }
-        for item in outbox where item.kind == "section.start" && item.takeNo == takeNo {
+        for item in outbox where item.kind == "section.start" && item.takeNo == takeNo && item.queued != true {
             guard let eid = item.eid else { continue }
             consider(item.takeMs ?? 0, eid, deleted: item.deleted == true)
         }

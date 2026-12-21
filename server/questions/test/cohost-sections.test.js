@@ -148,14 +148,68 @@ test('SC7: a moderator cannot, nobody unknown can, a bad body is refused, a retr
   assert.strictEqual(stored(c).filter((e) => e.kind === 'section.start').length, 1);
 });
 
-test('SC8 (live-truth.md LT13): a section starts only while recording; nothing is held any more (409 not_recording)', async () => {
+test('SC26: a section started while nothing records is queued (held), not refused; the crew and the Mac see the same record', async () => {
   const c = await setup();
   const op = await joined(c, 'Ana');
   const r = await section(c, op, { cid: 's1', name: 'Warm up' }, { now: 5000 });
-  assert.strictEqual(r.status, 409);
-  assert.strictEqual(r.body.error, 'not_recording');
-  assert.deepStrictEqual(resolved(c), []);
-  assert.strictEqual(stored(c).filter((e) => e.kind.startsWith('section')).length, 0, 'nothing written');
+  assert.strictEqual(r.status, 201);
+  assert.strictEqual(r.body.held, true);
+  assert.strictEqual(r.body.section.held, true);
+  assert.strictEqual(r.body.section.name, 'Warm up');
+  assert.strictEqual(r.body.section.startMs, null);
+  assert.strictEqual(r.body.section.source, 'manual');
+  assert.deepStrictEqual(resolved(c), [], 'no time yet: not a resolved section');
+  assert.strictEqual(SR.pendingQueued(stored(c)).eid, r.body.section.id);
+  // the Mac asks the same way (its own button before recording) and replaces the web's queue
+  const m = await macEvent(c, { cid: 'm1', kind: 'section.start', data: { name: 'From the Mac', source: 'manual' } }, { now: 6000 });
+  assert.strictEqual(m.status, 201);
+  assert.strictEqual(m.body.event.id, r.body.section.id, 'the same section, a newer version');
+  assert.strictEqual(m.body.event.ver, 2);
+  assert.strictEqual(m.body.event.held, true);
+  assert.strictEqual(SR.pendingQueued(stored(c)).data.name, 'From the Mac');
+  assert.strictEqual(stored(c).filter((e) => e.kind.startsWith('section') && e.ver === 1).length, 1, 'one queue, never two');
+});
+
+test('SC26: a queue made by retry is not made twice, and an automatic section is still refused with nothing recording', async () => {
+  const c = await setup();
+  const op = await joined(c, 'Ana');
+  await section(c, op, { cid: 's1', name: 'Once' }, { now: 5000 });
+  const again = await section(c, op, { cid: 's1', name: 'Once' }, { now: 5100 });
+  assert.strictEqual(again.status, 200);
+  assert.strictEqual(again.body.duplicate, true);
+  const auto = await macEvent(c, { cid: 'a1', kind: 'section.start', data: { name: 'Asha', source: 'auto' } }, { now: 5200 });
+  assert.strictEqual(auto.status, 409);
+  assert.strictEqual(auto.body.error, 'not_recording');
+});
+
+test('SC26: the queued section becomes the first section of the take the moment recording starts (take_ms 0), and the opening is not doubled', async () => {
+  const c = await setup();
+  const op = await joined(c, 'Ana');
+  const q = await section(c, op, { cid: 's1', name: 'Welcome', slot: 2 }, { now: 5000 });
+  assert.strictEqual((await macEvent(c, { cid: 'r1', kind: 'rec.start', take_no: 1 }, { now: 10000 })).status, 201);
+  const ev = stored(c).filter((e) => e.eid === q.body.section.id).sort((x, y) => x.ver - y.ver);
+  assert.strictEqual(ev.length, 2);
+  assert.strictEqual(ev[1].take_ms, 0);
+  assert.strictEqual(ev[1].take_no, 1);
+  assert.strictEqual(ev[1].data.held, false);
+  assert.strictEqual(ev[1].data.name, 'Welcome');
+  assert.strictEqual(SR.pendingQueued(stored(c)), null, 'the queue is empty again');
+  // the Mac's own opening of the take (auto, at 0) loses to the person's section
+  await macEvent(c, { cid: 'm1', kind: 'section.start', take_ms: 0, take_no: 1, data: { name: 'Part 1', source: 'auto' } }, { now: 10100 });
+  const r = resolved(c, 60000);
+  assert.deepStrictEqual(r.map((x) => [x.name, x.takeNo, x.startMs, x.source]), [['Welcome', 1, 0, 'manual']]);
+});
+
+test('SC26: between takes a queue opens the next take; with no take after it, it never becomes a section (the session ended unrecorded)', async () => {
+  const c = await setup();
+  const op = await joined(c, 'Ana');
+  await macEvent(c, { cid: 'r1', kind: 'rec.start', take_no: 1 }, { now: 10000 });
+  await macEvent(c, { cid: 'r2', kind: 'rec.stop', take_no: 1, take_ms: 20000 }, { now: 30000 });
+  const q = await section(c, op, { cid: 's1', name: 'Q and A' }, { now: 31000 });
+  assert.strictEqual(q.body.held, true);
+  assert.deepStrictEqual(resolved(c, 20000).map((x) => x.name), [], 'unrecorded: nothing');
+  await macEvent(c, { cid: 'r3', kind: 'rec.start', take_no: 2 }, { now: 40000 });
+  assert.deepStrictEqual(resolved(c, 20000).map((x) => [x.name, x.takeNo, x.startMs]), [['Q and A', 2, 0]]);
 });
 
 test('SC2: the Mac sends section.start, edit and assign; fields left out keep their value; a bad one is refused', async () => {

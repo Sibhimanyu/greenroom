@@ -196,6 +196,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       await writeSection(room, store, { id: 'mac', name: hostActor(room).name, role: 'host' }, { cid: 'close-' + c.eid + '-' + c.end_ms, kind: 'section.edit', eid: c.eid, take_ms: null, take_no: null, end_ms: c.end_ms, deleted: false, data: { closedAtStop: true } }, now).catch(() => {});
     }
   }
+  // The queued section (started while nothing recorded) becomes the first section of the take that just began: take_ms 0, no longer held. True when there was one.
+  async function consumeQueuedSection(room, takeNo, now) {
+    const store = room.store;
+    await ledger.refresh(room.key, store).catch(() => {});
+    const q = SR.pendingQueued(ledger.all(room.key));
+    if (!q || takeNo == null) return false;
+    const w = await writeSection(room, store, { id: 'mac', name: hostActor(room).name, role: 'host' }, { cid: 'queued-' + q.eid + '-' + takeNo, kind: 'section.edit', eid: q.eid, take_ms: 0, take_no: takeNo, end_ms: undefined, deleted: false, data: {} }, now).catch(() => null);
+    return !!(w && !w.status);
+  }
   // The auto section a take opens with (named for the on-air presenter, else "Part N"); deduped by take number.
   async function writeAutoSection(room, takeNo, now) {
     if (!liveTruth) return;
@@ -436,7 +445,19 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (SR.foldSections(all).filter((e) => !e.deleted).length >= MAX_SECTIONS) return err(413, 'This session has reached ' + MAX_SECTIONS + ' sections.');
         // A section starts only while recording (live-truth.md LT13): the stamp comes from the ledger's rec events, or from the Mac's own (take_ms, take_no).
         const stamp = v.take_ms != null && v.take_no != null ? { take_ms: v.take_ms, take_no: v.take_no } : LV.stamp(recs, now);
-        if (!stamp) return out(409, LV.gateBody(gateOf(room, key) || { phase: 'between' }));
+        if (!stamp) {
+          // Nothing records (presection rule, sections.md SC26): a section a person starts is QUEUED. One queue per session: a newer one is a new version of the same eid.
+          // It becomes the take's first section at the next rec.start (consumeQueuedSection). An automatic one is still refused: the opening of the next take covers it.
+          if ((v.data.source || 'manual') !== 'manual') return out(409, LV.gateBody(gateOf(room, key) || { phase: 'between' }));
+          const queued = SR.pendingQueued(all);
+          const qdata = { ...v.data, name: v.data.name || SR.defaultName(SR.resolveSections(all, recs, null)), source: 'manual', held: true };
+          const qev = queued
+            ? SR.newEvent({ eid: queued.eid, kind: 'section.edit', cid: v.cid, by: whoOf(actor), at: now, data: qdata })
+            : SR.newEvent({ eid: 's' + hex(4), kind: 'section.start', cid: v.cid, by: whoOf(actor), at: now, data: qdata });
+          let qdone;
+          try { qdone = await ledger.commit(key, store, qev); } catch (_) { return err(503, SAVE_FAILED); }
+          return { record: L.recordFromEvent(qdone.event), held: true, ...(qdone.memory ? { memory: true } : {}) };
+        }
         const dupOpening = LV.openingDuplicate({ events: all, takeNo: stamp.take_no, take_ms: stamp.take_ms, source: v.data.source || 'manual', name: v.data.name });
         if (dupOpening) {
           // The Mac's own opening of a take whose opening the server already made: the same section, with the Mac's name (deduped by take_no).
@@ -900,7 +921,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (r.status) return r;
           const answer = out(r.duplicate ? 200 : 201, { event: L.recordFromEvent(r.event), takeNo: r.event.take_no, ...(r.duplicate ? { duplicate: true } : {}), ...(r.memory ? { stored: 'memory' } : {}) });
           if (!r.duplicate) {
-            if (v.kind === 'rec.start') await writeAutoSection(room, r.event.take_no, now);
+            if (v.kind === 'rec.start') { if (!(await consumeQueuedSection(room, r.event.take_no, now))) await writeAutoSection(room, r.event.take_no, now); }
             if (v.kind === 'rec.stop') await closeSectionsAfterStop(room, now);
           }
           return answer;

@@ -15,8 +15,10 @@ struct SectionConsoleState: Equatable {
     var since: Int?
     /// The presenters in the room, for one-click names (slot, name).
     var presenters: [SectionRules.Presenter] = []
-    /// A take is running (the button says what happens when it is not).
+    /// A take is running. Not recording: the button queues a section that opens the recording (sections.md SC26).
     var recording = true
+    /// The queued section's name (asked for here or on the crew page), while not recording.
+    var queued: String?
     var autoStart = true
 }
 
@@ -24,18 +26,18 @@ enum SectionConsoleRules {
     static let heading = "Sections"
     static let intro = "Split the recording into parts, like chapters. Each part can be shared on its own."
     static let buttonTitle = "Start new section"
-    static let needsRecording = "Start recording to begin a section."
     static let buttonHelp = "Start a new section of the recording now (N). Name it, or leave it for \u{201C}Section 2\u{201D}."
+    static let queueHelp = "Name the section the recording opens with (N). It starts when recording starts. Asking again replaces it."
     static let namePrompt = "Name (optional)"
     static let startTitle = "Start section"
     static let presentersLabel = "Presenters"
 
-    /// The button is live only while recording; before that the card says why.
-    static func buttonEnabled(_ s: SectionConsoleState) -> Bool { s.recording }
+    /// The button is live before recording too: it queues the section (SC26), the same as on the crew page.
+    static func buttonEnabled(_ s: SectionConsoleState) -> Bool { true }
 
-    /// "Now: Section 2 \u{00B7} from 12:04", or the reason the button is off.
+    /// "Now: Section 2 \u{00B7} from 12:04"; before recording the queued name (the crew page's words), else what the button does.
     static func line(_ s: SectionConsoleState) -> String {
-        if !s.recording { return needsRecording }
+        if !s.recording { return s.queued.map { SectionRules.queuedLine($0) } ?? SectionRules.queueHint }
         let since = s.since.map { SectionRules.clock(ms: $0) }
         return SectionRules.nowLine(s.now, since: since) ?? "No section yet."
     }
@@ -76,10 +78,10 @@ struct SectionStartCard: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("n", modifiers: [])
-            .unavailable(because: enabled ? nil : SectionConsoleRules.needsRecording)
-            .help(enabled ? SectionConsoleRules.buttonHelp : SectionConsoleRules.needsRecording)
+            .unavailable(because: enabled ? nil : SectionConsoleRules.queueHelp)
+            .help(state.recording ? SectionConsoleRules.buttonHelp : SectionConsoleRules.queueHelp)
             .accessibilityLabel(SectionConsoleRules.buttonTitle)
-            .accessibilityHint(enabled ? "Starts a new section of the recording" : SectionConsoleRules.needsRecording)
+            .accessibilityHint(state.recording ? "Starts a new section of the recording" : "Queues a section that starts when recording starts")
             .greenroomPopover(isPresented: $open) {
                 SectionNamePopover(presenters: state.presenters) { name, slot in
                     open = false

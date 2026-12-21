@@ -211,12 +211,50 @@ enum SectionRules {
         s.count == 9 && s.first == "s" && s.dropFirst().allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 
-    // MARK: Only while recording (live truth D)
+    // MARK: Before recording: the queued section (sections.md SC26)
 
-    /// A section starts only inside a take. Nothing is held for the next one: the next take opens its own (`openingAction`).
+    /// "Start new section" works at any time. Recording: it starts now. Not recording: it is QUEUED and becomes the first section of the take
+    /// the moment recording starts (start 0). The Mac and the web ask the same way and the service holds the one queue.
     static func startsNow(recording: Bool) -> Bool { recording }
 
-    /// "Now: Asha's talk" for the console and the crew page; nil before the first section.
+    /// The section waiting for the recording (the service's `held` record: no time, `data.held`).
+    struct Queued: Equatable {
+        var eid: String
+        var name: String
+        var slot: Int?
+    }
+
+    /// The queue as the ledger mirror says. The mirror keeps the service's records (`kind: "section"`: `id`, `ver`, `startMs`, `held`, `deleted`, `name`).
+    /// The queue is the newest section whose latest version is still held (no time yet) and not removed. The service rewrites it as an
+    /// ordinary section at 0 when a take starts, so a started one never counts. One queue: asking again is a newer version of the same one.
+    static func queued(ledgerText: String) -> Queued? {
+        var latest: [String: (ver: Int, order: Int, row: [String: Any])] = [:]
+        var order = 0
+        for line in ledgerText.split(separator: "\n") {
+            guard let d = line.data(using: .utf8), let r = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                  (r["kind"] as? String) == "section", let id = r["id"] as? String, !id.isEmpty else { continue }
+            order += 1
+            let ver = whole(r["ver"]) ?? 1
+            if let old = latest[id], (old.ver, old.order) > (ver, order) { continue }
+            latest[id] = (ver, order, r)
+        }
+        let waiting = latest.values.filter { v in
+            (v.row["held"] as? Bool) == true && (v.row["deleted"] as? Bool) != true && (v.row["startMs"] == nil || v.row["startMs"] is NSNull)
+        }.max { $0.order < $1.order }
+        guard let row = waiting?.row, let id = row["id"] as? String else { return nil }
+        return Queued(eid: id, name: clean(row["name"] as? String ?? ""), slot: whole(row["slot"]).flatMap { (1...4).contains($0) ? $0 : nil })
+    }
+
+    /// What the console shows: what this Mac asked for and has not sent yet wins over the mirror (it is newer).
+    static func currentQueue(mirror: Queued?, outbox: Queued?) -> Queued? { outbox ?? mirror }
+
+    /// Said exactly as the crew page says it (`Rules.SECTION_HELD`, `sectionPanel`).
+    static let heldWords = "Starts when recording starts."
+    static let queueHint = "Start one now and it opens the recording."
+
+    /// "\u{201C}Welcome\u{201D} \u{00B7} Starts when recording starts."
+    static func queuedLine(_ name: String) -> String { "\u{201C}\(name)\u{201D} \u{00B7} \(heldWords)" }
+
     /// "12:04", or "1:02:09" past the hour: the recording clock a section began at.
     static func clock(ms: Int) -> String {
         let total = max(0, ms / 1000), h = total / 3600, m = (total % 3600) / 60, s = total % 60

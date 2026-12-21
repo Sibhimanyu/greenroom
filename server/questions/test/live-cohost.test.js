@@ -181,7 +181,7 @@ test('LT15: End session: every side is told the room ended and by whom at once, 
   // not a rotation: a rotation keeps the room's people and says nothing about ending
 });
 
-test('LT10: notes, questions, chat and section starts are refused with 409 not_recording unless a take is open and the host is there', async () => {
+test('LT10: notes, questions and chat are refused (a section is queued, SC26) with 409 not_recording unless a take is open and the host is there', async () => {
   const c = await setup();
   T = 100000;
   const a = await joined(c, 'Ana');
@@ -190,7 +190,8 @@ test('LT10: notes, questions, chat and section starts are refused with 409 not_r
   const q0 = await asked(c, 'Early?', T);
   assert.deepStrictEqual([q0.status, q0.body.error, q0.body.phase], [409, 'not_recording', 'before']);
   assert.strictEqual((await mac(c, { cid: 'ch0', kind: 'chat', data: { from: 'X', text: 'hi' } }, T)).status, 409);
-  assert.strictEqual((await c.call('POST', `/${c.code}/section`, { query: a.q, body: { cid: 's0', name: 'x' }, now: T })).status, 409);
+  const queuedEarly = await c.call('POST', `/${c.code}/section`, { query: a.q, body: { cid: 's0', name: 'x' }, now: T });
+  assert.deepStrictEqual([queuedEarly.status, queuedEarly.body.held], [201, true], 'a section before recording is queued (SC26), the rest stay refused');
   await mac(c, { cid: 'r1', kind: 'rec.start' }, T);
   assert.strictEqual((await noteOf(c, a, 'n2', 'now', T + 1500)).body.record.take, 1.5);
   assert.strictEqual((await asked(c, 'Now?', T + 2000)).status, 201);
@@ -229,6 +230,20 @@ test('LT13: every rec.start opens an auto section (Part N); a rec.stop closes th
   const now = c.store.events;
   const r2 = SR.resolveSections(now, now.filter((e) => e.kind.startsWith('rec.')), null).filter((s) => s.takeNo === 3);
   assert.deepStrictEqual(r2.map((s) => [s.name, s.startMs]), [['Asha', 0]], 'one section for take 3, named by the Mac');
+});
+
+test('SC26: with live truth on, a queued section replaces the take\'s auto opening and is closed at rec.stop like any other', async () => {
+  const c = await setup();
+  T = 100000;
+  const a = await joined(c, 'Ana');
+  await c.call('POST', `/${c.code}/section`, { query: a.q, body: { cid: 'q1', name: 'First' }, now: T });
+  await c.call('POST', `/${c.code}/section`, { query: a.q, body: { cid: 'q2', name: 'Second' }, now: T + 100 });
+  await mac(c, { cid: 'r1', kind: 'rec.start' }, T + 1000);
+  await mac(c, { cid: 'r2', kind: 'rec.stop' }, T + 31000);
+  const all = c.store.events;
+  const resolved = SR.resolveSections(all, all.filter((e) => e.kind.startsWith('rec.')), null);
+  assert.deepStrictEqual(resolved.map((s) => [s.name, s.takeNo, s.startMs, s.endMs, s.source]), [['Second', 1, 0, 30000, 'manual']], 'the newest queue; no "Part 1"');
+  assert.strictEqual(all.filter((e) => e.kind === 'section.start').length, 1);
 });
 
 test('LT3: a rec.* retry (same cid) is the first answer with its take number', async () => {

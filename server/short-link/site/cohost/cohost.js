@@ -49,6 +49,8 @@
   const rolling = () => R.canStartSection(room, R.recordWords(state).on && macUp());
   const recMsNow = () => { const x = room ? R.roomClockMs(room, Date.now()) : null; return x !== null ? x : R.recordMs(state, offset, Date.now()); };
   const macDown = () => !macUp();
+  // A section may be asked for before recording too: it is queued (sections.md SC26).
+  const sectionOpen = () => R.canQueueSection(room, macUp());
   let toastTimer = 0;
 
   // ---------- screens
@@ -610,19 +612,18 @@
   let secDraft = "", secSlot = 0;
   function openSection() {
     if (!R.canSection(myRole()) || !state || sheet) return;
-    if (!rolling()) return toast(R.SECTION_NEEDS_REC, true);
+    if (!sectionOpen()) return toast(R.MAC_WAIT, true);
     secDraft = ""; secSlot = 0; recMenu = false; openSheet({ kind: "section" });
   }
   async function startSection() {
     const b = $("secBox"), name = R.cleanSectionName(b && b.value), slot = secSlot;
     const r = await api("POST", "/" + code + "/section", R.sectionCall(uid(), name, slot, recs));
     if (!r.ok) {
-      if (r.status === 409 && r.body && r.body.error === "not_recording") { closeSheet(); return toast(R.SECTION_NEEDS_REC, true); }
       if (R.isSigninRefusal(r.status, r.body)) { knownSigned = false; closeSheet(); showSignin(false); return; }
       return toast((r.status === 403 ? R.NEEDS_SECTION : r.body && r.body.error) || "That did not go through.", true);
     }
     if (r.body && r.body.section) onRecord(r.body.section);
-    closeSheet(); toast("Section started.");
+    closeSheet(); toast(r.body && r.body.held ? "Section queued. " + R.SECTION_HELD : "Section started.");
   }
   const grow = (t) => { if (!t) return; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 132) + "px"; };
   async function send(type, args) {
@@ -1063,8 +1064,8 @@
     // The Sections block in the Program card: heading, one plain line, the button (live only while recording), and where the recording is now.
     secbtn(st) {
       if (!R.canSection(myRole())) return "";
-      const rw = R.recordWords(st), on = rw.on && macUp(), p = R.sectionPanel(recs, recMsNow(), rolling());
-      const off = macDown() || !p.enabled, why = macDown() ? R.MAC_WAIT : p.enabled ? "Start a new section (S)" : R.SECTION_NEEDS_REC;
+      const rw = R.recordWords(st), on = rw.on && macUp(), p = R.sectionPanel(recs, recMsNow(), rolling(), sectionOpen());
+      const off = macDown() || !p.enabled, why = macDown() ? R.MAC_WAIT : p.enabled ? "Start a new section (S)" : R.MAC_WAIT;
       return '<div class="secblock"><b class="sech">' + R.SECTIONS_TITLE + '</b><p class="secintro">' + esc(R.SECTIONS_INTRO) + '</p><div class="secrow"><button type="button" class="b sm" data-local="sectionopen" title="' + esc(why) + '"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>" + R.SECTION_BUTTON + '</span></button><span class="secline" role="status">' + esc(p.line) + "</span></div></div>";
     },
     upchip() {
@@ -1551,7 +1552,7 @@
     if (sheet.kind === "section") {
       const rolling0 = rolling(), pr = R.sectionPresenters(state);
       const chips = pr.length ? '<p class="small">Name it after a presenter, or type a name.</p><div class="secpick">' + pr.map((x) => '<button type="button" class="b" data-local="sectionpick" data-val="' + esc(x.name) + '" data-slot="' + (x.slot || "") + '">' + esc(x.name) + "</button>").join("") + "</div>" : "";
-      return { title: R.SECTION_BUTTON, html: '<p class="small">' + esc(rolling0 ? "It starts now, at " + R.formatClock(recMsNow()) + " in the recording." : R.SECTION_NEEDS_REC) + "</p>" + chips +
+      return { title: R.SECTION_BUTTON, html: '<p class="small">' + esc(rolling0 ? "It starts now, at " + R.formatClock(recMsNow()) + " in the recording." : R.SECTION_HELD) + "</p>" + chips +
         '<input id="secBox" class="note" type="text" maxlength="' + R.SECTION_NAME_MAX + '" autocomplete="off" enterkeyhint="done" placeholder="' + esc(R.sectionDefaultName(recs)) + '" aria-label="Section name" value="' + esc(secDraft) + '">' +
         '<button class="b pri big wide" data-local="sectionstart">Start section</button>' };
     }

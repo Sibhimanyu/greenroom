@@ -126,6 +126,13 @@ function sectionOf(sections, takeNo, ms) {
   return (sections || []).find((s) => s.takeNo === takeNo && ms >= s.startMs && (s.endMs === null || ms < s.endMs)) || null;
 }
 
+// The queued section (sections.md SC26): the latest version of an eid that is still held (no time, `data.held`), not removed. null when none.
+function pendingQueued(events) {
+  const held = foldSections(events).filter((e) => !e.deleted && e.take_ms == null && e.data && e.data.held === true);
+  held.sort((a, b) => L.seqCmp(b.seq, a.seq));
+  return held[0] || null;
+}
+
 // ---- the views people get
 function sectionView(s, { assignee = false, clip = null } = {}) {
   return { id: s.id, name: s.name, takeNo: s.takeNo, startMs: s.startMs, endMs: s.endMs, source: s.source, ...(s.slot ? { slot: s.slot } : {}), ...(assignee && s.assignee ? { assignee: s.assignee } : {}), ...(clip ? { clip } : {}) };
@@ -358,7 +365,7 @@ function clipView(row, s, now, meId) {
 module.exports = {
   MAX_SECTIONS, MAX_SCOPE_SECTIONS, AUTO_WINDOW_MS, CLIP_STALE_MS, CLIP_LEAD_MAX_MS, WHOLE, CID_RE,
   parseSectionSource, sectionSource, isSectionEvent, takeTable, takeStamp, takeOf, foldSections, resolveSections, sectionOf, sectionView,
-  newEvent, defaultName, mergeEdit, validateSectionBody, applyAction, autoAction,
+  newEvent, defaultName, pendingQueued, mergeEdit, validateSectionBody, applyAction, autoAction,
   scopeOfRow, isScoped, columnsOfScope, sameScope, parseScope, scopeDetail,
   clipDerive, clipFresh, freshReady, freshOngoing, clipState, clipPercent, clipName, parseClipCreate, clipApply, clipView,
 };

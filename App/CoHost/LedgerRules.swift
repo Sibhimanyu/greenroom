@@ -117,6 +117,8 @@ enum LedgerRules {
         var deleted: Bool? = nil
         /// A `rec.start`: the take's file name, so the service's `take_no` answer can be kept against it (live-truth D).
         var file: String? = nil
+        /// A section asked for while nothing recorded (sections.md SC26): it has no take time and the service holds it as the queue. Never sent as a field.
+        var queued: Bool? = nil
     }
 
     /// `POST /<code>/event`.
@@ -167,5 +169,19 @@ extension LedgerRules {
         let text = (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
         return OutboxItem(cid: cid, kind: kind, takeMs: takeMs, takeNo: takeNo, macAt: macAt, eid: eid, endMs: endMs, dataJSON: text,
                           deleted: deleted ? true : nil)
+    }
+
+    /// The section a person asked for with nothing recording (SC26): no take time, so the service queues it (a newer one replaces it).
+    static func queuedSectionItem(eid: String, name: String, slot: Int?, takeNo: Int, macAt: Int64, cid: String) -> OutboxItem {
+        var item = sectionItem(eid: eid, name: name, source: .manual, slot: slot, takeMs: nil, takeNo: takeNo, macAt: macAt, cid: cid)
+        item.queued = true
+        return item
+    }
+
+    /// The newest queued section still waiting in the outbox, as the console shows it.
+    static func queuedSection(in outbox: [OutboxItem]) -> SectionRules.Queued? {
+        guard let item = outbox.last(where: { $0.queued == true && $0.deleted != true }), let eid = item.eid,
+              let d = item.dataJSON?.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
+        return SectionRules.Queued(eid: eid, name: SectionRules.clean(o["name"] as? String ?? ""), slot: whole(o["slot"]))
     }
 }

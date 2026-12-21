@@ -72,4 +72,19 @@ final class LedgerRulesTests: XCTestCase {
         XCTAssertTrue(L.settles(status: 201)); XCTAssertTrue(L.settles(status: 200)); XCTAssertTrue(L.settles(status: 400))
         XCTAssertFalse(L.settles(status: 503)); XCTAssertFalse(L.settles(status: 429)); XCTAssertFalse(L.settles(status: 0))
     }
+
+    func testAQueuedSectionHasNoTakeTimeAndTheOutboxFindsIt() throws {
+        let item = L.queuedSectionItem(eid: "s0000000a", name: "Welcome", slot: 2, takeNo: 1, macAt: 5, cid: "q1")
+        XCTAssertEqual(item.kind, "section.start")
+        XCTAssertNil(item.takeMs)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(L.eventBody(item))) as? [String: Any])
+        XCTAssertNil(body["take_ms"], "no time: the service queues it")
+        XCTAssertEqual((body["data"] as? [String: Any])?["source"] as? String, "manual")
+        XCTAssertEqual(L.queuedSection(in: [item]), SectionRules.Queued(eid: "s0000000a", name: "Welcome", slot: 2))
+        let newer = L.queuedSectionItem(eid: "s0000000b", name: "Newer", slot: nil, takeNo: 1, macAt: 6, cid: "q2")
+        XCTAssertEqual(L.queuedSection(in: [item, newer])?.name, "Newer", "asking again replaces it")
+        let started = L.sectionItem(eid: "s0000000c", name: "Now", source: .manual, slot: nil, takeMs: 0, takeNo: 1, macAt: 7, cid: "q3")
+        XCTAssertNil(L.queuedSection(in: [started]), "a section with a time is not the queue")
+        XCTAssertEqual(L.decodeOutbox(L.encodeOutbox([item])), [item])
+    }
 }

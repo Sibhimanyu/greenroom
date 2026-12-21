@@ -931,14 +931,15 @@
   Rules.SECTIONS_TITLE = "Sections";
   Rules.SECTIONS_INTRO = "Split the recording into parts, like chapters. Each part can be shared on its own.";
   Rules.SECTION_BUTTON = "Start new section";
-  Rules.SECTION_NEEDS_REC = "Start recording to begin a section.";
-  Rules.sectionPanel = (store, recMs, recording) => {
+  // Before recording the button queues one (sections.md SC26): the same words on the Mac (SectionConsoleRules.queueHint).
+  Rules.SECTION_QUEUE_HINT = "Start one now and it opens the recording.";
+  Rules.sectionPanel = (store, recMs, recording, open = true) => {
     const n = Rules.sectionNow(store, recMs, recording);
     let line;
     if (n && n.held) line = "\u201C" + n.name + "\u201D \u00B7 " + Rules.SECTION_HELD;
-    else if (!recording) line = Rules.SECTION_NEEDS_REC;
+    else if (!recording) line = Rules.SECTION_QUEUE_HINT;
     else line = n ? "Now: " + n.name + (n.startMs != null ? " \u00B7 from " + Rules.formatClock(n.startMs) : "") : "No section yet.";
-    return { enabled: !!recording, line };
+    return { enabled: !!open, line };
   };
   // The presenters of the room, for the New section picker: [{name, slot?}] from the Screen row's presenter cards (a standby one counts).
   Rules.sectionPresenters = (st) => ((st && st.slideCards) || []).filter((c) => c.isPresenter && String(c.title || "").trim()).map((c) => ({ name: Rules.cleanSectionName(String(c.title).replace(/\s+screen$/i, "")), slot: c.slot || null }));
@@ -978,8 +979,10 @@
     question: { lost: "Questions are paused", before: "Questions open when the recording starts.", between: "Questions open again when recording restarts." },
   };
   Rules.gateText = (phase, what) => (phase && Rules.GATE_TEXT[what] && Rules.GATE_TEXT[what][phase]) || "";
-  // A new section only while a take runs and the host is there.
+  // A new section while a take runs and the host is there (it starts now).
   Rules.canStartSection = (room, fallbackOn) => (room ? room.host !== "lost" && room.recording !== "off" : !!fallbackOn);
+  // A section may be asked for at any time the host is there and the session is on: with no take running it is queued and opens the next take (SC26).
+  Rules.canQueueSection = (room, fallbackOn) => (room ? room.host !== "lost" && !room.ended : !!fallbackOn);
   // The ended screen: "Session ended", who ended it, and where to find it now.
   Rules.endedView = (body) => {
     const by = body && typeof body.endedBy === "string" && body.endedBy.trim() ? body.endedBy.trim().slice(0, 60) : "the host";

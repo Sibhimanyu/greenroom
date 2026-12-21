@@ -62,6 +62,7 @@ final class StageConsoleFeed: ObservableObject {
         // The presenter card's live picture redraws the console when a new one is made (about every 3 s).
         PresenterThumbnail.shared.$image.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         CoHostService.shared.$sectionNow.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
+        CoHostService.shared.$sectionQueued.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         PresenterTiles.shared.$images.dropFirst().sink { [weak self] _ in self?.localChanges.send() }.store(in: &bag)
         // The cameras list is the Record list: a paired phone that appears, connects, drops or is removed, and a camera that is
         // plugged in or unplugged, redraw it (the list was only read when the page opened, so a new phone never showed).
@@ -131,6 +132,7 @@ final class StageConsoleFeed: ObservableObject {
         m.cameraShape = coordinator.recordingCameraShape
         m.sections = SectionConsoleState(now: CoHostService.shared.sectionNow, since: CoHostService.shared.sectionStartMs,
                                          presenters: presenterLink.presenters.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }, recording: coordinator.isRecording,
+                                         queued: CoHostService.shared.sectionQueued?.name,
                                          autoStart: SectionSettings.autoStart)
 
         m.showJoinCard = questions.showJoinCard

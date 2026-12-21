@@ -50,6 +50,12 @@ final class LedgerStore {
         return lines.count
     }
 
+    /// The mirror's text (the sections' decisions read it).
+    func mirrorText() -> String {
+        guard let folder else { return "" }
+        return (try? String(contentsOf: folder.appendingPathComponent(LedgerRules.mirrorFileName), encoding: .utf8)) ?? ""
+    }
+
     func enqueue(_ items: [LedgerRules.OutboxItem]) {
         takes += items.filter { $0.kind == "rec.start" }.count
         outbox = LedgerRules.appended(outbox, items)

@@ -88,8 +88,8 @@ final class SectionRulesTests: XCTestCase {
         XCTAssertEqual(SectionRules.openingAction(onAir: nil, part: 0), .start(name: "Part 1", slot: 0))
     }
 
-    func testSectionsStartOnlyWhileRecordingAndTheLines() {
-        XCTAssertFalse(SectionRules.startsNow(recording: false))
+    func testSectionsStartNowWhileRecordingElseTheyQueueAndTheLines() {
+        XCTAssertFalse(SectionRules.startsNow(recording: false), "not recording: queued, not started")
         XCTAssertTrue(SectionRules.startsNow(recording: true))
         XCTAssertEqual(SectionRules.nowLine("Asha"), "Now: Asha")
         XCTAssertNil(SectionRules.nowLine(nil))
@@ -166,5 +166,41 @@ final class SectionRulesTests: XCTestCase {
         XCTAssertEqual(LedgerRules.decodeOutbox(old).first?.cid, "a")
         let item = LedgerRules.sectionItem(eid: "s0000000a", name: "A", source: .manual, slot: nil, takeMs: 0, takeNo: 1, macAt: 1, cid: "z")
         XCTAssertEqual(LedgerRules.decodeOutbox(LedgerRules.encodeOutbox([item])), [item])
+    }
+
+    // MARK: The queued section (sections.md SC26)
+
+    private func ledger(_ rows: [String]) -> String { rows.joined(separator: "\n") + "\n" }
+    private let held1 = #"{"kind":"section","id":"s0000000a","ver":1,"seq":"1","takeNo":null,"startMs":null,"name":"Welcome","source":"manual","slot":2,"held":true,"deleted":false,"at":5000,"via":"section.start"}"#
+
+    func testAHeldSectionInTheMirrorIsTheQueue() {
+        let q = SectionRules.queued(ledgerText: ledger([held1]))
+        XCTAssertEqual(q, SectionRules.Queued(eid: "s0000000a", name: "Welcome", slot: 2))
+        XCTAssertNil(SectionRules.queued(ledgerText: ""))
+    }
+
+    func testANewerVersionReplacesTheQueueAndItsStartEmptiesIt() {
+        let v2 = #"{"kind":"section","id":"s0000000a","ver":2,"seq":"2","takeNo":null,"startMs":null,"name":"Second","source":"manual","held":true,"deleted":false,"at":6000,"via":"section.edit"}"#
+        XCTAssertEqual(SectionRules.queued(ledgerText: ledger([held1, v2]))?.name, "Second")
+        // the service rewrites it at rec.start: take 1, 0 ms, no longer held
+        let started = #"{"kind":"section","id":"s0000000a","ver":3,"seq":"4","takeNo":1,"startMs":0,"name":"Second","source":"manual","held":false,"deleted":false,"at":9000,"via":"section.edit"}"#
+        XCTAssertNil(SectionRules.queued(ledgerText: ledger([held1, v2, started])))
+        // a removed queue is no queue
+        let gone = #"{"kind":"section","id":"s0000000a","ver":3,"seq":"4","takeNo":null,"startMs":null,"name":"Second","source":"manual","held":true,"deleted":true,"at":9000,"via":"section.edit"}"#
+        XCTAssertNil(SectionRules.queued(ledgerText: ledger([held1, v2, gone])))
+    }
+
+    func testSeveralHeldIdsTheNewestWins() {
+        let other = #"{"kind":"section","id":"s0000000b","ver":1,"seq":"3","takeNo":null,"startMs":null,"name":"Newer","source":"manual","held":true,"deleted":false,"at":7000,"via":"section.start"}"#
+        XCTAssertEqual(SectionRules.queued(ledgerText: ledger([held1, other]))?.eid, "s0000000b")
+    }
+
+    func testWhatThisMacAskedForBeatsTheMirrorAndTheWordsAreTheCrewPages() {
+        let mirror = SectionRules.Queued(eid: "s1", name: "Web", slot: nil), mine = SectionRules.Queued(eid: "s2", name: "Mac", slot: nil)
+        XCTAssertEqual(SectionRules.currentQueue(mirror: mirror, outbox: mine), mine)
+        XCTAssertEqual(SectionRules.currentQueue(mirror: mirror, outbox: nil), mirror)
+        XCTAssertNil(SectionRules.currentQueue(mirror: nil, outbox: nil))
+        XCTAssertEqual(SectionRules.queuedLine("Welcome"), "\u{201C}Welcome\u{201D} \u{00B7} Starts when recording starts.")
+        XCTAssertEqual(SectionRules.queueHint, "Start one now and it opens the recording.")
     }
 }

@@ -35,6 +35,8 @@ final class CoHostService: ObservableObject {
     @Published private(set) var sectionNow: String?
     /// The recording clock (ms) the running section began at, for "from 12:04".
     @Published private(set) var sectionStartMs: Int?
+    /// The section waiting for the recording (sections.md SC26): asked for here or on the crew page, held by the service, opens the next take.
+    @Published private(set) var sectionQueued: SectionRules.Queued?
     private var lastAutoSectionAt: TimeInterval?
     private var lastAutoSection: (eid: String, slot: Int?, startMs: Int?, takeNo: Int)?
     private var sectionCount = 0
@@ -232,7 +234,7 @@ final class CoHostService: ObservableObject {
         actionChain?.cancel(); actionChain = nil
         roomReady = false
         lastPublished = nil; clock = nil; dirty = false; forcePending = false
-        resetSections(); pauseClock.reset(); lastElapsedMs = nil
+        resetSections(); sectionQueued = nil; pauseClock.reset(); lastElapsedMs = nil
         thumbs = [:]; thumbsRefused = []; presenterThumbSent = nil; lastPresenterJPEG = nil
         PresenterThumbnail.shared.want("cohost", false)
         requests = []; people = []; problem = nil; failingSince = nil; lastSeq = 0; appliedSeq = [:]; lastRecordChange = nil; recSeen = nil; ledger.room = nil; ending = false
@@ -1121,6 +1123,7 @@ final class CoHostService: ObservableObject {
             // below the cursor), so only rows past the cursor count as news, or this loop would never see an empty answer (S2).
             ledger.mirror(data)
             count = LedgerRules.newCount(seqs: LedgerRules.seqs(in: data), cursor: cursor)
+            if count > 0 { refreshQueued() }
             total += count
             rounds += 1
             crew.apply(answer.records, last: answer.last)
@@ -1177,14 +1180,31 @@ final class CoHostService: ObservableObject {
         sectionNow = nil; sectionStartMs = nil; lastAutoSectionAt = nil; lastAutoSection = nil; sectionCount = 0
     }
 
-    /// A take began: its opening section starts at 0, named after whoever is on air, else "Part N". Every take has one.
+    /// A take began: its first section starts at 0. The queued one (SC26, asked for here or on the crew page) is it; else one named after
+    /// whoever is on air, else "Part N". Every take has one.
     private func startTakeSection(takeNo: Int) {
+        refreshQueued()
+        if let q = sectionQueued {
+            // The service turns the queue into this take's first section at the rec.start (the queue item went out before it). Nothing else is
+            // sent, and no slip window is opened: a presenter change soon after starts a new section, it never renames the person's.
+            sectionQueued = nil
+            sectionCount += 1; sectionNow = q.name; sectionStartMs = 0
+            lastAutoSectionAt = nil; lastAutoSection = nil
+            return
+        }
         let on = PresenterRTC.shared.onAirSlot.flatMap { slot in PresenterRTC.shared.presenters.first { $0.slot == slot } }
         let who = on.map { SectionRules.Presenter(slot: $0.slot, name: $0.name) }
         if case .start(let name, let slot) = SectionRules.openingAction(onAir: who, part: takeNo) {
             enqueueSection(eid: SectionRules.newEid(), name: name, slot: slot == 0 ? nil : slot, source: .auto, takeMs: 0, takeNo: takeNo)
             lastAutoSectionAt = ProcessInfo.processInfo.systemUptime
         }
+    }
+
+    /// The queue as it is now: what this Mac has not sent yet, else what the ledger mirror holds (a section queued on the crew page shows here too).
+    private func refreshQueued() {
+        let next = SectionRules.currentQueue(mirror: SectionRules.queued(ledgerText: ledger.mirrorText()),
+                                             outbox: LedgerRules.queuedSection(in: ledger.outbox))
+        if next != sectionQueued { sectionQueued = next }
     }
 
     private func enqueueSection(eid: String, name: String, slot: Int?, source: SectionRules.Source, takeMs: Int?, takeNo: Int) {
@@ -1198,16 +1218,27 @@ final class CoHostService: ObservableObject {
         flushLedgerOutbox()
     }
 
-    /// Starts a section now (the host's button, key N, ⌃⌥⌘N, an operator's call). Only while recording: with nothing recording nothing is
-    /// held for later (the next take opens its own section). `name` empty: the default "Section N". Answers the name used, empty when it did not start.
+    /// Starts a section (the host's button, key N, ⌃⌥⌘N). Recording: now. Not recording: it is queued and becomes the first section of the take
+    /// the moment recording starts, the same as on the crew page (SC26); asking again replaces the queue. `name` empty: the default "Section N".
+    /// Answers the name used, empty when nothing started or was queued.
     @discardableResult
     func startSection(name: String, slot: Int? = nil, source: SectionRules.Source = .manual) -> String {
         let recording = recSeen == .running || recSeen == .paused
-        guard SectionRules.startsNow(recording: recording) else { return "" }
-        let used = SectionRules.name(typed: name, existing: sectionCount)
-        let takeNo = max(1, ledger.takes)
-        let elapsed = feed.map { $0.model().elapsed(Date()) }.flatMap { $0 }.map { Int(($0 * 1000).rounded()) }
-        enqueueSection(eid: SectionRules.newEid(), name: used, slot: slot, source: source, takeMs: elapsed, takeNo: takeNo)
+        if SectionRules.startsNow(recording: recording) {
+            let used = SectionRules.name(typed: name, existing: sectionCount)
+            let takeNo = max(1, ledger.takes)
+            let elapsed = feed.map { $0.model().elapsed(Date()) }.flatMap { $0 }.map { Int(($0 * 1000).rounded()) }
+            enqueueSection(eid: SectionRules.newEid(), name: used, slot: slot, source: source, takeMs: elapsed, takeNo: takeNo)
+            return used
+        }
+        guard source == .manual, !ending else { return "" }
+        ledger.use(folder: feed?.coordinator.sessionFolder)
+        let existing = SectionRules.sections(ledgerText: ledger.mirrorText()).count
+        let used = SectionRules.name(typed: name, existing: existing)
+        ledger.enqueue([LedgerRules.queuedSectionItem(eid: SectionRules.newEid(), name: used, slot: slot, takeNo: ledger.takes + 1,
+                                                      macAt: Self.nowMs, cid: UUID().uuidString)])
+        refreshQueued()
+        flushLedgerOutbox()
         return used
     }
 

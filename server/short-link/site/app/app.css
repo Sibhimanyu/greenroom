@@ -993,3 +993,11 @@ dialog, dialog.sharedlg { border-radius: 28px; }
 .sharedlg .seewhat .opt { margin-bottom: 8px; padding: 10px 14px; border: 1.5px solid var(--line); border-radius: 16px; }
 .sharedlg .seewhat .opt:has(input:checked) { border-color: var(--brand-deep); background: var(--band); }
 .session-page .left { min-width: 0; grid-template-columns: minmax(0,1fr); }
+@media(max-width: 860px) {
+  .session-page .split { display: flex; flex-direction: column; align-items: stretch; }
+  .session-page .left { display: contents; }
+  .session-page .left > [aria-label="Video"] { order: 0; min-width: 0; }
+  .session-page .section-strip { order: 1; }
+  .session-page .split > .panel { order: 2; }
+  .session-page .left > .panel { order: 3; }
+}

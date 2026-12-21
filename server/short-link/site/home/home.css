@@ -133,3 +133,17 @@ h1 { font-size: clamp(36px,4.6vw,60px); font-weight: 560; letter-spacing: -.04em
 .code-example div { display: grid; place-items: center; height: 180px; margin: 12px 0 10px; border-radius: 14px; background: #F5F2EC; color: var(--body); font-size: 12px; }
 .code-example strong { display: block; font-size: 26px; letter-spacing: .18em; color: var(--faint); line-height: 1.1; }
 .code-example small { color: var(--faint); font-size: 11.5px; }
+
+/* Join page alignment (2026-12-21): the form column and the photo fill the bar's width, so the photo's right edge lines up with
+   the avatar; the photo stretches to the form column's height (top on the eyebrow, bottom on App feedback); the six code boxes span
+   the Continue button's width. Light only: the dark --lime-tint no longer leaks into the avatar. */
+:root { --lime-tint: #EEF6DC; }
+main { width: 100%; margin: 0 auto; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: clamp(40px, 6vw, 96px); align-items: stretch; }
+.screen { max-width: 520px; width: 100%; }
+.entry-photo { height: auto; min-height: 480px; aspect-ratio: auto; width: 100%; }
+.entry-photo img { position: absolute; inset: 0; }
+.boxes { gap: 10px; }
+.boxes input { flex: 1 1 0; width: 0; }
+.boxes input:nth-child(3) { margin-right: 12px; }
+.code-example div { color: var(--ink); }
+@media (max-width: 860px) { main { display: block; } }

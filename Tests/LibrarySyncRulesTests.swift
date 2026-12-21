@@ -87,6 +87,13 @@ final class LibrarySyncRulesTests: XCTestCase {
         XCTAssertTrue(R.foldersToUnlink(seenTrashed: [], live: [], folders: folders, busy: [], signedIn: true).isEmpty)
     }
 
+    func testDeletedShareRecordCannotRelinkTheFolder() {
+        XCTAssertTrue(R.ignoresDeletedShare(deletedLinkID: "old", recordID: "old"))
+        XCTAssertFalse(R.ignoresDeletedShare(deletedLinkID: "old", recordID: "new"))
+        XCTAssertFalse(R.ignoresDeletedShare(deletedLinkID: nil, recordID: "old"))
+        XCTAssertFalse(R.ignoresDeletedShare(deletedLinkID: "old", recordID: nil))
+    }
+
     func testCloudDeleteRequiresARow() {
         XCTAssertTrue(R.canDeleteFromCloud(id: "s"))
         XCTAssertFalse(R.canDeleteFromCloud(id: ""))

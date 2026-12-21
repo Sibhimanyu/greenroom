@@ -137,7 +137,9 @@ struct RendersSection: View {
 extension ShareController {
     /// The library session id of the cloud copy of a folder (from this Mac's record or the library), nil when none.
     func libraryRowSessionID(forFolder path: String) -> String? {
-        SessionMetadata.load(in: URL(fileURLWithPath: path)).library?.id ?? record(for: path)?.sessionID ?? libraryRow(forFolder: path, rows: LibraryClient.shared.rows)?.id
+        let metadata = SessionMetadata.load(in: URL(fileURLWithPath: path))
+        guard metadata.deletedFromCloud != true else { return nil }
+        return metadata.library?.id ?? record(for: path)?.sessionID ?? libraryRow(forFolder: path, rows: LibraryClient.shared.rows)?.id
     }
 }
 

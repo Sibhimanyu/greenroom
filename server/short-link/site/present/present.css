@@ -440,3 +440,4 @@ h1 { font-weight: 560; letter-spacing: -.035em; }
 #ready .btnrow .btn.wide { border-radius: 99px; }
 .steps i[data-s="now"] { background: var(--brand-deep); }
 @media(max-width: 860px) { .bar { min-height: 60px; padding-left: 16px; padding-right: 16px; } }
+:root { --focus-bg: #fff; --apm-bg: #fff; --scrim: rgba(30,20,10,.32); --scrim-hi: rgba(30,20,10,.55); --toast-bg: #0E2416; --toast-fg: #fff; --lime-fill: var(--accent-lime); }

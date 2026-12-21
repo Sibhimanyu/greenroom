@@ -1210,3 +1210,6 @@ body.con main#main { height: 100vh; height: 100dvh; }
 @media(max-width:760px) { #console .app { --side-w: 0px; } #console .topbar { height: 60px; } #console .topbar h1 { font-size: 18px; } #console .rsec { padding: 14px; } }
 :root { --warn-bg: #FEF6E7; --warn-line: #F1D9A8; --danger: #B42318; --danger-fill: #B42318; --danger-bg: #FEF3F2; --danger-line: #F1B3AC; --on-danger: #fff; }
 #console { --warn-bg: #FEF6E7; --warn-line: #F1D9A8; --net: #B9770E; --danger: #B42318; --danger-text: #B42318; }
+:root { --focus-bg: #fff; --apm-bg: #fff; --scrim: rgba(30,20,10,.32); --scrim-hi: rgba(30,20,10,.55); --toast-bg: #0E2416; --toast-fg: #fff; --lime-tint: #EEF6DC; --lime-fill: var(--accent-lime); }
+.switch .tg[aria-checked="true"]::after { background: #fff; }
+.b.pri { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }

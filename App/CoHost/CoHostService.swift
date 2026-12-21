@@ -523,6 +523,7 @@ final class CoHostService: ObservableObject {
     private func stream(code: String, key: String, generation mine: Int) async -> Outcome {
         guard let url = CoHostRules.url(origin: origin, code: code, path: ["host", "stream"], query: [("after", String(lastSeq))]) else { return .dropped }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = StageSignalRules.streamIdleTimeout
@@ -1408,6 +1409,7 @@ final class CoHostService: ObservableObject {
                       json: Data? = nil, raw: Data? = nil, timeout: TimeInterval = 15) async -> (Data, Int)? {
         guard let url = CoHostRules.url(origin: origin, code: code, path: path, query: query) else { return nil }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = method ?? ((json != nil || raw != nil) ? "POST" : "GET")
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")

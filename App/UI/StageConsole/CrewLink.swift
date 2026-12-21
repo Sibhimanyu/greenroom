@@ -102,6 +102,7 @@ final class CrewLink: ObservableObject {
     private func call(_ creds: (code: String, hostKey: String, teamCode: String), _ path: [String], _ json: Data) async -> (Data, Int)? {
         guard let url = CoHostRules.url(origin: origin, code: creds.teamCode, path: path) else { return nil }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.setValue(creds.hostKey, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

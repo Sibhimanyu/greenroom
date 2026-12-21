@@ -428,6 +428,7 @@ final class QuestionsService: ObservableObject {
     private func listen(code: String, key: String, generation mine: Int) async {
         guard let url = QuestionsRules.sessionURL(code, "stream", base: base) else { return }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = QuestionsRules.streamIdleTimeout
@@ -683,6 +684,7 @@ final class QuestionsService: ObservableObject {
 
     private func send(_ url: URL, method: String, key: String?, json: [String: Any]?) async throws -> (Data, Int) {
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = method
         if let key { request.setValue(key, forHTTPHeaderField: "X-Host-Key") }
         if let json {
@@ -696,6 +698,7 @@ final class QuestionsService: ObservableObject {
     private nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval, reason: String? = nil) async {
         guard let url = QuestionsRules.sessionURL(code, "close", base: base) else { return }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")

@@ -16,6 +16,8 @@
 // Data lives in the Data Store; nothing here is the truth.
 
 const http = require('node:http');
+const { makeMacVersionGate } = require('./mac-version');
+const macVersion = makeMacVersionGate();
 const { handle } = require('./core');
 const { storeFor } = require('./store');
 const { makeBus } = require('./bus');
@@ -150,6 +152,8 @@ async function thumbStream(req, res, url, id) {
 }
 
 async function api(req, res, url) {
+  if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
+  if (req.method !== 'OPTIONS') { const refusal = macVersion.check(req.headers); if (refusal) return json(res, 426, refusal); }
   lastReq = req;
   publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
   library.sweep(req, storeFor(req)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)

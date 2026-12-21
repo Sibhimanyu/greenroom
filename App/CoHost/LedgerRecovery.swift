@@ -47,6 +47,7 @@ enum LedgerRecovery {
                 items.removeFirst(); continue
             }
             var request = URLRequest(url: url)
+            GreenroomServerVersion.add(to: &request)
             request.httpMethod = "POST"
             request.timeoutInterval = 10
             request.setValue(room.hostKey, forHTTPHeaderField: "X-Host-Key")

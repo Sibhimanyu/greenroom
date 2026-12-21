@@ -139,6 +139,7 @@ final class PresenterRTC: ObservableObject {
         }
         let mine = generation, key = c.hostKey, session = self.session
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -185,6 +186,7 @@ final class PresenterRTC: ObservableObject {
     private func postKick(url: URL, key: String, body: Data, failure: String?) {
         let mine = generation, session = self.session
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -267,6 +269,7 @@ final class PresenterRTC: ObservableObject {
               let url = StageSignalRules.url(origin: origin, path: [code, "kick"]) else { return }
         let key = c.hostKey, session = self.session
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -421,6 +424,7 @@ final class PresenterRTC: ObservableObject {
     private func createSession(audience: String, key: String, resume: Bool) async -> (StageRecoveryRules.Made?, Int) {
         guard let url = StageSignalRules.url(origin: origin, path: ["session"]) else { return (nil, 0) }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -454,6 +458,7 @@ final class PresenterRTC: ObservableObject {
     private func stream(code: String, key: String, generation mine: Int) async -> Outcome {
         guard let url = StageSignalRules.url(origin: origin, path: [code, "stream"], query: [("role", "host"), ("after", String(lastSeq))]) else { return .dropped }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = StageSignalRules.streamIdleTimeout
@@ -498,6 +503,7 @@ final class PresenterRTC: ObservableObject {
     private func poll(code: String, key: String, generation mine: Int) async -> Outcome {
         guard let url = StageSignalRules.url(origin: origin, path: [code, "signals"], query: [("role", "host"), ("after", String(lastSeq))]) else { return .dropped }
         var request = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &request)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         guard let (data, response) = try? await session.data(for: request) else { return .dropped }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -681,6 +687,7 @@ final class PresenterRTC: ObservableObject {
             // One retry: an answer or a candidate that is lost leaves the presenter waiting for ever.
             for attempt in 0..<2 {
                 var request = URLRequest(url: url)
+                GreenroomServerVersion.add(to: &request)
                 request.httpMethod = "POST"
                 request.setValue(key, forHTTPHeaderField: "X-Host-Key")
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")

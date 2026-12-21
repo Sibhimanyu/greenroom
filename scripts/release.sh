@@ -1,6 +1,8 @@
 #!/bin/bash
 # The whole release ritual in one command:
-#   scripts/release.sh 0.3.1 "notes.md"
+#   scripts/release.sh 0.3.1 "notes.md" [--critical <minimum-build>]
+# --critical marks this release critical and sets Sparkle minimumAutoupdateVersion
+# to the given CFBundleVersion (build number); it does not enforce a server minimum.
 # - bumps MARKETING_VERSION / CURRENT_PROJECT_VERSION in project.yml
 # - Release build, signature verify, ditto zip, round-trip verify
 # - EdDSA-signs the zip and regenerates docs/appcast.xml (Sparkle),
@@ -16,6 +18,13 @@ set -euo pipefail
 
 VERSION="${1:?usage: release.sh <version> <notes-file>}"
 NOTES="${2:?usage: release.sh <version> <notes-file>}"
+CRITICAL_MIN=""
+if [ "${3:-}" = "--critical" ] && [ -n "${4:-}" ] && [ "$#" -eq 4 ]; then
+  CRITICAL_MIN="$4"
+  [[ "$CRITICAL_MIN" =~ ^[0-9]+([.][0-9]+)*$ ]] || { echo "Invalid minimum build number" >&2; exit 1; }
+elif [ "$#" -ne 2 ]; then
+  echo "usage: release.sh <version> <notes-file> [--critical <minimum-build>]" >&2; exit 1
+fi
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="$REPO_DIR/.sparkle-tools"
 DIST="$REPO_DIR/dist"
@@ -90,6 +99,10 @@ KEY_FILE="$HOME/.greenroom-sparkle-ed25519"
   --download-url-prefix "https://github.com/Sibhimanyu/greenroom/releases/download/v$VERSION/" \
   --embed-release-notes \
   -o docs/appcast.xml "$DIST"
+
+if [ -n "$CRITICAL_MIN" ]; then
+  python3 "$REPO_DIR/scripts/mark-critical-appcast.py" docs/appcast.xml "$BUILD" "$CRITICAL_MIN"
+fi
 
 # Drag-to-install disk image. Built AFTER generate_appcast on purpose:
 # generate_appcast scans $DIST and treats a .dmg as another update archive,

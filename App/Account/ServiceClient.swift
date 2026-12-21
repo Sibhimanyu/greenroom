@@ -11,6 +11,14 @@
 //
 import Foundation
 
+/// Version sent only to Greenroom's own service, never to third-party endpoints.
+enum GreenroomServerVersion {
+    static var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    static func add(to request: inout URLRequest) {
+        request.setValue(current, forHTTPHeaderField: "X-Greenroom-Version")
+    }
+}
+
 /// How a request reaches the network. One adapter is URLSession; the tests' is a script.
 protocol ServiceTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
@@ -79,6 +87,7 @@ final class ServiceClient: Sendable {
     func call(_ path: String, method: String = "GET", json: Data? = nil, hostKey: String? = nil, headers: [String: String] = [:], as auth: ServiceAuth = .account) async -> ServiceAnswer {
         guard let url = URL(string: origin + path) else { return .unreachable(URLError(.badURL)) }
         var r = URLRequest(url: url)
+        GreenroomServerVersion.add(to: &r)
         r.httpMethod = method
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         switch auth {

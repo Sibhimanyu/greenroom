@@ -28,6 +28,7 @@ final class ServiceClientTests: XCTestCase {
         XCTAssertEqual(String(decoding: d, as: UTF8.self), #"{"a":1}"#)
         let r = t.requests[0]
         XCTAssertEqual(r.url?.absoluteString, "https://svc.example/api/x")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "X-Greenroom-Version"), GreenroomServerVersion.current)
         XCTAssertEqual(r.httpMethod, "POST")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer T")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Content-Type"), "application/json")

@@ -174,3 +174,5 @@ Library sync (Phase C, `docs/specs/session-ledger.md` L25): `App/Account/Library
 - Microphone (R98.1): one choice, `CoordinatorController.micDeviceUID` (`didSet` tells the recorder, Zoom while starting or live via `MeetingMicRules`, and remakes the shared-sound route). The meeting toolbar's mic menu goes through `pickMeetingMicrophone`, never straight to Zoom. Pure rules: `App/Recording/MeetingMicRules.swift`.
 
 - **Stage mode (`MeetingMode.stage`).** A Record-style mode: every check that means "Record" on a `MeetingMode` uses `MeetingMode.isRecordStyle` (or `case .record, .stage`); `startMode`/`syncSessionMode` map it to the Record flow and `.record`. The Presentation source is described in `codemap/stage.md`.
+
+- Mandatory-update work in progress: `GreenroomServerVersion` in `App/Account/ServiceClient.swift` sets the service header; the blocking response UI is not yet built. See `docs/specs/update-gate.md` before continuing.

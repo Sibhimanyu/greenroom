@@ -172,6 +172,11 @@
   S.api = async (path, method, data) => {
     await new Promise((r) => setTimeout(r, 60));
     const p = path.split("?")[0];
+    // Local review data for the real YouTube dialog and account card. A demo
+    // upload never starts a job or contacts YouTube.
+    if (p === "/api/connections/youtube/channels") return ok({ configured: true, app: { own: true, clientIdTail: "demo1234" }, channels: [{ id: "demo-channel", name: "Ada’s channel" }] });
+    if (/^\/api\/library\/sessions\/\d+\/youtube$/.test(p)) return (method || "GET") === "GET" ? ok({ job: null }) : { status: 400, body: { error: "Uploads are unavailable in demo mode." } };
+    if (/^\/api\/library\/sessions\/\d+\/renders$/.test(p)) return ok({ renders: [] });
     // Rename, Delete, Recently deleted (docs/specs/session-ledger.md L13 to L24): the same answers as the server.
     const live = () => sessions.filter((s) => !s.trashed);
     if (p === "/api/library/sessions" && /trashed=1/.test(path)) return ok({ sessions: sessions.filter((s) => s.trashed && s.mine).sort((x, y) => y.trashed - x.trashed).map((s) => ({ ...s, rev: s.rev || 0, trashed: new Date(s.trashed).toISOString(), purgeAt: new Date(s.trashed + 30 * D).toISOString() })) });

@@ -24,8 +24,6 @@ final class CrewInviteClient: ObservableObject {
     @Published var chosenPlanID: String?
     /// Links the service showed us (it shows each only once), by invite id, kept so Copy link still works after a refresh.
     private(set) var links: [String: String] = [:]
-    /// Codes of sessions this Mac ended: a live plan bound to one is gone from Upcoming now, before the service's list says so.
-    private(set) var endedCodes: Set<String> = []
 
     private let service: ServiceClient
     private let isSignedIn: () -> Bool
@@ -41,13 +39,6 @@ final class CrewInviteClient: ObservableObject {
 
     var signedIn: Bool { isSignedIn() }
 
-    /// This Mac ended (or lost) the live session `code`. Its live plan leaves Upcoming at once; the caller refreshes after the service has closed the room.
-    func noteSessionEnded(code: String) {
-        guard !code.isEmpty else { return }
-        endedCodes.insert(code)
-        objectWillChange.send()
-    }
-
     func noteProblem(_ s: String) { problem = s }
 
     func clear() { plans = []; upcomingStage = []; loaded = false; problem = nil; chosenPlanID = nil; links = [:] }
@@ -61,8 +52,14 @@ final class CrewInviteClient: ObservableObject {
 
     // MARK: Reading
 
+    /// The plans and Home's merged upcoming are one store: reading one reads the other, so they never disagree (one-truth M3 and M4).
     func refresh() async {
         guard isSignedIn() else { clear(); return }
+        await readPlans()
+        await refreshUpcoming()
+    }
+
+    private func readPlans() async {
         switch await service.call(CrewInviteRules.plansPath) {
         case .signedOut: clear()
         case .unreachable: problem = CrewInviteRules.couldNotReach; loaded = true

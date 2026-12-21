@@ -156,15 +156,8 @@ final class YouTubeConnectionStore: ObservableObject {
         return true
     }
 
-    /// Runs while a YouTube view is on screen (call from `.task`; it ends when the view goes away).
-    func watch() async {
-        await refresh()
-        while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: UInt64(YouTubeServerRules.refreshEvery * 1_000_000_000))
-            if Task.isCancelled { break }
-            await refresh()
-        }
-    }
+    /// Called from a YouTube view's `.task`: one look as it appears. The change feed (topic `connections`) keeps it true after that.
+    func watch() async { await refresh() }
 
     // MARK: Connect, disconnect
 

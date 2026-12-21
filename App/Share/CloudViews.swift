@@ -360,7 +360,6 @@ struct CloudHooks: ViewModifier {
     @AppStorage("sessionsPlace") private var place: CloudPlace = .all
     @AppStorage("sessionsShow") private var show: SessionsShow = .everything
     @AppStorage("sessionsNeed") private var need = ""
-    private let tick = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     /// What a `greenroom://session?id=` link does (W155): open the session, or leave a banner that says what is missing and keep the
     /// link, so the sign-in or the account switch carries straight on to the session.
@@ -419,10 +418,6 @@ struct CloudHooks: ViewModifier {
                 }
             }
             .onChange(of: share.isConnected) { _, on in if on, let id = share.pendingLibraryOpen { resolveLink(id) } }
-            .onReceive(tick) { _ in
-                guard account.isSignedIn, share.job == nil else { return }
-                Task { await LibrarySync.shared.sync() }
-            }
             .onReceive(NotificationCenter.default.publisher(for: .openLibrarySession)) { n in
                 if let id = n.object as? String { resolveLink(id) }
             }

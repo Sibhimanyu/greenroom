@@ -82,16 +82,7 @@ struct ConnectionsTab: View {
         .task {
             guard accountAvailable else { return }
             await store.refresh(); await account.refresh(); await share.refreshConnection()
-            // Looked at again every 30 s while Settings is open, so a change made on the web shows here (CM19).
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(ShareConnectRules.refreshEvery * 1_000_000_000))
-                if Task.isCancelled { break }
-                await share.refreshConnectionIfDue(); await store.refresh()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard accountAvailable else { return }
-            Task { await share.refreshConnectionIfDue(activated: true); await store.refresh() }
+            // After this first look, the change feed (topic `connections`) brings a change made on the web.
         }
     }
 

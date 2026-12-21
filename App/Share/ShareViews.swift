@@ -45,10 +45,6 @@ struct ShareModal: View {
             }
         }
         .task { await controller.refreshConnection() }
-        .task { await Self.keepFresh(controller) }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await controller.refreshConnectionIfDue(activated: true) }
-        }
         .task {
             let folder = request.folder
             sections = await Task.detached(priority: .utility) { SectionStore.sections(folder: folder) }.value
@@ -64,15 +60,6 @@ struct ShareModal: View {
         .task(id: record?.sessionID) { if let r = record { await controller.refreshOwn(r) } }
         .onAppear {
             if let r = record { includeChat = r.options.includeChat; includeQuestions = r.options.includeQuestions }
-        }
-    }
-
-    /// While the sheet is open, WorkDrive's state is read again every 30 s (CM19).
-    private static func keepFresh(_ c: ShareController) async {
-        while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: UInt64(ShareConnectRules.refreshEvery * 1_000_000_000))
-            if Task.isCancelled { break }
-            await c.refreshConnectionIfDue()
         }
     }
 

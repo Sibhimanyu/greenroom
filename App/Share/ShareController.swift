@@ -728,7 +728,8 @@ final class ShareController: ObservableObject {
         return CloudMerge.status(row: row.map(AccountRules.info), uploading: uploadFraction(for: path),
                                  problem: shareProblems[path] ?? rec?.lastProblem, changedSinceUpload: changedFolders.contains(path),
                                  localVersions: localVersions, published: rec?.sessionID != nil && rec?.lastUpdated != nil,
-                                 shared: !removed && receivedRecord(forFolder: path) != nil, sharedCanEdit: !removed && (receivedRecord(forFolder: path)?.canEdit ?? false))
+                                 shared: !removed && receivedRecord(forFolder: path) != nil, sharedCanEdit: !removed && (receivedRecord(forFolder: path)?.canEdit ?? false),
+                                 libraryAnswered: LibraryClient.shared.loaded && LibraryClient.shared.listProblem == nil)
     }
 
     /// "Save to cloud": the same upload as sharing (the sharer's own WorkDrive, resumable, one file at a time, the pill shows

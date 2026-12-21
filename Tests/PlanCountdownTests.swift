@@ -165,11 +165,6 @@ final class UpcomingShownTests: XCTestCase {
         XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: []).map(\.id), ["a", "b"])
     }
 
-    func testALivePlanOfASessionThisMacEndedGoesAtOnce() {
-        let list = [plan("a", "live", code: "ROOM1"), plan("b", "live", code: "ROOM2")]
-        XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: nil, endedCodes: ["ROOM1"]).map(\.id), ["b"])
-    }
-
     func testPlannedPlansAreNeverTouched() {
         let list = [plan("a", "planned", code: "ROOM1")]
         XCTAssertEqual(CrewUpcomingRules.shown(list, hostingCode: "ROOM1", endedCodes: ["ROOM1"]).count, 1)

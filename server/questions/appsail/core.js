@@ -115,14 +115,14 @@ function hostOk(session, headers, trusted = false) {
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null, onQuestion = null, actor = null, qcid = '', gate = null, roomOf = null }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null, cache = null, trusted = false, reactions = null, onQuestion = null, onCounts = null, actor = null, qcid = '', gate = null, roomOf = null }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
   // POST /api/questions/<code>/react is the audience's short form of /session/<code>/react.
   if (parts.length === 2 && parts[1] === 'react' && /^[0-9]{6}$/.test(parts[0])) parts.unshift('session');
   const [a, b, c] = parts;
   // Every change bumps the session's version (SSE events carry it) and nudges the listeners. A change to the session row
   // itself drops the cached copy; the next read rebuilds it from the Data Store.
-  const changed = (code, rowChanged) => { if (cache) { if (rowChanged) cache.drop(code); else cache.bump(code); } notify(code); };
+  const changed = (code, rowChanged) => { if (cache) { if (rowChanged) cache.drop(code); else cache.bump(code); } notify(code); if (onCounts) { try { onCounts(code); } catch (_) { /* a hint only */ } } };
 
   // POST /session
   if (a === 'session' && parts.length === 1 && method === 'POST') {

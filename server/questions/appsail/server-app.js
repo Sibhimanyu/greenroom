@@ -30,7 +30,8 @@ const { makeLocalFanout, makeRelayFanout } = require('./fanout');
 const { makeDataStreamsChannel, enabledFromEnv } = require('./datastreams-channel');
 const { makeReactions } = require('./reactions');
 const { makeAuth } = require('./auth');
-const { makeLib, makeMemory } = require('./libstore');
+const { makeLib, makeMemory, withOnWrite } = require('./libstore');
+const { makeChanges } = require('./changes');
 const LibSync = require('./library-sync-rules');
 const { makeLibrary } = require('./library');
 const { loadSectionData } = require('./library-sections');
@@ -67,12 +68,15 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
   const stage = makeStage({ setInterval: setIv, roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now) });
   // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
   const libMemory = makeMemory();
-  const libFor = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
+  const libBase = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
+  // The change feed (changes.js, one-truth B1): every write through libFor tells it, so every account's versions move; the in-memory room state calls it directly (cohost.js).
+  let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
+  const changes = makeChanges({ select: (t, w) => libBase(lastReq).select(t, w) });
+  const libFor = (req) => withOnWrite(libBase(req), changes.onWrite);
   const auth = authIn || makeAuth({ libFor, clock });
   // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
   // Between AppSail instances, what happened is relayed through ONE Catalyst Data Streams channel, server to server (browsers never subscribe to it): set
   // DATASTREAMS_CHANNEL_ID and DATASTREAMS_USER_ID (session-ledger.md "Scale"). Unset: this process only, which is right while AppSail runs one instance.
-  let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
   const dsEnv = enabledFromEnv(env);
   const instanceId = require('node:crypto').randomBytes(6).toString('hex');
   const fanout = dsEnv
@@ -86,7 +90,7 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
       onResync: () => cohost.refreshAll(),
     })
     : makeLocalFanout();
-  const cohost = makeCohost({ setInterval: setIv, clock, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
+  const cohost = makeCohost({ setInterval: setIv, clock, changes, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
     onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
     // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
     onEnded: async ({ audienceCode, at, key, code }) => {
@@ -172,6 +176,16 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
     catch (e) { console.error('scheduled purge error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
   }
 
+  // GET /api/account/changes: the account's change feed (changes.js). SSE for `Accept: text/event-stream`, else a JSON snapshot {epoch, topics}.
+  async function accountChanges(req, res) {
+    if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' });
+    const me = await auth.userFor(req);
+    if (!me || !me.email) return json(res, 401, { error: 'Sign in first.' });
+    changes.learn(me.userId, me.email);
+    if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, changes.snapshot(me.email));
+    if (!changes.serve({ req, res, email: me.email, ip: clientIp(req) })) return json(res, 429, { error: 'too_many_streams' });
+  }
+
   async function api(req, res, url) {
     if (url.pathname === '/api/internal/library-purge') return scheduledPurge(req, res);
     if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
@@ -218,6 +232,7 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
       }
     }
     if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/') || url.pathname.startsWith('/api/connections/youtube/')) {
+      if (/^\/api\/account\/changes\/?$/.test(url.pathname)) return accountChanges(req, res);
       // A saved edit version is the one big body (up to 2,000,000 characters of JSON text).
       const big = /^\/api\/library\/sessions\/[0-9m]+\/package\/versions\/?$/.test(url.pathname);
       const body = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' ? await readBody(req, big ? 3000000 : 20000) : {};
@@ -306,7 +321,7 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
       const hostBlocked = audienceSession && await hostVersions.blocked(store, audienceSession);
       const result = await handle({
         method: req.method, path: url.pathname, headers: req.headers,
-        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
+        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
       });
       if (req.method === 'POST' && url.pathname === '/api/questions/session' && result.status === 201) {
         const created = await hostVersions.find(store, result.body.code);
@@ -351,8 +366,8 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
     // Everything else is a page (static.js): GET and HEAD only, /<CODE> redirects to /ask/#<CODE>.
     serveStatic(req, res, url);
   };
-  const stop = () => { for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, modules: { cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  const stop = () => { changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
+  return { handler, stop, libFor, modules: { changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 
 module.exports = { makeApp };

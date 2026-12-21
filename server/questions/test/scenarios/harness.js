@@ -39,7 +39,8 @@ async function start({ now = Date.now() } = {}) {
   async function boot() {
     const memory = makeMemory();
     const libFor = () => makeLib({ backend: store.lib, memory, warn: () => {} });
-    const auth = makeAuth({ lookup, libFor, clock: () => clock.t });
+    // auth writes (DeviceLink) must reach the change feed too, so it asks the app's own wrapped libFor (set once makeApp has returned).
+    const auth = makeAuth({ lookup, libFor: (req) => h.app.libFor(req), clock: () => clock.t });
     h.app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test' } });
     h.server = http.createServer(h.app.handler);
     await new Promise((r) => h.server.listen(0, '127.0.0.1', r));
@@ -78,6 +79,11 @@ async function start({ now = Date.now() } = {}) {
     return { get: wrap(c.get), post: wrap(c.post), patch: wrap(c.patch), del: wrap(c.del) };
   };
   h.userId = userIdOf;
+  // The change feed as an account sees it: wait for the writes the last step made to be resolved, then read the versions (JSON snapshot).
+  h.feed = async (email) => { await h.app.modules.changes.idle(); return (await h.web(email).get('/api/account/changes')).body; };
+  // Which accounts' versions moved between two feeds, for one topic: feeds = {email: snapshot}.
+  h.moved = (before, after, topic) => Object.keys(after).filter((e) => after[e].topics[topic] !== before[e].topics[topic]);
+  h.feeds = async (emails) => Object.fromEntries(await Promise.all(emails.map(async (e) => [e, await h.feed(e)])));
 
   h.advance = (ms) => { clock.t += ms; return clock.t; };
   h.now = () => clock.t;

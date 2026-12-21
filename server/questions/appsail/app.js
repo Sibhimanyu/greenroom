@@ -24,5 +24,5 @@ const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const app = makeApp({ storeFor });
 const server = http.createServer(app.handler);
 
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
+process.on('SIGTERM', () => { app.modules.changes.closeAll(); server.close(() => process.exit(0)); });   // the feed's streams would hold close() open
 server.listen(PORT, () => console.log(`questions listening on ${PORT}`));

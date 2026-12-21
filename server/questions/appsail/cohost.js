@@ -79,7 +79,7 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false } = {}) {
   // legacyKnock (crew-signin-only.md): off in production. The crew joins by invite only; a code takes no new knock (410 invite_only), and only a token
   // that was already allowed before this change rejoins. Tests that exercise the admit side (seats, roles, records) switch it on to make crew quickly.
   // liveTruth (live-truth.md): the gate for items, host liveness (lost after 20 s, ended after 10 min), the auto section and the 410 for an ended code. app.js turns it on; tests opt in.
@@ -163,6 +163,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const st = roomStateOf(room, now);
     if (!force && LV.sameRoom(room.lastRoom, st)) return st;
     room.lastRoom = st;
+    if (changes) changes.forKey(room.key, 'sessions');   // lost, regained, recording and ended all change what a library list says (one-truth B1)
     send(room, 'room', st);
     if (onRoomState) for (const c of room.codes) { try { onRoomState(c, st); } catch (_) { /* a stage room that is gone */ } }
     if (onRoom) { try { onRoom(room.audienceCode, LV.publicRoom(st)); } catch (_) { /* nobody listening */ } }
@@ -498,6 +499,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   const ended = new Map();   // code -> {at, crew}
   const crewList = (room) => allowed(room).filter((c) => !c.owner).map((c) => ({ id: c.id, name: c.name, role: c.role || C.DEFAULT_ROLE, ...(c.user ? { userId: c.user.id, email: c.user.email } : {}) }));
   function destroy(room, now, reason) {
+    if (changes) changes.forKey(room.key, 'sessions');
     const crew = crewList(room);
     for (const c of ended.keys()) if (now - ended.get(c).at > 24 * 3600 * 1000) ended.delete(c);
     if (ended.size > 200) ended.delete(ended.keys().next().value);
@@ -537,6 +539,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   async function endRoom(room, now, { reason = 'closed', endedBy = '', at = now, unexpected = false } = {}) {
     const st = { ...roomStateOf(room, now), ended: true, endedBy: String(endedBy || hostActor(room).name || '').slice(0, 80) };
     room.endedState = st; room.lastRoom = st;
+    if (changes) changes.forKey(room.key, 'sessions');
     send(room, 'room', st);
     if (onRoomState) for (const c of room.codes) { try { onRoomState(c, st); } catch (_) { /* gone */ } }
     if (onRoom) { try { onRoom(room.audienceCode, LV.publicRoom(st)); } catch (_) { /* nobody listening */ } }
@@ -800,6 +803,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       // The session's ledger is read once the room exists, so the first push after a restart already knows what was there.
       const made = rooms.get(code);
       roomByKey.set(made.key, made);
+      if (changes) changes.forKey(made.key, 'sessions');   // room /open: the row is live for everyone who sees it
       ended.delete(code);   // a new room under a code that ended: it is live again
       try { await loadRecords(made, store); } catch (_) { /* the first call that needs it tries again */ }
       publishRoom(made, now, true);
@@ -1267,6 +1271,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: 'operator', owner: true, ...userPart(k, true) }, now);
       announce(room, now);
     }
+    if (changes) changes.forKey(key, 'sessions');   // crew counts changed
     return { ok: true, code: room.code, id: k.id, cohostToken: token, role: 'operator', owner: true };
   }
 
@@ -1294,6 +1299,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     room.cohosts.set(k.id, k);
     hostPush(room, 'joined', { id: k.id, name: k.name, kind: k.kind, label: k.label, role: given, ...userPart(k, true) }, now);
     announce(room, now);
+    if (changes) changes.forKey(key, 'sessions');   // crew counts changed
     return { ok: true, code: room.code, id: k.id, cohostToken: token, role: given, signedIn: true, needsSignIn: false, ...(notice ? { notice, requested: role } : {}) };
   }
   // The room's code for a normal knock, when this session key is open here ('' when not).

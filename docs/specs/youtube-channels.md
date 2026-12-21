@@ -2,7 +2,7 @@
 
 Status: built 2026-12-21 (rules and wiring tested with a fake server; not yet tried against the real server and Google). Owner decision 2026-12-21.
 
-The server holds ONE YouTube connection per Greenroom account (`youtube-server.md` YT1 to YT6). The Mac and the web both show and use it. The Mac no longer signs in to Google itself: no loopback listener, no Google refresh token in the Keychain, no Mac-only choice of Google app.
+The server holds ONE YouTube connection per Greenroom account (`youtube-server.md` YT1 to YT6). The Mac and the web both show and use it. New connections use the server. An existing 1.16 Mac-only connection remains usable with its saved token and desktop client until a server channel exists.
 
 What YouTube allows (unchanged): a Google token is tied to one channel identity. When a Google account has several channels, Google asks which one, and Connect picks it there. Channels where the person was only added in YouTube Studio usually cannot take uploads from apps; Settings says so under Connect.
 
@@ -11,7 +11,7 @@ What YouTube allows (unchanged): a Google token is tied to one channel identity.
 **M1. The source of truth.** built
 - M1.1 The channels come from `GET /api/connections/youtube/channels` (device token, the same `ServiceClient` as every Mac call). The Mac keeps no list of its own.
 - M1.2 Refreshed when a YouTube view appears (Settings page, upload sheet, the guide's step), every 30 s while one is on screen, and right before an upload starts.
-- M1.3 Signed in to Greenroom is needed. Signed out: the page says "Sign in to Greenroom to connect YouTube" with the existing sign-in action (Settings > Account). A build without the Account tab says YouTube is kept in the Greenroom account.
+- M1.3 A new server connection needs Greenroom sign-in. An existing legacy channel continues to work on this Mac while signed out. Without either connection, the page says YouTube is not connected on this Mac or offers Greenroom sign-in where available.
 
 **M2. Connect.** built
 - M2.1 Connect (or Add a channel) does `POST .../connect`, opens the returned address in the default browser, then lists every 3 s for up to 3 minutes until a new channel shows (or a channel that needed reconnecting no longer does).
@@ -37,9 +37,9 @@ What YouTube allows (unchanged): a Google token is tied to one channel identity.
 
 **M6. Moving off the old Mac-only sign-in.** built
 - M6.1 The old tokens are in the Keychain under `youtubeRefreshToken` and `youtubeRefreshToken.<channelID>` (ids from the old saved list `youtubeChannels`).
-- M6.2 When such a token exists, nothing is on the server and the Settings > YouTube page opens for the first time, it says once: "YouTube is now shared with your Greenroom account on the web. Connect once more." (flag `youtubeMigrationNoticeShown`).
+- M6.2 When the legacy token and channel exist, signing in offers once to "Move YouTube to your account". The person may connect through the server or choose Not now; the old connection stays until the server has a channel.
 - M6.3 As soon as the server lists a channel, each old token is revoked at Google (best effort) and deleted, and the old saved keys (`youtubeChannels`, `youtubeChannel`, `youtubeUsesOwnApp`, `youtubeTokenApp`) are removed.
-- M6.4 Removed with it: the Google sign-in code, the shared client in the binary, and the build step and release check for the shared client secret.
+- M6.4 No new desktop sign-in is offered. The legacy refresh code and shared desktop client remain available for old tokens; Release embeds the desktop client secret.
 
 **M7. Words.** built
 - M7.1 The upload sheet's button reason is "Connect YouTube first."; failures say "Sign in to Greenroom to connect YouTube", "YouTube isn't connected" or "The YouTube connection has ended", each with its button (`YouTubeErrorRules`).

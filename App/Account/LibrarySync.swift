@@ -129,18 +129,17 @@ final class LibrarySync: ObservableObject {
 
     // MARK: Delete everywhere, Restore, Delete now
 
-    /// Delete the cloud row through the outbox and keep the local folder. An unlinked local-only deletion still uses the Finder Trash.
+    /// Delete the cloud row through the outbox and keep the local folder. Without a row, do not delete anything.
     @discardableResult
     func deleteEverywhere(id: String, folder: URL?) -> String? {
-        if let folder {
-            if id.isEmpty {
-                do { try FileManager.default.trashItem(at: folder, resultingItemURL: nil) }
-                catch { problem = "That could not be moved to the Trash."; return problem }
-            } else {
-                guard unlink(folder, id: id) else { problem = "Couldn’t keep the local copy. Try again."; return problem }
-            }
+        guard LibrarySyncRules.canDeleteFromCloud(id: id) else {
+            problem = "The cloud session isn’t available yet. Try again."
+            return problem
         }
-        guard !id.isEmpty else { NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil); return nil }
+        if let folder, !unlink(folder, id: id) {
+            problem = "Couldn’t keep the local copy. Try again."
+            return problem
+        }
         LibraryClient.shared.hideLocally(id: id)
         enqueue(LibrarySyncRules.OutboxItem(cid: UUID().uuidString, op: .trash, id: id, title: nil, baseRev: nil))
         NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
@@ -194,13 +193,15 @@ final class LibrarySync: ObservableObject {
         guard client.loaded, client.listProblem == nil else { return }
         let all = folders
         let live = Set(client.rows.filter(\.mine).map(\.id))
+        var relinked = false
         for folder in all {
             var meta = SessionMetadata.load(in: folder)
             if let link = LibrarySyncRules.restoredLink(meta.deletedCloudLink, live: live, outbox: outbox) {
                 meta.library = link; meta.deletedCloudLink = nil; meta.deletedFromCloud = nil; meta.localOnly = nil
-                meta.save(in: folder)
+                if meta.save(in: folder) { relinked = true }
             }
         }
+        if relinked { NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil) }
         let states = all.map { f -> LibrarySyncRules.FolderState in
             let m = SessionMetadata.load(in: f)
             return .init(path: f.path, link: m.library, title: m.title)

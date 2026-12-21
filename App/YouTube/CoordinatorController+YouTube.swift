@@ -272,7 +272,7 @@ extension CoordinatorController {
             // under the recording, and the folder carries it.
             SessionMetadata.recordUpload(of: file, videoID: result.videoID, url: result.url.absoluteString,
                                          privacy: privacy, title: YouTubeUploadRules.title(details.title),
-                                         channelID: channel?.id)
+                                         channelID: YouTubeServerRules.recordedChannelID(channel?.id))
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(result.url.absoluteString, forType: .string)
             log("Uploaded to YouTube (\(privacy)): \(result.url.absoluteString) \u{2014} link copied, and kept with the session.")

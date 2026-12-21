@@ -90,8 +90,8 @@ enum SettingsCatalog {
         SettingsEntry(key: key, defaultValue: def, disposition: .importOnly(transferKey: transferKey ?? key))
     }
 
-    private static func excluded(_ key: String, _ def: SettingDefault = .unset, _ reason: String) -> SettingsEntry {
-        SettingsEntry(key: key, defaultValue: def, disposition: .excluded(reason: reason))
+    private static func excluded(_ key: String, _ def: SettingDefault = .unset, _ reason: String, note: String = "") -> SettingsEntry {
+        SettingsEntry(key: key, defaultValue: def, disposition: .excluded(reason: reason), note: note)
     }
 
     /// Every persisted key (docs/specs/saved-settings.md D10): the saved settings, each built from its own
@@ -196,9 +196,11 @@ enum SettingsCatalog {
         excluded("roomScreenPlace", .string("presenterLaptop"), "Who drives the audience screen (the presenter laptop, this Mac, a hop device); it depends on the cables of the room this Mac is in."),
         excluded("stageRoomCode", .unset, "This Mac\u{2019}s Stage room: the code is its own, made on the first Stage visit."),
         excluded("stageRoomHostKey", .unset, "A key: it proves this Mac owns its Stage room, so it never travels."),
-        excluded("youtubeChannel", .unset, "The old Mac-only YouTube channel, kept only while the legacy sign-in is still in use on this Mac."),
-        excluded("youtubeTokenApp", .unset, "Which Google app issued the old Mac-only YouTube token on this Mac; needed to refresh it until it moves to the account."),
-        excluded("youtubeMoveToAccountOffered", .unset, "Whether this Mac has offered once to move YouTube to the Greenroom account."),
+        excluded("youtubeChannel", .unset, "The legacy YouTube channel belongs to this Mac's desktop sign-in.", note: "Local"),
+        excluded("youtubeTokenApp", .unset, "The Google desktop app that issued this Mac's legacy YouTube token.", note: "Local"),
+        excluded("youtubeMoveToAccountOffered", .unset, "Whether this Mac offered to move its legacy YouTube sign-in.", note: "Local"),
+        excluded("connections.keySharing.*", .unset, "Each service's choice about sharing this Mac's own-app keys with the account.", note: "Local"),
+        excluded("editor.saveVersionUpgradeNoteDismissed", .bool(false), "Whether this Mac has shown the editor Save and Export upgrade note.", note: "Local"),
         excluded("youtubeMigrationNoticeShown", .unset, "Whether this Mac has told its person once that YouTube moved to the Greenroom account."),
         excluded("zoomUserRefreshToken", .unset, "A token: each Mac signs in itself."),
         excluded("zoomUserProfile", .unset, "An account: each Mac signs in itself."),

@@ -641,11 +641,12 @@ struct RecordingsView: View {
                              },
                              isUploaded: session.uploadCount > 0,
                              isAnalysed: session.isAnalysed)
-            if session.folder != nil {
+            if let folder = session.folder {
+                card.deletedFromCloud = SessionMetadata.load(in: folder).deletedFromCloud == true
                 card.cloud = share.cloudStatus(forFolder: session.id, rows: rows)
                 if let row = share.libraryRow(forFolder: session.id, rows: rows) { matched.insert(row.id) }
                 // A Stage session recorded on this Mac: its live-room row is this card, not a second "No recording" one.
-                if SessionMetadata.load(in: session.folder!).deletedFromCloud != true, let local = accountCandidate(session), let row = AccountRules.rowCovering(local, rows: rows) { matched.insert(row.id) }
+                if !card.deletedFromCloud, let local = accountCandidate(session), let row = AccountRules.rowCovering(local, rows: rows) { matched.insert(row.id) }
             }
             return card
         }
@@ -736,7 +737,7 @@ struct RecordingsView: View {
                     Button("Download") { downloadRemote(row) }.unavailable(because: a.reason)
                 } else if a.action == .deleteEverywhere {
                     Divider()
-                    Button("Delete everywhere\u{2026}", role: .destructive) { confirmingDeleteRemote = row }.unavailable(because: a.reason)
+                    Button("Delete from cloud\u{2026}", role: .destructive) { confirmingDeleteRemote = row }.unavailable(because: a.reason)
                 }
             }
             if !row.mine, let shared = share.row(for: row.id) {

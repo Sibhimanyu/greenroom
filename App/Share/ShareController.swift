@@ -184,7 +184,7 @@ final class ShareController: ObservableObject {
             guard !open.isEmpty else { return }
             await c.refreshConnection()
             guard c.isConnected else { return }
-            for r in open { c.start(r, updating: r.lastUpdated != nil) }
+            for r in open where c.record(for: r.folderPath) != nil { c.start(r, updating: r.lastUpdated != nil) }
         }
     }
 
@@ -203,7 +203,11 @@ final class ShareController: ObservableObject {
 
     func reconcile() {
         guard AccountStore.shared.isSignedIn, LibraryClient.shared.loaded else { return }
-        let busy = Set(records.filter { JobCenter.shared.isActive(Self.jobID($0.folderPath)) || $0.folderPath == job?.folderPath }.map(\.folderPath))
+        let busy = Set(records.filter { r in
+            let meta = SessionMetadata.load(in: URL(fileURLWithPath: r.folderPath))
+            return JobCenter.shared.isActive(Self.jobID(r.folderPath)) || r.folderPath == job?.folderPath
+                || LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: r.sessionID)
+        }.map(\.folderPath))
         let fixed = ShareReconcileRules.reconcile(records, rows: LibraryClient.shared.rows.map(AccountRules.info), skipping: busy)
         for (old, new) in zip(records, fixed) where old != new { upsert(new) }
     }
@@ -329,7 +333,12 @@ final class ShareController: ObservableObject {
 
     // MARK: sharing (sharer)
 
-    func record(for folderPath: String) -> ShareRecord? { records.first { $0.folderPath == folderPath } }
+    func record(for folderPath: String) -> ShareRecord? {
+        guard let record = records.first(where: { $0.folderPath == folderPath }) else { return nil }
+        let meta = SessionMetadata.load(in: URL(fileURLWithPath: folderPath))
+        if LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: record.sessionID) { return nil }
+        return record
+    }
 
     func share(_ request: ShareRequest, emails: [String], role: ShareRole, note: String, options: ShareOptions) {
         var r = record(for: request.folder.path)
@@ -597,6 +606,14 @@ final class ShareController: ObservableObject {
     }
 
     private func finished(_ record: ShareRecord, updating: Bool) {
+        let folder = URL(fileURLWithPath: record.folderPath)
+        var meta = SessionMetadata.load(in: folder)
+        if meta.deletedFromCloud == true, let id = record.sessionID,
+           !LibrarySyncRules.ignoresDeletedShare(deletedLinkID: meta.deletedCloudLink?.id, recordID: id) {
+            meta.library = LibraryLink(id: id, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), rev: nil)
+            meta.deletedCloudLink = nil; meta.deletedFromCloud = nil; meta.localOnly = nil
+            meta.save(in: folder)
+        }
         upsert(record)
         changedFolders.remove(record.folderPath)
         Task { await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips() }
@@ -753,7 +770,7 @@ final class ShareController: ObservableObject {
     /// recording runs, only on power and Wi-Fi (else it waits and asks again each minute), after a look at WorkDrive's free space. A few seconds
     /// first, so the recorder has closed its files. Progress is the Activity centre's, like any upload.
     private func autoSave(_ folder: URL) {
-        guard autoSaveEnabled, AccountStore.shared.isSignedIn else { return }
+        guard autoSaveEnabled, AccountStore.shared.isSignedIn, SessionMetadata.load(in: folder).deletedFromCloud != true else { return }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             await refreshConnection()

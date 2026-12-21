@@ -368,6 +368,7 @@ enum VersionScan {
 // MARK: - Decisions
 
 enum VersionRules {
+    static let saveUpgradeNoteKey = "editor.saveVersionUpgradeNoteDismissed"
     static let saveUpgradeNote = "Save now keeps a version. Export makes the video file."
     static func showSaveUpgradeNote(alreadyDismissed: Bool, saveSucceeded: Bool) -> Bool {
         saveSucceeded && !alreadyDismissed

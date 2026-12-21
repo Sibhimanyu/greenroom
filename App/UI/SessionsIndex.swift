@@ -19,7 +19,6 @@ final class SessionsIndex: ObservableObject {
     static let shared = SessionsIndex()
 
     struct Extras: Equatable {
-        var deletedFromCloud = false
         var hasVideo = false
         var momentCount = 0
         /// Saved versions of the edit on this Mac (`<take>.versions/*.version.json`).
@@ -32,7 +31,7 @@ final class SessionsIndex: ObservableObject {
         var customTitle: String?
 
         static func == (a: Extras, b: Extras) -> Bool {
-            a.deletedFromCloud == b.deletedFromCloud && a.hasVideo == b.hasVideo && a.momentCount == b.momentCount && a.versionCount == b.versionCount
+            a.hasVideo == b.hasVideo && a.momentCount == b.momentCount && a.versionCount == b.versionCount
                 && a.uploadPrivacy == b.uploadPrivacy && a.lines.count == b.lines.count
                 && a.suggestedTitle == b.suggestedTitle && a.customTitle == b.customTitle
         }
@@ -47,7 +46,6 @@ final class SessionsIndex: ObservableObject {
         cards.map { card in
             guard let e = extras[card.id] else { return card }
             var out = card
-            out.deletedFromCloud = e.deletedFromCloud
             out.hasVideo = e.hasVideo
             out.folderRead = true
             out.momentCount = e.momentCount
@@ -94,7 +92,9 @@ final class SessionsIndex: ObservableObject {
                 let folder = URL(fileURLWithPath: id, isDirectory: true)
                 let modified = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?
                     .contentModificationDate?.timeIntervalSince1970 ?? 0
-                let stamp = "\(modified)|\(uploaded)|\(analysed)|\(title)"
+                let metaModified = (try? SessionMetadata.url(in: folder).resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate?.timeIntervalSince1970 ?? 0
+                let stamp = "\(modified)|\(metaModified)|\(uploaded)|\(analysed)|\(title)"
                 if known[id] == stamp { continue }
                 out.append((id, stamp, Self.read(folder)))
             }
@@ -130,7 +130,6 @@ final class SessionsIndex: ObservableObject {
         // Notes only: the chip says "N notes", and clips are not notes.
         e.momentCount = notes
         let meta = SessionMetadata.load(in: folder)
-        e.deletedFromCloud = meta.deletedFromCloud == true
         e.uploadPrivacy = meta.uploads.last?.privacy
         e.lines = SessionSummary.lines(in: folder).map { ($0.stamp, $0.text) }
         e.customTitle = meta.title

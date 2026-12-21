@@ -16,7 +16,13 @@ enum LibrarySyncRules {
 
     static let deleteTitle = "Delete this session?"
     static let deleteMessage = "Delete this session from the cloud? It moves to Recently deleted for 30 days. Copies on your Macs stay there."
-    static let deleteButton = "Delete everywhere"
+    static let deleteButton = "Delete from cloud"
+    static func canDeleteFromCloud(id: String) -> Bool { !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// An old share record must not attach a retained folder to its deleted row again.
+    static func ignoresDeletedShare(deletedLinkID: String?, recordID: String?) -> Bool {
+        guard let deletedLinkID, !deletedLinkID.isEmpty, let recordID else { return false }
+        return deletedLinkID == recordID
+    }
     static let deleteNowMessage = "Delete this session from the cloud for good? Copies on your Macs stay there. This cannot be undone."
     static let recentlyDeleted = "Recently deleted"
     static let workDriveFull = "WorkDrive is full"

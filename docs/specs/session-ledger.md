@@ -217,7 +217,7 @@ Server contract (built by the server agent): `rev` on every row; `PATCH /api/lib
 
 Mac:
 - **Rename** writes `session.json` and sends PATCH with the folder's `library.rev` as `baseRev` through `library-outbox.jsonl`. A refresh rewrites the title when the row's rev is newer (unless a rename of ours still waits). A 409 takes the server's title and says "Renamed elsewhere to ...".
-- **Delete everywhere** (one Delete): confirm "Delete this session? It moves to Recently deleted for 30 days, then it is gone for good, with its recording, questions, notes and chat, on every Mac too." -> trash through the outbox; retain and unlink the local folder. No row or not signed in: the folder only goes to the Trash. "Remove from this Mac" and a take's Move to Trash are unchanged.
+- **Delete from cloud**: confirm "Delete this session from the cloud? It moves to Recently deleted for 30 days. Copies on your Macs stay there." -> trash the cloud row through the outbox; retain and unlink the local folder. If there is no row, the cloud-delete action refuses. Separate local deletion and "Remove from this Mac" are unchanged.
 - **Recently deleted**: a sidebar item under Sessions (signed in and N > 0), Restore / Delete now, data from `?trashed=1`, cached.
 - **Another Mac**: acts only on a row it has SEEN in the trashed list (never a merely missing one), never on a live row or the running session. A cloud delete unlinks every local folder and marks it “Deleted from the cloud · still on this Mac”; it never moves local files to the Trash.
 - **Outbox**: rename, trash, restore, each with a cid; replays at launch, at sign-in, when the network returns; an item is dropped after a 4xx other than 409/429.

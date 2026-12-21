@@ -5,8 +5,8 @@
 //  The Mac's view of the account's ONE YouTube connection (docs/specs/youtube-server.md). The server is the truth: this lists
 //  its channels (on opening, every 30 seconds while a YouTube view is on screen, and right before an upload), asks it for a
 //  connect address and opens it in the browser, polls until the new channel shows, disconnects, and fetches the short-lived
-//  access token an upload uses. Nothing about YouTube is kept on this Mac but the Keychain leftovers of the old Mac-only
-//  sign-in, which are revoked and deleted once the server holds a channel (YouTubeServerRules.migration).
+//  access token an upload uses. An existing Mac-only sign-in remains usable until the server holds a channel, at which point
+//  its old token is revoked and removed (YouTubeServerRules.migration).
 //  The decisions are in YouTubeServerRules; the network is a `YouTubeServerAPI` (the app's is the ServiceClient, tests use a fake).
 //
 import AppKit
@@ -70,7 +70,7 @@ final class YouTubeConnectionStore: ObservableObject {
     @Published private(set) var connecting = false
     /// A plain sentence about the last connect that did not work.
     @Published private(set) var message: String?
-    /// The one-time note that the old Mac-only sign-in is gone.
+    /// A one-time migration notice, when one is due.
     @Published private(set) var migrationNotice = false
     @Published private(set) var signedIn = false
 
@@ -143,13 +143,14 @@ final class YouTubeConnectionStore: ObservableObject {
         decideMigration(serverChannels: l.channels.count, markShown: false)
         if YouTubeServerRules.offerMove(signedIn: signedIn, tokenPresent: legacyChannel != nil,
                                        serverChannelCount: l.channels.count, offered: defaults.bool(forKey: Self.moveOfferKey)) {
+            // NSAlert runs a nested event loop; mark first so another refresh cannot offer it twice.
+            defaults.set(true, forKey: Self.moveOfferKey)
             let alert = NSAlert()
             alert.messageText = "Move YouTube to your account"
             alert.informativeText = "Connect your channel to use it on the web and your other Macs. Your current connection stays until the new one is ready."
             alert.addButton(withTitle: "Move YouTube to your account")
             alert.addButton(withTitle: "Not now")
             let answer = alert.runModal()
-            defaults.set(true, forKey: Self.moveOfferKey)
             if answer == .alertFirstButtonReturn { Task { await self.connect() } }
         }
         return true

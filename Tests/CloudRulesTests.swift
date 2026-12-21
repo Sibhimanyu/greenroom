@@ -110,6 +110,8 @@ final class CloudRulesTests: XCTestCase {
     }
 
     func testDeleteEverywhereWords() {
+        XCTAssertEqual(CloudRules.deleteEverywhereTitle("T"), "Delete “T” from the cloud?")
+        XCTAssertEqual(CloudAction.deleteEverywhere.rawValue, "Delete from cloud")
         XCTAssertEqual(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: 0), LibrarySyncRules.deleteMessage)
         XCTAssertEqual(CloudRules.deleteEverywhereMessage(onThisMac: false, sharedWith: 0), LibrarySyncRules.deleteMessage)
         XCTAssertTrue(CloudRules.deleteEverywhereMessage(onThisMac: true, sharedWith: 2).contains("2 people lose access"))

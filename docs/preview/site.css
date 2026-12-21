@@ -1573,8 +1573,14 @@ h1,h2,h3{text-wrap:balance}
 
  /* ---------- Studio: QR and phone, no Mac window ---------- */
  .pcam-mac{display:none}
- .pcam-stage{grid-template-columns:1fr 1fr;align-items:center;gap:14px;background:var(--sand);border-radius:22px;padding:18px 14px}
- .pcam-ph{max-width:170px;justify-self:center}
+ .pcam-stage{grid-template-columns:1.15fr .85fr;align-items:center;gap:12px;background:var(--sand);border-radius:22px;padding:18px 14px}
+ .pcam-qr{align-self:center}
+ .pcam-ph{max-width:150px;justify-self:center}
+ /* web row: a flat swipe row with the next card peeking */
+ .crs{--cw:82vw;--ch:auto}
+ .crs-ring{padding:6px 9vw 18px;gap:12px}
+ .crs-card{height:auto;min-height:440px}
+ .crs-shot{min-height:220px}
  .pcam-steps{gap:12px}
 
  /* ---------- inner pages ---------- */

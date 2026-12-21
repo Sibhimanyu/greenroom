@@ -113,7 +113,8 @@ document.querySelectorAll('.rx-main .mseg[role="tablist"]').forEach((list) => {
   const mark = (i) => dots.forEach((d, j) => d.setAttribute('aria-current', j === i ? 'true' : 'false'));
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  if (reduce) {
+  // phones get the flat swipe row; the 3D ring is for wide screens
+  if (reduce || matchMedia('(max-width: 640px)').matches) {
     let cur = 0; mark(0);
     const go = (i) => { cur = (i + N) % N; ring.scrollTo({ left: cards[cur].offsetLeft - (ring.clientWidth - cards[cur].offsetWidth) / 2 }); mark(cur); };
     sec.querySelectorAll('.crs-arrow').forEach((b) => b.addEventListener('click', () => go(cur + Number(b.dataset.step))));

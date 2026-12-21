@@ -1213,3 +1213,40 @@ body.con main#main { height: 100vh; height: 100dvh; }
 :root { --focus-bg: #fff; --apm-bg: #fff; --scrim: rgba(30,20,10,.32); --scrim-hi: rgba(30,20,10,.55); --toast-bg: #0E2416; --toast-fg: #fff; --lime-tint: #EEF6DC; --lime-fill: var(--accent-lime); }
 .switch .tg[aria-checked="true"]::after { background: #fff; }
 .b.pri { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+
+/* Pass 2: the Stage page as in the approved mock: Program card, three tinted tiles, Layout row, On screen. */
+#console { --honey: #EBC183; --sage: #CFDAAE; --band: #F7F2EA; --band-2: #EFE6D8; }
+#console .prog .shot { max-width: none; }
+#console .prog-f { display: flex; align-items: center; gap: 10px; padding: 12px 6px 2px; font-size: 13px; color: var(--faint); flex-wrap: wrap; }
+#console .prog-f span + span::before { content: "\00b7"; margin-right: 10px; }
+#console .prog-f:empty { display: none; }
+#console .trio { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; margin-top: 14px; }
+#console .tc { border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 10px; color: var(--ink); min-width: 0; }
+#console .tc .secblock .sech, #console .tc h3, #console .tc .sech { text-transform: none; letter-spacing: 0; color: var(--ink); font-size: 14px; font-weight: 650; margin: 0; }
+#console .tc.t-sage { background: var(--sage); } #console .tc.t-honey { background: var(--honey); } #console .tc.t-sand { background: var(--band-2); }
+#console .tc .secblock { display: contents; }
+#console .tc .secintro, #console .tc .small, #console .tc .secline, #console .tc .rs-off { color: rgba(42,28,16,.74); font-size: 13px; margin: 0; }
+#console .tc .secrow { display: grid; gap: 8px; margin-top: auto; }
+#console .tc .secrow .b { background: #fff; width: 100%; justify-content: center; }
+#console .tc .secline { order: -1; color: var(--ink); font-weight: 600; }
+#console .tc .rstrip { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
+#console .tc .rstrip .rs { height: auto; display: grid; place-items: center; gap: 2px; padding: 8px 0; border-radius: 14px; background: rgba(255,255,255,.6); border: 0; }
+#console .tc .rstrip .rs.hot { background: #fff; box-shadow: 0 0 0 1.5px var(--brand-deep); }
+#console .tc .rstrip .rs .e { font-size: 20px; }
+#console .tc .rstrip .rs-l { grid-column: 1 / -1; text-align: right; font-size: 12px; color: rgba(42,28,16,.74); }
+#console .tc .rs-line { background: rgba(255,255,255,.7); border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.35; }
+#console .tc .rs-line p { margin: 2px 0 0; }
+#console .tc .activity { display: grid; gap: 3px; font-size: 12.5px; color: rgba(42,28,16,.74); list-style: none; padding: 0; margin: 0; }
+#console .stage .blk { margin-top: 20px; }
+#console .stage .blk .sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+#console .stage .blk .sec-h h3 { font-size: 17px; font-weight: 620; letter-spacing: -.015em; margin: 0; }
+#console .stage .blk .sec-h span { font-size: 13px; color: var(--faint); }
+#console .stage .lopts { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; }
+#console .stage .lopt { flex-direction: column; align-items: stretch; height: auto; gap: 8px; padding: 10px; background: #fff; border: 0; border-radius: 18px; box-shadow: 0 1px 2px rgba(92,54,22,.08), 0 0 0 1px var(--line); position: relative; font-size: 13px; text-align: left; }
+#console .stage .lopt .pic { width: 100%; border-radius: 10px; }
+#console .stage .lopt .nm { white-space: normal; }
+#console .stage .lopt .tick { position: absolute; right: 16px; top: 16px; }
+#console .stage .lopt[aria-pressed=true] { background: #fff; box-shadow: inset 0 0 0 2px var(--brand-deep); }
+#console .stage .thumbs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+@container (max-width: 640px) { #console .trio { grid-template-columns: 1fr 1fr; } #console .trio > :last-child:nth-child(odd) { grid-column: 1 / -1; } #console .stage .lopts { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 760px) { #console .trio { grid-template-columns: 1fr; } #console .stage .lopts { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; } #console .stage .thumbs { grid-template-columns: 1fr 1fr; } }

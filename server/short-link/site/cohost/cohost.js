@@ -409,10 +409,10 @@
   // The last five things anyone did, on the operator's Stage page and the moderator's Overview.
   const activityHtml = () => { const l = R.activityLines(slotInfo.activity); return l.length ? '<ul class="activity" aria-label="Recent activity">' + l.map((e) => "<li><span>" + esc(e.text) + "</span><time>" + esc(e.time) + "</time></li>").join("") + "</ul>" : ""; };
   // The Stage page's note on what the room screen shows and who put it there, with the activity under it.
-  const roomScreenHtml = (st) => {
+  const roomScreenHtml = (st, tile) => {
     const q = (st.questions || []).filter((x) => x.status === "shown")[0], act = activityHtml();
-    if (!q && !st.showJoinCard && !act) return "";
-    return '<div class="aud-h"><b>Audience screen</b></div>' + (q ? '<div class="rs-line"><span class="eyebrow">Question</span><p>' + esc(q.text) + "</p>" + shownByHtml(q.id) + "</div>" : "") +
+    if (!q && !st.showJoinCard && !act) return tile ? '<p class="small rs-off">Nothing is on the audience screen.</p>' : "";
+    return (tile ? "" : '<div class="aud-h"><b>Audience screen</b></div>') + (q ? '<div class="rs-line"><span class="eyebrow">Question</span><p>' + esc(q.text) + "</p>" + shownByHtml(q.id) + "</div>" : "") +
       (st.showJoinCard ? '<div class="rs-line"><span class="eyebrow">Join card</span>' + (R.joinCardBy(slotInfo.joinCard, true) ? '<div class="by shown-by">' + esc(R.joinCardBy(slotInfo.joinCard, true)) + "</div>" : "<p>On</p>") + "</div>" : "") + act;
   };
   const editorsOn = (id) => R.editorsOn(presence, id, myId, Date.now());
@@ -1111,9 +1111,12 @@
       const add = upload ? '<div class="drop"><b>' + esc(upload.name) + "</b><span>" + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</span></div>"
         : '<button type="button" class="drop" data-local="addSlide"' + (macDown() ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("plus") + 'Add slide<span style="font-weight:400;font-size:12px">Photo, PDF or paste</span></button>';
       const rw = R.recordWords(st);
-      return '<div class="in"><div class="show-grid"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + SEC.secbtn(st) + shotHtml(st) + '<div class="aud-h"><b>Audience</b></div>' + stripHtml() + roomScreenHtml(st) + '</div>' +
-        '<div class="card lay"><div class="sec-h" style="margin:0 0 8px"><h3>Layout</h3></div><div class="lopts">' + cards + "</div></div></div>" +
-        '<div class="sec" style="margin-top:24px"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
+      const sec = SEC.secbtn(st), lay = layoutTitle(st), on = (st.slideCards || []).find((c) => c.onAir);
+      return '<div class="in"><div class="card prog"><div class="prog-h"><b>Program</b>' + (rw.on && macUp() ? '<span class="badge live">' + esc(rw.text) + ' <span data-clock></span></span>' : "") + '<span class="sp"></span><span class="muted ago" data-ago></span></div>' + shotHtml(st) +
+        '<div class="prog-f">' + (lay ? "<span>Layout: " + esc(lay) + "</span>" : "") + (on ? "<span>Showing " + esc(on.title) + "</span>" : "") + "</div></div>" +
+        '<div class="trio">' + (sec ? '<div class="tc t-sage">' + sec + "</div>" : "") + '<div class="tc t-honey"><h3>Audience</h3>' + stripHtml() + '</div><div class="tc t-sand"><h3>Audience screen</h3>' + roomScreenHtml(st, true) + "</div></div>" +
+        '<div class="sec blk"><div class="sec-h"><h3>Layout</h3><span>Pick one</span></div><div class="lopts">' + cards + "</div></div>" +
+        '<div class="sec blk"><div class="sec-h"><h3>On screen</h3><span>What fills the picture</span></div><div class="thumbs">' + thumbs + add + "</div></div></div>";
     },
     stageRoom(st) {
       const p = st.presenter || {}, c = R.controls(st, macUp());

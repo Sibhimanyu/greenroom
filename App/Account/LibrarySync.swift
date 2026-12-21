@@ -87,6 +87,7 @@ final class LibrarySync: ObservableObject {
         if changed {
             await LibraryClient.shared.refresh()
             await LibraryClient.shared.refreshTrashed()
+            apply()
             NotificationCenter.default.post(name: .sharedSessionsChanged, object: nil)
         }
     }
@@ -223,6 +224,9 @@ final class LibrarySync: ObservableObject {
 
     @discardableResult
     private func unlink(_ folder: URL, id: String) -> Bool {
+        let url = SessionMetadata.url(in: folder)
+        let metadataOnDisk = try? Data(contentsOf: url)
+        guard !FileManager.default.fileExists(atPath: url.path) || metadataOnDisk.flatMap({ try? JSONDecoder().decode(SessionMetadata.self, from: $0) }) != nil else { return false }
         var metadata = SessionMetadata.load(in: folder)
         metadata.deletedCloudLink = metadata.library ?? LibraryLink(id: id, key: CarrierRules.packageKey(folderName: folder.lastPathComponent), rev: nil)
         metadata.library = nil

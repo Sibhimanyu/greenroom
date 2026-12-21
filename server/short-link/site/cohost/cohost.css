@@ -1304,3 +1304,6 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .msgwrap .composer { background: #fff; border: 0; }
 #console .msgwrap .composer .cbox { background: var(--band); box-shadow: none; }
 @media (max-width: 760px) { #console .msgwrap { padding: 0; } }
+/* Counts inherit the selected segment's contrast, including on the dark fill. */
+#console .seg-c button[aria-pressed="true"] .n,
+#console .seg-c button[aria-selected="true"] .n { color: inherit; }

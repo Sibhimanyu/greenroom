@@ -91,7 +91,7 @@ function makeYouTube({ auth, libFor, fetch = globalThis.fetch, env = process.env
     const { json } = await google(R.TOKEN_ENDPOINT, { grant_type: 'refresh_token', client_id: client.clientId, client_secret: client.clientSecret, refresh_token: token });
     if (json.error || !json.access_token) {
       if (json.error === 'invalid_grant') { await lib.remove('ConnectionToken', row.id); throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.'); }
-      if (json.error === 'invalid_client') { probes.delete(probeKey(client)); throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.'); }   // the client is the problem, not the channel: keep the row
+      if (/^(invalid|deleted|unauthorized|disabled)_client$/.test(String(json.error || ''))) { probes.delete(probeKey(client)); throw new YtError(409, 'reconnect', 'YouTube needs to be connected again.'); }   // the client is the problem, not the channel: keep the row
       throw new YtError(502, 'upstream', 'Google did not answer. Try again.');
     }
     const hit = { accessToken: String(json.access_token), until: clock() + (Number(json.expires_in) || 3600) * 1000 };

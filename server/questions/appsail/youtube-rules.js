@@ -45,7 +45,8 @@ function needsReconnect(rowApp, client) {
   return !!id && id !== issuerOf(client).split(':')[1];
 }
 // Google's answer to a refresh with a made-up token: invalid_client = the client is deleted or its id/secret is wrong; invalid_grant = the client is fine.
-const probeVerdict = (json) => (json && json.error === 'invalid_client' ? 'broken' : json && json.error === 'invalid_grant' ? 'ok' : 'unknown');
+// A deleted client answers deleted_client (or unauthorized_client), not only invalid_client: any *_client error means the client itself is unusable.
+const probeVerdict = (json) => (json && /^(invalid|deleted|unauthorized|disabled)_client$/.test(String(json.error || '')) ? 'broken' : json && json.error === 'invalid_grant' ? 'ok' : 'unknown');
 const problemFor = (client, verdict) => (!client || verdict !== 'broken' ? null : client.app === 'own' ? 'own_app_broken' : 'greenroom_app_broken');
 const PROBLEM_REFUSALS = {
   own_app_broken: { status: 409, message: 'Your own Google app no longer works (it was deleted or its secret changed). Remove it to use Greenroom\'s, or fix it.' },

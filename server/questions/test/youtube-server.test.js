@@ -44,6 +44,7 @@ const greenroomApp = () => R.issuerOf(R.greenroomClient(ENV));
 test('rules: probe verdicts and problems', () => {
   assert.equal(R.probeVerdict({ error: 'invalid_client' }), 'broken');
   assert.equal(R.probeVerdict({ error: 'invalid_grant' }), 'ok');
+  assert.equal(R.probeVerdict({ error: 'deleted_client' }), 'broken');
   assert.equal(R.probeVerdict({ error: 'temporarily_unavailable' }), 'unknown');
   assert.equal(R.probeVerdict(null), 'unknown');
   assert.equal(R.problemFor({ app: 'own' }, 'broken'), 'own_app_broken');

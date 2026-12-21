@@ -6,13 +6,15 @@
   async function start() {
     const ctx = await Sh.boot({ page: "account", narrow: true, search: false });
     const c = ctx.content, me = ctx.me, now = Date.now();
+    c.classList.add("account-page");
     const out = el("button", { class: "btn", type: "button" }, ctx.icon("logout"), "Sign out");
     out.addEventListener("click", async () => { out.disabled = true; try { await S.signOut(S.SIGNIN); } catch (_) { out.disabled = false; Sh.toast("Couldn’t sign out. Check your connection.", true); } });
-    const profile = el("section", { class: "card", "aria-labelledby": "profTitle" },
+    const profile = el("section", { class: "card", id: "profile", "aria-labelledby": "profTitle" },
       el("div", { class: "prof" }, Sh.avatar(me.name, me.email, "big"), el("div", { class: "grow" }, el("h2", { id: "profTitle" }, me.name || me.email || "You"), me.name && me.email ? el("p", { class: "muted" }, me.email) : null), out));
     const macs = el("section", { class: "card", id: "macs", "aria-labelledby": "macsTitle" }, el("div", { class: "head" }, el("h2", { id: "macsTitle" }, "Signed-in Macs")), el("p", { class: "muted" }, "Loading…"));
     const wd = el("section", { class: "card", id: "connections", "aria-labelledby": "connTitle" }, el("div", { class: "head" }, el("h2", { id: "connTitle" }, "Connections")), el("p", { class: "muted" }, "Loading…"));
-    c.append(el("div", { class: "stack" }, profile, macs, wd));
+    const nav = el("nav", { class: "account-nav", "aria-label": "Account sections" }, el("a", { href: "#profile" }, "Profile"), el("a", { href: "#macs" }, "Signed-in Macs"), el("a", { href: "#connections" }, "Connections"));
+    c.append(el("h2", { class: "account-title" }, "Account"), el("div", { class: "account-layout" }, nav, el("div", { class: "stack" }, profile, macs, wd)));
     c.focus({ preventScroll: true });
     if (location.hash === "#macs") macs.scrollIntoView();
 

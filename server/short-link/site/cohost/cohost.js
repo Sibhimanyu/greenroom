@@ -222,7 +222,7 @@
     }
     gateShow({ head: mine.live.length ? "Join the crew" : "You are invited", lede: mine.live.length ? "Signed in as " + email + ". These sessions are live." : "Signed in as " + email + ". The Join button appears when the host starts the session.", items: mine.live.concat(mine.soon), present: mine.presenter });
     drawGateList(mine.live.concat(mine.soon));
-    gateTick = setInterval(() => { for (const n of document.querySelectorAll("#crewList .cd[data-at]")) n.textContent = window.PlanCountdown.countdown(Number(n.dataset.at), Date.now(), n.dataset.state); }, 30000);
+    gateTick = setInterval(() => { for (const n of document.querySelectorAll("#crewList .cd[data-at]")) n.textContent = window.PlanCountdown.countdown(Number(n.dataset.at), Date.now(), n.dataset.state, undefined, n.dataset.expired === "1"); }, 30000);
     gateWatch = true; watchPlans();
   }
   function drawGateList(items) {
@@ -233,7 +233,7 @@
       const t = document.createElement("div"); t.className = "ci-main";
       const b = document.createElement("b"); b.textContent = x.title; t.append(b);
       const w = document.createElement("span"); w.className = "ci-when";
-      const cd = document.createElement("i"); cd.className = "cd"; cd.dataset.at = String(x.plannedAt); cd.dataset.state = x.state; cd.textContent = C ? C.countdown(x.plannedAt, Date.now(), x.state) : "";
+      const cd = document.createElement("i"); cd.className = "cd"; cd.dataset.at = String(x.plannedAt); cd.dataset.state = x.state; cd.dataset.expired = x.expired === true ? "1" : ""; cd.textContent = C ? C.countdown(x.plannedAt, Date.now(), x.state, undefined, x.expired === true) : "";
       w.append(cd); if (C && x.state !== "live") w.append(document.createTextNode(" \u00B7 " + C.absolute(x.plannedAt))); t.append(w);
       const who = document.createElement("span"); who.className = "ci-who"; who.textContent = R.roleName(x.role) + (x.ownerName ? ", hosted by " + x.ownerName : ""); t.append(who);
       li.append(t);

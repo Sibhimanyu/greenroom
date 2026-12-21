@@ -46,7 +46,7 @@
     const group = (title, list) => [title ? el("h3", { class: "pl-group" }, title) : null, el("div", { class: "pl-rows" }, peopleList(p, list))].filter(Boolean);
     const who = n ? el("div", { class: "pl-groups" }, ...(g.presenters.length ? [].concat(g.crew.length ? group("Crew", g.crew) : [], group("Presenters", g.presenters)) : group(null, g.crew))) : el("p", { class: "pl-none" }, can.invite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
     return el("section", { class: "card pl" + (p.state === "live" ? " live" : ""), "aria-label": p.title },
-      el("div", { class: "pl-head" }, el("div", { class: "pl-t" }, el("h2", null, p.title), el("p", { class: "facts" }, U.when(p.plannedAt, p.state), n ? " · " + R.inviteSummary(p.invites) : "", R.hostLine(p) ? " · " + R.hostLine(p) : "", p.hostingFor ? " · You’re hosting, planned by " + (p.ownerName || "someone") : "")), badge(tag.label, tag.tone), acts), who);
+      el("div", { class: "pl-head" }, el("div", { class: "pl-t" }, el("h2", null, p.title), el("p", { class: "facts" }, U.when(p.plannedAt, p.state, p.expired), n ? " · " + R.inviteSummary(p.invites) : "", R.hostLine(p) ? " · " + R.hostLine(p) : "", p.hostingFor ? " · You’re hosting, planned by " + (p.ownerName || "someone") : "")), badge(tag.label, tag.tone), acts), who);
   }
 
   function draw() {

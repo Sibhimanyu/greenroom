@@ -6,11 +6,11 @@
   const U = {};
 
   // The countdown words and the absolute time, side by side. `data-at` and `data-state` let tick() keep the words right.
-  U.when = (at, state) => {
-    const words = el("b", { class: "cd", "data-at": String(at), "data-state": state }, C.countdown(at, Date.now(), state));
+  U.when = (at, state, expired) => {
+    const words = el("b", { class: "cd", "data-at": String(at), "data-state": state, "data-expired": expired === true ? "1" : "" }, C.countdown(at, Date.now(), state, undefined, expired === true));
     return el("span", { class: "up-when" }, words, el("span", { class: "abs" }, C.absolute(at)));
   };
-  U.tick = () => { for (const n of document.querySelectorAll(".cd[data-at]")) n.textContent = C.countdown(Number(n.dataset.at), Date.now(), n.dataset.state); };
+  U.tick = () => { for (const n of document.querySelectorAll(".cd[data-at]")) n.textContent = C.countdown(Number(n.dataset.at), Date.now(), n.dataset.state, undefined, n.dataset.expired === "1"); };
   if (!U.timer) U.timer = setInterval(U.tick, C.TICK_MS);
 
   const tone = (t) => "up-tone-" + t;
@@ -21,7 +21,7 @@
     const tag = R.planTag(p);
     const people = p.invites.length ? el("div", { class: "up-people" }, ...p.invites.slice(0, 4).map(personChip), p.invites.length > 4 ? el("span", { class: "muted" }, "+" + (p.invites.length - 4)) : null) : null;
     return el("li", { class: "up" + (p.state === "live" ? " live" : ""), "data-plan": p.id },
-      el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), el("span", { class: "badge pl-plain" }, "Stage"), U.when(p.plannedAt, p.state)), el("a", { class: "name up-name", href: "/app/planned/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites) + (R.hostLine(p) ? " · " + R.hostLine(p) : ""))),
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, p.state === "live" ? null : el("span", { class: "badge pl-" + tag.tone }, tag.label), el("span", { class: "badge pl-plain" }, "Stage"), U.when(p.plannedAt, p.state, p.expired)), el("a", { class: "name up-name", href: "/app/planned/" }, p.title), el("div", { class: "facts" }, R.inviteSummary(p.invites) + (R.hostLine(p) ? " · " + R.hostLine(p) : ""))),
       people,
       p.invites.some((i) => i.mail === "needs_mail" && i.state === "pending") ? el("p", { class: "up-note" }, "Some invites were not emailed. " + R.MAIL_ASK_LINE + " ", Sh.connectButton(R.MAIL_ALLOW_LABEL, "workdrive", { mail: true }, "linkbtn")) : null);
   };
@@ -30,7 +30,7 @@
   U.hostingCard = (h) => {
     const people = h.invites.length ? el("div", { class: "up-people" }, ...h.invites.slice(0, 4).map(personChip), h.invites.length > 4 ? el("span", { class: "muted" }, "+" + (h.invites.length - 4)) : null) : null;
     return el("li", { class: "up hosting" + (h.state === "live" ? " live" : ""), "data-hosting": h.id },
-      el("div", { class: "up-main" }, el("div", { class: "up-top" }, el("span", { class: "badge pl-plain" }, "You’re hosting"), el("span", { class: "badge pl-plain" }, "Stage"), U.when(h.plannedAt, h.state)), el("a", { class: "name up-name", href: "/app/planned/" }, h.title), el("div", { class: "facts" }, "Planned by " + (h.ownerName || "someone") + " · " + R.inviteSummary(h.invites)),
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, el("span", { class: "badge pl-plain" }, "You’re hosting"), el("span", { class: "badge pl-plain" }, "Stage"), U.when(h.plannedAt, h.state, h.expired)), el("a", { class: "name up-name", href: "/app/planned/" }, h.title), el("div", { class: "facts" }, "Planned by " + (h.ownerName || "someone") + " · " + R.inviteSummary(h.invites)),
         h.canStart ? el("p", { class: "up-note" }, "Start it from Greenroom on your Mac") : null),
       people);
   };
@@ -47,7 +47,7 @@
       if (r.body.notice) { Sh.toast(r.body.notice); setTimeout(() => { location.href = "/cohost/"; }, 2200); } else location.href = "/cohost/";
     });
     return el("li", { class: "up invited" + (x.state === "live" ? " live" : ""), "data-invite": x.id },
-      el("div", { class: "up-main" }, el("div", { class: "up-top" }, x.state === "live" ? null : el("span", { class: "badge pl-plain" }, "Invited"), el("span", { class: "badge pl-plain" }, "Stage"), U.when(x.plannedAt, x.state)), el("span", { class: "name up-name" }, x.title), el("div", { class: "facts" }, "You’re invited as " + R.roleName(x.role) + (x.ownerName ? ", hosted by " + x.ownerName : ""))),
+      el("div", { class: "up-main" }, el("div", { class: "up-top" }, x.state === "live" ? null : el("span", { class: "badge pl-plain" }, "Invited"), el("span", { class: "badge pl-plain" }, "Stage"), U.when(x.plannedAt, x.state, x.expired)), el("span", { class: "name up-name" }, x.title), el("div", { class: "facts" }, "You’re invited as " + R.roleName(x.role) + (x.ownerName ? ", hosted by " + x.ownerName : ""))),
       open);
   };
 

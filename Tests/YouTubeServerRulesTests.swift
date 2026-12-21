@@ -15,6 +15,8 @@ final class YouTubeServerRulesTests: XCTestCase {
         XCTAssertFalse(YouTubeServerRules.offerMove(signedIn: false, tokenPresent: true, serverChannelCount: 0, offered: false))
         XCTAssertFalse(YouTubeServerRules.offerMove(signedIn: true, tokenPresent: true, serverChannelCount: nil, offered: false))
         XCTAssertFalse(YouTubeServerRules.offerMove(signedIn: true, tokenPresent: true, serverChannelCount: 0, offered: true))
+        XCTAssertNil(YouTubeServerRules.recordedChannelID("legacy"))
+        XCTAssertEqual(YouTubeServerRules.recordedChannelID("UC123"), "UC123")
         XCTAssertFalse(YouTubeServerRules.legacyClientIsShared(issuedBy: nil))
         XCTAssertTrue(YouTubeServerRules.legacyClientIsShared(issuedBy: "shared"))
         XCTAssertTrue(YouTubeServerRules.warnAutomaticUpload(automatic: true, ready: false))

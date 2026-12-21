@@ -169,6 +169,8 @@ enum YouTubeServerRules {
         guard tokenPresent, serverChannelCount == 0, let saved else { return nil }
         return YouTubeConnectedChannel(id: saved.id.isEmpty ? "legacy" : saved.id, name: saved.name, avatarURL: saved.avatarURL)
     }
+    /// A 1.16 channel without an ID uses a display sentinel, not a real YouTube channel ID.
+    static func recordedChannelID(_ id: String?) -> String? { id == "legacy" ? nil : id }
     static func legacyClientIsShared(issuedBy: String?) -> Bool { issuedBy == "shared" }
     static func warnAutomaticUpload(automatic: Bool, ready: Bool) -> Bool { automatic && !ready }
     static func offerMove(signedIn: Bool, tokenPresent: Bool, serverChannelCount: Int?, offered: Bool) -> Bool {

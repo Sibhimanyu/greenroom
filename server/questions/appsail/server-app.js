@@ -1,0 +1,358 @@
+'use strict';
+// Greenroom audience questions: one AppSail app (Node 20, node:http). It serves the web pages AND their API, so each
+// environment (development, production) has its own pages talking to its own API.
+//   /, /ask/, /present/, /cohost/, ...  the pages (static.js; files copied into ./public by scripts/appsail-site.sh)
+//   /<CODE>      302 to /ask/#<CODE> (the old audience links)
+//   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE; POST /api/questions/<code>/react is an audience reaction (reactions.js)
+//   /api/stage/...      the presenter path and the hop device's: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
+//   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
+//   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
+//   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
+//   /api/plans/..., /api/invite/...   planned sessions and crew invites: the owner's routes and the invitee's link page and join (plans.js; crew-invites.md)
+//   /api/schedule/upcoming       One Upcoming: plans + own Zoom meetings (upcoming.js)
+//   /api/account/connections/... Connections: WorkDrive's state and the encrypted own-app credentials (connections.js)
+//   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
+//   /health      health check
+// Data lives in the Data Store; nothing here is the truth.
+// makeApp({ storeFor, libFor?, auth?, clock?, env? }) builds every module and returns { handler, modules, stop }. app.js passes the real backends and listens; tests pass fakes.
+const http = require('node:http');
+const { makeMacVersionGate } = require('./mac-version');
+const { makeHostVersions, HOST_MESSAGE } = require('./host-version');
+const { handle } = require('./core');
+const { makeBus } = require('./bus');
+const { makeViewCache } = require('./viewcache');
+const { makeLimits, clientIp } = require('./limits');
+const { makeStage } = require('./stage');
+const { serveStatic } = require('./static');
+const { readBody, readRaw } = require('./body');
+const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
+const { makeLocalFanout, makeRelayFanout } = require('./fanout');
+const { makeDataStreamsChannel, enabledFromEnv } = require('./datastreams-channel');
+const { makeReactions } = require('./reactions');
+const { makeAuth } = require('./auth');
+const { makeLib, makeMemory } = require('./libstore');
+const LibSync = require('./library-sync-rules');
+const { makeLibrary } = require('./library');
+const { loadSectionData } = require('./library-sections');
+const SR = require('./section-rules');
+const { makeWorkDrive } = require('./workdrive');
+const { makeDirectory } = require('./directory');
+const { makeConnections } = require('./connections');
+const { makePackages } = require('./packages');
+const { makeGrants } = require('./grants');
+const { makeYouTube } = require('./youtube');
+const { makePublisher } = require('./youtube-publish');
+const { makePlans } = require('./plans');
+const { makeUpcoming } = require('./upcoming');
+const { makeZohoMail } = require('./zoho-mail');
+
+
+function json(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env } = {}) {
+  const timers = [];   // every interval and delayed start of this app, so stop() can end them
+  const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
+  const hostVersions = makeHostVersions();
+  const macVersion = makeMacVersionGate(env === process.env ? undefined : { minimum: env.MIN_MAC_VERSION || undefined, opsToken: env.OPS_TOKEN });
+  const cache = makeViewCache();
+  const reactions = makeReactions();
+  // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
+  // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
+  const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
+  const limits = makeLimits();
+  // The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
+  const stage = makeStage({ setInterval: setIv, roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now) });
+  // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
+  const libMemory = makeMemory();
+  const libFor = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory: libMemory }));
+  const auth = authIn || makeAuth({ libFor, clock });
+  // Operators must be signed in (accounts.md A1): the crew session is bound to the Catalyst user the request is signed in as.
+  // Between AppSail instances, what happened is relayed through ONE Catalyst Data Streams channel, server to server (browsers never subscribe to it): set
+  // DATASTREAMS_CHANNEL_ID and DATASTREAMS_USER_ID (session-ledger.md "Scale"). Unset: this process only, which is right while AppSail runs one instance.
+  let lastReq = null;   // the most recent request: the Catalyst SDK needs one to act as the app (publishing and the token pair)
+  const dsEnv = enabledFromEnv(env);
+  const instanceId = require('node:crypto').randomBytes(6).toString('hex');
+  const fanout = dsEnv
+    ? makeRelayFanout({
+      instanceId,
+      channel: makeDataStreamsChannel({ selfTest: true,
+        ...dsEnv,
+        sdk: () => ({ ...require('@zcatalyst/datastreams') }),
+        getApp: async () => { if (!lastReq) throw new Error('no request yet'); return require('@zcatalyst/auth').zcAuth.init(lastReq, { scope: 'admin' }); }   // publishData and getTokenPair are admin calls: the visitor's own sign-in gets 'invalid oauth scope',
+      }),
+      onResync: () => cohost.refreshAll(),
+    })
+    : makeLocalFanout();
+  const cohost = makeCohost({ setInterval: setIv, clock, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
+    onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
+    // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
+    onEnded: async ({ audienceCode, at, key, code }) => {
+      stage.closeRoom(code, Date.now(), 'closed');
+      const store = storeFor(lastReq);
+      try { await store.closeSession(audienceCode); await store.endSession(audienceCode, Date.now()); } catch (e) { console.error('session not closed', e && e.message ? e.message : String(e)); }
+      cache.drop(audienceCode); bus.notify(audienceCode);
+      await library.endedByServer({ key, at, lib: libFor(lastReq) });
+    } });
+  if (fanout.start) timers.push(setTimeout(() => { Promise.resolve(fanout.start()).catch((e) => console.error('data streams not started: ' + (e && e.message ? e.message : String(e)))); }, 3000)); timers[timers.length - 1].unref();
+  // grants.js and workdrive.js refer to each other (a connect applies waiting grants; a grant needs the owner's token): lazy arrows tie the knot.
+  const workdrive = makeWorkDrive({ auth, libFor, onConnected: (a) => grants.onUserConnected(a) });
+  const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
+  const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
+  const connections = makeConnections({ auth, libFor });
+  // (notifyOwner: plans is made below; the arrow runs later)
+  const packages = makePackages({
+    libFor, workdrive, grants, auth, notifyOwner: (o) => plans.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
+    takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
+  });
+  const youtube = makeYouTube({ auth, libFor });
+  const publisher = makePublisher({ libFor, packages, youtube });
+  const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
+  const plans = makePlans({ clock, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), crewFor: (...c) => cohost.crewOf(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+  const upcoming = makeUpcoming({ auth, libFor, plans, env, clock });
+  const library = makeLibrary({ clock, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
+  reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
+  // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
+  // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
+  // Access-Control-Allow-Origin and browsers refuse a response that carries the header twice (catalyst-appsail reference,
+  // appsail-crossorigin.md). If that is ever wanted, delete this function first.
+  function cors(res) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Host-Key, X-Presenter-Token, X-Cohost-Token, Last-Event-ID');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+
+
+  // The preview bytes (packages.js stream): the signed address in the URL stands in for the cookie, so a <video> tag can play it. Range only; one chunk per answer.
+  async function previewStream(req, res, url, id) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
+    try {
+      const r = await packages.stream({ sessionId: id, ticket: url.searchParams.get('t'), range: req.headers.range, req });
+      res.writeHead(r.status, r.headers);
+      if (!r.body || req.method === 'HEAD') { r.done(); return res.end(); }
+      res.on('close', r.done);
+      r.body.on('error', () => res.destroy());
+      r.body.pipe(res);
+    } catch (e) {
+      console.error('preview error', e && e.message ? e.message : String(e));
+      if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
+    }
+  }
+
+  // A list thumbnail (packages.js thumb): small, cacheable, signed address instead of the cookie so an <img> can load it.
+  async function thumbStream(req, res, url, id) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
+    try {
+      const r = await packages.thumb({ sessionId: id, ticket: url.searchParams.get('t'), req });
+      res.writeHead(r.status, r.headers);
+      if (!r.body || req.method === 'HEAD') return res.end();
+      r.body.on('error', () => res.destroy());
+      r.body.pipe(res);
+    } catch (e) {
+      console.error('thumb error', e && e.message ? e.message : String(e));
+      if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
+    }
+  }
+
+  // The scheduled purge (docs/specs/session-ledger.md L17): the nightly cleanup Job calls this with the shared secret, so sessions trashed over 30 days ago
+  // go even when nobody opens the site. Off (404) until PURGE_SECRET is set. The request itself carries the admin context the Data Store and the owners'
+  // WorkDrive tokens need, which is why a timer inside AppSail (no request, no SDK context) would not do.
+  async function scheduledPurge(req, res) {
+    const want = env.PURGE_SECRET || '';
+    if (!want) return json(res, 404, { error: 'not found' });
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+    const got = String(req.headers['x-purge-secret'] || '');
+    const a = Buffer.from(got), b = Buffer.from(want);
+    if (a.length !== b.length || !require('node:crypto').timingSafeEqual(a, b)) return json(res, 403, { error: 'forbidden' });
+    lastReq = req;
+    try { const r = await library.sweepNow(req, storeFor(req)); return json(res, 200, { ok: true, ...r }); }
+    catch (e) { console.error('scheduled purge error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+  }
+
+  async function api(req, res, url) {
+    if (url.pathname === '/api/internal/library-purge') return scheduledPurge(req, res);
+    if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
+    if (req.method !== 'OPTIONS') {
+      const refusal = macVersion.check(req.headers);
+      const hostPath = /^\/api\/(?:cohost|stage|questions\/session)\/([^/]+)\//.exec(url.pathname);
+      if (hostPath && req.headers['x-host-key']) {
+        try { const r = await hostVersions.hostCall(storeFor(req), hostPath[1], req.headers['x-host-key'], !!refusal); if (r && r.changed) { bus.notify(r.session.code); cohost.hostUpdate(r.session.team_code || r.session.code, !!refusal); } } catch (_) { /* version response still applies */ }
+      }
+      if (refusal) return json(res, 426, refusal);
+    }
+    if (url.pathname === '/api/mac-version' && req.method === 'GET') return json(res, 200, { ok: true });
+    lastReq = req;
+    publisher.sweep(req).catch(() => {});   // adopt an upload whose instance went away (throttled)
+    library.sweep(req, storeFor(req)).catch(() => {});   // trashed more than 30 days ago: purged (throttled to an hour, L17)
+    library.sweepGone(req).catch(() => {});   // open room rows with no room here after a restart end (LT24)
+    grants.sweep(req).catch(() => {});      // edit grants: retry what is waiting, re-check old ones (throttled to a minute, W166)
+    const pv = /^\/api\/library\/sessions\/([0-9m]{1,24})\/preview\/stream\/?$/.exec(url.pathname);
+    if (pv) return previewStream(req, res, url, pv[1]);
+    const th = /^\/api\/library\/sessions\/([0-9m]{1,24})\/thumb\/?$/.exec(url.pathname);
+    if (th) return thumbStream(req, res, url, th[1]);
+    // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
+    // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
+    // Planned sessions and crew invites (plans.js): same-origin pages and the Mac (no origin), so no CORS headers either.
+    // Live email suggestions for every email box (directory.js, docs/specs/people-picker.md).
+    if (url.pathname === '/api/directory/search' || url.pathname === '/api/directory/recent' || url.pathname === '/api/directory/people') {
+      try { const q = Object.fromEntries(url.searchParams); const r = url.pathname.endsWith('/recent') ? await directory.recent({ req }) : url.pathname.endsWith('/people') ? await directory.lookup({ req, query: q }) : await directory.search({ req, query: q }); return json(res, r.status, r.body); }
+      catch (e) { console.error('directory error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+    }
+    // One Upcoming (upcoming.js): plans and the person's own Zoom meetings in one list. Same-origin pages and the Mac, so no CORS headers.
+    if (url.pathname === '/api/schedule/upcoming') {
+      try { const r = await upcoming.handle({ method: req.method, path: url.pathname, req }); return json(res, r.status, r.body); }
+      catch (e) { console.error('api error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
+    }
+    if (url.pathname === '/api/plans' || url.pathname.startsWith('/api/plans/') || url.pathname.startsWith('/api/invite/')) {
+      const body = req.method === 'POST' ? await readBody(req, 10000) : {};
+      if (body === null) return json(res, 400, { error: 'bad request' });
+      try {
+        const r = await plans.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, store: storeFor(req), ip: clientIp(req), limits });
+        return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
+      } catch (e) {
+        console.error('api error', e && e.message ? e.message : String(e));
+        return json(res, 500, { error: 'internal error' });
+      }
+    }
+    if (url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/api/library/') || url.pathname.startsWith('/api/workdrive/') || url.pathname.startsWith('/api/connections/youtube/')) {
+      // A saved edit version is the one big body (up to 2,000,000 characters of JSON text).
+      const big = /^\/api\/library\/sessions\/[0-9m]+\/package\/versions\/?$/.test(url.pathname);
+      const body = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' ? await readBody(req, big ? 3000000 : 20000) : {};
+      if (body === null) return json(res, 400, { error: 'bad request' });
+      try {
+        const kind = url.pathname.startsWith('/api/account/') ? 'account' : url.pathname.startsWith('/api/workdrive/') ? 'workdrive' : 'library';
+        const query = Object.fromEntries(url.searchParams);
+        const r = url.pathname.startsWith('/api/connections/youtube/')
+          ? await youtube.handle({ method: req.method, path: url.pathname, req, query, body })
+          : kind === 'account' && url.pathname.startsWith('/api/account/connections')
+          ? await connections.handle({ method: req.method, path: url.pathname, req, body })
+          : kind === 'account'
+          ? await auth.handle({ method: req.method, path: url.pathname, req, query, body, ip: clientIp(req), limits })
+          : kind === 'workdrive'
+            ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })
+            : await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
+        if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
+        if (r && kind === 'library' && req.method === 'GET' && r.status === 200 && /^\/api\/library\/sessions(\/[^/]+)?\/?$/.test(url.pathname)) {
+          // The live lists and the live session page re-ask often: an unchanged answer is a 304 (the browser keeps the body and revalidates).
+          const tag = LibSync.etagOf(r.body), head = { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-cache', ETag: tag };
+          if (LibSync.etagMatches(req.headers['if-none-match'], tag)) { res.writeHead(304, head); return res.end(); }
+          res.writeHead(200, head); return res.end(JSON.stringify(r.body));
+        }
+        if (r && r.html) {
+          res.writeHead(r.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' });
+          return res.end(r.html);
+        }
+        return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
+      } catch (e) {
+        console.error('api error', e && e.message ? e.message : String(e));
+        return json(res, 500, { error: 'internal error' });
+      }
+    }
+    cors(res);
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    const isStage = url.pathname === '/api/stage' || url.pathname.startsWith('/api/stage/');
+    const isCohost = url.pathname === '/api/cohost' || url.pathname.startsWith('/api/cohost/');
+    const lim = isCohost ? cohostLimits(req.method, url.pathname) : null;
+    const rawBody = lim && lim.raw ? await readRaw(req, lim.raw) : null;
+    const body = lim && lim.raw ? {} : req.method === 'POST' ? await readBody(req, isCohost ? lim.json : isStage ? 48000 : 10000) : {};
+    if (body === null) return json(res, 400, { error: 'bad request' });
+    try {
+      const store = storeFor(req);
+      if (isCohost) {
+        const part = url.pathname.split('/')[3];
+        const code = part === 'join' ? body && body.code : part;
+        const session = code && await hostVersions.find(store, code);
+        if (session && await hostVersions.blocked(store, session)) return json(res, 409, { error: 'host_update_required', message: HOST_MESSAGE });
+        const result = await cohost.handle({
+          method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
+          body, raw: rawBody, store: storeFor(req), now: clock(), ip: clientIp(req), limits, cache, notify: bus.notify, reactions, user: () => auth.userFor(req),
+        });
+        if (result.stream) {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
+            Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
+          });
+          res.write('retry: 3000\n\n');
+          if (!cohost.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
+          return;
+        }
+        if (result.raw) {
+          res.writeHead(result.status, { 'Content-Type': result.contentType, 'Content-Length': result.raw.length, 'Cache-Control': 'no-store', ...(result.headers || {}) });
+          return res.end(result.raw);
+        }
+        return json(res, result.status, result.body);
+      }
+      if (isStage) {
+        const result = await stage.handle({
+          method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
+          body, store: storeFor(req), ip: clientIp(req), limits,
+        });
+        if (result.stream) {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
+            Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
+          });
+          res.write('retry: 3000\n\n');
+          if (!stage.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
+          return;
+        }
+        return json(res, result.status, result.body);
+      }
+      const audienceMatch = /^\/api\/questions\/session\/([^/]+)\/(?:public|stream)\/?$/.exec(url.pathname);
+      const audienceSession = audienceMatch ? await hostVersions.find(store, audienceMatch[1]) : null;
+      const hostBlocked = audienceSession && await hostVersions.blocked(store, audienceSession);
+      const result = await handle({
+        method: req.method, path: url.pathname, headers: req.headers,
+        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
+      });
+      if (req.method === 'POST' && url.pathname === '/api/questions/session' && result.status === 201) {
+        const created = await hostVersions.find(store, result.body.code);
+        await hostVersions.set(store, created, !req.headers['x-greenroom-version']);
+      }
+      if (result.stream) {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
+          Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
+        });
+        res.write('retry: 4000\n\n');
+        if (!bus.subscribe(result.stream.code, res, { ip: clientIp(req), host: result.stream.host })) return res.end();
+        return;
+      }
+      // Leaving Stage ends the visit: nobody stays allowed and no knock waits (S12.5).
+      if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/close\/?$/.test(url.pathname)) {
+        // {"reason":"rotated"} (the host made a New code) tells every co-host `bye rotated`; otherwise `bye closed`.
+        const why = body && body.reason === 'rotated' ? 'rotated' : 'closed';
+        // The stage and co-host rooms are keyed by the TEAM code, which the close answer carries.
+        const team = result.body && result.body.teamCode;
+        // The co-host room goes first: it tells every side the room ended (and by whom) before the stage room says `bye`.
+        if (team) { cohost.closeRoom(team, Date.now(), why, { endedBy: body && typeof body.endedBy === 'string' ? body.endedBy.slice(0, 80) : '' }); stage.closeRoom(team, Date.now(), why); }
+      }
+      // New code: the rooms keep everyone who is in and learn the new way in (core.js answers {teamCode, previous}).
+      if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/team-code\/?$/.test(url.pathname) && result.body && result.body.previous) {
+        stage.rotate(result.body.previous, result.body.teamCode);
+        cohost.rotate(result.body.previous, result.body.teamCode);
+      }
+      json(res, result.status, result.body);
+    } catch (e) {
+      console.error('api error', e && e.message ? e.message : String(e));
+      json(res, 500, { error: 'internal error' });
+    }
+  }
+
+
+  const handler = (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+    if (p === '/health') return json(res, 200, { status: 'ok' });
+    if (p === '/api' || p.startsWith('/api/')) return api(req, res, url);
+    // Everything else is a page (static.js): GET and HEAD only, /<CODE> redirects to /ask/#<CODE>.
+    serveStatic(req, res, url);
+  };
+  const stop = () => { for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
+  return { handler, stop, modules: { cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+}
+
+module.exports = { makeApp };

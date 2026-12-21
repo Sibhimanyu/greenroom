@@ -146,4 +146,4 @@ main { width: 100%; margin: 0 auto; grid-template-columns: minmax(0, 520px) minm
 .boxes input { flex: 1 1 0; width: 0; }
 .boxes input:nth-child(3) { margin-right: 12px; }
 .code-example div { color: var(--ink); }
-@media (max-width: 860px) { main { display: block; } }
+@media (max-width: 860px) { main { display: flex; flex-direction: column; } .screen { margin: auto 0; } }

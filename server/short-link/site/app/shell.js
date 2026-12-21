@@ -167,7 +167,12 @@
     const tabs = el("nav", { class: "tabs", "aria-label": "Main" },
       ...R.NAV.concat([R.ACCOUNT]).map((n) => el("a", { href: n.href, "aria-current": n.id === active || (n.id === "account" && o.page === "account") ? "page" : null }, icon(n.icon), n.id === "shared" ? "Shared" : n.label)));
 
-    root.replaceChildren(el("a", { class: "skip", href: "#content" }, "Skip to content"), el("div", { class: "app" }, side, el("div", { class: "col" }, top, content)), tabs);
+    // The approved web frame places the existing brand and navigation in the header.
+    // Move the actual nodes so their links and account menu keep their behavior.
+    top.prepend(side.querySelector(".nav"));
+    top.prepend(side.querySelector(".brand"));
+    top.insertBefore(side.querySelector(".sidefb"), mini);
+    root.replaceChildren(el("a", { class: "skip", href: "#content" }, "Skip to content"), el("div", { class: "app" }, el("div", { class: "col" }, top, content)), tabs);
     document.title = (o.title || R.TITLES[o.page] || "Greenroom") + " - Greenroom";
 
     // "/" jumps to the search box.

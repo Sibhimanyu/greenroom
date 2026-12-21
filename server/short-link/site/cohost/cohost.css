@@ -1317,3 +1317,6 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .iu-row .iu-acts button, #console .iu-row .iu-ask button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--soft); color: var(--ink); font-size: 13.5px; }
 #console .iu-row .iu-acts button.iu-revoke { color: var(--danger); border-color: var(--danger-line, var(--line-strong)); }
 #console .iu-row .iu-ask button:last-child { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
+/* Counts inherit the selected segment's contrast, including on the dark fill. */
+#console .seg-c button[aria-pressed="true"] .n,
+#console .seg-c button[aria-selected="true"] .n { color: inherit; }

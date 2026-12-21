@@ -50,8 +50,8 @@ final class RoomScreenChoiceTests: XCTestCase {
     func testTheCardNote() {
         XCTAssertNil(R.cardNote(place: .presenterLaptop, display: .none, windowOpen: false))
         XCTAssertNil(R.cardNote(place: .hopDevice, display: .none, windowOpen: false))
-        XCTAssertEqual(R.cardNote(place: .thisMac, display: .none, windowOpen: false), R.CardNote(text: "Plug the audience screen into this Mac", offersHop: true))
-        XCTAssertEqual(R.cardNote(place: .thisMac, display: .mirrored, windowOpen: false)?.text, "Set it to extended, not mirrored")
+        XCTAssertEqual(R.cardNote(place: .thisMac, display: .none, windowOpen: false), R.CardNote(text: "No second screen found.", offersHop: true))
+        XCTAssertEqual(R.cardNote(place: .thisMac, display: .mirrored, windowOpen: false)?.text, "Set the screen to extended, not mirrored.")
         XCTAssertEqual(R.cardNote(place: .thisMac, display: .mirrored, windowOpen: false)?.offersHop, true)
         XCTAssertNil(R.cardNote(place: .thisMac, display: .ready, windowOpen: false))
         XCTAssertEqual(R.cardNote(place: .thisMac, display: .ready, windowOpen: true)?.offersHop, false)

@@ -201,6 +201,6 @@ final class SectionRulesTests: XCTestCase {
         XCTAssertEqual(SectionRules.currentQueue(mirror: mirror, outbox: nil), mirror)
         XCTAssertNil(SectionRules.currentQueue(mirror: nil, outbox: nil))
         XCTAssertEqual(SectionRules.queuedLine("Welcome"), "\u{201C}Welcome\u{201D} \u{00B7} Starts when recording starts.")
-        XCTAssertEqual(SectionRules.queueHint, "Start one now and it opens the recording.")
+        XCTAssertEqual(SectionRules.queueHint, "No section yet.")
     }
 }

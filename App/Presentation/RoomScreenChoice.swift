@@ -51,14 +51,12 @@ enum RoomScreenChoice {
 
     // MARK: The card
 
-    /// The card's note under the choice (nil: nothing to say). `offersHop` shows the small "Use a hop device instead" button.
+    /// The card's note under the choice (nil: nothing to say). `offersHop` is kept for callers; the card no longer shows a link (the radio covers it).
     struct CardNote: Equatable { var text: String; var offersHop: Bool }
 
-    static let plugInLine = "Plug the audience screen into this Mac"
-    static let extendLine = "Set it to extended, not mirrored"
-    static let useHopTitle = "Use a hop device instead"
-    static let useHopHelp = "Shows the audience screen from a laptop over Wi-Fi when the cable does not reach this Mac."
-    static let showingLine = "Showing on the audience screen"
+    static let plugInLine = "No second screen found."
+    static let extendLine = "Set the screen to extended, not mirrored."
+    static let showingLine = "Showing on the audience screen."
 
     static func cardNote(place: HopRules.Place, display: DisplayState, windowOpen: Bool) -> CardNote? {
         guard place == .thisMac else { return nil }

@@ -240,9 +240,12 @@ final class CrewRulesTests: XCTestCase {
         typealias R = CoHostRules
         let l = R.decodeListing(Data(#"{"cohosts":[{"id":"o","name":"Ada Lovelace","kind":"desktop","label":"Ada Lovelace \u00B7 desktop","connected":true,"role":"operator","owner":true,"email":"ada@x.org"},{"id":"a","name":"Ana","kind":"phone","connected":true,"role":"operator"}],"knocks":[],"watching":1}"#.utf8))!
         XCTAssertEqual(l.people.map(\.isOwner), [true, false])
-        XCTAssertEqual(R.personLabel(l.people[0]), "Ada Lovelace (owner, from the web)")
+        XCTAssertEqual(R.personLabel(l.people[0]), "Ada Lovelace")
         XCTAssertEqual(R.personLabel(l.people[1]), "Ana \u{00B7} phone")
         XCTAssertEqual(R.personRole(l.people[0]), "Owner")
+        XCTAssertEqual(R.personStatus(l.people[0]), "Owner \u{00B7} on the web")
+        XCTAssertEqual(R.removeTitle(for: l.people[0]), "Disconnect")
+        XCTAssertEqual(R.removeTitle(for: l.people[1]), "Remove")
         XCTAssertEqual(R.personRole(l.people[1]), "Operator")
         XCTAssertEqual(R.withoutOwner(l.people).map(\.id), ["a"])
         // a `joined` push from the service carries the same flag

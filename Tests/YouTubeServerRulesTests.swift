@@ -2,6 +2,9 @@ import XCTest
 
 /// One YouTube connection per account, held by the server (docs/specs/youtube-channels.md M1-M12).
 final class YouTubeServerRulesTests: XCTestCase {
+    func testSignedOutBuildDoesNotClaimThereIsNoAccount() {
+        XCTAssertEqual(YouTubeServerRules.Words.noAccountBuild, "YouTube isn’t connected on this Mac.")
+    }
     func testLegacyChannelAndMoveOffer() {
         let old = YouTubeChannel(name: "Channel", avatarURL: nil)
         XCTAssertEqual(YouTubeServerRules.legacyChannel(saved: old, tokenPresent: true, serverChannelCount: 0)?.id, "legacy")

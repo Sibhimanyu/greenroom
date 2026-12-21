@@ -5,7 +5,7 @@
 //  The Greenroom account on this Mac (docs/specs/accounts.md A3). Signing in opens the browser at the service's /app/link page
 //  with a device code; this Mac polls until the person has approved it there and is handed a long-lived device token, kept in
 //  the Keychain (SecretStore). Every later call to the service sends it as `Authorization: Bearer`. Signing out revokes the
-//  token on the service and deletes it here. YouTube keeps its own Google sign-in (App/YouTube), untouched.
+//  token on the service and deletes it here. YouTube uses the account connection, or an existing legacy Mac connection (App/YouTube).
 //
 import AppKit
 import Foundation

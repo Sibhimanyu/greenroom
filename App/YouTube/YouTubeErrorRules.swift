@@ -158,7 +158,7 @@ enum YouTubeErrorRules {
         case .notSignedIn:
             return YouTubeProblem(
                 kind: kind, title: "Sign in to Greenroom to connect YouTube",
-                detail: "YouTube is kept in your Greenroom account. You can also upload in YouTube Studio.",
+                detail: "Connect YouTube to your Greenroom account, or upload in YouTube Studio.",
                 actions: [.signIn, .openStudio])
         case .notConnected:
             return YouTubeProblem(

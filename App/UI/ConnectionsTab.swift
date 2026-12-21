@@ -49,8 +49,7 @@ struct ConnectionsTab: View {
         R.listed(accountAvailable: accountAvailable).map { ConnectorRowItem(service: $0, state: accountHeld($0)) }
     }
 
-    /// WorkDrive and YouTube are held by the account: with nobody signed in they are "Set up needed" (sign in first),
-    /// never "On this Mac only".
+    /// WorkDrive requires the account; YouTube may also have a legacy connection on this Mac.
     private func accountHeld(_ s: R.Service) -> R.ConnectorState {
         (s == .workdrive && !signedIn) || (s == .youtube && !signedIn && !ready(s)) ? .setUpNeeded : state(s)
     }

@@ -209,7 +209,7 @@ enum YouTubeServerRules {
         static let greenroomAppBroken = "Greenroom\u{2019}s YouTube connection isn\u{2019}t working right now. Try again later."
         static let removeOwnFirst = "Remove your own Google app first."
         static let notice = "YouTube is now shared with your Greenroom account on the web. Connect once more."
-        static let noAccountBuild = "YouTube is kept in your Greenroom account, which this build does not have."
+        static let noAccountBuild = "YouTube isn’t connected on this Mac."
         static let connectFailed = "Couldn\u{2019}t start the connection. Check the internet connection and try again."
         static let signInTitle = "Sign in to Greenroom"
         static let reconnectNote = "Needs to be connected again."

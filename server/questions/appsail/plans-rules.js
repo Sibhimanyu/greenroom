@@ -84,18 +84,19 @@ function joinDecision({ plan, invite, user, now, knockCode = '' }) {
 }
 
 // The countdown words of a plan (the Mac mirrors them from test/plan-countdown-fixtures.json; site/shared/countdown.js is the browser's copy, tested on the same file).
-// countdown(plannedAt, now, state, tzOffsetMin?) -> 'Live now' | 'In 3 days' | 'Tomorrow, 4:00 PM' | 'In 3 hours' | 'In 25 min' | 'Starting soon' | 'Due 20 min ago' | 'Missed' | 'Ended' | 'Cancelled'
+// countdown(plannedAt, now, state, tzOffsetMin?, expired?) -> 'Live now' | 'In 3 days' | 'Tomorrow, 4:00 PM' | 'In 3 hours' | 'In 25 min' | 'Starting soon' | 'Due 20 min ago' | 'Missed' | 'Ended' | 'Cancelled'
 // tzOffsetMin is Date.getTimezoneOffset() of the reader (minutes behind UTC; default: this machine's, at `now`). "Days" are calendar days in that zone.
-function countdown(plannedAt, now, state, tzOffsetMin) {
+function countdown(plannedAt, now, state, tzOffsetMin, expired) {
   if (state === 'live') return 'Live now';
+  if (state === 'notEnded') return 'Not ended';
   if (state === 'ended') return 'Ended';
   if (state === 'canceled') return 'Cancelled';
+  if (expired === true) return 'Missed';   // the server's own word (`expired` on the plan, I16): no client counts hours (one-truth D4)
   const off = Number.isFinite(tzOffsetMin) ? tzOffsetMin : new Date(now).getTimezoneOffset();
   const at = num(plannedAt), diff = at - now, MIN = 60000, HOUR = 3600000;
   const dayOf = (ms) => Math.floor((ms - off * MIN) / DAY);
   if (diff < 0) {
     const age = -diff;
-    if (age > 12 * HOUR) return 'Missed';
     if (age < MIN) return 'Due now';
     if (age < HOUR) return 'Due ' + Math.floor(age / MIN) + ' min ago';
     const h = Math.floor(age / HOUR);

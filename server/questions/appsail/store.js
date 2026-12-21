@@ -23,7 +23,7 @@ function parseReactions(v) {
 
 // The account and library tables (accounts.md A8). A missing table or column becomes an error libstore.js knows how to absorb.
 const LIB_TABLES = ['DeviceLink', 'LibSession', 'LibAccess', 'WorkDriveLink', 'LibPackage', 'LibVersion', 'ConnectionVault', 'ConnectionToken', 'YouTubeJob', 'LibGrant', 'LibRender', 'CrewPlan', 'CrewInvite', 'LibSectionClip', 'OwnerNudge'];
-const LIB_SAFE = /^[A-Za-z0-9@._+\-]{0,254}$/;
+const LIB_SAFE = /^[A-Za-z0-9@._+:\-]{0,254}$/;   // ':' is there for a roomless session's key ('l:<key>'): a lookup by it used to throw, so the change feed never reached those rows
 function libError(e) { return isMissing(e) ? Object.assign(new Error(e && e.message ? e.message : 'table missing'), { missingTable: true }) : e; }
 
 // The store is made from a table layer, so a test can hand it an in-memory one (test/fake-tables.js). Nothing here touches the SDK.

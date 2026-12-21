@@ -44,6 +44,7 @@ const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
 const { makePlans } = require('./plans');
+const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
 const { makeZohoMail } = require('./zoho-mail');
 
@@ -53,7 +54,7 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env } = {}) {
+function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch: fetchIn = undefined } = {}) {
   const timers = [];   // every interval and delayed start of this app, so stop() can end them
   const setIv = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
   const hostVersions = makeHostVersions();
@@ -111,12 +112,13 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
     libFor, workdrive, grants, auth, notifyOwner: (o) => plans.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
     takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
   });
-  const youtube = makeYouTube({ auth, libFor });
+  const youtube = makeYouTube({ auth, libFor, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}) });
   const publisher = makePublisher({ libFor, packages, youtube });
   const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
-  const plans = makePlans({ clock, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), crewFor: (...c) => cohost.crewOf(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+  const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k) });   // one answer to "is it live?" for the library, the plans and Upcoming (one-truth rule 1)
+  const plans = makePlans({ clock, lifecycle, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: (o) => cohost.joinInvited(o), crewFor: (...c) => cohost.crewOf(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
   const upcoming = makeUpcoming({ auth, libFor, plans, env, clock });
-  const library = makeLibrary({ clock, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
+  const library = makeLibrary({ clock, lifecycle, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), crewFor: (...codes) => cohost.crewOf(...codes), ownerConsole: (o) => cohost.ownerJoin(o) });
   reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
   // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
   // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -172,7 +174,11 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
     const a = Buffer.from(got), b = Buffer.from(want);
     if (a.length !== b.length || !require('node:crypto').timingSafeEqual(a, b)) return json(res, 403, { error: 'forbidden' });
     lastReq = req;
-    try { const r = await library.sweepNow(req, storeFor(req)); return json(res, 200, { ok: true, ...r }); }
+    try {
+      const r = await library.sweepNow(req, storeFor(req));
+      const gone = await library.sweepGone(req, clock(), { force: true });   // the same job also ends open room rows whose room is gone (D1), so no new console step
+      return json(res, 200, { ok: true, ...r, gone });
+    }
     catch (e) { console.error('scheduled purge error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
   }
 
@@ -366,8 +372,13 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
     // Everything else is a page (static.js): GET and HEAD only, /<CODE> redirects to /ask/#<CODE>.
     serveStatic(req, res, url);
   };
+  // The lifecycle clock (D1/D2): rooms lose and end their host, and open rows whose room is gone end, with no request needed. Every minute in the process
+  // (it borrows the last request's SDK context, as the host-loss ending already does) and from the cleanup job's endpoint (a fresh context after a restart).
+  async function tick() { cohost.tick(); if (lastReq) await library.sweepGone(lastReq, clock()); }
+  const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
+  if (tickTimer.unref) tickTimer.unref();
   const stop = () => { changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, libFor, modules: { changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  return { handler, stop, tick, libFor, modules: { changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 
 module.exports = { makeApp };

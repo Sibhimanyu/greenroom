@@ -26,6 +26,7 @@ const { fromOurPage } = require('./auth');
 const { sameHash } = require('./sealing');
 const { sessionKey } = require('./ledger-rules');
 const { findTeamSession } = require('./team');
+const { makeLifecycle } = require('./lifecycle');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, extra = {}) => out(status, { error, ...extra });
@@ -49,8 +50,19 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
-function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
+function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }) }) {
   const live = (p) => p.state === 'live';
+  // One-truth rule 1 (D2): a plan bound to a session reports the bound row's status, so a plan stored `live` whose row is not live reads `ended` or `notEnded`
+  // here, at once, without waiting for any sweep. `settle` gives the plan the state a client draws; `effective` is the same for code that only needs the state.
+  async function effective(lib, plan, now) {
+    if (plan.state !== 'live' || !plan.session_key) return lifecycle.planOf(plan, null, now);
+    return lifecycle.planOf(plan, lifecycle.boundRow(await lib.select('LibSession', { session_key: plan.session_key })), now);
+  }
+  async function settle(lib, plan, v, now) {
+    const e = await effective(lib, plan, now);
+    if (e.state !== plan.state) { v.state = e.state; v.stateWord = e.stateWord; }
+    return v;
+  }
 
   // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
   async function planFor(lib, id, me) {
@@ -93,6 +105,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
   function view(plan, invites, now, links = {}) {
     const p = R.publicPlan(plan, invites.filter((i) => i.state !== 'revoked'), links, namesOf(plan));
     const expired = plan.state === 'planned' && now > R.expiresAt(plan);
+    p.stateWord = lifecycle.planOf(plan, null, now, expired).stateWord;
     if (expired) { p.expired = true; p.invites = p.invites.map((i) => (i.state === 'pending' ? { ...i, state: 'expired' } : i)); }
     return p;
   }
@@ -140,10 +153,12 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
 
   async function list({ lib, me, query, now }) {
     let rows = await lib.select('CrewPlan', { owner_id: me.userId });
-    if (query.upcoming === '1') rows = rows.filter((p) => live(p) || (p.state === 'planned' && now <= R.expiresAt(p)));   // I6
+    const eff = new Map();   // id -> the state a client draws (D2: from the bound row, not the stored word)
+    for (const p of rows) eff.set(String(p.id), await effective(lib, p, now));
+    if (query.upcoming === '1') rows = rows.filter((p) => eff.get(String(p.id)).state === 'live' || (p.state === 'planned' && now <= R.expiresAt(p)));   // I6
     rows.sort((a, b) => num(b.planned_at) - num(a.planned_at));
     const plans = [];
-    for (const p of rows.slice(0, 100)) plans.push(view(p, await invitesOf(lib, p), now));
+    for (const p of rows.slice(0, 100)) plans.push(await settle(lib, p, view(p, await invitesOf(lib, p), now), now));
     return out(200, { plans, invitedTo: await invitedTo({ lib, me, now }), hosting: await hosting({ lib, me, now }) });
   }
   // The same three lists, for One Upcoming (upcoming.js): mine still to come or live, ones that name me Host, ones I am invited to.
@@ -159,9 +174,10 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       if (row.state === 'revoked') continue;
       const plan = (await lib.select('CrewPlan', { id: row.plan }))[0];
       if (!plan || String(plan.owner_id) === String(me.userId)) continue;
-      const state = R.stateFor(plan, row, now);
+      const e = await effective(lib, plan, now);
+      const state = R.stateFor({ ...plan, state: e.state === 'notEnded' ? 'ended' : e.state }, row, now);
       if (state !== 'live' && state !== 'planned') continue;
-      found.push({ id: String(row.id), title: plan.title, plannedAt: num(plan.planned_at), ownerName: plan.owner_name || '', role: row.role, state, inviteState: row.state === 'joined' ? 'joined' : 'pending' });
+      found.push({ id: String(row.id), title: plan.title, plannedAt: num(plan.planned_at), ownerName: plan.owner_name || '', role: row.role, state, stateWord: state === 'live' ? 'Live now' : '', inviteState: row.state === 'joined' ? 'joined' : 'pending' });
     }
     return found.sort((a, b) => a.plannedAt - b.plannedAt).slice(0, 50);
   }
@@ -172,9 +188,10 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     if (!email) return [];
     const found = [];
     for (const p of await lib.select('CrewPlan', { host_email: email })) {
-      if (R.isPlanner(p, me) || !(live(p) || (p.state === 'planned' && now <= R.expiresAt(p)))) continue;
-      const v = view(p, await invitesOf(lib, p), now);
-      found.push({ id: v.id, title: v.title, plannedAt: v.plannedAt, state: v.state, ownerName: p.owner_name || '', invites: v.invites, canStart: R.canStart(p, now) });
+      const e = await effective(lib, p, now);
+      if (R.isPlanner(p, me) || !(e.state === 'live' || (p.state === 'planned' && now <= R.expiresAt(p)))) continue;
+      const v = await settle(lib, p, view(p, await invitesOf(lib, p), now), now);
+      found.push({ id: v.id, title: v.title, plannedAt: v.plannedAt, state: v.state, stateWord: v.stateWord, ownerName: p.owner_name || '', invites: v.invites, canStart: R.canStart(p, now) });
     }
     return found.sort((a, b) => a.plannedAt - b.plannedAt).slice(0, 50);
   }

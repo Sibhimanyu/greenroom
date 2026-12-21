@@ -8,8 +8,8 @@ const fx = require('./plan-countdown-fixtures.json');
 
 for (const k of fx.cases) {
   test('countdown: ' + k.name, () => {
-    assert.equal(R.countdown(k.plannedAt, k.now, k.state, k.tzOffsetMin), k.expect);
-    assert.equal(W.countdown(k.plannedAt, k.now, k.state, k.tzOffsetMin), k.expect, 'the browser copy agrees');
+    assert.equal(R.countdown(k.plannedAt, k.now, k.state, k.tzOffsetMin, k.expired), k.expect);
+    assert.equal(W.countdown(k.plannedAt, k.now, k.state, k.tzOffsetMin, k.expired), k.expect, 'the browser copy agrees');
   });
 }
 test('countdown words have no em dashes and the page ticks every 30 seconds', () => {

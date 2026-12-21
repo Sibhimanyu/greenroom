@@ -944,3 +944,11 @@ test('sessionSignature moves on end, take list and recording facts; sessionPollD
   assert.equal(R.sessionPollDelay({ session: { open: false, ended: 9 } }), 0);
   assert.equal(R.sessionPollDelay(null), 0);
 });
+
+test('D5 cloudState: an unknown state is an error word, never "In the cloud"', () => {
+  const c = R.cloudState({ cloud: { state: 'archived', ready: true } });
+  assert.equal(c.ready, false);
+  assert.equal(c.tone, 'warn');
+  assert.notEqual(c.label, 'In the cloud');
+  assert.equal(R.cloudState({ cloud: { state: 'ready', ready: true } }).label, 'In the cloud');
+});

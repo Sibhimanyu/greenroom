@@ -3,16 +3,18 @@
 "use strict";
 (function (root) {
   const DAY = 86400000, MIN = 60000, HOUR = 3600000;
-  function countdown(plannedAt, now, state, tzOffsetMin) {
+  // `expired` is the server's flag on the plan (one-truth D4): only it makes "Missed"; this file never counts hours itself.
+  function countdown(plannedAt, now, state, tzOffsetMin, expired) {
     if (state === "live") return "Live now";
+    if (state === "notEnded") return "Not ended";
     if (state === "ended") return "Ended";
     if (state === "canceled") return "Cancelled";
+    if (expired === true) return "Missed";
     const off = Number.isFinite(tzOffsetMin) ? tzOffsetMin : new Date(now).getTimezoneOffset();
     const at = Number(plannedAt) || 0, diff = at - now;
     const dayOf = (ms) => Math.floor((ms - off * MIN) / DAY);
     if (diff < 0) {
       const age = -diff;
-      if (age > 12 * HOUR) return "Missed";
       if (age < MIN) return "Due now";
       if (age < HOUR) return "Due " + Math.floor(age / MIN) + " min ago";
       const h = Math.floor(age / HOUR);

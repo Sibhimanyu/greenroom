@@ -1324,7 +1324,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  const macTimer = setIv(() => { const t = clock(); for (const r of [...rooms.values()]) { macCheck(r, t); liveCheck(r, t); } }, 2000);
+  // The room clock's step (every 2 s): who is online, who is lost, who is gone for good. The scenario harness calls it by hand after moving its fake clock.
+  function tick(t = clock()) { for (const r of [...rooms.values()]) { macCheck(r, t); liveCheck(r, t); } }
+  const macTimer = setIv(() => tick(), 2000);
   if (macTimer.unref) macTimer.unref();
   // What the audience may see of a session's live values: {key: {value, at}} (no crew names); {} when the room is not here.
   function liveFor(audienceCode) {
@@ -1341,7 +1343,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // A call with the host key that reached the stage side (stage.js): the Mac is there.
   function hostCall(code, now) { const r = rooms.get(R.normalizeCode(code)); if (r) touchHost(r, now); }
   function hostUpdate(code, blocked) { const room = rooms.get(R.normalizeCode(code)); if (room) send(room, 'room', { ...roomStateOf(room), hostUpdateRequired: blocked }); }
-  return { handle, subscribe, sweep, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

@@ -86,7 +86,7 @@ test('I1 I2 I6 a plan: made, listed for its owner only, upcoming leaves out the 
   const c = await setup();
   const made = await c.pcall(ADA, 'POST', '/api/plans', { title: '  Optics  ', plannedAt: c.T + 3600000 });
   assert.equal(made.status, 200);
-  assert.deepEqual({ ...made.body.plan, id: 'x' }, { id: 'x', title: 'Optics', plannedAt: c.T + 3600000, state: 'planned', host: null, invites: [] });
+  assert.deepEqual({ ...made.body.plan, id: 'x' }, { id: 'x', title: 'Optics', plannedAt: c.T + 3600000, state: 'planned', stateWord: '', host: null, invites: [] });
   const mine = await c.pcall(ADA, 'GET', '/api/plans');
   assert.equal(mine.body.plans.length, 1);
   assert.equal((await c.pcall(MAYA, 'GET', '/api/plans')).body.plans.length, 0);
@@ -486,7 +486,7 @@ test('I36 the host sees it under hosting, starts it, and a stranger cannot', asy
   assert.deepEqual(got.plans, []);
   assert.equal(got.hosting.length, 1);
   const h = got.hosting[0];
-  assert.deepEqual({ ...h, invites: undefined }, { id: made.id, title: 'Hosted', plannedAt: c.T, state: 'planned', ownerName: 'Ada Lovelace', invites: undefined, canStart: true });
+  assert.deepEqual({ ...h, invites: undefined }, { id: made.id, title: 'Hosted', plannedAt: c.T, state: 'planned', stateWord: '', ownerName: 'Ada Lovelace', invites: undefined, canStart: true });
   assert.deepEqual(h.invites.map((i) => [i.email, i.role, i.state]), [['maya@zoho.com', 'operator', 'pending']]);
   assert.ok(!('link' in h.invites[0]));
   assert.deepEqual((await c.pcall(ADA, 'GET', '/api/plans')).body.hosting, []);

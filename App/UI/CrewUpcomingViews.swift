@@ -16,7 +16,7 @@ struct CountdownText: View {
     let plan: CrewPlan
     let now: Date
     var body: some View {
-        let words = PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state)
+        let words = PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state, expired: plan.expired)
         let late = PlanCountdown.isLate(plannedAt: plan.plannedAt, now: now, state: plan.state)
         let hot = PlanCountdown.isSoon(plannedAt: plan.plannedAt, now: now, state: plan.state) || plan.state == "live"
         Text(words).font(.system(size: 11, weight: hot || late ? .semibold : .regular))
@@ -78,7 +78,7 @@ struct UpcomingRow: View {
                 Text(plan.title.isEmpty ? "Untitled session" : plan.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 HStack(spacing: 6) {
                     // "Tomorrow, 9:56 AM" already is the date and time: said once.
-                    if !PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state).hasPrefix("Tomorrow,") {
+                    if !PlanCountdown.words(plannedAt: plan.plannedAt, now: now, state: plan.state, expired: plan.expired).hasPrefix("Tomorrow,") {
                         Text(CrewInviteRules.dateLine(plan.plannedAt, now: now)).font(.system(size: 11)).foregroundStyle(.secondary)
                         Text("\u{00B7}").font(.system(size: 11)).foregroundStyle(.secondary)
                     }

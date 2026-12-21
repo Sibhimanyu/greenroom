@@ -1,5 +1,5 @@
 {
- "about": "crew-invites.md I31: countdown(plannedAt, now, state, tzOffsetMin). tzOffsetMin is Date.getTimezoneOffset() (minutes behind UTC). The Mac mirrors these cases.",
+ "about": "crew-invites.md I31, one-truth D4: countdown(plannedAt, now, state, tzOffsetMin, expired). tzOffsetMin is Date.getTimezoneOffset() (minutes behind UTC). `expired` is the server's own flag (a planned plan past its 7 days): only then does the word say Missed; no client counts hours. The Mac mirrors these cases.",
  "cases": [
   {
    "name": "live",
@@ -151,7 +151,8 @@
    "plannedAt": 1797717540000,
    "state": "planned",
    "tzOffsetMin": 0,
-   "expect": "Missed"
+   "expect": "Missed",
+   "expired": true
   },
   {
    "name": "missed yesterday",
@@ -159,7 +160,8 @@
    "plannedAt": 1797652800000,
    "state": "planned",
    "tzOffsetMin": 0,
-   "expect": "Missed"
+   "expect": "Missed",
+   "expired": true
   },
   {
    "name": "calendar days in India (UTC+5:30): next local day is tomorrow",
@@ -184,6 +186,22 @@
    "state": "planned",
    "tzOffsetMin": 480,
    "expect": "Tomorrow, 9:00 AM"
+  },
+  {
+   "name": "12 hours overdue but the server has not expired it",
+   "now": 1797760800000,
+   "plannedAt": 1797717540000,
+   "state": "planned",
+   "tzOffsetMin": 0,
+   "expect": "Due 12 hours ago"
+  },
+  {
+   "name": "a live plan whose session did not end cleanly",
+   "now": 1797760800000,
+   "plannedAt": 1797717540000,
+   "state": "notEnded",
+   "tzOffsetMin": 0,
+   "expect": "Not ended"
   }
  ]
 }

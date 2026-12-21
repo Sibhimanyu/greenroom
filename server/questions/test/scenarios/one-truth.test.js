@@ -1,6 +1,6 @@
 'use strict';
 // Cross-surface scenarios (one-truth plan B3): the real app on an in-memory Data Store, asked the way each surface asks.
-// After every step the owner, the host, the invitees and the Mac must all tell the same story. Scenarios 4 to 9 wait for later phases.
+// After every step the owner, the host, the invitees and the Mac must all tell the same story. 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { start } = require('./harness');
@@ -9,6 +9,7 @@ const ADA = 'ada@x.org', BOB = 'bob@x.org', CY = 'cy@x.org', ZED = 'zed@x.org'; 
 const planOf = (surf) => (surf.plans.body.plans || [])[0];
 const joinToken = (inv) => inv.link.split('#i=')[1];
 const withH = async (fn) => { const h = await start(); try { await fn(h); } finally { await h.stop(); } };
+const withH2 = async (opts, fn) => { const h = await start(opts); try { await fn(h); } finally { await h.stop(); } };
 
 test('1. start on the Mac: the owner sees open, the plan is live, Upcoming and the invitee agree', () => withH(async (h) => {
   const f0 = await h.feeds([ADA, BOB, ZED]);
@@ -139,8 +140,116 @@ test('advance moves the clock the app reads', () => withH(async (h) => {
 }));
 
 // Later phases fill these in (one-truth.md B3 and B4).
-test.todo('4. quit without ending, then advance 10 min: the row is endedUnexpectedly and the plan is ended, with no request triggering sweepGone (phase 4: timer-driven sweep)');
-test.todo('5. restart mid-session: within the grace period the plan and the row agree (notEnded on both); the Mac\'s /open brings both back to live; the epoch changed (phase 4)');
+const MIN10 = 10 * 60 * 1000;
+const storedPlans = (h) => h.store.lib.select('CrewPlan', {});
+const storedRows = (h) => h.store.lib.select('LibSession', {});
+
+test('4. quit without ending, then advance 10 min: the row is endedUnexpectedly and the plan is ended, with no request triggering anything', () => withH(async (h) => {
+  const s = await h.macStart(ADA);
+  await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email: CY, role: 'moderator', send: false });
+  const f0 = await h.feeds([ADA, CY, ZED]);
+  // The Mac goes away. A little later nothing has changed yet: the host is lost, the room is still here.
+  h.advance(60 * 1000); await h.tick();
+  assert.equal((await storedRows(h))[0].ended, 0, 'a minute in, the row is still open');
+  h.advance(MIN10); await h.tick();
+  // Straight from the Data Store, before any list is asked for: the timers did this, not a request.
+  const row = (await storedRows(h))[0], plan = (await storedPlans(h))[0];
+  assert.ok(Number(row.ended) > 0, 'the row ended by itself');
+  assert.equal(row.ended_by, 'lost');
+  assert.equal(plan.state, 'ended', 'and so did its plan');
+  const f1 = await h.feeds([ADA, CY, ZED]);
+  assert.deepEqual(h.moved(f0, f1, 'sessions').sort(), [ADA, CY], 'the feed moved for the owner and the invitee');
+  assert.deepEqual(h.moved(f0, f1, 'plans').sort(), [ADA, CY]);
+  const owner = await h.surfaces(ADA);
+  assert.equal(owner.rows[0].endedUnexpectedly, true);
+  assert.equal(owner.rows[0].state, 'unexpected');
+  assert.equal(owner.rows[0].stateWord, 'Ended unexpectedly');
+  assert.equal(planOf(owner).state, 'ended');
+  assert.equal(owner.upcoming.body.items.some((i) => i.state === 'live'), false);
+  assert.equal((await h.surfaces(CY)).plans.body.invitedTo.length, 0);
+}));
+
+test('4b. a plan whose row is not live never reads live, even before any sweep has run (D2)', () => withH(async (h) => {
+  const s = await h.macStart(ADA);
+  await h.restart();   // the room is gone with the memory; the stored plan still says live
+  assert.equal((await storedPlans(h))[0].state, 'live');
+  const owner = await h.surfaces(ADA);
+  assert.equal(owner.rows[0].notEnded, true);
+  assert.equal(planOf(owner).state, 'notEnded', 'the plan says what its row says');
+  assert.equal(planOf(owner).stateWord, 'Not ended');
+  assert.equal(owner.upcoming.body.items.some((i) => i.state === 'live'), false, 'Upcoming never says Live now for it');
+  assert.equal(s.id, owner.rows[0].id);
+}));
+
+test('5. restart mid-session: the plan and the row agree (not ended on both); the Mac\'s /open brings both back to live; the epoch changed', () => withH(async (h) => {
+  const s = await h.macStart(ADA);
+  await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email: CY, role: 'moderator', send: false });
+  const before = await h.feed(ADA);
+  await h.restart();
+  const after = await h.feed(ADA);
+  assert.notEqual(after.epoch, before.epoch, 'a restart changes the epoch so every client re-reads');
+  h.advance(2 * 60 * 1000);
+  const mid = await h.surfaces(ADA);
+  assert.equal(mid.rows[0].notEnded, true);
+  assert.equal(mid.rows[0].state, 'notEnded');
+  assert.equal(planOf(mid).state, 'notEnded');
+  assert.equal((await h.surfaces(CY)).plans.body.invitedTo.length, 0, 'the invitee is not told it is live');
+  // The Mac is still there: its next call opens the room again.
+  const back = await h.mac(ADA).post('/api/cohost/' + s.teamCode + '/open', {}, s.hk);
+  assert.equal(back.status, 200);
+  const ok = await h.surfaces(ADA);
+  assert.equal(ok.rows[0].open, true);
+  assert.equal(ok.rows[0].state, 'live');
+  assert.equal(planOf(ok).state, 'live');
+  assert.equal((await h.surfaces(CY)).plans.body.invitedTo[0].state, 'live');
+  // Left alone instead, the timer ends both after the grace.
+}));
+
+test('5b. restart and nobody comes back: after the grace the timer ends the row and the plan, with no request', () => withH(async (h) => {
+  const s = await h.macStart(ADA);
+  await h.restart();
+  await h.surfaces(ADA);   // the first request after the restart (gives the timer a context)
+  const f0 = await h.feed(ADA);
+  h.advance(MIN10 + 60 * 1000); await h.tick();
+  assert.ok(Number((await storedRows(h))[0].ended) > 0);
+  assert.equal((await storedPlans(h))[0].state, 'ended');
+  assert.notEqual((await h.feed(ADA)).topics.sessions, f0.topics.sessions);
+  assert.equal(s.id, (await storedRows(h))[0].id);
+}));
+
+test('5c. the cleanup job\'s endpoint ends open rows whose room is gone, so a quiet server still catches up', () => withH(async (h) => {
+  await h.restart();   // no PURGE_SECRET on this app: the endpoint is off
+  assert.equal((await h.anon.post('/api/internal/library-purge', {}, { 'x-purge-secret': 'x' })).status, 404);
+  await h.stop();
+  const k = await start({ env: { PURGE_SECRET: 'sesame' } });
+  try {
+    const s = await k.macStart(ADA);
+    await k.restart();
+    k.advance(MIN10 + 60 * 1000);
+    assert.equal((await k.anon.post('/api/internal/library-purge', {}, { 'x-purge-secret': 'wrong' })).status, 403);
+    const r = await k.anon.post('/api/internal/library-purge', {}, { 'x-purge-secret': 'sesame' });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.body.gone, 1);
+    assert.ok(Number((await k.store.lib.select('LibSession', {}))[0].ended) > 0);
+    assert.equal((await k.store.lib.select('CrewPlan', {}))[0].state, 'ended');
+    assert.ok(s.id);
+  } finally { await k.stop(); }
+}));
+
+test('12 h rule: a session open for 12 hours with nobody ending it moves the feed once, with no write', () => withH(async (h) => {
+  const s = await h.macStart(ADA, { plan: false });   // the room dies and the row end by themselves long before; make the row a roomless one instead
+  await h.macEnd(ADA, s);
+  const mac = h.mac(ADA);
+  const rec = await mac.post('/api/library/sessions', { key: 'abc123', title: 'Record', started: h.now() });
+  assert.equal(rec.status, 200);
+  const f0 = await h.feeds([ADA, ZED]);
+  h.advance(12 * 3600 * 1000 + 1000); await h.surfaces(ADA); await h.tick();
+  const f1 = await h.feeds([ADA, ZED]);
+  assert.deepEqual(h.moved(f0, f1, 'sessions'), [ADA]);
+  assert.equal((await h.surfaces(ADA)).rows.find((r) => r.id === rec.body.id).endedUnexpectedly, true);
+  h.advance(60 * 1000); await h.tick();
+  assert.deepEqual(h.moved(f1, await h.feeds([ADA, ZED]), 'sessions'), [], 'told once');
+}));
 test('6. trash on the web: sessions and trash move for the owner, restore moves them back; nobody else hears it', () => withH(async (h) => {
   const s = await h.macStart(ADA, { plan: false });
   await h.macEnd(ADA, s);
@@ -160,8 +269,45 @@ test('6. trash on the web: sessions and trash move for the owner, restore moves 
   assert.equal((await h.mac(ADA).get('/api/library/sessions')).body.sessions.length, 1);
   assert.deepEqual(h.moved(t0, t2, 'plans'), [], 'trash does not touch plans');
 }));
-test.todo('7. reconnect YouTube: needsReconnect is false on /channels, and connections moved (phase 2 feed)');
-test.todo('8. a session that recorded nothing: recorded:false, no cloud (phase 4)');
+test('7. reconnect YouTube: needsReconnect is false on /channels, and connections moved', async () => {
+  const YT = require('../../appsail/youtube-rules');
+  const CR = require('../../appsail/connect-rules');
+  const env = { CONNECTIONS_KEY: Buffer.alloc(32, 7).toString('base64'), GOOGLE_CLIENT_ID: 'gid-123456', GOOGLE_CLIENT_SECRET: 'gsecret' };
+  const fetch = async (url, o = {}) => {
+    if (url === YT.TOKEN_ENDPOINT) {
+      const f = new URLSearchParams(o.body);
+      if (f.get('refresh_token') === 'probe') return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
+      return { ok: true, status: 200, json: async () => ({ access_token: 'AT', refresh_token: 'RT-new' }) };
+    }
+    if (url === YT.CHANNELS_URL) return { ok: true, status: 200, json: async () => ({ items: [{ id: 'UC1', snippet: { title: 'My channel', thumbnails: {} } }] }) };
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  await withH2({ env, fetch }, async (h) => {
+    const uid = h.userId(ADA);
+    // A channel connected through an older app: its token was issued by a client that is not the one in use.
+    await h.store.lib.insert('ConnectionToken', { user_id: uid, service: 'youtube', account_id: 'UC1', label: 'My channel', avatar: '', app: 'greenroom:00000000', token: YT.sealToken('RT-old', uid, 'UC1', env), created: h.now(), updated: h.now() });
+    assert.equal((await h.web(ADA).get('/api/connections/youtube/channels')).body.channels[0].needsReconnect, true);
+    const c0 = await h.feeds([ADA, ZED]);
+    const state = YT.signTicket('s', CR.withCtx(uid, {}), env, h.now());
+    const cb = await h.anon.get('/api/connections/youtube/callback?state=' + encodeURIComponent(state) + '&code=abc');
+    assert.equal(cb.status, 200, cb.text);
+    const c1 = await h.feeds([ADA, ZED]);
+    assert.deepEqual(h.moved(c0, c1, 'connections'), [ADA], 'connections moved for the account, and only for it');
+    const after = (await h.web(ADA).get('/api/connections/youtube/channels')).body;
+    assert.equal(after.channels[0].needsReconnect, false);
+    assert.equal((await h.surfaces(ADA)).connections.status, 200);
+  });
+});
+test('8. a session that recorded nothing: recorded:false, no cloud', () => withH(async (h) => {
+  const s = await h.macStart(ADA, { plan: false });
+  // Something happened in the room (a chat line) but no take ever started.
+  assert.equal((await h.mac(ADA).post('/api/library/sessions/' + s.id + '/event', { cid: 'c1', kind: 'chat', at: h.now() + 1000, data: { from: 'Sam', text: 'Hello' } })).status, 201);
+  await h.macEnd(ADA, s);
+  const owner = await h.surfaces(ADA);
+  assert.equal(owner.rows[0].recorded, false);
+  assert.equal(owner.rows[0].cloud, undefined);
+  assert.equal(owner.rows[0].hasPackage === true, false);
+}));
 test('9. share, then unshare: the sharee\'s sessions moved both times, an unrelated account\'s never', () => withH(async (h) => {
   const s = await h.macStart(ADA, { plan: false });
   await h.macEnd(ADA, s);

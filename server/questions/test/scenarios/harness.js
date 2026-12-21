@@ -22,7 +22,7 @@ const userIdOf = (email) => String(1000 + (parseInt(sha(email).slice(0, 6), 16) 
 const nameOf = (email) => email.split('@')[0].replace(/^./, (c) => c.toUpperCase());
 const macTokenOf = (email) => sha('mac:' + email);
 
-async function start({ now = Date.now() } = {}) {
+async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined } = {}) {
   const fake = makeFakeDatastore();
   const store = makeStore(makeTables({ zcql: fake.zcql, ds: fake.ds, warn: () => {} }));
   const clock = { t: now };
@@ -41,7 +41,7 @@ async function start({ now = Date.now() } = {}) {
     const libFor = () => makeLib({ backend: store.lib, memory, warn: () => {} });
     // auth writes (DeviceLink) must reach the change feed too, so it asks the app's own wrapped libFor (set once makeApp has returned).
     const auth = makeAuth({ lookup, libFor: (req) => h.app.libFor(req), clock: () => clock.t });
-    h.app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test' } });
+    h.app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...env }, ...(fetchFn ? { fetch: fetchFn } : {}) });
     h.server = http.createServer(h.app.handler);
     await new Promise((r) => h.server.listen(0, '127.0.0.1', r));
     h.url = 'http://127.0.0.1:' + h.server.address().port;
@@ -86,6 +86,9 @@ async function start({ now = Date.now() } = {}) {
   h.feeds = async (emails) => Object.fromEntries(await Promise.all(emails.map(async (e) => [e, await h.feed(e)])));
 
   h.advance = (ms) => { clock.t += ms; return clock.t; };
+  // The timers of the app, run by hand on the fake clock (rooms losing and ending their host, the sweep of open rows whose room is gone), then wait for the
+  // writes they made. No request is made, so nothing but the timers can have moved anything.
+  h.tick = async () => { await h.app.tick(); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); await h.app.modules.changes.idle(); };
   h.now = () => clock.t;
   h.restart = async () => { await shutdown(); await boot(); };
   h.stop = shutdown;

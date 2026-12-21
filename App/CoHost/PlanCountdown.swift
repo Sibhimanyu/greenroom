@@ -11,19 +11,22 @@ import Foundation
 enum PlanCountdown {
     /// Starting soon is this close, in seconds, and the notice goes out this early.
     static let soonSeconds: TimeInterval = 10 * 60
-    /// A plan still startable this long after its time; after it, "Missed".
+    /// Home and the menu bar stop offering a plan this long after its time (a choice about what to show). Whether it is "Missed" is the service's
+    /// word (`expired`, one-truth D4): this file never decides that.
     static let dueWindow: TimeInterval = 12 * 3600
 
     /// "In 3 hours", "Tomorrow, 4:00 PM", "Due 20 min ago", "Live now"... A line-for-line copy of the server's `countdown` (plans-rules.js; the
     /// cases are `server/questions/test/plan-countdown-fixtures.json`). `tzOffsetMin` is JavaScript's `getTimezoneOffset()` (minutes behind UTC);
     /// the default is this Mac's zone.
-    static func words(plannedAt: Date, now: Date, state: String, tzOffsetMin: Int? = nil) -> String {
+    static func words(plannedAt: Date, now: Date, state: String, tzOffsetMin: Int? = nil, expired: Bool = false) -> String {
         switch state {
         case "live": return "Live now"
+        case "notEnded": return "Not ended"
         case "ended": return "Ended"
         case "canceled", "cancelled": return "Cancelled"
         default: break
         }
+        if expired { return "Missed" }   // the service's own flag (plans `expired`): no hour counting here
         let min = 60_000.0, hour = 3_600_000.0, day = 86_400_000.0
         let nowMs = (now.timeIntervalSince1970 * 1000).rounded(), atMs = (plannedAt.timeIntervalSince1970 * 1000).rounded()
         let off = Double(tzOffsetMin ?? -(TimeZone.current.secondsFromGMT(for: now) / 60))
@@ -31,7 +34,6 @@ enum PlanCountdown {
         func dayOf(_ ms: Double) -> Double { ((ms - off * min) / day).rounded(.down) }
         if diff < 0 {
             let age = -diff
-            if age > 12 * hour { return "Missed" }
             if age < min { return "Due now" }
             if age < hour { return "Due \(Int((age / min).rounded(.down))) min ago" }
             let h = Int((age / hour).rounded(.down))
@@ -128,7 +130,7 @@ enum CrewUpcomingRules {
         guard let p = next(plans, now: now, me: me) else { return nil }
         let title = p.title.isEmpty ? "Untitled session" : p.title
         let soon = p.plannedAt.timeIntervalSince(now) <= PlanCountdown.soonSeconds
-        let words = PlanCountdown.words(plannedAt: p.plannedAt, now: now, state: p.state)
+        let words = PlanCountdown.words(plannedAt: p.plannedAt, now: now, state: p.state, expired: p.expired)
         return MenuLine(text: soon ? "\(words) \u{00B7} \(title)" : "Next: \(title) \u{00B7} \(words)", startable: soon, planID: p.id)
     }
 

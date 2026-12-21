@@ -38,8 +38,10 @@ enum CrewInviteRules {
         var id: String
         var title: String
         var plannedAt: Date
-        /// `planned`, `live`, `ended` or `canceled`.
+        /// `planned`, `live`, `notEnded` (its session did not end cleanly), `ended` or `canceled`: the service's word, from the bound session.
         var state: String
+        /// The service's own flag: a planned plan past its seven days. Only this makes the countdown say "Missed".
+        var expired: Bool = false
         var sessionCode: String?
         var invites: [Invite] = []
         /// Set when this plan is someone else's and the account is invited to it (role and the owner's name).
@@ -121,6 +123,7 @@ enum CrewInviteRules {
         let invites = ((o["invites"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap(invite(from:)) }
         var plan = Plan(id: id, title: string(o["title"]) ?? "", plannedAt: date(o["plannedAt"] ?? o["planned_at"]) ?? Date(timeIntervalSince1970: 0),
                         state: normalizedState(string(o["state"])), sessionCode: string(o["sessionCode"] ?? o["session_code"]), invites: invites)
+        plan.expired = (o["expired"] as? Bool) == true
         if let h = o["host"] as? [String: Any], let email = string(h["email"]) { plan.host = Host(email: email.lowercased(), name: string(h["name"]) ?? "") }
         // `invitedTo` as an object ({role, ownerName}) or a flag beside `role` and `ownerName`/`owner`.
         let ownerName: (([String: Any]) -> String) = { string($0["ownerName"] ?? $0["owner_name"] ?? $0["owner"]) ?? "" }

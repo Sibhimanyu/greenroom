@@ -228,6 +228,8 @@
     const c = s && s.cloud;
     if (!c) return null;
     const state = c.state || (c.ready === false ? "pending" : "ready");
+    // D5: a state this page does not know (a newer server) is an error word, never "In the cloud".
+    if (!["ready", "uploading", "canceled", "failed", "stale", "pending"].includes(state)) return { state, ready: false, percent: null, label: "Can’t tell the state of this copy", note: "", hint: "Open the Mac app to check it.", tone: "warn" };
     const ready = c.ready !== false && (c.state ? c.ready === true : true);
     const pct = Number.isFinite(Number(c.percent)) && c.percent !== null ? Math.max(0, Math.min(100, Math.floor(Number(c.percent)))) : null;
     const words = state === "uploading" ? (pct === null ? "Uploading" : "Uploading " + pct + "%") : state === "canceled" ? "Upload canceled" : state === "failed" || state === "stale" ? "Upload didn’t finish" : state === "pending" ? "Waiting for the Mac app to start uploading" : "In the cloud";

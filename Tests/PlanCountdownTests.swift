@@ -18,7 +18,7 @@ final class PlanCountdownTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(cases.count, 20)
         for c in cases {
             let words = PlanCountdown.words(plannedAt: Date(timeIntervalSince1970: (c["plannedAt"] as! Double) / 1000), now: Date(timeIntervalSince1970: (c["now"] as! Double) / 1000),
-                                            state: c["state"] as! String, tzOffsetMin: c["tzOffsetMin"] as? Int)
+                                            state: c["state"] as! String, tzOffsetMin: c["tzOffsetMin"] as? Int, expired: (c["expired"] as? Bool) == true)
             XCTAssertEqual(words, c["expect"] as? String, c["name"] as? String ?? "")
         }
     }
@@ -27,7 +27,9 @@ final class PlanCountdownTests: XCTestCase {
         func w(_ minutes: Double, _ state: String = "planned") -> String { PlanCountdown.words(plannedAt: now.addingTimeInterval(minutes * 60), now: now, state: state, tzOffsetMin: 0) }
         XCTAssertEqual(w(0, "live"), "Live now"); XCTAssertEqual(w(0, "ended"), "Ended"); XCTAssertEqual(w(0, "canceled"), "Cancelled")
         XCTAssertEqual(w(10), "Starting soon"); XCTAssertEqual(w(25), "In 25 min"); XCTAssertEqual(w(180), "In 3 hours")
-        XCTAssertEqual(w(-20), "Due 20 min ago"); XCTAssertEqual(w(-721), "Missed")
+        XCTAssertEqual(w(-20), "Due 20 min ago"); XCTAssertEqual(w(-721), "Due 12 hours ago", "overdue is not missed: only the service's expired flag says Missed")
+        XCTAssertEqual(PlanCountdown.words(plannedAt: now.addingTimeInterval(-721 * 60), now: now, state: "planned", tzOffsetMin: 0, expired: true), "Missed")
+        XCTAssertEqual(w(0, "notEnded"), "Not ended")
     }
 
     func testLateAndSoonDrawn() {

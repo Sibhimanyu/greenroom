@@ -77,26 +77,11 @@ function youtubeId(v) {
   return YT_RE.test(id) ? id : '';
 }
 
-const OPEN_MAX_MS = 12 * 3600 * 1000;   // a session with no end that began longer ago than this ended unexpectedly (the Mac went away without saying)
-const GONE_MS = 10 * 60 * 1000;   // live-truth.md LT24: a room session whose room is not here (or whose host is lost) this long is over
-const ROOM_KEY = /^[0-9a-z]{1,13}$/;
-// ctx = {liveOf(key) -> 'live'|'lost'|'' (the room's state; absent: every open row counts as live, the old way), bootAt (when this server started)}.
-// LT24: an open row of a ROOM session is Live only while its room is here and its host is not lost. Otherwise it is "Not ended" for the first 10
-// minutes (counted from the later of server start and row start), then "Ended unexpectedly". A roomless row (Record) has no room to ask: it stays open
-// on the Mac's word until the 12 h rule.
-function statusOf(row, now, ctx = {}) {
-  const open = num(row.ended) === 0 && num(row.started) > 0;
-  if (!open) return row.ended_by === 'lost' ? 'unexpected' : 'ended';
-  if (now && now - num(row.started) > OPEN_MAX_MS) return 'unexpected';
-  if (!ctx.liveOf || !ROOM_KEY.test(row.session_key || '')) return 'live';
-  if (ctx.liveOf(row.session_key) === 'live') return 'live';
-  if (!now) return 'live';
-  return now - Math.max(num(ctx.bootAt), num(row.started)) > GONE_MS ? 'unexpected' : 'notEnded';
-}
+const { OPEN_MAX_MS, GONE_MS, ROOM_KEY, statusOf, wordOf, makeLifecycle } = require('./lifecycle');   // the one place that decides live / not ended / ended (one-truth rule 1)
 function summary(row, mine, role, now = 0, ctx = {}) {
   const st = statusOf(row, now, ctx);
   return {
-    id: row.id, title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row), rev: LS.revOf(row),
+    id: row.id, state: st, stateWord: wordOf(st), title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row), rev: LS.revOf(row),
     ...(mine && LS.isTrashed(row) ? LS.trashedView(row) : {}),
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
     ...(st === 'live' && num(row.ended) === 0 ? { open: true } : st === 'unexpected' ? { endedUnexpectedly: true } : st === 'notEnded' ? { notEnded: true } : {}),
@@ -107,8 +92,10 @@ function summary(row, mine, role, now = 0, ctx = {}) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, clock = Date.now }) {
-  const bootAt = clock();
+function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
+  const life = lifecycle || makeLifecycle({ clock, roomLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
+  const bootAt = life.bootAt;
+  roomLive = roomLive || life.roomLive;
   const ctx = { liveOf: roomLive, bootAt };
   const sec = makeLibrarySections({ appendSection, packages });
   // L10 (session-ledger.md): a session is in the library from its START, so a record may come with no `ended` (the session is open), and End session
@@ -198,15 +185,23 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   // LT24: after a restart no room is in memory, so nothing would ever end an open room row. Every minute or so: a room session still open with no room
   // here, 10 minutes after the later of server start and its own start, ends (at its start: the last host call is gone with the memory), flagged lost,
   // and its plan ends too. A roomless row is left alone (the Mac ends it; the 12 h rule labels it).
+  // The timer (app.tick, every minute) and the cleanup job's endpoint (`force`) call this: it needs no incoming request. Lifecycle also changes with no write:
+  // an open row past the 12 h rule reads "Ended unexpectedly" from the clock alone, so the feed is told once (onLifecycle) and every list re-reads.
   let lastGone = 0, goneRunning = false;
-  async function sweepGone(req, now = clock()) {
-    if (!roomLive || goneRunning || now - lastGone < 60000 || now - bootAt < GONE_MS) return 0;
+  const told12h = new Set();
+  async function sweepGone(req, now = clock(), { force = false } = {}) {
+    if (!roomLive || goneRunning || (!force && now - lastGone < 60000)) return 0;
     lastGone = now; goneRunning = true;
     let n = 0;
     try {
       const lib = libFor(req);
       for (const r of await lib.select('LibSession', {})) {
-        if (num(r.ended) > 0 || !(num(r.started) > 0) || LS.isTrashed(r) || !ROOM_KEY.test(r.session_key || '')) continue;
+        if (num(r.ended) > 0 || !(num(r.started) > 0) || LS.isTrashed(r)) continue;
+        if (now - num(r.started) > OPEN_MAX_MS && !told12h.has(String(r.id))) {
+          told12h.add(String(r.id));
+          if (onLifecycle) { try { onLifecycle(r); } catch (_) { /* the next refresh catches it */ } }
+        }
+        if (now - bootAt < GONE_MS || !ROOM_KEY.test(r.session_key || '')) continue;
         if (roomLive(r.session_key) !== '' || now - Math.max(bootAt, num(r.started)) <= GONE_MS) continue;
         await endRow(lib, r, num(r.started) + 1); n++;
         if (onServerEnded) { try { await onServerEnded({ lib, key: r.session_key, now: num(r.started) + 1, server: true }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }

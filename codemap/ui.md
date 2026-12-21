@@ -246,3 +246,5 @@ Recently deleted: `App/UI/RecentlyDeletedView.swift` (Restore / Delete now, from
 ## My Meetings with Stage sessions (docs/specs/upcoming.md U13 to U16)
 
 `App/CoHost/UpcomingRules.swift` (decode the route's plan items, `rows` interleave by time, dedupe by Zoom meeting id), `CrewInviteClient.refreshUpcoming()` / `upcomingStage`, drawn by `HomeView+Meetings.swift` (`scheduledPicker`). Test `Tests/UpcomingRulesTests.swift`.
+
+**Invite sheet and pending list (Mac).** `App/UI/StageConsole/CrewInviteViews.swift`: `CrewInviteComposer` (Person, Role as a segmented picker, one help line, Cancel and Send invite) and `CrewInviteList` (rows with "sent … · by …", Resend with a "Sent again" beat and the one-a-minute wait, Revoke with a Withdraw confirm); words in `App/CoHost/CrewInviteRules.swift`; the web twin is `site/shared/invite-ui.js` (see stage.md).

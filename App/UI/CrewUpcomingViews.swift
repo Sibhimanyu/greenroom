@@ -131,7 +131,7 @@ struct UpcomingCard: View {
 
     private func card(_ now: Date) -> some View {
         VStack(alignment: .leading, spacing: CrewUpcomingRules.rowGap) {
-            Text(CrewUpcomingRules.upcomingTitle.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
+            Text(CrewUpcomingRules.upcomingTitle).font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary).frame(height: CrewUpcomingRules.headerHeight - CrewUpcomingRules.rowGap, alignment: .top)
             ForEach(plans.prefix(CrewUpcomingRules.maxOnHome)) { plan in
                 UpcomingRow(plan: plan, now: now, me: me, start: { start(plan) }, edit: { edit(plan) }, invite: { invite(plan) }, openCrew: { openCrew(plan) })

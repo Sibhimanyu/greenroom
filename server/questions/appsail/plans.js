@@ -49,7 +49,7 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
-function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
+function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes }) {
   const live = (p) => p.state === 'live';
 
   // I36: the plan for its planner or its host (the host sees it and may start it, invite, resend and revoke; only the planner edits and cancels).
@@ -79,9 +79,19 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
   }
   const sentBy = (row, me) => !!row.invited_by && String(row.invited_by) === String(me.userId);
 
+  // I46: the invites changed (made, sent again, withdrawn, joined): tell the plan's live room, if it has one (crew stream, and a nudge to the Mac).
+  const changed = (plan) => { if (onInvitesChanged && plan && plan.session_key && live(plan)) { try { onInvitesChanged(plan.session_key); } catch (_) { /* a missed nudge is caught by the next refresh */ } } };
+  // I46: who sent an invite, by user id: the planner, the host, and whoever sits in the room's crew list.
+  function namesOf(plan) {
+    const n = {};
+    for (const c of (live(plan) ? crewFor(codeOfKey(plan.session_key), plan.session_code) : []) || []) if (c && c.userId && c.name) n[String(c.userId)] = c.name;
+    if (plan.owner_name) n[String(plan.owner_id)] = plan.owner_name;
+    return n;
+  }
+
   // What an owner's list says about a plan: the invites as the page should show them now (an expired one says so, I15).
   function view(plan, invites, now, links = {}) {
-    const p = R.publicPlan(plan, invites.filter((i) => i.state !== 'revoked'), links);
+    const p = R.publicPlan(plan, invites.filter((i) => i.state !== 'revoked'), links, namesOf(plan));
     const expired = plan.state === 'planned' && now > R.expiresAt(plan);
     if (expired) { p.expired = true; p.invites = p.invites.map((i) => (i.state === 'pending' ? { ...i, state: 'expired' } : i)); }
     return p;
@@ -181,13 +191,13 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       if (!joinPresenter) return err(404, 'not found');
       const p = joinPresenter({ key: plan.session_key, user: me, now });
       if (!p.ok) return err(p.status, p.error, { state: 'live' });
-      if (row.state !== 'joined') await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now });   // I23
+      if (row.state !== 'joined') { await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now }); changed(plan); }   // I23
       return out(200, { code: p.code, presenterCode: p.presenterCode, presenterToken: p.presenterToken, mode: p.mode, slot: p.slot, role: 'presenter', path: '/present/', invite: String(row.id), signedIn: true, needsSignIn: false });
     }
     if (!joinInvited) return err(404, 'not found');
     const r = joinInvited({ key: plan.session_key, user: me, role: row.role, now });
     if (!r.ok) return err(r.status, r.error, { state: 'live' });
-    if (row.state !== 'joined') await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now });   // I23
+    if (row.state !== 'joined') { await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now }); changed(plan); }   // I23
     const { ok, ...answer } = r;
     return out(200, { ...answer, invite: String(row.id) });   // the invite's own id: the page joins again through it after a server restart
   }
@@ -242,18 +252,22 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       row = { plan: String(plan.id), email, ...patch, state: 'pending', invited_by: String(me.userId), sent_at: sent.mail === 'sent' ? now : 0, joined_at: 0, created: now };
       row.id = (await lib.insert('CrewInvite', row)).id;
     }
-    return out(200, { invite: R.publicInvite(row, { link: sent.link, mailFrom: sent.mailFrom }) });
+    changed(plan);
+    return out(200, { invite: R.publicInvite(row, { link: sent.link, mailFrom: sent.mailFrom, by: namesOf(plan)[String(row.invited_by)] || '' }) });
   }
 
   async function resend({ lib, me, plan, row, req, now }) {
     if (row.state === 'revoked') return err(409, 'That invite was withdrawn.');
     if (plan.state === 'canceled' || plan.state === 'ended') return err(409, plan.state === 'canceled' ? 'This scheduled session was cancelled.' : 'This session has ended.');
     if (plan.state === 'planned' && now > R.expiresAt(plan)) return err(409, 'This scheduled session has expired.');
+    const wait = R.resendWait(row, now);   // I45
+    if (wait > 0) return err(429, 'Sent a moment ago. You can send it again in ' + (wait === 1 ? '1 second.' : wait + ' seconds.'), { retryAfter: wait });
     const token = R.newToken(randomBytes);
     const sent = await send({ req, plan, row, token, sendMail: true, me });
     const patch = { token_hash: R.hashToken(token), mail_state: sent.mail, ...(sent.mail === 'sent' ? { sent_at: now } : {}), ...(row.state === 'expired' ? { state: 'pending' } : {}) };
     await lib.update('CrewInvite', row.id, patch);
-    return out(200, { invite: R.publicInvite({ ...row, ...patch }, { link: sent.link, mailFrom: sent.mailFrom }) });
+    changed(plan);
+    return out(200, { invite: R.publicInvite({ ...row, ...patch }, { link: sent.link, mailFrom: sent.mailFrom, by: namesOf(plan)[String(row.invited_by)] || '' }) });
   }
 
   // I43: the owner's web console on a live session with no plan yet: the plan for that session is found or made from the library row (the owner's own
@@ -299,7 +313,13 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     const planner = R.isPlanner(plan, me);
     const sub = parts[1];
     if (asOp && !(parts.length === 1 ? method === 'GET' : sub === 'invites')) return err(404, 'not found');   // I42: an operator sees the plan and its own invites, nothing else
-    if (parts.length === 1) return method === 'GET' ? out(200, { plan: view(plan, (await invitesOf(lib, plan)).filter((r) => !asOp || sentBy(r, me)), now) }) : err(405, 'method not allowed');
+    if (parts.length === 1) {
+      if (method !== 'GET') return err(405, 'method not allowed');
+      const rows = await invitesOf(lib, plan), v = view(plan, rows, now);
+      // I46: one list for everyone who may see it: an operator sees every invite too (never a link), and `mine` says which ones they may resend or revoke (I42).
+      if (asOp) v.invites = v.invites.map((i) => ({ ...i, mine: sentBy(rows.find((r) => String(r.id) === i.id) || {}, me) }));
+      return out(200, { plan: v });
+    }
     if (method !== 'POST') return err(405, 'method not allowed');
     if ((sub === 'cancel' || sub === 'rename') && parts.length === 2 && !planner) return err(403, 'Only the person who scheduled this can change it.');   // I36
     if (sub === 'cancel' && parts.length === 2) {
@@ -340,7 +360,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       if (!row) return err(404, 'not found');
       if (asOp && !sentBy(row, me)) return err(403, 'You can only change invites you sent.');   // I42
       if (parts[3] === 'resend' && parts.length === 4) return await resend({ lib, me, plan, row, req, now });
-      if (parts[3] === 'revoke' && parts.length === 4) { await lib.update('CrewInvite', row.id, { state: 'revoked' }); return out(200, { ok: true }); }   // I11
+      if (parts[3] === 'revoke' && parts.length === 4) { await lib.update('CrewInvite', row.id, { state: 'revoked' }); changed(plan); return out(200, { ok: true }); }   // I11
     }
     return err(404, 'not found');
   }
@@ -409,6 +429,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       for (const i of await invitesOf(lib, p)) {
         if (i.email === email && i.state === 'joined') { await lib.update('CrewInvite', i.id, { state: 'revoked', mail_state: 'removed' }); n++; }
       }
+      if (n) changed(p);
     }
     return n;
   }

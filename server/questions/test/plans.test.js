@@ -59,8 +59,9 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = n
   const { lib } = fakeLib();
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
   const mails = [];
+  const pushed = [];
   const mail = async (m) => { if (mailThrows) throw new Error('smtp down'); mails.push(m); };
-  const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), crewFor: (...k) => cohost.crewOf(...k), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited({ ...o, now: ROOM_NOW }), presenterCodeOfKey: (k) => stage.codeOfKey(k, ROOM_NOW), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, origin: () => 'https://gr.test' });
+  const plans = makePlans({ auth, libFor: () => lib, joinInvited: (o) => cohost.joinInvited({ ...o, now: ROOM_NOW }), crewFor: (...k) => cohost.crewOf(...k), codeOfKey: (k) => cohost.codeOfKey(k), joinPresenter: (o) => stage.admitInvited({ ...o, now: ROOM_NOW }), presenterCodeOfKey: (k) => stage.codeOfKey(k, ROOM_NOW), mail, inviterMail: own ? async (m) => { own.calls.push(m); return own.answer(m); } : null, mailFrom: () => mailFrom, onInvitesChanged: (k) => pushed.push(k), origin: () => 'https://gr.test' });
   removed = (o) => plans.onRemoved({ ...o, lib });
   const library = makeLibrary({ auth, libFor: () => lib, crewFor: (...c) => cohost.crewOf(...c), onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o) });
   const T = Date.now();
@@ -70,7 +71,7 @@ async function setup({ mailFrom = 'greenroom@x.org', mailThrows = false, own = n
   const startRoom = async (title = 'Optics', user = ADA) => (await pcall(user, 'POST', '/api/plans', { title, live: { code: aud } }, { headers: { ...PAGE, ...mac } })).body.plan;
   const tokenOf = (link) => /#i=([0-9a-f]{64})$/.exec(link)[1];
   const invite = async (planId, email, role = 'operator', user = ADA) => (await pcall(user, 'POST', `/api/plans/${planId}/invites`, { email, role, send: true })).body.invite;
-  return { library, stage, scall, store, cohost, call, code, aud, host, hostKey, lib, plans, pcall, lcall, mails, T, mac, startRoom, tokenOf, invite };
+  return { pushed, library, stage, scall, store, cohost, call, code, aud, host, hostKey, lib, plans, pcall, lcall, mails, T, mac, startRoom, tokenOf, invite };
 }
 async function knocked(c, name, role) {
   const j = await c.call('POST', '/join', { body: { code: c.code, name } });
@@ -120,7 +121,7 @@ test('I8 I9 I12 an invite: link in the answer once, only a hash stored, mail sen
   const r = await c.pcall(ADA, 'POST', `/api/plans/${p.id}/invites`, { email: 'Maya@Zoho.com', role: 'moderator', send: true });
   assert.equal(r.status, 200);
   const inv = r.body.invite;
-  assert.deepEqual({ ...inv, id: 'x', link: 'x' }, { id: 'x', email: 'maya@zoho.com', role: 'moderator', state: 'pending', mail: 'sent', link: 'x' });
+  assert.deepEqual({ ...inv, id: 'x', link: 'x', sentAt: 1 }, { id: 'x', email: 'maya@zoho.com', role: 'moderator', state: 'pending', mail: 'sent', link: 'x', sentAt: 1, by: 'Ada Lovelace' });
   assert.match(inv.link, /^https:\/\/gr\.test\/join\/#i=[0-9a-f]{64}$/);
   assert.equal(c.mails.length, 1);
   assert.equal(c.mails[0].from, 'greenroom@x.org'); assert.equal(c.mails[0].to, 'maya@zoho.com');
@@ -286,15 +287,15 @@ test('I10 resend kills the old link and gives a new one', async () => {
   const c = await setup();
   const room = await c.startRoom();
   const inv = await c.invite(room.id, 'maya@zoho.com');
-  const r = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`);
+  const r = await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 61000 });
   assert.equal(r.status, 200);
   assert.notEqual(r.body.invite.link, inv.link);
   assert.equal(c.mails.length, 2);
   assert.equal((await look(c, c.tokenOf(inv.link))).status, 404);
   assert.equal((await join(c, MAYA, c.tokenOf(inv.link))).status, 404);
   assert.equal((await join(c, MAYA, c.tokenOf(r.body.invite.link))).status, 200);
-  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 403);   // Maya is an operator now (I42), but the invite is not hers
-  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 404);   // a stranger
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 61000 })).status, 403);   // Maya is an operator now (I42), but the invite is not hers
+  assert.equal((await c.pcall(RAJ, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 61000 })).status, 404);   // a stranger
 });
 
 test('I11 revoke: the link says so and cannot join', async () => {
@@ -305,7 +306,7 @@ test('I11 revoke: the link says so and cannot join', async () => {
   assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'revoked');
   const j = await join(c, MAYA, c.tokenOf(inv.link));
   assert.equal(j.status, 409); assert.equal(j.body.state, 'revoked');
-  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 409);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 61000 })).status, 409);
   assert.deepEqual((await c.pcall(ADA, 'GET', '/api/plans')).body.plans[0].invites, []);
 });
 
@@ -432,7 +433,7 @@ test('I33 a person the host removed cannot come back through their invite; a new
   assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'revoked');
   assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body.cohosts.length, 0);
   assert.deepEqual((await c.pcall(MAYA, 'GET', '/api/plans')).body.invitedTo, []);
-  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`)).status, 409);
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 61000 })).status, 409);
   // the other invitee is untouched
   assert.equal((await join(c, RAJ, c.tokenOf(other.link))).status, 200);
   // the host invites Maya again: a new invite, a new link, and she is in
@@ -514,7 +515,7 @@ test('I36 the host invites, resends and revokes, but cannot cancel, edit or chan
   assert.equal(inv.status, 200);
   assert.equal(c.mails.at(-1).subject, 'Meera Iyer invited you to run Hosted on Greenroom');
   const id = inv.body.invite.id;
-  assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites/${id}/resend`)).status, 200);
+  assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites/${id}/resend`, {}, { now: c.T + 61000 })).status, 200);
   assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/invites/${id}/revoke`)).status, 200);
   assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/cancel`)).status, 403);
   assert.equal((await c.pcall(MEERA, 'POST', `/api/plans/${made.id}/rename`, { title: 'Mine now' })).status, 403);
@@ -803,11 +804,11 @@ test('I42 an operator revokes only the invites they sent, and sees only those', 
   const mine = (await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites`, { email: 'raj@zoho.com', role: 'moderator', send: false })).body.invite;
   const owners = await c.invite(room.id, 'pat@zoho.com', 'presenter');
   const view = (await c.pcall(MAYA, 'GET', `/api/plans/${room.id}`)).body.plan;
-  assert.deepEqual(view.invites.map((i) => i.email), ['raj@zoho.com']);
+  assert.deepEqual(view.invites.map((i) => [i.email, i.mine, 'link' in i]), [['maya@zoho.com', false, false], ['raj@zoho.com', true, false], ['pat@zoho.com', false, false]].sort((a, b) => view.invites.findIndex((i) => i.email === a[0]) - view.invites.findIndex((i) => i.email === b[0])));   // I46: all of them, only theirs are `mine`, never a link
   assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${owners.id}/revoke`)).status, 403);
-  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${owners.id}/resend`)).status, 403);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${owners.id}/resend`, {}, { now: c.T + 61000 })).status, 403);
   assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites`, { email: 'pat@zoho.com', role: 'moderator', send: false })).status, 409);   // not theirs to rewrite
-  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${mine.id}/resend`)).status, 200);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${mine.id}/resend`, {}, { now: c.T + 61000 })).status, 200);
   assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${mine.id}/revoke`)).status, 200);
   assert.equal((await c.lib.select('CrewInvite', { id: mine.id }))[0].state, 'revoked');
 });
@@ -848,4 +849,49 @@ test('I42 an operator invite that joined as a moderator (operator seats full) ha
   assert.equal((await ask(MAYA)).status, 200);
   assert.equal((await ask(users[2])).status, 404);
   assert.equal((await c.pcall(users[2], 'POST', `/api/plans/invited/${got[2].invite}/plan`)).status, 404);
+});
+
+test('I45 resend: once a minute per invite, with the wait in the answer; the list says when it was sent', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'moderator');
+  const url = `/api/plans/${room.id}/invites/${inv.id}/resend`;
+  assert.equal(inv.sentAt, c.T);
+  const soon = await c.pcall(ADA, 'POST', url, {}, { now: c.T + 20000 });
+  assert.equal(soon.status, 429);
+  assert.equal(soon.body.retryAfter, 40);
+  assert.match(soon.body.error, /40 seconds/);
+  assert.equal(c.mails.length, 1);   // nothing went out, the link did not change
+  assert.equal((await join(c, MAYA, c.tokenOf(inv.link))).status, 200);
+  const later = await c.pcall(ADA, 'POST', url, {}, { now: c.T + 61000 });
+  assert.equal(later.status, 200);
+  assert.equal(later.body.invite.sentAt, c.T + 61000);
+  assert.equal((await c.pcall(ADA, 'POST', url, {}, { now: c.T + 62000 })).status, 429);   // the clock restarted
+  const listed = (await c.pcall(ADA, 'GET', '/api/plans', {}, { now: c.T + 62000 })).body.plans.find((p) => p.id === room.id);
+  assert.equal(listed.invites[0].sentAt, c.T + 61000);
+});
+
+test('I46 every change to an invite pushes "invites changed" for the live room, and each invite says who sent it', async () => {
+  const c = await setup();
+  const room = await c.startRoom();
+  const key = c.pushed.length ? null : (await c.lib.select('CrewPlan', { id: room.id }))[0].session_key;
+  const inv = await c.invite(room.id, 'maya@zoho.com', 'operator');
+  assert.deepEqual(c.pushed, [key]);   // made
+  assert.equal(inv.by, 'Ada Lovelace');
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 61000 })).status, 200);
+  assert.equal(c.pushed.length, 2);   // sent again
+  assert.equal((await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 62000 })).status, 429);
+  assert.equal(c.pushed.length, 2);   // a refused resend changes nothing
+  const link = (await c.pcall(ADA, 'POST', `/api/plans/${room.id}/invites/${inv.id}/resend`, {}, { now: c.T + 130000 })).body.invite.link;
+  assert.equal((await join(c, MAYA, c.tokenOf(link))).status, 200);
+  assert.equal(c.pushed.length, 4);   // sent again, then joined
+  const mine = (await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites`, { email: 'raj@zoho.com', role: 'moderator', send: false })).body.invite;
+  assert.equal(c.pushed.length, 5);   // an operator's invite
+  assert.equal(mine.by, 'Maya');
+  const listed = (await c.pcall(ADA, 'GET', '/api/plans')).body.plans.find((p) => p.id === room.id);
+  assert.deepEqual(listed.invites.map((i) => [i.email, i.by]), [['maya@zoho.com', 'Ada Lovelace'], ['raj@zoho.com', 'Maya']]);
+  assert.equal((await c.pcall(MAYA, 'POST', `/api/plans/${room.id}/invites/${mine.id}/revoke`)).status, 200);
+  assert.equal(c.pushed.length, 6);   // withdrawn
+  await c.plans.onRemoved({ lib: c.lib, key, user: { email: 'maya@zoho.com' } });
+  assert.equal(c.pushed.length, 7);   // the host removed a joined person
 });

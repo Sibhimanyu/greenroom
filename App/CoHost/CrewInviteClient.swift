@@ -150,8 +150,11 @@ final class CrewInviteClient: ObservableObject {
 
     /// A new link (the old one stops working).
     func resend(planID: String, inviteID: String) async -> Invite? {
-        guard case .ok(let data) = await service.call(CrewInviteRules.invitePath(planID, inviteID, "resend"), method: "POST", json: Data("{}".utf8)),
-              let invite = CrewInviteRules.decodeInvite(data) else { problem = CrewInviteRules.didNotGoThrough; return nil }
+        let answer = await service.call(CrewInviteRules.invitePath(planID, inviteID, "resend"), method: "POST", json: Data("{}".utf8))
+        // The service allows one resend a minute per invite (429 with its own sentence); that sentence is what the person reads.
+        if case .refused(_, let body) = answer { problem = CrewInviteRules.errorText(body) ?? CrewInviteRules.didNotGoThrough; return nil }
+        guard case .ok(let data) = answer, let invite = CrewInviteRules.decodeInvite(data) else { problem = CrewInviteRules.didNotGoThrough; return nil }
+        problem = nil
         if let l = invite.link { links[invite.id] = l }
         await refresh()
         return invite

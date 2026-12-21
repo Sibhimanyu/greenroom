@@ -106,3 +106,14 @@ test('I12 the mail: subject, role, date, link, and no em dashes', () => {
   const evil = R.mailFor({ ownerName: 'A<b>', title: '<script>', plannedAt: 0, role: 'operator', link: 'https://x.test/' });
   assert.ok(!evil.html.includes('<script>'));
 });
+
+test('I45 resendWait: a minute from the last mail that left; none sent means no wait', () => {
+  assert.equal(R.RESEND_COOLDOWN_MS, 60000);
+  assert.equal(R.resendWait(inv({ sent_at: 1000 }), 1000), 60);
+  assert.equal(R.resendWait(inv({ sent_at: 1000 }), 1000 + 59500), 1);
+  assert.equal(R.resendWait(inv({ sent_at: 1000 }), 1000 + 60000), 0);
+  assert.equal(R.resendWait(inv({ sent_at: 0 }), 5), 0);
+  assert.equal(R.resendWait(inv(), 5), 0);
+  assert.equal(R.publicInvite(inv({ sent_at: 77 })).sentAt, 77);
+  assert.ok(!('sentAt' in R.publicInvite(inv({ sent_at: 0 }))));
+});

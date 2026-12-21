@@ -2,9 +2,8 @@
 // New link (resend), Revoke, Cancel. The server keeps only a hash of each link, so a link is shown right after it is made and never again (I9).
 "use strict";
 (function () {
-  const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, U = window.GreenroomUpcoming, el = S.el;
+  const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, U = window.GreenroomUpcoming, IU = window.GreenroomInviteUI, el = S.el;
   let mailState = "";   // the sender\u2019s own Zoho Mail: "on" once allowed (a resend then goes from their address)
-  const links = new Map();   // invite id -> the link, from this page's own create or resend answers
   let plans = [], box = null, ctx = null;
 
   const badge = (text, tone) => el("span", { class: "badge pl-" + tone }, text);
@@ -23,31 +22,17 @@
   }
 
   // ---- a plan and its people
-  function inviteRow(p, i) {
-    const line = R.inviteLine(i), link = links.get(i.id);
-    const acts = el("div", { class: "pl-acts" });
-    if (link) { const b = el("button", { class: "btn small", type: "button" }, Sh.icon("link"), "Copy link"); b.addEventListener("click", () => copy(link)); acts.append(b); }
-    if (i.state === "pending") {
-      const again = el("button", { class: "btn small ghost", type: "button" }, R.resendLabel(mailState, link ? "New link" : line.copy ? "Get a new link" : "Resend"));
-      again.addEventListener("click", async () => {
-        again.disabled = true;
+  // The pending list is the shared one (shared/invite-ui.js): avatar, role chip, status, when and by whom, Resend and Revoke (with a confirm).
+  function peopleList(p, list) {
+    return IU.inviteRows({
+      invites: list, canAct: () => true, onChange: load,
+      resend: async (i) => {
         const r = await S.api("/api/plans/" + p.id + "/invites/" + i.id + "/resend", "POST", {});
-        if (r.status !== 200) { again.disabled = false; return say(r, "Couldn’t make a new link."); }
-        links.set(String(r.body.invite.id), r.body.invite.link);
-        Sh.toast(r.body.invite.mail === "sent" ? "New link sent. The old one stopped working." : "New link made. The old one stopped working.");
-        await load();
-      });
-      acts.append(again);
-    }
-    const out = el("button", { class: "btn small ghost danger", type: "button", "aria-label": "Withdraw the invite for " + i.email }, "Revoke");
-    out.addEventListener("click", async () => {
-      out.disabled = true;
-      const r = await S.api("/api/plans/" + p.id + "/invites/" + i.id + "/revoke", "POST", {});
-      if (r.status !== 200) { out.disabled = false; return say(r, "Couldn’t withdraw it."); }
-      links.delete(i.id); await load();
+        if (r.status === 200 && r.body.invite.mail !== "sent" && r.body.invite.link) copy(r.body.invite.link, "Email not sent. The new link is copied.");   // the old link stopped working
+        return r;
+      },
+      revoke: (i) => S.api("/api/plans/" + p.id + "/invites/" + i.id + "/revoke", "POST", {}),
     });
-    acts.append(out);
-    return el("li", { class: "pl-person" }, Sh.avatar("", i.email, "sm"), el("div", { class: "grow" }, el("b", null, i.email), el("span", null, R.roleName(i.role))), badge(line.label, line.tone), acts);
   }
 
   function planCard(p) {
@@ -58,7 +43,7 @@
     if (can.cancel) { const b = el("button", { class: "btn small ghost danger", type: "button" }, "Cancel session"); b.addEventListener("click", () => cancelDialog(p, b)); acts.append(b); }
     const n = p.invites.length;
     const g = R.splitInvites(p.invites);   // I44: crew and presenters are listed apart
-    const group = (title, list) => [title ? el("h3", { class: "pl-group" }, title) : null, el("ul", { class: "list pl-people" }, ...list.map((i) => inviteRow(p, i)))].filter(Boolean);
+    const group = (title, list) => [title ? el("h3", { class: "pl-group" }, title) : null, el("div", { class: "pl-rows" }, peopleList(p, list))].filter(Boolean);
     const who = n ? el("div", { class: "pl-groups" }, ...(g.presenters.length ? [].concat(g.crew.length ? group("Crew", g.crew) : [], group("Presenters", g.presenters)) : group(null, g.crew))) : el("p", { class: "pl-none" }, can.invite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
     return el("section", { class: "card pl" + (p.state === "live" ? " live" : ""), "aria-label": p.title },
       el("div", { class: "pl-head" }, el("div", { class: "pl-t" }, el("h2", null, p.title), el("p", { class: "facts" }, U.when(p.plannedAt, p.state), n ? " · " + R.inviteSummary(p.invites) : "", R.hostLine(p) ? " · " + R.hostLine(p) : "", p.hostingFor ? " · You’re hosting, planned by " + (p.ownerName || "someone") : "")), badge(tag.label, tag.tone), acts), who);
@@ -118,33 +103,13 @@
 
   function inviteDialog(p, opener) {
     Sh.dialog("Invite to " + p.title, (body, close) => {
-      const emailF = window.GreenroomPeopleField.create({ id: "ie", label: "Person", placeholder: "Add people by name or email" }), email = emailF.input;   // people-picker.md P13
-      const role = el("select", { class: "field", id: "ir", "aria-label": "Role" }, el("option", { value: "operator" }, "Operator"), el("option", { value: "moderator" }, "Moderator"), el("option", { value: "presenter" }, "Presenter"));
-      const send = el("input", { type: "checkbox", id: "is", checked: true });
-      const msg = el("p", { class: "msg", role: "status" });
-      const go = el("button", { class: "btn primary", type: "submit" }, "Send invite");
-      const help = el("p", { class: "pl-help" }, "An operator runs the show with you (two at most). A moderator looks after questions and notes. A presenter shows their screen and is not part of the crew. They sign in with this email and walk straight in.");
-      const form = el("form", { class: "pl-form", novalidate: true },
-        el("div", { class: "row" }, el("div", { class: "grow" }, el("label", { class: "label", for: "ie" }, "Person"), emailF.root), el("div", null, el("label", { class: "label", for: "ir" }, "Role"), role)),
-        help, el("label", { class: "pl-check" }, send, "Email them the link"), msg, el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", id: "ix" }, "Done"), go));
-      form.querySelector("#ix").addEventListener("click", close);
-      // Where the invite will come from: one small line when the sender has no Mail permission (I12).
-      const mn = Sh.mailNote((m) => { mailState = m; }); form.insertBefore(mn.node, msg);
-      const result = el("div", { class: "pl-result", hidden: true });
-      form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!email.value.trim()) { msg.textContent = "Type an email address."; msg.className = "msg err"; email.focus(); return; }
-        go.disabled = true; msg.textContent = ""; msg.className = "msg";
-        const r = await S.api("/api/plans/" + p.id + "/invites", "POST", { email: email.value, role: role.value, send: send.checked });
-        go.disabled = false;
-        if (r.status !== 200) { msg.textContent = (r.body && r.body.error) || "Couldn’t invite. Try again."; msg.className = "msg err"; return; }
-        const i = r.body.invite; links.set(String(i.id), i.link);
-        const res = R.mailResult(i, send.checked);
-        const cp = el("button", { class: "btn small", type: "button" }, Sh.icon("link"), "Copy link"); cp.addEventListener("click", () => copy(i.link));
-        result.hidden = false; result.replaceChildren(el("b", null, i.email + " · " + R.roleName(i.role)), el("span", { class: "muted" }, res.text), el("div", { class: "pl-linkrow" }, el("input", { class: "field mono", readonly: true, value: i.link, "aria-label": "Invite link" }), cp));
-        emailF.setValue(""); email.focus(); await load();
+      const mn = Sh.mailNote((m) => { mailState = m; });   // where the invite will come from: one small line when the sender has no Mail permission (I12)
+      const f = IU.inviteForm({
+        id: "pinv", roles: ["operator", "moderator", "presenter"], mailNote: mn.node, onCancel: close, copy: (t) => navigator.clipboard.writeText(t),
+        send: (email, role, wanted) => S.api("/api/plans/" + p.id + "/invites", "POST", { email, role, send: wanted }),
+        onSent: () => load(),
       });
-      body.append(form, result); setTimeout(() => email.focus(), 0);
+      body.append(f.form); setTimeout(() => f.focus(), 0);
     }, opener);
   }
 
@@ -160,7 +125,10 @@
     // Localhost demo only: #demo&dialog=new | edit | invite opens that dialog, for looking at it.
     const dlg = /[#&]dialog=(new|edit|invite)/.exec(location.hash);
     if (dlg && R.isLocal(location.hostname)) { const next = plans.find((p) => p.state === "planned" && !p.expired && !p.hostingFor); if (dlg[1] === "new") planDialog(null, add); else if (next) (dlg[1] === "edit" ? planDialog : inviteDialog)(next, add); }
-    setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) load(); }, 20000);   // "Joined" shows up by itself
+    if (/[#&]blur/.test(location.hash) && R.isLocal(location.hostname)) setTimeout(() => { const a = document.activeElement; if (a && a.blur) a.blur(); }, 500);   // demo only, to see the dialog without the suggestions
+    // One list for everyone (I46): the server is the source; read it again every 15 s while visible and when the tab is focused again. Never while a dialog is open.
+    const again = () => { if (!document.hidden && !document.querySelector("dialog[open]")) load(); };
+    setInterval(again, 15000); window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
   }
   start();
 })();

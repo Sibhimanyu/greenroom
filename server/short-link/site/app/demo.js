@@ -169,6 +169,8 @@
   const ok = (body) => ({ status: 200, body });
   S.me = async () => ({ ...ME });
   S.signOut = async () => { location.href = "/app/signin/"; };
+  // Sent invites say when and by whom (crew-invites.md I48): a spread of times, so the list reads like a real one.
+  const dress = (i, n) => ({ ...i, ...(i.mail === "sent" ? { sentAt: i.sentAt || Date.now() - (5 + (n || 0) * 37) * 60000, by: i.by || "Ada Lovelace" } : {}) });
   S.api = async (path, method, data) => {
     await new Promise((r) => setTimeout(r, 60));
     const p = path.split("?")[0];
@@ -245,7 +247,7 @@
       if (m[2] === "video") { s.youtubeId = data.youtube ? VIDEO : ""; return ok({ ok: true, youtubeId: s.youtubeId }); }
     }
     // Planned sessions (crew-invites.md): a live plan with a joined person, a plan for tomorrow with a sent invite and one whose mail is not set up, an old one, an ended one.
-    if (p === "/api/plans" && (method || "GET") === "GET") { const up = /upcoming=1/.test(path); return ok({ plans: demoPlans.filter((x) => !up || x.state === "live" || (x.state === "planned" && !x.expired)).map((x) => ({ ...x, invites: x.invites.map((i) => ({ ...i })) })), invitedTo: demoInvitedTo.map((x) => ({ ...x })), hosting: demoHosting.map((x) => ({ ...x, invites: x.invites.map((i) => ({ ...i })) })) }); }
+    if (p === "/api/plans" && (method || "GET") === "GET") { const up = /upcoming=1/.test(path); return ok({ plans: demoPlans.filter((x) => !up || x.state === "live" || (x.state === "planned" && !x.expired)).map((x) => ({ ...x, invites: x.invites.map(dress) })), invitedTo: demoInvitedTo.map((x) => ({ ...x })), hosting: demoHosting.map((x) => ({ ...x, invites: x.invites.map(dress) })) }); }
     if (/^\/api\/plans\/invited\/\w+\/join$/.test(p)) return { status: 200, body: { code: "205236", id: "x", cohostToken: "t", role: "operator" } };
     if (p === "/api/plans" && method === "POST") { const hostEmail = String(data.host || "").trim(); const x = { id: "p" + (demoPlans.length + 10), title: (data.title || "Untitled session").trim(), plannedAt: data.plannedAt || now, state: "planned", host: hostEmail ? { email: hostEmail, name: "" } : null, invites: [] }; demoPlans.push(x); return ok({ plan: x }); }
     m = /^\/api\/plans\/(\w+)\/(cancel|rename|invites)(?:\/(\w+)\/(resend|revoke))?$/.exec(p);
@@ -254,7 +256,7 @@
       if (m[2] === "cancel") { x.state = "canceled"; return ok({ ok: true }); }
       if (m[2] === "rename") { x.title = data.title || x.title; x.plannedAt = data.plannedAt || x.plannedAt; if (data.host !== undefined) x.host = data.host ? { email: data.host, name: "" } : null; return ok({ plan: x }); }
       if (m[4] === "revoke") { x.invites = x.invites.filter((i) => i.id !== m[3]); return ok({ ok: true }); }
-      if (m[4] === "resend") { const i = x.invites.find((y) => y.id === m[3]); i.mail = "not_set_up"; return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "e".repeat(64) } }); }
+      if (m[4] === "resend") { const i = x.invites.find((y) => y.id === m[3]); i.mail = "sent"; i.sentAt = Date.now(); return ok({ invite: { ...i, link: "http://localhost/join/#i=" + "e".repeat(64) } }); }
       const email = String(data.email || "").trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return { status: 400, body: { error: "That does not look like an email address." } };
       const i = { id: "i" + Date.now(), email, role: data.role || "moderator", state: "pending", mail: "not_set_up" };

@@ -71,11 +71,11 @@ final class CrewInviteRulesTests: XCTestCase {
 
     func testInviteStateWords() {
         func i(_ state: String, mail: String? = nil) -> R.Invite { R.Invite(id: "1", email: "a@x.com", role: "moderator", state: state, mail: mail) }
-        XCTAssertEqual(R.stateWords(i("pending", mail: "sent")), "Sent")
-        XCTAssertEqual(R.stateWords(i("pending", mail: "not_set_up")), "Email not set up")
-        XCTAssertEqual(R.stateWords(i("pending", mail: "failed")), "Email did not send")
+        XCTAssertEqual(R.stateWords(i("pending", mail: "sent")), "Invited \u{00B7} not joined yet")
+        XCTAssertEqual(R.stateWords(i("pending", mail: "not_set_up")), "Email not sent")
+        XCTAssertEqual(R.stateWords(i("pending", mail: "failed")), "Email not sent")
         XCTAssertEqual(R.stateWords(i("pending", mail: "needs_mail")), "Email not sent")
-        XCTAssertEqual(R.stateWords(i("pending")), "Invited")
+        XCTAssertEqual(R.stateWords(i("pending")), "Invited \u{00B7} not joined yet")
         XCTAssertEqual(R.stateWords(i("joined", mail: "sent")), "Joined")
         XCTAssertEqual(R.stateWords(i("revoked")), "Revoked")
         XCTAssertEqual(R.stateWords(i("expired")), "Expired")
@@ -94,7 +94,7 @@ final class CrewInviteRulesTests: XCTestCase {
 
     func testConsoleLineNamesThePersonAndTheState() {
         XCTAssertEqual(R.consoleLine(R.Invite(id: "1", email: "ravi@zoho.com", role: "moderator", state: "joined", mail: "sent", name: "Ravi")), "Ravi \u{00B7} joined")
-        XCTAssertEqual(R.consoleLine(R.Invite(id: "1", email: "meera@zoho.com", role: "moderator", state: "pending", mail: "sent")), "meera \u{00B7} sent")
+        XCTAssertEqual(R.consoleLine(R.Invite(id: "1", email: "meera@zoho.com", role: "moderator", state: "pending", mail: "sent")), "meera \u{00B7} invited \u{00B7} not joined yet")
     }
 
     func testCapWordsOnlyWhenMoreThanTwoOperatorsAreInvited() {
@@ -205,5 +205,46 @@ final class CrewInviteRulesTests: XCTestCase {
         XCTAssertEqual(plans?.first?.invitedTo?.role, "presenter")
         let presenters = (1...3).map { R.Invite(id: "\($0)", email: "\($0)@x.com", role: "presenter", state: "pending") }
         XCTAssertNil(R.capWords(presenters), "presenters do not take operator seats")
+    }
+
+    // MARK: Pending invites (I46, I48)
+
+    func testSentLineSaysWhenAndByWhom() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var inv = CrewInviteRules.Invite(id: "1", email: "a@x.org", role: "moderator", state: "pending", mail: "sent", link: nil, name: nil)
+        XCTAssertNil(R.sentLine(inv, now: now))
+        inv.sentAt = now.addingTimeInterval(-300); inv.by = "Ravi"
+        XCTAssertEqual(R.sentLine(inv, now: now), "sent 5 min ago \u{00B7} by Ravi")
+        inv.by = nil
+        XCTAssertEqual(R.sentLine(inv, now: now), "sent 5 min ago")
+        XCTAssertEqual(R.ago(now.addingTimeInterval(-10), now: now), "just now")
+        XCTAssertEqual(R.ago(now.addingTimeInterval(-3600), now: now), "1 hour ago")
+        XCTAssertEqual(R.ago(now.addingTimeInterval(-3 * 86400), now: now), "3 days ago")
+    }
+
+    func testResendWaitIsAMinuteFromTheLastMail() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var inv = CrewInviteRules.Invite(id: "1", email: "a@x.org", role: "moderator", state: "pending", mail: "sent", link: nil, name: nil)
+        XCTAssertEqual(R.resendWait(inv, now: now), 0)
+        inv.sentAt = now.addingTimeInterval(-20)
+        XCTAssertEqual(R.resendWait(inv, now: now), 40)
+        inv.sentAt = now.addingTimeInterval(-61)
+        XCTAssertEqual(R.resendWait(inv, now: now), 0)
+    }
+
+    func testDecodesSentAtAndBy() {
+        let data = Data(#"{"invite":{"id":"9","email":"a@x.org","role":"moderator","state":"pending","mail":"sent","sentAt":1700000000000,"by":"Ravi"}}"#.utf8)
+        let i = R.decodeInvite(data)
+        XCTAssertEqual(i?.by, "Ravi")
+        XCTAssertEqual(i?.sentAt, Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    func testSendResultIsTheWebSentence() {
+        func inv(_ mail: String) -> CrewInviteRules.Invite { .init(id: "1", email: "a@x.org", role: "moderator", state: "pending", mail: mail, link: nil, name: nil) }
+        XCTAssertEqual(R.sendResult([inv("sent")], failed: 0), "Invite sent to a@x.org")
+        XCTAssertEqual(R.sendResult([inv("needs_mail")], failed: 0), "Invite added. Email not sent: your Zoho Mail is not allowed yet")
+        XCTAssertEqual(R.sendResult([inv("failed")], failed: 0), "Invite added. Email not sent: the email did not go out")
+        XCTAssertNil(R.sendResult([inv("sent"), inv("sent")], failed: 0))
+        XCTAssertEqual(R.errorText(Data(#"{"error":"Sent a moment ago."}"#.utf8)), "Sent a moment ago.")
     }
 }

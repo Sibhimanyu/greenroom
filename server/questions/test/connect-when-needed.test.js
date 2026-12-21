@@ -122,7 +122,7 @@ test('CW1 no page opens a window after an await: the tab opens inside the click 
 });
 test('CW3 the result pages may run our own script only (the copy and the tell-the-opener script)', () => {
   const fs = require('node:fs'), path = require('node:path');
-  assert.match(fs.readFileSync(path.join(__dirname, '../appsail/app.js'), 'utf8'), /default-src 'none'; script-src 'self'; style-src 'unsafe-inline'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../appsail/server-app.js'), 'utf8'), /default-src 'none'; script-src 'self'; style-src 'unsafe-inline'/);
   const js = fs.readFileSync(path.join(__dirname, '../../short-link/site/shared/connect-done.js'), 'utf8');
   assert.match(js, /BroadcastChannel\("greenroom-connect"\)/); assert.ok(!/innerHTML|eval\(/.test(js));
 });

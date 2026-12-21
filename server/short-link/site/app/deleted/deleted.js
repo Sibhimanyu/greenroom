@@ -55,6 +55,11 @@
     const r = await S.api("/api/library/sessions?trashed=1");
     if (r.status !== 200) { out.replaceChildren(Sh.empty("clock", "Couldn\u2019t load Recently deleted", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     rows = r.body.sessions || []; draw();
+    Changes.on("trash", async () => {   // trashed or restored on the Mac or in another tab
+      if (document.querySelector("dialog[open]")) return;
+      const x = await S.api("/api/library/sessions?trashed=1");
+      if (x.status === 200) { rows = x.body.sessions || []; draw(); }
+    });
   }
   start();
 })();

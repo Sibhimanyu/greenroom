@@ -167,6 +167,7 @@
   const DEMO_RECENT = [{ name: "Meera Iyer", email: "meera@example.org" }, { name: "Tomas Berg", email: "tomas@example.org" }, { name: "Ines Duarte", email: "ines@example.org" }, { name: "Asha Rao", email: "asha@example.org" }, { name: "Ben Okafor", email: "ben@example.org" }];
   const DEMO_ORG = [{ name: "Maya Chen", email: "maya.chen@example.org", zuid: "60012345" }, { name: "Mateo Silva", email: "mateo@example.org" }, { name: "Priya Nair", email: "priya@example.org" }, { name: "Jon Ames", email: "jon@example.org" }, { name: "Lena Voss", email: "lena@example.org" }, { name: "Ravi Menon", email: "ravi@example.org" }, { name: "Ines Moreau", email: "ines.moreau@example.org" }];
   const ok = (body) => ({ status: 200, body });
+  if (window.Changes) window.Changes.noStream = true;   // no EventSource in demo mode; the JSON check below answers the static snapshot
   S.me = async () => ({ ...ME });
   S.signOut = async () => { location.href = "/app/signin/"; };
   // Sent invites say when and by whom (crew-invites.md I48): a spread of times, so the list reads like a real one.
@@ -275,6 +276,7 @@
       const org = orgState === "ok" && q.length >= 2 ? DEMO_ORG.filter((x) => hit(x) && !seen.has(x.email)).map((x) => ({ ...x, source: "org" })) : [];
       return ok({ people: recent.concat(org).slice(0, 8), org: orgState });
     }
+    if (p === "/api/account/changes") return ok({ epoch: "demo", topics: { sessions: 1, trash: 1, plans: 1, connections: 1, devices: 1 } });   // a static snapshot: nothing changes behind a demo
     if (p === "/api/account/devices") return ok({ devices: devices.map((d) => ({ ...d })) });
     m = /^\/api\/account\/devices\/(\w+)\/revoke$/.exec(p);
     if (m) { const i = devices.findIndex((d) => d.id === m[1]); if (i >= 0) devices.splice(i, 1); return ok({ ok: true }); }

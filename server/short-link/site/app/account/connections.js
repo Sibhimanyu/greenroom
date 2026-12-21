@@ -128,7 +128,7 @@
         } finally { busy = false; }
       }
       paint();
-      const timer = setInterval(() => { if (!c.isConnected) { clearInterval(timer); return; } if (document.visibilityState === "visible") paint(); }, 30000);
+      const off = Changes.on("connections", () => { if (!c.isConnected) { off(); return; } paint(); });
       return c;
     }
     const soon = el("button", { class: "btn small", type: "button", disabled: true }, svc.id === "zoom" ? "Sign in with Zoom" : "Connect YouTube");
@@ -167,6 +167,7 @@
         host.append(grid);
         for (const d of grid.querySelectorAll("details")) if (open.has(d.parentNode.getAttribute("aria-label"))) d.open = true;
       }
+      Changes.on("connections", () => { if (host.isConnected) draw(); });
       return draw();
     },
   };

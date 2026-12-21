@@ -859,8 +859,8 @@
     if (d.session.you.role === "editor") { const w = await S.api("/api/workdrive/status"); if (w.status === 200) wdConnected = !!(w.body && w.body.connected); }
     render();
     const h = document.getElementById("sessionTitle"); if (h) h.focus({ preventScroll: true });
-    // Live: while the session runs, ask again (R.sessionPollDelay: every 10 s, visible tab only) and re-draw only when its state, takes or recording facts move. The poll stops itself once the session has ended.
-    if (R.sessionPollDelay(full)) Sh.pollLive({ path: "/api/library/sessions/" + encodeURIComponent(id), read: (b) => (b && b.session ? b : null), first: full, signature: R.sessionSignature, delay: (v) => R.sessionPollDelay(v), onChange: (v) => { full = v; take = R.pickTake(full, take); preview = null; applyTake(); render(); } });
+    // Live: the change feed names this session whenever it changes (start, end, the upload after the end, rename, share, delete), so the page keeps listening after it ends. It re-draws only when its signature moves.
+    Sh.pollLive({ topic: "sessions", match: (ids) => !ids || ids.includes(String(id)), path: "/api/library/sessions/" + encodeURIComponent(id), read: (b) => (b && b.session ? b : null), first: full, signature: R.sessionSignature, onChange: (v) => { full = v; take = R.pickTake(full, take); preview = null; applyTake(); render(); } });
     // CW4: a Can edit person's "Connect WorkDrive to edit" is answered when they come back (focus, the tab showing, or the connect tab reporting).
     if (d.session.you.role === "editor") {
       const recheck = async () => {
@@ -868,8 +868,7 @@
         const now = w.status === 200 ? !!(w.body && w.body.connected) : wdConnected;
         if (now !== wdConnected) { wdConnected = now; const head = ctx.content.firstElementChild; if (head) head.replaceWith(header()); if (now) Sh.toast("WorkDrive is connected."); }
       };
-      window.addEventListener("focus", recheck);
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") recheck(); });
+      Changes.on("connections", recheck);   // WorkDrive connected or disconnected (any tab or Mac)
       Sh.connect.onDone(recheck);
     }
     // CW4: back from connecting Zoho Mail in this tab: the share dialog opens and sends again the invites that went from Greenroom's address.

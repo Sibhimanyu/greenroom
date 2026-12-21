@@ -28,7 +28,7 @@
     if (view === "mine") {
       const GU = window.GreenroomUpcoming, drawUp = async () => upBox.replaceChildren(GU.mergedSection(await GU.loadMerged()));
       drawUp().then(() => { if (location.hash === "#upcoming") upBox.scrollIntoView(); });
-      GU.keepFresh(upBox, drawUp);   // re-read every 30 s while visible
+      Changes.on("plans", () => { if (upBox.isConnected) drawUp(); });   // a plan or invite moved
     }   // Upcoming sits under Live now, above the past sessions
     tools.hidden = true;
 
@@ -135,8 +135,9 @@
     const r = await S.api("/api/library/sessions");
     if (r.status !== 200) { out.replaceChildren(Sh.empty("clock", "Couldn’t load your sessions", "Check your connection, then try again.", el("button", { class: "btn", type: "button", id: "again" }, "Reload"))); document.getElementById("again").addEventListener("click", () => location.reload()); return; }
     all = r.body.sessions || []; draw(); drawBin();
-    // Live: the list asks again while the tab is visible (rules: R.pollDelay) and re-draws only when something moved.
-    Sh.pollLive({ path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: all, signature: R.listSignature, delay: (list, at, now) => R.pollDelay(list, at, now), onChange: (list) => { all = list; draw(); } });
+    // Live: the list reads again when the change feed says "sessions" moved and re-draws only when something differs.
+    Sh.pollLive({ topic: "sessions", path: "/api/library/sessions", read: (b) => (b && Array.isArray(b.sessions) ? b.sessions : null), first: all, signature: R.listSignature, onChange: (list) => { all = list; draw(); } });
+    Changes.on("trash", () => { loadBin(); });   // trashed or restored on the Mac: the bin count
     await loadBin();
     // A delete made on the session page: its Undo comes here (the page it went back to).
     try { const k = sessionStorage.getItem("gr.deleted"); if (k) { sessionStorage.removeItem("gr.deleted"); const j = JSON.parse(k); if (j && j.id) Sh.undoToast({ id: j.id, title: j.title || "Session" }, () => reloadAll()); } } catch (_) { /* no toast */ }

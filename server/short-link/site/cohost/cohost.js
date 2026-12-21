@@ -912,7 +912,7 @@
   const P = {
     home: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     stage: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
-    questions: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.4 2.1c-.7.4-1.1.9-1.1 1.7M12 16.5v.01"/>',
+    questions: '<path d="M5.5 4.5h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H11l-4.5 3v-3h-1a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/><path d="M10 9.2a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.3"/><circle cx="12" cy="14.6" r=".4" fill="currentColor"/>',
     notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
     messages: '<path d="M21 4H3v13h5v3l4-3h9z"/>',
     crew: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.8 0 4.5 1.9 4.5 5"/>',
@@ -1047,16 +1047,20 @@
       const status = '<span class="seg"><i class="dot"></i><span class="lbl-air">' + esc(off ? "Status unknown" : rw.text) + "</span>" + (hasT ? '<span class="t" data-clock></span>' : "") + "</span>";
       if (!R.can(myRole(), "record")) return '<span class="air ro ' + cls + (hasT ? " has-t" : "") + '" role="status">' + status + "</span>";
       let act = null, actArgs = {}, label, icn, dis;
-      if (c.mode === "idle") { act = "record"; label = "Record"; icn = "rec"; dis = !c.recordEnabled; }
+      if (c.mode === "idle") { act = "record"; label = "Start recording"; icn = "rec"; dis = !c.recordEnabled; }
       else if (c.mode === "recording") { act = "setPaused"; actArgs = R.pauseAction(st).args; label = c.pauseLabel; icn = st.paused ? "play" : "pause"; dis = !c.pauseEnabled; }
       else { label = c.mode === "counting" ? "Starting…" : "Saving…"; icn = "rec"; dis = true; }
       const why = off ? R.MAC_WAIT : act === "record" ? c.recordHelp : act ? c.pauseHelp : "", busy = act && ctlState(R.actionKey(act, actArgs)) === "busy";
       const main = '<button type="button" class="seg" ' + (act ? 'data-act="' + act + '" ' + (act === "setPaused" ? 'data-args="' + esc(JSON.stringify(actArgs)) + '" ' : "") : "") + (dis || off ? "disabled " : "") + (busy ? 'aria-busy="true" ' : "") + (why ? 'title="' + esc(why) + '"' : "") + ">" + ic(icn, "sm" + (icn === "rec" ? " fill" : "")) + '<span class="act-l">' + esc(label) + "</span></button>";
       const chev = '<button type="button" class="seg chev" data-local="recmenu" aria-label="More recording actions" aria-haspopup="menu" aria-expanded="' + recMenu + '"' + (off ? ' disabled title="' + R.MAC_WAIT + '"' : "") + ">" + ic("chevD", "sm") + "</button>";
       const cl = R.clipState(state);
-      const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>"+ R.SECTION_BUTTON +"</span></button>" + '<button type="button" role="menuitem" class="danger" data-local="confirm" data-val="stop"' + (c.stopEnabled ? "" : " disabled") + ">" + ic("stop", "sm") + "<span>Stop recording…</span></button>" +
+      const menu = recMenu ? '<div class="recmenu" role="menu"><button type="button" role="menuitem" data-local="sectionopen"' + (off ? " disabled" : "") + ">" + ic("plus", "sm") + "<span>"+ R.SECTION_BUTTON +"</span></button>" +
         (R.can(myRole(), "clip") ? '<button type="button" role="menuitem" data-act="clip" data-args=\'{"minutes":2}\'' + (cl.available && macUp() ? "" : ' disabled title="' + esc(macUp() ? cl.reason : R.MAC_WAIT) + '"') + ">" + ic("scissors", "sm") + "<span>Clip last 2 min</span></button>" : "") + "</div>" : "";
-      return '<span class="air-wrap"><span class="air ' + cls + (hasT ? " has-t" : "") + '">' + status + main + chev + "</span>" + menu + "</span>";
+      // Idle: one plain "Start recording" button (no "Not recording" next to an unlabelled dot). Recording: the clock, Pause, and Stop as
+      // its own button (it opens the hold-to-confirm); the chevron keeps only Start new section and Clip.
+      const stopB = c.mode === "recording" ? '<button type="button" class="seg stopseg" data-local="confirm" data-val="stop"' + (c.stopEnabled && !off ? "" : " disabled") + ">" + ic("stop", "sm") + '<span class="act-l">Stop</span></button>' : "";
+      const lead = c.mode === "idle" && !off ? "" : status;
+      return '<span class="air-wrap"><span class="air ' + cls + (hasT ? " has-t" : "") + (c.mode === "idle" && !off ? " idle" : "") + '">' + lead + main + stopB + chev + "</span>" + menu + "</span>";
     },
     // Sections (docs/specs/sections.md SC7, SC8): "Now: <name>", or the held name until the recording starts.
     secnow(st) {

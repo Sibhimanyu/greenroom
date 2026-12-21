@@ -1304,3 +1304,8 @@ body.con main#main { height: 100vh; height: 100dvh; }
 #console .msgwrap .composer { background: #fff; border: 0; }
 #console .msgwrap .composer .cbox { background: var(--band); box-shadow: none; }
 @media (max-width: 760px) { #console .msgwrap { padding: 0; } }
+
+/* Recording pill (2026-12-21): labels always visible, so no button is a bare dot. Idle is one "Start recording" button. */
+#console .air .act-l{display:inline!important}
+#console .air.idle .seg:first-child .ic,#console .air .stopseg .ic{color:#F97066}
+@media (max-width:760px){#console .air .seg{padding:0 10px;gap:6px}}

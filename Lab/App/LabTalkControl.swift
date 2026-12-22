@@ -92,16 +92,15 @@ struct LabTalkPill: View {
             Button { fleet.endTalk() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "mic.fill").foregroundStyle(Brand.green)
-                    Text(words).font(.system(size: 12, weight: .semibold))
+                    Text(words)
                     Capsule().fill(.quaternary).frame(width: 54, height: 6)
                         .overlay(alignment: .leading) { Capsule().fill(Brand.green).frame(width: max(6, 54 * fleet.talkLevel), height: 6) }
-                    Text("Stop").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Stop").foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 12).padding(.vertical, 6)
+                .labPill(interactive: true)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .greenroomGlass(in: Capsule(), interactive: true)
             .help("Stop talking")
             .accessibilityLabel("\(words). Stop")
         }

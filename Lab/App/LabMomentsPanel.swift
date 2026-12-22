@@ -155,7 +155,7 @@ struct LabWatchPanel: View {
                 }
                 if player.heatMode.isExperimental { ExperimentalTag() }
                 if player.heatMode == .off {
-                    Text("Pick Clicks, Pointer or Gaze for one picture of the whole take. For a map that follows the video, use Heatmap on the picture.")
+                    Text("Pick Clicks, Pointer or Gaze for one picture of the whole take. For a map that follows the video, use Heatmap under the picture.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 } else {
                     if player.heatmapBusy { ProgressView().controlSize(.small) }

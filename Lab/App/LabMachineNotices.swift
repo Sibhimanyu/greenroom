@@ -22,18 +22,19 @@ struct LabNoticeStrip: View {
                 Image(systemName: notice.symbol).font(.system(size: 12))
                     .foregroundStyle(notice.tone == .amber ? Color.labAmber : Color.secondary)
                     .accessibilityHidden(true)
-                Text(notice.text).font(.system(size: 12.5)).lineLimit(1)
+                Text(notice.text).lineLimit(1)
                     .foregroundStyle(notice.tone == .amber ? Color.labAmberText : Color.primary)
                     .help(notice.text)
                 ForEach(notice.actions, id: \.self) { action in
                     switch action {
-                    case .wake: Button("Wake", action: wake).controlSize(.small).unavailable(because: wakeWhy)
-                    case .stopControl: Button("Stop control", action: stopControl).controlSize(.small).unavailable(because: stopControlWhy)
+                    // Never faded: without an address, pressing it says why.
+                    case .wake: Button("Wake", action: wake).controlSize(.small).help(wakeWhy ?? "Send a wake signal")
+                    // Only while there is control to stop.
+                    case .stopControl: if stopControlWhy == nil { Button("Stop control", action: stopControl).controlSize(.small) }
                     }
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 7)
-            .greenroomGlass(in: Capsule(), interactive: !notice.actions.isEmpty)
+            .labPill(interactive: !notice.actions.isEmpty)
             .accessibilityElement(children: .contain)
         }
     }

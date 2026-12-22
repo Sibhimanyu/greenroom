@@ -357,10 +357,7 @@ private struct LabFullScreenNotice: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.system(size: 13, weight: .medium))
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .greenroomGlass(in: Capsule())
-            .fixedSize()
+        Text(text).labPill().fixedSize()
     }
 }
 
@@ -420,8 +417,7 @@ struct LabFullScreenBar: View {
                 .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
         }
         .buttonStyle(.plain)
-        .padding(4)
-        .greenroomGlass(in: Capsule(), interactive: true)
+        .labPillBar()
         .labArrowCursor()
         .padding(.top, 6)
         .fixedSize()

@@ -70,8 +70,9 @@ struct LabSessionPage: View {
                 Button { player?.player.pause(); model.trash(session) } label: { Label("Delete", systemImage: "trash") }
                     .help("Move this session to the Trash. You can undo it.")
             }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+            ToolbarItem(placement: .primaryAction) { LabToolbarSearch(text: $query, prompt: "Search moments and words", label: "Search moments and words") }
         }
-        .searchable(text: $query, prompt: "Search moments and words")
         .onChange(of: query) { _, new in
             player?.search = new
             if !new.isEmpty, tab != .transcript { tab = .moments }

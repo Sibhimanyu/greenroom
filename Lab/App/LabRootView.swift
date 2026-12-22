@@ -90,7 +90,9 @@ struct LabRootView: View {
         // The search field belongs to the two grids, not to a session being watched.
         if model.tab == .machines || model.openSession == nil {
             if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-            ToolbarItem(placement: .primaryAction) { LabToolbarSearch(model: model) }
+            ToolbarItem(placement: .primaryAction) {
+                LabToolbarSearch(text: $model.search, prompt: "Search", label: model.tab == .machines ? "Search machines" : "Search sessions")
+            }
         }
     }
 
@@ -111,36 +113,38 @@ struct LabRootView: View {
 }
 
 /// Search as a magnifier until it is wanted (a click or ⌘F), so it does not crowd the buttons. It stays open while it
-/// holds words; Esc clears and closes it.
-private struct LabToolbarSearch: View {
-    @ObservedObject var model: LabModel
+/// holds words; Esc clears and closes it. The grids and the session page use the same one.
+struct LabToolbarSearch: View {
+    @Binding var text: String
+    let prompt: String
+    let label: String
     @State private var open = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        if open || !model.search.isEmpty {
+        if open || !text.isEmpty {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("Search", text: $model.search)
+                TextField(prompt, text: $text)
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onExitCommand(perform: close)
-                    .accessibilityLabel(model.tab == .machines ? "Search machines" : "Search sessions")
+                    .accessibilityLabel(label)
                 Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).accessibilityLabel("Clear and close search")
             }
             .padding(.horizontal, 8)
             .frame(width: 180)
             .onAppear { focused = true }
-            .onChange(of: focused) { _, now in if !now, model.search.isEmpty { open = false } }
+            .onChange(of: focused) { _, now in if !now, text.isEmpty { open = false } }
         } else {
-            Button { open = true } label: { Label("Search", systemImage: "magnifyingglass") }
-                .keyboardShortcut("f").help("Search (\u{2318}F)")
+            Button { open = true } label: { Label(label, systemImage: "magnifyingglass") }
+                .keyboardShortcut("f").help("\(label) (\u{2318}F)")
         }
     }
 
     private func close() {
-        model.search = ""
+        text = ""
         open = false
     }
 }

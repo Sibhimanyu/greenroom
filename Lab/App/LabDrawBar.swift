@@ -11,7 +11,7 @@ struct LabDrawBar: View {
     let onDone: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             // Clicking the chosen tool again pauses drawing; the marks stay until Draw is turned off.
             ForEach(LabDrawRules.tools) { tool in
                 let selected = model.tool == tool
@@ -26,7 +26,7 @@ struct LabDrawBar: View {
                 } label: {
                     Circle().fill(Color(nsColor: color)).frame(width: 18, height: 18)
                         .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.9 : 0.25), lineWidth: selected ? 2 : 1))
-                        .padding(4).contentShape(Circle())
+                        .padding(5).contentShape(Circle())
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.85))
                 .labHandCursor()
@@ -42,14 +42,14 @@ struct LabDrawBar: View {
                 .help("Stop drawing and clear the marks (Esc)")
                 .labHandCursor()
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .labPillBar()
         .fixedSize()
-        .greenroomGlass(in: Capsule(), interactive: true)
         .labArrowCursor()
     }
 
     private var divider: some View {
-        Rectangle().fill(Color.primary.opacity(0.2)).frame(width: 1, height: 24).padding(.horizontal, 2)
+        LabBarDivider()
     }
 
     private func button(_ icon: String, help: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
@@ -67,9 +67,9 @@ private struct LabDrawToolButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 14, weight: .semibold))
+            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(selected ? Color.white : Color.primary)
-                .frame(width: 32, height: 32)
+                .frame(width: 28, height: 28)
                 .background(Circle().fill(selected ? Brand.buttonFill : Color.primary.opacity(hovering && enabled ? 0.18 : 0.08)))
                 .contentShape(Circle())
         }

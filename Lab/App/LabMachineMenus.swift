@@ -318,8 +318,7 @@ struct LabToastView: View {
                 LabAskButton(machine: offer.machine, permission: offer.permission, why: nil) { ask(offer) }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .greenroomGlass(in: Capsule(), interactive: toast.ask != nil)
+        .labPill(interactive: toast.ask != nil)
     }
 
     private var message: some View {
@@ -329,6 +328,5 @@ struct LabToastView: View {
             Image(systemName: toast.failed ? "exclamationmark.triangle" : "checkmark.circle")
                 .foregroundStyle(toast.failed ? Color.labAmber : Brand.text)
         }
-        .font(.system(size: 12.5))
     }
 }

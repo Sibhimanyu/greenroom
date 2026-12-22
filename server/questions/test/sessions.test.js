@@ -1085,6 +1085,7 @@ test('early start: earlyStartMin is on the view; the start mails each pending in
   assert.equal(p.earlyStartMin, 60);
   assert.equal((await c.upcoming(ADA)).sessions[0].earlyStartMin, 60);
   assert.equal((await startIt(c, p.id)).status, 200);
+  await c.sessions.idle();
   assert.deepEqual(early(c).map((m) => m.to).sort(), ['maya@zoho.com', 'pre@zoho.com', 'raj@zoho.com']);
   const m = early(c).find((x) => x.to === 'maya@zoho.com');
   assert.match(m.text, /Ada Lovelace started Product Review early\. It was scheduled for .*IST\. Join now/);
@@ -1092,6 +1093,7 @@ test('early start: earlyStartMin is on the view; the start mails each pending in
   const fresh = /#i=([0-9a-f]{64})/.exec(m.text)[1];
   assert.equal((await join(c, MAYA, fresh)).status, 200);
   assert.equal((await startIt(c, p.id)).status, 200);   // a retried start
+  await c.sessions.idle();
   assert.equal(early(c).length, 3, 'mailed once');
   assert.ok(!('earlyStartMin' in (await c.view(p.id)).session));
 });
@@ -1110,4 +1112,18 @@ test('early start: a mail that fails never blocks the start, and the old link ke
   const r = await startIt(c, p.id);
   assert.equal(r.status, 200); assert.equal(r.body.id, p.id);
   assert.equal((await look(c, c.tokenOf(invs[0].link))).body.state, 'live');
+});
+
+test('early start: a slow mail never delays the start answer; the planner already has access; the mails still go, once', async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const calls = [];
+  const c = await setup({ own: { calls, answer: async () => { await gate; return { status: 'sent', from: 'ada@x.org' }; } } });
+  const { p, invs } = await scheduledAhead(c, 60);
+  const r = await startIt(c, p.id);   // answers while the first mail is still in the air
+  assert.equal(r.status, 200);
+  assert.equal((await look(c, c.tokenOf(invs[0].link))).body.state, 'live', 'the old link stands until its replacement has left');
+  release();
+  await c.sessions.idle();
+  assert.equal(calls.filter((m) => /has started early/.test(m.subject)).length, 3);
+  assert.equal((await look(c, c.tokenOf(invs[0].link))).status, 404);
 });

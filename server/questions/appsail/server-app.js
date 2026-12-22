@@ -421,7 +421,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   cohost.ledger.setPinned((key) => cohost.hasKey(key));   // a session with a room here keeps its ledger
   const idleTimer = setIv(() => { cohost.ledger.sweepIdle().catch(() => {}); }, 60000); if (idleTimer.unref) idleTimer.unref();
   // The drain (drain.js): flush what only this process holds, within 2 s; then the streams end with `retry: 500` + `moved`. app.js calls drain.start({ server }) on SIGTERM.
-  const drain = makeDrain({ ...drainOptions, instance: drainState, registry: streamsOpen, stopApp: () => stop(), flushers: [() => cohost.ledger.flushAll(), () => reactions.flushAll(), () => { changes.flushAll(); return changes.idle(); }] });
+  const drain = makeDrain({ ...drainOptions, instance: drainState, registry: streamsOpen, stopApp: () => stop(), flushers: [() => cohost.ledger.flushAll(), () => reactions.flushAll(), () => sessions.idle(), () => { changes.flushAll(); return changes.idle(); }] });
   if (env === process.env) guard.start();
   // GET /health/deep: what an operator checks after a deploy. 404 without the secret (the same PURGE_SECRET the cleanup job uses); then a real round trip to the
   // Catalyst Cache (put, get, del of a probe key) and to Stratus (put, head, delete of a tiny object). Numbers and words only: never an env value or an error text.

@@ -234,19 +234,29 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
   }
 
   // ---- start (S14, S15): library.js attaches the room save to the row, then tells this hook.
-  // The planner keeps Can edit; and when the start is more than 15 minutes before the planned time, every invitee who has not joined gets one "It has started early" mail
-  // with a fresh link (the old one stops, as a resend). The attach itself is the once-only guard: a retry finds the row already started and never comes here.
+  // The planner keeps Can edit (awaited: the start's answer already has it); and when the start is more than 15 minutes before the planned time, every invitee who
+  // has not joined gets one "It has started early" mail with a fresh link (the old one stops, as a resend). The mails leave AFTER the start has answered (the
+  // server is long-running): one slow mail never holds the Mac. The attach itself is the once-only guard: a retry finds the row started and never comes here.
+  const sending = new Set();   // mail runs still going
+  const idle = async () => { while (sending.size) await Promise.all([...sending]); };   // tests and the drain
   async function started({ lib, access, me, row, early = 0, req, now = clock() }) {
     try { await (access || accessFor(lib, req)).planner(row, me.userId); } catch (e) { console.error('planner not given edit', e && e.message ? e.message : String(e)); }
-    if (!(early > 0)) { changed(row); return; }
-    for (const inv of await invitesOf(lib, row)) {
-      if (inv.state === 'joined' || inv.state === 'revoked') continue;
+    changed(row);
+    if (!(early > 0)) return;
+    const run = sendEarly({ lib, me, row, req, now }).catch((e) => console.error('early mails not sent', e && e.message ? e.message : String(e))).finally(() => sending.delete(run));
+    sending.add(run);
+  }
+  async function sendEarly({ lib, me, row, req, now }) {
+    for (const listed of await invitesOf(lib, row)) {
       try {
+        // Read again just before sending: somebody may have joined or been withdrawn while the earlier mails went.
+        const inv = (await lib.select('CrewInvite', { id: String(listed.id) }))[0];
+        if (!inv || inv.state === 'joined' || inv.state === 'revoked') continue;
         const token = R.newToken(randomBytes), link = R.linkFor(origin(req), token);
         const r = await deliver({ req, me, to: inv.email, what: 'early', content: R.earlyMailFor({ starterName: me.name || me.email, title: row.title, plannedAt: num(row.planned_at), role: inv.role, link, tz: zoneOf(req) }) });
         // The old link only stops once its replacement has really left; a mail that failed leaves the invite as it was.
         if (r.mail === 'sent') await lib.update('CrewInvite', inv.id, { token_hash: R.hashToken(token), mail_state: r.mail, sent_at: now });
-      } catch (e) { console.error('early mail not sent', e && e.message ? e.message : String(e)); }   // never blocks the start
+      } catch (e) { console.error('early mail not sent', e && e.message ? e.message : String(e)); }
     }
     changed(row);
   }
@@ -487,7 +497,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     if (!from) throw new Error('no fixed sender');
     await mail({ req, from, to, subject, text, html });
   }
-  return { handle, started, onRemoved, crewJoined, openRowOf, deliver, sendPlain, upcomingFor, view, stateOf };
+  return { handle, started, idle, onRemoved, crewJoined, openRowOf, deliver, sendPlain, upcomingFor, view, stateOf };
 }
 
 module.exports = { makeSessions, originOf };

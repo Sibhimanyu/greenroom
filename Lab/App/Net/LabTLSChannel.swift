@@ -95,6 +95,11 @@ final class LabTLSChannel {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         tcp.connectionTimeout = 10
+        // So the system also notices a peer that vanished (Wi-Fi off: no FIN ever arrives).
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 5
+        tcp.keepaliveInterval = 2
+        tcp.keepaliveCount = 3
         let params = NWParameters(tls: tls, tcp: tcp)
         connection = NWConnection(to: endpoint, using: params)
     }

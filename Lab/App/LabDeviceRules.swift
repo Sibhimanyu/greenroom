@@ -40,6 +40,8 @@ struct LabAgentStatus: Equatable {
     var info: LabDeviceInfo? = nil
     /// Another host that holds the device (it answered `busy`).
     var holder: String? = nil
+    /// The device stopped answering (`LabLivenessRules`): when it was last heard, on the host clock.
+    var silentSince: Double? = nil
 }
 
 struct LabDeviceRow: Equatable, Identifiable {

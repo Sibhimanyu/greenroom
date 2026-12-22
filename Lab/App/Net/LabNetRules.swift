@@ -202,6 +202,21 @@ struct LabMarkWire {
     mutating func reset() { committed = []; live = nil; current = LabMarkRules.State() }
 }
 
+// MARK: Sources
+
+enum LabSourceRules {
+    /// A source closing that is not a fault and gets no notice: the stream changed (a preview starting, a session ending),
+    /// there is nothing to capture, or the device's speaker closed after a talk. The screen and the helper always count.
+    static func isBenign(source: String, reason: String) -> Bool {
+        let quiet = ["", "none", "stopped", "idle"].contains(reason)
+        switch source {
+        case "input", "camera", "mic", "speaker": return quiet
+        case "sound": return quiet || reason == "unsupported"
+        default: return false
+        }
+    }
+}
+
 // MARK: Reconnecting
 
 enum LabReconnectRules {

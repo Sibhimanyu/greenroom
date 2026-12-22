@@ -131,24 +131,38 @@ enum LabGazeRules {
 
     /// `aspect` is the screen's width over its height (it makes a vertical miss comparable to a horizontal one).
     static func estimate(frames: [LabGazeFrame], dots: [LabGazeDot], aspect: Double, lambda: Double = defaultLambda) -> LabGazeResult {
+        guard let fit = fit(frames: frames, dots: dots, aspect: aspect, lambda: lambda) else {
+            return LabGazeResult(samples: [], calibrationErrorPercent: nil, calibrationFrames: trainingRows(frames: frames, dots: dots).count)
+        }
+        let smoothed = smooth(frames.compactMap { predict($0, with: fit.model) })
+        return LabGazeResult(samples: smoothed, calibrationErrorPercent: fit.errorPercent, calibrationFrames: fit.frames)
+    }
+
+    /// A calibration's model and how well it fits its own frames.
+    struct Fit: Equatable {
+        var model: LabRidgeModel
+        var errorPercent: Double
+        var frames: Int
+    }
+
+    /// Nil when too few frames saw the face at too few dots.
+    static func fit(frames: [LabGazeFrame], dots: [LabGazeDot], aspect: Double, lambda: Double = defaultLambda) -> Fit? {
         let rows = trainingRows(frames: frames, dots: dots)
         guard rows.count >= minimumTrainingRows, Set(rows.map(\.dot)).count >= 4,
-              let model = LabRidgeModel.fit(features: rows.map(\.features), targets: rows.map { [$0.x, $0.y] }, lambda: lambda) else {
-            return LabGazeResult(samples: [], calibrationErrorPercent: nil, calibrationFrames: rows.count)
-        }
-        var raw: [LabGazeSample] = []
-        for f in frames {
-            guard let features = f.features, f.confidence >= minimumConfidence, features.count == featureCount else { continue }
-            let p = model.predict(features)
-            guard p.count == 2, p[0] > -0.25, p[0] < 1.25, p[1] > -0.25, p[1] < 1.25 else { continue }
-            raw.append(LabGazeSample(t: f.t, x: p[0], y: p[1], confidence: f.confidence))
-        }
-        let smoothed = smooth(raw)
+              let model = LabRidgeModel.fit(features: rows.map(\.features), targets: rows.map { [$0.x, $0.y] }, lambda: lambda) else { return nil }
         let error = rows.map { r -> Double in
             let p = model.predict(r.features)
             return errorInWidths(dx: p[0] - r.x, dy: p[1] - r.y, aspect: aspect)
         }.reduce(0, +) / Double(rows.count)
-        return LabGazeResult(samples: smoothed, calibrationErrorPercent: error * 100, calibrationFrames: rows.count)
+        return Fit(model: model, errorPercent: error * 100, frames: rows.count)
+    }
+
+    /// Where a frame's eyes point, unsmoothed; nil with no face or a guess far off the screen.
+    static func predict(_ f: LabGazeFrame, with model: LabRidgeModel) -> LabGazeSample? {
+        guard let features = f.features, f.confidence >= minimumConfidence, features.count == featureCount else { return nil }
+        let p = model.predict(features)
+        guard p.count == 2, p[0] > -0.25, p[0] < 1.25, p[1] > -0.25, p[1] < 1.25 else { return nil }
+        return LabGazeSample(t: f.t, x: p[0], y: p[1], confidence: f.confidence)
     }
 
     /// The distance between two screen positions in units of the screen's width.

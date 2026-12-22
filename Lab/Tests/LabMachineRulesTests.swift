@@ -104,6 +104,7 @@ final class LabMachineRulesTests: XCTestCase {
         XCTAssertEqual(level { $0.windowOpen = true }, .full)
         XCTAssertEqual(level { $0.listening = true }, .full)
         XCTAssertEqual(level { $0.recording = true }, .full)
+        XCTAssertEqual(level { $0.gaze = true }, .full, "gaze is read from the camera all the while")
         XCTAssertNil(level { $0.gridVisible = true; $0.windowOpen = true; $0.suspended = true }, "an update needs no session")
         XCTAssertEqual(level { $0.recording = true; $0.suspended = true }, .full, "a take is never stopped for it")
         XCTAssertLessThanOrEqual(LabStreamRules.previewFps, 5)

@@ -73,6 +73,7 @@ enum LabTimelineRules {
         case .note: return "note.text"
         case .deviceConnected, .deviceLost: return "display"
         case .gazeCalibration: return "scope"
+        case .gazeStart, .gazeDone, .gazeFailed: return "eye"
         case .deviceVolume: return "speaker.wave.2"
         case .deviceBrightness: return "sun.max"
         case .listenOn: return "headphones"
@@ -130,6 +131,9 @@ enum LabTimelineRules {
         case .deviceConnected: return "\(who) connected"
         case .deviceLost: return "\(who) lost" + (e.payload.reason.map { " (\($0))" } ?? "")
         case .gazeCalibration: return "Gaze calibration on \(who) (experimental)"
+        case .gazeStart: return "Asked \(who) to calibrate gaze (experimental)"
+        case .gazeDone: return "Gaze ready on \(who): \(e.payload.reason ?? "calibrated") (experimental)"
+        case .gazeFailed: return "Gaze calibration failed on \(who)" + (e.payload.reason.map { ": \($0)" } ?? "") + " (experimental)"
         case .deviceVolume:
             return e.payload.muted == true ? "Muted the sound of \(who)" : "Set the volume of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"
         case .deviceBrightness: return "Set the brightness of \(who) to \(LabLevelRules.percent(e.payload.level ?? 0))"

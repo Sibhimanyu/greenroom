@@ -54,7 +54,13 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var soundSpans: [(start: Int, end: Int)] = []
     @Published private(set) var message: String?
     /// The heatmap control (R43, R44): Off, Clicks, Pointer or Gaze (experimental), over the whole take.
-    @Published var heatMode: LabHeatmapMode = .off { didSet { if heatMode != oldValue { refreshHeatmap() } } }
+    @Published var heatMode: LabHeatmapMode = .off {
+        didSet { if heatMode != oldValue { if heatMode != .off { overlayMode = .off }; refreshHeatmap() } }
+    }
+    /// The map over the playing video, following the playhead. It and the whole-take still are not shown together.
+    @Published var overlayMode: LabHeatmapMode = .off { didSet { if overlayMode != .off { heatMode = .off } } }
+    @Published var overlayRange: LabHeatRange = .soFar
+    private var overlayTimelines: [LabHeatmapMode: LabHeatTimeline] = [:]
     @Published private(set) var heatmap: LabHeatmapPicture?
     @Published private(set) var heatmapBusy = false
     @Published private(set) var heatmapError: String?
@@ -156,7 +162,7 @@ final class LabPlayerModel: ObservableObject {
     func select(_ folderName: String, keepingMs: Int? = nil) async {
         selected = folderName
         player.pause(); isPlaying = false
-        heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil
+        heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil; overlayTimelines = [:]
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
         guard LabPlayerRules.isPlayable(device) || device.micFile != nil || device.soundFile != nil else {
             message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
@@ -241,6 +247,14 @@ final class LabPlayerModel: ObservableObject {
     }
 
     // MARK: Heatmaps
+
+    /// What the map over the video draws at the playhead.
+    func overlayPoints() -> [LabHeatPoint] {
+        guard overlayMode != .off, let data = heatData else { return [] }
+        let timeline = overlayTimelines[overlayMode] ?? data.timeline(overlayMode)
+        overlayTimelines[overlayMode] = timeline
+        return timeline.points(overlayRange, nowMs: currentMs)
+    }
 
     /// Builds the picture for the focused device and mode (a still read from the screen file, so off the main thread's way).
     func refreshHeatmap() {

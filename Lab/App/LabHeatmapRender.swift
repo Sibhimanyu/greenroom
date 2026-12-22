@@ -115,6 +115,18 @@ struct LabHeatmapData {
         return LabHeatmapData(pointer: pointer, gaze: gaze, screenFile: screenFile, aspect: aspect, totalMs: totalMs)
     }
 
+    /// The same, in time order and in one-second buckets, for the map that follows the playhead.
+    func timeline(_ mode: LabHeatmapMode) -> LabHeatTimeline {
+        switch mode {
+        case .off: return LabHeatTimeline()
+        case .clicks: return LabHeatTimeline(LabHeatTimeline.clicks(pointer?.clicks ?? []))
+        case .pointer:
+            let t = pointer ?? LabPointerTrack()
+            return LabHeatTimeline(LabHeatTimeline.held(t.t.indices.map { .init(t: t.t[$0], x: t.x[$0], y: t.y[$0]) }))
+        case .gaze: return LabHeatTimeline(LabHeatTimeline.held(gaze.map(LabGazeRules.samples) ?? []))
+        }
+    }
+
     /// The points a mode draws.
     func points(_ mode: LabHeatmapMode) -> [LabHeatPoint] {
         switch mode {

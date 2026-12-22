@@ -26,6 +26,10 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     /// The newest full-size picture of each machine's running session: what a take may start from.
     private var latest: [String: [LabVideoTrack: LabPicture]] = [:]
     let monitor = LabMonitorMix()
+    /// What happened on each machine's screen lately (the live heatmaps).
+    private var heat: [String: LabLiveHeat] = [:]
+    /// The camera watchers of the machines whose gaze is on.
+    private var gazeTaps: [String: LabLiveGaze] = [:]
     /// Called on the main queue.
     var onSignal: ((LabDeviceSignal, String) -> Void)?
     /// A click on a tester's screen (0 to 1), on the main queue: the live feed's recent clicks.
@@ -45,6 +49,23 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     /// The machine is about to send another kind of picture: what it sent before no longer counts.
     func forget(_ device: String) {
         lock.lock(); latest[device] = nil; lock.unlock()
+    }
+
+    func setGaze(_ tap: LabLiveGaze?, device: String) {
+        lock.lock(); gazeTaps[device] = tap; lock.unlock()
+    }
+
+    func liveHeat(of device: String) -> LabLiveHeat {
+        lock.lock(); defer { lock.unlock() }
+        return heat[device] ?? LabLiveHeat()
+    }
+
+    func noteGaze(_ sample: LabGazeSample, device: String) {
+        lock.lock(); heat[device, default: LabLiveHeat()].gaze(atMs: sample.t, x: sample.x, y: sample.y); lock.unlock()
+    }
+
+    func trimHeat(of device: String, nowMs: Int, recordingSinceMs: Int?) {
+        lock.lock(); heat[device]?.trim(nowMs: nowMs, recordingSinceMs: recordingSinceMs); lock.unlock()
     }
 
     func has(_ track: LabVideoTrack, device: String) -> Bool {
@@ -87,7 +108,9 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         let preview = track == .screen && max(size.width, size.height) <= CGFloat(LabStreamRules.previewCeiling)
         let keep = track == .screen ? !preview : _recordCamera
         if !preview { latest[device, default: [:]][track] = picture }
+        let tap = track == .camera ? gazeTaps[device] : nil
         lock.unlock()
+        tap?.offer(picture)
         port?.show(picture.buffer)
         if track == .screen { LabThumbnailStore.shared.offer(picture.buffer, device: device) }
         if keep { recorder?.picture(picture, track: track, device: device) }
@@ -120,6 +143,14 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
 
     func labInput(_ event: LabInputEvent, device: String) {
         recorder?.input(event, device: device)
+        let ms = Int((event.hostTime * 1000).rounded())
+        lock.lock()
+        switch event.kind {
+        case let .click(x, y): heat[device, default: LabLiveHeat()].click(atMs: ms, x: x, y: y)
+        case let .move(x, y): heat[device, default: LabLiveHeat()].pointer(atMs: ms, x: x, y: y)
+        case .key: break
+        }
+        lock.unlock()
         if case let .click(x, y) = event.kind {
             DispatchQueue.main.async { [weak self] in self?.onClick?(x, y, device) }
         }
@@ -194,10 +225,14 @@ final class LabTile: ObservableObject, Identifiable {
     /// The Pointer tool is on: the observer's cursor over the picture is a laser pointer on their screen.
     @Published var pointing = false
     var pointerSend = LabPointerCoalescer()
-    /// A gaze calibration (experimental) is on this device's screen right now.
-    @Published var calibratingGaze = false
+    /// Gaze (experimental): where its calibration is; whether the camera or face has gone since; where they look.
     @Published var gaze: LabGazeTileState = .none
+    @Published var gazeLost = false
+    @Published var gazePoint: CGPoint?
     var gazeStartedAt: Date?
+    /// The live heatmap over this machine's picture (seen only here), and the live gaze dot.
+    @Published var heatMode: LabHeatmapMode = .off
+    @Published var showGazeDot = false { didSet { if !showGazeDot { gazePoint = nil } } }
     /// The tester's mic is above the speech threshold.
     @Published var speaking = false
     /// The camera inset: which corner, and whether the observer hid it for this tile.
@@ -253,8 +288,6 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var talkIDs = Set<String>()
     @Published private(set) var talkLevel = 0.0
     private var press = LabTalkPress()
-    /// Experimental (R44): run the gaze calibration on every recorded machine with a camera as the take starts.
-    private(set) var autoCalibrateGaze = false
     /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
     let isPreview: Bool
 
@@ -268,7 +301,6 @@ final class LabControlRoomModel: ObservableObject {
     private var suspended: [String: Date] = [:]
     /// What each linked machine was last asked to send.
     private var requested: [String: LabStreamLevel] = [:]
-    private var gazeWanted = Set<String>()
     /// Machines with a window of their own open.
     @Published private(set) var openWindows = Set<String>()
     /// The screen picked per machine. A device goes back to its main one when a session ends, so it is sent again.
@@ -304,6 +336,15 @@ final class LabControlRoomModel: ObservableObject {
     private var opened = false
     private var gazeCounter = 0
     private var gazeRuns: [String: String] = [:]      // device id -> calibration id in flight
+    /// Per calibrated (or calibrating) machine: its camera watcher and what it last saw.
+    private var liveGaze: [String: LabLiveGaze] = [:]
+    private var gazeSeen: [String: (frame: Int?, face: Int?, readySince: Int)] = [:]
+    private var gazeFits: [String: LabGazeRules.Fit] = [:]
+    /// The running take's gaze, on the take clock, and when the take began (host ms).
+    private var takeGaze: [String: [LabGazeSample]] = [:]
+    private var takeStartHostMs: Int?
+    /// Tests replace Vision with this.
+    var makeLiveGaze: () -> LabLiveGaze = { LabLiveGaze() }
 
     init(hub: LabDeviceHub, store: LabSessionStore = LabSessionStore(), preview: Bool = false,
          options: @escaping () -> LabSessionOptions = { LabSessionOptions() },
@@ -376,6 +417,7 @@ final class LabControlRoomModel: ObservableObject {
             if talkTarget == gone.id { endTalk() }
             setControl(false, on: gone)
             release(gone)
+            dropGaze(gone.id)
             connected[gone.id] = nil; requested[gone.id] = nil; openWindows.remove(gone.id)
         }
         if next.map(\.id) != tiles.map(\.id) { tiles = next }
@@ -430,6 +472,7 @@ final class LabControlRoomModel: ObservableObject {
         i.listening = !tile.muted
         i.talking = tile.talking
         i.gridVisible = gridVisible
+        i.gaze = tile.gaze.isActive
         i.suspended = hub.isUpdating(tile.id) || (suspended[tile.id].map { $0 > Date() } ?? false)
         return LabStreamRules.level(i)
     }
@@ -466,14 +509,12 @@ final class LabControlRoomModel: ObservableObject {
         draft.deviceIDs = recording.map(\.id)
         draft.testerLabels = Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.label) })
         draft.recordCamera = chosen.recordCamera
-        draft.calibrateGaze = chosen.calibrateGaze
         switch store.create(draft, devices: hub.paired) {
         case .success(let summary):
             guard let written = store.file(in: summary.folderName) else { notice = "The session could not be saved."; return false }
             file = written
             folder = store.folder(summary.folderName)
             router.recordCamera = written.recordCamera
-            autoCalibrateGaze = written.calibrateGaze
             let names = LabTakeFiles.folderNames(for: written.devices.map(\.name))
             for t in recording { if let n = written.devices.firstIndex(where: { $0.id == t.id }) { t.folderName = names[n] } }
             session = summary
@@ -509,6 +550,7 @@ final class LabControlRoomModel: ObservableObject {
         for tile in tiles { setControl(false, on: tile) }
         tiles.forEach(release)
         connected = [:]; requested = [:]
+        for tile in tiles { stopGaze(on: tile) }
         router.monitor.stop()
         talk.end()
     }
@@ -545,11 +587,14 @@ final class LabControlRoomModel: ObservableObject {
                 connected[tile.id] = ObjectIdentifier(conn)
                 requested[tile.id] = nil
                 conn.connect(sink: router)
+                // A calibrated machine back on the network gets its grace again before "Recalibrate".
+                if var seen = gazeSeen[tile.id] { seen.frame = nil; seen.face = nil; seen.readySince = Int((LabTakeClock.hostNow() * 1000).rounded()); gazeSeen[tile.id] = seen }
                 (conn as? LabGazeSkipReporting)?.onGazeSkipped = { [weak self, weak tile] id in
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
                             guard let self, let tile, self.gazeRuns[tile.id] == id else { return }
-                            self.gazeRuns[tile.id] = nil; tile.calibratingGaze = false; tile.gaze = .cutShort
+                            self.gazeRuns[tile.id] = nil
+                            self.feedGaze(.skipped, tile)
                         }
                     }
                 }
@@ -559,6 +604,9 @@ final class LabControlRoomModel: ObservableObject {
                 connected[tile.id] = nil
                 requested[tile.id] = nil
                 connection(of: tile)?.disconnect()
+                gazeRuns[tile.id] = nil
+                feedGaze(.disconnected, tile)
+                tile.gazePoint = nil
                 // The last picture stays: a lost link shows it frozen.
                 tile.levels = nil
                 tile.stream = nil
@@ -731,12 +779,20 @@ final class LabControlRoomModel: ObservableObject {
         case let .gazeCalibrated(id, dots, completed):
             guard gazeRuns[device] == id else { return }
             gazeRuns[device] = nil
-            tile.calibratingGaze = false
-            tile.gaze = completed ? .done : .cutShort
-            guard state.isRunning, let clock else { return }
-            for e in LabGazeRules.events(device: device, shown: dots, ms: { clock.seconds(at: $0).map { Int(($0 * 1000).rounded()) } }) { log(e) }
-            notice = completed ? "Gaze calibration done on \(tile.device.name) (experimental)."
-                               : "Gaze calibration on \(tile.device.name) was cut short, so the gaze estimate may not be possible (experimental)."
+            if state.isRunning, let clock {
+                for e in LabGazeRules.events(device: device, shown: dots, ms: { clock.seconds(at: $0).map { Int(($0 * 1000).rounded()) } }) { log(e) }
+            }
+            feedGaze(.dots(completed: completed), tile)
+            guard completed, let tap = liveGaze[device] else { return }
+            let shown = dots.map { LabGazeDot(x: $0.x, y: $0.y, startMs: Int(($0.startHost * 1000).rounded()), endMs: Int(($0.endHost * 1000).rounded())) }
+            tap.finishCalibration(dots: shown, aspect: Double(tile.screenAspect)) { [weak self, weak tile, weak tap] fit in
+                MainActor.assumeIsolated {
+                    // A newer calibration, or gaze turned off, makes this answer stale.
+                    guard let self, let tile, let tap, self.liveGaze[device] === tap, tile.gaze == .fitting else { return }
+                    self.gazeFits[device] = fit
+                    self.feedGaze(.fitted(errorPercent: fit?.errorPercent), tile)
+                }
+            }
         }
     }
 
@@ -748,18 +804,10 @@ final class LabControlRoomModel: ObservableObject {
         pointerLog?.flush()
         for (id, until) in suspended where until <= Date() { suspended[id] = nil; applyStreams() }
         for tile in tiles {
-            if gazeWanted.contains(tile.id), tile.stream == .full, tile.hasCamera, state.isRunning {
-                gazeWanted.remove(tile.id); calibrateGaze(on: tile)
-            }
+            lookAtGaze(tile, nowMs: Int((host * 1000).rounded()))
             tile.level = LabAudioRules.meter(db: router.level(of: tile.id, now: host))
             let speaking = LabTileSpeechRules.isSpeaking(level: tile.level)
             if tile.speaking != speaking { tile.speaking = speaking }
-            if tile.calibratingGaze, let began = tile.gazeStartedAt {
-                let step = LabGazeTileRules.step(elapsed: Date().timeIntervalSince(began), dwellMs: LabGazePlan.dwellMs, total: LabGazePlan.points.count)
-                if tile.gaze != .calibrating(step: step, total: LabGazePlan.points.count) {
-                    tile.gaze = .calibrating(step: step, total: LabGazePlan.points.count)
-                }
-            }
             if let s = router.size(of: tile.id, track: .screen) {
                 if !tile.hasScreen { tile.hasScreen = true }
                 let aspect = s.width / max(1, s.height)
@@ -774,6 +822,21 @@ final class LabControlRoomModel: ObservableObject {
         if talkTarget != nil { talkLevel = LabAudioRules.meter(db: router.talkDB()) }
         refreshStorage()
         refreshRoundTrips()
+        trimHeat(nowMs: Int((host * 1000).rounded()))
+    }
+
+    private var lastHeatTrim = 0
+    private func trimHeat(nowMs: Int) {
+        guard nowMs - lastHeatTrim > 5000 else { return }
+        lastHeatTrim = nowMs
+        for tile in tiles { router.trimHeat(of: tile.id, nowMs: nowMs, recordingSinceMs: tile.recorded ? takeStartHostMs : nil) }
+    }
+
+    // MARK: Live heatmaps (seen only on this Mac)
+
+    /// The map over a live machine now: this recording's, or the last five minutes' when nothing records.
+    func liveHeatPoints(_ tile: LabTile, nowMs: Int = Int((LabTakeClock.hostNow() * 1000).rounded())) -> [LabHeatPoint] {
+        router.liveHeat(of: tile.id).points(tile.heatMode, nowMs: nowMs, recordingSinceMs: tile.recorded ? takeStartHostMs : nil)
     }
 
     private var lastRoundTrip = Date.distantPast
@@ -845,7 +908,7 @@ final class LabControlRoomModel: ObservableObject {
         guard createSessionIfNeeded(recording) else { return }
         recordedIDs = Set(recording.map(\.id))
         clockMs = 0; takeNotes = []; notice = nil; noteTags = [:]
-        for tile in tiles { tile.gaze = .none; tile.recentClicks = []; tile.recorded = recordedIDs.contains(tile.id) }
+        for tile in tiles { tile.recentClicks = []; tile.recorded = recordedIDs.contains(tile.id) }
         startPressed = LabTakeClock.hostNow()
         state = .starting
         // A previewing machine now sends the whole picture, the camera and the sound.
@@ -885,6 +948,8 @@ final class LabControlRoomModel: ObservableObject {
         }
         self.clock = clock; self.recorder = recorder
         takeName = name
+        takeGaze = [:]
+        takeStartHostMs = Int((LabTakeClock.hostNow() * 1000).rounded())
         recorder.start { router.attach(recorder) }
         pointerLog = LabObserverPointerLog(take: recorder.takeURL, folderNames: Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.folderName) }))
         stayAwake.begin()
@@ -904,6 +969,7 @@ final class LabControlRoomModel: ObservableObject {
             if let p = tile.permissions {
                 for missing in SetupRules.missing(p) { log(LabEventRules.simple(.permissionDenied, at: 0, device: tile.id, detail: missing.wireName)) }
             }
+            if case .ready(let e) = tile.gaze { log(LabEventRules.gaze(.gazeDone, at: 0, device: tile.id, reason: LabGazeQuality.of(errorPercent: e).rawValue)) }
         }
         if let talkTarget { log(LabEventRules.talk(true, target: talkTarget, at: 0)) }
         if !late.isEmpty {
@@ -912,8 +978,6 @@ final class LabControlRoomModel: ObservableObject {
             NSLog("Greenroom Lab: %@", line)
         }
         reloadTakes()
-        // The camera arrives a moment later; the calibration starts then (`tick`).
-        gazeWanted = autoCalibrateGaze ? recordedIDs : []
     }
 
     /// Stop pressed before the take began: nothing was written, so nothing is kept.
@@ -927,34 +991,120 @@ final class LabControlRoomModel: ObservableObject {
         applyStreams()
     }
 
-    // MARK: Gaze calibration (experimental, R44)
+    // MARK: Gaze (experimental, R44)
 
-    /// Why a device cannot be calibrated now, nil when it can. The dots are logged on the take clock and the estimate is made from
-    /// the take's camera layer, so a take must be running and the device must be sending its camera.
+    /// Why a device cannot be calibrated now, nil when it can. No take is needed: the camera session starts by itself.
     func gazeBlockReason(for tile: LabTile) -> String? {
         if !tile.isConnected { return "\(tile.device.name) is not connected." }
-        if !state.isRunning { return "Calibration is made during a take. Press Record first." }
-        if !tile.hasCamera { return "\(tile.device.name) is not sending its camera. Gaze is estimated from it." }
-        if tile.calibratingGaze { return "The calibration is on \(tile.device.name)\u{2019}s screen now." }
-        return nil
+        switch tile.gaze {
+        case .calibrating, .fitting: return "The calibration is on \(tile.device.name)\u{2019}s screen now."
+        case .waitingCamera, .waitingPermission: return LabGazeText.status(tile.gaze, machine: tile.label)
+        default: return nil
+        }
     }
 
+    /// One click: the camera session starts, then the dots show on the tester's screen (`lookAtGaze`).
     func calibrateGaze(on tile: LabTile) {
         guard gazeBlockReason(for: tile) == nil else { return }
+        let tap = liveGaze[tile.id] ?? makeLiveGaze()
+        let id = tile.id
+        tap.onFrame = { [weak self, weak tap] ms, face, sample in
+            DispatchQueue.main.async { MainActor.assumeIsolated { guard let self, let tap, self.liveGaze[id] === tap else { return }
+                self.gazeFrame(device: id, ms: ms, face: face, sample: sample) } }
+        }
+        liveGaze[id] = tap
+        gazeFits[id] = nil
+        tile.gazeLost = false
+        tile.gazePoint = nil
+        router.setGaze(tap, device: id)
+        log(LabEventRules.gaze(.gazeStart, at: nowMs(), device: id))
+        feedGaze(.request(nowMs: Int((LabTakeClock.hostNow() * 1000).rounded())), tile)
+    }
+
+    /// Every selected machine that can be.
+    func calibrateGaze(on ids: [String]) { ids.compactMap(tile).forEach(calibrateGaze(on:)) }
+
+    func stopGaze(on tile: LabTile) {
+        gazeRuns[tile.id] = nil
+        feedGaze(.off, tile)
+        dropGaze(tile.id)
+        tile.gazeLost = false; tile.gazePoint = nil; tile.showGazeDot = false
+    }
+
+    private func dropGaze(_ id: String) {
+        router.setGaze(nil, device: id)
+        liveGaze[id] = nil; gazeSeen[id] = nil; gazeFits[id] = nil; gazeRuns[id] = nil
+    }
+
+    /// Moves a tile's gaze on (`LabGazeFlow`), logs how it ended, and changes what the machine sends when that changes.
+    func feedGaze(_ input: LabGazeFlow.Input, _ tile: LabTile) {
+        let old = tile.gaze
+        let step = LabGazeFlow.next(old, input, total: LabGazePlan.points.count)
+        if step.state != old { tile.gaze = step.state }
+        if step.send { sendCalibration(tile) }
+        if step.state != old {
+            switch step.state {
+            case .ready(let e):
+                gazeSeen[tile.id] = (nil, nil, Int((LabTakeClock.hostNow() * 1000).rounded()))
+                log(LabEventRules.gaze(.gazeDone, at: nowMs(), device: tile.id, reason: LabGazeQuality.of(errorPercent: e).rawValue))
+            case .failed(let why):
+                log(LabEventRules.gaze(.gazeFailed, at: nowMs(), device: tile.id, reason: why.rawValue))
+            default: break
+            }
+        }
+        if step.state.isActive != old.isActive { applyStreams() }
+    }
+
+    private func sendCalibration(_ tile: LabTile) {
         gazeCounter += 1
         let id = "g\(gazeCounter)"
         gazeRuns[tile.id] = id
-        tile.calibratingGaze = true
         tile.gazeStartedAt = Date()
-        tile.gaze = .calibrating(step: 1, total: LabGazePlan.points.count)
+        liveGaze[tile.id]?.beginCalibration()
         connection(of: tile)?.send(.gazeCalibrate(id: id, points: LabGazePlan.points, dwellMs: LabGazePlan.dwellMs))
         // If the device never answers, the button comes back.
         DispatchQueue.main.asyncAfter(deadline: .now() + LabGazePlan.timeoutSeconds()) { [weak self, weak tile] in
             MainActor.assumeIsolated {
                 guard let self, let tile, self.gazeRuns[tile.id] == id else { return }
-                self.gazeRuns[tile.id] = nil; tile.calibratingGaze = false; tile.gaze = .cutShort
+                self.gazeRuns[tile.id] = nil
+                self.feedGaze(.noAnswer, tile)
             }
         }
+    }
+
+    /// The 10 Hz look at one machine's gaze.
+    private func lookAtGaze(_ tile: LabTile, nowMs: Int) {
+        switch tile.gaze {
+        case .waitingCamera, .waitingPermission:
+            feedGaze(.look(cameraReady: tile.stream == .full && router.has(.camera, device: tile.id),
+                           permissionMissing: hub.statuses[tile.id]?.permissions?.camera == false, nowMs: nowMs), tile)
+        case .calibrating:
+            if let began = tile.gazeStartedAt {
+                let step = LabGazeTileRules.step(elapsed: Date().timeIntervalSince(began), dwellMs: LabGazePlan.dwellMs, total: LabGazePlan.points.count)
+                let now = LabGazeTileState.calibrating(step: step, total: LabGazePlan.points.count)
+                if tile.gaze != now { tile.gaze = now }
+            }
+        case .ready:
+            let seen = gazeSeen[tile.id]
+            let lost = tile.isConnected && LabGazeHealth.isLost(lastFrameMs: seen?.frame, lastFaceMs: seen?.face, sinceMs: seen?.readySince ?? nowMs, nowMs: nowMs)
+            if tile.gazeLost != lost { tile.gazeLost = lost; if lost { tile.gazePoint = nil } }
+        default: break
+        }
+    }
+
+    /// One analysed camera frame, on the main queue.
+    private func gazeFrame(device: String, ms: Int, face: Bool, sample: LabGazeSample?) {
+        guard let tile = tile(device) else { return }
+        if var seen = gazeSeen[device] {
+            seen.frame = ms
+            if face { seen.face = ms }
+            gazeSeen[device] = seen
+        }
+        guard let sample, tile.gaze.isReady else { return }
+        router.noteGaze(sample, device: device)
+        if tile.showGazeDot { tile.gazePoint = CGPoint(x: sample.x, y: sample.y) }
+        guard state.isRunning, tile.recorded, let clock, let seconds = clock.seconds(at: Double(ms) / 1000) else { return }
+        takeGaze[device, default: []].append(LabGazeSample(t: Int((seconds * 1000).rounded()), x: sample.x, y: sample.y, confidence: sample.confidence))
     }
 
     func pauseOrResume() {
@@ -978,7 +1128,6 @@ final class LabControlRoomModel: ObservableObject {
         // A held talk button and an open take control end with the take.
         if talkTarget != nil { endTalk() }
         for tile in tiles where tile.recorded && (tile.inControl || tile.controlPending) { setControl(false, on: tile) }
-        gazeWanted = []
         log(LabEventRules.simple(.recordingStop, at: nowMs(), reason: reason))
         pointerLog?.finish()
         pointerLog = nil
@@ -988,6 +1137,12 @@ final class LabControlRoomModel: ObservableObject {
         let aspects = Dictionary(uniqueKeysWithValues: recordedTiles.map { ($0.id, Double($0.screenAspect)) })
         let folderNames = Dictionary(uniqueKeysWithValues: recordedTiles.map { ($0.id, $0.folderName) })
         let sessionFolder = folder
+        // Gaze collected live during this take, for each calibrated machine.
+        let gazeFiles = takeGaze.compactMap { id, samples -> (folderName: String, id: String, file: LabGazeRules.File)? in
+            guard let name = folderNames[id], let fit = gazeFits[id], !samples.isEmpty else { return nil }
+            return (name, id, LabGazeRules.file(LabGazeResult(samples: samples.sorted { $0.t < $1.t }, calibrationErrorPercent: fit.errorPercent, calibrationFrames: fit.frames)))
+        }
+        takeGaze = [:]; takeStartHostMs = nil
         let micFiles = Dictionary(uniqueKeysWithValues: tiles.filter { recordedIDs.contains($0.id) }
             .map { ($0.id, LabTakeFiles.micVoiceFile(device: $0.folderName)) })
         Task { [weak self] in
@@ -996,19 +1151,15 @@ final class LabControlRoomModel: ObservableObject {
             let result = await recorder.stop(at: host)
             clock.end()
             await LabSpeechAnalyzer.analyse(take: recorder.takeURL, micFiles: micFiles)
-            // Experimental: the gaze estimate, only for a device that was calibrated during this take (R44).
+            // Experimental: the gaze collected live (R44). A device calibrated during the take but with none collected is read
+            // from its camera file instead.
+            for g in gazeFiles { LabGazeAnalyzer.write(g.file, device: g.folderName, for: recorder.takeURL) }
             let contents = LabTakeLoader.load(takeName: taken, in: sessionFolder, deviceFolders: Array(folderNames.values))
             var cameras: [String: (folderName: String, url: URL)] = [:]
-            for (id, name) in folderNames { if let url = contents.devices.first(where: { $0.folderName == name })?.cameraFile { cameras[id] = (name, url) } }
+            for (id, name) in folderNames where !gazeFiles.contains(where: { $0.id == id }) { if let url = contents.devices.first(where: { $0.folderName == name })?.cameraFile { cameras[id] = (name, url) } }
             await LabGazeAnalyzer.analyse(take: recorder.takeURL, cameraFiles: cameras, aspects: aspects)
             await MainActor.run {
                 guard let self else { return }
-                // The calibration's measured error is known only now: a rough one says so on the tile.
-                for tile in self.tiles where self.recordedIDs.contains(tile.id) && tile.gaze == .done {
-                    if let data = try? Data(contentsOf: LabTakeFiles.gazeURL(device: tile.folderName, for: recorder.takeURL)),
-                       let file = try? JSONDecoder().decode(LabGazeRules.File.self, from: data),
-                       let error = file.calibration?.errorPercent { tile.gaze = .measured(errorPercent: error) }
-                }
                 self.state = .idle
                 self.stayAwake.end()
                 self.clock = nil; self.recorder = nil; self.recordedIDs = []

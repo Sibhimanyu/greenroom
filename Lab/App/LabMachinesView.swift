@@ -399,6 +399,7 @@ struct LabMachineCard: View {
                 if case .starting = state { LabRecPill(ms: 0, starting: true) }
                 if tile.talking { badge("Talking", "mic.fill") }
                 if !tile.muted { badge("Listening", "speaker.wave.2.fill") }
+                if let chip = LabGazeText.chip(tile.gaze, lost: tile.gazeLost) { gazeChip(chip) }
             }
             .padding(8)
             .allowsHitTesting(false)
@@ -461,6 +462,17 @@ struct LabMachineCard: View {
     private func badge(_ word: String, _ symbol: String) -> some View {
         Label(word, systemImage: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
             .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Brand.buttonFill))
+    }
+
+    /// "Gaze ready", or "Recalibrate" (which does it) once the camera or face has gone.
+    private func gazeChip(_ word: String) -> some View {
+        Button { fleet.calibrateGaze(on: tile) } label: {
+            Label(word, systemImage: "eye").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Color.black.opacity(0.65)))
+        }
+        .buttonStyle(LabUndimmedButtonStyle())
+        .disabled(fleet.gazeBlockReason(for: tile) != nil)
+        .help("Gaze (Experimental). Click to calibrate again.")
     }
 
     private var quickActions: some View {
@@ -610,6 +622,10 @@ struct LabMachineMenu: View {
             let why = fleet.recordBlockReason([tile.id])
             Button("Record") { model.record([tile.id]) }.disabled(why != nil).help(why ?? "Record this machine")
         }
+        let gazeWhy = fleet.gazeBlockReason(for: tile)
+        Button(tile.gaze.isReady ? "Recalibrate Gaze (Experimental)" : "Calibrate Gaze (Experimental)") { fleet.calibrateGaze(on: tile) }
+            .disabled(gazeWhy != nil).help(gazeWhy ?? "The tester follows nine dots, about 15 seconds")
+        if tile.gaze.isActive { Button("Turn Gaze Off") { fleet.stopGaze(on: tile) } }
         Divider()
         Menu("Sound") { sound }
         Menu("Display") { display }
@@ -748,6 +764,10 @@ struct LabSelectionBar: View {
             LabTalkButton(fleet: fleet, ids: ids, reason: none) { talking in
                 label(talking ? "Talking" : "Talk to all", talking ? "mic.fill" : "mic")
             }
+            item("Calibrate gaze", "eye", reason: connected.contains { fleet.gazeBlockReason(for: $0) == nil } ? nil : none ?? "The selected machines are calibrating now.") {
+                fleet.calibrateGaze(on: ids)
+            }
+            .help("Calibrate gaze (Experimental) on each selected machine")
             item("Volume", "speaker.wave.2", reason: connected.contains { $0.levels?.volume != nil } ? nil : LabLevelRules.noVolume) { showing = .volume }
                 .popover(isPresented: Binding(get: { showing == .volume }, set: { if !$0 { showing = nil } })) { slider(.volume) }
             item("Brightness", "sun.max", reason: connected.contains { $0.levels?.brightness != nil } ? nil : LabLevelRules.noBrightness) { showing = .brightness }

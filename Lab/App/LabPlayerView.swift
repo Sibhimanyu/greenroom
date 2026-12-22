@@ -62,6 +62,10 @@ struct LabWatchView: View {
                         Text("Screen and camera are hidden. The sound still plays.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    if screenShown, player.overlayMode != .off {
+                        LabPlayerHeatLayer(player: player)
+                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                    }
                     LabMarksOverlay(marks: screenShown ? player.marks : [], aspect: player.screenAspect)
                         .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
                     if screenShown, player.showObserverPointer, !player.observerPointer.isEmpty {
@@ -79,6 +83,11 @@ struct LabWatchView: View {
                         }
                         if heat.mode.isExperimental { ExperimentalTag().padding(10).offset(x: fit.minX, y: fit.minY) }
                     }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if player.message == nil, screenShown {
+                    LabHeatControl(mode: $player.overlayMode, range: $player.overlayRange) { EmptyView() }.padding(10)
                 }
             }
         }
@@ -245,7 +254,7 @@ struct LabWatchView: View {
                     HStack(spacing: 4) { Text(mode.title); if mode.isExperimental { ExperimentalTag() } }
                 }
                 if player.heatMode == .off {
-                    Text("Pick Clicks, Pointer or Gaze to see where this tester\u{2019}s attention went. The map draws over the video.")
+                    Text("Pick Clicks, Pointer or Gaze for one picture of the whole take. For a map that follows the video, use Heatmap on the picture.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 } else {
                     if player.heatmapBusy { ProgressView().controlSize(.small) }

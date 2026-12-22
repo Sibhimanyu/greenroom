@@ -9,7 +9,6 @@ struct LabSettingsView: View {
     @AppStorage(LabControlOpens.key) private var opens = LabControlOpens.fullScreen.rawValue
     @AppStorage(LabPreviewQuality.key) private var quality = LabPreviewQuality.auto.rawValue
     @AppStorage(LabRecordingPrefs.recordCamera) private var recordCamera = true
-    @AppStorage(LabRecordingPrefs.calibrateGaze) private var calibrateGaze = false
     @ObservedObject private var presets = LabPresetStore.shared
     @State private var editing: LabNamedPreset?
 
@@ -61,11 +60,6 @@ struct LabSettingsView: View {
             }
             Section("Recording") {
                 Toggle("Record the camera", isOn: $recordCamera)
-                let gazeWhy = LabSessionRules.gazeBlockReason(recordCamera: recordCamera)
-                Toggle(isOn: Binding(get: { calibrateGaze && recordCamera }, set: { calibrateGaze = $0 })) {
-                    HStack(spacing: 6) { Text("Calibrate gaze when a recording starts"); ExperimentalTag() }
-                }
-                .disabled(gazeWhy != nil).help(gazeWhy ?? "")
             }
         }
         .formStyle(.grouped)

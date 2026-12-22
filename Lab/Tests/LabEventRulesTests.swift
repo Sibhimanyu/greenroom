@@ -22,13 +22,15 @@ final class LabEventRulesTests: XCTestCase {
             LabEventRules.gazeCalibration(device: "d1", x: 0.1, y: 0.9, startMs: 160, endMs: 1660),
             LabEventRules.pointer(.pointerOn, at: 170, device: "d1"), LabEventRules.pointer(.pointerClick, at: 180, device: "d1", x: 0.5, y: 0.5),
             LabEventRules.pointer(.pointerOff, at: 190, device: "d1"),
+            LabEventRules.gaze(.gazeStart, at: 200, device: "d1"), LabEventRules.gaze(.gazeDone, at: 210, device: "d1", reason: "good"),
+            LabEventRules.gaze(.gazeFailed, at: 220, device: "d1", reason: "skipped"),
         ]
         // The kinds that are only a word or two.
         let made = Set(events.map(\.kind))
         events += LabEventKind.allCases.filter { !made.contains($0) }.map { LabEventRules.simple($0, at: 200, device: "d1", detail: "x") }
         XCTAssertEqual(Set(events.map(\.kind)), Set(LabEventKind.allCases), "every kind is exercised")
         let data = try! XCTUnwrap(LabEventRules.encodeList(events))
-        XCTAssertEqual(LabEventRules.decodeList(data), events)
+        XCTAssertEqual(LabEventRules.decodeList(data), LabEventRules.sorted(events))
     }
 
     func testATakeFromBeforeNetworkShapingWasRemovedStillDecodes() {

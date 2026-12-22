@@ -42,13 +42,4 @@ final class LabTileStateRulesTests: XCTestCase {
         XCTAssertEqual(LabGazeTileRules.step(elapsed: 999, dwellMs: 1500, total: 9), 9)
         XCTAssertEqual(LabGazeTileRules.progressWords(step: 4, total: 9), "Calibrating gaze\u{2026} 4 of 9")
     }
-
-    func testGazeCaptions() {
-        XCTAssertNil(LabGazeTileRules.caption(.none, label: "Tester 1"))
-        XCTAssertEqual(LabGazeTileRules.caption(.done, label: "Tester 1")?.text, "Gaze calibrated")
-        XCTAssertEqual(LabGazeTileRules.caption(.cutShort, label: "Ana")?.text, "Ana skipped calibration")
-        let rough = LabGazeTileRules.caption(.measured(errorPercent: 22), label: "Ana")
-        XCTAssertEqual(rough?.isAmber, true)
-        XCTAssertEqual(LabGazeTileRules.caption(.measured(errorPercent: 6), label: "Ana")?.isAmber, false)
-    }
 }

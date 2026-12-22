@@ -195,7 +195,7 @@ targets:
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Agent/pairing-ffi/include"
         OTHER_LDFLAGS: "$(SRCROOT)/Agent/target/universal/liblabpairing.a"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Greenroom Lab finds and talks to lab devices on the lab network.
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: App/Lab.entitlements
         MARKETING_VERSION: "0.1.0"

@@ -36,7 +36,8 @@
 const crypto = require('node:crypto');
 const { fromOurPage } = require('./auth');
 const SM = require('./share-mail');
-const { originOf } = require('./plans');
+const { originOf } = require('./sessions');
+const SRL = require('./session-rules');   // invite words for the list's invites summary (S8)
 const { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, canEditRole } = require('./session-access');
 const TL = require('./timeline-rules');
 const { makeCloudCopies } = require('./cloud-copies');
@@ -77,11 +78,15 @@ function youtubeId(v) {
   return YT_RE.test(id) ? id : '';
 }
 
-const { OPEN_MAX_MS, GONE_MS, ROOM_KEY, statusOf, wordOf, makeLifecycle } = require('./lifecycle');   // the one place that decides live / not ended / ended (one-truth rule 1)
+const { OPEN_MAX_MS, GONE_MS, ROOM_KEY, statusOf, stateOf, wordOf, makeLifecycle } = require('./lifecycle');   // the one place that decides live / not ended / ended (one-truth rule 1)
 function summary(row, mine, role, now = 0, ctx = {}) {
-  const st = statusOf(row, now, ctx);
+  const st = stateOf(row, now, ctx);   // S5: scheduled, cancelled and missed too; the server's word, never the client's
   return {
     id: row.id, state: st, stateWord: wordOf(st), title: row.title || 'Untitled session', started: num(row.started), ended: num(row.ended), mode: modeOf(row), rev: LS.revOf(row),
+    ...(num(row.planned_at) > 0 ? { plannedAt: num(row.planned_at), planner: { name: row.planner_name || row.owner_name || '' } } : {}),
+    ...(num(row.cancelled) > 0 ? { cancelledAt: num(row.cancelled) } : {}),
+    ...(row.host_email ? { host: { email: row.host_email, name: row.host_name || '' } } : {}),
+    ...(row.zoom_meeting_id ? { zoomMeetingId: String(row.zoom_meeting_id) } : {}),
     ...(mine && LS.isTrashed(row) ? LS.trashedView(row) : {}),
     ...(mine && row.session_key ? { sessionKey: row.session_key } : {}),
     ...(st === 'live' && num(row.ended) === 0 ? { open: true } : st === 'unexpected' ? { endedUnexpectedly: true } : st === 'notEnded' ? { notEnded: true } : {}),
@@ -92,7 +97,7 @@ function summary(row, mine, role, now = 0, ctx = {}) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
+function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onStarted = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
   const life = lifecycle || makeLifecycle({ clock, roomLive, primeLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
   const bootAt = life.bootAt;
   roomLive = roomLive || life.roomLive;
@@ -102,7 +107,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   // sends the same `code` + `started` again: that finds the same row and finishes it. A session with no room (a plain recording, or one made signed out and
   // added later) comes as `{key, title, started, ended?}` with no code: it needs the signed-in person only (it makes their own row), keyed by the Mac's own
   // key. The row's `session_key` (an optional column, written apart so a Data Store without it still saves) is the QSession's key for a room, `l:<key>` for none.
-  async function save({ lib, access, me, body, headers, store, now }) {
+  async function save({ lib, access, me, body, headers, store, req, now }) {
     const codeIn = typeof body.code === 'string' ? body.code.replace(/[\s-]/g, '') : '';
     const roomless = !codeIn;
     const code = codeIn;
@@ -135,15 +140,37 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     };
     // The same session again (End session after the start; a retry). A room's key is the QSession's, shared by every visit of that room, so a visit is its
     // room code and start time; a session with no room is found by its own key (or, with no `session_key` column, by its start time).
-    const mineRows = await lib.select('LibSession', roomless ? { owner_id: me.userId } : { code, owner_id: me.userId });
-    const have = roomless
+    const zoomId = String(body.zoomMeetingId === undefined || body.zoomMeetingId === null ? '' : body.zoomMeetingId).replace(/[^0-9]/g, '').slice(0, 14);
+    if (zoomId) row.zoom_meeting_id = zoomId;
+    // S14/S17: a start that names a scheduled session (or, for a Meeting, a Zoom meeting id) turns THAT row live: same id, same invites.
+    let attach = null, retried = null;
+    const mayStart = (r) => String(r.owner_id) === String(me.userId) || String(r.planner_id) === String(me.userId) || (!!r.host_email && r.host_email === normEmail(me.email));
+    if (body.session !== undefined && body.session !== null && body.session !== '') {
+      const t = ID_RE.test(String(body.session)) ? await rowOf(lib, body.session) : null;
+      if (!t || LS.isTrashed(t) || !mayStart(t)) return err(404, 'not found');
+      const st = stateOf(t, now, ctx);
+      if (st === 'scheduled') attach = t;
+      else if (num(t.started) > 0 && (roomless ? t.session_key === skey : t.code === code && num(t.started) === started)) retried = t;   // a retry of the start
+      else if (st === 'cancelled') return out(409, { error: 'This scheduled session was cancelled.', code: 'cancelled' });
+      else if (st === 'missed') return out(409, { error: 'This scheduled session was missed.', code: 'missed' });
+      else return out(409, { error: 'This scheduled session has already been used.', code: 'used' });
+    } else if (roomless && zoomId) {
+      const near = [];
+      for (const r of await lib.select('LibSession', { zoom_meeting_id: zoomId })) if (!LS.isTrashed(r) && mayStart(r) && stateOf(r, now, ctx) === 'scheduled' && Math.abs(num(r.planned_at) - started) <= 12 * 3600000) near.push(r);
+      near.sort((a, b) => Math.abs(num(a.planned_at) - started) - Math.abs(num(b.planned_at) - started));
+      attach = near[0] || null;
+    }
+    const early = attach ? SRL.earlyStartMin(attach, now) : 0;
+    const mineRows = attach || retried ? [] : await lib.select('LibSession', roomless ? { owner_id: me.userId } : { code, owner_id: me.userId });
+    const have = attach || retried || (roomless
       ? mineRows.find((r) => r.session_key === skey) || mineRows.find((r) => !r.session_key && !r.code && num(r.started) === started)
-      : mineRows.find((r) => num(r.started) === started);
+      : mineRows.find((r) => num(r.started) === started));
     let id, stored = 'datastore';
     if (have) {
       id = have.id;
       // An ended row never goes back to open (a late start retry), and a title the person set stays when the Mac sends none.
-      const patch = { ...row, youtube_id: yt || have.youtube_id || '' };
+      const patch = { ...row, youtube_id: yt || have.youtube_id || '', ...(attach ? { updated: now } : {}) };
+      if (retried) { delete patch.owner_id; delete patch.owner_name; delete patch.owner_email; }   // a retry never moves the owner again
       if (LS.revOf(have) > 0) delete patch.title;   // renamed since: End session never takes the title back (L15)
       if (open && num(have.ended) > 0) { delete patch.ended; delete patch.started; }
       await lib.update('LibSession', id, patch);
@@ -152,16 +179,18 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     // with no room is Record unless it says Meeting. A mode set once is not taken back by a later save that says nothing.
     const wantMode = mode || (have && MODES.includes(have.mode) ? have.mode : roomless ? 'record' : 'stage');
     if (!have || have.mode !== wantMode) { try { await lib.update('LibSession', id, { mode: wantMode }); } catch (e) { console.error('library mode not saved', e && e.message ? e.message : String(e)); } }
-    // End session ends the plan bound to this room (crew-invites.md I29): its invites' links then say the session has ended. Never stops the save.
-    if (!open && onSessionEnded && skey) { try { await onSessionEnded({ lib, access, me, key: skey, sessionId: id, now }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     // The session key: a separate write, so a Data Store without the `session_key` column never stops the save above.
     if (skey && (!have || have.session_key !== skey)) { try { await lib.update('LibSession', id, { session_key: skey }); } catch (e) { console.error('library session_key not saved', e && e.message ? e.message : String(e)); } }
+    // S14/S15: the scheduled row went live: the planner gets Can edit, and an early start tells the invitees who have not joined (sessions.js started). Never stops the save.
+    if (attach && onStarted) {
+      try { await onStarted({ lib, access, me, row: { ...attach, ...row, id, session_key: skey, mode: wantMode }, early, req, now }); } catch (e) { console.error('start not announced', e && e.message ? e.message : String(e)); }
+    }
     // Access: the owner and every signed-in crew member (session-access.js seedCrew).
     await access.seedCrew(id, row.owner_email, crew, me.userId);
     // The recording's clips and question spans (T3): a separate write, so a Data Store without the `timeline` column never stops the save above.
     const rec = TL.cleanRecording(body.recording);
     if (rec) { try { await lib.update('LibSession', id, { timeline: JSON.stringify(rec) }); } catch (e) { console.error('library timeline not saved', e && e.message ? e.message : String(e)); } }
-    return out(200, { id, open, rev: have ? LS.revOf(have) : 0, ...(stored === 'memory' ? { stored: 'memory' } : {}) });
+    return out(200, { id, open, rev: have ? LS.revOf(have) : 0, ...(attach ? { scheduled: true } : {}), ...(stored === 'memory' ? { stored: 'memory' } : {}) });
   }
 
   // The host's Mac went silent for 10 minutes (live-truth.md LT2): the open row of this session ends at the host's last call and says why.
@@ -178,13 +207,11 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       await endRow(lib, r, at);
       n++;
     }
-    // The plan bound to this room ends the same way End session ends it (crew-invites.md I29), so its links say the session has ended. Never stops the rest.
-    if (onServerEnded) { try { await onServerEnded({ lib, key, now: Math.floor(num(at)) || clock(), server: true }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     return n;
   }
   // LT24: after a restart no room is in memory, so nothing would ever end an open room row. Every minute or so: a room session still open with no room
   // here, 10 minutes after the later of server start and its own start, ends (at its start: the last host call is gone with the memory), flagged lost,
-  // and its plan ends too. A roomless row is left alone (the Mac ends it; the 12 h rule labels it).
+  // (S18: ending the row is all there is to end). A roomless row is left alone (the Mac ends it; the 12 h rule labels it).
   // The timer (app.tick, every minute) and the cleanup job's endpoint (`force`) call this: it needs no incoming request. Lifecycle also changes with no write:
   // an open row past the 12 h rule reads "Ended unexpectedly" from the clock alone, so the feed is told once (onLifecycle) and every list re-reads.
   let lastGone = 0, goneRunning = false;
@@ -206,7 +233,6 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         // "No room in this process" is not gone: the shared room (rm) and its host liveness (rh) say whether another instance has it.
         if ((roomLiveShared ? await roomLiveShared(r.session_key) : roomLive(r.session_key)) !== '') continue;
         await endRow(lib, r, num(r.started) + 1); n++;
-        if (onServerEnded) { try { await onServerEnded({ lib, key: r.session_key, now: num(r.started) + 1, server: true }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
       }
     } catch (e) { console.error('open rows not swept', e && e.message ? e.message : String(e)); } finally { goneRunning = false; }
     return n;
@@ -252,7 +278,13 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (v.cloud) r.cloud = v.cloud;
       if (r.mine) r.sharedCount = await access.sharedCount(r.id, me);
     }
-    rows.sort((a, b) => b.started - a.started);
+    rows.sort((a, b) => (b.started || b.plannedAt || 0) - (a.started || a.plannedAt || 0));
+    // A scheduled session (and one that ran from a schedule) lists who was invited, in the words S8 derives.
+    for (const r of rows) {
+      if (!r.mine || !r.plannedAt) continue;
+      const inv = (await lib.select('CrewInvite', { session: String(r.id) })).filter((i) => i.state !== 'revoked');
+      r.invites = SRL.applyInviteStates(inv.map((i) => ({ id: String(i.id), email: i.email, role: i.role, state: i.state === 'joined' ? 'joined' : 'pending' })), r.state);
+    }
     await markUnrecorded({ rows, raw, store, now });
     // The web app's cards show how many notes and questions a session has: counted for the newest few only (each count is a lookup).
     for (const r of rows.slice(0, COUNT_ROWS)) {
@@ -360,16 +392,16 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   async function closeRow({ lib, me, row, body, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can end a session.');
     if (num(row.ended) > 0) return out(200, { id: row.id, ended: num(row.ended), already: true });
+    if (!(num(row.started) > 0)) return err(409, 'This session has not started.');   // a scheduled session has nothing to close
     await life.prime([row.session_key]);
     if (roomLive && ROOM_KEY.test(row.session_key || '') && roomLive(row.session_key) === 'live') return err(409, 'This session is live.');
     const at = Math.min(Math.max(Math.floor(num(body.ended)) || now, num(row.started) + 1), now);
     await lib.update('LibSession', row.id, { ended: at });
-    if (onSessionEnded && row.session_key) { try { await onSessionEnded({ lib, access: null, me, key: row.session_key, sessionId: row.id, now }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
     return out(200, { id: row.id, ended: at });
   }
   async function discard({ lib, access, me, row, grant, store }) {
     if (!grant.isOwner || String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can remove a session.');
-    if (row.code || row.youtube_id) return err(409, 'This session has something in it.');
+    if (row.code || row.youtube_id || num(row.planned_at) > 0) return err(409, 'This session has something in it.');
     if ((await lib.select('LibPackage', { session: row.id })).length) return err(409, 'This session has a cloud copy.');
     const key = await ledgerKeyOf({ store, row });
     if (key && store && typeof store.listSessionEvents === 'function') {
@@ -566,7 +598,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
       if (parts.length === 0) {
         if (method === 'GET' && query && String(query.trashed) === '1') return await listTrashed({ lib, me, store, req, now });
         if (method === 'GET') return await list({ lib, access, copies, me, store, now });
-        if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, access, me, body: body || {}, headers, store, now }); }
+        if (method === 'POST') { const g = await writeGate(me, headers); return g || await save({ lib, access, me, body: body || {}, headers, store, req, now }); }
         return err(405, 'method not allowed');
       }
       const id = parts[0];

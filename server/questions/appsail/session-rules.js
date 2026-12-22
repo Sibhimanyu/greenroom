@@ -1,28 +1,26 @@
 'use strict';
 const ML = require('./mail-layout');
-// Crew invites, the pure part (docs/specs/crew-invites.md I1 to I30): no http, no Data Store, no clock of its own.
+// Scheduled sessions and crew invites, the pure part (docs/specs/one-session.md S1 to S27, crew-invites.md I1 to I49): no http, no Data Store, no clock of its own.
 //   cleanTitle(v) / cleanPlannedAt(v, now) -> text / ms | null        what a person typed, checked (I2)
-//   normEmail(v) / emailHint(email)                                  'Maya@Zoho.com' -> 'maya@zoho.com' / 'm***@zoho.com' (I14)
-//   newToken(randomBytes) / hashToken(t) / isToken(t)                the link secret and the only thing kept of it (I9)
-//   linkFor(origin, token)                                           <origin>/join/#i=<token>
-//   expiresAt(plan) / stateFor(plan, invite, now)                    the state the invite page shows (I15, I16)
-//   canStart(plan, now) / canCancel(plan)                            (I4, I26)
-//   joinDecision({plan, invite, user, now})                          {ok:true} | {ok:false, status, body}  (I17 to I19)
-//   publicInvite(row, {link?}) / publicPlan(plan, invites, links?)   what the routes answer
-//   mailFor({ownerName, title, plannedAt, role, link})               {subject, text, html}  (I12)
+//   normEmail / emailHint / newToken / hashToken / isToken / linkFor  the link secret and the only thing kept of it (I9)
+//   stateFor(sessionState, invite)                                    the state the invite page shows (planned|live|ended|canceled|expired|revoked)
+//   inviteState(invite, sessionState)                                 pending | joined | revoked | missed (Didn't join) | cancelled   (S8)
+//   joinDecision({sessionState, invite, user, knockCode})             {ok:true} | {ok:false, status, body}  (I17 to I19)
+//   publicInvite(row, {link?}) / publicSession(row, invites, opts)    what the routes answer
+//   earlyStartMin(row, now) / earlyMailFor(...)                       the start more than 15 min early, and the one mail to pending invitees
+//   mailFor / hostMailFor / countdown                                 (I12, I35, I31)
 const crypto = require('node:crypto');
 
 const DAY = 24 * 3600 * 1000;
 const EXPIRY_MS = 7 * DAY;                 // I16
 const MAX_AHEAD_MS = 2 * 365 * DAY;        // I2
 const TITLE_MAX = 120;
-const MAX_OPEN_PLANS = 50;                 // I3
+const MAX_OPEN_SESSIONS = 50;                 // I3
 const MAX_INVITES = 30;                    // I3
 const ROLES = ['operator', 'moderator', 'presenter'];   // crew-signin-only.md: a presenter invite is not crew (no seat, no console), it walks into /present/
 const EMAIL_RE = /^[A-Za-z0-9._+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$/;
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 const ID_RE = /^m?[0-9]{1,24}$/;
-const PLAN_STATES = ['planned', 'live', 'ended', 'canceled'];
 
 const cleanTitle = (v) => {
   const t = typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX) : '';
@@ -49,20 +47,30 @@ const isToken = (t) => typeof t === 'string' && TOKEN_RE.test(t);
 const linkFor = (origin, token) => String(origin || '').replace(/\/+$/, '') + '/join/#i=' + token;
 
 const num = (v) => Number(v) || 0;
-// I16: seven days after the plan's date (a plan made with no date was dated when it was made).
-const expiresAt = (plan) => (num(plan && plan.planned_at) || num(plan && plan.created)) + EXPIRY_MS;
-// I15: what an invite's link means right now.
-function stateFor(plan, invite, now) {
-  if (!plan || !invite) return 'revoked';
-  if (invite.state === 'revoked') return 'revoked';
-  if (plan.state === 'canceled') return 'canceled';
-  if (plan.state === 'ended') return 'ended';
-  if (plan.state === 'live') return 'live';
-  if (invite.state === 'expired' || now > expiresAt(plan)) return 'expired';
-  return 'planned';
+// S8: what an invite's link means right now, from the session's derived state (lifecycle.stateOf). Link words keep the join page's spelling.
+// notEnded (host lost, grace) still tries the door: the room decides. Missed reads 'expired' (the page's word for past its seven days).
+function stateFor(sessionState, invite) {
+  if (!invite || invite.state === 'revoked') return 'revoked';
+  switch (sessionState) {
+    case 'cancelled': return 'canceled';
+    case 'ended': case 'unexpected': return 'ended';
+    case 'live': case 'notEnded': return 'live';
+    case 'missed': return 'expired';
+    default: return 'planned';
+  }
 }
-const canStart = (plan, now) => !!plan && plan.state === 'planned' && now <= expiresAt(plan);   // I26
-const canCancel = (plan) => !!plan && plan.state === 'planned';                                    // I4
+const isOver = (sessionState) => sessionState === 'ended' || sessionState === 'unexpected' || sessionState === 'notEnded';
+const canStartState = (sessionState) => sessionState === 'scheduled';   // S14
+const canCancelState = (sessionState) => sessionState === 'scheduled';  // S19
+// S8 / I49: the word of one invite. A pending invite reads Invited while the session is scheduled or live, Didn't join (`missed`) once it is over or missed, `cancelled` when cancelled.
+function inviteState(invite, sessionState) {
+  if (invite.state === 'revoked') return 'revoked';
+  if (invite.state === 'joined') return 'joined';
+  if (sessionState === 'cancelled') return 'cancelled';
+  if (isOver(sessionState) || sessionState === 'missed') return 'missed';
+  return 'pending';   // an old stored `expired` is no longer written or read
+}
+const applyInviteStates = (invites, sessionState) => invites.map((i) => (i.state === 'pending' || i.state === 'expired' ? { ...i, state: inviteState({ state: 'pending' }, sessionState) } : i));
 
 const out = (status, body) => ({ ok: false, status, body });
 // I33: the host removed this person from the room. The invite is `revoked` and carries this mark (no new column: `mail_state` is spent once it has joined).
@@ -71,9 +79,9 @@ const wasRemoved = (i) => !!i && i.state === 'revoked' && i.mail_state === 'remo
 // I17 to I19: may this account come in, as this invite? (The seat is the room's to give: cohost.joinInvited.)
 // The wrong-email answer offers a knock only for a presenter invite, and only while the room is open (`knockCode` given): the presenter code + the host's Allow.
 // Crew invites never offer one (the crew joins by invite alone).
-function joinDecision({ plan, invite, user, now, knockCode = '' }) {
+function joinDecision({ sessionState, invite, user, knockCode = '' }) {
   if (wasRemoved(invite)) return out(403, { error: REMOVED, code: 'removed' });   // I33
-  const state = stateFor(plan, invite, now);
+  const state = stateFor(sessionState, invite);
   if (state !== 'live') return out(409, { state, error: state === 'planned' ? 'This session has not started yet.' : state === 'ended' ? 'This session has ended.' : 'This invite no longer works.' });
   const mine = normEmail(user && user.email), theirs = normEmail(invite.email);
   if (!mine || mine !== theirs) {
@@ -84,15 +92,16 @@ function joinDecision({ plan, invite, user, now, knockCode = '' }) {
   return { ok: true };
 }
 
-// The countdown words of a plan (the Mac mirrors them from test/plan-countdown-fixtures.json; site/shared/countdown.js is the browser's copy, tested on the same file).
+// The countdown words of a plan (the Mac mirrors them from test/session-countdown-fixtures.json; site/shared/countdown.js is the browser's copy, tested on the same file).
 // countdown(plannedAt, now, state, tzOffsetMin?, expired?) -> 'Live now' | 'In 3 days' | 'Tomorrow, 4:00 PM' | 'In 3 hours' | 'In 25 min' | 'Starting soon' | 'Due 20 min ago' | 'Missed' | 'Ended' | 'Cancelled'
 // tzOffsetMin is Date.getTimezoneOffset() of the reader (minutes behind UTC; default: this machine's, at `now`). "Days" are calendar days in that zone.
 function countdown(plannedAt, now, state, tzOffsetMin, expired) {
   if (state === 'live') return 'Live now';
   if (state === 'notEnded') return 'Not ended';
   if (state === 'ended') return 'Ended';
-  if (state === 'canceled') return 'Cancelled';
-  if (expired === true) return 'Missed';   // the server's own word (`expired` on the plan, I16): no client counts hours (one-truth D4)
+  if (state === 'canceled' || state === 'cancelled') return 'Cancelled';
+  if (state === 'unexpected') return 'Ended unexpectedly';
+  if (state === 'missed' || expired === true) return 'Missed';   // the server's own word (`expired` on the plan, I16): no client counts hours (one-truth D4)
   const off = Number.isFinite(tzOffsetMin) ? tzOffsetMin : new Date(now).getTimezoneOffset();
   const at = num(plannedAt), diff = at - now, MIN = 60000, HOUR = 3600000;
   const dayOf = (ms) => Math.floor((ms - off * MIN) / DAY);
@@ -124,11 +133,14 @@ function cleanHost(v, plannerEmail) {
   const name = typeof v === 'object' && typeof v.name === 'string' ? v.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
   return { email, name };
 }
-const isHost = (plan, user) => !!plan && !!plan.host_email && normEmail(plan.host_email) === normEmail(user && user.email);
-// I42: an operator invite that gives its holder the right to invite moderators and presenters (on a live plan it must have joined; never withdrawn or expired).
-const isOperatorInvite = (row, user, plan) => !!row && row.role === 'operator' && normEmail(row.email) === normEmail(user && user.email) && !!normEmail(user && user.email)
-  && row.state !== 'revoked' && row.state !== 'expired' && (!plan || plan.state !== 'live' || row.state === 'joined');
-const isPlanner = (plan, user) => !!plan && String(plan.owner_id) === String(user && user.userId);
+const isHost = (row, user) => !!row && !!row.host_email && normEmail(row.host_email) === normEmail(user && user.email);
+const isPlanner = (row, user) => !!row && !!row.planner_id && String(row.planner_id) === String(user && user.userId);
+const isOwner = (row, user) => !!row && String(row.owner_id) === String(user && user.userId);
+// S23: the owner, the planner and the host manage a scheduled or live session.
+const canManage = (row, user) => isOwner(row, user) || isPlanner(row, user) || isHost(row, user);
+// I42: an operator invite that gives its holder the right to invite moderators and presenters (on a live session it must have joined; never withdrawn).
+const isOperatorInvite = (row, user, sessionState) => !!row && row.role === 'operator' && normEmail(row.email) === normEmail(user && user.email) && !!normEmail(user && user.email)
+  && row.state !== 'revoked' && (sessionState !== 'live' || row.state === 'joined');
 
 // I45: one resend a minute per invite. Seconds still to wait (0 = go ahead). Only a mail that really left starts the clock (`sent_at`).
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -136,10 +148,6 @@ const resendWait = (row, now) => {
   const at = num(row && row.sent_at);
   return at > 0 && now - at < RESEND_COOLDOWN_MS ? Math.max(1, Math.ceil((at + RESEND_COOLDOWN_MS - now) / 1000)) : 0;
 };
-
-// I49: an invite nobody used on a plan that is over (ended, cancelled, or past its seven days) is `missed` ("Didn't join"). The server says it; clients draw it.
-const isDeadPlan = (planState, expired) => planState === 'ended' || planState === 'notEnded' || planState === 'canceled' || !!expired;
-const markMissed = (invites) => invites.map((i) => (i.state === 'pending' || i.state === 'expired' ? { ...i, state: 'missed' } : i));
 
 const mailState = (v) => (v === 'sent' || v === 'failed' || v === 'needs_mail' ? v : 'not_set_up');
 // What a route says about one invite. `live` (a plan that is running) adds the state words the Mac shows ("joined").
@@ -154,15 +162,29 @@ function publicInvite(row, { link = null, mailFrom = '', by = '' } = {}) {
     ...(link ? { link } : {}),
   };
 }
-function publicPlan(plan, invites = [], links = {}, names = {}) {
+// The scheduled-session view the routes answer: id, title, plannedAt, the derived state and its word, host, who planned it, the invites as they read now.
+function publicSession(row, invites = [], { state, stateWord = '', links = {}, names = {}, earlyStartMin = 0 } = {}) {
+  const shown = applyInviteStates(invites.filter((i) => i.state !== 'revoked').map((r) => publicInvite(r, { link: links[String(r.id)] || null, by: names[String(r.invited_by)] || '' })), state);
   return {
-    id: String(plan.id), title: plan.title, plannedAt: num(plan.planned_at), state: plan.state,
-    ...(plan.session_code ? { sessionCode: plan.session_code } : {}),
-    host: plan.host_email ? { email: plan.host_email, name: plan.host_name || '' } : null,   // I34
-    ...(plan.host_email && num(plan.host_seen_at) > 0 ? { hostSeenAt: num(plan.host_seen_at) } : {}),   // when the host first opened it (absent = not opened yet)
-    invites: invites.map((r) => publicInvite(r, { link: links[String(r.id)] || null, by: names[String(r.invited_by)] || '' })),
+    id: String(row.id), title: row.title, plannedAt: num(row.planned_at), state, stateWord, mode: row.mode || 'stage',
+    ...(row.code ? { sessionCode: row.code } : {}),
+    host: row.host_email ? { email: row.host_email, name: row.host_name || '' } : null,   // I34
+    ...(row.host_email && num(row.host_seen_at) > 0 ? { hostSeenAt: num(row.host_seen_at) } : {}),
+    planner: { name: row.planner_name || row.owner_name || '' },
+    ...(row.zoom_meeting_id ? { zoomMeetingId: String(row.zoom_meeting_id) } : {}),
+    ...(num(row.cancelled) > 0 ? { cancelledAt: num(row.cancelled) } : {}),
+    ...(earlyStartMin > 0 ? { earlyStartMin } : {}),
+    invitedCount: invites.length,   // every invite the session has had, withdrawn ones too (the page never says "Nobody was invited" over them)
+    invites: shown,
   };
 }
+
+// Early start: minutes early when the start is more than 15 min before planned_at; 0 otherwise (and for an ad-hoc or already started session).
+const EARLY_MIN = 15;
+const earlyStartMin = (row, now) => {
+  const at = num(row && row.planned_at);
+  return at > 0 && num(row.started) === 0 && at - now > EARLY_MIN * 60000 ? Math.round((at - now) / 60000) : 0;
+};
 
 // I12: plain words, no em dashes. Each role is a name and a plain sentence (the mail shows them as one details row).
 const ROLES_IN_WORDS = {
@@ -213,13 +235,32 @@ function hostMailFor({ plannerName, title, plannedAt, link, tz, downloadUrl = DO
   return { subject: who + ' asked you to host ' + name, text: m.text, html: m.html };
 }
 
-// "Not opened yet": the first time the named host opens the scheduled session (signed in as the host, never the planner). The stamp is
-// CrewPlan.host_seen_at (bigint, 0 = not yet). True when this open should be recorded.
-const hostFirstOpen = (plan, user) => !!plan && isHost(plan, user) && !isPlanner(plan, user) && num(plan.host_seen_at) === 0 && (plan.state === 'planned' || plan.state === 'live');
+// "Not opened yet": the first time the named host opens the scheduled session (signed in as the host, never the planner or owner). The stamp is
+// LibSession.host_seen_at (bigint, 0 = not yet). True when this open should be recorded.
+const hostFirstOpen = (row, user, sessionState) => !!row && isHost(row, user) && !isPlanner(row, user) && !isOwner(row, user) && num(row.host_seen_at) === 0 && (sessionState === 'scheduled' || sessionState === 'live');
+
+// Early start: the one mail to an invitee who has not joined. Plain words, no em dashes; the link is a fresh one (the old one stops, as a resend).
+function earlyMailFor({ starterName, title, plannedAt, role, link, tz }) {
+  const who = ML.oneLine(starterName, 80) || 'Someone';
+  const name = ML.oneLine(title, 120) || 'a session';
+  const w = ROLES_IN_WORDS[role] || ROLES_IN_WORDS.moderator;
+  const m = ML.layout({
+    origin: ML.originOf(link),
+    preheader: who + ' started ' + name + ' early. Join now.',
+    heading: 'It has started early',
+    intro: who + ' started ' + name + ' early. It was scheduled for ' + whenText(plannedAt, tz) + '. Join now: open the link and sign in with this email address.',
+    title: name,
+    details: [['Scheduled for', whenText(plannedAt, tz)], ['Your role', w.name, w.says]],
+    note: 'This link replaces the one you were sent before.',
+    button: { text: 'Join now', link },
+    footer: 'Sent by Greenroom on behalf of ' + who + '. If you were not expecting this, you can ignore it.',
+  });
+  return { subject: name + ' has started early', text: m.text, html: m.html };
+}
 
 module.exports = {
-  hostFirstOpen, DOWNLOAD_URL, ROLES_IN_WORDS,
-  DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_PLANS, MAX_INVITES, ROLES, PLAN_STATES, ID_RE, EMAIL_RE,
-  cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, expiresAt, stateFor, canStart, canCancel,
-  isDeadPlan, markMissed, joinDecision, cleanHost, isHost, isPlanner, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicPlan, mailFor, whenText, RESEND_COOLDOWN_MS, resendWait,
+  hostFirstOpen, DOWNLOAD_URL, ROLES_IN_WORDS, EARLY_MIN, earlyStartMin, earlyMailFor,
+  DAY, EXPIRY_MS, MAX_AHEAD_MS, TITLE_MAX, MAX_OPEN_SESSIONS, MAX_INVITES, ROLES, ID_RE, EMAIL_RE,
+  cleanTitle, cleanPlannedAt, normEmail, isRole, emailHint, newToken, hashToken, isToken, linkFor, stateFor, inviteState, applyInviteStates, isOver, canStartState, canCancelState,
+  joinDecision, cleanHost, isHost, isPlanner, isOwner, canManage, isOperatorInvite, hostMailFor, wasRemoved, REMOVED, countdown, publicInvite, publicSession, mailFor, whenText, RESEND_COOLDOWN_MS, resendWait,
 };

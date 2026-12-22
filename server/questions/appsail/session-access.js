@@ -13,6 +13,9 @@
 //        canEdit: owner or 'editor' (a saved version may be sent back).
 //   access.seedCrew(sessionId, ownerEmail, crew, byUserId)  End session: owner row + every signed-in crew member
 //        (operator -> 'editor', moderator -> 'crew'; an existing 'crew' row upgrades to 'editor' for an operator; nobody twice).
+//   access.crewJoined(row, user, role) -> the LibAccess role written ('' = none: presenters, signed out, already has it)   S24, S25
+//   access.planner(row, byUserId)  the planner's `editor` row once someone else owns the running session   S15
+//   grantFor also answers a manager grant (planner 'editor', named host 'crew', canShare, not owner) on a scheduled or open row   S23
 //   access.share(row, grant, email, 'view'|'edit') / access.unshare(row, grant, email) -> {status, body}
 //        share: only 'invited'/'editor' rows change role; unshare: the owner row stays. `email` may be a function (read after the permission check).
 //        grant.scope: {mode:'whole'} or {mode:'sections', video:'part'|'whole', sections:[ids]} (Can view rows only; owner, crew and Can edit are always whole); grant.scoped
@@ -42,6 +45,16 @@ const roleOf = (r) => (r === 'operator' ? 'operator' : 'moderator');
 const accessRole = (r) => (r === 'edit' ? 'editor' : 'invited');
 const canEditRole = (role) => role === 'owner' || role === 'editor';
 
+// A row that has not ended and was not cancelled: scheduled (started 0) or running.
+const openRow = (row) => !(Number(row.ended) > 0) && !(Number(row.cancelled) > 0);
+// The planner edits (their LibAccess `editor` comes at start); the named host manages as crew. Only while the row is scheduled or open.
+function manageRole(row, who, email) {
+  if (!openRow(row)) return null;
+  if (row.planner_id && String(row.planner_id) === String(who.userId)) return 'editor';
+  if (row.host_email && normEmail(row.host_email) === email) return 'crew';
+  return null;
+}
+
 function makeSessionAccess({ lib, onChange = null }) {
   const notify = async (sessionId, email) => { if (onChange) { try { await onChange(String(sessionId), email || null); } catch (_) { /* a WorkDrive hiccup never fails the share */ } } };
   const crewRole = (row, who) => {
@@ -58,8 +71,13 @@ function makeSessionAccess({ lib, onChange = null }) {
       const email = normEmail(who.email);
       if (!email) return null;
       const a = (await lib.select('LibAccess', { session: row.id, email }))[0];
-      if (!a) return null;
-      role = a.role; a_ = a;
+      if (a) { role = a.role; a_ = a; }
+      else {
+        // S23: the planner and the named host manage a scheduled or live session even with no LibAccess row (before the session runs they have none).
+        const manage = manageRole(row, who, email);
+        if (!manage) return null;
+        return { scope: SR.WHOLE, scoped: false, userId: who.userId, email, role: manage, isOwner: false, canEdit: manage === 'editor', canShare: true, canRemove: false, canSetVideo: false, canManagePackage: false, manager: true };
+      }
     }
     const isOwner = role === 'owner';
     const scope = role === 'invited' ? SR.scopeOfRow(a_) : SR.WHOLE;
@@ -78,6 +96,30 @@ function makeSessionAccess({ lib, onChange = null }) {
       else if (was.role === 'crew' && role === 'editor' && was.id) await lib.update('LibAccess', was.id, { role });
     }
     await notify(sessionId, null);
+  }
+
+  // S24/S25: a signed-in person who joined the crew gets their access row at once (operator 'editor', moderator 'crew'); a presenter never does, nobody
+  // without an email does. An existing row is never lowered; 'crew' becomes 'editor' for an operator. Returns the role written, or ''.
+  async function crewJoined(row, user, role) {
+    if (!row || !user || (role !== 'operator' && role !== 'moderator')) return '';
+    const email = normEmail(user.email);
+    if (!email || email === normEmail(row.owner_email)) return '';
+    const want = role === 'operator' ? 'editor' : 'crew';
+    const was = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
+    if (!was) await lib.insert('LibAccess', { session: String(row.id), email, role: want, invited_by: String(user.userId || user.id || '') });
+    else if (was.role === 'crew' && want === 'editor') await lib.update('LibAccess', was.id, { role: want });
+    else return '';
+    await notify(row.id, email);
+    return want;
+  }
+  // S15: the planner keeps Can edit once someone else owns the running session.
+  async function planner(row, byUserId) {
+    const email = normEmail(row.planner_email);
+    if (!email || email === normEmail(row.owner_email)) return;
+    const was = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
+    if (!was) await lib.insert('LibAccess', { session: String(row.id), email, role: 'editor', invited_by: String(byUserId || '') });
+    else if (was.role !== 'editor' && was.role !== 'owner') await lib.update('LibAccess', was.id, { role: 'editor' });
+    await notify(row.id, email);
   }
 
   async function share(row, grant, rawEmail, mode, scope) {
@@ -172,7 +214,7 @@ function makeSessionAccess({ lib, onChange = null }) {
     for (const a of await lib.select('LibAccess', { session: String(sessionId) })) await lib.remove('LibAccess', a.id);
   }
 
-  return { grantFor, seedCrew, share, unshare, people, sharedCount, grantedTo, revokeAll, editFor, pendingRemovals };
+  return { grantFor, seedCrew, crewJoined, planner, share, unshare, people, sharedCount, grantedTo, revokeAll, editFor, pendingRemovals };
 }
 
 module.exports = { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, accessRole, canEditRole, MAX_PEOPLE };

@@ -1,5 +1,5 @@
 'use strict';
-// GET /api/schedule/upcoming (docs/specs/upcoming.md U1 to U12): the account's Greenroom plans and its own Zoom meetings, one list.
+// GET /api/schedule/upcoming (docs/specs/upcoming.md U1 to U12): the account's Greenroom sessions and its own Zoom meetings, one list.
 //   -> {items:[...], zoom:{status:'ok'|'not_set_up'|'broken', message?}}   signed in: the web cookie, or the Mac's device token.
 // The server reads Zoom itself with the person's own Server-to-Server app (ConnectionVault, service zoom), so the list is fresh with the Mac off.
 // Cached per user for 2 minutes; the Zoom token until it runs out. Nothing secret is logged or answered (no keys, no token, no start_url).
@@ -9,7 +9,7 @@ const C = require('./connections-rules');
 const out = (status, body) => ({ status, body });
 const CACHE_MS = 2 * 60 * 1000, DETAIL_CAP = 10;
 
-function makeUpcoming({ auth, libFor, plans, env = process.env, clock = Date.now, fetchFn = (...a) => fetch(...a) } = {}) {
+function makeUpcoming({ auth, libFor, sessions, env = process.env, clock = Date.now, fetchFn = (...a) => fetch(...a) } = {}) {
   const zoomCache = new Map();    // userId -> {at, zoom, rows}
   const tokens = new Map();       // userId -> {token, until, key}
 
@@ -76,9 +76,9 @@ function makeUpcoming({ auth, libFor, plans, env = process.env, clock = Date.now
     if (!me) return out(401, { error: 'Sign in first.' });
     const lib = libFor(req);
     try {
-      const p = await plans.upcomingFor({ lib, me, now });
+      const p = await sessions.upcomingFor({ lib, me, now });
       const z = await zoomFor(lib, me, now);
-      return out(200, { items: R.merge(R.planRows(p), z.rows), zoom: z.zoom });
+      return out(200, { items: R.merge(R.sessionRows(p), z.rows), zoom: z.zoom });
     } catch (e) {
       console.error('upcoming error', e && e.message ? e.message : String(e));
       return out(503, { error: 'That did not work. Try again.' });

@@ -1,8 +1,8 @@
 'use strict';
 // One Upcoming (docs/specs/upcoming.md): the pure parts. Zoom's meeting list to rows, the merge with Greenroom plans, the sort, and the status words.
 //   zoomRows(meetings, now)            [{kind:'zoom', id, title, start, end?, zoomMeetingId, recurring?, joinUrl?}]   next occurrence only; never the start_url
-//   planRows({plans, hosting, invitedTo}) -> [{kind:'plan', relation, ...}]
-//   merge(planRows, zoomRows)          sorted by start; a plan with the same zoomMeetingId as a Zoom row is the one row (U6)
+//   sessionRows({sessions, hosting, invitedTo}) -> [{kind:'session', relation, ...}]   (one-session S28: scheduled rows, and scheduled ones that started: Live now)
+//   merge(sessionRows, zoomRows)       sorted by start; a session with the same zoomMeetingId as a Zoom row is the one row (S29); an unlinked Zoom row carries canSetUp (S30)
 //   zoomProblem(kind)                  {status:'broken', message}
 const HOUR = 3600 * 1000;
 const MAX_ROWS = 100;
@@ -47,17 +47,17 @@ function zoomRows(meetings, now) {
   return rows;
 }
 
-// A plan row keeps what the web cards and the Mac need. `relation`: owner (mine), hosting (somebody else's that names me Host), invited (I am crew).
-function planRows({ plans = [], hosting = [], invitedTo = [] }) {
+// A session row keeps what the web cards and the Mac need. `relation`: owner (mine, as owner or planner), hosting (somebody else's that names me Host), invited (I am crew).
+function sessionRows({ sessions = [], hosting = [], invitedTo = [] }) {
   const rows = [];
-  for (const p of plans) rows.push({ ...p, kind: 'plan', relation: 'owner', start: Number(p.plannedAt) || 0 });
-  for (const h of hosting) rows.push({ ...h, kind: 'plan', relation: 'hosting', start: Number(h.plannedAt) || 0 });
-  for (const x of invitedTo) rows.push({ ...x, kind: 'plan', relation: 'invited', start: Number(x.plannedAt) || 0 });
+  for (const p of sessions) rows.push({ ...p, kind: 'session', relation: 'owner', start: Number(p.plannedAt) || 0 });
+  for (const h of hosting) rows.push({ ...h, kind: 'session', relation: 'hosting', start: Number(h.plannedAt) || 0 });
+  for (const x of invitedTo) rows.push({ ...x, kind: 'session', relation: 'invited', start: Number(x.plannedAt) || 0 });
   return rows;
 }
-function merge(plans, zooms) {
-  const linked = new Set(plans.map((p) => idOf(p.zoomMeetingId)).filter(Boolean));
-  const rows = plans.concat(zooms.filter((z) => !linked.has(z.zoomMeetingId)));
+function merge(sessions, zooms) {
+  const linked = new Set(sessions.map((p) => idOf(p.zoomMeetingId)).filter(Boolean));
+  const rows = sessions.concat(zooms.filter((z) => !linked.has(z.zoomMeetingId)).map((z) => ({ ...z, canSetUp: true })));
   return rows.sort((a, b) => a.start - b.start || String(a.id).localeCompare(String(b.id))).slice(0, MAX_ROWS);
 }
-module.exports = { NOT_SET_UP, MESSAGES, zoomProblem, zoomRows, planRows, merge, nextStart, idOf, safeJoin, MAX_ROWS, HOUR };
+module.exports = { NOT_SET_UP, MESSAGES, zoomProblem, zoomRows, sessionRows, merge, nextStart, idOf, safeJoin, MAX_ROWS, HOUR };

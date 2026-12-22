@@ -8,8 +8,8 @@
 //   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
 //   /api/account/...   who is signed in (me), the Mac's device link and the devices list (auth.js); the crew's POST /api/cohost/<code>/signin binds a crew session to that user
 //   /api/library/...   saved sessions: mine and shared with me (library.js); packages (a full session in the owner's WorkDrive, packages.js)
-//   /api/plans/..., /api/invite/...   planned sessions and crew invites: the owner's routes and the invitee's link page and join (plans.js; crew-invites.md)
-//   /api/schedule/upcoming       One Upcoming: plans + own Zoom meetings (upcoming.js)
+//   /api/library/sessions/schedule, /<id>/cancel, /<id>/invites..., /api/invites/<id>/join, /api/invite/...   scheduled sessions and crew invites on the one session row (sessions.js; docs/specs/one-session.md)
+//   /api/schedule/upcoming       One Upcoming: scheduled sessions + own Zoom meetings (upcoming.js)
 //   /api/account/connections/... Connections: WorkDrive's state and the encrypted own-app credentials (connections.js)
 //   /api/workdrive/... connect WorkDrive once per account (the server-side Zoho client), short-lived tokens for the Mac (workdrive.js)
 //   /health      health check
@@ -44,7 +44,7 @@ const { makePackages } = require('./packages');
 const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
-const { makePlans } = require('./plans');
+const { makeSessions } = require('./sessions');
 const { makeSessionAccess } = require('./session-access');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
@@ -119,7 +119,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // A change the audience can see (core.js changed(), crew calls, the end of a session): tell the other instances.
   const qHint = (code, part = 'q', v) => fanout.publish(code, { type: 'hint', part, ...(Number.isFinite(v) ? { v } : {}) });
   const notifyAll = (code) => { bus.notify(code); qHint(code, 'q', cache.version(code)); };
-  const cohost = makeCohost({ setInterval: setIv, clock, instanceId, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, crewSettleMs: 150, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
+  const cohost = makeCohost({ setInterval: setIv, clock, instanceId, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, crewSettleMs: 150, fanout, onRemoved: (o) => sessions.onRemoved({ ...o, lib: libFor(lastReq) }), onCrewJoined: (x) => sessions.crewJoined({ ...x, key: x.sessionKey, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
     onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
     // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
     onEnded: async ({ audienceCode, at, key, code }) => {
@@ -135,18 +135,18 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const directory = makeDirectory({ auth, libFor, workdrive: { tokenFor: (u, r) => workdrive.tokenFor(u, r) } });
   const grants = makeGrants({ libFor, tokenFor: (userId, req) => workdrive.tokenFor(userId, req) });
   const connections = makeConnections({ auth, libFor });
-  // (notifyOwner: plans is made below; the arrow runs later)
+  // (notifyOwner: sessions is made below; the arrow runs later)
   const packages = makePackages({
-    libFor, workdrive, grants, auth, notifyOwner: (o) => plans.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
+    libFor, workdrive, grants, auth, notifyOwner: (o) => sessions.sendPlain(o), sectionsFor: async (req, row) => (await loadSectionData({ store: storeFor(req), row })).sections,
     takesFor: async (req, row) => SR.takeTable((await loadSectionData({ store: storeFor(req), row })).recEvents).map((t) => ({ no: t.no, lengthMs: t.lengthMs })),
   });
   const youtube = makeYouTube({ auth, libFor, env, clock, ...(fetchIn ? { fetch: fetchIn } : {}) });
   const publisher = makePublisher({ libFor, packages, youtube });
   const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
-  const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the plans and Upcoming (one-truth rule 1)
-  const plans = makePlans({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
-  const upcoming = makeUpcoming({ auth, libFor, plans, env, clock });
-  const library = makeLibrary({ clock, lifecycle, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
+  const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the sessions and Upcoming (one-truth rule 1)
+  const sessions = makeSessions({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+  const upcoming = makeUpcoming({ auth, libFor, sessions, env, clock });
+  const library = makeLibrary({ clock, lifecycle, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => sessions.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onStarted: (o) => sessions.started(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
   reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });
   // Allow-Origin * is deliberate: the Mac app calls from no origin at all, and a page on one AppSail app asking the other
   // calls this API cross-origin. Do NOT also turn on Catalyst "Authorized Domains" for this app: the gateway would add its own
@@ -249,22 +249,22 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     if (th) return thumbStream(req, res, url, th[1]);
     // The signed-in user and the session library (A1 to A7): same-origin pages and the Mac (no origin), so no CORS headers (the session
     // cookie must never be offered to other origins). The Mac signs its calls with `Authorization: Bearer <device token>`.
-    // Planned sessions and crew invites (plans.js): same-origin pages and the Mac (no origin), so no CORS headers either.
+    // Scheduled sessions and crew invites (sessions.js): same-origin pages and the Mac (no origin), so no CORS headers either.
     // Live email suggestions for every email box (directory.js, docs/specs/people-picker.md).
     if (url.pathname === '/api/directory/search' || url.pathname === '/api/directory/recent' || url.pathname === '/api/directory/people') {
       try { const q = Object.fromEntries(url.searchParams); const r = url.pathname.endsWith('/recent') ? await directory.recent({ req }) : url.pathname.endsWith('/people') ? await directory.lookup({ req, query: q }) : await directory.search({ req, query: q }); return json(res, r.status, r.body); }
       catch (e) { console.error('directory error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
     }
-    // One Upcoming (upcoming.js): plans and the person's own Zoom meetings in one list. Same-origin pages and the Mac, so no CORS headers.
+    // One Upcoming (upcoming.js): sessions and the person's own Zoom meetings in one list. Same-origin pages and the Mac, so no CORS headers.
     if (url.pathname === '/api/schedule/upcoming') {
       try { const r = await upcoming.handle({ method: req.method, path: url.pathname, req }); return json(res, r.status, r.body); }
       catch (e) { console.error('api error', e && e.message ? e.message : String(e)); return json(res, 500, { error: 'internal error' }); }
     }
-    if (url.pathname === '/api/plans' || url.pathname.startsWith('/api/plans/') || url.pathname.startsWith('/api/invite/')) {
+    if (url.pathname.startsWith('/api/invite/') || url.pathname.startsWith('/api/invites/')) {
       const body = req.method === 'POST' ? await readBody(req, 10000) : {};
       if (body === null) return json(res, 400, { error: 'bad request' });
       try {
-        const r = await plans.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, store: storeFor(req), ip: clientIp(req), limits });
+        const r = await sessions.handle({ method: req.method, path: url.pathname, req, query: Object.fromEntries(url.searchParams), body, store: storeFor(req), ip: clientIp(req), limits });
         return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
       } catch (e) {
         console.error('api error', e && e.message ? e.message : String(e));
@@ -288,7 +288,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           ? await auth.handle({ method: req.method, path: url.pathname, req, query, body, ip: clientIp(req), limits })
           : kind === 'workdrive'
             ? await workdrive.handle({ method: req.method, path: url.pathname, req, query, body })
-            : await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
+            : (kind === 'library' && await sessions.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req), ip: clientIp(req), limits })) || await library.handle({ method: req.method, path: url.pathname, req, query, body, store: storeFor(req) });
         if (r && r.redirect) { res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
         if (r && kind === 'library' && req.method === 'GET' && r.status === 200 && /^\/api\/library\/sessions(\/[^/]+)?\/?$/.test(url.pathname)) {
           // The live lists and the live session page re-ask often: an unchanged answer is a 304 (the browser keeps the body and revalidates).
@@ -468,7 +468,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
   const stop = () => { guard.stop(); changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
-  return { handler, stop, tick, libFor, drain, guard, streamsOpen, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
+  return { handler, stop, tick, libFor, drain, guard, streamsOpen, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, sessions, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 
 module.exports = { makeApp };

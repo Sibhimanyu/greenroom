@@ -54,6 +54,11 @@ enum LabDeviceSignal: Equatable {
     case problem(String)
     /// One capture source of the device came or went (`device.connected` / `device.lost`: screen, camera, mic, speaker, input, helper).
     case source(name: String, connected: Bool, detail: String?)
+    /// A source stopped and the device is starting it again (`device.lost` with `resuming`), and it is back (`code: resumed`).
+    case interrupted(name: String, code: String?)
+    case resumed(name: String)
+    /// The device put its own network back (`device.notice` `network_restored`).
+    case networkRestored(detail: String, offSeconds: Int?)
     /// The device accepted take control (R39): input may flow now.
     case controlStarted
     /// The device refused take control; the sentence says why.

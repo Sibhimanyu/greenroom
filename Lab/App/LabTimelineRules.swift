@@ -72,6 +72,9 @@ enum LabTimelineRules {
         case .networkProfile: return "network"
         case .note: return "note.text"
         case .deviceConnected, .deviceLost: return "display"
+        case .captureStopped: return "rectangle.on.rectangle.slash"
+        case .captureResumed: return "rectangle.on.rectangle"
+        case .networkRestored: return "wifi"
         case .gazeCalibration: return "scope"
         case .gazeStart, .gazeDone, .gazeFailed: return "eye"
         case .deviceVolume: return "speaker.wave.2"
@@ -130,6 +133,9 @@ enum LabTimelineRules {
         case .note: return "Note"
         case .deviceConnected: return "\(who) connected"
         case .deviceLost: return "\(who) lost" + (e.payload.reason.map { " (\($0))" } ?? "")
+        case .captureStopped: return LabResumeRules.logStopped(machine: who, source: e.payload.source ?? "capture", code: e.payload.detail)
+        case .captureResumed: return LabResumeRules.logResumed(machine: who, source: e.payload.source ?? "capture")
+        case .networkRestored: return LabResumeRules.networkRestored(machine: who, detail: e.payload.detail ?? "", offSeconds: e.payload.offSeconds)
         case .gazeCalibration: return "Gaze calibration on \(who) (experimental)"
         case .gazeStart: return "Asked \(who) to calibrate gaze (experimental)"
         case .gazeDone: return "Gaze ready on \(who): \(e.payload.reason ?? "calibrated") (experimental)"

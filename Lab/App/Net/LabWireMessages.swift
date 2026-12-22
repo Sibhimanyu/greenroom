@@ -47,6 +47,8 @@ enum LabAgentMessage: Equatable {
     case deviceInfo(LabDeviceInfo)
     /// `command.result`, `test.progress`, `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost`, `device.levels` (the helper's `HostMessage`).
     case relayed(HostMessage)
+    /// `device.notice` (6.21): something the agent put right by itself. Kinds this build does not know are ignored.
+    case notice(kind: String, detail: String, offSeconds: Int?)
     case unknown(type: String)
 
     static func parse(_ text: String) -> LabAgentMessage? {
@@ -92,6 +94,9 @@ enum LabAgentMessage: Equatable {
         case "control.started", "control.denied", "input.event", "gaze.calibrated", "gaze.skipped", "device.connected", "device.lost", "device.levels", "command.result", "test.progress":
             guard let host = try? JSONDecoder().decode(HostMessage.self, from: Data(text.utf8)) else { return nil }
             return .relayed(host)
+        case "device.notice":
+            guard let kind = str("kind") else { return nil }
+            return .notice(kind: kind, detail: str("detail") ?? "", offSeconds: num(obj, "off_seconds").map { Int($0.rounded()) })
         case "device.info":
             guard let info = try? JSONDecoder().decode(LabDeviceInfo.self, from: Data(text.utf8)) else { return nil }
             return .deviceInfo(info)

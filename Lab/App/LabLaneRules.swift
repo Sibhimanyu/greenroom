@@ -72,10 +72,10 @@ enum LabLaneRules {
         case .controlStart, .controlEnd: return .control
         case .talkStart: return .talk
         case .markEnd, .markErase, .markClear: return .mark
-        case .deviceLost, .linkLost, .permissionDenied: return .lost
+        case .deviceLost, .linkLost, .permissionDenied, .captureStopped: return .lost
         case .gazeCalibration, .gazeStart, .gazeDone, .gazeFailed: return .gaze
         case .controlDenied, .listenOn, .command, .permissionAsked, .permissionGranted, .helperRestarted, .deviceReconnected,
-             .linkRegained, .recordingPause, .recordingResume, .keysSent, .keysTyped: return .action
+             .linkRegained, .captureResumed, .networkRestored, .recordingPause, .recordingResume, .keysSent, .keysTyped: return .action
         default: return nil
         }
     }

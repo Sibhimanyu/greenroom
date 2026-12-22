@@ -219,6 +219,8 @@ final class LabTile: ObservableObject, Identifiable {
     var permissions: HelperPermissions?
     var linkIsDown = false
     var lostSources = Set<String>()
+    /// Sources the device is starting again, with the stop's code.
+    var resuming: [String: String] = [:]
     var observers = Set<AnyCancellable>()
     /// The device's volume and brightness, nil until it says (an agent older than 0.1.3 never does).
     @Published var levels: LabDeviceLevels?
@@ -488,6 +490,7 @@ final class LabControlRoomModel: ObservableObject {
             if tile.recorded || tile.inControl || tile.controlPending { busy.insert(tile.id) }
             guard connected[tile.id] != nil, let conn = connection(of: tile), requested[tile.id] != want else { continue }
             requested[tile.id] = want
+            forgetResuming(tile)
             LabLog.log("stream \(tile.label) [\(tile.id)]: \(want.map(String.init(describing:)) ?? "none") (window=\(openWindows.contains(tile.id)) listening=\(!tile.muted) talking=\(tile.talking) recording=\(tile.recorded) grid=\(gridVisible))")
             router.forget(tile.id)
             tile.stream = nil
@@ -678,6 +681,17 @@ final class LabControlRoomModel: ObservableObject {
         tile.awaitingAccessibility = nil
         if tile.inControl || tile.controlPending { notice = "Control of \(tile.label) ended: the link was lost." }
         endControl(on: tile, sendToDevice: false)
+        forgetResuming(tile)
+    }
+
+    /// Attempts end with the link or the session: a "resuming\u{2026}" line still up is out of date.
+    private func forgetResuming(_ tile: LabTile) {
+        for source in Array(tile.resuming.keys) { forgetResuming(source, on: tile) }
+    }
+
+    private func forgetResuming(_ source: String, on tile: LabTile) {
+        guard let code = tile.resuming.removeValue(forKey: source) else { return }
+        if notice == LabResumeRules.interrupted(machine: tile.label, source: source, code: code) { notice = nil }
     }
 
     /// A machine that stops answering is logged at the moment it was last heard; the take goes on.
@@ -772,7 +786,23 @@ final class LabControlRoomModel: ObservableObject {
             linkGone(tile)
             linkDown(tile, reason: reason)
         case .problem(let text): tile.problem = text
+        case let .interrupted(name, code):
+            // No problem on the tile: the last picture stays while it starts again.
+            if name == "screen" { tile.problem = nil }
+            tile.resuming[name] = code ?? ""
+            notice = LabResumeRules.interrupted(machine: tile.label, source: name, code: code)
+            log(LabEventRules.captureStopped(source: name, code: code, at: nowMs(), device: device))
+        case .resumed(let name):
+            // Also how a source comes back after a refused permission was allowed again.
+            if name == "screen" { tile.problem = nil }
+            tile.lostSources.remove(name)
+            notice = LabResumeRules.resumed(machine: tile.label, source: name, stoppedCode: tile.resuming.removeValue(forKey: name))
+            log(LabEventRules.captureResumed(source: name, at: nowMs(), device: device))
+        case let .networkRestored(detail, offSeconds):
+            notice = LabResumeRules.networkRestored(machine: tile.label, detail: detail, offSeconds: offSeconds)
+            log(LabEventRules.networkRestored(detail: detail, offSeconds: offSeconds, at: nowMs(), device: device))
         case .source(let name, let connected, let detail):
+            forgetResuming(name, on: tile)
             if connected {
                 if tile.problem != nil, name == "screen" || name == "helper" { tile.problem = nil }
             } else if name == "screen" || name == "helper" {

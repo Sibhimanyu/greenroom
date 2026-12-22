@@ -26,6 +26,8 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case networkProfile = "network.profile"
     case note
     case deviceConnected = "device.connected", deviceLost = "device.lost"
+    /// A capture source the tester's Mac is starting again, and it being back; its network put back by the agent.
+    case captureStopped = "capture.stopped", captureResumed = "capture.resumed", networkRestored = "network.restored"
     /// The observer changed the tester Mac's volume, mute or brightness.
     case deviceVolume = "device.volume", deviceBrightness = "device.brightness"
     /// One dot of a gaze calibration (experimental, R44): where it was (`x`, `y`) and when it was on screen (`t` to `endMs`).
@@ -78,6 +80,10 @@ struct LabEventPayload: Codable, Equatable {
     var noteID: String?
     // device.lost, device.connected
     var reason: String?
+    // capture.*: screen, sound, camera or mic (capture.stopped keeps the wire code in `detail`).
+    var source: String?
+    // network.restored: how long it was off (its sentence is `detail`).
+    var offSeconds: Int?
     // device.volume, device.brightness: 0 to 1, and (volume) muted.
     var level: Double?
     var muted: Bool?
@@ -114,7 +120,7 @@ enum LabEventRules {
     static func actor(for kind: LabEventKind) -> LabActor {
         switch kind {
         case .testerSpeech, .deviceConnected, .deviceLost, .gazeCalibration, .gazeDone, .gazeFailed, .deviceReconnected, .helperRestarted,
-             .linkLost, .linkRegained, .permissionGranted, .permissionDenied: return .tester
+             .linkLost, .linkRegained, .permissionGranted, .permissionDenied, .captureStopped, .captureResumed, .networkRestored: return .tester
         default: return .observer
         }
     }
@@ -159,6 +165,21 @@ enum LabEventRules {
         return make(connected ? .deviceConnected : .deviceLost, at: ms, device: device, payload: p)
     }
 
+    static func captureStopped(source: String, code: String?, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.source = source; p.detail = code
+        return make(.captureStopped, at: ms, device: device, payload: p)
+    }
+
+    static func captureResumed(source: String, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.source = source
+        return make(.captureResumed, at: ms, device: device, payload: p)
+    }
+
+    static func networkRestored(detail: String, offSeconds: Int?, at ms: Int, device: String) -> LabEvent {
+        var p = LabEventPayload(); p.detail = detail; p.offSeconds = offSeconds
+        return make(.networkRestored, at: ms, device: device, payload: p)
+    }
+
     static func volume(level: Double, muted: Bool, at ms: Int, device: String) -> LabEvent {
         var p = LabEventPayload(); p.level = level; p.muted = muted
         return make(.deviceVolume, at: ms, device: device, payload: p)
@@ -200,7 +221,7 @@ enum LabEventRules {
         case .testStep: return .test
         case .permissionAsked, .permissionGranted, .permissionDenied: return .permission
         case .deviceConnected, .deviceLost, .deviceReconnected, .helperRestarted, .linkLost, .linkRegained, .networkProfile,
-             .machineWake, .machineIdentify, .machineSetup, .agentUpdate: return .device
+             .machineWake, .machineIdentify, .machineSetup, .agentUpdate, .captureStopped, .captureResumed, .networkRestored: return .device
         case .recordingStart, .recordingPause, .recordingResume, .recordingStop: return .recording
         case .testerSpeech: return .speech
         case .gazeCalibration, .gazeStart, .gazeDone, .gazeFailed: return .gaze

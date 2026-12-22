@@ -227,6 +227,7 @@ targets:
       - path: ../App/WifiCam/WifiCamWire.swift
       # M2 pure rules (the tests' subjects) and the shims and shared files they reach
       - path: App/LabEventRules.swift
+      - path: App/LabResumeRules.swift
       - path: App/LabEventStore.swift
       - path: App/LabTakeFiles.swift
       - path: App/LabMarkRules.swift

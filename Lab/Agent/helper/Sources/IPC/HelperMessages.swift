@@ -93,8 +93,9 @@ enum HostMessage: Equatable {
     case controlKey(key: String, down: Bool, modifiers: [String])
     case controlEnd(controlID: String?)
     case inputEvent(t: UInt64, kind: HostInputKind, x: Double?, y: Double?, button: HostMouseButton?, key: String?, down: Bool?, modifiers: [String])
-    case deviceConnected(device: String, detail: String?)
-    case deviceLost(device: String, reason: String)
+    /// `code` and `resuming` come from agent 0.1.6 and newer (PROTOCOL.md 6.20): `resumed`; `user_stopped`, `failed`, `interrupted`.
+    case deviceConnected(device: String, detail: String?, code: String? = nil)
+    case deviceLost(device: String, reason: String, code: String? = nil, resuming: Bool = false)
     /// Experimental gaze calibration (PROTOCOL.md 6.9): show `points` one at a time, `dwellMs` each.
     case gazeCalibrate(calibrationID: String, points: [UnitPoint], dwellMs: Int)
     /// The helper's answer: the dots it showed, and whether it got through all of them.
@@ -164,8 +165,11 @@ extension HostMessage: Codable {
                                key: try c.decodeIfPresent(String.self, forKey: key("key")), down: try c.decodeIfPresent(Bool.self, forKey: key("down")),
                                modifiers: try c.decodeIfPresent([String].self, forKey: key("modifiers")) ?? [])
         case "device.connected":
-            self = .deviceConnected(device: try c.decode(String.self, forKey: key("device")), detail: try c.decodeIfPresent(String.self, forKey: key("detail")))
-        case "device.lost": self = .deviceLost(device: try c.decode(String.self, forKey: key("device")), reason: try c.decode(String.self, forKey: key("reason")))
+            self = .deviceConnected(device: try c.decode(String.self, forKey: key("device")), detail: try c.decodeIfPresent(String.self, forKey: key("detail")),
+                                    code: try c.decodeIfPresent(String.self, forKey: key("code")))
+        case "device.lost":
+            self = .deviceLost(device: try c.decode(String.self, forKey: key("device")), reason: try c.decode(String.self, forKey: key("reason")),
+                               code: try c.decodeIfPresent(String.self, forKey: key("code")), resuming: try c.decodeIfPresent(Bool.self, forKey: key("resuming")) ?? false)
         case "gaze.calibrate":
             self = .gazeCalibrate(calibrationID: try c.decode(String.self, forKey: key("calibration_id")), points: try c.decode([UnitPoint].self, forKey: key("points")),
                                   dwellMs: try c.decode(Int.self, forKey: key("dwell_ms")))
@@ -217,8 +221,11 @@ extension HostMessage: Codable {
             try put("type", "input.event"); try put("t", t); try put("kind", kind)
             try putIf("x", x); try putIf("y", y); try putIf("button", button); try putIf("key", key); try putIf("down", down)
             if !modifiers.isEmpty { try put("modifiers", modifiers) }
-        case let .deviceConnected(device, detail): try put("type", "device.connected"); try put("device", device); try putIf("detail", detail)
-        case let .deviceLost(device, reason): try put("type", "device.lost"); try put("device", device); try put("reason", reason)
+        case let .deviceConnected(device, detail, code):
+            try put("type", "device.connected"); try put("device", device); try putIf("detail", detail); try putIf("code", code)
+        case let .deviceLost(device, reason, code, resuming):
+            try put("type", "device.lost"); try put("device", device); try put("reason", reason); try putIf("code", code)
+            if resuming { try put("resuming", true) }
         case let .gazeCalibrate(id, points, dwellMs):
             try put("type", "gaze.calibrate"); try put("calibration_id", id); try put("points", points); try put("dwell_ms", dwellMs)
         case let .gazeCalibrated(id, dots, completed):

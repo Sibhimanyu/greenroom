@@ -560,6 +560,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             feed?.reset()
             if wantsSession, reason != "host_stopped", reason != "replaced" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
         case .relayed(let host): handleRelayed(host)
+        case let .notice(kind, detail, offSeconds):
+            log("device.notice \(kind): \(detail)")
+            if kind == LabResumeRules.networkRestoredKind { sink?.labSignal(.networkRestored(detail: detail, offSeconds: offSeconds), device: deviceID) }
         case .updateProgress(let step): if let step = LabUpdateStep(rawValue: step) { onUpdate?(.progress(step)) }
         case .updateFailed(let reason): onUpdate?(.failed(reason))
         case .pairSpake, .pairConfirm, .pairPaired, .pairFailed, .pairWaiting, .unknown: break
@@ -745,12 +748,14 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             let new = LabDeviceLevels(volume: volume, muted: muted, brightness: brightness)
             levels = new
             sink?.labSignal(.levels(new), device: deviceID)
-        case .deviceConnected(let device, let detail):
-            log("device.connected \(device) \(detail ?? "")")
+        case .deviceConnected(let device, let detail, let code):
+            log("device.connected \(device) \(detail ?? "") \(code ?? "")")
             if device == "helper" { hello?.helperConnected = true }
-            sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)
-        case .deviceLost(let device, let reason):
-            log("device.lost \(device): \(reason)")
+            sink?.labSignal(code == LabResumeRules.resumedCode ? .resumed(name: device) : .source(name: device, connected: true, detail: detail), device: deviceID)
+        case .deviceLost(let device, let reason, let code, let resuming):
+            log("device.lost \(device): \(reason) \(code ?? "") resuming=\(resuming)")
+            // The device is starting it again: not a fault to put on the card.
+            if resuming { sink?.labSignal(.interrupted(name: device, code: code), device: deviceID); break }
             if LabSourceRules.isBenign(source: device, reason: reason) { break }
             if device == "helper" { hello?.helperConnected = false }
             sink?.labSignal(.source(name: device, connected: false, detail: LabAgentWords.sourceLost(device: device, reason: reason, name: name)), device: deviceID)

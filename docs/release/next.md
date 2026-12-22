@@ -28,14 +28,17 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - Deleting a session moves it to Recently deleted for 30 days.
 
 ## Fixed
+- After Zoom reconnects during a meeting, everyone's video, and their sound and picture in the recording, come back by themselves.
+- If a recording ends by itself, for example because the disk is full, its file is closed properly and all its parts are kept.
+- Greenroom tells you when the camera, screen or an extra microphone stops during a recording, and an extra microphone joins again when it is back.
+- A short loss of internet during a recording no longer stops questions for the rest of it.
+- Snap Windows Back moves only your windows. It no longer starts sharing again or turns your camera back on.
+- If Zoom refuses your screen share, you can now stop your screen from being recorded, from the Share menu.
+- With screen sharing off, the meeting gets just your camera, even if you last shared inside your scene.
+- A Chat box in a scene shows a proper chat panel that stays in the picture. The chat switch is now "Live comments": messages that pop up and fade, like a livestream.
 - Automatic uploads also run on battery above 20%, and one that is waiting is no longer forgotten when Greenroom quits.
 - In big meetings the recording asks Zoom only for the people it shows, at the size it needs.
-- If Zoom refuses your screen share, you can now stop your screen from being recorded, from the Share menu.
-- Snap Windows Back moves only your windows. It no longer starts sharing again or turns your camera back on.
-- With screen sharing off, the meeting gets just your camera, even if you last shared inside your scene.
 - People in an Everyone box are arranged to fill its shape, so two people in a tall box are stacked and larger.
-- A Chat box in a scene shows a proper chat panel that stays in the picture. The chat switch is now "Live comments": messages that pop up and fade, like a livestream.
-- After Zoom reconnects during a meeting, everyone's video, and their sound and picture in the recording, come back by themselves.
 - The Recording panel opens where your workspace puts it, not inside the Meeting window.
 - A session that lost its Mac no longer stays "Live".
 - A session with no recording says so, and is not uploaded.
@@ -44,9 +47,6 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - An export that fails or is cancelled leaves no broken file behind.
 - The editor says so when a file is missing or your edit can't be saved, and keeps your edit.
 - Someone removed from the crew also loses the access they got by joining.
-- If a recording ends by itself, for example because the disk is full, its file is closed properly and all its parts are kept.
-- Greenroom tells you when the camera, screen or an extra microphone stops during a recording, and an extra microphone joins again when it is back.
-- A short loss of internet during a recording no longer stops questions for the rest of it.
 - Ending a session while offline still ends it for everyone once you are back online.
 - Uploads waiting on your Mac stay with the account that started them.
 - A meeting window you close and open again stays shown to or hidden from everyone, as you left it, until the session ends.

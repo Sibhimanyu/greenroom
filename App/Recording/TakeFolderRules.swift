@@ -41,7 +41,7 @@ struct TakeCapabilities: Equatable {
         let plan = availability.plan
         let layers: TakeLayersState
         if manifest.entries.isEmpty { layers = .none }
-        else if manifest.entries.contains(where: { $0.status == .failed || $0.status == .missing }) { layers = .failed }
+        else if manifest.entries.contains(where: { $0.status == .failed || $0.status == .missing || $0.status == .short }) { layers = .failed }
         else { layers = .ok }
         return TakeCapabilities(layers: layers, hasLayoutTimeline: timeline != nil,
                                 overlaysBurnedIn: timeline?.overlaysBurnedIn ?? true,

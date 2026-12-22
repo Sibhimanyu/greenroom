@@ -611,6 +611,11 @@ targets:
       - path: App/Zoom/VideoBudget.swift
       - path: App/Zoom/VideoFocusRules.swift
       - path: App/Recording/StageEncoderRules.swift
+      - path: App/Recording/StageEncoder.swift
+      - path: App/Recording/TakeVoices.swift
+      - path: App/Recording/TakeLayers.swift
+      - path: App/Recording/LayerCameraPixels.swift
+      - path: App/Recording/LayerAlphaProbe.swift
       - path: App/Zoom/SubscribeBackoff.swift
       - path: App/Zoom/RawDataRules.swift
       - path: App/Zoom/VideoSubscriptionRules.swift

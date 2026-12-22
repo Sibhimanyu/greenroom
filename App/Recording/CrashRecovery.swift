@@ -66,7 +66,7 @@ enum CrashRecovery {
                 switch step {
                 case .finishChat: ChatLogStore.finish([], for: take)                       // R8
                 case .adoptPendingClips: SessionClipStore.adoptPending(in: folder, as: take) // R8
-                case .rebuildLayers: await rebuildLayers(of: take, folder: layersFolder, log: log) // R6
+                case .rebuildLayers: await rebuildLayers(of: take, seconds: seconds, folder: layersFolder, log: log) // R6
                 case .rebuildVoices: await rebuildVoices(in: voicesFolder, names: voiceNames)      // R7
                 case .finishLayout: ProgramLayoutStore.finish(nil, for: take)              // R8: the overlays' timeline
                 case .finishReactions: ReactionLogStore.finish([], for: take)              // R8: the reactions log
@@ -101,7 +101,7 @@ enum CrashRecovery {
         return seconds.isFinite && seconds > 0 ? seconds : nil
     }
 
-    private static func rebuildLayers(of take: URL, folder: URL, log: (String) -> Void) async {
+    private static func rebuildLayers(of take: URL, seconds: Double?, folder: URL, log: (String) -> Void) async {
         let lines = LayerStore.readLines(folder.appendingPathComponent(LayerStore.liveName))
         var files: [LayerFileFact] = []
         for name in [LayerStore.screenName, LayerStore.cameraAlphaName, LayerStore.cameraName, LayerStore.maskName,
@@ -120,7 +120,8 @@ enum CrashRecovery {
             }
         }
         guard let doc = LayerRecovery.document(take: take.lastPathComponent, lines: lines, files: files,
-                                               fallbackCanvas: canvas, fallbackFrameRate: rate) else {
+                                               fallbackCanvas: canvas, fallbackFrameRate: rate,
+                                               takeSeconds: seconds) else {
             log("The layers' layout of \(take.lastPathComponent) could not be rebuilt; its live file is kept.")
             return
         }
@@ -131,7 +132,7 @@ enum CrashRecovery {
     private static func rebuildVoices(in folder: URL, names: [String]) async {
         var files: [VoiceFileFact] = []
         for name in names { files.append(VoiceFileFact(file: name, seconds: await readableSeconds(folder.appendingPathComponent(name)))) }
-        let entries = VoiceRecovery.entries(files: files, existing: [])
-        if !entries.isEmpty { VoiceStore.save(entries, in: folder) }
+        let entries = VoiceRecovery.entries(files: files, existing: [], live: VoiceStore.loadLive(in: folder))
+        if !entries.isEmpty, VoiceStore.save(entries, in: folder) { VoiceStore.removeLive(in: folder) }
     }
 }

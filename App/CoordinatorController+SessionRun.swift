@@ -96,6 +96,9 @@ extension CoordinatorController {
         recorder.onUnexpectedStop = { [weak self] message in
             Task { @MainActor in self?.recorderStoppedItself(message) }
         }
+        recorder.onLayersStopped = { [weak self] message in
+            Task { @MainActor in self?.notify(title: "Editing layers stopped", body: message) }
+        }
         recorder.onMicState = { [weak self] state in
             MainActor.assumeIsolated { self?.micState = state }
         }

@@ -30,16 +30,28 @@ private final class FakeRecorder: TakeRecorder {
     }
     func pause() -> Bool { guard rolling, !isPaused else { return false }; isPaused = true; calls.append("pause"); return true }
     func resume() -> Bool { guard isPaused else { return false }; isPaused = false; calls.append("resume"); return true }
+    /// A take that ended itself, its close held open until `finishClosing()`.
+    var closingItself = false
+    var holdsTheClose = false
+    func finishClosing() { holdsTheClose = false }
+
     func stop() async -> URL? {
         calls.append("stop")
+        if closingItself {
+            while holdsTheClose { try? await Task.sleep(nanoseconds: 2_000_000) }
+            return recordingURL
+        }
         guard rolling, let url = recordingURL else { return nil }
         rolling = false; isPaused = false
         TakeMarkerStore.remove(in: url.deletingLastPathComponent())
         if !framesArrive { try? FileManager.default.removeItem(at: url); return nil }
         return url
     }
-    /// The writer gave up (disk full): the file is closed and kept, the marker is gone, the owner is told.
-    func endItself() { rolling = false; isPaused = false; TakeMarkerStore.remove(in: recordingURL!.deletingLastPathComponent()) }
+    /// The writer gave up (disk full): the owner is told at once, and `stop()` waits for the close.
+    func endItself() {
+        rolling = false; isPaused = false; closingItself = true
+        TakeMarkerStore.remove(in: recordingURL!.deletingLastPathComponent())
+    }
 }
 
 @MainActor
@@ -201,32 +213,95 @@ final class SessionRunTests: XCTestCase {
         XCTAssertEqual(host.effects.last, "rolling:true")
     }
 
-    func testRecorderEndingItselfKeepsTheFile() async throws {
-        let (run, host, rec) = make()
-        host.marks = 2
-        try run.beginTake()
-        rec.endItself()
-        run.recorderEndedItself("Disk full")
-        XCTAssertEqual(host.events.last, .recorderStoppedItself)
-        XCTAssertFalse(host.phase.isRecording)
-        XCTAssertFalse(markerExists)
-        XCTAssertEqual(host.finishedPaths.count, 1)
-        XCTAssertTrue(host.lines.last?.hasPrefix("Recording kept:") == true)
-        XCTAssertTrue(host.lines.last?.hasSuffix("(2 clips marked)") == true)
-        XCTAssertTrue(host.notices.contains("Recording stopped"))
-        // A late callback after the take is over is ignored.
-        let before = host.events.count
-        run.recorderEndedItself("again")
-        XCTAssertEqual(host.events.count, before)
+    /// Lets the main actor run what is queued, until `done` (or a second has passed).
+    private func settle(_ done: () -> Bool) async {
+        for _ in 0..<200 {
+            if done() { return }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
     }
 
-    func testRecorderEndingItselfWhilePausedLeavesNothingRolling() throws {
+    /// A rolling take that ends itself, its close held open.
+    private func endingItself(marks: Int = 0) async throws -> (SessionRun, FakeHost, FakeRecorder) {
+        let (run, host, rec) = make()
+        host.marks = marks
+        try run.beginTake()
+        rec.holdsTheClose = true
+        rec.endItself()
+        run.recorderEndedItself("Disk full")
+        await settle { rec.calls.contains("stop") }
+        return (run, host, rec)
+    }
+
+    func testRecorderEndingItselfIsSavingUntilTheFileIsClosed() async throws {
+        let (run, host, rec) = try await endingItself(marks: 2)
+        XCTAssertTrue(host.phase.isSavingRecording, "Record, quit and stillSaving wait")
+        XCTAssertFalse(host.phase.isRecording)
+        XCTAssertEqual(host.notices.filter { $0 == "Recording stopped" }.count, 1, "told at once")
+        XCTAssertTrue(host.finishedPaths.isEmpty)
+        run.recorderEndedItself("again")   // a late callback says nothing more
+        XCTAssertEqual(host.notices.filter { $0 == "Recording stopped" }.count, 1)
+
+        rec.finishClosing()
+        await settle { !host.phase.isSavingRecording }
+        XCTAssertFalse(host.phase.isSavingRecording)
+        XCTAssertFalse(markerExists)
+        XCTAssertEqual(host.finishedPaths.count, 1)
+        XCTAssertEqual(host.effects.filter { $0 == "adopt" }.count, 1)
+        XCTAssertTrue(host.lines.last?.hasPrefix("Recording kept:") == true)
+        XCTAssertTrue(host.lines.last?.hasSuffix("(2 clips marked)") == true)
+        XCTAssertFalse(host.notices.contains("Recording saved"))
+    }
+
+    func testStartDuringTheCloseIsRefused() async throws {
+        let (run, host, rec) = try await endingItself()
+        XCTAssertThrowsError(try run.beginTake()) { XCTAssertTrue("\($0)".contains("stillSaving")) }
+        rec.finishClosing()
+        await settle { !host.phase.isSavingRecording }
+    }
+
+    func testStopDuringTheCloseAddsNothing() async throws {
+        let (run, host, rec) = try await endingItself()
+        let path = await run.stopTake(.meetingButton)
+        XCTAssertNil(path)
+        rec.finishClosing()
+        await settle { !host.phase.isSavingRecording }
+        XCTAssertEqual(host.finishedPaths.count, 1)
+        XCTAssertEqual(host.effects.filter { $0 == "adopt" }.count, 1)
+        XCTAssertEqual(rec.calls.filter { $0 == "stop" }.count, 1)
+    }
+
+    func testEndSessionDuringTheCloseTakesItOver() async throws {
+        let (run, host, rec) = try await endingItself()
+        let task = try XCTUnwrap(run.finishAtMeetingEnd())
+        rec.finishClosing()
+        let saved = await task.value
+        XCTAssertNotNil(saved)
+        XCTAssertTrue(host.finishedPaths.isEmpty, "End Session hands the file off itself, once")
+        XCTAssertEqual(host.effects.filter { $0 == "adopt" }.count, 1)
+        XCTAssertEqual(host.events.filter { $0 == .takeSaved }.count, 1)
+    }
+
+    func testQuitDuringTheCloseWaitsForTheFile() async throws {
+        let (run, host, rec) = try await endingItself()
+        defer { withExtendedLifetime(run) {} }
+        XCTAssertEqual(LiveExit.quitTakeStep(isRecording: host.phase.isRecording, fileClosing: host.phase.isSavingRecording),
+                       .waitForFile)
+        rec.finishClosing()
+        await settle { !host.phase.isSavingRecording }
+        XCTAssertEqual(LiveExit.quitTakeStep(isRecording: host.phase.isRecording, fileClosing: host.phase.isSavingRecording),
+                       .nothing)
+    }
+
+    func testRecorderEndingItselfWhilePausedLeavesNothingRolling() async throws {
         let (run, host, rec) = make()
         try run.beginTake()
         run.togglePause()
         rec.endItself()
         run.recorderEndedItself("Disk full")
         XCTAssertFalse(host.phase.isRecording)
+        await settle { !host.phase.isSavingRecording }
+        XCTAssertFalse(host.phase.isSavingRecording)
     }
 
     func testRecordModeTakeAfterTake() async throws {

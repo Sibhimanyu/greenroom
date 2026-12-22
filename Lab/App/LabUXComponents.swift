@@ -85,7 +85,9 @@ struct LabMonoField: View {
             Text(text)
                 .font(.system(size: 12, design: .monospaced))
                 .textSelection(.enabled)
-                .lineLimit(2).minimumScaleFactor(0.85)
+                // One line, always: a command that wraps mid-URL reads as two commands. It shrinks to fit; hover shows it whole.
+                .lineLimit(1).minimumScaleFactor(0.6).truncationMode(.middle)
+                .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 NSPasteboard.general.clearContents()

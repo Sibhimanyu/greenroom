@@ -1,0 +1,152 @@
+//
+//  LabMachineControlRules.swift
+//
+//  The machine window's decisions about the machine controls (docs/specs/lab-machines.md): which actions ask first (and ask
+//  again on a recording machine), the words for what `device.info` reports, the tester's screens, and what may be sent as
+//  text or as a link. Foundation only; tested in Lab/Tests/LabMachineControlRulesTests.swift.
+//
+import CoreGraphics
+import Foundation
+
+// MARK: Ask first
+
+/// A question asked before a command goes out. `recordingWarning` is the second confirm: its box must be ticked.
+struct LabConfirm: Identifiable, Equatable {
+    var command: LabCommand
+    var title: String
+    var message: String
+    var button: String
+    var recordingWarning: String?
+    var recordingBox: String?
+    var id: String { title }
+}
+
+enum LabConfirmRules {
+    /// nil: send at once. `recording` is the take's clock while this machine is being recorded, and `recordedCount` how many
+    /// machines that take has (stopping it stops them all).
+    static func confirm(_ command: LabCommand, machine: String, appName: String? = nil,
+                        recording: String? = nil, recordedCount: Int = 1) -> LabConfirm? {
+        let title: String, message: String, button: String, verb: String
+        switch command {
+        case .restart:
+            (title, button, verb) = ("Restart \(machine)?", "Restart \(machine)", "restart")
+            message = "Unsaved work on it may be lost."
+        case .shutDown:
+            (title, button, verb) = ("Shut down \(machine)?", "Shut down \(machine)", "shut down")
+            message = "Unsaved work on it may be lost, and it cannot be started again from here."
+        case .logOut:
+            (title, button, verb) = ("Log out of \(machine)?", "Log out \(machine)", "log out")
+            message = "Apps with unsaved work may hold it up. The tester signs in again."
+        case .forceQuitApp(let bundleID):
+            let app = appName ?? bundleID
+            return LabConfirm(command: command, title: "Force quit \(app) on \(machine)?", message: "Unsaved work in it is lost.",
+                              button: "Force quit")
+        default:
+            return nil
+        }
+        var result = LabConfirm(command: command, title: title, message: message, button: button)
+        if let recording {
+            let others = recordedCount > 1 ? " for all \(recordedCount) machines in it" : ""
+            result.recordingWarning = "\(machine) is being recorded (\(recording)). This stops and saves the recording\(others)."
+            result.recordingBox = "Stop the recording and \(verb)"
+        }
+        return result
+    }
+}
+
+// MARK: What the device says
+
+enum LabMachineInfoRules {
+    /// Signal strength in words; nil when it was not reported.
+    static func wifiWords(rssi: Int?) -> String? {
+        guard let rssi else { return nil }
+        switch rssi {
+        case (-50)...: return "excellent"
+        case (-65)...: return "good"
+        case (-75)...: return "fair"
+        default: return "weak"
+        }
+    }
+
+    static func wifiLine(_ wifi: WifiDetails?) -> String? {
+        guard let wifi else { return nil }
+        let parts = [wifi.ssid, wifiWords(rssi: wifi.rssiDBm)].compactMap { $0 }
+        return parts.isEmpty ? "Connected" : parts.joined(separator: " \u{00B7} ")
+    }
+
+    static func batteryLine(percent: Int?, charging: Bool?, onAC: Bool?) -> String? {
+        guard let percent else { return nil }
+        let word = charging == true ? "charging" : (onAC == true ? "on power" : (onAC == false ? "on battery" : nil))
+        return ["\(percent)%", word].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    static func chipLine(chip: String?, memoryBytes: UInt64?) -> String? {
+        let memory = memoryBytes.map { "\(Int((Double($0) / 1_073_741_824).rounded())) GB" }
+        let parts = [chip, memory].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// "141 GB of 256 GB", in the decimal gigabytes macOS shows.
+    static func diskLine(free: UInt64?, total: UInt64?) -> String? {
+        guard let free else { return nil }
+        let gb = { (bytes: UInt64) in "\(Int((Double(bytes) / 1_000_000_000).rounded())) GB" }
+        return total.map { "\(gb(free)) of \(gb($0))" } ?? gb(free)
+    }
+
+    /// The device's screens, the main one first.
+    static func displays(_ details: [DisplayDetails]?) -> [LabDisplayInfo] {
+        let all = details ?? []
+        let ordered = all.filter(\.main) + all.filter { !$0.main }
+        var external = 0
+        return ordered.map { d in
+            let name: String
+            if d.builtin { name = "Built-in display" }
+            else {
+                external += 1
+                name = external == 1 ? "External display" : "External display \(external)"
+            }
+            return LabDisplayInfo(id: d.id, name: name, size: CGSize(width: d.width, height: d.height), scale: CGFloat(d.scale))
+        }
+    }
+
+    /// What the machine window knows: what the card already had, filled from the last `device.info` and the `busy` holder.
+    /// A link is the machine's only one, so while it is up the controller is this Mac.
+    static func facts(_ base: LabMachineFacts, info: LabDeviceInfo?, holder: String?) -> LabMachineFacts {
+        var facts = base
+        facts.model = base.model ?? info?.modelName
+        facts.batteryPercent = base.batteryPercent ?? info?.batteryPercent
+        facts.wifi = base.wifi ?? wifiWords(rssi: info?.wifi?.rssiDBm)
+        facts.locked = base.locked || info?.screenLocked == true || info?.atLoginWindow == true
+        facts.controlledBy = base.controlledBy ?? holder
+        return facts
+    }
+}
+
+// MARK: What may be sent
+
+enum LabSendRules {
+    static let maxTypedCharacters = 4000
+    static let maxClipboardBytes = 64 * 1024
+    static let maxURLBytes = 2048
+
+    /// Type text on an agent that types characters (any layout, any script); the older key-press path is `LabTypeRules`.
+    static func typeBlockReason(_ text: String) -> String? {
+        if text.isEmpty { return "Type something first." }
+        return text.count > maxTypedCharacters ? "Use \(maxTypedCharacters) characters or fewer." : nil
+    }
+
+    static func clipboardBlockReason(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return "Your clipboard has no text to send." }
+        return text.utf8.count > maxClipboardBytes ? "Your clipboard is over 64 KB, too large to send." : nil
+    }
+
+    /// The link to send: http or https, "https://" added to a bare address. nil: not a link the agent takes.
+    static func url(_ typed: String) -> String? {
+        var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return nil }
+        if !text.contains("://") { text = "https://" + text }
+        guard text.utf8.count <= maxURLBytes, let parts = URLComponents(string: text),
+              ["http", "https"].contains(parts.scheme?.lowercased() ?? ""), parts.host?.isEmpty == false else { return nil }
+        return text
+    }
+}

@@ -32,6 +32,8 @@ struct LabAddMachineSheet: View {
                         .accessibilityLabel("Pair \(device.name)")
                         .accessibilityHint("Shows a code on that laptop's screen to type here")
                 }
+                .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 9)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityElement(children: .contain)
             }
             HStack(spacing: 8) {
@@ -39,12 +41,14 @@ struct LabAddMachineSheet: View {
                 Text("Looking on this network\u{2026}").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             HStack {
-                Link("Open the instructions page", destination: LabSetupGuide.instructions).font(.callout)
+                Link(destination: LabSetupGuide.instructions) {
+                    Text("Open the instructions page \u{2197}").font(.callout).foregroundStyle(Brand.link)
+                }
                 Spacer()
-                Button("Done", action: done).keyboardShortcut(.defaultAction)
+                Button("Done", action: done).buttonStyle(.borderedProminent).tint(Brand.buttonFill).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(22).frame(width: 480)
+        .padding(22).frame(width: 560)
         .onAppear { hub.devicesOpened() }
         .sheet(item: $pairing) { device in LabPairSheet(hub: hub, device: device) { pairing = nil } }
     }

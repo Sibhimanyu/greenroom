@@ -36,10 +36,6 @@ enum LabStreamQuality: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// Said under the picker while no session carries the choice. TODO(protocol): delete with the hook in
-    /// `LabMachineWindow.qualityChanged`.
-    static let notSentYet = "Saved for this machine. Not sent to it yet."
-
     // MARK: Kept per machine
 
     static func key(machine id: String) -> String { "labStreamQuality.\(id)" }
@@ -54,7 +50,7 @@ enum LabStreamQuality: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// One of a tester's screens, as the device will report it. `size` is in points, `scale` is pixels per point.
+/// One of a tester's screens, as the device reports it (`LabMachineInfoRules.displays`). `size` is in points, `scale` is pixels per point.
 struct LabDisplayInfo: Identifiable, Equatable {
     var id: UInt32
     var name: String

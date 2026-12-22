@@ -88,7 +88,8 @@ extension LabMediaSink {
 
 enum LabHostCommand: Equatable {
     /// `preview`: a small, slow screen only (the Machines grid). Asked again with the other value, the session restarts.
-    case sessionStart(name: String, preview: Bool = false)
+    /// `fps` and `maxDimension` are what a full session asks for (the machine's Quality); asked again with others, it restarts.
+    case sessionStart(name: String, preview: Bool = false, fps: Int = 30, maxDimension: Int = 1920)
     case sessionStop
     /// The strokes now on the device's overlay, in 0 to 1 device coordinates (the whole set: sending it again is harmless).
     case marks(LabMarkRules.State)

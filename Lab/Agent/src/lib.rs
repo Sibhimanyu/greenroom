@@ -7,6 +7,7 @@ pub mod agent;
 pub mod client;
 pub mod clock;
 pub mod commands;
+pub mod control;
 pub mod config;
 pub mod discovery;
 pub mod framing;

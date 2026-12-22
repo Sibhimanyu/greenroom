@@ -1,0 +1,14 @@
+{
+  "comment": "The 0.1.4 reports, apart from helper_ipc.json because the host's test reads every relay there. Merge once the host reads them.",
+  "from_helper": [
+    {"type":"relay","message":{"type":"command.result","request_id":"r1","name":"power.lock","ok":true}},
+    {"type":"relay","message":{"type":"command.result","request_id":"r2","name":"apps.quit","ok":false,"code":"still_running","reason":"Notes is still running."}},
+    {"type":"relay","message":{"type":"command.result","request_id":"r3","name":"apps.list","ok":true,"apps":[{"bundle_id":"com.apple.Notes","name":"Notes","pid":102,"active":false,"hidden":false,"unsaved":true},{"name":"Tool","pid":103,"active":true,"hidden":false}]}},
+    {"type":"relay","message":{"type":"command.result","request_id":"r4","name":"audio.list_outputs","ok":true,"outputs":[{"id":"uid1","name":"Speakers","current":true}]}},
+    {"type":"relay","message":{"type":"command.result","request_id":"r5","name":"clipboard.get","ok":true,"text":"copied"}},
+    {"type":"relay","message":{"type":"test.progress","request_id":"r11","phase":"prepare","step":"quit_apps","status":"skipped","index":1,"total":3,"reason":"Skipped Notes: unsaved changes","app":"Notes"}},
+    {"type":"relay","message":{"type":"test.progress","request_id":"r11","phase":"prepare","step":"volume","status":"ok","index":2,"total":3}},
+    {"type":"relay","message":{"type":"device.info","model_name":"MacBook Air","model_id":"Mac15,12","chip":"Apple M3","memory_bytes":17179869184,"os_version":"15.2","disk_free_bytes":100000000000,"disk_total_bytes":500000000000,"battery_percent":80,"charging":true,"on_ac":true,"wifi":{"ssid":"Lab","rssi_dbm":-52,"noise_dbm":-91,"tx_rate_mbps":866},"displays":[{"id":1,"width":1440,"height":900,"pixel_width":2880,"pixel_height":1800,"scale":2.0,"main":true,"builtin":true}],"captured_display":1,"screen_locked":false,"on_console":true,"secure_input":false,"appearance":"light","night_shift":false,"keep_awake":false}},
+    {"type":"relay","message":{"type":"device.info"}}
+  ]
+}

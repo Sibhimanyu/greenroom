@@ -114,6 +114,9 @@ pub enum ToHelper {
         fps: Option<u32>,
         max_dimension: Option<u32>,
         agent_clock_us: u64,
+        /// Screen only; see `session.start.preview`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preview: bool,
     },
     #[serde(rename = "capture.stop")]
     CaptureStop {},
@@ -148,6 +151,9 @@ pub enum ToHelper {
     /// nothing is missing.
     #[serde(rename = "setup.show")]
     SetupShow {},
+    /// The control host is gone and no session runs: let go of anything held for it (keep awake).
+    #[serde(rename = "host.gone")]
+    HostGone {},
     /// This Mac's name and whether a host is paired with it, after `service.hello` and on change.
     #[serde(rename = "device.state")]
     DeviceState { name: String, paired: bool },
@@ -193,6 +199,9 @@ pub enum FromHelper {
     /// Which macOS permissions are allowed: sent after `helper.hello` and on every change.
     #[serde(rename = "helper.permissions")]
     Permissions(Permissions),
+    /// The command names this helper can carry out on this Mac (PROTOCOL.md 6.14), after `helper.hello`.
+    #[serde(rename = "helper.controls")]
+    Controls { controls: Vec<String> },
     /// The tester typed a new name for this Mac in the set-up window.
     #[serde(rename = "device.rename")]
     Rename { name: String },

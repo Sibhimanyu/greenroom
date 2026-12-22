@@ -20,9 +20,10 @@ use tokio::task::JoinHandle;
 
 use crate::clock::MonotonicClock;
 use crate::config::{DeviceInfo, StateDir};
+use crate::control::{self, CommandLimiter, PowerRunner};
 use crate::discovery::{self, Advert, Advertisement};
 use crate::framing::{read_frame, write_frame, Frame};
-use crate::protocol::Permissions;
+use crate::protocol::{CommandOutcome, CommandRequest, Permissions, SystemInfo};
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, MediaStream, PairingState, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
@@ -53,6 +54,8 @@ pub struct AgentConfig {
     pub link_silence_limit: Duration,
     /// How this agent replaces itself (`agent.update`); None when it is not the installed service.
     pub updater: Option<Arc<UpdateEnv>>,
+    /// Runs sleep, restart and shut down. None (the default) means the device does not offer them.
+    pub power: Option<PowerRunner>,
 }
 
 impl AgentConfig {
@@ -68,6 +71,7 @@ impl AgentConfig {
             advertise: false,
             link_silence_limit: DEFAULT_LINK_SILENCE,
             updater: None,
+            power: None,
         }
     }
 }
@@ -90,6 +94,9 @@ struct ActiveControl {
     fp: String,
     tx: mpsc::UnboundedSender<Message>,
     kick: Arc<Notify>,
+    host_name: String,
+    /// The interface this connection arrived on and its MAC address.
+    interface: Option<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -97,12 +104,16 @@ struct Session {
     id: String,
     host_fp: String,
     streams: Vec<StreamKind>,
+    /// Screen only, nothing logged, nothing shown to the tester.
+    preview: bool,
 }
 
 struct HelperLink {
     tx: mpsc::UnboundedSender<Frame>,
     capabilities: Capabilities,
     permissions: Option<Permissions>,
+    /// Command names it says it can carry out.
+    controls: Vec<String>,
 }
 
 struct Shared {
@@ -126,6 +137,11 @@ struct Shared {
     last_text: Mutex<HashMap<StreamKind, MediaText>>,
     /// The helper's latest `device.levels`, repeated to a host that connects or starts a session later.
     levels: Mutex<Option<Message>>,
+    /// The helper's latest `device.info`.
+    info: Mutex<Option<SystemInfo>>,
+    limiter: Mutex<CommandLimiter>,
+    /// Take control is on (the helper said `control.started`).
+    taken_control: AtomicBool,
     media: broadcast::Sender<MediaItem>,
     bus: broadcast::Sender<Bus>,
     next_conn: AtomicU64,
@@ -204,6 +220,12 @@ impl LinkWatch {
     }
 }
 
+#[cfg(unix)]
+fn console_is_root() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/dev/console").is_ok_and(|m| m.uid() == 0)
+}
+
 fn log(msg: impl AsRef<str>) {
     eprintln!("[grlab] {}", msg.as_ref());
 }
@@ -277,7 +299,7 @@ impl Shared {
 
     /// `setup.show`, from the host or `grlab setup`: never during a session (the window would be in the recording).
     fn show_setup(&self) -> Result<(), (&'static str, &'static str)> {
-        if self.session.lock().unwrap().is_some() {
+        if self.real_session() {
             return Err(("session_active", "setup cannot show while a session is running"));
         }
         if self.send_to_helper(&ToHelper::SetupShow {}) { Ok(()) } else { Err(("helper_unavailable", "the session helper is not running on this device")) }
@@ -285,6 +307,15 @@ impl Shared {
 
     fn session_id(&self) -> Option<String> {
         self.session.lock().unwrap().as_ref().map(|s| s.id.clone())
+    }
+
+    /// A test session is running (a preview is not one).
+    fn real_session(&self) -> bool {
+        self.session.lock().unwrap().as_ref().is_some_and(|s| !s.preview)
+    }
+
+    fn preview_session(&self) -> bool {
+        self.session.lock().unwrap().as_ref().is_some_and(|s| s.preview)
     }
 
     fn send_to_helper(&self, m: &ToHelper) -> bool {
@@ -348,22 +379,63 @@ impl Shared {
     }
 
     fn status_message(&self) -> Message {
-        Message::Status { helper_connected: self.helper_connected(), session_id: self.session_id(), permissions: self.permissions() }
+        Message::Status { helper_connected: self.helper_connected(), session_id: self.session_id(), permissions: self.permissions(), capabilities: self.capabilities() }
+    }
+
+    /// The command names this device supports now: the helper's, the service's own power commands, and `device.info`.
+    fn capabilities(&self) -> Vec<String> {
+        let mut all = self.helper.lock().unwrap().as_ref().map(|h| h.controls.clone()).unwrap_or_default();
+        if self.cfg.power.is_some() {
+            all.extend(control::SERVICE_COMMANDS.iter().map(|s| s.to_string()));
+        }
+        all.sort();
+        all.dedup();
+        all
+    }
+
+    /// The helper's `device.info` with what only the service knows added.
+    fn device_info(&self) -> Message {
+        let mut info = self.info.lock().unwrap().clone().unwrap_or_default();
+        if let Some(c) = self.control.lock().unwrap().as_ref() {
+            info.controller = Some(c.host_name.clone());
+            if let Some((name, mac)) = &c.interface {
+                info.interface = Some(name.clone());
+                info.mac = Some(mac.clone());
+            }
+        }
+        info.control_active = Some(self.taken_control.load(Ordering::SeqCst));
+        // The console belongs to root while nobody is logged in (only then is there no helper to ask).
+        info.at_login_window = Some(!self.helper_connected() && console_is_root());
+        Message::DeviceInfo(Box::new(info))
+    }
+
+    fn set_taken_control(&self, on: bool) {
+        if self.taken_control.swap(on, Ordering::SeqCst) != on {
+            self.send_to_host(self.device_info());
+        }
     }
 
     /// Ends the running session: capture off, media connections closed. Returns its id.
     fn end_session(&self, reason: EndReason) -> Option<String> {
+        let id = self.stop_session()?;
+        self.send_to_host(Message::SessionStopped { session_id: id.clone(), reason });
+        Some(id)
+    }
+
+    /// `end_session` without telling the host.
+    fn stop_session(&self) -> Option<String> {
         let sess = self.session.lock().unwrap().take()?;
         self.watch.lock().unwrap().session_ended();
+        self.taken_control.store(false, Ordering::SeqCst);
         self.send_to_helper(&ToHelper::CaptureStop {});
         self.last_text.lock().unwrap().clear();
         let _ = self.bus.send(Bus::SessionEnded);
-        self.send_to_host(Message::SessionStopped { session_id: sess.id.clone(), reason });
         Some(sess.id)
     }
 
-    fn start_capture_message(&self, id: &str, screen: bool, camera: bool, mic: bool, fps: Option<u32>, max_dimension: Option<u32>) -> ToHelper {
-        ToHelper::CaptureStart { session_id: id.to_string(), screen, camera, mic, fps, max_dimension, agent_clock_us: self.clock.now_us() }
+    #[allow(clippy::too_many_arguments)]
+    fn start_capture_message(&self, id: &str, screen: bool, camera: bool, mic: bool, fps: Option<u32>, max_dimension: Option<u32>, preview: bool) -> ToHelper {
+        ToHelper::CaptureStart { session_id: id.to_string(), screen, camera, mic, fps, max_dimension, agent_clock_us: self.clock.now_us(), preview }
     }
 }
 
@@ -465,6 +537,9 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         pair_request: Mutex::new(PairRequestState::default()),
         last_text: Mutex::new(HashMap::new()),
         levels: Mutex::new(None),
+        info: Mutex::new(None),
+        limiter: Mutex::new(CommandLimiter::default()),
+        taken_control: AtomicBool::new(false),
         media,
         bus,
         next_conn: AtomicU64::new(1),
@@ -609,7 +684,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
         return Ok(());
     }
     match kind {
-        StreamKind::Control => handle_control(shared, stream, fp).await,
+        StreamKind::Control => handle_control(shared, stream, fp, card_text(&host_name)).await,
         StreamKind::Talk => handle_talk(shared, stream, fp, session_id).await,
         StreamKind::Screen | StreamKind::Camera | StreamKind::Mic => handle_media_out(shared, stream, fp, kind, session_id).await,
         StreamKind::Pair => unreachable!(),
@@ -819,28 +894,30 @@ async fn pair_exchange(shared: &Shared, stream: &mut Tls, code: &str, observed_h
 
 // ---- control ----
 
-async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<()> {
+async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name: String) -> Result<()> {
+    let interface = stream.get_ref().0.local_addr().ok().and_then(|a| control::interface_of(a.ip()));
     let conn_id = shared.next_conn.fetch_add(1, Ordering::Relaxed);
     let (mut rd, mut wr) = tokio::io::split(stream);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
     let kick = Arc::new(Notify::new());
 
     // One active control connection: the same host replaces its old one, another host is turned away.
-    let busy = {
+    let holder = {
         let mut c = shared.control.lock().unwrap();
         match c.as_ref() {
-            Some(old) if old.fp != fp => true,
+            Some(old) if old.fp != fp => Some(old.host_name.clone()),
             other => {
                 if let Some(old) = other {
                     old.kick.notify_one();
                 }
-                *c = Some(ActiveControl { conn_id, fp: fp.clone(), tx: out_tx.clone(), kick: kick.clone() });
-                false
+                *c = Some(ActiveControl { conn_id, fp: fp.clone(), tx: out_tx.clone(), kick: kick.clone(), host_name, interface });
+                None
             }
         }
     };
-    if busy {
-        send_msg(&mut wr, &Message::error("busy", "another host is controlling this device", true)).await.ok();
+    if let Some(holder) = holder {
+        let busy = Message::Error { code: "busy".into(), message: "another host is controlling this device".into(), fatal: true, holder: Some(holder) };
+        send_msg(&mut wr, &busy).await.ok();
         return Ok(());
     }
     shared.watch.lock().unwrap().link_restored(&fp);
@@ -880,6 +957,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         session_id: shared.session_id(),
         clock_us: shared.clock.now_us(),
         permissions: shared.permissions(),
+        capabilities: shared.capabilities(),
     };
     let mut result: Result<()> = send_msg(&mut wr, &hello).await.map_err(Into::into);
     if result.is_ok() {
@@ -896,6 +974,9 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         if let Some(levels) = shared.levels() {
             result = send_msg(&mut wr, &levels).await.map_err(Into::into);
         }
+    }
+    if result.is_ok() {
+        result = send_msg(&mut wr, &shared.device_info()).await.map_err(Into::into);
     }
     let mut last_rx_ms = shared.now_ms();
     let mut silent = false;
@@ -952,6 +1033,14 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         // A silent link was lost when it went quiet, not when we noticed.
         let lost_at = if silent { last_rx_ms } else { shared.now_ms() };
         shared.watch.lock().unwrap().link_lost(lost_at);
+        // A preview has nobody to show it to: it ends now. With a session running, the 10 s rule decides; without one
+        // nothing should stay held for a host that left.
+        if shared.preview_session() {
+            shared.stop_session();
+        }
+        if shared.session_id().is_none() {
+            shared.send_to_helper(&ToHelper::HostGone {});
+        }
     }
     result
 }
@@ -968,15 +1057,20 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
             }];
         }
     };
+    // Commands answer with `command.result`, so the host can match a refusal to what it asked for.
+    let msg = match msg {
+        Message::Command(req) => return run_command(shared, *req),
+        other => other,
+    };
     if let Err(why) = msg.validate() {
         return vec![Message::error("invalid", &why, false)];
     }
     match msg {
         Message::ClockPing { id, t1 } => vec![Message::ClockPong { id, t1, t2, t3: shared.clock.now_us() }],
         Message::ClockPong { .. } => vec![],
-        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension } => {
-            let mut replies = start_session(shared, session_id, screen, camera, mic, fps, max_dimension);
-            if matches!(replies.first(), Some(Message::SessionStarted { .. })) {
+        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension, preview } => {
+            let mut replies = start_session(shared, session_id, screen, camera, mic, fps, max_dimension, preview);
+            if matches!(replies.last(), Some(Message::SessionStarted { .. })) {
                 replies.extend(shared.levels());
             }
             replies
@@ -995,7 +1089,11 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
             }
         }
         Message::AgentUpdate { version, url, sha256 } => start_update(shared, update::Request { version, url, sha256 }),
-        Message::ControlStart { .. } | Message::ControlEnd { .. } | Message::TalkOn {} | Message::TalkOff {} => forward_to_helper(shared, msg),
+        Message::ControlEnd { .. } => {
+            shared.set_taken_control(false);
+            forward_to_helper(shared, msg)
+        }
+        Message::ControlStart { .. } | Message::TalkOn {} | Message::TalkOff {} => forward_to_helper(shared, msg),
         // Identify needs the helper's overlay, not a session: it is how the observer finds which laptop is which before one starts.
         Message::Identify { tester_label } => {
             let sent = shared.send_to_helper(&ToHelper::Identify { device_name: card_text(&shared.device_name()), tester_label: card_text(&tester_label) });
@@ -1010,6 +1108,63 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
     }
 }
 
+/// `command`: check it, then run it here (power) or pass it to the helper. A refusal is answered at once; otherwise
+/// whoever does the work answers. Command text and clipboard contents are never logged.
+fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
+    if !control::request_id_ok(&req.request_id) {
+        return vec![Message::error("invalid", "request_id must be 1 to 64 characters", false)];
+    }
+    let name = req.name.as_str();
+    let no = |code: &str, why: &str| vec![CommandOutcome::failed(&req, code, why)];
+    if !control::COMMANDS.contains(&name) {
+        return no("unsupported", "This agent does not know that command.");
+    }
+    if let Err(why) = control::check_args(&req) {
+        return no("invalid", &why);
+    }
+    let destructive = control::DESTRUCTIVE.contains(&name);
+    if destructive && !req.confirm.as_deref().is_some_and(control::confirm_ok) {
+        return no("confirm_required", "This needs a confirm token of 8 to 128 characters.");
+    }
+    if control::SESSION_ONLY.contains(&name) && !shared.real_session() {
+        return no("no_session", "Start a session first.");
+    }
+    let service = control::SERVICE_COMMANDS.contains(&name);
+    if !service && !shared.helper_connected() {
+        return no("helper_unavailable", "The session helper is not running on this device.");
+    }
+    if !shared.capabilities().iter().any(|c| c == name) {
+        return no("unsupported", "This device cannot do that.");
+    }
+    {
+        let mut limiter = shared.limiter.lock().unwrap();
+        if !limiter.allow(name, shared.now_ms()) {
+            return no("rate_limited", "Too many requests. Try again in a few seconds.");
+        }
+        if destructive && !limiter.use_confirm(req.confirm.as_deref().unwrap_or_default()) {
+            return no("confirm_reused", "That confirmation was already used.");
+        }
+    }
+    log(format!("command {name}"));
+    if service {
+        let (Some(runner), Some(command)) = (shared.cfg.power.clone(), control::power_command(name)) else {
+            return no("unsupported", "This device cannot do that.");
+        };
+        let shared = shared.clone();
+        tokio::task::spawn_blocking(move || {
+            let ran = runner.0.lock().unwrap().run(&command);
+            let reply = match ran {
+                Ok(o) if o.success => Message::CommandResult(Box::new(CommandOutcome { request_id: req.request_id, name: req.name, ok: true, ..Default::default() })),
+                _ => CommandOutcome::failed(&req, "failed", "The system refused the request."),
+            };
+            shared.send_to_host(reply);
+        });
+        return vec![];
+    }
+    let failed = CommandOutcome::failed(&req, "helper_unavailable", "The session helper is not running on this device.");
+    if shared.send_to_helper(&ToHelper::Forward { message: Message::Command(Box::new(req)) }) { vec![] } else { vec![failed] }
+}
+
 /// `agent.update`: refuse at once what can be refused, else run the update on its own thread and report each step.
 /// (Only a paired host reaches the control stream.)
 fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
@@ -1021,6 +1176,10 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
     let env = shared.cfg.updater.clone();
     if let Err(why) = env.as_ref().map_or_else(|| update::check_release(&req), |e| e.check(&req)) {
         return refuse(why);
+    }
+    // A preview never stands in the way of an update.
+    if env.is_some() && shared.preview_session() {
+        shared.end_session(EndReason::Replaced);
     }
     {
         let session = shared.session.lock().unwrap();
@@ -1058,8 +1217,13 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
 }
 
 fn forward_to_helper(shared: &Arc<Shared>, m: Message) -> Vec<Message> {
-    if shared.session.lock().unwrap().is_none() {
-        return vec![Message::error("no_session", "start a session first", false)];
+    match shared.session.lock().unwrap().as_ref() {
+        None => return vec![Message::error("no_session", "start a session first", false)],
+        // In a preview nothing is drawn on, asked of or typed into the tester's Mac; talking to them is allowed.
+        Some(s) if s.preview && !matches!(m, Message::TalkOn {} | Message::TalkOff {} | Message::ControlEnd { .. }) => {
+            return vec![Message::error("no_session", "a preview is not a session: start a session first", false)];
+        }
+        Some(_) => {}
     }
     if !shared.send_to_helper(&ToHelper::Forward { message: m }) {
         return vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)];
@@ -1076,19 +1240,44 @@ fn start_session(
     mic: bool,
     fps: Option<u32>,
     max_dimension: Option<u32>,
+    preview: bool,
 ) -> Vec<Message> {
     let host_fp = match shared.control.lock().unwrap().as_ref() {
         Some(c) => c.fp.clone(),
         None => return vec![],
     };
-    if let Some(cur) = shared.session.lock().unwrap().as_ref() {
-        if cur.id == id {
-            return vec![Message::SessionStarted { session_id: id, streams: cur.streams.clone(), t_agent_us: shared.clock.now_us() }];
+    let running = shared.session.lock().unwrap().as_ref().map(|c| (c.id.clone(), c.preview, c.streams.clone()));
+    let mut replaces = false;
+    if let Some((cur, cur_preview, streams)) = running {
+        if cur == id && cur_preview == preview {
+            return vec![Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() }];
         }
-        return vec![Message::error("session_active", "another session is running on this device", false)];
+        // Only a preview gives way, and only to a real session or to another preview.
+        if !cur_preview {
+            return vec![Message::error("session_active", "another session is running on this device", false)];
+        }
+        replaces = true;
     }
     if !shared.helper_connected() {
         return vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)];
+    }
+    // An older helper would ignore the flag and log input, so it never gets a preview.
+    if preview && !shared.capabilities().iter().any(|c| c == "preview") {
+        return vec![Message::error("unsupported", "this device cannot show a preview", false)];
+    }
+    let (screen, camera, mic, fps, max_dimension) = if preview {
+        let fps = fps.unwrap_or(control::PREVIEW_DEFAULT_FPS).clamp(1, control::PREVIEW_MAX_FPS);
+        let side = max_dimension.unwrap_or(control::PREVIEW_DEFAULT_DIMENSION).min(control::PREVIEW_MAX_DIMENSION);
+        (true, false, false, Some(fps), Some(side))
+    } else {
+        (screen, camera, mic, fps, max_dimension)
+    };
+    // The old preview goes first, and the host hears it before `session.started`.
+    let mut replies = Vec::new();
+    if replaces {
+        if let Some(old) = shared.stop_session() {
+            replies.push(Message::SessionStopped { session_id: old, reason: EndReason::Replaced });
+        }
     }
     // Held until the session is stored, so an update cannot slip in between.
     let mut session = shared.session.lock().unwrap();
@@ -1108,11 +1297,12 @@ fn start_session(
     streams.push(StreamKind::Talk);
 
     shared.watch.lock().unwrap().session_started(&host_fp);
-    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone() });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview });
     drop(session);
-    shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension));
+    shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension, preview));
 
-    vec![Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() }]
+    replies.push(Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() });
+    replies
 }
 
 // ---- media out, talk in ----
@@ -1267,7 +1457,9 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
     });
     // A newer helper replaces the old one; remember which one this is so a late exit does not unregister its successor.
     let my_tx = tx.clone();
-    *shared.helper.lock().unwrap() = Some(HelperLink { tx, capabilities: Capabilities::default(), permissions: None });
+    *shared.helper.lock().unwrap() = Some(HelperLink { tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new() });
+    shared.info.lock().unwrap().take();
+    shared.taken_control.store(false, Ordering::SeqCst);
     shared.levels.lock().unwrap().take(); // the new helper says its own
     my_tx.send(Frame::Text(ToHelper::ServiceHello { v: helper_ipc::IPC_VERSION }.to_json()))?;
     shared.send_to_host(Message::DeviceConnected { device: "helper".into(), detail: None });
@@ -1275,9 +1467,13 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
 
     // A helper that comes back mid-session picks the capture up again. It is told about this Mac after the capture
     // message, so its set-up window never opens over a running session.
+    // A preview is not resumed: it ends, and the host asks again once this helper has said it can.
+    if shared.preview_session() {
+        shared.end_session(EndReason::HelperLost);
+    }
     if let Some(s) = shared.session.lock().unwrap().clone() {
         let (screen, camera, mic) = (s.streams.contains(&StreamKind::Screen), s.streams.contains(&StreamKind::Camera), s.streams.contains(&StreamKind::Mic));
-        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None));
+        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None, false));
     }
     shared.send_device_state();
 
@@ -1310,6 +1506,9 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
         }
         shared.send_to_host(Message::DeviceLost { device: "helper".into(), reason: "the session helper disconnected".into() });
         shared.send_to_host(shared.status_message());
+        shared.info.lock().unwrap().take();
+        shared.taken_control.store(false, Ordering::SeqCst);
+        shared.send_to_host(shared.device_info());
     }
     result
 }
@@ -1350,8 +1549,32 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
             Err(e) => log(format!("bad levels from the helper: {e}")),
         },
+        FromHelper::Controls { controls } => {
+            // Only names we know: the helper cannot add to what a host may ask for.
+            let known: Vec<String> = controls
+                .into_iter()
+                .filter(|c| (control::COMMANDS.contains(&c.as_str()) || control::FEATURES.contains(&c.as_str())) && !control::SERVICE_COMMANDS.contains(&c.as_str()))
+                .collect();
+            if let Some(h) = shared.helper.lock().unwrap().as_mut() {
+                h.controls = known;
+            }
+            shared.send_to_host(shared.status_message());
+        }
+        FromHelper::Relay { message: Message::DeviceInfo(info) } => {
+            *shared.info.lock().unwrap() = Some(*info);
+            shared.send_to_host(shared.device_info());
+        }
         FromHelper::Relay { message } => {
-            if matches!(message, Message::InputEvent { .. } | Message::GazeCalibrated { .. } | Message::GazeSkipped { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
+            // Input reaches a host only inside a real session: never during a preview, whatever the helper does.
+            if matches!(message, Message::InputEvent { .. } | Message::ControlStarted { .. }) && shared.preview_session() {
+                return;
+            }
+            match &message {
+                Message::ControlStarted { .. } => shared.set_taken_control(true),
+                Message::ControlDenied { .. } => shared.set_taken_control(false),
+                _ => {}
+            }
+            if matches!(message, Message::CommandResult(_) | Message::TestProgress(_) | Message::InputEvent { .. } | Message::GazeCalibrated { .. } | Message::GazeSkipped { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
                 shared.send_to_host(message);
             }
         }

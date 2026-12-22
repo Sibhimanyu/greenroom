@@ -60,7 +60,51 @@ async fn swift_helper_selftest_against_the_real_agent() {
     let dimmer = levels(0.25, true, 0.6);
     c.recv_until(|m| (*m == dimmer).then_some(())).await.unwrap();
 
-    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(640) }).await.unwrap();
+    // Machine controls against the synthetic machine: what it can do, one command, then prepare for test step by step.
+    let run = |id: &str, name: &str| CommandRequest { request_id: id.into(), name: name.into(), ..Default::default() };
+    c.send(&Message::Command(Box::new(run("r1", "apps.list")))).await.unwrap();
+    let apps = c.recv_until(|m| if let Message::CommandResult(o) = m { (o.request_id == "r1").then(|| (o.ok, o.apps.clone())) } else { None }).await.unwrap();
+    assert!(apps.0, "the helper has said what it can do by now");
+    assert_eq!(apps.1.unwrap().iter().map(|a| (a.name.as_str(), a.unsaved)).collect::<Vec<_>>(), [("Safari", Some(false)), ("Notes", Some(true))]);
+    let preset = Preset { quit_apps: true, skip_unsaved: true, volume: Some(0.25), open_url: Some("https://example.com".into()), ..Default::default() };
+    c.send(&Message::Command(Box::new(CommandRequest { preset: Some(preset), ..run("r2", "test.prepare") }))).await.unwrap();
+    let mut steps = vec![];
+    let ready = c
+        .recv_until(|m| match m {
+            Message::TestProgress(p) => {
+                steps.push((p.step.clone(), p.status.clone()));
+                None
+            }
+            Message::CommandResult(o) if o.request_id == "r2" => Some(o.ok),
+            _ => None,
+        })
+        .await
+        .unwrap();
+    assert!(ready);
+    let want = [("quit_apps", "ok"), ("quit_apps", "skipped"), ("volume", "ok"), ("open_url", "ok")];
+    assert_eq!(steps, want.map(|(a, b)| (a.to_string(), b.to_string())));
+
+    // A preview from the real helper: small screen pictures, and the scripted tester click is never logged.
+    c.send(&Message::SessionStart { session_id: "p1".into(), screen: true, camera: false, mic: false, fps: Some(3), max_dimension: Some(320), preview: true }).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::SessionStarted { session_id, .. } if session_id == "p1").then_some(())).await.unwrap();
+    let mut glance = Connection::connect(agent.local_addr, &h, Some(&peer.fingerprint), StreamKind::Screen, Some("p1")).await.unwrap();
+    while let Frame::Text(t) = glance.recv_frame().await.unwrap().expect("preview screen open") {
+        if let Some(MediaText::Config { width, height, .. }) = MediaText::from_json(&t) {
+            assert_eq!((width, height), (320, 200));
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(800)).await;     // the synthetic input log would have clicked by now
+    c.send(&Message::SessionStop { session_id: "p1".into() }).await.unwrap();
+    let mut logged = false;
+    c.recv_until(|m| {
+        logged |= matches!(m, Message::InputEvent { .. });
+        matches!(m, Message::SessionStopped { .. }).then_some(())
+    })
+    .await
+    .unwrap();
+    assert!(!logged, "no input during a preview");
+
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(640), preview: false }).await.unwrap();
     let (started_at, streams) = c.recv_until(|m| if let Message::SessionStarted { t_agent_us, streams, .. } = m { Some((*t_agent_us, streams.clone())) } else { None }).await.unwrap();
     assert!(streams.contains(&StreamKind::Screen) && streams.contains(&StreamKind::Mic));
 

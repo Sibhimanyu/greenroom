@@ -156,6 +156,9 @@ pub enum Message {
         /// Absent until the helper has said (or when it is not running).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permissions: Option<Permissions>,
+        /// The command names this device supports (PROTOCOL.md 6.14). Empty until the helper has said.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        capabilities: Vec<String>,
     },
     #[serde(rename = "error")]
     Error {
@@ -163,6 +166,9 @@ pub enum Message {
         message: String,
         #[serde(default)]
         fatal: bool,
+        /// With `busy`: the name of the host that holds the device.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holder: Option<String>,
     },
     #[serde(rename = "status")]
     Status {
@@ -171,6 +177,8 @@ pub enum Message {
         session_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permissions: Option<Permissions>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        capabilities: Vec<String>,
     },
 
     // ---- setup (PROTOCOL.md 6.12) ----
@@ -255,6 +263,10 @@ pub enum Message {
         /// Longest side in pixels the helper should encode the screen at.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_dimension: Option<u32>,
+        /// A glance at the screen, not a test: low rate and size, no camera, microphone, input log or anything on the
+        /// tester's screen. Needs the `preview` capability. A real session replaces it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preview: bool,
     },
     #[serde(rename = "session.started")]
     SessionStarted {
@@ -397,6 +409,249 @@ pub enum Message {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         brightness: Option<f64>,
     },
+
+    // ---- machine controls and system information (PROTOCOL.md 6.14 to 6.17) ----
+    /// Host to agent (to helper): do one thing on the device. Answered by `command.result` with the same `request_id`.
+    #[serde(rename = "command")]
+    Command(Box<CommandRequest>),
+    #[serde(rename = "command.result")]
+    CommandResult(Box<CommandOutcome>),
+    /// Helper to agent to host: one step of `test.prepare` / `test.finish`.
+    #[serde(rename = "test.progress")]
+    TestProgress(Box<StepProgress>),
+    /// Agent to host: what the device is and how it is doing. Every field is optional.
+    #[serde(rename = "device.info")]
+    DeviceInfo(Box<SystemInfo>),
+}
+
+/// The body of `command`. Only `request_id` and `name` are always there; `control::check_args` says what each name needs.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct CommandRequest {
+    pub request_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// An audio output id (`audio.list_outputs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The host's token saying the person confirmed (restart, shut down, log out).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<Preset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<AfterTest>,
+}
+
+/// `test.prepare`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Preset {
+    #[serde(default)]
+    pub quit_apps: bool,
+    #[serde(default = "yes")]
+    pub skip_unsaved: bool,
+    /// Bundle ids that `quit_apps` leaves running.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<String>,
+    #[serde(default)]
+    pub dnd: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<f64>,
+    #[serde(default)]
+    pub hide_desktop_icons: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_url: Option<String>,
+    #[serde(default)]
+    pub keep_awake: bool,
+    #[serde(default)]
+    pub empty_downloads: bool,
+}
+
+/// `test.finish`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct AfterTest {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quit_apps: Vec<String>,
+    #[serde(default)]
+    pub dnd_off: bool,
+    #[serde(default)]
+    pub release_keep_awake: bool,
+    #[serde(default)]
+    pub show_desktop_icons: bool,
+}
+
+/// The body of `command.result`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct CommandOutcome {
+    pub request_id: String,
+    pub name: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// A sentence for the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apps: Option<Vec<AppInfo>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outputs: Option<Vec<AudioOutput>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+impl CommandOutcome {
+    pub fn failed(req: &CommandRequest, code: &str, reason: &str) -> Message {
+        Message::CommandResult(Box::new(CommandOutcome {
+            request_id: req.request_id.clone(),
+            name: req.name.clone(),
+            ok: false,
+            code: Some(code.into()),
+            reason: Some(reason.into()),
+            ..Default::default()
+        }))
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AppInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_id: Option<String>,
+    pub name: String,
+    pub pid: i32,
+    pub active: bool,
+    pub hidden: bool,
+    /// Has unsaved changes. Absent: not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AudioOutput {
+    pub id: String,
+    pub name: String,
+    pub current: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct StepProgress {
+    pub request_id: String,
+    /// `prepare` or `finish`.
+    pub phase: String,
+    pub step: String,
+    /// `ok`, `skipped` or `failed`.
+    pub status: String,
+    /// 1-based, of `total` steps.
+    pub index: u32,
+    pub total: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The app this line is about (`quit_apps`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct DisplayInfo {
+    pub id: u32,
+    /// Points.
+    pub width: u32,
+    pub height: u32,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    pub scale: f64,
+    pub main: bool,
+    pub builtin: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct WifiInfo {
+    /// Only when macOS lets the helper read it (it needs Location).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rssi_dbm: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_dbm: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_rate_mbps: Option<u32>,
+}
+
+/// `device.info`. The last block is filled in by the service, the rest by the helper.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct SystemInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_free_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_total_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_percent: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charging: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_ac: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wifi: Option<WifiInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub displays: Option<Vec<DisplayInfo>>,
+    /// The display the screen stream shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_display: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_locked: Option<bool>,
+    /// False: another user's session is in front (fast user switching).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_console: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secure_input: Option<bool>,
+    /// `dark` or `light`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub night_shift: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_awake: Option<bool>,
+    /// The default input device's volume, 0...1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_volume: Option<f64>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_login_window: Option<bool>,
+    /// The name of the host holding the control connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller: Option<String>,
+    /// Take control is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_active: Option<bool>,
 }
 
 fn yes() -> bool {
@@ -416,7 +671,7 @@ impl Message {
     }
 
     pub fn error(code: &str, message: &str, fatal: bool) -> Message {
-        Message::Error { code: code.into(), message: message.into(), fatal }
+        Message::Error { code: code.into(), message: message.into(), fatal, holder: None }
     }
 
     /// Marks and take-control messages the service forwards to the session helper untouched.
@@ -603,7 +858,7 @@ mod tests {
         assert_eq!(Message::SetupShow {}.to_json(), r#"{"type":"setup.show"}"#);
         assert!(!Message::SetupShow {}.is_helper_bound(), "it goes to the helper as its own message");
         let p = Permissions { screen: false, camera: true, mic: true, accessibility: false, input: false };
-        let m = Message::Status { helper_connected: true, session_id: None, permissions: Some(p) };
+        let m = Message::Status { helper_connected: true, session_id: None, permissions: Some(p), capabilities: vec![] };
         assert_eq!(m.to_json(), r#"{"type":"status","helper_connected":true,"permissions":{"screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}}"#);
         assert_eq!(Message::from_json(&m.to_json()).unwrap(), m);
         let old = Message::from_json(r#"{"type":"status","helper_connected":true}"#).unwrap();
@@ -647,6 +902,22 @@ mod tests {
             assert!(Message::DeviceSetBrightness { level: bad }.validate().is_err(), "{bad}");
             assert!(Message::DeviceLevels { volume: None, muted: None, brightness: Some(bad) }.validate().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn commands_results_and_info_have_the_documented_shape() {
+        let m = Message::from_json(r#"{"type":"command","request_id":"r1","name":"power.restart","confirm":"abcdefgh"}"#).unwrap();
+        let Message::Command(r) = &m else { panic!("{m:?}") };
+        assert_eq!((r.name.as_str(), r.confirm.as_deref()), ("power.restart", Some("abcdefgh")));
+        assert_eq!(m.to_json(), r#"{"type":"command","request_id":"r1","name":"power.restart","confirm":"abcdefgh"}"#);
+        let p = Message::from_json(r#"{"type":"command","request_id":"r2","name":"test.prepare","preset":{"quit_apps":true}}"#).unwrap();
+        let Message::Command(r) = &p else { panic!() };
+        assert!(r.preset.as_ref().unwrap().skip_unsaved, "unsaved apps are skipped unless the host says otherwise");
+        let f = CommandOutcome::failed(r, "busy", "Already preparing.");
+        assert_eq!(f.to_json(), r#"{"type":"command.result","request_id":"r2","name":"test.prepare","ok":false,"code":"busy","reason":"Already preparing."}"#);
+        let i = Message::DeviceInfo(Box::new(SystemInfo { battery_percent: Some(80), mac: Some("aa:bb:cc:dd:ee:ff".into()), ..Default::default() }));
+        assert_eq!(i.to_json(), r#"{"type":"device.info","battery_percent":80,"mac":"aa:bb:cc:dd:ee:ff"}"#);
+        assert_eq!(Message::from_json(&i.to_json()).unwrap(), i);
     }
 
     #[test]

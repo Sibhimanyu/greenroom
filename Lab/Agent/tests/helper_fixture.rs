@@ -25,8 +25,9 @@ fn service_to_helper_messages_roundtrip() {
 #[test]
 fn helper_to_service_messages_roundtrip() {
     let f = fixture();
-    let items = f["from_helper"].as_array().unwrap();
-    assert!(items.len() >= 15);
+    let controls: Value = serde_json::from_str(include_str!("fixtures/helper_ipc_controls.json")).unwrap();
+    let items: Vec<&Value> = f["from_helper"].as_array().unwrap().iter().chain(controls["from_helper"].as_array().unwrap()).collect();
+    assert!(items.len() >= 25);
     for v in items {
         let m = FromHelper::from_json(&v.to_string()).unwrap_or_else(|e| panic!("{v}: {e}"));
         assert_eq!(&serde_json::from_str::<Value>(&m.to_json()).unwrap(), v, "from_helper changed in a round trip: {v}");

@@ -9,6 +9,8 @@ use std::time::Duration;
 use labagent::agent::{self, AgentConfig, RunningAgent};
 use labagent::client::{self, Connection, HostIdentity, PairError};
 use labagent::clock::MonotonicClock;
+use labagent::commands::RecordingRunner;
+use labagent::control::PowerRunner;
 use labagent::config::StateDir;
 use labagent::framing::{read_frame, write_frame, Frame};
 use labagent::helper_ipc::{self, Capabilities, FromHelper, MediaStream};
@@ -28,9 +30,15 @@ struct Lab {
 }
 
 async fn lab() -> Lab {
+    lab_with(None).await
+}
+
+/// `power`: what runs sleep, restart and shut down (only ever a recorder here).
+async fn lab_with(power: Option<PowerRunner>) -> Lab {
     let dir = tempfile::tempdir().unwrap();
     let state = StateDir::new(dir.path());
-    let cfg = AgentConfig::loopback(state.clone());
+    let mut cfg = AgentConfig::loopback(state.clone());
+    cfg.power = power;
     let (admin, helper_sock) = (cfg.admin_socket.clone(), cfg.helper_socket.clone());
     let agent = agent::start(cfg).await.unwrap();
     let addr = agent.local_addr;
@@ -155,7 +163,7 @@ async fn pairing_then_mutual_tls_hello_clock_marks_and_media() {
         mic: true,
         fps: Some(30),
         max_dimension: None,
-    })
+   preview: false, })
     .await
     .unwrap();
     let streams = c.recv_until(|m| if let Message::SessionStarted { streams, .. } = m { Some(streams.clone()) } else { None }).await.unwrap();
@@ -353,7 +361,7 @@ async fn only_one_host_controls_a_device_and_a_session_needs_a_helper() {
     }
 
     // No helper yet: a session cannot start.
-    ca.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None }).await.unwrap();
+    ca.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, preview: false }).await.unwrap();
     let code = ca.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
     assert_eq!(code, "helper_unavailable");
     // Marks outside a session are refused too.
@@ -608,7 +616,7 @@ async fn the_set_up_window_hears_the_name_and_pairing_and_reports_permissions_to
     assert!(got.is_ok());
 
     // Never during a session.
-    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None }).await.unwrap();
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false }).await.unwrap();
     c.send(&Message::SetupShow {}).await.unwrap();
     let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
     assert_eq!(code, "session_active");
@@ -634,7 +642,7 @@ async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the
     // A change reaches the connected host.
     let louder = Message::DeviceLevels { volume: Some(0.75), muted: Some(true), brightness: Some(0.25) };
     helper.send(Frame::Text(FromHelper::Relay { message: louder.clone() }.to_json())).await;
-    assert_eq!(c.recv().await.unwrap(), Some(louder.clone()));
+    c.recv_until(|m| (*m == louder).then_some(())).await.unwrap();
 
     // Sets go to the helper with no session; out of range never does.
     for bad in [Message::DeviceSetVolume { level: 1.5, muted: false }, Message::DeviceSetBrightness { level: -0.1 }] {
@@ -653,9 +661,9 @@ async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the
     assert_eq!(code, "unknown_type");
 
     // Repeated after session.started.
-    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None }).await.unwrap();
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false }).await.unwrap();
     c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
-    assert_eq!(c.recv().await.unwrap(), Some(louder.clone()));
+    c.recv_until(|m| (*m == louder).then_some(())).await.unwrap();
 
     // The helper goes: the host is told there are no levels, and a set is refused.
     drop(helper);
@@ -676,7 +684,7 @@ async fn after_a_session_stops_and_the_link_drops_the_same_host_connects_and_sta
     for (round, id) in ["s1", "s2", "s3"].into_iter().enumerate() {
         let mut c = control(&l, &h, &peer.fingerprint).await;
         assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { session_id: None, .. })), "round {round}");
-        c.send(&Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None }).await.unwrap();
+        c.send(&Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false }).await.unwrap();
         c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
         c.send(&Message::SessionStop { session_id: id.into() }).await.unwrap();
         c.recv_until(|m| matches!(m, Message::SessionStopped { .. }).then_some(())).await.unwrap();
@@ -686,5 +694,222 @@ async fn after_a_session_stops_and_the_link_drops_the_same_host_connects_and_sta
             std::mem::forget(c);
         }
     }
+    l.agent.shutdown().await;
+}
+
+// ---- machine controls (PROTOCOL.md 6.14 to 6.17) ----
+
+fn command(id: &str, name: &str) -> CommandRequest {
+    CommandRequest { request_id: id.into(), name: name.into(), ..Default::default() }
+}
+
+async fn send_command(c: &mut Connection, r: CommandRequest) {
+    c.send(&Message::Command(Box::new(r))).await.unwrap();
+}
+
+async fn outcome(c: &mut Connection, id: &str) -> CommandOutcome {
+    c.recv_until(|m| match m {
+        Message::CommandResult(o) if o.request_id == id => Some((**o).clone()),
+        _ => None,
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn commands_are_checked_forwarded_and_answered() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+
+    // Nothing is offered until the helper says what it can do; unknown names it claims are dropped.
+    send_command(&mut c, command("0", "power.lock")).await;
+    assert_eq!(outcome(&mut c, "0").await.code.as_deref(), Some("unsupported"));
+    let claims = ["power.lock", "power.log_out", "power.restart", "apps.list", "clipboard.get", "rm.rf"].map(String::from).to_vec();
+    helper.send(Frame::Text(FromHelper::Controls { controls: claims }.to_json())).await;
+    let caps = c.recv_until(|m| match m {
+        Message::Status { capabilities, .. } if !capabilities.is_empty() => Some(capabilities.clone()),
+        _ => None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(caps, ["apps.list", "clipboard.get", "power.lock", "power.log_out"], "no rm.rf, and restart is the service's own");
+
+    send_command(&mut c, command("1", "power.lock")).await;
+    let forwarded = helper.next_text_matching("power.lock").await;
+    assert!(forwarded.contains(r#""type":"forward""#) && forwarded.contains(r#""request_id":"1""#), "{forwarded}");
+    let done = Message::CommandResult(Box::new(CommandOutcome { request_id: "1".into(), name: "power.lock".into(), ok: true, ..Default::default() }));
+    helper.send(Frame::Text(FromHelper::Relay { message: done }.to_json())).await;
+    assert!(outcome(&mut c, "1").await.ok);
+
+    for (id, request, code) in [
+        ("2", command("2", "power.lock"), "rate_limited"),
+        ("3", command("3", "power.log_out"), "confirm_required"),
+        ("4", command("4", "clipboard.get"), "no_session"),
+        ("5", command("5", "power.restart"), "confirm_required"),
+        ("6", CommandRequest { confirm: Some("token-000001".into()), ..command("6", "power.restart") }, "unsupported"),
+        ("7", command("7", "apps.open"), "invalid"),
+        ("8", command("8", "no.such"), "unsupported"),
+    ] {
+        send_command(&mut c, request).await;
+        assert_eq!(outcome(&mut c, id).await.code.as_deref(), Some(code), "{id}");
+    }
+
+    // A confirmation acts once.
+    let confirmed = CommandRequest { confirm: Some("token-000002".into()), ..command("9", "power.log_out") };
+    send_command(&mut c, confirmed.clone()).await;
+    helper.next_text_matching("power.log_out").await;
+    tokio::time::sleep(Duration::from_millis(3100)).await;
+    send_command(&mut c, CommandRequest { request_id: "10".into(), ..confirmed }).await;
+    assert_eq!(outcome(&mut c, "10").await.code.as_deref(), Some("confirm_reused"));
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn power_commands_run_through_the_runner_only_when_confirmed() {
+    let runner = RecordingRunner::default();
+    let ran = runner.log.clone();
+    let l = lab_with(Some(PowerRunner::new(runner))).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    match c.recv().await.unwrap() {
+        Some(Message::Hello { capabilities, .. }) => assert_eq!(capabilities, ["power.restart", "power.shutdown", "power.sleep"], "no helper needed"),
+        other => panic!("{other:?}"),
+    }
+    send_command(&mut c, command("1", "power.shutdown")).await;
+    assert_eq!(outcome(&mut c, "1").await.code.as_deref(), Some("confirm_required"));
+    assert!(ran.lock().unwrap().is_empty());
+    send_command(&mut c, CommandRequest { confirm: Some("token-abcdef".into()), ..command("2", "power.restart") }).await;
+    assert!(outcome(&mut c, "2").await.ok);
+    send_command(&mut c, command("3", "power.sleep")).await;
+    assert!(outcome(&mut c, "3").await.ok);
+    let lines: Vec<String> = ran.lock().unwrap().iter().map(|c| c.display()).collect();
+    assert_eq!(lines, ["/sbin/shutdown -r now", "/usr/bin/pmset sleepnow"]);
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn device_info_carries_what_the_service_knows_and_a_second_host_is_told_who_holds_the_device() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let a = host("Control room A");
+    let peer_a = pair_host(&l, &a).await;
+    let mut c = control(&l, &a, &peer_a.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    let info = Message::DeviceInfo(Box::new(SystemInfo { battery_percent: Some(55), mac: Some("forged".into()), ..Default::default() }));
+    helper.send(Frame::Text(FromHelper::Relay { message: info }.to_json())).await;
+    let got = c.recv_until(|m| match m {
+        Message::DeviceInfo(i) if i.battery_percent == Some(55) => Some((**i).clone()),
+        _ => None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(got.controller.as_deref(), Some("Control room A"));
+    assert_eq!(got.control_active, Some(false));
+    assert_eq!(got.at_login_window, Some(false), "a helper is connected, so someone is logged in");
+
+    helper.send(Frame::Text(FromHelper::Relay { message: Message::ControlStarted { control_id: "c".into() } }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::DeviceInfo(i) if i.control_active == Some(true)).then_some(())).await.unwrap();
+
+    let b = host("Control room B");
+    let peer_b = pair_host(&l, &b).await;
+    let mut other = control(&l, &b, &peer_b.fingerprint).await;
+    match other.recv().await.unwrap() {
+        Some(Message::Error { code, holder, .. }) => assert_eq!((code.as_str(), holder.as_deref()), ("busy", Some("Control room A"))),
+        m => panic!("{m:?}"),
+    }
+
+    // The host leaves with no session: the helper lets go of what it held.
+    drop(c);
+    helper.next_text_matching("host.gone").await;
+    l.agent.shutdown().await;
+}
+
+// ---- preview (PROTOCOL.md 6.3) ----
+
+fn start(id: &str, preview: bool) -> Message {
+    Message::SessionStart { session_id: id.into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(1920), preview }
+}
+
+async fn error_code(c: &mut Connection) -> String {
+    c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_preview_is_screen_only_logs_nothing_and_gives_way_to_a_real_session() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+
+    // A helper that does not know previews is never asked for one (it would log input).
+    c.send(&start("p0", true)).await.unwrap();
+    assert_eq!(error_code(&mut c).await, "unsupported");
+    helper.send(Frame::Text(FromHelper::Controls { controls: vec!["preview".into(), "clipboard.get".into()] }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if capabilities.iter().any(|x| x == "preview")).then_some(())).await.unwrap();
+
+    c.send(&start("p1", true)).await.unwrap();
+    let streams = c.recv_until(|m| if let Message::SessionStarted { streams, .. } = m { Some(streams.clone()) } else { None }).await.unwrap();
+    assert_eq!(streams, [StreamKind::Screen, StreamKind::Talk], "asked for camera and mic, got neither");
+    let capture: serde_json::Value = serde_json::from_str(&helper.next_text_matching("capture.start").await).unwrap();
+    assert_eq!((&capture["preview"], &capture["camera"], &capture["mic"]), (&true.into(), &false.into(), &false.into()));
+    assert_eq!((capture["fps"].as_u64(), capture["max_dimension"].as_u64()), (Some(5), Some(960)), "clamped");
+
+    // Input from the helper never reaches the host, and nothing is drawn or controlled.
+    let click = Message::InputEvent { t: 1, kind: InputKind::Click, x: Some(0.5), y: Some(0.5), button: Some(MouseButton::Left), key: None, down: None, modifiers: vec![] };
+    helper.send(Frame::Text(FromHelper::Relay { message: click.clone() }.to_json())).await;
+    helper.send(Frame::Text(FromHelper::Relay { message: Message::DeviceConnected { device: "screen".into(), detail: None } }.to_json())).await;
+    let mut seen_input = false;
+    c.recv_until(|m| {
+        seen_input |= matches!(m, Message::InputEvent { .. });
+        matches!(m, Message::DeviceConnected { device, .. } if device == "screen").then_some(())
+    })
+    .await
+    .unwrap();
+    assert!(!seen_input);
+    for m in [Message::MarkClear {}, Message::ControlStart { control_id: "c".into() }] {
+        c.send(&m).await.unwrap();
+        assert_eq!(error_code(&mut c).await, "no_session", "{m:?}");
+    }
+    send_command(&mut c, command("1", "clipboard.get")).await;
+    assert_eq!(outcome(&mut c, "1").await.code.as_deref(), Some("no_session"));
+
+    // A real session replaces it, and the host hears the preview end first.
+    c.send(&start("s1", false)).await.unwrap();
+    let first = c.recv_until(|m| matches!(m, Message::SessionStopped { .. } | Message::SessionStarted { .. }).then(|| m.clone())).await.unwrap();
+    assert_eq!(first, Message::SessionStopped { session_id: "p1".into(), reason: EndReason::Replaced });
+    c.recv_until(|m| matches!(m, Message::SessionStarted { session_id, .. } if session_id == "s1").then_some(())).await.unwrap();
+    helper.next_text_matching("capture.stop").await;
+    let capture = helper.next_text_matching("capture.start").await;
+    assert!(!capture.contains("preview"), "{capture}");
+
+    // A preview never replaces a real session.
+    c.send(&start("p2", true)).await.unwrap();
+    assert_eq!(error_code(&mut c).await, "session_active");
+    helper.send(Frame::Text(FromHelper::Relay { message: click.clone() }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::InputEvent { .. }).then_some(())).await.unwrap();
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_preview_ends_as_soon_as_its_host_leaves() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    helper.send(Frame::Text(FromHelper::Controls { controls: vec!["preview".into()] }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if !capabilities.is_empty()).then_some(())).await.unwrap();
+    c.send(&start("p1", true)).await.unwrap();
+    helper.next_text_matching("capture.start").await;
+    drop(c);
+    helper.next_text_matching("capture.stop").await;
+    helper.next_text_matching("host.gone").await;
     l.agent.shutdown().await;
 }

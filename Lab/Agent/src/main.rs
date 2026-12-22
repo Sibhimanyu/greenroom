@@ -8,6 +8,7 @@ use anyhow::{anyhow, bail, Result};
 use clap::{Parser, Subcommand};
 
 use labagent::agent::{self, AgentConfig};
+use labagent::control::PowerRunner;
 use labagent::config::{self, StateDir, DEFAULT_PORT};
 use labagent::service::{self, InstallOptions};
 use labagent::commands::{CommandRunner, SystemRunner};
@@ -275,6 +276,8 @@ async fn real_main() -> Result<()> {
                     advertise: true,
                     link_silence_limit: agent::DEFAULT_LINK_SILENCE,
                     updater: Some(std::sync::Arc::new(UpdateEnv::system(console_uid.unwrap_or_else(service::console_uid)))),
+                    // Only the root service may sleep or restart this Mac.
+                    power: (labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);

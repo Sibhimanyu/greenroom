@@ -5,6 +5,7 @@
     {"type":"capture.start","session_id":"s1","screen":true,"camera":false,"mic":true,"fps":30,"max_dimension":1920,"agent_clock_us":48300000},
     {"type":"capture.start","session_id":"s2","screen":false,"camera":true,"mic":false,"fps":null,"max_dimension":null,"agent_clock_us":0},
     {"type":"capture.stop"},
+    {"type":"capture.start","session_id":"p1","screen":true,"camera":false,"mic":false,"fps":3,"max_dimension":640,"agent_clock_us":7,"preview":true},
     {"type":"pairing.show","code":"123456","host_name":"Control room A","expires_at":1766400000},
     {"type":"pairing.hide"},
     {"type":"setup.show"},
@@ -40,7 +41,20 @@
     {"type":"forward","message":{"type":"control.end"}},
     {"type":"forward","message":{"type":"gaze.calibrate","calibration_id":"g1","points":[{"x":0.1,"y":0.1},{"x":0.5,"y":0.5}],"dwell_ms":1500}},
     {"type":"forward","message":{"type":"device.set_volume","level":0.5,"muted":false}},
-    {"type":"forward","message":{"type":"device.set_brightness","level":0.75}}
+    {"type":"forward","message":{"type":"device.set_brightness","level":0.75}},
+    {"type":"host.gone"},
+    {"type":"forward","message":{"type":"command","request_id":"r1","name":"power.lock"}},
+    {"type":"forward","message":{"type":"command","request_id":"r2","name":"power.log_out","confirm":"token-123456"}},
+    {"type":"forward","message":{"type":"command","request_id":"r3","name":"power.keep_awake","on":true}},
+    {"type":"forward","message":{"type":"command","request_id":"r4","name":"display.appearance","mode":"dark"}},
+    {"type":"forward","message":{"type":"command","request_id":"r5","name":"audio.set_output","device":"BuiltInSpeakerDevice"}},
+    {"type":"forward","message":{"type":"command","request_id":"r6","name":"audio.set_input_volume","level":0.5}},
+    {"type":"forward","message":{"type":"command","request_id":"r7","name":"display.select","display_id":2}},
+    {"type":"forward","message":{"type":"command","request_id":"r8","name":"apps.open","bundle_id":"com.apple.Safari"}},
+    {"type":"forward","message":{"type":"command","request_id":"r9","name":"apps.open_url","url":"https://example.com"}},
+    {"type":"forward","message":{"type":"command","request_id":"r10","name":"input.type_text","text":"hello\n"}},
+    {"type":"forward","message":{"type":"command","request_id":"r11","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],"dnd":true,"volume":0.5,"brightness":0.8,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com","keep_awake":true,"empty_downloads":false}}},
+    {"type":"forward","message":{"type":"command","request_id":"r12","name":"test.finish","after":{"quit_apps":["com.apple.Safari"],"dnd_off":true,"release_keep_awake":true,"show_desktop_icons":false}}}
   ],
   "from_helper": [
     {"type":"helper.hello","v":1,"helper_version":"0.1","uid":501,"capabilities":{"screen":true,"camera":true,"mic":true,"speaker":true,"overlay":true,"input_log":true,"input_inject":true},"display_width":2560,"display_height":1440},
@@ -71,7 +85,9 @@
     {"type":"relay","message":{"type":"device.levels","volume":0.5,"muted":true,"brightness":0.25}},
     {"type":"relay","message":{"type":"device.levels","brightness":0.25}},
     {"type":"relay","message":{"type":"device.levels","volume":0.5,"muted":false}},
-    {"type":"relay","message":{"type":"device.levels"}}
+    {"type":"relay","message":{"type":"device.levels"}},
+    {"type":"helper.controls","controls":["power.lock","apps.list"]},
+    {"type":"relay","message":{"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8}}
   ],
   "media": [
     {"comment": "screen key frame at 5 s", "stream": 1, "kind": 1, "t_us": 5000000, "payload_hex": "000000026588", "hex": "010100000000004c4b40000000026588"},

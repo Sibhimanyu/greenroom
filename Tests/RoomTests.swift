@@ -170,3 +170,11 @@ final class RoomTests: XCTestCase {
         XCTAssertNil(ShotDesignRules.resolve(design, sourcesOff).boxes.first { $0.role == .myCamera })
     }
 }
+
+private extension ProgramFreshnessRules {
+    /// These tests are about what exists, not the Everyone order: a fresh one each time.
+    static func sources(room: Room, live: Live) -> DirectorSources {
+        var seats = EveryoneSeats()
+        return sources(room: room, live: live, seats: &seats)
+    }
+}

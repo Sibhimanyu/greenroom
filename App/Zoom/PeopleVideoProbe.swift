@@ -82,10 +82,15 @@ final class PeopleVideoProbe {
 
     private func syncNow() {
         guard let client else { return }
+        // While the recording drives the feed, its plan stands (R142) and the probe only watches.
+        guard client.peopleFeed.listenerCount <= 1 else { return }
         let people = client.meetingRoster().filter { !$0.isMyself }.map { $0.id }
         client.shareViewer.reconcile()
-        client.peopleFeed.sync(people: people, shareSourceID: client.shareViewer.current?.sourceID,
-                               cameraOn: Set(client.meetingRoster().filter { !$0.isMyself && $0.videoOn }.map { $0.id }))
+        let ask = PeopleFeedRules.Ask(tier: PeopleRules.tier(count: people.count))
+        let plan = Dictionary(people.map { ($0, ask) }, uniquingKeysWith: { a, _ in a })
+        client.peopleFeed.sync(plan: plan, shareSourceID: client.shareViewer.current?.sourceID,
+                               cameraOn: Set(client.meetingRoster().filter { !$0.isMyself && $0.videoOn }.map { $0.id }),
+                               summary: "probe asks for all \(plan.count)")
     }
 
     private func tick() {

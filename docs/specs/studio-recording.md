@@ -2487,3 +2487,25 @@ Owner, live: both videos went blank, and the recording had a name card for the o
 Owner, live (green border on, macOS saying "Greenroom ... Stop Sharing", Zoom not sharing): "I am not sharing the screen right now but I see a green box and it says the screen is being shared. Why?" Snap Back had turned the share on again (meeting-setup R5.0); Zoom refused it; the recording still captured the screen (R29.7), and the Share menu offered only "Share again".
 
 - R145.1. When a screen is chosen but the meeting does not get it, the Share menu has **Stop recording my screen** under Share again. It turns the screen off everywhere.
+
+### R139. You are in a scene once (owner, 2026-12-22)
+
+- R139. A scene with a box that already shows you (My camera, Camera 1, Camera 2, or Me) leaves you out of its Everyone box. A scene without one still starts with you. With nobody else to show, the Everyone box is empty and hidden (R33.2). The rule is in the one resolver (`ShotDesignRules.resolve`). Your camera in a Sharer's camera box is not on that list.
+
+### R140. Places in Everyone stay put (owner, 2026-12-22; amends R137.1)
+
+- R140. People keep their place. Someone new (joined, or camera on) goes at the end; someone gone is removed and the rest close up. With more people than fit, the dwelled speaker who is not among the first eight swaps with the one of those eight who has been quiet longest (never spoke counts as longest; a tie takes the later place). One value holds the order (`EveryoneSeats`, held by the program); it starts again each meeting. Speaker scenes still follow recency.
+
+### R141. Choose who is in Everyone (owner, 2026-12-22)
+
+- R141. In a meeting with someone else in it, while the scene on air or lined up has an Everyone box, the Recording panel has a folding section **In Everyone**: a row for each other person with a camera on (and anyone hidden), with an eye button. Folded it says how many are hidden; "Show all" brings everyone back. Hidden people are left out of Everyone boxes only, not the speaker scenes, the meeting or the Meeting window. It lasts for the meeting and is not saved. Someone who leaves and comes back has a new Zoom id, so they show again.
+
+### R142. The recording asks Zoom only for who it needs (owner, 2026-12-22; amends R6.1 for the people feed)
+
+- R142. Zoom allows two 720p, four 360p, 17 180p and 34 90p from a shared pool of 34 units (360p costs 8, 180p 2, 90p 1). One rule (`PeopleFeedRules`) decides who and at what size.
+  - Up to eight others with a camera on: all of them, as before. More: the people drawn by the scene on air, then the lined-up scene, the speakers (dwelled, pending, two most recent) and the previews, at most ten. People with the camera off are not asked for.
+  - Size from the tallest box that draws them: 500 px or more 720p, 250 360p, 120 180p, else 90p. With more than four others on camera the total is kept inside the budget by lowering the least important first.
+  - No churn: someone no longer needed is kept 5 s unless the room is needed; a size is raised after 1 s and lowered after 5 s; at most four new subscribes in a 0.5 s tick.
+  - A refusal is retried only while the person is wanted, one size lower.
+  - The log says `People video: wants N (720:a 360:b 180:c 90:d), windows use U units, share yes/no`, on change and with each refusal, with no names.
+- Status for R139 to R142: built, unit-tested, the panel section rendered off screen. **Untested live**: a real meeting of more than eight, what Zoom actually grants, how the windows' units and the recording's requests add up (only the recording's own are held to the budget), how quickly a swapped-in picture arrives, and the eye buttons in the running app.

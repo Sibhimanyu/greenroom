@@ -15,6 +15,7 @@ struct MenuEntry { var title = ""; var checked = false
 struct MenuPopUpOverlay: View { let label: String; var below = false; let entries: () -> [MenuEntry]; var body: some View { Color.clear } }
 struct PressScaleStyle: ButtonStyle { var scale: CGFloat = 0.92
   func makeBody(configuration: Configuration) -> some View { configuration.label } }
+extension View { func unavailable(because reason: String?) -> some View { self } }
 SWIFT
 # Liquid Glass does not draw in an off-screen window (its text comes out unresolved), so the glass
 # is stood in for by a flat window-colour fill and hairline; the real panel is `.greenroomGlass`.
@@ -34,5 +35,5 @@ sed -n 1,117p App/UI/SettingsKit.swift > "$STAGE/Collapse.swift"
 PANEL_NO_GLASS="$STAGE/Brand.swift App/UI/MeetingTheme.swift"
 render recording-panel-render recording-panel-main.swift $PANEL_NO_GLASS "$STAGE/Stubs.swift" \
   App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/Stage/ShotTileRules.swift App/Stage/RecordModeRules.swift App/Stage/StudioStartRules.swift \
-  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/SwitcherRules.swift App/Stage/RecordingPhase.swift App/UI/RecordingPanel/PanelListRules.swift App/Stage/StudioPageRules.swift App/Stage/CameraSourceRules.swift App/Stage/PhoneCameraRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/DirectorRules.swift App/Stage/MeSceneRules.swift App/Stage/CameraShapeRules.swift App/Stage/ShotStandard.swift App/Stage/Camera2Rules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/OverlayRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift "$STAGE/Collapse.swift" "$STAGE/ToggleRow.swift"
+  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/SwitcherRules.swift App/Stage/RecordingPhase.swift App/UI/RecordingPanel/PanelListRules.swift App/Stage/StudioPageRules.swift App/Stage/CameraSourceRules.swift App/Stage/PhoneCameraRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/DirectorRules.swift App/UI/VisibilitySymbols.swift App/Stage/CameraState.swift App/Stage/MeSceneRules.swift App/Stage/CameraShapeRules.swift App/Stage/ShotStandard.swift App/Stage/Camera2Rules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/OverlayRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift "$STAGE/Collapse.swift" "$STAGE/ToggleRow.swift"
 finish

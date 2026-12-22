@@ -15,6 +15,8 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - **The shared video follows your edit.** When you save an edit to a session in the cloud, its video on the web updates by itself.
 
 ## Changed
+- People in an Everyone box keep their places when someone speaks, and you appear only once when the scene also has your camera.
+- Choose who is in the Everyone box from the Recording panel, for each meeting.
 - Sharing "In my video" is now called "My scene". It works the same: everyone gets the same picture as the recording.
 - Start a meeting recording on any scene, including the ones you made, from Home.
 - Crew notes are now called Feedback.
@@ -23,6 +25,7 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - Deleting a session moves it to Recently deleted for 30 days.
 
 ## Fixed
+- In big meetings the recording asks Zoom only for the people it shows, at the size it needs.
 - If Zoom refuses your screen share, you can now stop your screen from being recorded, from the Share menu.
 - Snap Windows Back moves only your windows. It no longer starts sharing again or turns your camera back on.
 - With screen sharing off, the meeting gets just your camera, even if you last shared inside your scene.

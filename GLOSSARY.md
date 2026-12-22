@@ -321,3 +321,17 @@ Code lives in `App/YouTube/`.
 A named stretch of one **take**, usually one presenter's turn (sections.md SC1). Started by the Mac when the on-air presenter changes, or by the host or an operator ("New section"); adjusted afterwards by the owner and people who can edit. It is a version-by-version record on the session ledger (`section.start`, `section.edit`, `section.assign`), never a file. Feedback, questions and reactions belong to the section that holds their take time. The owner can share a Can view person **only some sections**: "Whole video, their feedback" (the whole video plays, the feedback is only theirs) or "Only their part" (they get a **section clip**, a passthrough cut of that stretch, and nothing else). _Avoid_: "chapter", "segment", "part" for the thing itself (a person sees "their part" only in the share choice).
 
 **Scheduled session** (`CrewPlan`, crew-invites.md): a session a person set up ahead of time with a title, a date, an optional **Host** and an invite list; the Mac starts it and invited crew join by link. In code it is a "plan" (`CrewPlan`, `/api/plans`, `/app/planned/`); on screen it is always "scheduled". _Avoid_: "plan", "booking", "event" (in UI text).
+
+## One session (one-session.md)
+
+**Session** (library sense, `LibSession`): one row from the moment it is scheduled or started, to its purge. Invites, crew access, sharing, recordings and YouTube hang off it. Its state is worked out from the row's times, never stored. (The Mac's "Session" above is the time the picture is up; this is the whole record.) _Avoid_: "plan", a second record for the same session.
+
+**Scheduled**: a session with a planned time that has not started and is not past 7 days. It shows on Upcoming. Starting it on the Mac turns the same row live, same id and same invites. Replaces the "Scheduled session" entry above once built.
+
+**Visit**: one run of a room, which is one session row. A room can be run many times; each visit is its own row, and an invite on one visit never admits anyone to the next.
+
+**Missed**: a scheduled session that never started within 7 days of its planned time. Its pending invites read Missed.
+
+**Didn't join**: an invite nobody used, read once the session is over (ended or ended unexpectedly). The owner can still **Share recording** with that person. _Avoid_: "Pending", "Expired" for an invite after the end.
+
+**Not recorded**: the session ran but no take was made, so there is nothing to open. Shown instead of "Ended".

@@ -1,5 +1,7 @@
 # One Upcoming
 
+> **Superseded in part 2026-12-22 by [one-session.md](one-session.md) (S28 to S30).** Upcoming reads scheduled library rows, `kind:'plan'` becomes `kind:'session'`, Zoom meetings link by `zoom_meeting_id` (U6 is fed) and an unlinked Zoom meeting gets Set up (replaces U11). U4, U5, U7 to U9 stand. Not built yet.
+
 Everything in Greenroom is a session. A Zoom meeting run through Greenroom is a **Meeting** session; Stage mode is a **Stage** session, and only Stage has crew. The Upcoming list shows both, by time, in one place. Internally the kinds stay `plan` (Stage) and `zoom` (Meeting).
 
 U1. There is no separate Scheduled page. The web sidebar and tab bar have Home, Sessions, Shared with me (and Account). `/app/scheduled/` redirects to `/app/sessions/#upcoming`.

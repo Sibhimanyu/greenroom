@@ -1,5 +1,7 @@
 # Crew invites and scheduled sessions (I1 to I37)
 
+> **Superseded 2026-12-22 by [one-session.md](one-session.md) (S1 to S32) and [ADR 0007](../adr/0007-one-session-row.md).** A scheduled session is now the library row, not a `CrewPlan`; `/api/plans` is gone. Read "plan" below as "session". Rules that moved or died are named in one-session.md; the rest (roles, tokens, mail, seats, the pending list) stand. Not built yet.
+
 Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server and web built on branch `sibhimanyu/crew-v2-inv-server` (this file's I-numbers are what the tests cite). Mac side is a separate branch. Not deployed, not tried against the real Data Store or Catalyst Mail.
 
 ## Words

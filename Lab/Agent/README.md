@@ -43,6 +43,7 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 | `clock` | monotonic stamps; ping/pong offset estimation (min-RTT sample) |
 | `discovery` | Bonjour `_greenroomlab._tcp` advert (opaque id + name only) on the normal network |
 | `helper_ipc` | Unix-socket protocol to the session helper (the Swift side is `helper/`; `tests/fixtures/helper_ipc.json` keeps them in step) |
+| `control` | machine controls: command names and checks, rate limits, confirm tokens, the service's power commands, the MAC address |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
 | `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
 | `update` | update on request (`agent.update`, `grlab update`): checks, download, swap, confirm, rollback watchdog |
@@ -120,6 +121,10 @@ A host updates an installed agent from Greenroom Lab (Devices > Update), or an a
 (`UpdateEnv::for_tests`, which release builds do not contain).
 
 ## What is NOT tested without root (or without a real session)
+
+* The real machine controls (`helper/Sources/Platform/RealMachine.swift`, 0.1.4): lock, sleep, restart, log out, app quitting and unsaved
+  detection, Night Shift, appearance, Do Not Disturb, Downloads, clipboard, typing, choosing a display, Wake-on-LAN. Tests use
+  `SyntheticMachine` and a recording command runner.
 
 * A real update: replacing the installed files as root, `launchctl kickstart`, the watchdog LaunchDaemon and a rollback
   under launchd, and whether macOS keeps the helper's privacy permissions across the swap.

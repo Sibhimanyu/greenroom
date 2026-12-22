@@ -199,6 +199,9 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 and `preview`. Left out while empty
+  (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
+* A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
 * `clock_us`: the agent's monotonic clock now, a rough first offset sample.
 * `permissions`: what macOS has allowed the helper (6.12). Left out until the helper has reported it, and by agents older than 0.1.1.
@@ -237,6 +240,23 @@ See section 10. The agent also accepts `clock.pong` (ignores it).
 * Errors: `helper_unavailable` (no helper connected).
 * `session.stopped.reason`: `host_stopped`, `host_link_lost`, `helper_lost`, `replaced`. It is also sent unprompted
   when the agent ends the session itself (10 s of host link loss: only if the host is somehow still connected).
+* **Preview** (0.1.4+, capability `preview`): `"preview":true` asks for a glance at the screen, for a grid of machines.
+
+  ```json
+  -> {"type":"session.start","session_id":"p1","preview":true,"fps":3,"max_dimension":640}
+  <- {"type":"session.started","session_id":"p1","streams":["screen","talk"],"t_agent_us":48300000}
+  ```
+
+  Screen only: `camera` and `mic` are ignored; `fps` defaults to 3 and is at most 5; `max_dimension` defaults to 640 and is at most 960.
+  Nothing is logged (no input tap, and the agent drops any `input.event` or `control.started` during a preview), nothing of the helper's is
+  drawn on the tester's screen, the set-up window stays available and nothing is kept on the device. macOS still shows its own screen
+  recording indicator. Marks, `control.start` and control input, gaze and `clipboard.*` are refused (`no_session`). `talk.on|off` and the
+  `talk` stream work (playback only: no echo cancellation, so the microphone is not opened).
+  * A real `session.start` (any id) replaces a running preview: the host gets `session.stopped{reason:"replaced"}` for the preview, then
+    `session.started`. So does a preview with another id. `preview:true` while a real session runs is `session_active`.
+  * A preview ends at once when its host's link is lost, when the helper reconnects (ask again) and when `agent.update` is accepted.
+  * Stopping a preview does not release keep-awake (6.14). Without the capability: `error{code:"unsupported"}`.
+  * A host that does not send `preview` gets a normal session, with the input log, exactly as before. Send `preview` only when `capabilities` lists it.
 * After `session.started`, open `screen` / `camera` / `mic` / `talk` connections with the same `session_id`.
 * Stopping a session: stops capture, closes every media connection.
 
@@ -381,6 +401,114 @@ The agent tells the helper (`setup.show`, section 9) to open its set-up window o
 * The agent sends the latest `device.levels` right after `hello` and after `session.started`, and passes on every change (including ones made on the tester's Mac). If the helper disconnects, it sends an empty `device.levels` (no values) to a host that may have shown some.
 * An older agent never sends `device.levels`, so a host shows controls only after receiving one.
 
+### 6.14 Commands (0.1.4+)
+
+One message asks for one thing; one `command.result` answers it. `name` is also the capability name in `capabilities`.
+
+```json
+-> {"type":"command","request_id":"r1","name":"apps.open","bundle_id":"com.apple.Safari"}
+<- {"type":"command.result","request_id":"r1","name":"apps.open","ok":true}
+<- {"type":"command.result","request_id":"r1","name":"apps.open","ok":false,"code":"not_found","reason":"That app is not installed."}
+```
+
+* `request_id`: 1 to 64 characters, chosen by the host (else `error{code:"invalid"}`, the one case without a result). `reason` is a sentence for the person.
+* Commands need no session except `clipboard.*` (a real session) and `input.type_text` (take control, 6.7).
+* If the helper disconnects no result comes: give up after 60 s (`test.*`: 5 minutes).
+
+| `name` | arguments | result extras | run by |
+|---|---|---|---|
+| `power.lock` | | | helper (`SACLockScreenImmediate`, private) |
+| `power.display_sleep` | | | helper (`pmset displaysleepnow`) |
+| `power.sleep` | | | service (`pmset sleepnow`) |
+| `power.restart` | `confirm` | | service (`shutdown -r now`) |
+| `power.shutdown` | `confirm` | | service (`shutdown -h now`) |
+| `power.log_out` | `confirm` | | helper (asks loginwindow; polite, apps may hold it up; macOS may ask the tester once to allow it) |
+| `power.keep_awake` | `on` | | helper (power assertion; let go when a real session ends, or the host leaves with no session) |
+| `apps.list` | | `apps` | helper |
+| `apps.open` | `bundle_id` | | helper |
+| `apps.open_url` | `url` (http or https, 2048 bytes) | | helper |
+| `apps.quit` | `bundle_id` | `still_running` after 5 s; never forces | helper |
+| `apps.force_quit` | `bundle_id` | | helper |
+| `apps.hide_others` | `bundle_id` (optional: the app to leave; else the one in front) | | helper |
+| `display.night_shift` | `on` | | helper (CoreBrightness, private) |
+| `display.appearance` | `mode`: `dark` or `light` | | helper (SkyLight, private) |
+| `display.select` | `display_id` (from `device.info`) | | helper; the screen stream restarts with a new `config`; marks and input follow; back to the main display when a session ends |
+| `audio.list_outputs` | | `outputs` | helper |
+| `audio.set_output` | `device` (an output `id`) | | helper |
+| `audio.set_input_volume` | `level` 0...1 | | helper |
+| `focus.dnd` | `on` | | helper; listed only if the Mac has the shortcuts `Greenroom Lab Focus On` and `Greenroom Lab Focus Off` (there is no public API) |
+| `input.type_text` | `text` (1 to 4000 characters) | | helper; typed as characters (layout independent), newline = Return, tab = Tab; needs Accessibility |
+| `clipboard.set` | `text` (64 KiB) | | helper |
+| `clipboard.get` | | `text` | helper; refuses what a password manager marked concealed |
+| `test.prepare` | `preset` | progress, then the result (6.16) | helper |
+| `test.finish` | `after` | progress, then the result (6.16) | helper |
+
+`apps`: `[{"bundle_id":"com.apple.Notes","name":"Notes","pid":102,"active":false,"hidden":false,"unsaved":true}]`: ordinary (Dock) apps
+without the Finder and the helper. `unsaved` comes from Accessibility and is **left out when unknown**; `false` is not a promise.
+`outputs`: `[{"id":"BuiltInSpeakerDevice","name":"MacBook Air Speakers","current":true}]`.
+
+`code`: `invalid`, `unsupported`, `helper_unavailable`, `rate_limited`, `confirm_required`, `confirm_reused`, `no_session`, `no_control`,
+`secure_input`, `concealed`, `not_found`, `still_running`, `permission`, `busy`, `failed`.
+
+**Confirm tokens.** `power.restart`, `power.shutdown` and `power.log_out` need `confirm`: 8 to 128 printable ASCII characters without
+spaces, made by the host after the person confirmed (use a new UUID each time). The agent refuses a token it has seen (the last 64). It is
+a guard against accidents and repeats, not a secret: the paired link is the authentication. `shutdown` does not wait for unsaved work.
+
+**Rate limits** (`rate_limited`): 30 commands in a burst then 10 a second; each power action (not `keep_awake`) once per 3 s;
+`test.*` once per 2 s; `apps.list` and `audio.list_outputs` 4 a second; `clipboard.*` 5 a second. The service commands
+(`power.sleep|restart|shutdown`) exist only on an installed root service.
+
+### 6.15 Device info (0.1.4+)
+
+Pushed, never asked for: after `hello` (and `device.levels`), then when something changes (the helper looks every 5 s; small wobbles in
+signal and free space are ignored). Each message is the whole picture. Every field is optional.
+
+```json
+<- {"type":"device.info","model_name":"MacBook Air (13-inch, M3, 2024)","model_id":"Mac15,12","chip":"Apple M3","memory_bytes":17179869184,
+    "os_version":"15.2","disk_free_bytes":100000000000,"disk_total_bytes":500000000000,"battery_percent":80,"charging":true,"on_ac":true,
+    "wifi":{"ssid":"Lab","rssi_dbm":-52,"noise_dbm":-91,"tx_rate_mbps":866},
+    "displays":[{"id":1,"width":1440,"height":900,"pixel_width":2880,"pixel_height":1800,"scale":2.0,"main":true,"builtin":true}],
+    "captured_display":1,"screen_locked":false,"on_console":true,"secure_input":false,"appearance":"light","night_shift":false,"keep_awake":false,"input_volume":0.6,
+    "mac":"aa:bb:cc:dd:ee:ff","interface":"en0","at_login_window":false,"controller":"Control room A","control_active":false}
+```
+
+* `input_volume` is the default input device's, absent when it has no volume control (set it with `audio.set_input_volume`).
+* `width`/`height` are points. `wifi` is absent off Wi-Fi; `ssid` is absent without Location permission (the helper does not ask). `model_name` is Apple silicon only.
+* `screen_locked`, and `on_console:false` (another user in front). At the login window there is no helper: only the service's fields come, with `at_login_window:true`.
+* `mac`, `interface` (of the connection this host came in on; with a private Wi-Fi address it is the one the network sees, and it can change),
+  `at_login_window`, `controller` (the host holding the device) and `control_active` (take control is on) are the service's.
+  One control connection per device: a second host cannot watch; it gets `busy` with `holder`.
+
+### 6.16 Prepare for test, After test (0.1.4+)
+
+```json
+-> {"type":"command","request_id":"p1","name":"test.prepare","preset":{"quit_apps":true,"skip_unsaved":true,"keep":["com.apple.Terminal"],
+     "dnd":true,"volume":0.5,"brightness":0.8,"hide_desktop_icons":true,"open_app":"com.apple.Safari","open_url":"https://example.com",
+     "keep_awake":true,"empty_downloads":false}}
+<- {"type":"test.progress","request_id":"p1","phase":"prepare","step":"quit_apps","status":"skipped","index":1,"total":8,"reason":"Skipped Notes: unsaved changes","app":"Notes"}
+<- {"type":"command.result","request_id":"p1","name":"test.prepare","ok":true}
+-> {"type":"command","request_id":"f1","name":"test.finish","after":{"quit_apps":["com.apple.Safari"],"dnd_off":true,"release_keep_awake":true,"show_desktop_icons":true}}
+```
+
+* Every preset field is optional; absent or `false` means the step is not run (`skip_unsaved` defaults to `true`). Steps, in this order:
+  `quit_apps`, `empty_downloads`, `volume`, `brightness`, `dnd`, `hide_desktop_icons`, `open_app`, `open_url`, `keep_awake`.
+  `index` of `total` counts these steps; `quit_apps` sends one line per app (`app`), or one "No apps to quit".
+* `status`: `ok`, `skipped` (with `reason`: unsaved changes, did not quit, or this Mac cannot do it) or `failed`. A step that fails does not
+  stop the rest; the result is `ok:false, code:"failed"` if any failed. One run at a time (`busy`).
+* **Apps are never force-quit.** Each is asked to quit and given 5 s. `quit_apps` leaves the Finder, the helper, `keep` and `open_app`.
+* `empty_downloads` **moves** the contents of Downloads into `Downloads/Before test <date time>/` (hidden files, unfinished downloads and
+  earlier such folders stay). macOS may ask the tester once for access to Downloads.
+* `hide_desktop_icons` sets Finder's `CreateDesktop` and restarts the Finder; `show_desktop_icons` removes the setting.
+* `test.finish` phases are `finish`; steps `quit_apps` (only the listed bundle ids, unsaved ones skipped), `dnd`, `show_desktop_icons`, `keep_awake`.
+
+### 6.17 Wake-on-LAN (host side)
+
+A sleeping Mac has no agent. The host keeps `device.info.mac` and sends a **magic packet**: 6 bytes `0xFF`, then the 6 MAC bytes 16 times
+(102 bytes), as a UDP datagram to port 9 (or 7) of the subnet broadcast address (for example `192.168.1.255`) or `255.255.255.255`, with
+`SO_BROADCAST`. It works only if "Wake for network access" is on, the Mac is on the same subnet, and the access point passes broadcasts to
+sleeping clients (often it does not, or only on power). Bonjour Sleep Proxy may wake it too. There is no reply: watch for the device to
+reappear, and say "Wake may not work on this network" if it does not.
+
 ## 7. Safety: a host that goes quiet
 
 When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):
@@ -434,6 +562,7 @@ Service to helper:
 {"type":"service.hello","v":1}
 {"type":"capture.start","session_id":"s1","screen":true,"camera":false,"mic":true,"fps":30,"max_dimension":1920,"agent_clock_us":48300000}
 {"type":"capture.stop"}
+{"type":"host.gone"}
 {"type":"keyframe","stream":"screen"}
 {"type":"pairing.show","code":"123456","host_name":"Control room A","expires_at":1766400000}
 {"type":"pairing.update","state":"wrong_code","tries_left":2}
@@ -457,6 +586,9 @@ Service to helper:
   real helper never prints or logs the code).
 * `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
 * `setup.show` (6.12, or `grlab setup`): open the set-up window.
+* `capture.start.preview:true` (left out otherwise): screen only, no overlay, input log, camera or microphone, and the set-up window is not closed.
+* `host.gone`: the control host left and no session runs; the helper lets go of keep-awake.
+* Commands (6.14) come as `forward` with the `command` message; the helper answers `relay` `command.result`, `test.progress` and `device.info`.
 * Volume and brightness (6.13) need no session: `forward` carries `device.set_volume` and `device.set_brightness`, and the helper
   sends `relay` `device.levels` after `service.hello` and on every change (polled once a second, moves under 0.005 ignored).
   Brightness goes through the private DisplayServices framework. `--selftest` simulates both and never touches the Mac's own.
@@ -479,6 +611,7 @@ Helper to service:
 {"type":"capture.state","device":"camera","status":"denied"}
 {"type":"helper.permissions","screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}
 {"type":"device.rename","name":"Lab-04"}
+{"type":"helper.controls","controls":["power.lock","apps.list","preview"]}
 {"type":"stream.text","stream":"screen","text":{"type":"config","codec":"avc1.64001f","width":1920,"height":1080,"description":"<b64>"}}
 {"type":"relay","message":{"type":"input.event","t":48999000,"kind":"click","x":0.4,"y":0.6,"button":"left"}}
 {"type":"relay","message":{"type":"control.started","control_id":"c1"}}
@@ -489,7 +622,8 @@ Helper to service:
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
-* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`, `device.levels`.
+* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`, `device.levels`, `device.info`, `command.result`, `test.progress`.
+* `helper.controls`: after `helper.hello`, the capabilities this Mac has. The service keeps only names it knows and adds its own power commands.
 * The Swift helper (`helper/`) implements this section; `tests/fixtures/helper_ipc.json` holds one example of every message
   (and two media frames), and both `tests/helper_fixture.rs` and `helper/Tests/HelperMessagesTests.swift` parse each and write it
   back unchanged, so the two sides cannot drift. Add a message to the fixture when you add one to either side.

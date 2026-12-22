@@ -61,10 +61,17 @@
     const h = { crewScreen: "crewHead", knockScreen: "knockHead", endScreen: "endHead", signinScreen: "signinHead" }[name];
     if (h) { const e = $(h); if (e) e.focus({ preventScroll: true }); }
   }
+  // The chip says "Reconnecting…" only after 3 s disconnected (R.chipShows); until then the page looks connected. Never connected yet: shown at once.
+  let discAt = 0, chipTimer = 0;
+  const connShown = () => (connState === "connecting" && shownConsole && !R.chipShows(discAt, Date.now())) ? "live" : connState;
   function setConn(s, text) {
-    connState = s; document.querySelectorAll("[data-conn]").forEach((e) => { e.setAttribute("data-conn", s); });
-    $("chip").dataset.state = s; $("chip").title = text || (s === "live" ? "Connected" : s === "problem" ? "Can’t reach the Mac’s server" : "Reconnecting…");
-    $("chipText").textContent = text || (s === "live" ? "Connected" : s === "problem" ? "Can’t reach the Mac’s server" : "Reconnecting…");
+    connState = s;
+    if (s === "live") { discAt = 0; clearTimeout(chipTimer); chipTimer = 0; } else if (!discAt) discAt = Date.now();
+    if (s === "connecting" && shownConsole && !chipTimer) chipTimer = setTimeout(() => { chipTimer = 0; if (connState === "connecting") setConn(connState, text); }, Math.max(0, R.CHIP_GRACE_MS - (Date.now() - discAt)) + 20);
+    const shown = connShown();
+    document.querySelectorAll("[data-conn]").forEach((e) => { e.setAttribute("data-conn", shown); });
+    $("chip").dataset.state = shown; $("chip").title = text || (shown === "live" ? "Connected" : shown === "problem" ? "Can’t reach the Mac’s server" : "Reconnecting…");
+    $("chipText").textContent = text || (shown === "live" ? "Connected" : shown === "problem" ? "Can’t reach the Mac’s server" : "Reconnecting…");
     if (typeof shownConsole !== "undefined" && shownConsole && state && layout) update();
   }
   function toast(text, isErr) {
@@ -1051,7 +1058,7 @@
       const back = page === "messages" && dmPeer && layout === "phone" ? '<button type="button" class="ibtn" data-local="dmback" aria-label="Back to messages">' + ic("chevL") + "</button>" : "";
       const pipBtn = R.pipShows(role, page, layout, false) ? '<button type="button" class="ibtn' + (pipHidden ? "" : " on") + '" data-local="piptoggle" title="' + (pipHidden ? "Show" : "Hide") + ' live preview" aria-label="' + (pipHidden ? "Show" : "Hide") + ' live preview">' + ic(pipHidden ? "eyeoff" : "eye") + "</button>" : "";
       const up = macUp();
-      const conn = connState !== "live" ? '<span class="conn off">' + ic("alert", "sm") + '<span class="t">' + (connState === "problem" ? "Can’t reach the server" : "Reconnecting…") + "</span></span>"
+      const conn = connShown() !== "live" ? '<span class="conn off">' + ic("alert", "sm") + '<span class="t">' + (connState === "problem" ? "Can’t reach the server" : "Reconnecting…") + "</span></span>"
         : up ? '<span class="conn on-d"><i></i>Mac connected</span>' : '<span class="conn off">' + ic("alert", "sm") + '<span class="t">Mac offline</span></span>';
       return back + '<button type="button" class="ibtn side-toggle" data-local="sidetoggle" aria-label="Toggle sidebar" aria-expanded="' + sideOpen + '">' + ic("panel") + '</button><div class="ttl"><h1>' + esc(title) + '</h1><span class="tsub">' + titleHtml(st, "top") + '</span></div><span class="sp"></span><div class="top-r">' + SEC.upchip() + pipBtn + conn + SEC.air(st) + "</div>";
     },

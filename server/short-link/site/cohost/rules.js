@@ -82,6 +82,9 @@
 
   // ---------- a stream that went quiet: the server pings every 20 s, so no event of any kind for 45 s means it is dead (an SSE comment never reaches the page)
   Rules.PING_MS = 5000; Rules.STALE_MS = 12000; Rules.WAKE_JUMP_MS = 30000; Rules.ACK_WAIT_MS = 5000;
+  // The "Reconnecting…" chip waits: a drain or a short drop reconnects in 1-2 s, so it shows only after 3 s without a stream (resilient-cloud-design §5).
+  Rules.CHIP_GRACE_MS = 3000;
+  Rules.chipShows = (disconnectedAt, now) => !!disconnectedAt && now - disconnectedAt >= Rules.CHIP_GRACE_MS;
   Rules.streamStale = (lastEventAt, now, limit) => !lastEventAt || now - lastEventAt > (limit || Rules.STALE_MS);
   // A timer meant to tick every few seconds that suddenly reports a long gap: the device slept (or the tab was frozen).
   Rules.wakeJump = (lastTick, now, every) => !!lastTick && now - lastTick > Math.max(Rules.WAKE_JUMP_MS, 2 * (every || 0));

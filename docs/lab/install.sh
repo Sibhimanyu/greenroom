@@ -54,6 +54,10 @@ else
   VERSION="${GRLAB_VERSION:-}"
   if [ -z "$VERSION" ]; then
     say "Looking up the newest $TAG_PREFIX* release ..."
+    # The site publishes the newest version as plain text (no GitHub API, so no rate limit on shared office networks).
+    VERSION="$(curl -fsSL "https://sibhimanyu.github.io/greenroom/lab/latest" 2>/dev/null | tr -d ' \r\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$')" || true
+  fi
+  if [ -z "$VERSION" ]; then
     # /releases (not /releases/latest) so pre-releases count. Newest first; the first matching tag wins.
     VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=30" \
       | grep -o "\"tag_name\": *\"$TAG_PREFIX[^\"]*\"" | head -1 | sed "s/.*\"$TAG_PREFIX\([^\"]*\)\"/\1/")" || true

@@ -95,7 +95,15 @@ enum TakeEditRules {
         layout.boxes = LayerEditRules.ordered(layout.boxes, explicit: stacking)
         // The camera hidden: its boxes are not drawn, the rest of the picture is.
         if active.contains(where: { $0.kind == .hideCamera }) {
-            layout.boxes = layout.boxes.filter { !drawsCamera($0) }
+            // A meeting's Everyone box holds you among others: you leave it, the box stays.
+            layout.boxes = layout.boxes.compactMap { box in
+                guard drawsCamera(box) else { return box }
+                let others = box.sources.filter { $0 == "share" || TakeMeetingTrack.personID($0) != nil }
+                guard !others.isEmpty else { return nil }
+                var kept = box
+                kept.sources = others
+                return kept
+            }
         }
 
         var crops: [ComposePiece: FollowBox] = [:]
@@ -157,7 +165,8 @@ enum TakeEditRules {
     static func defaultsOn(_ capabilities: TakeCapabilities) -> Bool { capabilities.availability.plan != nil }
 
     static func canHideCamera(_ plan: TakeComposePlan) -> Bool { !plan.movable.isEmpty && plan.needs.contains(.screen) }
-    static func canBlurScreen(_ plan: TakeComposePlan) -> Bool { plan.needs.contains(.screen) }
+    /// Your screen or the one someone else shared (R148).
+    static func canBlurScreen(_ plan: TakeComposePlan) -> Bool { plan.needs.contains(.screen) || plan.share != nil }
 
     /// Why hiding the camera is off for this plan; nil when it works.
     static func hideReason(_ plan: TakeComposePlan) -> String? {

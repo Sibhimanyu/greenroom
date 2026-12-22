@@ -46,7 +46,7 @@ enum PeopleLayerRules {
 /// R148.4: what changed in who has a picture, as the events of the take's timeline. The owner's name and a name for
 /// everyone a box can show (also people who never turn a camera on) are written in every meeting take: with no meeting
 /// event and no track, a take reads as one from before R148.
-struct MeetingPresence {
+struct MeetingPresenceNotes {
     struct Event: Equatable {
         var type: String
         var fields: [String: LayerValue]

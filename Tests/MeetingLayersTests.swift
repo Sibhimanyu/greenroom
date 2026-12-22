@@ -29,7 +29,7 @@ final class PeopleLayerRulesTests: XCTestCase {
 
     // R148.4
     func testPresenceAndNamesAreEventsOnlyWhenTheyChange() {
-        var p = MeetingPresence()
+        var p = MeetingPresenceNotes()
         let full = CGRect(x: 0, y: 0, width: 1280, height: 720), narrow = CGRect(x: 160, y: 0, width: 960, height: 720)
         let first = p.events(people: [7: full], share: nil, names: [7: "Ana", 8: "Bo"], ownerName: "Sam")
         XCTAssertEqual(first.map(\.type), ["ownerName", "personName", "personName", "person"])
@@ -124,9 +124,9 @@ final class PeopleLayerRulesTests: XCTestCase {
         doc.tracks.people = [PersonLayerTrack(id: 4, name: "Bo", info: LayerTrackInfo(file: "person-4.mp4", codec: "hevc", status: "ok"))]
         doc.tracks.share = LayerTrackInfo(file: "share.mp4", codec: "hevc", status: "ok")
         let manifest = TakeLayerManifest(document: doc) { $0 != "person-4.mp4" }
-        XCTAssertEqual(manifest.people.map(\.userID), [4])
-        XCTAssertEqual(manifest.people.first?.status, .missing)
-        XCTAssertEqual(manifest.share?.status, .ok)
+        XCTAssertEqual(manifest.meeting.people.map(\.id), [4])
+        XCTAssertEqual(manifest.meeting.people.first?.status, .missing)
+        XCTAssertEqual(manifest.meeting.share?.status, .ok)
         XCTAssertTrue(manifest.entries.isEmpty)
     }
 

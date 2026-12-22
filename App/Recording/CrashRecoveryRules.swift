@@ -189,8 +189,7 @@ enum LayerRecovery {
                                info: (LayerFileFact) -> LayerTrackInfo) -> [PersonLayerTrack] {
         var names: [UInt32: String] = [:], order: [UInt32: Int] = [:]
         for event in events {
-            guard case .number(let n)? = event.fields["id"] else { continue }
-            let id = UInt32(n)
+            guard case .number(let n)? = event.fields["id"], let id = UInt32(exactly: n) else { continue }
             if event.type == MeetingLayerEvents.personName, case .string(let name)? = event.fields["name"] { names[id] = name }
             if event.type == MeetingLayerEvents.person, order[id] == nil { order[id] = order.count }
         }

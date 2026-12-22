@@ -268,7 +268,7 @@ struct EditorTakeComposeSection: View {
 
     /// One chip per layer: a quick way to select it (the screen too, which a click on the picture may leave to the marks).
     private func layerChips(_ plan: TakeComposePlan) -> some View {
-        let layers = ComposePiece.allCases.filter { plan.needs.contains($0.kind) }
+        let layers = plan.layerPieces
         return HStack(spacing: 6) {
             ForEach(layers, id: \.self) { piece in
                 let on = vm.selectedLayer == piece

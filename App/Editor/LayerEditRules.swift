@@ -251,7 +251,7 @@ enum LayerEditRules {
 
     /// The take's cameras, first slot first.
     static func cameraPieces(of plan: TakeComposePlan) -> [ComposePiece] {
-        ComposePiece.cameras.filter { plan.needs.contains($0.kind) }
+        ComposePiece.cameras.filter { plan.layerPieces.contains($0) }
     }
 
     /// The cards of the take's layouts: the very ones the Stage console shows for the same sources.

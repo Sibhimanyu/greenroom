@@ -51,7 +51,7 @@ enum VersionRender {
         let folder = LayerStore.folder(for: take)
         let manifest = TakeLayerManifest(document: LayerStore.readFinal(in: folder),
                                          fileExists: { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
-        let gone = (program?.files.map(\.url) ?? []).filter { !FileManager.default.fileExists(atPath: $0.path) }
+        let gone = (program?.files.filter { !$0.optional }.map(\.url) ?? []).filter { !FileManager.default.fileExists(atPath: $0.path) }
         return manifest.entries.filter { $0.status == .missing }.map(\.file) + gone.map(\.lastPathComponent)
     }
 

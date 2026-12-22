@@ -187,20 +187,23 @@ enum EditComposition {
             let length = (try? await asset.load(.duration).seconds) ?? 0
             voiceTracks.append(Voice(asset: asset, source: source, duration: length, track: track))
         }
-        // The layers: three tracks at most, each with its asset kept alive here (R3.1).
+        // The layers (and a meeting's picture files), each with its asset kept alive here (R3.1).
         struct LayerFile { let asset: AVURLAsset; let source: AVAssetTrack; let duration: Double; let track: AVMutableCompositionTrack
-                           var offset = 0.0 }
+                           var offset = 0.0; var holds = false }
         var layerFiles: [LayerFile] = []
         var programIDs: [String: CMPersistentTrackID] = [:]
         if let program {
             // R64.3: each layer file of the take (screen, cameras, fallback masks), its own start offset kept.
             for file in program.files {
                 let asset = AVURLAsset(url: file.url)
-                guard let source = try await asset.loadTracks(withMediaType: .video).first,
+                let found = try? await asset.loadTracks(withMediaType: .video).first
+                if found == nil, file.optional { continue }
+                guard let source = found,
                       let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
                 else { throw BuildError.noVideoTrack(file.url.lastPathComponent) }
                 let length = (try? await asset.load(.duration).seconds) ?? 0
-                layerFiles.append(LayerFile(asset: asset, source: source, duration: length, track: track, offset: file.offset))
+                layerFiles.append(LayerFile(asset: asset, source: source, duration: length, track: track, offset: file.offset,
+                                            holds: file.holdsLastPicture))
                 programIDs[file.key] = track.trackID
             }
         }
@@ -233,12 +236,21 @@ enum EditComposition {
             if piece.segmentIndex == 0, !layerFiles.isEmpty {
                 layerPieces.append(.init(editedStart: editedCursor, length: range.duration.seconds, sourceStart: range.start.seconds))
                 for file in layerFiles {
-                    guard let plan = VoiceAlignment.plan(pieceStart: range.start.seconds, pieceDuration: range.duration.seconds,
-                                                         videoStart: videoStart + file.offset, voiceDuration: file.duration) else { continue }
-                    let at = CMTimeAdd(cursor, CMTime(seconds: plan.lead, preferredTimescale: 600))
-                    let part = CMTimeRange(start: CMTime(seconds: plan.sourceStart, preferredTimescale: 600),
-                                           duration: CMTime(seconds: plan.duration, preferredTimescale: 600))
-                    try file.track.insertTimeRange(part, of: file.source, at: at)
+                    let plan = VoiceAlignment.plan(pieceStart: range.start.seconds, pieceDuration: range.duration.seconds,
+                                                   videoStart: videoStart + file.offset, voiceDuration: file.duration)
+                    var covered = 0.0
+                    if let plan {
+                        let at = CMTimeAdd(cursor, CMTime(seconds: plan.lead, preferredTimescale: 600))
+                        let part = CMTimeRange(start: CMTime(seconds: plan.sourceStart, preferredTimescale: 600),
+                                               duration: CMTime(seconds: plan.duration, preferredTimescale: 600))
+                        try file.track.insertTimeRange(part, of: file.source, at: at)
+                        covered = plan.lead + plan.duration
+                    }
+                    if file.holds {
+                        try holdLastPicture(of: file.source, duration: file.duration, in: file.track,
+                                            at: CMTimeAdd(cursor, CMTime(seconds: covered, preferredTimescale: 600)),
+                                            until: CMTimeAdd(cursor, range.duration))
+                    }
                 }
             }
             if let compAudio {
@@ -284,11 +296,24 @@ enum EditComposition {
         var built = Built(composition: composition, infos: infos, placements: placements,
                           voiceTracks: voiceTracks.map(\.track))
         if !separate { built.recordingAudio = compAudio }
-        if let program, !programIDs.isEmpty {
+        if let program {
             built.programTracks = TakeTrackIDs(ids: programIDs, source: program)
             built.layerMap = LayerTimeMap(pieces: layerPieces, speed: speed, videoStart: videoStart)
         }
         return built
+    }
+
+    /// R148.3: a picture that did not change was written only once a second, so a file can end before the piece does. Its
+    /// last moment is stretched over what is left.
+    private static func holdLastPicture(of source: AVAssetTrack, duration: Double, in track: AVMutableCompositionTrack,
+                                        at: CMTime, until: CMTime) throws {
+        let gap = CMTimeSubtract(until, at)
+        let sliver = min(1.0 / 30, duration)
+        guard gap.seconds > 0.01, sliver > 0 else { return }
+        let part = CMTimeRange(start: CMTime(seconds: duration - sliver, preferredTimescale: 6000),
+                               duration: CMTime(seconds: sliver, preferredTimescale: 6000))
+        try track.insertTimeRange(part, of: source, at: at)
+        track.scaleTimeRange(CMTimeRange(start: at, duration: part.duration), toDuration: gap)
     }
 
     /// Where the first picture appears on the asset's timeline. A leading empty
@@ -390,10 +415,16 @@ enum EditComposition {
             let isLast = position == built.placements.count - 1
             let end = isLast ? built.composition.duration : CMTime(seconds: placement.end, preferredTimescale: 6000)
             guard end > cursor else { continue }
-            let kind: LayerInstruction.Kind = placement.segmentIndex == 0
-                ? .program(ids: ids, composer: composer)
-                : .clip(track: pictureTrack.trackID, segment: placement.segmentIndex)
-            instructions.append(LayerInstruction(timeRange: CMTimeRange(start: cursor, end: end), kind: kind, recipe: recipe))
+            if placement.segmentIndex == 0 {
+                for part in programParts(from: cursor, to: end, ids: ids, composer: composer, map: map) {
+                    instructions.append(LayerInstruction(timeRange: part.range, kind: .program(ids: ids, composer: composer),
+                                                         recipe: recipe, tracks: part.tracks))
+                }
+            } else {
+                instructions.append(LayerInstruction(timeRange: CMTimeRange(start: cursor, end: end),
+                                                     kind: .clip(track: pictureTrack.trackID, segment: placement.segmentIndex),
+                                                     recipe: recipe))
+            }
             cursor = end
         }
         guard !instructions.isEmpty else { return nil }
@@ -403,5 +434,32 @@ enum EditComposition {
         composition.frameDuration = CMTime(value: 1, timescale: 60)
         composition.instructions = instructions
         return composition
+    }
+
+    /// R148: a stretch of the take cut where the pictures to decode change, so a meeting with ten files decodes the two on
+    /// screen. A take whose composer names no changes is one part, as before. Neighbours that read the same are joined.
+    private static func programParts(from start: CMTime, to end: CMTime, ids: TakeTrackIDs, composer: TakeFrameDrawing,
+                                     map: LayerTimeMap) -> [(range: CMTimeRange, tracks: [CMPersistentTrackID]?)] {
+        let changes = composer.trackChanges
+        guard !changes.isEmpty else { return [(CMTimeRange(start: start, end: end), nil)] }
+        var cuts = [start]
+        for t in changes.flatMap(map.finalTimes(atRecording:)).sorted() {
+            // Rounded up: a frame at the cut must already see the change.
+            let at = CMTime(value: CMTimeValue((t * 6000 - 0.000001).rounded(.up)), timescale: 6000)
+            if CMTimeSubtract(at, cuts[cuts.count - 1]).seconds > 0.002, CMTimeSubtract(end, at).seconds > 0.002 { cuts.append(at) }
+        }
+        cuts.append(end)
+        var parts: [(range: CMTimeRange, tracks: [CMPersistentTrackID]?)] = []
+        for (a, b) in zip(cuts, cuts.dropFirst()) {
+            let from = map.recordingTime(atFinal: a.seconds) ?? 0
+            let to = map.recordingTime(atFinal: max(a.seconds, b.seconds - 0.001)) ?? from
+            let tracks = composer.requiredTracks(ids, from: from, to: to).sorted()
+            if let last = parts.last, last.tracks == tracks {
+                parts[parts.count - 1].range = CMTimeRange(start: last.range.start, end: b)
+            } else {
+                parts.append((CMTimeRange(start: a, end: b), tracks))
+            }
+        }
+        return parts
     }
 }

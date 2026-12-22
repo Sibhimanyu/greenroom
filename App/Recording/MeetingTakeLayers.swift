@@ -46,7 +46,7 @@ final class MeetingTakeLayers {
     /// The share file's shape, from its first picture, whether or not a file could be opened for it.
     private var shareSize: CGSize?
     private var names: [UInt32: String] = [:]
-    private var presence = MeetingPresence()
+    private var presence = MeetingPresenceNotes()
     private var shedding = PeopleShedding()
     private var stopReason: String?
     private var finished = false

@@ -197,8 +197,8 @@ final class LabDeviceHub: ObservableObject {
     /// Why Identify is dimmed, nil when it can run.
     var identifyReason: String? { nil }
 
-    /// The count on the sidebar's Devices badge.
-    var nearbyCount: Int { pairable.count }
+    /// The measured round trip to a linked machine.
+    func roundTripMs(for id: String) -> Int? { agents.first { $0.deviceID == id }?.roundTripMs }
 
     // MARK: The network
 

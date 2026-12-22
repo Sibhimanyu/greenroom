@@ -37,11 +37,5 @@ final class LabDeviceRulesTests: XCTestCase {
 
     func testAtMostFourDevicesPerSession() {
         XCTAssertEqual(LabDeviceRules.maxDevicesPerSession, 4)
-        var picked: [String] = []
-        for id in ["a", "b", "c", "d", "e"] { picked = LabDeviceRules.selecting(id, in: picked) }
-        XCTAssertEqual(picked, ["a", "b", "c", "d"])
-        XCTAssertNotNil(LabDeviceRules.selectBlockReason(id: "e", selected: picked))
-        XCTAssertNil(LabDeviceRules.selectBlockReason(id: "a", selected: picked), "a ticked one can always be unticked")
-        XCTAssertEqual(LabDeviceRules.selecting("b", in: picked), ["a", "c", "d"])
     }
 }

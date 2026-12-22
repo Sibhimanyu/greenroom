@@ -26,7 +26,7 @@ struct LabSessionsPage: View {
     var open: (String) -> Void = { _ in }
     var showInFinder: (String) -> Void = { _ in }
     var trash: (String) -> Void = { _ in }
-    var newSession: () -> Void = {}
+    var showMachines: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -57,9 +57,9 @@ struct LabSessionsPage: View {
             VStack(spacing: 10) {
                 Image(systemName: "rectangle.stack").font(.system(size: 30)).foregroundStyle(.tertiary)
                 Text("No sessions yet").font(.system(size: 15, weight: .bold))
-                Text("A session is what you record from your test laptops. Start one, or record from a laptop you are watching live.")
+                Text("A session is what you record from your machines. Press Record on a machine, or Record all.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
-                Button("New Session\u{2026}", action: newSession).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                Button("Show Machines", action: showMachines).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
             }
         } else {
             Text(LabSessionBrowseRules.noResults(query: query)).font(.callout).foregroundStyle(.secondary)
@@ -137,7 +137,6 @@ struct LabSessionsView: View {
             open: { id in model.openSession = model.sessions.first { $0.folderName == id } },
             showInFinder: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.showInFinder(s) } },
             trash: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.trash(s) } },
-            newSession: { model.beginNewSession() })
-        .navigationSubtitle(model.sessions.isEmpty ? "Sessions" : "Sessions \u{00B7} \(model.sessions.count)")
+            showMachines: { model.tab = .machines })
     }
 }

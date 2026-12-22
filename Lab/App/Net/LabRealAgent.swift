@@ -81,6 +81,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     private var clock = LabOffsetEstimator()
 
     private var wantsSession = false
+    /// The wanted (and running) session is a grid preview: screen only, small and slow.
+    private var previewSession = false
     private var sessionID: String?
     private var startPending = false
     private var sessionRunning = false
@@ -131,6 +133,9 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
 
     /// For tests: how many clock exchanges the offset rests on, and the offset (agent minus host, microseconds).
     func clockSnapshot() -> (samples: Int, offsetUs: Int64?) { queue.sync { (clock.count, clock.offsetUs) } }
+
+    /// The shortest recent round trip to the device, nil before the first clock exchange.
+    var roundTripMs: Int? { queue.sync { linkedNow ? clock.best.map { Int(($0.rttUs + 500) / 1000) } : nil } }
 
     /// For tests: the media streams that are open and have said which they are.
     func readyStreams() -> Set<String> { queue.sync { mediaReady } }
@@ -188,6 +193,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             updateGeneration += 1
             dropPeek()
             updating = true
+            // The device refuses an update while a session runs.
+            if sessionRunning || startPending { wantsSession = false; stopRunningSession() }
             if linkedNow { control?.send(text: LabWire.agentUpdate(release)) }
             else {
                 pendingUpdate = release
@@ -244,7 +251,10 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     /// Opens the set-up window on the device's own screen, over the live link or a short one of its own.
     func showSetup() {
         queue.async { [self] in
-            if linkedNow { control?.send(text: LabWire.setupShow); return }
+            if linkedNow {
+                if previewSession, sessionRunning || startPending { wantsSession = false; stopRunningSession() }
+                control?.send(text: LabWire.setupShow); return
+            }
             pendingSetup = true
             if control == nil, endpoint != nil { peeking = true; openControl() }
         }
@@ -254,7 +264,10 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
 
     private func handle(_ command: LabHostCommand) {
         switch command {
-        case .sessionStart:
+        case let .sessionStart(_, preview):
+            // The protocol has no way to change a running session, so the other kind is a new one.
+            if preview != previewSession, sessionRunning || startPending { stopRunningSession() }
+            previewSession = preview
             wantsSession = true
             reconcileSession()
         case .sessionStop:
@@ -503,15 +516,21 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             let sid = sessionID ?? "s\(Int(Date().timeIntervalSince1970))-\(sessionCounter)"
             sessionID = sid
             startPending = true
-            control.send(text: LabWire.sessionStart(id: sid, camera: true))
-        } else if !wantsSession, sessionRunning || startPending, let sid = sessionID {
-            control.send(text: LabWire.sessionStop(id: sid))
-            sessionRunning = false; startPending = false
-            for (_, ch) in media { ch.close() }
-            media = [:]; mediaReady = []
-            controlActive = false; controlID = nil
-            sessionID = nil
+            control.send(text: previewSession
+                         ? LabWire.sessionStart(id: sid, camera: false, mic: false, fps: LabStreamRules.previewFps, maxDimension: LabStreamRules.previewMaxDimension)
+                         : LabWire.sessionStart(id: sid, camera: true))
+        } else if !wantsSession, sessionRunning || startPending {
+            stopRunningSession()
         }
+    }
+
+    private func stopRunningSession() {
+        if let sid = sessionID { control?.send(text: LabWire.sessionStop(id: sid)) }
+        sessionRunning = false; startPending = false
+        for (_, ch) in media { ch.close() }
+        media = [:]; mediaReady = []; mediaRetries = [:]
+        controlActive = false; controlID = nil
+        sessionID = nil
     }
 
     private func sessionStarted(streams: [String]) {
@@ -521,6 +540,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         for name in streams where ["screen", "camera", "mic", "talk"].contains(name) { openMedia(name) }
         for m in markWire.resync() { sendHost(m) }
         if talking { sendHost(.talkOn) }
+        sink?.labSignal(.streaming(preview: previewSession), device: deviceID)
     }
 
     private func startPinging() {

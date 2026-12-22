@@ -79,13 +79,6 @@ enum LabDeviceRules {
         devices.filter { $0.id != id }
     }
 
-    /// A device a session can be set up with: paired, whatever its link (it may be switched on later).
-    static func selecting(_ id: String, in selected: [String], limit: Int = maxDevicesPerSession) -> [String] {
-        if selected.contains(id) { return selected.filter { $0 != id } }
-        guard selected.count < limit else { return selected }
-        return selected + [id]
-    }
-
     /// A nearby device's line.
     static func nearbyDetail(settingUp: Bool) -> String { settingUp ? "Setting up permissions\u{2026}" : "Ready to pair" }
 
@@ -95,14 +88,5 @@ enum LabDeviceRules {
     static func showSetupBlockReason(name: String, link: WifiLink, inSession: Bool) -> String? {
         if inSession { return "Setup cannot show during a session. End the session, then press this again." }
         return link == .notConnected ? "\(name) is not on the network. Switch it on, then press this." : nil
-    }
-
-    static let readyWords = "Ready for a session"
-    static let startHint = "Start a session: New Session"
-
-    /// Why a device's checkbox cannot be ticked, or nil.
-    static func selectBlockReason(id: String, selected: [String], limit: Int = maxDevicesPerSession) -> String? {
-        if selected.contains(id) { return nil }
-        return selected.count >= limit ? "A session uses at most \(limit) devices. Untick one first." : nil
     }
 }

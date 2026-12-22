@@ -1,41 +1,34 @@
 //
 //  LabRootView.swift
 //
-//  The window (docs/specs/lab-ux.md, "Window"): a system sidebar (Live, Sessions, Devices) beside one page. New Session is in the
-//  window toolbar on every page and ⌘N in the menu. Sheets: New Session and the setup guide. The Trash's Undo floats at the bottom.
-//  No painted background; the system draws the sidebar and the title bar.
+//  The main window (docs/specs/lab-machines.md, "Structure"): no sidebar. A top bar (the mark, Machines | Sessions, search,
+//  Record all and Add machine) over the Machines grid or the Sessions grid. The Trash's Undo floats at the bottom.
 //
 import SwiftUI
 
 struct LabRootView: View {
     @ObservedObject var model: LabModel
+    @ObservedObject var fleet: LabControlRoomModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var window: NSWindow?
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { Optional(model.screen) }, set: { model.screen = $0 ?? .sessions })) {
-                ForEach(LabScreen.allCases) { screen in
-                    row(screen).tag(screen)
-                }
+        Group {
+            switch model.tab {
+            case .machines: LabMachinesView(model: model, fleet: fleet, hub: model.hub)
+            case .sessions:
+                if let session = model.openSession { LabSessionPage(model: model, session: session) }
+                else { LabSessionsView(model: model) }
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
-        } detail: {
-            detail
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { model.beginNewSession() } label: { Label("New Session", systemImage: "plus") }
-                            .unavailable(because: model.newSessionBlockReason)
-                            .help(model.newSessionBlockReason ?? "New Session (\u{2318}N)")
-                            .accessibilityHint("Opens the New Session sheet")
-                    }
-                }
-                .overlay(alignment: .bottom) { undoBar }
         }
+        .overlay(alignment: .bottom) { undoBar }
         .frame(minWidth: 960, minHeight: 620)
-        .searchableIfSessions(model)
-        .sheet(isPresented: $model.showingNewSession) {
-            LabSessionSetupSheet(model: model, hub: model.hub) { model.showingNewSession = false }
-        }
+        .toolbar { toolbar }
+        .navigationTitle("Greenroom Lab")
+        .searchableUnlessWatching(model)
+        .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }))
+        .onChange(of: window) { _, w in w?.titleVisibility = .hidden }
+        .sheet(isPresented: $model.showingAddMachine) { LabAddMachineSheet(hub: model.hub) { model.showingAddMachine = false } }
         .sheet(isPresented: $model.showingGuide) {
             VStack(spacing: 0) {
                 LabSetupGuide().padding([.horizontal, .top], 24)
@@ -45,45 +38,36 @@ struct LabRootView: View {
         }
     }
 
-    @ViewBuilder private func row(_ screen: LabScreen) -> some View {
-        let unavailable = screen == .live && model.controlRoom == nil
-        Label(screen.title, systemImage: screen.symbol)
-            .badge(badge(screen))
-            .disabled(unavailable)
-            .help(unavailable ? "Nothing is live. Click a laptop in Devices, or start a New Session." : "")
-            .accessibilityValue(screen == .live && model.isRecording ? "Recording" : "")
-    }
-
-    private func badge(_ screen: LabScreen) -> Text? {
-        switch screen {
-        case .live where model.isRecording: return Text("\u{25CF} REC").foregroundColor(.red)
-        case .devices where model.hub.nearbyCount > 0: return Text("\(model.hub.nearbyCount)")
-        default: return nil
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            HStack(spacing: 6) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
+                Text("Greenroom Lab").font(.system(size: 13, weight: .semibold))
+            }
         }
-    }
-
-    @ViewBuilder private var detail: some View {
-        switch model.screen {
-        case .devices: LabDevicesView(model: model, hub: model.hub)
-        case .sessions:
-            if let session = model.openSession, model.controlRoom == nil || model.controlRoom?.session?.folderName != session.folderName {
-                LabSessionPage(model: model, session: session)
-            } else { LabSessionsView(model: model) }
-        case .live:
-            if let room = model.controlRoom { ControlRoomView(model: room, session: model).id(ObjectIdentifier(room)) }
-            else { liveEmpty }
+        ToolbarItem(placement: .principal) {
+            GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
         }
-    }
-
-    private var liveEmpty: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 30)).foregroundStyle(.tertiary)
-            Text("No session is running").font(.system(size: 15, weight: .bold))
-            Text("Click a laptop in Devices to see it live, or start a session.").font(.callout).foregroundStyle(.secondary)
-            Button("New Session\u{2026}") { model.beginNewSession() }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+        ToolbarItemGroup(placement: .primaryAction) {
+            if fleet.state.isRunning || fleet.state == .saving {
+                LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused)
+                Button { fleet.pauseOrResume() } label: { Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill") }
+                    .unavailable(because: fleet.state.isRunning ? nil : "The recording is being saved.")
+                    .help("Pause or resume the recording (\u{2318}P)")
+                Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                    .unavailable(because: fleet.state.isRunning ? nil : "The recording is being saved.")
+                    .help("Stop the recording (\u{2318}.)")
+            } else {
+                let why = fleet.recordAllBlockReason
+                Button { model.record(fleet.tiles.map(\.id)) } label: {
+                    Label { Text("Record all") } icon: { Image(systemName: "record.circle").foregroundStyle(Color.red) }
+                        .labelStyle(.titleAndIcon)
+                }
+                .unavailable(because: why).help(why ?? "Record every connected machine (\u{2318}R)")
+            }
+            Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus").labelStyle(.titleAndIcon) }
+                .buttonStyle(.borderedProminent).tint(Brand.buttonFill).help("Add a machine (\u{2318}N)")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationSubtitle("Live")
     }
 
     @ViewBuilder private var undoBar: some View {
@@ -97,10 +81,10 @@ struct LabRootView: View {
 }
 
 private extension View {
-    /// The search field belongs to the Sessions browse only.
-    @ViewBuilder func searchableIfSessions(_ model: LabModel) -> some View {
-        if model.screen == .sessions && model.openSession == nil {
-            self.searchable(text: Binding(get: { model.search }, set: { model.search = $0 }), prompt: "Search sessions")
+    /// The search field belongs to the two grids, not to a session being watched.
+    @ViewBuilder func searchableUnlessWatching(_ model: LabModel) -> some View {
+        if model.tab == .machines || model.openSession == nil {
+            self.searchable(text: Binding(get: { model.search }, set: { model.search = $0 }), prompt: "Search")
         } else { self }
     }
 }

@@ -3,8 +3,8 @@
 //
 //  One session, as the watch page (docs/specs/lab-ux.md, "The session page"; docs/specs/lab.md R30): the newest take plays
 //  in `LabWatchView` (switcher, picture, transport, lanes, inspector). A session with several takes gets a take menu in the
-//  toolbar. The toolbar also has Open Control Room, Show in Finder, Export (a zip) and Delete (to the Trash, with Undo on
-//  the Sessions page). A session with no take yet says so and offers the control room.
+//  toolbar. The toolbar also has Show in Finder, Export (a zip) and Delete (to the Trash, with Undo on
+//  the Sessions page). A session with no take says so.
 //
 import AppKit
 import SwiftUI
@@ -41,9 +41,6 @@ struct LabSessionPage: View {
                 }
             }
             ToolbarItemGroup(placement: .automatic) {
-                let why = model.openControlRoomBlockReason(session)
-                Button { model.openControlRoom(session) } label: { Label("Open Control Room", systemImage: "dot.radiowaves.left.and.right") }
-                    .unavailable(because: why).help(why ?? "Open this session's control room to record another take")
                 Button { model.showInFinder(session) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show in Finder")
                 Button { export() } label: { Label("Export", systemImage: "square.and.arrow.up") }.help("Save the session as a zip")
                 Button { player?.player.pause(); model.trash(session) } label: { Label("Delete", systemImage: "trash") }
@@ -62,11 +59,8 @@ struct LabSessionPage: View {
     private var empty: some View {
         VStack(spacing: 10) {
             Image(systemName: "film").font(.system(size: 30)).foregroundStyle(.tertiary)
-            Text("No takes yet").font(.system(size: 15, weight: .bold))
-            Text("Open the control room and press Record. The take shows up here to watch.").font(.callout).foregroundStyle(.secondary)
-            let why = model.openControlRoomBlockReason(session)
-            Button("Open Control Room") { model.openControlRoom(session) }
-                .buttonStyle(.borderedProminent).tint(Brand.buttonFill).unavailable(because: why)
+            Text("No takes").font(.system(size: 15, weight: .bold))
+            Text("Nothing was recorded in this session.").font(.callout).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

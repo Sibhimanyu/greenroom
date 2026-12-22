@@ -47,6 +47,8 @@ struct LabInputEvent: Equatable {
 
 enum LabDeviceSignal: Equatable {
     case connected
+    /// A session is running and its streams are opening; `preview` says which kind.
+    case streaming(preview: Bool)
     case lost(reason: String)
     /// Something the observer should read on the tile ("Screen Recording is off for Greenroom Lab").
     case problem(String)
@@ -79,7 +81,8 @@ protocol LabMediaSink: AnyObject {
 }
 
 enum LabHostCommand: Equatable {
-    case sessionStart(name: String)
+    /// `preview`: a small, slow screen only (the Machines grid). Asked again with the other value, the session restarts.
+    case sessionStart(name: String, preview: Bool = false)
     case sessionStop
     /// The strokes now on the device's overlay, in 0 to 1 device coordinates (the whole set: sending it again is harmless).
     case marks(LabMarkRules.State)

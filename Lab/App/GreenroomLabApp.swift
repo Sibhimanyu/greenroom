@@ -1,23 +1,42 @@
 //
 //  GreenroomLabApp.swift
 //
-//  Greenroom Lab: the host app of the UX-testing sibling of Greenroom (docs/specs/lab.md).
-//  Its own bundle id, defaults domain, Keychain services and folders (LabIdentity).
-//  The Session menu and ⌘N are `LabCommands`.
+//  Greenroom Lab: the host app of the UX-testing sibling of Greenroom (docs/specs/lab.md, docs/specs/lab-machines.md).
+//  Its own bundle id, defaults domain, Keychain services and folders (LabIdentity). Scenes: the main window (Machines and
+//  Sessions), one window per machine, Settings and the menu bar extra; the app stays up with every window closed.
 //
 import SwiftUI
 
+final class LabAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
 @main
 struct GreenroomLabApp: App {
+    @NSApplicationDelegateAdaptor(LabAppDelegate.self) private var delegate
     @StateObject private var model = LabModel()
 
     var body: some Scene {
-        WindowGroup {
-            LabRootView(model: model)
+        Window("Greenroom Lab", id: LabModel.mainWindowID) {
+            LabRootView(model: model, fleet: model.fleet)
                 .tint(Brand.green)
                 .onAppear { FieldFocusRelease.install() }
         }
         .defaultSize(width: 1200, height: 760)
-        .commands { LabCommands(model: model) }
+        .commands { LabCommands(model: model, fleet: model.fleet) }
+
+        WindowGroup(id: LabModel.machineWindowID, for: String.self) { $id in
+            LabMachineWindow(model: model, deviceID: id).tint(Brand.green)
+        }
+        .defaultSize(width: 1180, height: 740)
+
+        Settings { LabSettingsView() }
+
+        MenuBarExtra {
+            LabMenuBarView(model: model, fleet: model.fleet).tint(Brand.green)
+        } label: {
+            LabMenuBarIcon(fleet: model.fleet)
+        }
+        .menuBarExtraStyle(.window)
     }
 }

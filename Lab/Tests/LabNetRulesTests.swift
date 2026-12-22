@@ -178,12 +178,6 @@ final class LabNetRulesTests: XCTestCase {
         XCTAssertEqual(LabControlInputRules.modifiers(rawFlags: NSEvent.ModifierFlags.control.rawValue), ["control"])
     }
 
-    func testOnlyAPlainEscapeGivesControlBack() {
-        XCTAssertTrue(LabControlInputRules.releases(keyCode: 53, modifiers: []))
-        XCTAssertFalse(LabControlInputRules.releases(keyCode: 53, modifiers: ["shift"]))
-        XCTAssertFalse(LabControlInputRules.releases(keyCode: 36, modifiers: []))
-    }
-
     func testMouseMovesAreThrottledToSixtyPerSecond() {
         var t = LabControlInputRules.throttle()
         XCTAssertTrue(t.accept(t: 0, x: 0.1, y: 0.1))

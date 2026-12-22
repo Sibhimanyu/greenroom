@@ -1,0 +1,55 @@
+//
+//  LabAddMachineSheet.swift
+//
+//  Add machine (docs/specs/lab-machines.md): the install command, the machines found on the network with Pair, and the
+//  instructions page.
+//
+import SwiftUI
+
+struct LabAddMachineSheet: View {
+    @ObservedObject var hub: LabDeviceHub
+    let done: () -> Void
+    @State private var pairing: LabFoundDevice?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Add a machine").font(.system(size: 20, weight: .heavy)).tracking(-0.3).accessibilityAddTraits(.isHeader)
+            Text("Install the agent on the tester Mac, allow what it asks for, then pair it here.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            eyebrow("01 \u{00B7} Run this on the other Mac")
+            LabMonoField(text: LabSetupGuide.installCommand, copyHelp: "Copy the install command")
+            eyebrow("02 \u{00B7} Nearby machines")
+            ForEach(hub.pairable) { device in
+                HStack(spacing: 12) {
+                    Image(systemName: "laptopcomputer").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(device.name).font(.system(size: 13, weight: .semibold))
+                        Text(LabDeviceRules.nearbyDetail(settingUp: device.settingUp)).font(.system(size: 11))
+                            .foregroundStyle(device.settingUp ? AnyShapeStyle(Color.labAmberText) : AnyShapeStyle(.secondary))
+                    }
+                    Spacer(minLength: 8)
+                    Button("Pair") { pairing = device }.buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                        .accessibilityLabel("Pair \(device.name)")
+                        .accessibilityHint("Shows a code on that laptop's screen to type here")
+                }
+                .accessibilityElement(children: .contain)
+            }
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Looking on this network\u{2026}").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            HStack {
+                Link("Open the instructions page", destination: LabSetupGuide.instructions).font(.callout)
+                Spacer()
+                Button("Done", action: done).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22).frame(width: 480)
+        .onAppear { hub.devicesOpened() }
+        .sheet(item: $pairing) { device in LabPairSheet(hub: hub, device: device) { pairing = nil } }
+    }
+
+    private func eyebrow(_ text: String) -> some View {
+        Text(text.uppercased()).font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(0.88).foregroundStyle(Brand.text)
+    }
+}

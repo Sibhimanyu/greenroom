@@ -2,7 +2,7 @@
 //  LabFullScreen.swift
 //
 //  Full screen while controlling a tester (docs/specs/lab.md R48): a borderless window of its own on the observer's display,
-//  their screen letterboxed at its own shape, every key and the mouse going to them. ⌃⌘F leaves; Esc is NOT reserved (it goes to
+//  their screen letterboxed at its own shape, every key and the mouse going to them. ⌃⌘F or ⌃⌥ leaves; Esc is NOT reserved (it goes to
 //  the tester). The pointer at the top edge shows a bar with "Exit full screen" and "End control". Ending control, by any route,
 //  closes the window. Host only: nothing changes on the tester.
 //
@@ -23,12 +23,18 @@ final class LabFullScreenController {
 
     var isShowing: Bool { window != nil }
 
-    func toggle(_ tile: LabTile, model: LabControlRoomModel) {
-        if isShowing { close() } else { show(tile, model: model) }
+    private var tileID: String?
+
+    func toggle(_ tile: LabTile, model: LabControlRoomModel, screen: NSScreen?) {
+        if isShowing { close() } else { show(tile, model: model, on: screen) }
     }
 
-    private func show(_ tile: LabTile, model: LabControlRoomModel) {
-        guard tile.inControl, let screen = NSApp.keyWindow?.screen ?? NSScreen.main else { return }
+    /// Closes it only if it shows that machine.
+    func close(tile id: String) { if tileID == id { close() } }
+
+    private func show(_ tile: LabTile, model: LabControlRoomModel, on wanted: NSScreen?) {
+        guard tile.inControl, let screen = wanted ?? NSApp.keyWindow?.screen ?? NSScreen.main else { return }
+        tileID = tile.id
         let window = LabFullScreenWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.backgroundColor = .black
@@ -41,7 +47,7 @@ final class LabFullScreenController {
         NSApp.presentationOptions = [.hideDock, .hideMenuBar]
         self.window = window
         window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(content.capture)
+        content.capture.startCapture()
         // Control ends (the bar, a lost link, Stop, the room closing): so does full screen.
         tile.$inControl.dropFirst().filter { !$0 }.sink { [weak self] _ in self?.close() }.store(in: &bag)
     }
@@ -49,6 +55,8 @@ final class LabFullScreenController {
     func close() {
         guard let window else { return }
         self.window = nil
+        tileID = nil
+        (window.contentView as? LabFullScreenView)?.capture.tearDown()
         bag.removeAll()
         NSApp.presentationOptions = presentation
         window.orderOut(nil)
@@ -75,12 +83,16 @@ private final class LabFullScreenView: NSView {
         addSubview(capture)
         addSubview(bar)
         bar.isHidden = true
-        capture.fullScreen = true
         capture.pictureRect = { [weak self] in self?.pictureRect() ?? .zero }
         capture.onInput = { [weak model, weak tile] input in
             MainActor.assumeIsolated { if let model, let tile { model.controlInput(input, on: tile) } }
         }
         capture.onFullScreen = exit
+        // ⌃⌥ has nowhere to give the keyboard back to in full screen: it leaves it (control stays on, in the window).
+        capture.onCaptureChange = { [weak tile] captured in
+            MainActor.assumeIsolated { tile?.captured = captured }
+            if !captured { DispatchQueue.main.async { exit() } }
+        }
         capture.onPointer = { [weak self] fromTop in
             guard let self else { return }
             self.bar.isHidden = !LabFullScreenRules.showsBar(pointerFromTop: fromTop, barShown: !self.bar.isHidden)
@@ -113,7 +125,8 @@ private struct LabFullScreenBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("Controlling \(label)").font(.system(size: 12, weight: .semibold))
+            Circle().strokeBorder(Brand.green, lineWidth: 2).frame(width: 9, height: 9)
+            Text(label).font(.system(size: 12, weight: .semibold))
             Button("Exit full screen  \u{2303}\u{2318}F", action: exit)
             Button("End control", action: endControl)
         }

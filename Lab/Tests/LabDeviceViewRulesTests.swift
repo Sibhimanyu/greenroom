@@ -24,11 +24,6 @@ final class LabDeviceViewRulesTests: XCTestCase {
         XCTAssertEqual(LabDeviceViewRules.spoken(name: "Ana", chip: LabDeviceViewRules.chip(link: .connected, lastSeen: nil, now: 0)), "Ana, Connected")
     }
 
-    func testBadge() {
-        XCTAssertNil(LabDeviceViewRules.nearbyBadge(count: 0))
-        XCTAssertEqual(LabDeviceViewRules.nearbyBadge(count: 2), 2)
-    }
-
     func testRename() {
         XCTAssertNotNil(LabDeviceViewRules.renameBlockReason("  ", others: []))
         XCTAssertNotNil(LabDeviceViewRules.renameBlockReason("Lab-04", others: ["lab-04"]))
@@ -45,12 +40,6 @@ final class LabDeviceViewRulesTests: XCTestCase {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         let date = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 10, minute: 30))!
         XCTAssertEqual(LabDeviceViewRules.defaultSessionName(now: date, calendar: cal), "Session, 22 Dec, 10:30")
-    }
-
-    func testFifthDeviceSaysWhy() {
-        XCTAssertNil(LabDeviceViewRules.pickReason(id: "e", selected: ["a", "b", "c"]))
-        XCTAssertNotNil(LabDeviceViewRules.pickReason(id: "e", selected: ["a", "b", "c", "d"]))
-        XCTAssertNil(LabDeviceViewRules.pickReason(id: "a", selected: ["a", "b", "c", "d"]), "an already picked one can be un-picked")
     }
 
     func testGazeNeedsTheCamera() {

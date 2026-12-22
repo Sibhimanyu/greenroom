@@ -1,8 +1,8 @@
 //
 //  LabDeviceViewRules.swift
 //
-//  The words of the Devices page and the New Session sheet (docs/specs/lab-ux.md, "Devices", "New Session"): a tile's status
-//  chip and when the device was last seen, the sidebar badge, rename, tester labels and the default session name.
+//  Words about machines (docs/specs/lab-machines.md): a tile's status
+//  chip and when the device was last seen, rename, tester labels and the default session name.
 //  Pure: Foundation only; tested in Lab/Tests/LabDeviceViewRulesTests.swift.
 //
 import Foundation
@@ -42,9 +42,6 @@ enum LabDeviceViewRules {
         ([name, chip.title] + (chip.detail.map { [$0] } ?? [])).joined(separator: ", ")
     }
 
-    /// The badge on Devices in the sidebar: how many devices are nearby and not paired. nil for none.
-    static func nearbyBadge(count: Int) -> Int? { count > 0 ? count : nil }
-
     // MARK: Rename
 
     static let maxNameLength = 40
@@ -78,8 +75,4 @@ enum LabDeviceViewRules {
         f.dateFormat = "d MMM, HH:mm"
         return "Session, " + f.string(from: now)
     }
-
-    /// Why a device's tile cannot be picked for the session, nil when it can (`LabDeviceRules.selectBlockReason`'s words).
-    static func pickReason(id: String, selected: [String]) -> String? { LabDeviceRules.selectBlockReason(id: id, selected: selected) }
 }
-

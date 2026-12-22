@@ -240,6 +240,8 @@ targets:
       - path: App/LabDigitBoxRules.swift
       - path: App/LabLayoutRules.swift
       - path: App/LabLiveRules.swift
+      - path: App/LabMachineRules.swift
+      - path: App/LabControlModeRules.swift
       - path: App/LabLevelRules.swift
       # The control room's model and what it drives (LabLiveModelTests).
       - path: App/LabControlRoomModel.swift
@@ -254,9 +256,7 @@ targets:
       - path: App/LabFullScreen.swift
       - path: App/LabGazeAnalyzer.swift
       - path: App/LabSpeechAnalyzer.swift
-      - path: App/LabKeyMapping.swift
       - path: App/LabNoteTagRules.swift
-      - path: App/LabShortcutRules.swift
       - path: App/LabDeviceViewRules.swift
       - path: App/LabLaneRules.swift
       - path: App/LabSessionBrowseRules.swift

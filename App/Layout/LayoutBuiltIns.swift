@@ -51,9 +51,11 @@ extension LayoutLibrary {
                             ExtraDisplay(pieces: [LayoutPiece(kind: .roomScreen, rect: .full)])])
         // Producer (R56, owner, 2026-12-22): for whoever runs the recording and does not present. Everyone on the left two
         // thirds, the Recording panel (scenes, Cut, who is shown) full height beside it, nothing over anything.
+        // Both open hidden from everyone (owner, 2026-12-22): they are the producer's own tools, never part of a share.
         let studio = LayoutTemplate(
             name: "Producer", starter: producer,
-            oneDisplay: [LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false), rect: UnitRect(x: 0, y: 0, w: 8 * third, h: 1)),
+            oneDisplay: [LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false), rect: UnitRect(x: 0, y: 0, w: 8 * third, h: 1),
+                                     opensHiddenFromShare: true),
                          LayoutPiece(kind: .recordingPanel, rect: UnitRect(x: 8 * third, y: 0, w: 4 * third, h: 1))])
         return [leave, raj, room, studio]
     }

@@ -25,7 +25,8 @@
   // The pending list is the shared one (shared/invite-ui.js): avatar, role chip, status, when and by whom, Resend and Revoke (with a confirm).
   function peopleList(p, list) {
     return IU.inviteRows({
-      invites: list, canAct: () => true, onChange: load,
+      invites: list, canAct: () => true, onChange: load, recording: p.recording,
+      shareRecording: (i) => S.api("/api/plans/" + p.id + "/invites/" + i.id + "/share-recording", "POST", {}),
       resend: async (i) => {
         const r = await S.api("/api/plans/" + p.id + "/invites/" + i.id + "/resend", "POST", {});
         if (r.status === 200 && r.body.invite.mail !== "sent" && r.body.invite.link) copy(r.body.invite.link, "Email not sent. The new link is copied.");   // the old link stopped working
@@ -44,7 +45,7 @@
     const n = p.invites.length;
     const g = R.splitInvites(p.invites);   // I44: crew and presenters are listed apart
     const group = (title, list) => [title ? el("h3", { class: "pl-group" }, title) : null, el("div", { class: "pl-rows" }, peopleList(p, list))].filter(Boolean);
-    const who = n ? el("div", { class: "pl-groups" }, ...(g.presenters.length ? [].concat(g.crew.length ? group("Crew", g.crew) : [], group("Presenters", g.presenters)) : group(null, g.crew))) : el("p", { class: "pl-none" }, can.invite ? "Nobody invited yet. Invite the people who will run this with you." : "Nobody was invited.");
+    const who = n ? el("div", { class: "pl-groups" }, ...(g.presenters.length ? [].concat(g.crew.length ? group("Crew", g.crew) : [], group("Presenters", g.presenters)) : group(null, g.crew))) : el("p", { class: "pl-none" }, R.nobodyWords(p, can.invite));
     return el("section", { class: "card pl" + (p.state === "live" ? " live" : ""), "aria-label": p.title },
       el("div", { class: "pl-head" }, el("div", { class: "pl-t" }, el("h2", null, p.title), el("p", { class: "facts" }, U.when(p.plannedAt, p.state, p.expired), n ? " · " + R.inviteSummary(p.invites) : "", R.hostLine(p) ? " · " + R.hostLine(p) : "", p.hostingFor ? " · You’re hosting, planned by " + (p.ownerName || "someone") : "")), badge(tag.label, tag.tone), acts), who);
   }

@@ -45,6 +45,7 @@ const { makeGrants } = require('./grants');
 const { makeYouTube } = require('./youtube');
 const { makePublisher } = require('./youtube-publish');
 const { makePlans } = require('./plans');
+const { makeSessionAccess } = require('./session-access');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
 const { makeZohoMail } = require('./zoho-mail');
@@ -140,7 +141,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const publisher = makePublisher({ libFor, packages, youtube });
   const zohoMail = makeZohoMail({ tokenFor: (u, r) => workdrive.tokenFor(u, r) });
   const lifecycle = makeLifecycle({ clock, roomLive: (k) => cohost.liveOf(k), primeLive: (ks) => cohost.primeLive(ks) });   // one answer to "is it live?" for the library, the plans and Upcoming (one-truth rule 1)
-  const plans = makePlans({ clock, lifecycle, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
+  const plans = makePlans({ clock, lifecycle, accessFor: (lib, req) => makeSessionAccess({ lib, onChange: req ? grants.changed(req) : null }), mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), auth, libFor, inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }), joinInvited: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.joinInvited(o); }, crewFor: (...c) => cohost.crewOf(...c), crewForShared: (...c) => cohost.crewOfShared(...c), codeOfKey: (k) => cohost.codeOfKey(k), onInvitesChanged: (k) => cohost.invitesChanged(k), joinPresenter: (o) => stage.admitInvited(o), presenterCodeOfKey: (k) => stage.codeOfKey(k) });
   const upcoming = makeUpcoming({ auth, libFor, plans, env, clock });
   const library = makeLibrary({ clock, lifecycle, onLifecycle: (r) => { if (r.session_key) { changes.forKey(r.session_key, 'sessions'); changes.forKey(r.session_key, 'plans'); } }, mailFrom: () => env.MAIL_FROM || '', hostUpdateRequired: (store, key) => hostVersions.blockedKey(store, key), deliver: (o) => plans.deliver(o), ledger: cohost.ledger, auth, libFor, packages, publisher, grants, onSessionEnded: (o) => plans.endBound(o), onServerEnded: (o) => plans.endBound(o), appendSection: (a) => cohost.appendSectionEvent(a), roomLive: (k) => cohost.liveOf(k), roomLiveShared: (k) => cohost.liveOfShared(k), crewFor: (...codes) => cohost.crewOfShared(...codes), ownerConsole: async (o) => { await cohost.ensureKey(o.key, lastReq ? storeFor(lastReq) : null); return cohost.ownerJoin(o); } });
   reactions.attach({ takeFor: cohost.takeFor, gate: cohost.gateFor, crew: cohost.reactionsEvent, mac: cohost.reactionsNudge });

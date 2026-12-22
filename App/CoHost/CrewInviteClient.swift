@@ -157,6 +157,16 @@ final class CrewInviteClient: ObservableObject {
         return invite
     }
 
+    /// Share the recording with someone who did not join: Can edit for an operator invite, Can view for the rest; the service sends the email. Never automatic.
+    func shareRecording(planID: String, inviteID: String) async -> Bool {
+        let answer = await service.call(CrewInviteRules.invitePath(planID, inviteID, "share-recording"), method: "POST", json: Data("{}".utf8))
+        if case .refused(_, let body) = answer { problem = CrewInviteRules.errorText(body) ?? CrewInviteRules.didNotGoThrough; return false }
+        guard case .ok = answer else { problem = CrewInviteRules.didNotGoThrough; return false }
+        problem = nil
+        await refresh()
+        return true
+    }
+
     func revoke(planID: String, inviteID: String) async -> Bool {
         let ok = await okCall(CrewInviteRules.invitePath(planID, inviteID, "revoke"), body: Data("{}".utf8))
         if ok { links[inviteID] = nil; await refresh() }

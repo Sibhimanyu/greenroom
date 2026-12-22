@@ -29,7 +29,8 @@
 
   function showClosed(info) {
     const p = R.plain(info.state);
-    draw(head(p.title), lede(p.lede), info.title ? what(info) : null, status(info.state === "ended" ? "Ended" : "Closed", "closed"));
+    const after = R.afterEnd(info);
+    draw(head(p.title), lede(p.lede), after ? (after.href ? el("div", { class: "acts" }, el("a", { class: "btn primary", href: after.href }, after.text)) : lede(after.text)) : null, info.title ? what(info) : null, status(info.state === "ended" ? "Ended" : "Closed", "closed"));
   }
   function showWaiting(info) {
     const p = R.plain("planned");
@@ -69,7 +70,7 @@
       return;
     }
     if (r.status === 403 && r.body.code === "wrong_email") return showWrong(info, await meNow(), r.body);
-    if (r.status === 409 && r.body.state && r.body.state !== "live") return step({ ...info, state: r.body.state });
+    if (r.status === 409 && r.body.state && r.body.state !== "live") return step({ ...info, state: r.body.state, checked: true, ...(r.body.recordingLink ? { recordingLink: r.body.recordingLink } : {}), ...(r.body.ownerName ? { ownerName: r.body.ownerName } : {}) });
     if (r.status === 401) return showSignin(info);
     showError((r.body.error === "host_update_required" ? r.body.message : r.body.error) || "Couldn’t reach Greenroom. Check your connection and try again.", () => join(info));
   }
@@ -79,7 +80,7 @@
     clearTimeout(timer);
     const info = known || await lookup();
     if (info.retry) { draw(head("Couldn’t reach Greenroom"), lede(info.text), el("div", { class: "acts" }, button("Try again", "primary", () => step()))); return; }
-    const me = info.state === "live" ? await meNow() : null;
+    const me = info.state === "live" || info.state === "ended" ? await meNow() : null;
     const what_ = R.next(info, me);
     if (what_ === "show") return showClosed(info);
     if (what_ === "wait") { showWaiting(info); timer = setTimeout(() => step(), R.POLL_MS); return; }

@@ -952,3 +952,10 @@ test('D5 cloudState: an unknown state is an error word, never "In the cloud"', (
   assert.notEqual(c.label, 'In the cloud');
   assert.equal(R.cloudState({ cloud: { state: 'ready', ready: true } }).label, 'In the cloud');
 });
+
+test('I49 "Nobody was invited." never shows for a plan that had invites', () => {
+  const R = require('../../short-link/site/app/rules.js');
+  assert.equal(R.nobodyWords({ invites: [], invitedCount: 2 }, false), 'The invites for this session were withdrawn.');
+  assert.equal(R.nobodyWords({ invites: [], invitedCount: 0 }, false), 'Nobody was invited.');
+  assert.match(R.nobodyWords({ invites: [], invitedCount: 0 }, true), /^Nobody invited yet/);
+});

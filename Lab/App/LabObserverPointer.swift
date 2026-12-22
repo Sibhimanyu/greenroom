@@ -52,15 +52,18 @@ extension LabControlRoomModel {
         guard tile.pointing else { return }
         tile.pointerSend.reset()
         connection(of: tile)?.send(.pointer(.pointerClick(x: x, y: y)))
-        guard tile.recorded, state.isRunning else { return }
+        guard tile.recorded, state.isRunning, reaches(tile) else { return }
         let ms = nowMs()
         pointerLog?.click(device: tile.id, atMs: ms, x: x, y: y)
         log(LabEventRules.pointer(.pointerClick, at: ms, device: tile.id, x: x, y: y))
     }
 
+    /// What is sent to a machine that is not answering does not arrive, so the take does not say it did.
+    private func reaches(_ tile: LabTile) -> Bool { tile.isConnected && tile.silentSeconds == nil }
+
     private func sendPointer(_ p: CGPoint, on tile: LabTile) {
         connection(of: tile)?.send(.pointer(.pointerMove(x: Double(p.x), y: Double(p.y))))
-        if tile.recorded, state.isRunning { pointerLog?.move(device: tile.id, atMs: nowMs(), x: Double(p.x), y: Double(p.y)) }
+        if tile.recorded, state.isRunning, reaches(tile) { pointerLog?.move(device: tile.id, atMs: nowMs(), x: Double(p.x), y: Double(p.y)) }
     }
 }
 

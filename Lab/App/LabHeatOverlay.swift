@@ -60,17 +60,17 @@ struct LabLiveHeatLayer: View {
     }
 }
 
-/// The pill on a picture: which map and, in the player, over what time.
+/// Which map over the picture and, in the player, over what time.
 struct LabHeatControl<Extra: View>: View {
     @Binding var mode: LabHeatmapMode
     var range: Binding<LabHeatRange>?
-    /// Part of a floating cluster that draws the background (the machine window); else a pill of its own (the player).
+    /// Part of a floating cluster (the machine window); else a chip in the player's controls row.
     var inCluster = false
+    /// In the row when it is narrow: the symbol alone.
+    var compact = false
     @ViewBuilder var extra: () -> Extra
 
-    var body: some View {
-        if inCluster { content } else { content.padding(.horizontal, 12).padding(.vertical, 6).greenroomGlass(in: Capsule(), interactive: true) }
-    }
+    var body: some View { content }
 
     private var content: some View {
         HStack(spacing: 6) {
@@ -91,11 +91,11 @@ struct LabHeatControl<Extra: View>: View {
                 if inCluster {
                     LabBarLabel("Heatmap: " + mode.title, symbol: "square.stack.3d.down.right", menu: true)
                 } else {
-                    Text("Heatmap: " + mode.title + (range.map { mode == .off ? "" : " \u{00B7} \($0.wrappedValue.title)" } ?? ""))
-                        .font(.system(size: 11.5))
+                    LabChipLabel(title: compact ? nil : mode == .off ? "Heatmap" : mode.title, symbol: "square.stack.3d.down.right")
                 }
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(inCluster ? .hidden : .automatic).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Heatmap over the picture: " + mode.title + (range.map { mode == .off ? "" : ", \($0.wrappedValue.title)" } ?? ""))
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Heatmap over the picture")

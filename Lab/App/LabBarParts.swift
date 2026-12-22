@@ -2,7 +2,7 @@
 //  LabBarParts.swift
 //
 //  The pieces of a floating bar over a machine's picture, shared by the machine window's view controls and full screen's top
-//  bar: a 28 pt button label (filled while on) and the hairline between groups. And the toolbar's glyph, filled while on.
+//  bar: a 28 pt button label (filled while on), the hairline between groups, the one pill style and the chip label. And the toolbar's glyph, filled while on.
 //
 import SwiftUI
 
@@ -39,6 +39,47 @@ struct LabBarLabel: View {
 struct LabBarDivider: View {
     var body: some View {
         Rectangle().fill(Color.primary.opacity(0.18)).frame(width: 1, height: 16).padding(.horizontal, 2).accessibilityHidden(true)
+    }
+}
+
+/// The one floating pill: everything that floats over a picture or a page (notices, toasts, hints, bars) is this tall, this
+/// round and in this type. A bar is `inset` around 28 pt items, which gives the same height.
+enum LabPill {
+    static let height: CGFloat = 36
+    static let inset: CGFloat = 4
+    static let padding: CGFloat = 14
+    static let font = Font.system(size: 12, weight: .medium)
+}
+
+extension View {
+    /// A pill of words (and small buttons). It grows only when its words wrap.
+    func labPill(trailing: CGFloat = LabPill.padding, interactive: Bool = false) -> some View {
+        font(LabPill.font)
+            .padding(.leading, LabPill.padding).padding(.trailing, trailing).padding(.vertical, LabPill.inset)
+            .frame(minHeight: LabPill.height)
+            .greenroomGlass(in: Capsule(), interactive: interactive)
+    }
+
+    /// A row of 28 pt items as a pill.
+    func labPillBar() -> some View {
+        padding(LabPill.inset).frame(height: LabPill.height).greenroomGlass(in: Capsule(), interactive: true)
+    }
+}
+
+/// A menu's label in a row under a picture (the player's speed, sound, show and heatmap).
+struct LabChipLabel: View {
+    /// nil: the symbol alone, when the row is narrow.
+    let title: String?
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 11))
+            if let title { Text(title).font(LabPill.font).monospacedDigit().lineLimit(1) }
+        }
+        .padding(.horizontal, 10).frame(height: 28)
+        .background(Capsule().fill(Color.primary.opacity(0.07)))
+        .contentShape(Capsule())
     }
 }
 

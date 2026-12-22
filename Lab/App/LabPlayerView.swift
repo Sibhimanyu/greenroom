@@ -68,8 +68,8 @@ struct LabWatchView: View {
                     }
                     .frame(width: fit.width, height: fit.height).clipped().offset(x: fit.minX, y: fit.minY)
                     if screenShown, let words = LabPlayerRules.screenStartsNote(currentMs: player.currentMs, screenStartMs: player.screenStartMs) {
-                        Text(words).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.7), in: Capsule())
+                        Text(words)
+                            .labPill().environment(\.colorScheme, .dark)
                             .padding(.top, 10).frame(width: fit.width, height: fit.height, alignment: .top).offset(x: fit.minX, y: fit.minY)
                             .allowsHitTesting(false)
                     }
@@ -92,17 +92,12 @@ struct LabWatchView: View {
                             .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
                             .transition(.opacity)
                         if let words = heat.emptyWords {
-                            Text(words).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.7), in: Capsule())
+                            Text(words)
+                                .labPill().environment(\.colorScheme, .dark)
                                 .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
                         }
                         if heat.mode.isExperimental { ExperimentalTag().padding(10).offset(x: fit.minX, y: fit.minY) }
                     }
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if player.message == nil, screenShown {
-                    LabHeatControl(mode: $player.overlayMode, range: $player.overlayRange) { EmptyView() }.padding(10)
                 }
             }
         }
@@ -117,7 +112,15 @@ struct LabWatchView: View {
 
     // MARK: Transport
 
+    /// One row; the menus lose their words when the window is too narrow for them.
     private var transport: some View {
+        ViewThatFits(in: .horizontal) {
+            transportRow(compact: false)
+            transportRow(compact: true)
+        }
+    }
+
+    private func transportRow(compact: Bool) -> some View {
         HStack(spacing: 4) {
             transportButton("gobackward.5", "Back 5 seconds", "J") { player.skip(seconds: -5) }
             Button { player.togglePlay() } label: {
@@ -138,8 +141,11 @@ struct LabWatchView: View {
                 .lineLimit(1).fixedSize().padding(.leading, 8)
             Spacer(minLength: 8)
             speedMenu
-            soundMenu
-            showMenu
+            soundMenu(compact)
+            showMenu(compact)
+            if player.message == nil, screenShown {
+                LabHeatControl(mode: $player.overlayMode, range: $player.overlayRange, compact: compact) { EmptyView() }
+            }
             transportButton("scissors", "Save a clip of this moment", nil, why: player.clipBlockReason) { player.saveClip(aroundMs: player.currentMs) }
         }
     }
@@ -154,22 +160,14 @@ struct LabWatchView: View {
         .accessibilityLabel(title)
     }
 
-    private func pillMenu<C: View>(_ title: String, _ symbol: String, help: String, @ViewBuilder content: () -> C) -> some View {
-        Menu(content: content) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 11))
-                Text(title).font(.system(size: 12, weight: .medium)).monospacedDigit()
-            }
-            .padding(.horizontal, 10).frame(height: 24)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help(help).accessibilityLabel(help)
+    private func chipMenu<C: View>(_ title: String?, _ symbol: String, help: String, @ViewBuilder content: () -> C) -> some View {
+        Menu(content: content) { LabChipLabel(title: title, symbol: symbol) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(help).accessibilityLabel(help)
     }
 
     private var speedMenu: some View {
-        pillMenu(LabLaneRules.speedTitle(player.rate), "speedometer", help: "Playback speed") {
+        chipMenu(LabLaneRules.speedTitle(player.rate), "speedometer", help: "Playback speed") {
             Picker("Speed", selection: $player.rate) {
                 ForEach(LabLaneRules.speeds, id: \.self) { Text(LabLaneRules.speedTitle($0)).tag($0) }
             }
@@ -179,9 +177,9 @@ struct LabWatchView: View {
 
     private var device: LabTakeContents.DeviceTracks? { player.contents.devices.first { $0.folderName == player.selected } }
 
-    private var soundMenu: some View {
+    private func soundMenu(_ compact: Bool) -> some View {
         let allOff = !player.hearTester && !player.hearMacSound && !player.hearControlRoom
-        return pillMenu("Sound", allOff ? "speaker.slash" : "speaker.wave.2", help: "Which sounds you hear") {
+        return chipMenu(compact ? nil : "Sound", allOff ? "speaker.slash" : "speaker.wave.2", help: "Which sounds you hear") {
             soundToggle("Tester\u{2019}s voice", $player.hearTester, missing: device?.micFile == nil)
             soundToggle("Sound from their Mac", $player.hearMacSound, missing: device?.soundFile == nil)
             soundToggle("Control room", $player.hearControlRoom, missing: player.contents.controlRoomVoice == nil)
@@ -193,9 +191,9 @@ struct LabWatchView: View {
     }
 
     /// What the picture is made of. Turning one off leaves the files alone.
-    private var showMenu: some View {
+    private func showMenu(_ compact: Bool) -> some View {
         let hidden = !screenShown || player.cameraHidden
-        return pillMenu(hidden ? "Show (some off)" : "Show", "eye", help: "What the picture shows") {
+        return chipMenu(compact ? nil : hidden ? "Show (some off)" : "Show", hidden ? "eye.slash" : "eye", help: "What the picture shows") {
             if player.deviceChoices.count > 1 {
                 Toggle("Screen", isOn: Binding(get: { screenShown }, set: { player.setScreenHidden(!$0) }))
             }

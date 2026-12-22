@@ -465,7 +465,7 @@ struct LabMachineScreen: View {
         }()
         if !quiet, let words = LabGazeText.status(tile.gaze, machine: tile.label) {
             HStack(spacing: 8) {
-                Text(tile.gazeLost ? "Gaze lost: the camera or face is not there" : words).font(.system(size: 12.5))
+                Text(tile.gazeLost ? "Gaze lost: the camera or face is not there" : words)
                 ExperimentalTag()
                 switch tile.gaze {
                 case .ready: Button("Recalibrate") { fleet.calibrateGaze(on: tile) }.controlSize(.small).unavailable(because: fleet.gazeBlockReason(for: tile))
@@ -476,11 +476,12 @@ struct LabMachineScreen: View {
                 default: EmptyView()
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 6).greenroomGlass(in: Capsule())
+            .labPill(interactive: true)
         }
     }
 
     private func wake() {
+        if !controls.hub.canWake(tile.id) { controls.say("\(tile.label) has not told this Mac its network address.", failed: true); return }
         fleet.logMachine(.machineWake, on: tile.id)
         if controls.hub.wake(tile.id) { controls.say("Wake signal sent. Wake may not work on this network.") }
         else { controls.say("The wake signal could not be sent.", failed: true) }
@@ -493,6 +494,10 @@ struct LabMachineScreen: View {
         if let s = tile.silentSeconds {
             cover("wifi.exclamationmark", LabLivenessRules.label(seconds: s, linked: tile.isConnected),
                   "The picture is the last one received." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
+        } else if case .asleep = model.state(of: tile) {
+            cover("moon", "\(tile.label) is asleep", "Wake may not work on this network.") {
+                Button(action: wake) { LabCardButtonLabel(title: "Wake") }.buttonStyle(.plain).padding(.top, 8).environment(\.colorScheme, .dark)
+            }
         } else if noticed.reconnecting {
             cover("wifi.exclamationmark", "Reconnecting\u{2026}",
                   "Control and talk come back by themselves." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
@@ -528,7 +533,7 @@ struct LabMachineScreen: View {
     }
 
     private func floatingText(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5)).padding(.horizontal, 14).padding(.vertical, 8).greenroomGlass(in: Capsule())
+        Text(text).labPill()
     }
 
     // MARK: Hints
@@ -548,15 +553,14 @@ struct LabMachineScreen: View {
     @ViewBuilder private var windowHint: some View {
         if !windowHintDismissed && tile.isConnected && tile.hasScreen && !tile.inControl && !tile.controlPending {
             HStack(spacing: 8) {
-                Text(LabWindowHint.words(canPoint: fleet.canPoint(tile))).font(.system(size: 12.5))
+                Text(LabWindowHint.words(canPoint: fleet.canPoint(tile)))
                 Button { windowHintDismissed = true } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20).contentShape(Circle())
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 28, height: 28).contentShape(Circle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary).labHandCursor()
                 .help("Do not show this again").accessibilityLabel("Dismiss the hint")
             }
-            .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
-            .greenroomGlass(in: Capsule(), interactive: true)
+            .labPill(trailing: LabPill.inset, interactive: true)
             .labArrowCursor()
         }
     }
@@ -573,8 +577,7 @@ struct LabMachineScreen: View {
                 }
             }
         }
-        .padding(4)
-        .greenroomGlass(in: Capsule(), interactive: true)
+        .labPillBar()
         .labArrowCursor()
         .fixedSize()
     }

@@ -475,8 +475,11 @@ struct LabMachineCard: View {
             case .asleep:
                 calm("moon") {
                     let why = actions.wakeBlockReason(tile.id)
-                    Button { actions.wake(tile.id) } label: { LabCardButtonLabel(title: "Wake", prominent: why == nil) }
-                        .buttonStyle(.plain).unavailable(because: why).help(why ?? "Send a wake packet")
+                    // A plain secondary button, never faded: when it cannot work, pressing it says why.
+                    Button {
+                        if let why { actions.show(LabToast(text: why, failed: true)) } else { actions.wake(tile.id) }
+                    } label: { LabCardButtonLabel(title: "Wake") }
+                        .buttonStyle(.plain).help(why ?? "Send a wake signal")
                     calmNote("Wake may not work on this network")
                 }
             case .waking:
@@ -664,7 +667,7 @@ struct LabMachineCard: View {
     private func meta(_ state: LabMachineState) -> some View {
         let status = hub.statuses[tile.id]
         var model = LabMachineText.modelLine(model: tile.facts.model, system: status?.system ?? "", room: self.model.arrangement.rooms[tile.id])
-        if state != .updateAvailable, case .available = hub.updateDisplay(for: tile.id) { model += model.isEmpty ? "Update available" : " \u{00B7} Update available" }
+        if state != .updateAvailable, case .available = hub.updateDisplay(for: tile.id) { model += model.isEmpty ? "Update ready" : " \u{00B7} Update ready" }
         let line = LabMachineText.statusLine(facts: tile.facts, roundTripMs: tile.roundTripMs,
                                              offlineWords: state == .offline ? self.model.lastSeenWords(tile) : nil,
                                              silent: tile.silentSeconds != nil)

@@ -131,17 +131,16 @@ struct LabFloatingBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).foregroundStyle(.secondary)
-            Text(text).font(.system(size: 13)).lineLimit(1)
+            Text(text).lineLimit(1)
             if let actionTitle {
-                Button(actionTitle, action: action).buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(Brand.link)
+                Button(actionTitle, action: action).buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Brand.link)
             }
             if let dismiss {
                 Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Dismiss")
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 9)
-        .greenroomGlass(in: Capsule())
+        .labPill()
         .accessibilityElement(children: .contain)
     }
 }

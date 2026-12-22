@@ -1,13 +1,13 @@
 # Greenroom Lab session helper
 
 The per-user half of the tester-device agent: a small macOS app (`GreenroomLabHelper.app`, bundle id
-`com.sibhimanyu.greenroom.lab.agent.helper`, `LSUIElement`, team R5H6Z6H9Y7) that the root `labagent` service talks to over a Unix
+`com.sibhimanyu.greenroom.lab.agent.helper`, `LSUIElement`, team R5H6Z6H9Y7) that the root `grlab` service talks to over a Unix
 socket ([../PROTOCOL.md](../PROTOCOL.md) section 9). It is an app bundle so the macOS privacy permissions attach to it and
 System Settings shows a name. A LaunchAgent starts it in the tester's login session with `--socket <path>` (`src/service.rs`).
 
 It captures the whole display (ScreenCaptureKit), the camera and the microphone, encodes H.264 (VideoToolbox) and Opus
 (AudioToolbox), and sends them in **exactly** the `WifiCamWire` framing the host already decodes. It draws the control room's
-marks on a click-through overlay, logs the tester's clicks and shortcuts, injects input during take control, and plays the
+marks and the pairing code on a click-through overlay, logs the tester's clicks and shortcuts, injects input during take control, and plays the
 control room's voice (talk-back).
 
 ```
@@ -39,7 +39,7 @@ that is needed is rewritten here with a header comment naming the original.
 | Input log: privacy rule, key names | `App/Recording/InputEventTracker.swift` (`recordKey`, `display(for:)`: shortcuts and special keys only, never typing, never under secure input); event format `App/Editor/RecordingEvents.swift` | **copied rule**: the tracker uses NSEvent monitors and the take files; the helper needs a `CGEventTap` with more detail (button, scroll, move, 0..1 coordinates) | `HelperInputRules.swift` (`HelperKeys.shouldLog`), `HelperInput.swift` |
 | Take control | none in Greenroom | new: `CGEvent.post` after Accessibility check | `HelperInput.swift`, `HelperInputRules.swift` (`InjectRules`, `ControlGate`) |
 | Device kind names | `App/WifiCam/WifiDeviceRules.swift`, `App/Stage/Camera2Rules.swift` | in place (`WifiCamWire` names `WifiDeviceKind`) | none |
-| Pairing | none (new) | `../pairing-ffi` | not part of the helper |
+| Pairing | none (new) | `../pairing-ffi` for the maths (not part of the helper) | `HelperPairingCardRules.swift`, `HelperOverlay.swift`: the card that shows the code on the tester's screen (`pairing.show` / `pairing.hide`) |
 
 ## How it is laid out
 
@@ -47,11 +47,11 @@ that is needed is rewritten here with a header comment naming the original.
 Sources/main.swift                 options, runner (connect / reconnect), NSApplication or --selftest
 Sources/HelperController.swift     the brain: protocol in, capture/encode/overlay/input/speaker out
 Sources/IPC/                       HelperMessages (JSON twin of helper_ipc.rs), HelperFraming, HelperLink (POSIX socket client)
-Sources/Rules/                     pure: marks board and mapping, input and key rules, clock, media (avcC, 20 ms blocker, size fit), audio route
+Sources/Rules/                     pure: pairing card (words, grouping, countdown, layout), marks board and mapping, input and key rules, clock, media (avcC, 20 ms blocker, size fit), audio route
 Sources/Media/                     H264Encoder (VideoToolbox), OpusEncoder (AVAudioConverter)
 Sources/Capture/                   ScreenCaptureKit, camera, microphone
 Sources/Platform/                  the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
-Tests/                             54 XCTests
+Tests/                             61 XCTests
 ```
 
 Everything the controller needs from the machine is a protocol (`HelperPlatform.swift`); `SyntheticPlatform` implements all of it

@@ -15,7 +15,7 @@ final class LabEventRulesTests: XCTestCase {
             LabEventRules.control(.controlStart, at: 80, device: "d1"),
             LabEventRules.control(.controlClick, at: 90, device: "d1", x: 0.2, y: 0.3, button: "left"),
             LabEventRules.control(.controlEnd, at: 95, device: "d1"),
-            LabEventRules.network(preset: .slow3G, confirmed: nil, at: 100, device: "d1"),
+            LabEventRules.make(.networkProfile, at: 100, device: "d1"),
             LabEventRules.task(true, task: task, at: 110), LabEventRules.task(false, task: task, at: 120),
             LabEventRules.note(id: "n1", at: 130),
             LabEventRules.device(connected: true, reason: nil, at: 140, device: "d1"),
@@ -24,6 +24,15 @@ final class LabEventRulesTests: XCTestCase {
         XCTAssertEqual(Set(events.map(\.kind)), Set(LabEventKind.allCases), "every kind is exercised")
         let data = try! XCTUnwrap(LabEventRules.encodeList(events))
         XCTAssertEqual(LabEventRules.decodeList(data), events)
+    }
+
+    func testATakeFromBeforeNetworkShapingWasRemovedStillDecodes() {
+        let old = #"[{"v":1,"id":"e1","t":100,"kind":"network.profile","device":"d1","actor":"observer","payload":{"preset":"slow3G","values":{"downKbps":400,"upKbps":400,"delayMs":400,"jitterMs":50,"lossPercent":0.5}}}]"#
+        let events = LabEventRules.decodeList(Data(old.utf8))
+        XCTAssertEqual(events?.map(\.kind), [.networkProfile])
+        XCTAssertEqual(events?.first?.device, "d1")
+        let item = LabTimelineRules.describe(try! XCTUnwrap(events?.first), deviceNames: ["d1": "Lab Mac"])
+        XCTAssertEqual(item, "Lab Mac: network changed (an older take)")
     }
 
     func testActorsFollowWhoDidIt() {

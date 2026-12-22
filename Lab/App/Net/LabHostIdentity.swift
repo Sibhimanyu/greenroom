@@ -19,7 +19,7 @@ final class LabHostIdentity {
     let identity: sec_identity_t
     /// SHA-256 of the DER certificate, lowercase hex.
     let fingerprint: String
-    /// An opaque, stable id the agents show in `labagent status` (`open.host_id`).
+    /// An opaque, stable id the agents show in `grlab status` (`open.host_id`).
     let hostID: String
 
     enum Failure: Error, CustomStringConvertible {

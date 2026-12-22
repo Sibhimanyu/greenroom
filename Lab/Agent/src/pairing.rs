@@ -63,11 +63,14 @@ enum State {
 pub struct PairingWindow {
     state: State,
     expired: bool,
+    /// When the window last closed (agent clock, ms): expiry is stamped at its deadline; the agent stamps the other
+    /// closings with `mark_closed`. Feeds the request cooldown.
+    closed_at_ms: Option<u64>,
 }
 
 impl Default for PairingWindow {
     fn default() -> Self {
-        PairingWindow { state: State::Closed, expired: false }
+        PairingWindow { state: State::Closed, expired: false, closed_at_ms: None }
     }
 }
 
@@ -83,9 +86,21 @@ impl PairingWindow {
         self.expired = false;
     }
 
+    /// Records that the window is closed as of `now_ms` (after `close`, a paired or a third-wrong-try outcome).
+    pub fn mark_closed(&mut self, now_ms: u64) {
+        if matches!(self.state, State::Closed) {
+            self.closed_at_ms = Some(now_ms);
+        }
+    }
+
+    pub fn closed_at_ms(&self) -> Option<u64> {
+        self.closed_at_ms
+    }
+
     fn refresh(&mut self, now_ms: u64) {
         if let State::Open { deadline_ms, .. } = &self.state {
             if now_ms >= *deadline_ms {
+                self.closed_at_ms = Some(*deadline_ms);
                 self.state = State::Closed;
                 self.expired = true;
             }
@@ -146,6 +161,60 @@ impl PairingWindow {
         } else {
             Outcome::WrongCode { tries_left: MAX_FAILURES - *failures }
         }
+    }
+}
+
+// ---- asking for a code (pair.request) ----
+
+/// After a window closes, no new request is served for this long.
+pub const REQUEST_COOLDOWN_MS: u64 = 10_000;
+/// Requests one peer address may make per minute (served or not).
+pub const REQUESTS_PER_MINUTE: usize = 5;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RequestRefusal {
+    /// Wire reason `rate_limited`.
+    RateLimited,
+    /// Wire reason `busy`: a window is already open.
+    Busy,
+}
+
+impl RequestRefusal {
+    pub fn reason(&self) -> &'static str {
+        match self {
+            RequestRefusal::RateLimited => "rate_limited",
+            RequestRefusal::Busy => "busy",
+        }
+    }
+}
+
+/// Pure rules for `pair.request`: at most one open window, a cooldown after one closes, and a per-address cap.
+#[derive(Debug, Default)]
+pub struct RequestLimiter {
+    seen: std::collections::HashMap<std::net::IpAddr, std::collections::VecDeque<u64>>,
+}
+
+impl RequestLimiter {
+    /// Counts this request against `peer` and says whether it may be served.
+    pub fn check(&mut self, peer: std::net::IpAddr, now_ms: u64, window_open: bool, closed_at_ms: Option<u64>) -> Result<(), RequestRefusal> {
+        if self.seen.len() > 256 {
+            self.seen.retain(|_, q| q.back().is_some_and(|t| now_ms.saturating_sub(*t) < 60_000));
+        }
+        let q = self.seen.entry(peer).or_default();
+        while q.front().is_some_and(|t| now_ms.saturating_sub(*t) >= 60_000) {
+            q.pop_front();
+        }
+        q.push_back(now_ms);
+        if q.len() > REQUESTS_PER_MINUTE {
+            return Err(RequestRefusal::RateLimited);
+        }
+        if window_open {
+            return Err(RequestRefusal::Busy);
+        }
+        if closed_at_ms.is_some_and(|c| now_ms.saturating_sub(c) < REQUEST_COOLDOWN_MS) {
+            return Err(RequestRefusal::RateLimited);
+        }
+        Ok(())
     }
 }
 
@@ -221,6 +290,40 @@ pub fn verify_confirm(key: &[u8], role: Role, t: &Transcript, mac_hex: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_are_limited_per_address_and_after_a_window_closes() {
+        let ip: std::net::IpAddr = "10.0.0.2".parse().unwrap();
+        let other: std::net::IpAddr = "10.0.0.3".parse().unwrap();
+        let mut l = RequestLimiter::default();
+        assert_eq!(l.check(ip, 0, false, None), Ok(()));
+        // a window is open: busy (and the request still counts)
+        assert_eq!(l.check(ip, 1_000, true, None), Err(RequestRefusal::Busy));
+        // the window closed at 20 s: ten seconds of cooldown
+        assert_eq!(l.check(ip, 25_000, false, Some(20_000)), Err(RequestRefusal::RateLimited));
+        assert_eq!(l.check(ip, 30_000, false, Some(20_000)), Ok(()));
+        // five requests a minute from one address; the sixth is refused, another address is not
+        assert_eq!(l.check(ip, 31_000, false, None), Ok(()));
+        assert_eq!(l.check(ip, 32_000, false, None), Err(RequestRefusal::RateLimited));
+        assert_eq!(l.check(other, 32_000, false, None), Ok(()));
+        // a minute after the first request they count again
+        assert_eq!(l.check(ip, 61_000, false, None), Ok(()));
+    }
+
+    #[test]
+    fn a_window_remembers_when_it_closed() {
+        let mut w = PairingWindow::default();
+        assert_eq!(w.closed_at_ms(), None);
+        w.open(1_000, "123456".into());
+        assert!(w.is_open(2_000));
+        assert_eq!(w.closed_at_ms(), None);
+        assert!(!w.is_open(1_000 + WINDOW_MS));
+        assert_eq!(w.closed_at_ms(), Some(1_000 + WINDOW_MS));
+        w.open(500_000, "654321".into());
+        w.close();
+        w.mark_closed(501_000);
+        assert_eq!(w.closed_at_ms(), Some(501_000));
+    }
 
     #[test]
     fn codes_are_six_digits_with_leading_zeros_allowed() {

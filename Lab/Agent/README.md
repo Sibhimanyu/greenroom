@@ -1,14 +1,14 @@
-# labagent
+# grlab (crate `labagent`)
 
 The tester-device agent for Greenroom Lab: a background service that waits to be paired, talks to the host over
 mutual TLS 1.3, relays screen/camera/mic from a session helper, takes marks and talk-back from the control room,
-and shapes the Wi-Fi interface. Rust core, macOS first (OS-specific code is behind `cfg` / modules so Windows and
+and shows the pairing code on its own screen. Rust core, macOS first (OS-specific code is behind `cfg` / modules so Windows and
 Linux can be added). The wire contract for the Swift host is **[PROTOCOL.md](PROTOCOL.md)**.
 
 ```
-host (Swift) ──mTLS 1.3, wired lab LAN──▶ labagent service (root) ──Unix socket──▶ session helper (Swift, user session, helper/)
-                                              │ pairing, trust, shaping            screen, camera, mic, speaker,
-                                              ▼ pf + dnctl on Wi-Fi                overlay, input log/inject
+host (Swift) ──mTLS 1.3, same Wi-Fi──▶ grlab service (root) ──Unix socket──▶ session helper (Swift, user session, helper/)
+                                          pairing, trust, Bonjour                screen, camera, mic, speaker,
+                                                                                 overlay (pairing card, marks), input
 ```
 
 ## Build and test
@@ -17,13 +17,13 @@ host (Swift) ──mTLS 1.3, wired lab LAN──▶ labagent service (root) ─�
 source "$HOME/.cargo/env"
 cd Lab/Agent
 cargo build
-cargo test                       # unit tests + tests/loopback.rs (pairing, mTLS, hello, clock, profile, marks, media, take control)
+cargo test                       # unit tests + tests/loopback.rs (pairing, mTLS, hello, clock, marks, media, take control)
 cargo clippy --all-targets -- -D warnings
 ```
 
-Everything runs as a normal user. No test installs anything, listens beyond loopback, runs `pfctl`/`dnctl`/`launchctl`, or needs root.
+Everything runs as a normal user. No test installs anything, listens beyond loopback, runs `launchctl`, or needs root.
 
-The workspace has two crates: `labagent` (this folder) and `labpairing` (`pairing-ffi/`, the C ABI for the Swift host).
+The workspace has two crates: `labagent` (this folder; its binary is `grlab`) and `labpairing` (`pairing-ffi/`, the C ABI for the Swift host).
 `tests/swift_helper.rs` runs the **real Swift helper** against the real agent; it skips unless `LABHELPER_BIN` is set.
 
 ```sh
@@ -35,40 +35,50 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 | Module | What it is |
 |---|---|
 | `protocol` | serde types for every control message; version field; range checks |
-| `pairing` | 6-digit code, 5-minute window, 3-try limit (pure state machine); SPAKE2 + channel-bound confirmation MACs |
+| `pairing` | 6-digit code, 5-minute window, 3-try limit (pure state machine); the `pair.request` limits (one window, 10 s cooldown, 5 a minute per address); SPAKE2 + channel-bound confirmation MACs |
 | `identity`, `trust` | self-signed P-256 identity (rcgen), SHA-256 fingerprint; trust store file (owner-only, atomic) |
-| `transport` | mutual TLS 1.3 (rustls, ring) with fingerprint-pinning verifiers on both ends; interface-pinned listener (`IP_BOUND_IF`); interface state |
+| `transport` | mutual TLS 1.3 (rustls, ring) with fingerprint-pinning verifiers on both ends; plain listener on the normal network |
 | `framing` | `u32 length + u8 kind + body` messages inside TLS |
 | `media` | WifiCamWire frame header/avcC/text messages, copied from `App/WifiCam/WifiCamWire.swift` |
 | `clock` | monotonic stamps; ping/pong offset estimation (min-RTT sample) |
-| `discovery` | Bonjour `_greenroomlab._tcp` advert (opaque id + name only) on the wired interface |
-| `shaping` | profiles → pf + dnctl rule text (pure); apply/clear command plans; runners (dry-run, recording, system); safety state machine |
+| `discovery` | Bonjour `_greenroomlab._tcp` advert (opaque id + name only) on the normal network |
 | `helper_ipc` | Unix-socket protocol to the session helper (the Swift side is `helper/`; `tests/fixtures/helper_ipc.json` keeps them in step) |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
+| `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
 | `agent` | the running service that wires the above to sockets |
 | `client` | a reference *host* (used by tests; handy for poking a real agent) |
 | `config` | state folders, ports, labels |
 
+## Install on a tester Mac
+
+`curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh` (script: `docs/lab/install.sh`; details and options in
+`docs/lab-setup.md`). It fetches `grlab-macos-<version>.tar.gz` from the `lab-agent-v<version>` GitHub release, verifies it, places
+`/usr/local/bin/grlab` and `/usr/local/libexec/greenroomlab/GreenroomLabHelper.app`, and runs `grlab install`.
+Maintainers: `Lab/scripts/package-agent.sh` builds the tarball (`.build/lab-agent/`), `Lab/scripts/release-agent.sh` also prints the
+(unrun) `gh release create` command. `GRLAB_DRY_RUN=1` makes the script print instead of act.
+
 ## Command line
 
+With the service installed, `pair`, `status`, `unpair` and `logs` need `sudo` (the admin socket is root-only); `--user` mode needs none.
+`install` skips copying `grlab` onto itself and copies a `GreenroomLabHelper.app` found beside the binary.
+
 ```sh
-labagent install   --wired en5 --wifi en0 --name "Lab Mac 1" [--dry-run]   # sudo; LaunchDaemon + LaunchAgent
-labagent pair                                                             # prints a 6-digit code, 5-minute window
-labagent status
-labagent unpair "Control room A"                                          # by name, id or fingerprint
-labagent profile clear                                                    # remove all shaping now
-labagent logs [-n 100]
-labagent uninstall [--dry-run] [--purge]                                  # sudo; removes every rule first
-labagent run --loopback --user                                            # dev: the service in this process, 127.0.0.1, no Bonjour, shaping printed not applied
+grlab install   [--name "Lab Mac 1"] [--dry-run]                       # sudo; LaunchDaemon + LaunchAgent
+grlab pair                                                             # fallback: prints a 6-digit code (normally the host's Pair button shows it on screen)
+grlab status
+grlab unpair "Control room A"                                          # by name, id or fingerprint
+grlab logs [-n 100]
+grlab uninstall [--dry-run] [--purge]                                  # sudo; stops both jobs, removes the files
+grlab run --loopback --user                                            # dev: the service in this process, 127.0.0.1, no Bonjour
 ```
 
 `--user` (or `--state-dir DIR`) makes every command use `~/Library/Application Support/Greenroom Lab Agent/` (or DIR)
 instead of the root-only service folder, so the whole thing can be driven without sudo:
 
 ```sh
-labagent --user run --loopback &          # prints the fingerprint, listens on 127.0.0.1:8770
-labagent --user pair                      # code for the host's "Pair a device" sheet
-labagent --user status
+grlab --user run --loopback &          # prints the fingerprint, listens on 127.0.0.1:8770
+grlab --user pair                      # code for the host's "Pair a device" sheet
+grlab --user status
 ```
 
 `install --dry-run` and `uninstall --dry-run` print both plists and every command and change nothing.
@@ -102,14 +112,9 @@ Lab/Agent/pairing-ffi/build-universal.sh       # -> Lab/Agent/target/universal/l
 
 ## What is NOT tested without root (or without a real session)
 
-* `labagent install` / `uninstall` for real, `launchctl bootstrap/bootout`, the service starting at boot.
-* `pfctl` / `dnctl` actually shaping traffic. The rule text is generated by pure functions and unit-tested, and its
-  `dummynet` syntax was parse-checked once with `pfctl -n -f` (parse only, loads nothing); the `dnctl pipe ... config` lines
-  have not been run. dummynet has no jitter, so jitter is two pipes split 50/50 (packets can reorder). Verify bandwidth, delay, loss and the `com.apple/250.GreenroomLab`
-  anchor on a real Mac before trusting a result.
-* Joining pf's reference count: `pfctl -E` / `-X token` handling is untested against real output.
-* Bonjour advertisement on a real wired interface (the pure TXT/name logic is tested; `mdns-sd` is not started in tests).
-* `IP_BOUND_IF` on a real Ethernet interface (tested only on `lo0`).
+* `grlab install` / `uninstall` for real, `launchctl bootstrap/bootout`, the service starting at boot.
+* Bonjour between real Macs on one Wi-Fi (the pure TXT/name logic is tested; `mdns-sd` is not started in tests).
+* The pairing card on a real display: the real overlay is untested here; the synthetic helper reports what it would draw.
 * Handing the helper socket to the console user (`chown`) and the peer-uid check with a different uid.
 * The helper's real devices: ScreenCaptureKit capture, the camera, `MicrophoneTap`, the overlay window, the event tap, `CGEvent`
   posting, speaker playback and voice processing. They need a window server and macOS permissions (Screen Recording, Camera,
@@ -117,9 +122,11 @@ Lab/Agent/pairing-ffi/build-universal.sh       # -> Lab/Agent/target/universal/l
   system Opus), framing, clock stamping and controller, in its unit tests and in `tests/swift_helper.rs` (see `helper/README.md`).
 * The helper as a LaunchAgent (`launchctl`), and its permission prompts attaching to the app bundle.
 * The host linking `liblabpairing.a` into the real Swift host app (only the library and a Swift test target link it so far).
-* The 10-second link-loss clearing is covered by the pure state machine (`shaping::SafetyGuard`) and the silent-link watchdog
+* The 10-second link-loss rule is covered by the pure `LinkWatch` state machine and the silent-link watchdog
   (400 ms in the test), but not end to end over real time.
-* Windows and Linux (`SO_BINDTODEVICE`, `IP_UNICAST_IF`, WinDivert, `tc`/netem, systemd): not written; `transport::bind_to_interface` returns `Unsupported` off macOS.
+* Windows and Linux agents (systemd, the capture helper): not written.
+
+Network shaping (pf + dnctl, the safety state machine, `profile.*` messages) was removed for now; it is in commit 788c6188 (agent) and 4f10a3b7 (host).
 
 ## Decided: SPAKE2 for the Swift host
 

@@ -138,9 +138,6 @@ enum LabAudioRules {
         return min(1, max(0, (db + 60) / 60))
     }
 
-    /// The monitor mix plays a device only when it is not muted. A device that is this Mac's own demo starts muted:
-    /// its microphone is the one in the room, and playing it through the speakers would feed back.
-    static func startsMuted(kind: LabDeviceKind) -> Bool { kind == .demo }
-
+    /// The monitor mix plays a device only when it is not muted.
     static func monitorGain(muted: Bool) -> Float { muted ? 0 : 1 }
 }

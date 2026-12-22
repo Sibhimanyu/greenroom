@@ -1,14 +1,16 @@
 //
 //  LabRealAgentLoopbackTests.swift
 //
-//  End to end on this Mac, no network and no GUI: the Swift host (`LabPairingClient`, `LabRealAgent`) against a real
-//  `labagent run --loopback` process and the real Swift session helper in `--selftest` mode (synthetic screen, camera, mic,
-//  overlay, injector and speaker; real VideoToolbox and Opus encoders). It pairs (a wrong code first), starts a session
-//  with Slow 3G (dry run), decodes H.264 and Opus with Greenroom's own decoders, sends a mark, a take-control click and
-//  talk-back, stops, and finally unpairs from the agent's side.
+//  End to end on this Mac, no network and no GUI: the Swift host (`LabPairRequestClient`, `LabPairingClient`, `LabRealAgent`)
+//  against a real `grlab run --loopback` process and the real Swift session helper in `--selftest` mode (synthetic screen,
+//  camera, mic, overlay, injector, speaker and pairing card; real VideoToolbox and Opus encoders). It asks the agent to show a
+//  code (`pair.request`); the helper in selftest mode prints the code it would show on screen as a stdout line
+//  `SELFTEST {"event":"pairing.show","code":"123456",...}`, which the test reads and types, as a person would (a wrong code
+//  first). Then it starts a session, decodes H.264 and Opus with Greenroom's own decoders, sends a mark, a take-control click
+//  and talk-back, stops, and finally unpairs from the agent's side.
 //
 //  Skipped, with a message, when the binaries are not built: `Lab/scripts/check.sh` builds both. Override the places with
-//  LABAGENT_BIN and LABHELPER_BIN.
+//  GRLAB_BIN and LABHELPER_BIN.
 //
 import Network
 import XCTest
@@ -51,7 +53,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
             let u = Self.labRoot.appendingPathComponent(r)
             if FileManager.default.isExecutableFile(atPath: u.path) { return u }
         }
-        throw XCTSkip("\(env) not set and the binary is not built (run Lab/scripts/check.sh, which builds labagent and the helper): skipping the loopback test")
+        throw XCTSkip("\(env) not set and the binary is not built (run Lab/scripts/check.sh, which builds grlab and the helper): skipping the loopback test")
     }
 
     private func run(_ exe: URL, _ args: [String], capture: Bool = true) throws -> (Process, Pipe) {
@@ -92,10 +94,28 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         return String(s[r])
     }
 
+    /// `grlab status` as text (the helper line says whether the session helper is connected).
+    private func agentStatus(_ agentBin: URL, _ state: String) -> String {
+        let p = Process(); p.executableURL = agentBin; p.arguments = ["--state-dir", state, "status"]
+        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    }
+
+    /// The newest code the helper (in --selftest mode) printed as `SELFTEST {"event":"pairing.show","code":"123456",...}`.
+    private func shownCode(_ helperOutput: String) -> String? {
+        let codes: [String] = helperOutput.split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("SELFTEST "), let d = line.dropFirst(9).data(using: .utf8),
+                  let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], o["event"] as? String == "pairing.show" else { return nil }
+            return o["code"] as? String
+        }
+        return codes.last
+    }
+
     // MARK: The test
 
     func testPairsStreamsMarksControlsAndTalksAgainstARealAgentAndHelper() async throws {
-        let agentBin = try binary(env: "LABAGENT_BIN", relative: ["Agent/target/debug/labagent"])
+        let agentBin = try binary(env: "GRLAB_BIN", relative: ["Agent/target/debug/grlab"])
         let helperBin = try binary(env: "LABHELPER_BIN", relative: [
             "../.build/LabHelperDerivedData/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
             "Agent/helper/.build/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper",
@@ -115,13 +135,6 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let (_, helperOut) = try run(helperBin, ["--selftest", "--socket", helperSocket])
         let helperTail = Tail(helperOut)
 
-        // Pairing code from the admin socket, as an operator would.
-        // (`labagent pair` stays up until a host pairs or the window closes, so read its first line, don't wait for it to exit.)
-        let (_, pairOut) = try run(agentBin, ["--state-dir", state, "pair"])
-        let pairTail = Tail(pairOut)
-        await waitUntil(10, "the pairing code") { self.firstMatch(#"Pairing code for .*: (\d{6})"#, in: pairTail.all) != nil }
-        guard let code = firstMatch(#"Pairing code for .*: (\d{6})"#, in: pairTail.all) else { return XCTFail("no pairing code in: \(pairTail.all)") }
-
         // The host: own identity in a temp folder, memory secrets, memory trust store.
         let identityDir = dir.appendingPathComponent("host")
         try FileManager.default.createDirectory(at: identityDir, withIntermediateDirectories: true)
@@ -129,14 +142,23 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let host = try LabHostIdentity.load(directory: identityDir, secrets: .memory(), defaults: defaults)
         let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
 
+        // Press Pair: the agent has the helper show a code on the tester's screen. (Wait for the helper to be up first.)
+        await waitUntil(15, "the helper to connect to the agent") { self.agentStatus(agentBin, state).contains("Helper     connected") }
+        let requested = await LabPairRequestClient(endpoint: endpoint, host: host, hostName: "Control room").request()
+        guard case let .success(window) = requested else { return XCTFail("pair.request failed: \(requested); agent said: \(agentTail.all)") }
+        XCTAssertEqual(window, 300, "the window is five minutes")
+        // The code never comes over the wire: read it off the helper's (selftest) screen, as the person would.
+        await waitUntil(10, "the code on the tester's screen") { self.shownCode(helperTail.all) != nil }
+        guard let code = shownCode(helperTail.all) else { return XCTFail("no pairing.show in the helper's output: \(helperTail.all)") }
+
         // A wrong code is refused and counted; the right one pairs.
         let wrong = code == "000000" ? "111111" : "000000"
-        let refused = await LabPairingClient(endpoint: endpoint, interface: .loopback, host: host, hostName: "Control room", code: wrong).run()
+        let refused = await LabPairingClient(endpoint: endpoint, host: host, hostName: "Control room", code: wrong).run()
         guard case let .failure(.refused(reason, tries)) = refused else { return XCTFail("a wrong code should be refused, got \(refused); agent said: \(agentTail.all)") }
         XCTAssertEqual(reason, "wrong_code")
         XCTAssertEqual(tries, 2)
 
-        let paired = await LabPairingClient(endpoint: endpoint, interface: .loopback, host: host, hostName: "Control room", code: code).run()
+        let paired = await LabPairingClient(endpoint: endpoint, host: host, hostName: "Control room", code: code).run()
         guard case let .success(ok) = paired else { return XCTFail("pairing failed: \(paired)") }
         XCTAssertTrue(LabFingerprint.isValid(ok.agent.fingerprint))
         let trust = LabTrustStore(keychain: LabMemoryKeychain())
@@ -144,7 +166,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
 
         // The connection.
         let agent = LabRealAgent(deviceID: ok.agent.deviceID, name: ok.agent.name,
-                                 env: LabAgentEnvironment(identity: { host }, interface: { _ in .loopback }, trust: trust, hostName: { "Control room" }))
+                                 env: LabAgentEnvironment(identity: { host }, trust: trust, hostName: { "Control room" }))
         agent.setEndpoint(endpoint)
         let sink = RecordingSink()
         agent.connect(sink: sink)
@@ -153,19 +175,8 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         XCTAssertNotNil(agent.clockSnapshot().offsetUs)
         XCTAssertTrue(agent.status().linked)
 
-        // Wait for the helper (devices up), then a session with Slow 3G.
-        await waitUntil(15, "the helper to connect to the agent") {
-            let p = Process(); p.executableURL = agentBin; p.arguments = ["--state-dir", state, "status"]
-            let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { return false }
-            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            return text.contains("Helper     connected")
-        }
-        agent.send(.networkProfile(.preset(.slow3G)))
+        // A session.
         agent.send(.sessionStart(name: "e2e"))
-        await waitUntil(15, "the confirmed profile") {
-            sink.read { $0.signals.contains { if case let .profileApplied(v?, _) = $0 { return v.downKbps == 400 }; return false } }
-        }
 
         // Pictures and sound decode and carry host times near now.
         await waitUntil(20, "screen pictures") { sink.read { ($0.pictures[.screen]?.count ?? 0) >= 3 } }

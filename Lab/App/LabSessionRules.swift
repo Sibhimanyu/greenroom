@@ -12,11 +12,10 @@ struct LabTask: Codable, Equatable, Identifiable {
     var title: String
 }
 
-/// One device in a session, with the network it starts on.
+/// One device in a session.
 struct LabSessionDevice: Codable, Equatable, Identifiable {
     var id: String
     var name: String
-    var profile: LabNetworkPreset
 }
 
 /// `lab-session.json`: what a session was set up with. (The shared `session.json` holds only
@@ -45,9 +44,6 @@ struct LabSessionDraft: Equatable {
     var deviceIDs: [String] = []
     /// One typed line per task; blank lines are dropped.
     var taskLines: [String] = [""]
-    var profiles: [String: LabNetworkPreset] = [:]
-
-    func profile(for id: String) -> LabNetworkPreset { profiles[id] ?? .default }
 }
 
 enum LabSessionRules {
@@ -87,7 +83,7 @@ enum LabSessionRules {
         let byID = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
         let picked = draft.deviceIDs.compactMap { id -> LabSessionDevice? in
             guard let d = byID[id] else { return nil }
-            return LabSessionDevice(id: id, name: d.name, profile: draft.profile(for: id))
+            return LabSessionDevice(id: id, name: d.name)
         }
         return LabSessionFile(name: SessionFolders.sanitizedClassName(draft.name), createdAt: created,
                               devices: picked, tasks: tasks(from: draft.taskLines))

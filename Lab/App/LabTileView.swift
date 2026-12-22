@@ -2,7 +2,7 @@
 //  LabTileView.swift
 //
 //  One device in the control room (docs/specs/lab.md R24): the tester's screen with their camera in a corner, and under
-//  it the controls for that device: audio level and mute, talk (hold to talk), pen tools, network profile, take control.
+//  it the controls for that device: audio level and mute, talk (hold to talk), pen tools, take control.
 //  The same view is the grid tile and the focused (full size) view; `focused` only changes sizes and which hints show.
 //
 //  Look: DESIGN.md. System fonts, the 4-point scale, `sm` 6 and `md` 10 radii, Greenroom's glass for the floating pen
@@ -14,7 +14,6 @@ struct LabTileView: View {
     @ObservedObject var tile: LabTile
     @ObservedObject var model: LabControlRoomModel
     let focused: Bool
-    @State private var editingProfile = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -128,7 +127,7 @@ struct LabTileView: View {
         switch tile.link {
         case .connected: return "Waiting for the screen\u{2026}"
         case .ready: return "Paired and found, but not connected."
-        case .notConnected: return "Not found on the lab network."
+        case .notConnected: return "Not found on the network."
         }
     }
 
@@ -151,7 +150,6 @@ struct LabTileView: View {
                    reason: tile.hasScreen ? nil : "There is no picture to draw on yet.") {
                 model.setDrawing(!tile.drawing, on: tile)
             }
-            networkMenu
             toggle("cursorarrow.click", on: tile.inControl || tile.controlPending, help: tile.inControl ? "Give control back" : "Take control of \(tile.device.name)",
                    reason: tile.isConnected ? (tile.hasScreen ? nil : "There is no picture to control yet.") : "\(tile.device.name) is not connected.") {
                 model.setControl(!(tile.inControl || tile.controlPending), on: tile)
@@ -176,34 +174,6 @@ struct LabTileView: View {
             .help(reason ?? "Hold to talk to \(tile.device.name)")
             .accessibilityLabel("Hold to talk to \(tile.device.name)")
             .accessibilityAddTraits(.isButton)
-    }
-
-    private var networkMenu: some View {
-        Menu {
-            ForEach(LabNetworkPreset.allCases) { preset in
-                Button { model.setProfile(preset, on: tile) } label: {
-                    if tile.choice == .preset(preset) { Label("\(preset.title) \u{00B7} \(preset.summary)", systemImage: "checkmark") }
-                    else { Text("\(preset.title) \u{00B7} \(preset.summary)") }
-                }
-            }
-            Divider()
-            Button { editingProfile = true } label: {
-                if case .custom(let c) = tile.choice { Label("Custom: \(c.cleanName)\u{2026}", systemImage: "checkmark") } else { Text("Custom\u{2026}") }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "network")
-                Text(tile.applying ? "Applying\u{2026}" : tile.choice.title).font(.system(size: 12)).lineLimit(1)
-            }
-        }
-        .menuStyle(.borderlessButton).fixedSize()
-        .help("Network for \(tile.device.name): \(tile.choice.title). \(tile.confirmed.map { "In effect: \($0.summary)" } ?? "Not confirmed by the device yet.")")
-        .sheet(isPresented: $editingProfile) {
-            LabCustomProfileSheet(start: { if case .custom(let c) = tile.choice { return c } else { return .starting } }(), deviceName: tile.device.name) { profile in
-                editingProfile = false
-                if let profile { model.setProfile(.custom(profile), on: tile) }
-            }
-        }
     }
 
     private func toggle(_ symbol: String, on: Bool, help: String, reason: String?, action: @escaping () -> Void) -> some View {

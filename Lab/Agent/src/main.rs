@@ -1,4 +1,4 @@
-//! `labagent` command line. See README.md.
+//! `grlab` command line. See README.md.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -7,14 +7,14 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Result};
 use clap::{Parser, Subcommand};
 
-use labagent::agent::{self, AgentConfig, ShapingMode};
+use labagent::agent::{self, AgentConfig};
 use labagent::config::{self, StateDir, DEFAULT_PORT};
 use labagent::service::{self, InstallOptions};
-use labagent::shaping::{CommandRunner, SystemRunner};
-use labagent::transport::{self, BindSpec};
+use labagent::commands::{CommandRunner, SystemRunner};
+use labagent::transport::BindSpec;
 
 #[derive(Parser)]
-#[command(name = "labagent", version, about = "Greenroom Lab tester-device agent")]
+#[command(name = "grlab", version, about = "Greenroom Lab tester-device agent")]
 struct Cli {
     /// Use this folder for state and sockets (identity, trust store, device id) instead of the service's.
     #[arg(long, global = true, value_name = "DIR")]
@@ -33,12 +33,6 @@ enum Cmd {
         /// Print the plists and every command instead of doing anything.
         #[arg(long)]
         dry_run: bool,
-        /// The wired lab interface (for example en5).
-        #[arg(long)]
-        wired: String,
-        /// The Wi-Fi interface to shape (for example en0).
-        #[arg(long)]
-        wifi: String,
         /// The device's display name (default: this Mac's name).
         #[arg(long)]
         name: Option<String>,
@@ -48,7 +42,7 @@ enum Cmd {
         /// The logged-in user's uid (default: whoever owns /dev/console).
         #[arg(long)]
         console_uid: Option<u32>,
-        /// The labagent binary to install (default: this one).
+        /// The grlab binary to install (default: this one).
         #[arg(long)]
         source_binary: Option<PathBuf>,
     },
@@ -64,15 +58,10 @@ enum Cmd {
     },
     /// Open a 5-minute pairing window and print the 6-digit code.
     Pair,
-    /// Show the agent's state: pairing, hosts, helper, session, shaping.
+    /// Show the agent's state: pairing, hosts, helper, session.
     Status,
     /// Forget a paired host (by name, id or fingerprint); its key stops working at once.
     Unpair { host: String },
-    /// Network profile commands.
-    Profile {
-        #[command(subcommand)]
-        action: ProfileCmd,
-    },
     /// Print the end of the agent's log.
     Logs {
         #[arg(short, default_value_t = 100)]
@@ -80,32 +69,19 @@ enum Cmd {
     },
     /// Run the agent in this process (what the LaunchDaemon runs).
     Run {
-        /// Run as the installed system service (root): real shaping, wired interface, Bonjour.
+        /// Run as the installed system service (root): listens on the network, Bonjour.
         #[arg(long, conflicts_with = "loopback")]
         service: bool,
-        /// Development: listen on 127.0.0.1, no Bonjour, shaping printed not applied.
+        /// Development: listen on 127.0.0.1, no Bonjour.
         #[arg(long)]
         loopback: bool,
         #[arg(long)]
         port: Option<u16>,
         #[arg(long)]
-        wired: Option<String>,
-        #[arg(long)]
-        wifi: Option<String>,
-        #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         console_uid: Option<u32>,
-        /// Print shaping commands instead of running them (also in --service).
-        #[arg(long)]
-        dry_run: bool,
     },
-}
-
-#[derive(Subcommand)]
-enum ProfileCmd {
-    /// Remove all network shaping now.
-    Clear,
 }
 
 struct Target {
@@ -133,7 +109,7 @@ fn is_root() -> bool {
 #[tokio::main]
 async fn main() {
     if let Err(e) = real_main().await {
-        eprintln!("labagent: {e}");
+        eprintln!("grlab: {e}");
         std::process::exit(1);
     }
 }
@@ -142,36 +118,30 @@ async fn real_main() -> Result<()> {
     let cli = Cli::parse();
     let t = target(&cli);
     match &cli.command {
-        Cmd::Install { dry_run, wired, wifi, name, helper_path, console_uid, source_binary } => {
+        Cmd::Install { dry_run, name, helper_path, console_uid, source_binary } => {
+            let source_binary = source_binary.clone().map(Ok).unwrap_or_else(std::env::current_exe)?;
             let opts = InstallOptions {
-                source_binary: source_binary.clone().map(Ok).unwrap_or_else(std::env::current_exe)?,
+                helper_bundle_source: service::bundled_helper_next_to(&source_binary),
+                source_binary,
                 helper_path: helper_path.clone(),
                 console_uid: console_uid.unwrap_or_else(service::console_uid),
-                wired_interface: Some(wired.clone()),
-                wifi_interface: Some(wifi.clone()),
                 device_name: name.clone(),
             };
-            for (what, v) in [("--wired", wired), ("--wifi", wifi)] {
-                if !labagent::shaping::is_interface_name(v) {
-                    bail!("{what} {v:?} is not an interface name like en0");
-                }
+            if !*dry_run && !opts.helper_path.exists() && opts.helper_bundle_source.is_none() {
+                eprintln!("warning: the session helper is not at {} yet. Put GreenroomLabHelper.app there (the install script does) or the screen, camera and mic will not stream.", opts.helper_path.display());
             }
             let steps = service::install_plan(&opts);
             run_steps(&steps, *dry_run)
         }
         Cmd::Uninstall { dry_run, purge, console_uid } => {
-            let token = std::fs::read(StateDir::service().shaping_state_file())
-                .ok()
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                .and_then(|v| v["pf_token"].as_str().map(str::to_string));
-            let steps = service::uninstall_plan(console_uid.unwrap_or_else(service::console_uid), token.as_deref(), *purge);
+            let steps = service::uninstall_plan(console_uid.unwrap_or_else(service::console_uid), *purge);
             run_steps(&steps, *dry_run)
         }
         Cmd::Pair => {
             let r = agent::admin_request(&t.admin_socket, "pair.open", None).await?;
             let d = ok_data(r)?;
             println!("Pairing code for {}: {}", d["name"].as_str().unwrap_or("this device"), d["code"].as_str().unwrap_or("?"));
-            println!("Type it into Greenroom Lab's \"Pair a device\" sheet within {} minutes. Three wrong tries close the window.", d["expires_in_s"].as_u64().unwrap_or(300) / 60);
+            println!("In Greenroom Lab > Devices, click Pair on this device, then type the code within {} minutes. Three wrong tries close the window.", d["expires_in_s"].as_u64().unwrap_or(300) / 60);
             let before = hosts(&ok_data(agent::admin_request(&t.admin_socket, "status", None).await?)?);
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -181,7 +151,7 @@ async fn real_main() -> Result<()> {
                     return Ok(());
                 }
                 if !s["pairing"]["open"].as_bool().unwrap_or(false) {
-                    bail!("the pairing window closed without a new host. Run `labagent pair` again for a new code");
+                    bail!("the pairing window closed without a new host. Run `grlab pair` again for a new code");
                 }
             }
         }
@@ -195,11 +165,6 @@ async fn real_main() -> Result<()> {
             println!("Unpaired: {}", d["removed"]);
             Ok(())
         }
-        Cmd::Profile { action: ProfileCmd::Clear } => {
-            ok_data(agent::admin_request(&t.admin_socket, "profile.clear", None).await?)?;
-            println!("Network rules cleared.");
-            Ok(())
-        }
         Cmd::Logs { n } => {
             let path = [PathBuf::from(config::SERVICE_LOG), t.state.log_file()].into_iter().find(|p| p.exists()).ok_or_else(|| anyhow!("no log file yet"))?;
             let text = std::fs::read_to_string(&path)?;
@@ -209,16 +174,11 @@ async fn real_main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Run { service, loopback, port, wired, wifi, name, console_uid, dry_run } => {
+        Cmd::Run { service, loopback, port, name, console_uid } => {
             let cfg = if *service {
-                let wired = wired.clone().ok_or_else(|| anyhow!("--service needs --wired"))?;
-                let (ip, _) = transport::interface_state(&wired).ok_or_else(|| anyhow!("wired interface {wired} has no IPv4 address"))?;
                 AgentConfig {
                     state: StateDir::service(),
-                    bind: BindSpec { addr: (ip, port.unwrap_or(DEFAULT_PORT)).into(), interface: Some(wired.clone()) },
-                    wired_interface: Some(wired),
-                    wifi_interface: wifi.clone(),
-                    shaping: if *dry_run { ShapingMode::DryRun } else { ShapingMode::System },
+                    bind: BindSpec { addr: (std::net::Ipv4Addr::UNSPECIFIED, port.unwrap_or(DEFAULT_PORT)).into() },
                     device_name: name.clone(),
                     helper_socket: config::service_helper_socket(),
                     admin_socket: config::service_admin_socket(),
@@ -232,23 +192,20 @@ async fn real_main() -> Result<()> {
                 c.helper_socket = t.helper_socket;
                 c.admin_socket = t.admin_socket;
                 c.device_name = name.clone();
-                if wifi.is_some() {
-                    c.wifi_interface = wifi.clone();
-                }
                 c
             } else {
                 bail!("choose --service (installed daemon) or --loopback (development)");
             };
-            if *service && !is_root() && !*dry_run {
-                bail!("--service needs root (use sudo, or --dry-run to print shaping commands instead)");
+            if *service && !is_root() {
+                bail!("--service needs root (use sudo)");
             }
             let running = agent::start(cfg.clone()).await?;
-            println!("labagent {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);
+            println!("grlab {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);
             println!("device {} \"{}\"  fingerprint {}", running.device_id, running.device_name, running.fingerprint);
             println!("helper socket {}", cfg.helper_socket.display());
-            println!("admin socket  {}  (labagent pair|status|unpair)", cfg.admin_socket.display());
+            println!("admin socket  {}  (grlab pair|status|unpair)", cfg.admin_socket.display());
             tokio::signal::ctrl_c().await?;
-            println!("stopping; network rules are cleared on the way out");
+            println!("stopping");
             running.shutdown().await;
             Ok(())
         }
@@ -291,13 +248,9 @@ fn print_status(s: &serde_json::Value) {
     println!("Device     {} ({})", s["name"].as_str().unwrap_or("?"), s["device_id"].as_str().unwrap_or("?"));
     println!("Version    {}", s["version"].as_str().unwrap_or("?"));
     println!("Fingerprint {}", s["fingerprint"].as_str().unwrap_or("?"));
-    let w = &s["wired"];
-    println!("Wired      {} ({})", w["interface"].as_str().unwrap_or("not configured"), if w["ok"].as_bool().unwrap_or(false) { "link ok" } else { "LINK DOWN" });
     println!("Helper     {}", if s["helper_connected"].as_bool().unwrap_or(false) { "connected" } else { "not running" });
     println!("Host       {}", if s["host_connected"].as_bool().unwrap_or(false) { "connected" } else { "none connected" });
     println!("Session    {}", s["session"].as_str().unwrap_or("none"));
-    let sh = &s["shaping"];
-    println!("Shaping    interface {}, profile {}{}", sh["interface"].as_str().unwrap_or("none"), sh["active_profile"].as_str().unwrap_or("none"), if sh["dry_run"].as_bool().unwrap_or(false) { " (dry run)" } else { "" });
     let p = &s["pairing"];
     if p["open"].as_bool().unwrap_or(false) {
         println!("Pairing    open, {} s left", p["remaining_s"]);

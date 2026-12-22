@@ -5,7 +5,7 @@ options:
     macOS: "14.0"
   createIntermediateGroups: true
 
-# The Greenroom Lab session helper: the per-user program (a LaunchAgent) that the root labagent service talks to
+# The Greenroom Lab session helper: the per-user program (a LaunchAgent) that the root grlab service talks to
 # over the Unix socket in ../PROTOCOL.md section 9. It is an .app bundle so macOS privacy permissions (Screen
 # Recording, Camera, Microphone, Accessibility, Input Monitoring) attach to it and show a name in System Settings.
 #
@@ -24,7 +24,7 @@ settings:
     DEVELOPMENT_TEAM: "R5H6Z6H9Y7"
 
 targets:
-  labagent-helper:
+  grlab-helper:
     type: application
     platform: macOS
     sources:
@@ -57,7 +57,7 @@ targets:
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
 
-  labagent-helperTests:
+  grlab-helperTests:
     type: bundle.unit-test
     platform: macOS
     sources:
@@ -80,7 +80,7 @@ targets:
       - path: ../../../App/Recording/RecordingSafety.swift
     settings:
       base:
-        PRODUCT_NAME: labagent-helperTests
+        PRODUCT_NAME: grlab-helperTests
         PRODUCT_BUNDLE_IDENTIFIER: com.sibhimanyu.greenroom.lab.agent.helper.tests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
@@ -92,16 +92,16 @@ targets:
         OTHER_LDFLAGS: "$(SRCROOT)/../target/universal/liblabpairing.a"
 
 schemes:
-  labagent-helper:
+  grlab-helper:
     build:
       targets:
-        labagent-helper: all
+        grlab-helper: all
     run:
       config: Debug
-  labagent-helperTests:
+  grlab-helperTests:
     build:
       targets:
-        labagent-helperTests: all
+        grlab-helperTests: all
     test:
       targets:
-        - labagent-helperTests
+        - grlab-helperTests

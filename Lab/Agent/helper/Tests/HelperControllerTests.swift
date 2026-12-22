@@ -30,6 +30,12 @@ final class HelperControllerTests: XCTestCase {
         func show() { lock.lock(); shown += 1; lock.unlock() }
         func hide() { lock.lock(); hidden += 1; lock.unlock() }
         func update(_ board: MarkBoard) { lock.lock(); boards.append(board); lock.unlock() }
+        private var _cards: [PairingCard] = []
+        private var _hides = 0
+        func showPairing(_ card: PairingCard) { lock.lock(); _cards.append(card); lock.unlock() }
+        func hidePairing() { lock.lock(); _hides += 1; lock.unlock() }
+        var cards: [PairingCard] { lock.lock(); defer { lock.unlock() }; return _cards }
+        var pairingHides: Int { lock.lock(); defer { lock.unlock() }; return _hides }
         var lastBoard: MarkBoard? { lock.lock(); defer { lock.unlock() }; return boards.last }
     }
     final class RecordingInjector: InputInjecting {
@@ -208,5 +214,40 @@ final class HelperControllerTests: XCTestCase {
         c.handle(HelperFraming.media(.talk, frame: packet))
         send(c, .forward(.talkOff))
         wait("speaker stopped") { out.texts().contains { if case .captureState("speaker", .stopped, _) = $0 { return true } else { return false } } }
+    }
+
+    // MARK: Pairing card
+
+    func testThePairingCodeIsDrawnOnTheOverlayWithoutASessionAndComesDownOnHide() {
+        let (c, p, _) = make()
+        let expires = UInt64(Date().timeIntervalSince1970) + 300
+        send(c, .pairingShow(code: "123456", hostName: "Control room A", expiresAt: expires))
+        wait("the card") { p.overlay.cards.count == 1 }
+        XCTAssertEqual(p.overlay.cards.first?.code, "123456")
+        XCTAssertEqual(p.overlay.cards.first?.hostName, "Control room A")
+        XCTAssertEqual(p.overlay.shown, 0, "the card needs no capture session")
+        send(c, .pairingHide)
+        wait("the card comes down") { p.overlay.pairingHides == 1 }
+        send(c, .pairingHide)       // a second hide is not a second window operation
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(p.overlay.pairingHides, 1)
+    }
+
+    func testAnExpiredCardIsNeverShownAndALiveOneHidesItselfAtExpiry() {
+        let (c, p, _) = make()
+        send(c, .pairingShow(code: "111111", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) - 5))
+        Thread.sleep(forTimeInterval: 0.15)
+        XCTAssertTrue(p.overlay.cards.isEmpty)
+        send(c, .pairingShow(code: "222222", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) + 1))
+        wait("shown") { p.overlay.cards.count == 1 }
+        wait("hides itself when the time is up", timeout: 4) { p.overlay.pairingHides == 1 }
+    }
+
+    func testTheCardComesDownWhenTheLinkToTheServiceCloses() {
+        let (c, p, _) = make()
+        send(c, .pairingShow(code: "333333", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) + 300))
+        wait("shown") { p.overlay.cards.count == 1 }
+        c.linkClosed()
+        XCTAssertEqual(p.overlay.pairingHides, 1)
     }
 }

@@ -49,7 +49,7 @@ async fn swift_helper_selftest_against_the_real_agent() {
         c.recv_until(|m| matches!(m, Message::DeviceConnected { device, .. } if device == "helper").then_some(())).await.unwrap();
     }
 
-    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(640), profile: None }).await.unwrap();
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(640) }).await.unwrap();
     let (started_at, streams) = c.recv_until(|m| if let Message::SessionStarted { t_agent_us, streams, .. } = m { Some((*t_agent_us, streams.clone())) } else { None }).await.unwrap();
     assert!(streams.contains(&StreamKind::Screen) && streams.contains(&StreamKind::Mic));
 

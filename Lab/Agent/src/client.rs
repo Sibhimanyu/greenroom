@@ -129,6 +129,26 @@ impl std::fmt::Display for PairError {
     }
 }
 
+/// Asks the agent to show a pairing code on its own screen (`pair.request`). Ok(expires_in_s) when the code is up; the
+/// code itself is never sent here. Errors: `PairError::Refused` with `no_display`, `busy` or `rate_limited`.
+pub async fn request_pairing(addr: SocketAddr, host: &HostIdentity) -> Result<u64, PairError> {
+    let mut c = Connection::connect(addr, host, None, StreamKind::Pair, None).await?;
+    c.send(&Message::PairRequest { host_name: host.host_name.clone(), host_fingerprint: host.identity.fingerprint.clone() }).await?;
+    match c.recv().await? {
+        Some(Message::PairWaiting { expires_in_s }) => Ok(expires_in_s),
+        Some(Message::PairFailed { reason, tries_left }) => Err(PairError::Refused { reason, tries_left }),
+        other => Err(PairError::Other(anyhow!("expected pair.waiting, got {other:?}"))),
+    }
+}
+
+/// Withdraws a request: the agent closes the window and takes the code off its screen.
+pub async fn cancel_pairing(addr: SocketAddr, host: &HostIdentity) -> Result<(), PairError> {
+    let mut c = Connection::connect(addr, host, None, StreamKind::Pair, None).await?;
+    c.send(&Message::PairCancel {}).await?;
+    let _ = c.recv_frame().await; // the agent closes when it is done
+    Ok(())
+}
+
 /// The host's side of pairing. On success returns the agent to store (its certificate fingerprint pinned from now on).
 pub async fn pair(addr: SocketAddr, host: &HostIdentity, code: &str) -> Result<TrustedPeer, PairError> {
     let b64 = base64::engine::general_purpose::STANDARD;

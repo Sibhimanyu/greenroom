@@ -6,6 +6,7 @@
 pub mod agent;
 pub mod client;
 pub mod clock;
+pub mod commands;
 pub mod config;
 pub mod discovery;
 pub mod framing;
@@ -15,6 +16,5 @@ pub mod media;
 pub mod pairing;
 pub mod protocol;
 pub mod service;
-pub mod shaping;
 pub mod transport;
 pub mod trust;

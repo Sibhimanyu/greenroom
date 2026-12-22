@@ -94,17 +94,16 @@ async fn control(l: &Lab, h: &HostIdentity, agent_fp: &str) -> Connection {
 }
 
 #[tokio::test]
-async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
+async fn pairing_then_mutual_tls_hello_clock_marks_and_media() {
     let l = lab().await;
     let h = host("Control room A");
 
-    // 1. Before pairing there is nothing to talk to: the handshake refuses an unknown certificate.
-    let before = Connection::connect(l.addr, &h, None, StreamKind::Control, None).await;
-    let refused = match before {
-        Err(_) => true,
-        Ok(mut c) => c.recv().await.is_err(),
-    };
-    assert!(refused, "an unpaired host must not get a control stream");
+    // 1. Before pairing there is nothing to talk to: an unknown host is told it is not paired and nothing more.
+    let mut before = Connection::connect(l.addr, &h, None, StreamKind::Control, None).await.unwrap();
+    match before.recv().await.unwrap() {
+        Some(Message::Error { code, fatal, .. }) => assert_eq!((code.as_str(), fatal), ("not_paired", true)),
+        other => panic!("an unpaired host must not get a control stream: {other:?}"),
+    }
 
     // 2. A wrong code is refused with tries left, then the right code pairs.
     let offer = l.agent.open_pairing();
@@ -127,11 +126,10 @@ async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
     let mut helper = FakeHelper::connect(&l).await;
     let mut c = control(&l, &h, &agent_peer.fingerprint).await;
     match c.recv().await.unwrap().unwrap() {
-        Message::Hello { v, device_id, wired, shaping, helper_connected, session_id, .. } => {
+        Message::Hello { v, device_id, helper_connected, session_id, .. } => {
             assert_eq!(v, PROTOCOL_VERSION);
             assert_eq!(device_id, l.agent.device_id);
-            assert!(wired.ok && helper_connected && session_id.is_none());
-            assert_eq!(shaping.interface.as_deref(), Some("en0"));
+            assert!(helper_connected && session_id.is_none());
         }
         other => panic!("expected hello, got {other:?}"),
     }
@@ -149,7 +147,7 @@ async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
     assert!(t3 >= t2);
     assert!(mapped >= t1 as i64 - 2_000 && mapped <= t4 as i64 + 2_000, "t2 {t2} mapped to {mapped}, expected within [{t1}, {t4}]");
 
-    // 5. Session start with a starting profile: capture starts, and the profile is confirmed (dry run).
+    // 5. Session start: capture starts.
     c.send(&Message::SessionStart {
         session_id: "s1".into(),
         screen: true,
@@ -157,7 +155,6 @@ async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
         mic: true,
         fps: Some(30),
         max_dimension: None,
-        profile: Some(serde_json::from_str(r#"{"preset":"slow_3g"}"#).unwrap()),
     })
     .await
     .unwrap();
@@ -165,32 +162,10 @@ async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
     assert_eq!(streams, vec![StreamKind::Screen, StreamKind::Mic, StreamKind::Talk]);
     let t = helper.next_text_matching("capture.start").await;
     assert!(t.contains(r#""session_id":"s1""#) && t.contains(r#""screen":true"#) && t.contains(r#""camera":false"#));
-    let confirmed = c.recv_until(|m| if let Message::ProfileConfirmed { .. } = m { Some(m.clone()) } else { None }).await.unwrap();
-    match confirmed {
-        Message::ProfileConfirmed { profile: Some(p), interface, applied, dry_run, .. } => {
-            assert_eq!(p.name, "Slow 3G");
-            assert_eq!((p.down_kbps, p.delay_ms), (400, 400));
-            assert_eq!(interface.as_deref(), Some("en0"));
-            assert!(dry_run && !applied, "tests never apply rules");
-        }
-        other => panic!("{other:?}"),
-    }
-
-    // 6. profile.set with a custom profile, a bad one, and a clear.
-    c.send(&Message::ProfileSet { profile: serde_json::from_str(r#"{"name":"Lab custom","down_kbps":1000,"up_kbps":500,"delay_ms":50,"jitter_ms":10,"loss_pct":2}"#).unwrap() }).await.unwrap();
-    let got = c.recv_until(|m| if let Message::ProfileConfirmed { profile, .. } = m { Some(profile.clone()) } else { None }).await.unwrap();
-    assert_eq!(got.unwrap().loss_pct, 2.0);
-    c.send(&Message::ProfileSet { profile: serde_json::from_str(r#"{"loss_pct":500}"#).unwrap() }).await.unwrap();
-    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
-    assert_eq!(code, "bad_profile");
     let status = agent::admin_request(&l.admin, "status", None).await.unwrap().data.unwrap();
-    assert_eq!(status["shaping"]["active_profile"], "Lab custom");
     assert_eq!(status["session"], "s1");
-    c.send(&Message::ProfileClear {}).await.unwrap();
-    let cleared = c.recv_until(|m| if let Message::ProfileConfirmed { profile, .. } = m { Some(profile.is_none()) } else { None }).await.unwrap();
-    assert!(cleared);
 
-    // 7. Marks reach the helper, in order, unchanged. An out-of-range mark never does.
+    // 6. Marks reach the helper, in order, unchanged. An out-of-range mark never does.
     let marks = vec![
         Message::MarkBegin { id: "m1".into(), tool: Tool::Pen, color: "#FF3B30".into(), points: vec![Point { x: 0.1, y: 0.2 }] },
         Message::MarkPoints { id: "m1".into(), points: vec![Point { x: 0.2, y: 0.3 }, Point { x: 0.3, y: 0.4 }] },
@@ -210,7 +185,7 @@ async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
         assert_eq!(v["message"], serde_json::to_value(want).unwrap());
     }
 
-    // 8. Talk on/off and take control go to the helper too; its answers come back.
+    // 7. Talk on/off and take control go to the helper too; its answers come back.
     c.send(&Message::TalkOn {}).await.unwrap();
     helper.next_text_matching("talk.on").await;
     c.send(&Message::ControlStart { control_id: "c1".into() }).await.unwrap();
@@ -228,7 +203,7 @@ async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
     let t = c.recv_until(|m| if let Message::InputEvent { t, .. } = m { Some(*t) } else { None }).await.unwrap();
     assert_eq!(t, 1234);
 
-    // 9. Media: the screen stream gets the latest config first, then WifiCamWire frames byte for byte.
+    // 8. Media: the screen stream gets the latest config first, then WifiCamWire frames byte for byte.
     let mut screen = Connection::connect(l.addr, &h, Some(&agent_peer.fingerprint), StreamKind::Screen, Some("s1")).await.unwrap();
     helper.next_text_matching("keyframe").await; // the agent asks for a key frame when a picture stream opens
     let avcc = media::build_avcc(&[vec![0x67, 0x64, 0x00, 0x1F, 0xAC]], &[vec![0x68, 0xEE, 0x3C, 0x80]], 4).unwrap();
@@ -268,14 +243,14 @@ async fn pairing_then_mutual_tls_hello_clock_profile_and_marks() {
     let mut wrong = Connection::connect(l.addr, &h, Some(&agent_peer.fingerprint), StreamKind::Camera, Some("other")).await.unwrap();
     assert!(matches!(wrong.recv().await.unwrap(), Some(Message::Error { fatal: true, .. })));
 
-    // 10. Stopping the session says so, clears the rules and closes the media streams.
+    // 9. Stopping the session says so and closes the media streams.
     c.send(&Message::SessionStop { session_id: "s1".into() }).await.unwrap();
     let reason = c.recv_until(|m| if let Message::SessionStopped { reason, .. } = m { Some(*reason) } else { None }).await.unwrap();
     assert_eq!(reason, EndReason::HostStopped);
     helper.next_text_matching("capture.stop").await;
     assert!(screen.recv_frame().await.unwrap().is_none(), "media streams close with the session");
     let status = agent::admin_request(&l.admin, "status", None).await.unwrap().data.unwrap();
-    assert!(status["session"].is_null() && status["shaping"]["active_profile"].is_null());
+    assert!(status["session"].is_null());
 
     l.agent.shutdown().await;
 }
@@ -339,12 +314,9 @@ async fn unpairing_cuts_the_live_connection_and_the_key_stops_working() {
     assert_eq!(code, "unpaired");
     assert!(c.recv().await.unwrap().is_none(), "connection closed");
 
-    let again = Connection::connect(l.addr, &h, Some(&peer.fingerprint), StreamKind::Control, None).await;
-    let refused = match again {
-        Err(_) => true,
-        Ok(mut c) => c.recv().await.is_err(),
-    };
-    assert!(refused);
+    // The key no longer opens anything: the agent answers "not paired" and hangs up.
+    let mut again = Connection::connect(l.addr, &h, Some(&peer.fingerprint), StreamKind::Control, None).await.unwrap();
+    assert!(matches!(again.recv().await.unwrap(), Some(Message::Error { fatal: true, .. })));
     assert!(!agent::admin_request(&l.admin, "unpair", Some("Room B")).await.unwrap().ok);
     l.agent.shutdown().await;
 }
@@ -365,7 +337,7 @@ async fn only_one_host_controls_a_device_and_a_session_needs_a_helper() {
     }
 
     // No helper yet: a session cannot start.
-    ca.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, profile: None }).await.unwrap();
+    ca.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None }).await.unwrap();
     let code = ca.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
     assert_eq!(code, "helper_unavailable");
     // Marks outside a session are refused too.
@@ -400,5 +372,119 @@ async fn a_host_that_goes_silent_is_dropped_as_a_lost_link() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(!connected);
+    l.agent.shutdown().await;
+}
+
+// ---- pair.request: the code appears on the tester's screen ----
+
+/// The pairing code the agent told the fake helper to draw.
+async fn shown_code(helper: &mut FakeHelper) -> (String, String) {
+    let t = helper.next_text_matching("pairing.show").await;
+    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+    assert!(v["expires_at"].as_u64().unwrap() > 0);
+    (v["code"].as_str().unwrap().to_string(), v["host_name"].as_str().unwrap().to_string())
+}
+
+#[tokio::test]
+async fn a_host_asks_for_a_code_it_is_drawn_on_the_screen_and_the_host_pairs_with_it() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+
+    let expires = client::request_pairing(l.addr, &h).await.expect("request accepted");
+    assert_eq!(expires, 300);
+    let (code, name) = shown_code(&mut helper).await;
+    assert_eq!(name, "Control room A");
+    assert_eq!(code.len(), 6);
+    assert!(l.agent.is_pairing_open());
+
+    // A wrong code costs a try; the right one pairs, closes the window and takes the card down.
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    match client::pair(l.addr, &h, wrong).await {
+        Err(PairError::Refused { reason, tries_left }) => assert_eq!((reason.as_str(), tries_left), ("wrong_code", 2)),
+        other => panic!("{other:?}"),
+    }
+    let peer = client::pair(l.addr, &h, &code).await.expect("the code on the screen pairs");
+    assert_eq!(peer.fingerprint, l.agent.fingerprint);
+    helper.next_text_matching("pairing.hide").await;
+    assert!(!l.agent.is_pairing_open());
+    assert!(TrustStore::load(&l.state.trust_file()).unwrap().contains(&h.identity.fingerprint));
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn without_a_helper_there_is_no_display_and_no_window() {
+    let l = lab().await;
+    let h = host("Control room A");
+    match client::request_pairing(l.addr, &h).await {
+        Err(PairError::Refused { reason, .. }) => assert_eq!(reason, "no_display"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!l.agent.is_pairing_open());
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn cancel_closes_the_window_and_hides_the_code_but_only_for_the_host_that_asked() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let (a, b) = (host("A"), host("B"));
+    client::request_pairing(l.addr, &a).await.unwrap();
+    shown_code(&mut helper).await;
+
+    // Another host can neither cancel it, nor ask for its own code, nor guess at this one (no try is spent).
+    client::cancel_pairing(l.addr, &b).await.unwrap();
+    assert!(l.agent.is_pairing_open());
+    match client::request_pairing(l.addr, &b).await {
+        Err(PairError::Refused { reason, .. }) => assert_eq!(reason, "busy"),
+        other => panic!("{other:?}"),
+    }
+    match client::pair(l.addr, &b, "000000").await {
+        Err(PairError::Refused { reason, tries_left }) => assert_eq!((reason.as_str(), tries_left), ("busy", 0)),
+        other => panic!("{other:?}"),
+    }
+
+    client::cancel_pairing(l.addr, &a).await.unwrap();
+    helper.next_text_matching("pairing.hide").await;
+    assert!(!l.agent.is_pairing_open());
+    // The ten second cooldown after a window closes.
+    match client::request_pairing(l.addr, &a).await {
+        Err(PairError::Refused { reason, .. }) => assert_eq!(reason, "rate_limited"),
+        other => panic!("{other:?}"),
+    }
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn requests_from_one_address_are_limited_to_five_a_minute() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Eager");
+    client::request_pairing(l.addr, &h).await.unwrap();
+    shown_code(&mut helper).await;
+    // The same host asking again gets a fresh code (and counts); other hosts get "busy"; the sixth request is limited.
+    let other = host("Other");
+    for _ in 0..4 {
+        match client::request_pairing(l.addr, &other).await {
+            Err(PairError::Refused { reason, .. }) => assert_eq!(reason, "busy"),
+            x => panic!("{x:?}"),
+        }
+    }
+    match client::request_pairing(l.addr, &other).await {
+        Err(PairError::Refused { reason, .. }) => assert_eq!(reason, "rate_limited"),
+        x => panic!("{x:?}"),
+    }
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn while_grlab_pair_is_showing_a_code_a_request_says_to_type_that_one() {
+    let l = lab().await;
+    let _helper = FakeHelper::connect(&l).await;
+    l.agent.open_pairing();
+    match client::request_pairing(l.addr, &host("A")).await {
+        Err(PairError::Refused { reason, .. }) => assert_eq!(reason, "no_display"),
+        other => panic!("{other:?}"),
+    }
     l.agent.shutdown().await;
 }

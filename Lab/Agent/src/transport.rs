@@ -5,14 +5,14 @@
 //!
 //! * the host pins the agent's fingerprint it stored at pairing (or, while pairing, lets any
 //!   through and compares what it saw to what the agent claims over SPAKE2);
-//! * the agent lets a certificate through when its fingerprint is in the trust store, or while a
-//!   pairing window is open (and then only the `pair` stream is served: see agent.rs).
+//! * the agent's authoriser decides per fingerprint. The running agent lets any certificate through the handshake
+//!   (a host asks for a pairing code before it is trusted) and then serves only the `pair` stream to hosts that are
+//!   not in the trust store: see agent.rs.
 //!
 //! Signatures are still verified in full, so a fingerprint cannot be claimed without the key.
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -29,7 +29,7 @@ use crate::identity::{fingerprint, Identity};
 pub type Authoriser = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// The name the host puts in SNI. Certificates are not checked by name.
-pub const SERVER_NAME: &str = "labagent.greenroomlab.invalid";
+pub const SERVER_NAME: &str = "grlab.greenroomlab.invalid";
 
 // The pre-quantum ring provider is deprecated for general use; this is a closed lab LAN between two
 // programs we ship, both TLS 1.3 with X25519 / P-256, so it is what we want.
@@ -124,74 +124,28 @@ pub fn peer_fingerprint(conn: &rustls::CommonState) -> Option<String> {
 
 // ---- sockets ----
 
-/// Where the agent listens. `interface` pins the socket to one network interface
-/// (`IP_BOUND_IF` on macOS) so lab traffic can only ever use the wired lab network.
+/// Where the agent listens: the normal network (all interfaces) in the installed service, 127.0.0.1 in development.
+/// Traffic is protected by the pinned mutual TLS above, not by where the socket is bound.
 #[derive(Debug, Clone)]
 pub struct BindSpec {
     pub addr: SocketAddr,
-    pub interface: Option<String>,
 }
 
 impl BindSpec {
-    /// Development and tests: 127.0.0.1 on a free port, no interface pinning.
+    /// Development and tests: 127.0.0.1 on a free port.
     pub fn loopback() -> BindSpec {
-        BindSpec { addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), interface: None }
+        BindSpec { addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)) }
     }
-}
-
-#[cfg(target_os = "macos")]
-fn bind_to_interface(sock: &socket2::Socket, name: &str) -> io::Result<()> {
-    let cname = std::ffi::CString::new(name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "bad interface name"))?;
-    // SAFETY: cname is a valid NUL-terminated string for the duration of the call.
-    let idx = unsafe { libc::if_nametoindex(cname.as_ptr()) };
-    let idx = NonZeroU32::new(idx).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no interface named {name}")))?;
-    sock.bind_device_by_index_v4(Some(idx))
-}
-
-// Linux (SO_BINDTODEVICE) and Windows (IP_UNICAST_IF) are added with those ports; see PROTOCOL.md.
-#[cfg(not(target_os = "macos"))]
-fn bind_to_interface(_sock: &socket2::Socket, _name: &str) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "interface pinning is not implemented on this OS yet"))
 }
 
 pub fn bind_listener(spec: &BindSpec) -> io::Result<TcpListener> {
     let domain = if spec.addr.is_ipv4() { socket2::Domain::IPV4 } else { socket2::Domain::IPV6 };
     let sock = socket2::Socket::new(domain, socket2::Type::STREAM, None)?;
     sock.set_reuse_address(true)?;
-    if let Some(name) = &spec.interface {
-        bind_to_interface(&sock, name)?;
-    }
     sock.bind(&spec.addr.into())?;
     sock.listen(128)?;
     sock.set_nonblocking(true)?;
     TcpListener::from_std(sock.into())
-}
-
-/// The IPv4 address of an interface and whether it is up and running; None when it does not exist.
-pub fn interface_state(name: &str) -> Option<(Ipv4Addr, bool)> {
-    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: getifaddrs fills `head` with a list we free with freeifaddrs; entries are only read.
-    unsafe {
-        if libc::getifaddrs(&mut head) != 0 {
-            return None;
-        }
-        let mut found = None;
-        let mut cur = head;
-        while !cur.is_null() {
-            let ifa = &*cur;
-            let this = std::ffi::CStr::from_ptr(ifa.ifa_name).to_string_lossy();
-            if this == name && !ifa.ifa_addr.is_null() && (*ifa.ifa_addr).sa_family as i32 == libc::AF_INET {
-                let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
-                let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
-                let up = ifa.ifa_flags & (libc::IFF_UP as u32) != 0 && ifa.ifa_flags & (libc::IFF_RUNNING as u32) != 0;
-                found = Some((ip, up));
-                break;
-            }
-            cur = ifa.ifa_next;
-        }
-        libc::freeifaddrs(head);
-        found
-    }
 }
 
 #[cfg(test)]
@@ -249,22 +203,5 @@ mod tests {
     async fn a_server_with_the_wrong_fingerprint_is_refused_by_the_client() {
         let (_srv, cli) = handshake(true, false).await;
         assert!(cli.is_err());
-    }
-
-    #[test]
-    fn loopback_interface_is_up_with_127_0_0_1() {
-        let name = if cfg!(target_os = "macos") { "lo0" } else { "lo" };
-        let (ip, up) = interface_state(name).unwrap();
-        assert_eq!(ip, Ipv4Addr::LOCALHOST);
-        assert!(up);
-        assert!(interface_state("nonexistent9").is_none());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn listener_can_be_pinned_to_an_interface_by_index() {
-        let l = bind_listener(&BindSpec { addr: "127.0.0.1:0".parse().unwrap(), interface: Some("lo0".into()) }).unwrap();
-        assert!(l.local_addr().unwrap().port() > 0);
-        assert!(bind_listener(&BindSpec { addr: "127.0.0.1:0".parse().unwrap(), interface: Some("nope9".into()) }).is_err());
     }
 }

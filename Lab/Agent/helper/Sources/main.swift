@@ -1,7 +1,7 @@
 //
 //  main.swift
 //
-//  Greenroom Lab session helper. Run by a LaunchAgent in the tester's login session; connects to the labagent
+//  Greenroom Lab session helper. Run by a LaunchAgent in the tester's login session; connects to the grlab
 //  service over a Unix socket (PROTOCOL.md section 9) and does what it is told: capture, encode, draw marks,
 //  log and inject input, play talk-back.
 //
@@ -13,7 +13,7 @@ import AppKit
 import Foundation
 
 struct HelperOptions {
-    var socket = ProcessInfo.processInfo.environment["LABAGENT_HELPER_SOCKET"] ?? "/var/run/greenroomlab/helper.sock"
+    var socket = ProcessInfo.processInfo.environment["GRLAB_HELPER_SOCKET"] ?? "/var/run/greenroomlab/helper.sock"
     var selftest = false
     var version = false
 

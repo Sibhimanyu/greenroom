@@ -1,7 +1,7 @@
 /*
  * labpairing.h: the C ABI of the Greenroom Lab pairing exchange (SPAKE2 over Ed25519, then HMAC-SHA256
  * confirmations bound to both TLS certificate fingerprints). Hand-written to match pairing-ffi/src/lib.rs;
- * the same code the labagent service runs (Lab/Agent/src/pairing.rs). Protocol: Lab/Agent/PROTOCOL.md section 5.
+ * the same code the grlab service runs (Lab/Agent/src/pairing.rs). Protocol: Lab/Agent/PROTOCOL.md section 5.
  *
  * One LabPairing is one pairing attempt. The host's steps:
  *

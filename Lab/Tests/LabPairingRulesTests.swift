@@ -18,39 +18,52 @@ final class LabPairingRulesTests: XCTestCase {
         XCTAssertEqual(LabPairingRules.display("12"), "12")
     }
 
-    func testRightCodePairs() {
-        var a = LabPairingRules.Attempts()
-        XCTAssertEqual(a.submit("123 456", expected: "123456"), .paired)
-    }
-
-    func testThreeWrongTriesCloseTheWindow() {
-        var a = LabPairingRules.Attempts()
-        XCTAssertEqual(a.submit("000000", expected: "123456"), .wrong(triesLeft: 2))
-        XCTAssertEqual(a.submit("000001", expected: "123456"), .wrong(triesLeft: 1))
-        XCTAssertEqual(a.submit("000002", expected: "123456"), .windowClosed)
-        XCTAssertTrue(a.isClosed)
-        // Closed stays closed, even for the right code.
-        XCTAssertEqual(a.submit("123456", expected: "123456"), .windowClosed)
-    }
-
-    func testIncompleteCodeIsNeverRight() {
-        var a = LabPairingRules.Attempts()
-        XCTAssertEqual(a.submit("", expected: ""), .wrong(triesLeft: 2))
-    }
-
-    func testWindowExpiresAfterFiveMinutes() {
-        let opened = Date(timeIntervalSince1970: 1000)
-        var a = LabPairingRules.Attempts(openedAt: opened)
-        XCTAssertEqual(a.submit("123456", expected: "123456", now: opened.addingTimeInterval(299)), .paired)
-        var b = LabPairingRules.Attempts(openedAt: opened)
-        XCTAssertEqual(b.submit("123456", expected: "123456", now: opened.addingTimeInterval(301)), .windowExpired)
-    }
-
     func testMessagesAndBlockReason() {
         XCTAssertNil(LabPairingRules.message(for: .paired))
         XCTAssertEqual(LabPairingRules.message(for: .wrong(triesLeft: 1)), "That code did not match. One try left.")
         XCTAssertNotNil(LabPairingRules.pairBlockReason(typed: "12", closed: false))
         XCTAssertNotNil(LabPairingRules.pairBlockReason(typed: "123456", closed: true))
         XCTAssertNil(LabPairingRules.pairBlockReason(typed: "123456", closed: false))
+    }
+
+    // MARK: Asking the device to show a code
+
+    func testWaitingMeansTypeTheCodeOnTheDevicesScreen() {
+        let stage = LabPairingRules.stage(for: .waiting(expiresIn: 300))
+        XCTAssertEqual(stage, .typing(onScreen: true))
+        XCTAssertEqual(LabPairingRules.prompt(stage, deviceName: "Lab Mac 1"), "Type the code shown on Lab Mac 1\u{2019}s screen")
+    }
+
+    func testNoDisplayFallsBackToTheTypedCode() {
+        let stage = LabPairingRules.stage(for: .noDisplay)
+        XCTAssertEqual(stage, .typing(onScreen: false), "the field stays: the code comes from sudo grlab pair")
+        XCTAssertEqual(LabPairingRules.prompt(stage, deviceName: "X"),
+                       "This device cannot show a code on its screen (no one is signed in, or the helper is not running). On the device run: sudo grlab pair \u{2014} then type that code here.")
+    }
+
+    func testBusyRateLimitedAndFailedStopWithTheirWords() {
+        XCTAssertEqual(LabPairingRules.stage(for: .busy), .stopped("That device is already showing a code for another Mac. Try again in a moment."))
+        XCTAssertEqual(LabPairingRules.stage(for: .rateLimited), .stopped("Asked too often. Wait a few seconds and try again."))
+        XCTAssertEqual(LabPairingRules.stage(for: .failed("Nope.")), .stopped("Nope."))
+        XCTAssertEqual(LabPairingRules.prompt(.stopped("Nope."), deviceName: "X"), "Nope.")
+        XCTAssertEqual(LabPairingRules.prompt(.asking, deviceName: "X"), "Asking X to show a code\u{2026}")
+    }
+
+    func testReasonsFromTheAgentMapToOutcomes() {
+        XCTAssertEqual(LabPairWords.requestOutcome(reason: "no_display"), .noDisplay)
+        XCTAssertEqual(LabPairWords.requestOutcome(reason: "busy"), .busy)
+        XCTAssertEqual(LabPairWords.requestOutcome(reason: "rate_limited"), .rateLimited)
+        guard case .failed = LabPairWords.requestOutcome(reason: "something_new") else { return XCTFail() }
+        XCTAssertEqual(LabPairWords.requestOutcome(.refused(reason: "busy", triesLeft: 0)), .busy)
+        guard case .failed = LabPairWords.requestOutcome(.unreachable) else { return XCTFail() }
+        guard case .failed = LabPairWords.requestOutcome(.timedOut) else { return XCTFail() }
+    }
+
+    func testOnlyAnAcceptedRequestIsCancelled() {
+        XCTAssertTrue(LabPairingRules.shouldCancel(stage: .typing(onScreen: true), paired: false))
+        XCTAssertFalse(LabPairingRules.shouldCancel(stage: .typing(onScreen: true), paired: true), "pairing worked: nothing to cancel")
+        XCTAssertFalse(LabPairingRules.shouldCancel(stage: .typing(onScreen: false), paired: false), "the typed fallback has no card to hide")
+        XCTAssertFalse(LabPairingRules.shouldCancel(stage: .asking, paired: false))
+        XCTAssertFalse(LabPairingRules.shouldCancel(stage: .stopped("x"), paired: false))
     }
 }

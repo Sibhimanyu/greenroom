@@ -1,8 +1,8 @@
 //
 //  LabTLSChannel.swift
 //
-//  One mutual-TLS 1.3 connection to a labagent, carrying framed messages (PROTOCOL.md sections 2 and 3). Network.framework:
-//  `NWConnection` pinned to the lab interface (`requiredInterface`), our self-signed identity as the client certificate, and
+//  One mutual-TLS 1.3 connection to a grlab, carrying framed messages (PROTOCOL.md sections 2 and 3). Network.framework:
+//  `NWConnection` on the normal network (no interface is pinned), our self-signed identity as the client certificate, and
 //  the agent's certificate checked by FINGERPRINT in `sec_protocol_options_set_verify_block`, the same way
 //  App/WifiCam/WifiCamIdentity's listener and Greenroom's other pinned links do it: no chain, no name, no expiry; the leaf's
 //  SHA-256 is the only trust. While pairing the block accepts anything and records the fingerprint it saw, so the SPAKE2
@@ -14,16 +14,6 @@
 import Foundation
 import Network
 import Security
-
-/// Where a connection may go out: pinned to one interface (R25), or the loopback interface in development.
-struct LabChannelInterface: Equatable {
-    var interface: NWInterface?
-    var type: NWInterface.InterfaceType?
-
-    static let unpinned = LabChannelInterface(interface: nil, type: nil)
-    static let loopback = LabChannelInterface(interface: nil, type: .loopback)
-    static func pinned(_ i: NWInterface) -> LabChannelInterface { LabChannelInterface(interface: i, type: nil) }
-}
 
 final class LabTLSChannel {
     enum Pin: Equatable {
@@ -42,7 +32,7 @@ final class LabTLSChannel {
         case closed
     }
 
-    static let serverName = "labagent.greenroomlab.invalid"
+    static let serverName = "grlab.greenroomlab.invalid"
     static let maxReceive = 256 * 1024
 
     let queue: DispatchQueue
@@ -67,7 +57,7 @@ final class LabTLSChannel {
         func set(_ fp: String?, mismatch: Bool) { lock.lock(); _fingerprint = fp; _mismatch = mismatch; lock.unlock() }
     }
 
-    init(endpoint: NWEndpoint, interface: LabChannelInterface, identity: sec_identity_t, pin: Pin, queue: DispatchQueue) {
+    init(endpoint: NWEndpoint, identity: sec_identity_t, pin: Pin, queue: DispatchQueue) {
         self.queue = queue
         let seen = self.seen
         let tls = NWProtocolTLS.Options()
@@ -96,8 +86,6 @@ final class LabTLSChannel {
         tcp.noDelay = true
         tcp.connectionTimeout = 10
         let params = NWParameters(tls: tls, tcp: tcp)
-        if let i = interface.interface { params.requiredInterface = i }
-        else if let t = interface.type { params.requiredInterfaceType = t }
         connection = NWConnection(to: endpoint, using: params)
     }
 

@@ -1,50 +1,70 @@
 # Setting up a Greenroom Lab
 
-How to put a lab together: one control-room Mac running Greenroom Lab and up to four tester devices, each running `labagent` and the session helper, on a wired network of their own. Spec: `docs/specs/lab.md`. The wire contract: `Lab/Agent/PROTOCOL.md`.
+How to put a lab together: one control-room Mac running Greenroom Lab and up to four tester devices, each running `grlab` and the session helper, on the same Wi-Fi. Spec: `docs/specs/lab.md`. The wire contract: `Lab/Agent/PROTOCOL.md`.
 
-**Status, in one line:** the host and the device software are built and the pieces are tested together on one Mac over loopback. Nothing here has been run on a real lab (real Ethernet, real service install, real shaping, real permissions). Read "Verified and not" before you trust a result.
+**Status, in one line:** the host and the device software are built and the pieces are tested together on one Mac over loopback. Nothing here has been run on a real lab (real service install over sudo, real permissions, several Macs on one Wi-Fi). Read "Verified and not" before you trust a result.
 
-## 1. The wired lab network
+## 1. The network
 
-The lab network carries only the control room and the tester devices. Testers use Wi-Fi for the thing under test; the lab wire is how the control room reaches them, so shaping the Wi-Fi never disturbs the recording.
+There is no separate lab network. The control room and the tester devices are on the same Wi-Fi as everything else, and they find each other with Bonjour (`_greenroomlab._tcp`, announced by each agent, browsed by Greenroom Lab). Nothing to configure, no fixed addresses.
 
-- One switch, no router, no gateway, no DHCP server. Use a fixed subnet, **10.77.0.0/24**, assigned by hand:
-  - control room: 10.77.0.1
-  - tester devices: 10.77.0.11, 10.77.0.12, 10.77.0.13, 10.77.0.14
-  - subnet mask 255.255.255.0, router/gateway **empty**, no DNS.
-- On each Mac: System Settings > Network > the Ethernet adapter > Details > TCP/IP > Configure IPv4: Manually. Leave "Router" blank, so the wire never becomes the default route for Wi-Fi traffic.
-- Bonjour (mDNS) works on the link-local wire with no gateway. The agent advertises `_greenroomlab._tcp` on the wired interface only; the host browses only the interface it is told to (Devices > "Lab network").
-- Use USB-C or Thunderbolt Ethernet adapters. Find each adapter's name with `networksetup -listallhardwareports` (for example `en5`).
+- **Video goes over the same Wi-Fi as the app under test.** The screen, camera and microphone streams of each tester device share the network the tester is testing on, so bandwidth, delay and loss results reflect a shared network, not a clean one. Keep that in mind when you read a session where the tester's page loads slowly.
+- The Macs must be able to reach each other (same network, no client isolation on the access point; "guest" networks often block this).
+- Everything between host and agent is mutual TLS 1.3 with pinned certificates: after pairing, each side only talks to the other's exact key, so other people on the same Wi-Fi can neither connect nor read the stream. (Anyone on the network can ask a device to show a pairing code, but the code appears only on the tester's screen, and asking is rate limited.)
+- Agents listen on TCP **8770**. macOS may ask once to allow incoming connections for `grlab`; allow it.
 
 ## 2. The control room (the host)
 
-1. Build: `Lab/scripts/check.sh` builds everything Lab needs (it also builds the pairing library, the debug `labagent` and the helper if they are missing) and runs the tests. The app is `GreenroomLab` in `.build/LabDerivedData/Build/Products/Debug/`.
-2. Open Greenroom Lab > Devices. The line "Lab network: ..." shows which interface is used. Automatic picks the first wired Ethernet. If it says the wire is missing, plug it in or choose the interface with Change...
+1. Build: `Lab/scripts/check.sh` builds everything Lab needs (it also builds the pairing library, the debug `grlab` and the helper if they are missing) and runs the tests. The app is `GreenroomLab` in `.build/LabDerivedData/Build/Products/Debug/`.
+2. Open Greenroom Lab > Devices. Devices found on the network that are not paired yet are listed with a **Pair** button.
 3. macOS asks once to allow Greenroom Lab to find devices on the local network. Allow it, or discovery is silent.
 4. The host's own identity (a self-signed certificate) is made on first use and kept in the Lab folder; its password is in the login Keychain (`com.sibhimanyu.greenroom.lab.*`). Trusted agents are kept in the Keychain (`com.sibhimanyu.greenroom.lab.trust`).
 
 ## 3. A tester device (the agent and the helper)
 
-Two parts: the **service** (`labagent`, runs as root from boot, shapes the Wi-Fi, talks to the host) and the **session helper** (`GreenroomLabHelper.app`, runs in the logged-in user's session, captures the screen, camera and mic, draws marks, injects input, plays the control room's voice).
+Two parts: the **service** (`grlab`, runs as root from boot, announces itself with Bonjour, talks to the host) and the **session helper** (`GreenroomLabHelper.app`, runs in the logged-in user's session, captures the screen, camera and mic, draws marks, injects input, plays the control room's voice).
 
-Build them on the control-room Mac (or any Mac with Rust and Xcode):
+### The one-line install (the normal way)
+
+On the tester Mac, in Terminal (needs an administrator):
+
+```sh
+curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh
+```
+
+It downloads the newest `lab-agent-v*` release of `Sibhimanyu/greenroom`, checks its SHA-256, puts `grlab` in `/usr/local/bin` and `GreenroomLabHelper.app` in `/usr/local/libexec/greenroomlab/`, then runs `grlab install`, which writes and loads the two launch jobs (`com.sibhimanyu.greenroom.lab.agent`, a LaunchDaemon; `com.sibhimanyu.greenroom.lab.helper`, a LaunchAgent). Run the same line again to upgrade: it stops the jobs, replaces the files and starts them. It is unsigned and not notarised; a file fetched with `curl` carries no quarantine flag, so Gatekeeper does not block it. (A tarball saved from a browser does; the script clears the flag.)
+
+Options, as environment variables placed after `sudo` (for example `curl ... | sudo GRLAB_NAME="Lab Mac 1" sh`):
+
+| Variable | Meaning |
+|---|---|
+| `GRLAB_NAME` | the name shown in Bonjour and on the host (default: the Mac's name) |
+| `GRLAB_VERSION=0.1.0` | install that version instead of the newest |
+| `GRLAB_TARBALL=/path/grlab-macos-0.1.0.tar.gz` | install from a local file (offline labs). A `.sha256` beside it is checked if present |
+| `GRLAB_DRY_RUN=1` | print every action and change nothing (no root needed) |
+
+Then: allow the helper in System Settings (next section), then pair it from Greenroom Lab (section 4). Remove everything with `sudo grlab uninstall` (`--purge` also forgets the identity and the trust store).
+
+### The manual way
+
+Build on the control-room Mac (or any Mac with Rust and Xcode):
 
 ```sh
 source ~/.cargo/env
-(cd Lab/Agent && cargo build --release -p labagent)       # Lab/Agent/target/release/labagent
-Lab/Agent/helper/build.sh                                 # builds and tests the helper; the .app is in .build/LabHelperDerivedData
+Lab/scripts/package-agent.sh                              # .build/lab-agent/grlab-macos-<version>.tar.gz (+ .sha256): grlab (arm64 + x86_64) and GreenroomLabHelper.app
 ```
 
-Install on the tester Mac (needs an administrator):
+Copy the tarball to the tester Mac and either run the installer on it (`sudo GRLAB_TARBALL=/path/grlab-macos-0.1.0.tar.gz sh docs/lab/install.sh`) or by hand:
 
 ```sh
-sudo mkdir -p /usr/local/libexec/greenroomlab
-sudo cp -R GreenroomLabHelper.app /usr/local/libexec/greenroomlab/
-sudo ./labagent install --wired en5 --wifi en0 --name "Lab Mac 1" --dry-run     # read what it will do first
-sudo ./labagent install --wired en5 --wifi en0 --name "Lab Mac 1"
+mkdir grlab-pkg && tar -xzf grlab-macos-0.1.0.tar.gz -C grlab-pkg && cd grlab-pkg
+sudo ./grlab install --name "Lab Mac 1" --dry-run     # read what it will do first
+sudo ./grlab install --name "Lab Mac 1"                # copies grlab and the helper app (found beside it) into place, loads the jobs
 ```
 
-`--wired` is the lab Ethernet adapter, `--wifi` the Wi-Fi adapter that will be shaped. `--name` is what shows in Bonjour and on the host, so use something you are happy to broadcast. `labagent uninstall` removes every network rule, both launch jobs and the files (`--purge` also removes the identity and the trust store).
+`--name` is what shows in Bonjour and on the host, so use something you are happy to broadcast. `grlab uninstall` stops both launch jobs and removes the files (`--purge` also removes the identity and the trust store). The installed service's commands (`pair`, `status`, `unpair`, `logs`) talk to a root-only socket, so run them with `sudo`.
+
+Publishing (maintainer): `Lab/scripts/release-agent.sh` builds the package and prints the `gh release create lab-agent-v<version>` command (a prerelease); it does not run it. `docs/lab/install.sh` is served by GitHub Pages from `docs/`.
 
 ### Permissions on the tester Mac
 
@@ -66,29 +86,31 @@ The helper needs these. The first three prompt on first use; Screen Recording an
 
 ## 4. Pairing
 
-1. On the tester Mac: `labagent pair` (add `--user` or `--state-dir DIR` only for a development agent). It prints a 6-digit code and opens a 5-minute window. **Three wrong codes close the window.**
-2. On the control room: Devices > Pair a device. The sheet lists the devices it found on the lab network. Pick the right one, type the code, Pair.
-3. Success: the device appears in Devices with its name. The two Macs now remember each other's certificate fingerprint; nothing else can connect to the agent, and the host will connect to nothing else.
-4. Errors the sheet shows in words: the device is not reachable (cable, subnet, "Lab network" setting), the window is closed (run `labagent pair` again), wrong code (with the tries left), not trusted (the device showed a different key: someone is in the middle, or the agent was reinstalled; remove it and pair again), timed out.
-5. To end a pairing: on the tester, `labagent unpair "<host name>"`; on the control room, remove the device from Devices. Either side forgetting it is enough to stop the link.
+1. On the tester Mac the agent is already running and announcing itself. On the control room: Devices. The tester Mac appears under "Found on the network" with a **Pair** button.
+2. Click **Pair**. A white card appears in the middle of the **tester's screen**: "Pairing with <control-room name>" and a 6-digit code, with a countdown (5 minutes). The code is shown only there; it is never sent to the control room.
+3. The Pair sheet on the control room says "Type the code shown on <device>'s screen". Type it, Pair. **Three wrong codes close the window** (the card goes away; click Pair again for a new code). Cancel closes the window and hides the card.
+4. Success: the device appears in Devices with its name and the card disappears. The two Macs now remember each other's certificate fingerprint; nothing else can connect to the agent, and the host will connect to nothing else.
+5. If the device cannot show a code (nobody is signed in on it, or the helper is not running or not allowed yet) the sheet says so and tells you to run `sudo grlab pair` on the device; type the code it prints instead (add `--user` or `--state-dir DIR` only for a development agent).
+6. Words the sheet uses: the device is not reachable (same network? access point isolating clients?), busy (another control room is pairing), asked too often (wait ten seconds), wrong code (with the tries left), window closed or expired (click Pair again), not trusted (the device showed a different key: someone is in the middle, or the agent was reinstalled; remove it and pair again), timed out.
+7. To end a pairing: on the tester, `sudo grlab unpair "<host name>"`; on the control room, remove the device from Devices. Either side forgetting it is enough to stop the link.
 
 ## 5. A session
 
-New session > pick the paired devices > start. The control room checks each agent's wired link first: **if the wire is missing the session will not start on that device** and the tile says so (R25), because shaping Wi-Fi while the control link rides on it would give a false result. Then per tile: network profile (Good Wi-Fi, Slow 3G, Patchy, Offline, or Custom...), marks, talk, take control (Esc releases).
+New session > pick the paired devices > start. Then per tile: marks, talk, take control (Esc releases). Network shaping ("Wi-Fi choking") is not part of Lab for now; see "Later" in `docs/specs/lab.md`.
 
 ## Verified and not
 
 **Verified (automated, on one Mac):**
-- Host rules: clock offset, fingerprints and trust store, framing and message encode/decode (including the shared helper fixture), mark and control coordinate mapping, custom profile limits (`Lab/scripts/check.sh`).
-- End to end over loopback (`LabRealAgentLoopbackTests`): the Swift host pairs with a real `labagent` (a wrong code is refused with 2 tries left, then the right code pairs), connects over mutual TLS 1.3, syncs the clock, starts a session with Slow 3G (dry run: the agent prints the shaping commands instead of running them), receives H.264 and Opus from the real Swift helper's encoders in `--selftest` mode and decodes them with Greenroom's decoders, sends a mark, takes control and clicks, sends talk-back, stops, and is dropped when the agent unpairs it.
+- Host rules: clock offset, fingerprints and trust store, framing and message encode/decode (including the shared helper fixture), mark and control coordinate mapping, pairing words and rules (`Lab/scripts/check.sh`).
+- End to end over loopback (`LabRealAgentLoopbackTests`): the Swift host asks a real `grlab` for a code (`pair.request`), reads it off the real Swift helper's card in `--selftest` mode (a wrong code is refused with 2 tries left, then the right code pairs), connects over mutual TLS 1.3, syncs the clock, starts a session, receives H.264 and Opus from the real Swift helper's encoders in `--selftest` mode and decodes them with Greenroom's decoders, sends a mark, takes control and clicks, sends talk-back, stops, and is dropped when the agent unpairs it.
 - The agent's own Rust tests and the helper's tests.
 
 **Not verified (needs a real lab):**
-- `labagent install` for real, `launchctl`, starting at boot.
-- Real traffic shaping (`pfctl`/`dnctl`): only the generated rules are tested. Dummynet has no jitter, so jitter is approximated. Measure the real bandwidth, delay and loss before trusting a profile.
-- Bonjour on a real wired interface and the host's `NWBrowser` against it; `IP_BOUND_IF` on real Ethernet; the host's interface pinning on a real adapter.
+- `grlab install` for real, `launchctl`, starting at boot.
+- Bonjour between two real Macs on one Wi-Fi and the host's `NWBrowser` against it.
+- The pairing card drawn by the real overlay window (the synthetic helper only reports it); its look on a real display.
 - The helper's real devices: ScreenCaptureKit, the camera, the microphone, the overlay window, the event tap, CGEvent injection, speaker playback; and all the permission prompts. Also the helper as a LaunchAgent, Gatekeeper, notarisation, multi-display.
 - Reconnect timing across a real cable pull; a host Mac sleeping mid-session.
-- The control-room UI by eye (the app was never launched for this work): the take-control capture view, the tile banner, the custom profile sheet, the Pair sheet with a real device.
+- The control-room UI by eye (the app was never launched for this work): the take-control capture view, the tile banner, the Pair sheet with a real device.
 - Windows and Linux agents (not written).
 - MDM/PPPC deployment of the helper.

@@ -21,7 +21,7 @@ struct LabSessionsView: View {
                 if model.sessions.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("No sessions yet").font(.system(size: 15, weight: .bold))
-                        Text("A session is a set of devices, a task list and the network each device starts on. Its folder is made in Documents/\(LabIdentity.folderName).")
+                        Text("A session is a set of devices, and a task list. Its folder is made in Documents/\(LabIdentity.folderName).")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {

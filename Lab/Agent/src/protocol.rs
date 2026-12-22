@@ -3,9 +3,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::shaping::ProfileSpec;
-use crate::shaping::Profile;
-
 /// Bumped only for incompatible changes. Both sides send it in `open` / `hello`.
 pub const PROTOCOL_VERSION: u32 = 1;
 
@@ -72,22 +69,6 @@ pub enum ButtonAction {
     Click,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
-pub struct WiredStatus {
-    /// The lab interface the agent is bound to (for example `en5`); null when none is configured.
-    pub interface: Option<String>,
-    /// False when the wired link is missing: the host must not start a session on this device.
-    pub ok: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
-pub struct ShapingStatus {
-    /// The Wi-Fi interface rules are applied to (for example `en0`).
-    pub interface: Option<String>,
-    /// False when the agent cannot shape (not root, no interface): profile.set answers with an error.
-    pub available: bool,
-}
-
 /// Why a session or a stream ended.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -132,8 +113,6 @@ pub enum Message {
         name: String,
         os: String,
         agent_version: String,
-        wired: WiredStatus,
-        shaping: ShapingStatus,
         helper_connected: bool,
         /// A session is running (the host is reconnecting to it).
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,8 +129,6 @@ pub enum Message {
     },
     #[serde(rename = "status")]
     Status {
-        wired: WiredStatus,
-        shaping: ShapingStatus,
         helper_connected: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_id: Option<String>,
@@ -180,9 +157,24 @@ pub enum Message {
     /// Agent to host: the host is stored; the connection closes next.
     #[serde(rename = "pair.paired")]
     PairPaired { device_id: String },
+    /// Host to agent, first message on a `pair` stream: "show me a code on your screen". The agent opens the pairing
+    /// window itself and has the session helper draw the code; the code is never sent to the host.
+    #[serde(rename = "pair.request")]
+    PairRequest {
+        /// Shown on the tester's screen ("Pairing with <host_name>").
+        host_name: String,
+        /// The host's own certificate fingerprint; must equal the one it presented in TLS.
+        host_fingerprint: String,
+    },
+    /// Agent to host: the window is open and the code is on the tester's screen; the connection closes next.
+    #[serde(rename = "pair.waiting")]
+    PairWaiting { expires_in_s: u64 },
+    /// Host to agent (on a new `pair` stream): forget the request, close the window, hide the code.
+    #[serde(rename = "pair.cancel")]
+    PairCancel {},
     #[serde(rename = "pair.failed")]
     PairFailed {
-        /// `wrong_code`, `window_closed`, `expired`, `busy`, `protocol`.
+        /// `wrong_code`, `window_closed`, `expired`, `busy`, `protocol`; for `pair.request`: `no_display`, `busy`, `rate_limited`.
         reason: String,
         tries_left: u32,
     },
@@ -208,9 +200,6 @@ pub enum Message {
         /// Longest side in pixels the helper should encode the screen at.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_dimension: Option<u32>,
-        /// Starting network profile.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        profile: Option<ProfileSpec>,
     },
     #[serde(rename = "session.started")]
     SessionStarted {
@@ -223,23 +212,6 @@ pub enum Message {
     SessionStop { session_id: String },
     #[serde(rename = "session.stopped")]
     SessionStopped { session_id: String, reason: EndReason },
-
-    // ---- network profile ----
-    #[serde(rename = "profile.set")]
-    ProfileSet { profile: ProfileSpec },
-    #[serde(rename = "profile.clear")]
-    ProfileClear {},
-    #[serde(rename = "profile.confirmed")]
-    ProfileConfirmed {
-        /// What is in effect now; null after a clear.
-        profile: Option<Profile>,
-        interface: Option<String>,
-        /// True when the rules were applied to the system; false in dry-run or when clearing nothing.
-        applied: bool,
-        dry_run: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        note: Option<String>,
-    },
 
     // ---- marks (host to agent) ----
     #[serde(rename = "mark.begin")]
@@ -322,7 +294,7 @@ pub enum Message {
     },
     #[serde(rename = "device.connected")]
     DeviceConnected {
-        /// `screen`, `camera`, `mic`, `speaker`, `wired`, `helper`.
+        /// `screen`, `camera`, `mic`, `speaker`, `helper`.
         device: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
@@ -434,8 +406,11 @@ mod tests {
             Message::TalkOn {},
             Message::MarkClear {},
             Message::ControlEnd { control_id: None },
-            Message::ProfileClear {},
+            Message::MarkClear {},
             Message::PairDone {},
+            Message::PairRequest { host_name: "A".into(), host_fingerprint: "f".into() },
+            Message::PairWaiting { expires_in_s: 300 },
+            Message::PairCancel {},
         ];
         for m in samples {
             let v: serde_json::Value = serde_json::from_str(&m.to_json()).unwrap();
@@ -448,8 +423,8 @@ mod tests {
     fn defaults_fill_session_start_and_click() {
         let m = Message::from_json(r#"{"type":"session.start","session_id":"s1"}"#).unwrap();
         match m {
-            Message::SessionStart { screen, camera, mic, profile, .. } => {
-                assert!(screen && !camera && mic && profile.is_none());
+            Message::SessionStart { screen, camera, mic, .. } => {
+                assert!(screen && !camera && mic);
             }
             _ => panic!(),
         }

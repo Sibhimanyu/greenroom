@@ -1,11 +1,11 @@
 # Greenroom Lab: wire contract
 
-Protocol version **1**. The agent (`labagent`, Rust, this folder) is the server; the host (Swift, Greenroom Lab)
+Protocol version **1**. The agent (`grlab`, Rust, this folder) is the server; the host (Swift, Greenroom Lab)
 is the client. `src/client.rs` is a working reference host and `tests/loopback.rs` runs the whole contract
 below, so when this text and the code disagree, the code in `src/protocol.rs`, `src/pairing.rs` and
 `src/framing.rs` wins and this file has a bug.
 
-Names used below: **host** = the control-room Mac; **agent** = `labagent` on a tester device; **helper** =
+Names used below: **host** = the control-room Mac; **agent** = `grlab` on a tester device; **helper** =
 the Swift session helper on the tester device (section 9).
 
 ---
@@ -14,13 +14,13 @@ the Swift session helper on the tester device (section 9).
 
 | Thing | Value |
 |---|---|
-| Port | TCP **8770** by default (`labagent run --port`), advertised in Bonjour. Never 8742/8743 (the phone camera). |
-| Interface | The agent listens on its **wired lab interface only**: bound to that interface's IPv4 address and pinned with `IP_BOUND_IF`. The host must pin too (`NWParameters.requiredInterface`). |
-| Discovery | Bonjour `_greenroomlab._tcp` on the wired interface only (mDNS is disabled on every other interface). |
+| Port | TCP **8770** by default (`grlab run --port`), advertised in Bonjour. Never 8742/8743 (the phone camera). |
+| Network | The ordinary network the Macs are already on (the same Wi-Fi as everything else): the agent listens on all interfaces, nothing is pinned. Traffic is protected by the pinned mutual TLS of section 2, not by where it flows. Video shares that network with whatever the tester is testing. |
+| Discovery | Bonjour `_greenroomlab._tcp` on every interface; the advert's addresses follow the Mac's. |
 | TXT record | exactly `id` (opaque 16 hex chars), `name` (display name, 60 chars max), `v` (protocol version, `1`). Nothing else. |
-| Instance / host name | `labagent-<first 8 of id>` / `labagent-<first 8 of id>.local.`. Never the machine's own name. |
+| Instance / host name | `grlab-<first 8 of id>` / `grlab-<first 8 of id>.local.`. Never the machine's own name. |
 
-Advertising proves only that a device exists. Every connection except pairing is refused without a paired key.
+Advertising proves only that a device exists. Every connection except pairing is refused without a paired key (the TLS handshake admits any certificate; the agent then answers `not_paired` on anything but the `pair` stream).
 
 ## 2. TLS
 
@@ -29,7 +29,7 @@ Advertising proves only that a device exists. Every connection except pairing is
 * **Fingerprint** = SHA-256 of the DER certificate, lowercase hex, 64 characters. No colons.
 * Key type: use **ECDSA P-256** (the agent's own is P-256). The agent verifies handshake signatures with ring
   (ECDSA P-256/P-384, Ed25519, RSA-PSS), so any of those works, but P-256 is what is tested.
-* SNI: send any name; the reference host sends `labagent.greenroomlab.invalid`. The agent ignores it.
+* SNI: send any name; the reference host sends `grlab.greenroomlab.invalid`. The agent ignores it.
 * The client **must** present a certificate. The host makes its identity once and keeps it, the way
   `App/WifiCam/WifiCamIdentity.swift` does (self-signed, kept on disk, imported to memory).
 * **Agent pins the host**: the handshake succeeds only if the host certificate's fingerprint is in the agent's
@@ -77,7 +77,7 @@ The host opens one TLS connection per stream. **The first message on every conne
 | `mic` | agent to host | Opus blocks of the tester's mic | paired + session with `mic` |
 | `talk` | host to agent | Opus blocks of the control room's voice | paired + a running session |
 
-* `host_id` is the host's opaque id (any stable string up to 64 chars); `host_name` is shown in `labagent status` (60 chars).
+* `host_id` is the host's opaque id (any stable string up to 64 chars); `host_name` is shown in `grlab status` (60 chars).
 * `v` must be `1`; otherwise `{"type":"error","code":"version","fatal":true}` and the agent closes.
 * A host not in the trust store gets `error{code:"not_paired",fatal:true}` and a close (it can only get this far
   while a pairing window is open).
@@ -99,13 +99,40 @@ the same, from the moment of the close. Section 7 says what link loss does.
 
 ## 5. Pairing
 
-An admin runs `labagent pair` on the device: it opens a **5-minute** window and prints a **6-digit code**
-(digits `0-9`, leading zeros allowed). The observer types it into the host's *Pair a device* sheet.
+The usual way: the observer clicks **Pair** next to the found device in Greenroom Lab (`pair.request`, below). The agent opens a **5-minute**
+window itself and has the session helper draw a **6-digit code** (digits `0-9`, leading zeros allowed) on the tester's screen
+(`pairing.show`, section 9). The code is never sent to the host: the observer reads it off that screen and types it into the host's
+*Pair a device* sheet. Fallback when no helper or display is available (`pair.failed no_display`): an admin runs `sudo grlab pair` on the
+device, which opens the same window and prints the code in the terminal.
 
 * **Three wrong tries close the window** (and void the code). Only one attempt runs at a time (`busy` otherwise),
   so tries cannot be raced. An attempt that is dropped half-way counts as a wrong try.
-* Opening the window again (`labagent pair`) makes a new code and gives three new tries.
-* Success closes the window.
+* A window a host asked for belongs to that host: another host's `pair.spake` is refused with `busy` and costs no try.
+* Opening the window again (`pair.request` by the same host, or `grlab pair`) makes a new code and gives three new tries.
+* Success closes the window and takes the card off the screen.
+
+### Asking for a code (`pair.request`)
+
+On a connection opened with `stream:"pair"` (TLS accepting any host certificate), the host's **first message** decides what the
+connection is for: `pair.request`, `pair.cancel`, or `pair.spake` (the exchange below). Requests and cancels are short: one answer, then close.
+
+```
+H -> A  open {stream:"pair", host_id, host_name}
+H -> A  {"type":"pair.request","host_name":"Control room A","host_fingerprint":"<host cert fp>"}
+A -> H  {"type":"pair.waiting","expires_in_s":300}                       code is on the tester's screen
+     or {"type":"pair.failed","reason":"no_display|busy|rate_limited|protocol","tries_left":0}
+H -> A  {"type":"pair.cancel"}      (a new `pair` connection; no answer; the agent closes)
+```
+
+* `host_name` is what the card says ("Pairing with Control room A"); the agent strips control characters and cuts it to 60.
+  `host_fingerprint` must equal the fingerprint the host presented in TLS (else `protocol`).
+* `no_display`: no helper is connected (or it cannot draw), or `grlab pair` already opened a window: type the code from the terminal.
+  `busy`: a window another host asked for is open. `rate_limited`: see below.
+* `pair.cancel` closes the window and hides the card, only for the host that asked. The 10-second cooldown then applies.
+* **Limits** (`src/pairing.rs`, `RequestLimiter`): one open window at a time; no new request for **10 s** after a window closes
+  (paired, third wrong try, cancel or expiry); at most **5 requests per minute** per peer address, served or not. Every request is
+  logged by the agent. The same host may ask again while its own window is open (new code, new tries).
+* Already paired hosts do not need any of this.
 
 ### Message flow
 
@@ -156,7 +183,7 @@ handshake ("swap and confirm"); a mismatch aborts.
 * The agent stores `{fingerprint, id: host_id, name: host_name, paired_at}` in its trust store
   (`trust.json`, owner-only; a host with the same id or fingerprint is replaced).
 * The host stores the agent's `{fingerprint, device_id, name}` in its Keychain-backed trust store and pins it from now on.
-* **Unpair** from either side: `labagent unpair <host>` removes the host and **cuts its live connections at once**
+* **Unpair** from either side: `grlab unpair <host>` removes the host and **cuts its live connections at once**
   (`error{code:"unpaired",fatal:true}` on control, media closed); the host's own removal just forgets the agent's fingerprint.
 
 ## 6. Control messages (`stream: "control"`)
@@ -167,24 +194,21 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
 
 ```json
 <- {"type":"hello","v":1,"device_id":"913276a17af9ae91","name":"Lab Mac 1","os":"macos","agent_version":"0.1.0",
-    "wired":{"interface":"en5","ok":true},"shaping":{"interface":"en0","available":true},
     "helper_connected":true,"session_id":null,"clock_us":48213377}
 ```
 
-* `wired.ok` false (cable out): **the host must not start a session on this device** (the agent refuses with
-  `wired_link_missing` too). `wired.interface` is null only in development.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
 * `clock_us`: the agent's monotonic clock now, a rough first offset sample.
 
 ```json
-<- {"type":"status","wired":{...},"shaping":{...},"helper_connected":true,"session_id":"s1"}
+<- {"type":"status","helper_connected":true,"session_id":"s1"}
 <- {"type":"error","code":"busy","message":"...","fatal":true}
 ```
 
 `status` is pushed when the helper connects or disconnects. `error.fatal=true` means the agent closes next.
 Codes: `version`, `not_paired`, `unpaired`, `busy`, `replaced`, `silent`, `expected_open`, `bad_message`,
 `unknown_type`, `invalid` (field out of range; message says which), `no_session`, `session_active`,
-`wired_link_missing`, `helper_unavailable`, `bad_profile`, `shaping_unavailable`, `shaping_failed`.
+`helper_unavailable`.
 
 ### 6.2 Clock
 
@@ -198,49 +222,22 @@ See section 10. The agent also accepts `clock.pong` (ignores it).
 ### 6.3 Session
 
 ```json
--> {"type":"session.start","session_id":"s1","screen":true,"camera":false,"mic":true,"fps":30,"max_dimension":1920,
-    "profile":{"preset":"slow_3g"}}
+-> {"type":"session.start","session_id":"s1","screen":true,"camera":false,"mic":true,"fps":30,"max_dimension":1920}
 <- {"type":"session.started","session_id":"s1","streams":["screen","mic","talk"],"t_agent_us":48300000}
-<- {"type":"profile.confirmed", ... }                     (only when a profile was sent)
 -> {"type":"session.stop","session_id":"s1"}
 <- {"type":"session.stopped","session_id":"s1","reason":"host_stopped"}
 ```
 
-* `screen` default true, `camera` default false, `mic` default true. `fps`, `max_dimension` (longest side, px) and
-  `profile` are optional. `session_id`: 1 to 64 chars, chosen by the host.
-* Starting a session **clears every network rule first** (stale rules from a crash), then applies `profile`.
+* `screen` default true, `camera` default false, `mic` default true. `fps` and `max_dimension` (longest side, px) are optional. `session_id`: 1 to 64 chars, chosen by the host.
 * Sending `session.start` again with the same id is answered again with `session.started` (idempotent); a different
   id while one runs is `session_active`.
-* Errors: `wired_link_missing`, `helper_unavailable` (no helper connected), `bad_profile`.
+* Errors: `helper_unavailable` (no helper connected).
 * `session.stopped.reason`: `host_stopped`, `host_link_lost`, `helper_lost`, `replaced`. It is also sent unprompted
   when the agent ends the session itself (10 s of host link loss: only if the host is somehow still connected).
 * After `session.started`, open `screen` / `camera` / `mic` / `talk` connections with the same `session_id`.
-* Stopping a session: clears network rules, stops capture, closes every media connection.
+* Stopping a session: stops capture, closes every media connection.
 
-### 6.4 Network profile
-
-```json
--> {"type":"profile.set","profile":{"preset":"patchy_wifi"}}
--> {"type":"profile.set","profile":{"name":"Hotel","down_kbps":2000,"up_kbps":500,"delay_ms":60,"jitter_ms":30,"loss_pct":3}}
--> {"type":"profile.set","profile":{"preset":"good_wifi","delay_ms":200}}      (preset with overrides)
--> {"type":"profile.clear"}
-<- {"type":"profile.confirmed","profile":{"name":"Slow 3G","down_kbps":400,"up_kbps":400,"delay_ms":400,
-    "jitter_ms":50,"loss_pct":0.5},"interface":"en0","applied":true,"dry_run":false}
-```
-
-* `preset`: `good_wifi`, `slow_3g`, `patchy_wifi`, `offline`. Values (kbps down/up, delay, jitter, loss):
-  Good Wi-Fi 30000/15000, 10 ms, 2 ms, 0 %; Slow 3G 400/400, 400 ms, 50 ms, 0.5 %; Patchy Wi-Fi 5000/2000, 80 ms,
-  60 ms, 8 %; Offline: 100 % loss.
-* Custom limits: rate `0` (unlimited) or 8 to 1 000 000 kbps; `delay_ms` 0 to 10 000; `jitter_ms` 0 to 5 000;
-  `loss_pct` 0 to 100. Out of range: `error{code:"bad_profile"}`.
-* **`delay_ms` and `jitter_ms` are per direction**: a 400 ms profile adds about 800 ms to a round trip. Jitter is
-  made with two pipes (delay minus and plus jitter) split 50/50, so packets can reorder.
-* `profile.confirmed.profile` is **what is actually in effect** (after resolving the preset); null after a clear.
-  `applied:false, dry_run:true` means the agent runs in dry-run and only printed the rules (development).
-* `profile.set` needs a running session (`no_session`). `shaping_unavailable` when the device has no Wi-Fi interface configured.
-* The agent shapes **the Wi-Fi interface only** (`shaping.interface`); the wired lab link is never touched.
-
-### 6.5 Marks (host draws on the tester's screen)
+### 6.4 Marks (host draws on the tester's screen)
 
 Coordinates are device-normalised: `0..1` across the captured display, origin top-left, y down. The helper draws them
 on a click-through overlay that is excluded from the screen recording. Colour is `#RRGGBB`.
@@ -301,20 +298,11 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
 * `device.connected` / `device.lost`: `device` is one of `screen`, `camera`, `mic`, `speaker`, `input`, `helper`.
   `reason` for a lost capture source: `denied` (OS permission missing), `unavailable`, `stopped`, or the helper's detail text.
 
-## 7. Safety: when the agent removes shaping
+## 7. Safety: a host that goes quiet
 
-The agent clears its pf/dummynet rules:
-
-1. **on every start** of the agent process (stale rules from a crash),
-2. **on every `session.start`**, before applying the session's profile,
-3. **when the session ends** (`session.stop`, or the agent ending it),
-4. **when the host link has been lost for 10 s** while a session runs: rules cleared, capture stopped, session ended
-   (`labagent` logs it). A host that reconnects within the 10 s keeps its session and rules. The 10 s counts from the
-   last message received (silent link) or from the TCP close,
-5. on `labagent profile clear`, `profile.clear`, and `labagent uninstall`, and on clean shutdown.
-
-The agent only ever deletes dummynet pipes `7701` to `7704` and the pf anchor `com.apple/250.GreenroomLab`; it never `flush`es
-anything of the system's or another app's.
+When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):
+nobody is watching, so nothing keeps recording the tester's screen. A host that reconnects within the 10 s keeps its session. The 10 s
+counts from the last message received (silent link) or from the TCP close.
 
 ## 8. Media
 
@@ -364,9 +352,18 @@ Service to helper:
 {"type":"capture.start","session_id":"s1","screen":true,"camera":false,"mic":true,"fps":30,"max_dimension":1920,"agent_clock_us":48300000}
 {"type":"capture.stop"}
 {"type":"keyframe","stream":"screen"}
+{"type":"pairing.show","code":"123456","host_name":"Control room A","expires_at":1766400000}
+{"type":"pairing.hide"}
 {"type":"forward","message":{"type":"mark.begin","id":"m1","tool":"pen","color":"#FF3B30","points":[{"x":0.1,"y":0.2}]}}
 ```
 
+* `pairing.show` (after a `pair.request`): the helper draws a **centred card on the overlay panel**: "Pairing with <host_name>", the
+  code in large mono type ("123 456"), a hint and an "Expires in m:ss" countdown to `expires_at` (Unix seconds). It needs no session. The
+  overlay stays click-through, and while the screen is captured the overlay window is excluded, so the card is not in the stream.
+  The helper hides it by itself at `expires_at` (and ignores a card that has already expired). `pairing.hide` takes it down when the
+  window closes: paired, third wrong try, `pair.cancel`, expiry, or `grlab pair` replacing the window. The service also hides it if the
+  helper link closes. In `--selftest` the synthetic overlay prints `SELFTEST {"event":"pairing.show","code":...}` (for tests only; a
+  real helper never prints or logs the code).
 * `forward.message` is a host message passed on **unchanged**: `mark.begin|points|end|erase|clear` (draw on the overlay),
   `talk.on|off` (open/close the speaker path), `control.start|end` (take control) and `control.click|move|scroll|key` (inject input).
 * `capture.start.agent_clock_us` is the agent clock at the moment the message is sent; the helper stamps frames with
@@ -421,20 +418,20 @@ microseconds since the agent process started. The host maps them onto its take c
 
 `src/clock.rs` (`Sample`, `OffsetEstimator`, `PingTracker`) is the reference.
 
-## 11. Local admin commands (`labagent`)
+## 11. Local admin commands (`grlab`)
 
-`labagent pair | status | unpair <host> | profile clear` talk to the running agent over an owner-only Unix socket
+`grlab pair | status | unpair <host>` talk to the running agent over an owner-only Unix socket
 (`/var/run/greenroomlab/admin.sock`) with one JSON line each way: `{"cmd":"pair.open"}`, `{"cmd":"status"}`,
-`{"cmd":"unpair","host":"Control room A"}`, `{"cmd":"profile.clear"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
+`{"cmd":"unpair","host":"Control room A"}` answered by `{"ok":true,"data":{...}}` or `{"ok":false,"error":"..."}`.
 This is not a network interface; the host never uses it.
 
 ## 12. What the Swift host must do (checklist)
 
 1. Make and keep a self-signed P-256 identity; pin the agent's fingerprint (verify block); accept any certificate only while pairing.
-2. Bind every socket to the wired interface (`requiredInterface`); browse `_greenroomlab._tcp`; read `id`, `name`, `v` from TXT.
-3. Pair: SPAKE2/Ed25519 + HMAC exactly as in 5 (link `liblabpairing.a` through `labpairing.h`, wrapped by `LabPairingFFI.swift`; CryptoKit cannot do it).
-4. Per device: control connection, then `clock.ping` every second from the first second; refuse to start if `wired.ok` is false.
+2. Browse `_greenroomlab._tcp` on the normal network; read `id`, `name`, `v` from TXT.
+3. Pair: `pair.request` (the code appears on the tester's screen), then SPAKE2/Ed25519 + HMAC exactly as in 5 (link `liblabpairing.a` through `labpairing.h`, wrapped by `LabPairingFFI.swift`; CryptoKit cannot do it).
+4. Per device: control connection, then `clock.ping` every second from the first second.
 5. `session.start`, wait for `session.started`, open the media/talk streams with the same `session_id`; decode with the existing `WifiCamDecoder`/`WifiMicIngest`.
 6. Map agent stamps with the min-RTT offset; write them on the take clock.
-7. Treat a refusal on the first read as "not paired"; show `unpaired`, `busy`, `silent`, `wired_link_missing` in plain words.
-8. Log host-side events (`mark.*`, `talk.*`, `control.*`, `network.profile` from `profile.confirmed`, `device.connected/lost`) on the take clock itself.
+7. Treat a refusal on the first read as "not paired"; show `unpaired`, `busy`, `silent` in plain words.
+8. Log host-side events (`mark.*`, `talk.*`, `control.*`, `device.connected/lost`) on the take clock itself.

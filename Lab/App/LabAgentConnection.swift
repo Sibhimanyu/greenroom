@@ -1,18 +1,17 @@
 //
 //  LabAgentConnection.swift
 //
-//  The seam between the control room and a device (docs/specs/lab.md R20, R24, R28). Everything the screens
+//  The seam between the control room and a device (docs/specs/lab.md R24, R28). Everything the screens
 //  and the recorder know about a device is here:
 //
 //   - `LabAgentConnection`: what the host can ask a device (start and stop streaming, send marks, talk-back audio,
-//     a network profile, take control). `FakeAgent` implements it (M2); the real agent's connection
-//     (`LabRealAgent`, M4) implements the same protocol, so nothing above it changed.
+//     take control). `LabRealAgent` implements it; tests put a stand-in behind it.
 //   - `LabMediaSink`: what a device sends back, already DECODED: pictures (BGRA) of the screen and the camera,
 //     the tester's microphone as 48 kHz mono floats, clicks and keys, and signals. Every time is a host-clock
 //     second (the take clock's own clock); the real connection maps the agent's clock onto it before calling.
 //   - `LabAgentFeed`: the decode half of a real connection, made of Greenroom's own `WifiCamDecoder` (H.264 to
 //     BGRA, behind the `WifiFeedRules` drop gate) and `WifiMicIngest` (Opus or PCM16, `PhoneAudioAligner`). The real
-//     connection hands frames to it; the fake bypasses it because it already has pictures.
+//     connection hands frames to it.
 //
 import CoreVideo
 import Foundation
@@ -47,9 +46,6 @@ enum LabDeviceSignal: Equatable {
     case lost(reason: String)
     /// Something the observer should read on the tile ("Screen Recording is off for Greenroom Lab").
     case problem(String)
-    /// The agent applied a network profile and says what is really in effect (nil values: it could not say, or the rules were
-    /// cleared). `note` is a sentence to show when something went wrong or the agent only printed the rules (dry run).
-    case profileApplied(NetworkProfileValues?, note: String?)
     /// One capture source of the device came or went (`device.connected` / `device.lost`: screen, camera, mic, speaker, input, helper).
     case source(name: String, connected: Bool, detail: String?)
     /// The device accepted take control (R39): input may flow now.
@@ -74,7 +70,6 @@ enum LabHostCommand: Equatable {
     case talk(on: Bool)
     /// One Opus packet of the control room's voice: 20 ms, 48 kHz, mono (the wire's kind 4; `LabOpusTalkEncoder` makes them).
     case talkAudio(Data)
-    case networkProfile(LabProfileChoice)
     /// Take control (R39): the device answers with `.controlStarted` or `.controlDenied`; input is sent only after the first.
     case control(on: Bool)
     case controlInput(LabControlInput)
@@ -95,17 +90,6 @@ enum LabControlInput: Equatable {
         case let .key(name, down, modifiers): return .controlKey(key: name, down: down, modifiers: modifiers)
         }
     }
-}
-
-/// What the host needs from any agent, fake or real. The real one (M3) pairs by PAKE, so the host never
-/// learns its code: it can only offer what the person typed.
-protocol LabAgent: AnyObject {
-    var deviceID: String { get }
-    var deviceName: String { get }
-    var kind: LabDeviceKind { get }
-    func status() -> LabAgentStatus
-    /// True when the agent's open pairing window accepts `code`.
-    func acceptsPairing(code: String) -> Bool
 }
 
 protocol LabAgentConnection: AnyObject {

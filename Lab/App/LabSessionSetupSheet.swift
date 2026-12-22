@@ -1,7 +1,7 @@
 //
 //  LabSessionSetupSheet.swift
 //
-//  Session setup: name, up to four devices, a task list and the network each device starts on.
+//  Session setup: name, up to four devices, a task list.
 //  Create makes the session folder (LabSessionStore) and opens its control room.
 //
 import SwiftUI
@@ -30,7 +30,7 @@ struct LabSessionSetupSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 label("Devices \u{00B7} up to \(LabDeviceRules.maxDevicesPerSession)")
                 if hub.rows.isEmpty {
-                    Text("Pair a device first (Devices, Pair a device).").font(.callout).foregroundStyle(.secondary)
+                    Text("No devices yet. Pair one first: Devices, then Pair next to a device it finds.").font(.callout).foregroundStyle(.secondary)
                 } else {
                     LabListBox {
                         ForEach(Array(hub.rows.enumerated()), id: \.element.id) { index, row in
@@ -87,14 +87,6 @@ struct LabSessionSetupSheet: View {
             .help(why ?? "")
             LabLinkChip(link: row.link)
             Spacer(minLength: 8)
-            if ticked {
-                Picker("Starting network", selection: Binding(get: { draft.profile(for: row.id) },
-                                                              set: { draft.profiles[row.id] = $0 })) {
-                    ForEach(LabNetworkPreset.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden().fixedSize()
-                .help(draft.profile(for: row.id).summary)
-            }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
     }

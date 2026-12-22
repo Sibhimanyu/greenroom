@@ -22,18 +22,18 @@ fi
 
 # The end-to-end loopback test (Lab/Tests/LabRealAgentLoopbackTests.swift) runs the real agent and the real helper in --selftest
 # mode. Build them here so it runs; the test skips with a message if a binary is missing.
-AGENT_BIN="$AGENT/target/debug/labagent"
+AGENT_BIN="$AGENT/target/debug/grlab"
 if [ ! -x "$AGENT_BIN" ] || [ -n "$(find "$AGENT/src" "$AGENT/Cargo.toml" "$AGENT/Cargo.lock" -type f -newer "$AGENT_BIN" 2>/dev/null | head -1)" ]; then
-  echo "building labagent (debug) ..."
+  echo "building grlab (debug) ..."
   # shellcheck disable=SC1091
-  ( source "$HOME/.cargo/env" 2>/dev/null; cd "$AGENT" && cargo build -p labagent --quiet ) >"$LOG" 2>&1 || { tail -20 "$LOG"; fail "cargo build labagent"; }
+  ( source "$HOME/.cargo/env" 2>/dev/null; cd "$AGENT" && cargo build -p labagent --quiet ) >"$LOG" 2>&1 || { tail -20 "$LOG"; fail "cargo build grlab"; }
   touch "$AGENT_BIN"   # cargo leaves an up-to-date binary's time alone; this keeps the staleness test above quiet
 fi
 HELPER_DD="$ROOT/.build/LabHelperDerivedData"
 HELPER_BIN="$HELPER_DD/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper"
 if [ ! -x "$HELPER_BIN" ] || [ -n "$(find "$AGENT/helper/Sources" "$AGENT/helper/project.yml" -type f -newer "$HELPER_BIN" 2>/dev/null | head -1)" ]; then
   echo "building the session helper (debug) ..."
-  ( cd "$AGENT/helper" && xcodegen generate --spec project.yml && xcodebuild build -project LabAgentHelper.xcodeproj -scheme labagent-helper \
+  ( cd "$AGENT/helper" && xcodegen generate --spec project.yml && xcodebuild build -project LabAgentHelper.xcodeproj -scheme grlab-helper \
       -configuration Debug -destination 'platform=macOS' -derivedDataPath "$HELPER_DD" ) >"$LOG" 2>&1 \
     || { grep -E "^/.*error:|^error:" "$LOG" | sort -u | head -20; fail "session helper build"; }
 fi

@@ -4,7 +4,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ## Terms
 
-**Lab** is the host app on the observer's Mac. **Agent** (`labagent`) runs on each tester device. **Device** is a tester computer with an agent. **Session** is one lab study: devices, tasks, starting networks and the takes recorded in it. **Take** is one recording inside a session (the same word as in Greenroom). **Control room** is the live screen of a session.
+**Lab** is the host app on the observer's Mac. **Agent** (`grlab`) runs on each tester device. **Device** is a tester computer with an agent. **Session** is one lab study: devices, tasks, starting networks and the takes recorded in it. **Take** is one recording inside a session (the same word as in Greenroom). **Control room** is the live screen of a session.
 
 ## Hard rules
 
@@ -55,22 +55,24 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R8. A device reports its status
 
-- An agent reports: found on the network, link open, system name, wired lab interface up. A device without its wired interface is shown as such, and (M3) a session will not start on it.
-- Status: built (M1) for the report (`LabAgentStatus`); the refusal to start is M3.
+- An agent reports: found on the network, link open, system name.
+- Status: built (M1) for the report (`LabAgentStatus`). (The wired-interface part was removed with R25: the lab is on the normal Wi-Fi.)
 
-### R9. Pair a device: type a code
+### R9. Pair a device: click Pair, read the code off the tester's screen
 
-- "Pair a device" is a sheet with one field for a 6-digit code. No QR. The field keeps digits only, at most six, and accepts "123 456" or "123-456". Pair is dimmed with a reason until six digits are typed.
-- Status: built (M1) (`LabPairingRules`, `LabPairSheet`). Real pairing: R11 and R35 (built, M4).
+- Agents announce themselves with Bonjour. The Devices screen lists found-but-unpaired devices, each with a **Pair** button (the same row style as paired devices); an empty network says what to do ("Install the agent on a lab device and start it").
+- Pressing Pair opens a sheet and asks the agent for a code (`pair.request`, R41). The code appears **on the tester's screen**, never on the host. The sheet says "Type the code shown on <device>'s screen" and takes 6 digits (digits only, at most six, "123 456" or "123-456" accepted; Pair is dimmed with a reason until six digits are typed). Cancel (button, Esc, closing the sheet) withdraws the request and the card goes away.
+- If the device cannot show a code (`no_display`: no helper connected, nobody signed in) the sheet says to run `sudo grlab pair` on the device and type that code instead. `busy` and `rate_limited` have their own words.
+- Status: built (`LabPairingRules`, `LabPairSheet`, `LabPairRequestClient`). Real pairing: R11, R35, R41.
 
 ### R10. The pairing window
 
-- The agent's window lasts 5 minutes; three wrong codes close it; a closed or expired window says so and asks for a new code on the device.
-- Status: built (M1) as pure rules (`LabPairingRules.Attempts`); enforced by the agent (M3a); the sheet follows the agent's own `tries_left` (R35).
+- The agent's window lasts 5 minutes; three wrong codes close it; a closed or expired window says so and the person presses Pair again for a new code.
+- Status: built. Enforced by the agent (`PairingWindow`); the sheet follows the agent's own `tries_left` (R35).
 
 ### R11. Real pairing (M3)
 
-- Both sides run SPAKE2 keyed by the code, then swap and confirm long-term certificate fingerprints; a wrong code reveals nothing. The host stores the agent's fingerprint in its Keychain-backed trust store (service prefix per R4), the agent in a root-only file. Transport is mutual TLS 1.3 with pinned self-signed certificates.
+- Both sides run SPAKE2 keyed by the code, then swap and confirm long-term certificate fingerprints; a wrong code reveals nothing. The host stores the agent's fingerprint in its Keychain-backed trust store (service prefix per R4), the agent in a root-only file. Transport is mutual TLS 1.3 with pinned self-signed certificates; that pinning, not a private network, is what protects traffic on a shared Wi-Fi.
 - Status: built. Agent side M3a/M3b; host side M4 (R35): `LabPairingClient` through the Rust library linked as `liblabpairing.a`.
 
 ### R12. Sessions screen
@@ -100,35 +102,10 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 - One typed line per task. Blank lines are dropped, exact repeats (ignoring case) are dropped, order is kept, ids are `t1`, `t2`, ... Start and end of each task are stamped on the take clock in M2.
 - Status: built (M1) for the list.
 
-### R17. Network presets
-
-- Four named presets: Good Wi-Fi, Slow 3G, Patchy Wi-Fi, Offline, each with download and upload rate, delay, jitter and loss (`NetworkProfileRules`). Default Good Wi-Fi. A custom profile is edited in a sheet (R38).
-- Status: built (M1) for the presets and the per-device starting choice. M4 aligned the values with the agent's own presets (`Agent/src/shaping.rs`); the agent's numbers are the truth, the host shows what the agent confirms.
-
-### R18. Applying a network profile (M5)
-
-- The host sends a profile; the agent applies it to the Wi-Fi interface only and reports what is in effect. The agent clears its rules when a session ends, when the host link is lost for 10 seconds, and at every start.
-- Status: built on the host (M5 host side, R38); the agent side (shaping, 10 s link-loss clear) is M3a. Tested end to end in dry-run only: no real `pfctl`/`dnctl` has been run (needs root).
-
 ### R19. Control room placeholder
 
 - Opening or creating a session shows a Control room screen. In M1 it is an empty state naming the session, with a back link. M2 fills it in (`ControlRoomView` is the slot).
 - Status: replaced by the real control room in M2 (R24).
-
-### R20. The fake agent
-
-- `FakeAgent` lives inside the host and appears as one device, "This Mac (demo)", behind the same `LabAgent` seam the real agent will use. M1: it only reports status. M2: it streams this Mac's screen, camera and mic so the control room and recorder can be finished before the real agent exists. It stays afterwards as a demo and a test fixture.
-- Status: built (M1) for status; streaming built (M2, R29). It can appear as up to four devices in DEBUG (R29).
-
-### R21. The demo device is always pairable
-
-- Fixed code 123456, shown in the Pair sheet in DEBUG builds only (checked on the release binary before shipping, as for every debug row).
-- Status: built (M1).
-
-### R22. Demo device states
-
-- In DEBUG the Devices screen can switch the demo device between Connected, Ready and Not connected, to see each word.
-- Status: built (M1).
 
 ### R23. Look and feel
 
@@ -138,15 +115,10 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R24. Control room (M2)
 
-- A grid of device tiles, each the tester's screen with their camera in a corner; click to focus. Per tile: tester audio level and mute, talk button, pen tools, network profile, take control. Across the top: Record, Pause, Stop, the take clock, task start and end, and a notes field that stamps each note on the take clock.
+- A grid of device tiles, each the tester's screen with their camera in a corner; click to focus. Per tile: tester audio level and mute, talk button, pen tools, take control. Across the top: Record, Pause, Stop, the take clock, task start and end, and a notes field that stamps each note on the take clock.
 - Pen tools draw over a tile, and marks go to the agent in device-normalised (0 to 1) coordinates. A talk button sends the observer's voice to one device or all.
 - The Lab target will not add a pixel-buffer entry point to `TakeLayers` (that file is shared and untouched). Lab builds a `StageLayerFrame` from each incoming pixel buffer (or wraps it) and calls the existing `TakeLayers.offer(_:mapped:)`.
 - Status: built (M2). Details in R29 to R33. Untested by eye: the UI was never launched.
-
-### R25. Valid results only (M3)
-
-- Agents bind their sockets to the wired lab interface; the host does the same. If the wired link is missing the agent says so and the host will not start a session on that device.
-- Status: built on the host (M4, R36): `hello.wired.ok == false` stops the session start and the tile says why. Real wired-interface binding is the agent's (M3a, needs the service); not run on a real wire yet.
 
 ### R26. LabRecorder (M2)
 
@@ -161,14 +133,14 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R28. The agent (M3 and later)
 
-- Rust core, a small native capture module per OS, one binary. A system service plus a session helper per device. CLI: `labagent install, pair, status, unpair <host>, profile clear, uninstall, logs`. Video and audio go out in the existing `WifiCamWire` frame format (H.264 and Opus) so the host's `WifiCamDecoder` and `WifiMicIngest` decode them.
-- Bonjour service `_greenroomlab._tcp` on the wired interface only.
+- Rust core, a small native capture module per OS, one binary. A system service plus a session helper per device. CLI: `grlab install, pair, status, unpair <host>, uninstall, logs`. Video and audio go out in the existing `WifiCamWire` frame format (H.264 and Opus) so the host's `WifiCamDecoder` and `WifiMicIngest` decode them.
+- Bonjour service `_greenroomlab._tcp` on the normal network. The lab has no separate Ethernet: host and agents share the Wi-Fi, so video shares it with the app under test and bandwidth results reflect a shared network.
 - Status: macOS agent and session helper built (M3a, M3b); host side built (M4, M5, M7 host side: R34 to R40). Not started: Windows and Linux (M6), and agent-side take control for them. Never run as the installed LaunchDaemon on a real lab Mac (see docs/lab-setup.md, "Verified and not").
 
 ### R29. The agent connection and the fake's streams (M2)
 
 - `LabAgentConnection` is the one path media and signals take from a device into the host (video pictures, tester audio, input events, device signals), and the one path host commands (marks, talk audio, network, control) take out. `FakeAgent` implements it now; M4's real connection implements the same protocol. `LabAgentFeed` wraps Greenroom's `WifiCamDecoder` (H.264 to pixel buffers, with the `WifiFeedRules` drop gate) and `WifiMicIngest` for the real one.
-- The fake streams this Mac's screen (ScreenCaptureKit, excluding Lab's own windows, long edge up to 1920, 30 fps), camera and microphone. In DEBUG, Devices has a "Demo devices" stepper (1 to 4): each extra fake shares the same capture, so the grid can be tried with four tiles. The demo device starts muted in the monitor mix, so the room's own mic never feeds back.
+- (Removed: the in-app demo device. This Mac's capture code lives in the real agent and helper.) The old fake streamed this Mac's screen (ScreenCaptureKit, excluding Lab's own windows, long edge up to 1920, 30 fps), camera and microphone.
 - Opus: nothing in `App/` encodes it, so talk-back goes through `LabTalkEncoder`; since M4 the implementation is `LabOpusTalkEncoder`, which compiles in the session helper's own `OpusEncoder`/`OpusBlocker` (the PCM16 encoder is gone).
 - Status: built (M2); the real connection is `LabRealAgent` (M4, R36).
 
@@ -184,7 +156,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 ### R31. Control room console (M2)
 
 - Top bar: Record, Pause or Resume, Stop (dimmed with a reason via `.unavailable(because:)`), the take clock, a task menu (start a task, end it; starting one ends the one before), "Talk to all", then notes at the bottom. A note is stamped where its first keystroke fell and written to `notes.jsonl`; notes need a running take.
-- Tile: tester screen with camera in a corner, level meter and mute, hold-to-talk, pen tools (R32), network profile menu (the presets of R17; logs `network.profile`; the shaping itself is M5), take-control button (logs `control.start` and `control.end` and tells the device; injection is M7). A device that drops during a take logs `device.lost` and its tile says so.
+- Tile: tester screen with camera in a corner, level meter and mute, hold-to-talk, pen tools (R32), take-control button (logs `control.start` and `control.end` and tells the device; injection is M7). A device that drops during a take logs `device.lost` and its tile says so.
 - Tester speech: after Stop, each tester voice is read with Greenroom's `SpeechActivity` and the spans become `tester.speech` events.
 - Status: built (M2).
 
@@ -200,33 +172,27 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 - Greenroom's editor playback (`TakeComposer`) is not reused: it is tied to one `layers.json` and a layout timeline.
 - Status: built (M2). Not played back by eye or ear.
 
-### R34. Finding agents: Bonjour on the wired interface (M4)
+### R34. Finding agents: Bonjour (M4)
 
-- `LabDiscovery` browses `_greenroomlab._tcp` with `NWBrowser`, `requiredInterface` pinned to the lab interface; a result carries the TXT `id`, `name`, `v` (`LabDiscoveryRules.parse`). Nothing is browsed on Wi-Fi.
-- The interface is a setting on Devices ("Lab network: ... Change..."): Automatic picks the first wired Ethernet (`LabInterfaceRules.pick`), or a named interface; a missing one says so in words. In DEBUG, loopback is allowed and a "This Mac (loopback agent)" candidate (127.0.0.1:8770) appears in the Pair sheet. Release builds never offer loopback.
-- Status: built (M4). Rules tested; `NWBrowser` itself not run against a real Bonjour advert (the loopback test uses a fixed address).
+- `LabDiscovery` browses `_greenroomlab._tcp` with `NWBrowser` on the normal network; a result carries the TXT `id`, `name`, `v` (`LabDiscoveryRules.parse`). There is no interface to choose and no setting.
+- Status: built. Rules tested; `NWBrowser` itself not run against a real Bonjour advert (the loopback test uses a fixed address).
 
 ### R35. Host identity, trust store, pairing (M4)
 
-- The host's own P-256 self-signed identity (`LabHostIdentity`; the pattern of `WifiCamIdentity`, with Lab's folder and `LabIdentity`'s Keychain names) and a Keychain trust store (`LabTrustStore`, service `com.sibhimanyu.greenroom.lab.trust`). Fingerprints are SHA-256 of the DER certificate, lowercase hex. Both sides pin: the host's TLS verify block accepts only the stored fingerprint; the agent's authoriser accepts only paired hosts (or anyone while a window is open).
-- Pairing is PROTOCOL.md section 5 through the Rust library (`LabPairingSession`): the agent's claimed fingerprint must equal the one seen in TLS; both MACs cover both fingerprints. The Pair sheet lists the devices found, the person picks one (so a try is never spent on the wrong device), types the code, and sees the agent's own `tries_left`; three wrong codes close the window and the sheet says so. Failures have words: not reachable, window closed, wrong code (N left), not trusted (a different key), timed out.
-- Status: built (M4). Tested: fingerprint and trust rules, a wrong code then the right code against a real `labagent` (loopback test).
+- The host's own P-256 self-signed identity (`LabHostIdentity`; the pattern of `WifiCamIdentity`, with Lab's folder and `LabIdentity`'s Keychain names) and a Keychain trust store (`LabTrustStore`, service `com.sibhimanyu.greenroom.lab.trust`). Fingerprints are SHA-256 of the DER certificate, lowercase hex. Both sides pin: the host's TLS verify block accepts only the stored fingerprint; the agent serves only paired hosts on everything but the `pair` stream (its TLS handshake admits any certificate so a host can ask for a code).
+- Pairing is PROTOCOL.md section 5 through the Rust library (`LabPairingSession`): the agent's claimed fingerprint must equal the one seen in TLS; both MACs cover both fingerprints. The Pair button is on the device's own row (so a try is never spent on the wrong device); the person types the code shown on that device's screen and sees the agent's own `tries_left`; three wrong codes close the window and the sheet says so. Failures have words: not reachable, window closed, wrong code (N left), not trusted (a different key), timed out.
+- Status: built (M4). Tested: fingerprint and trust rules, a wrong code then the right code against a real `grlab` (loopback test).
 
 ### R36. The real connection (M4)
 
 - `LabRealAgent` implements `LabAgentConnection` and `LabAgent`: a mutual-TLS 1.3 control connection with PROTOCOL.md framing, `hello`, a clock ping every second (`LabOffsetEstimator`: minimum RTT of the last 16, offset creep capped at 200 ppm, re-anchor on a step over 50 ms), session start and stop, and one connection per stream (screen, camera, mic in; talk out). The agent's stamps become host take-clock seconds before they reach the sink, so `LabRecorder` records real streams exactly like the fake's.
-- Rules: no session starts while `hello.wired.ok` is false (R25); a dropped link retries with backoff 0.5 s doubling to 5 s and, if the agent still holds our session, picks it up; a stale session is stopped; `not_paired` or a different key is fatal and not retried (the tile says "remove it and pair again"). `device.connected` and `device.lost` become events and tile problems ("Screen Recording is off for Greenroom Lab on ...").
+- Rules: a dropped link retries with backoff 0.5 s doubling to 5 s and, if the agent still holds our session, picks it up; a stale session is stopped; `not_paired` or a different key is fatal and not retried (the tile says "remove it and pair again"). `device.connected` and `device.lost` become events and tile problems ("Screen Recording is off for Greenroom Lab on ...").
 - Status: built (M4). Tested: clock, framing, message encode/decode (including the helper fixture), the end-to-end loopback test. Not tested: a real network drop, reconnect timing on a real link, sleeping hosts.
 
 ### R37. Talk-back as Opus and marks on the wire (M4)
 
 - Talk-back: the control room's voice is encoded by `LabOpusTalkEncoder` (20 ms, 48 kHz, mono) and sent on the `talk` stream stamped in host microseconds. Marks: the tile's strokes are diffed into `mark.begin/points/end/erase/clear` in 0 to 1 device coordinates (`LabMarkWire`, ids `m1...`, at most 1000 points a message, the eraser and its trail never streamed), and re-sent in full after a reconnect.
 - Status: built (M4). Tested: the mark diff, the Opus path against the helper's speaker (decoded 960 samples). Not heard by ear.
-
-### R38. Network profile on the host (M5 host side)
-
-- The tile's Network menu sends `profile.set` (and the profile rides on `session.start`); the tile shows what the agent confirms (`profile.confirmed`, or a dry-run note) and `network.profile` is logged with the confirmed values, not the requested ones. "Custom..." opens a sheet (name, down, up, delay, jitter, loss) validated by `LabCustomProfile.blockReason` against the agent's limits (rates 0 or 8 to 1,000,000 kbit/s, delay 0 to 10,000 ms, jitter 0 to 5,000 ms, loss 0 to 100%).
-- Status: built. Tested: the rules, and Slow 3G confirmed in dry-run against a real agent. Not tested: real `dnctl`/`pfctl` shaping.
 
 ### R39. Take control (M7 host side)
 
@@ -235,7 +201,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 ### R40. Linking the pairing library (M4)
 
-- `Lab/Agent/target/universal/liblabpairing.a` (built by `Lab/Agent/pairing-ffi/build-universal.sh`) is linked into `GreenroomLab` through `Lab/App/LabBridging-Header.h`; `Lab/scripts/check.sh` builds it, the debug `labagent` and the session helper when they are missing or stale. Greenroom's build is unaffected.
+- `Lab/Agent/target/universal/liblabpairing.a` (built by `Lab/Agent/pairing-ffi/build-universal.sh`) is linked into `GreenroomLab` through `Lab/App/LabBridging-Header.h`; `Lab/scripts/check.sh` builds it, the debug `grlab` and the session helper when they are missing or stale. Greenroom's build is unaffected.
 - Status: built.
 
 ## M0: what was delivered
@@ -248,7 +214,7 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 ## M1: what was delivered
 
 - App shell: `Lab/App/` (entry, sidebar with Devices and Sessions, control room placeholder).
-- Pure rules with tests (`Lab/Tests/`): `LabPairingRules`, `LabDeviceRules`, `NetworkProfileRules`, `LabSessionRules`, plus the two small stores.
+- Pure rules with tests (`Lab/Tests/`): `LabPairingRules`, `LabDeviceRules`, `LabSessionRules`, plus the two small stores.
 - `LabDeviceHub` (the one place that knows every agent; M2 grows it into the real device hub), `LabModel`, `FakeAgent`.
 
 ## M2: what was delivered
@@ -260,8 +226,8 @@ Plan: the Phase 1 plan pasted 2026-12-21 (host app, agent, local pairing and rec
 
 - R34 to R40. New files in `Lab/App/Net/` (rules, wire messages, TLS channel, pairing client, host identity, trust store, discovery, Opus talk encoder, `LabRealAgent`) and `Lab/App/LabControlViews.swift`; `Lab/App/Info.plist` (Bonjour service) and `LabBridging-Header.h`.
 - Shared with the session helper, compiled in place: `HostMessage`/`HelperJSON` (`HelperMessages.swift`), `HelperFraming`, `HelperKeys` and `MoveThrottle`, `OpusBlocker`, `OpusEncoder`.
-- Tests: clock, net rules, wire messages, trust store and custom profile, and the loopback end-to-end test (`LabRealAgentLoopbackTests`), which skips with a message when the agent or helper binaries are not built.
-- Not delivered: Windows and Linux agents (M6), service installation on a real Mac, a run on a real wired lab.
+- Tests: clock, net rules, wire messages, trust store, and the loopback end-to-end test (`LabRealAgentLoopbackTests`), which skips with a message when the agent or helper binaries are not built.
+- Not delivered: Windows and Linux agents (M6), service installation on a real Mac, a run on a real lab.
 
 ## M2 concerns: shared code that hardcodes Greenroom's identity
 
@@ -280,3 +246,17 @@ None of this is edited or called in M1. M2 must route around it (a Lab-side wrap
 - `CrashRecovery`, `TakeFolder` and other shared pieces that scan "the recordings folder" take it from `SessionFolders.recordingsDirectory`; check each before use, and pass Lab's folder explicitly where a parameter exists.
 - Shared code logs under the subsystem `com.sibhimanyu.greenroom` and reads some `UserDefaults.standard` keys; in Lab that is Lab's own domain, which is correct, but keys Greenroom sets will simply be absent.
 - `WifiDeviceBook` is one-live-device by design (R6): do not drive Lab's hub through it.
+
+### R41. Asking for a code: the code is drawn on the tester's screen
+
+- Host: `pair.request {host_name, host_fingerprint}` on a `pair` connection (PROTOCOL.md section 5). Agent: if no window is open and it is not rate limited it opens the 5-minute window, makes the 6-digit code, and tells the session helper (`pairing.show {code, host_name, expires_at}`, section 9) to draw a centred card on its click-through overlay panel: "Pairing with <host name>", the code in large mono type, a countdown, in DESIGN.md's neutral tokens. Reply `pair.waiting {expires_in_s}`, or `pair.failed` with `no_display` (no helper), `busy`, `rate_limited`. The card comes down on success, three wrong tries, cancel (`pair.cancel`) and expiry. While the screen is captured the overlay window is excluded, so the card is not in the stream.
+- Security: the code appears only on the tester's screen; same SPAKE2 and fingerprint confirmation; a window a host asked for belongs to that host; one open window; 10 s cooldown after a window closes; 5 requests per minute per address; every request is logged. Already paired hosts do not need this.
+- Status: built. Tested: Rust loopback tests (request, the code at a fake helper, host pairs with it; `no_display`; rate limit; cancel; another host cannot cancel or guess), the helper's card rules and controller tests, and the Swift end-to-end test (`pair.request`, the code read from the real helper in `--selftest`, wrong code then right code). Not seen: the card on a real display.
+
+## Later
+
+Taken out for now, kept in git history:
+
+- **Network shaping ("Wi-Fi choking")**: presets (Good Wi-Fi, Slow 3G, Patchy Wi-Fi, Offline), custom profiles, applying them to the Wi-Fi interface with `pf` + `dnctl`, the safety state machine that clears rules (session end, 10 s link loss, every start), the tile's profile menu, session setup's starting profile, `profile.set` / `profile.confirmed`, the `network.profile` event, `grlab profile clear`. Agent side: commit 788c6188 (`Lab/Agent/src/shaping.rs`). Host side: commit 4f10a3b7. (Old takes that contain `network.profile` events still open; the timeline shows "network changed (an older take)".)
+- **A separate wired lab network**: the wired-interface requirement (`hello.wired`, "no session while the wire is missing"), interface pinning (`IP_BOUND_IF`, `requiredInterface`), the "Lab network" picker, the 10.77.0.0/24 setup. Same commits.
+- **The demo device and DEBUG rows**: "This Mac (demo)" (`FakeAgent`), the demo state control and stepper, the demo code, the loopback placeholder. Same commits. The real agent running on the control-room Mac is found over Bonjour like any other.

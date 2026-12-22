@@ -1,5 +1,5 @@
 //! The running agent: listener, pairing, control sessions, media relay, the helper socket, the
-//! admin socket and the safety ticker. The decisions live in the pure modules (pairing, shaping,
+//! admin socket and the link watchdog. The decisions live in the pure modules (pairing,
 //! protocol); this file wires them to sockets. See PROTOCOL.md for the contract it implements.
 
 use std::collections::HashMap;
@@ -25,9 +25,8 @@ use crate::framing::{read_frame, write_frame, Frame};
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, MediaStream, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
-use crate::pairing::{self, PairingWindow, Role, Spake, Transcript};
-use crate::protocol::{EndReason, Message, ShapingStatus, StreamKind, WiredStatus, PROTOCOL_VERSION};
-use crate::shaping::{Action, Applied, CommandRunner, DryRunner, Event, SafetyGuard, Shaper, SystemRunner};
+use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
+use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
 use crate::transport::{self, BindSpec};
 use crate::trust::{TrustStore, TrustedPeer};
 
@@ -37,23 +36,10 @@ const PAIR_STEP_TIMEOUT: Duration = Duration::from_secs(10);
 const MEDIA_QUEUE: usize = 256;
 pub const DEFAULT_LINK_SILENCE: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShapingMode {
-    /// Print the pf / dnctl commands instead of running them.
-    DryRun,
-    /// Run them (root only; the installed service).
-    System,
-}
-
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
     pub state: StateDir,
     pub bind: BindSpec,
-    /// The wired lab interface: reported to the host and the only one mDNS is enabled on. None in development.
-    pub wired_interface: Option<String>,
-    /// The Wi-Fi interface rules are applied to.
-    pub wifi_interface: Option<String>,
-    pub shaping: ShapingMode,
     pub device_name: Option<String>,
     pub helper_socket: PathBuf,
     pub admin_socket: PathBuf,
@@ -66,16 +52,13 @@ pub struct AgentConfig {
 }
 
 impl AgentConfig {
-    /// Everything under one folder, loopback, dry-run shaping, no Bonjour: what tests and `run --loopback --user` use.
+    /// Everything under one folder, loopback, no Bonjour: what tests and `run --loopback --user` use.
     pub fn loopback(state: StateDir) -> AgentConfig {
         AgentConfig {
             helper_socket: state.helper_socket(),
             admin_socket: state.admin_socket(),
             state,
             bind: BindSpec::loopback(),
-            wired_interface: None,
-            wifi_interface: Some("en0".into()),
-            shaping: ShapingMode::DryRun,
             device_name: None,
             helper_uid: helper_ipc::current_uid(),
             advertise: false,
@@ -124,36 +107,76 @@ struct Shared {
     started: Instant,
     trust: Mutex<TrustStore>,
     pairing: Mutex<PairingWindow>,
-    shaper: Mutex<Shaper>,
-    guard: Mutex<SafetyGuard>,
+    watch: Mutex<LinkWatch>,
     session: Mutex<Option<Session>>,
     control: Mutex<Option<ActiveControl>>,
     helper: Mutex<Option<HelperLink>>,
+    /// Pairing started by the host's `pair.request` (the code is drawn by the helper), and the limits on asking.
+    pair_request: Mutex<PairRequestState>,
     last_text: Mutex<HashMap<StreamKind, MediaText>>,
     media: broadcast::Sender<MediaItem>,
     bus: broadcast::Sender<Bus>,
     next_conn: AtomicU64,
 }
 
+#[derive(Default)]
+struct PairRequestState {
+    /// The host that asked for the current window; only it may pair with that code, or cancel.
+    requester_fp: Option<String>,
+    card_shown: bool,
+    /// Bumped on every request, so an expiry timer from an older request does nothing.
+    generation: u64,
+    limiter: RequestLimiter,
+}
+
+/// A host that goes quiet for this long, during a session, ends it.
+const LINK_LOSS_LIMIT_MS: u64 = 10_000;
+
+/// Pure rule for the host link during a session: lost links are noticed by the 500 ms ticker and end the session
+/// once, after `LINK_LOSS_LIMIT_MS`. A host that reconnects in time keeps the session.
+#[derive(Debug, Default)]
+struct LinkWatch {
+    session_active: bool,
+    link_lost_at: Option<u64>,
+}
+
+impl LinkWatch {
+    fn session_started(&mut self) {
+        self.session_active = true;
+        self.link_lost_at = None;
+    }
+    fn session_ended(&mut self) {
+        self.session_active = false;
+        self.link_lost_at = None;
+    }
+    fn link_lost(&mut self, now_ms: u64) {
+        if self.session_active && self.link_lost_at.is_none() {
+            self.link_lost_at = Some(now_ms);
+        }
+    }
+    fn link_restored(&mut self) {
+        self.link_lost_at = None;
+    }
+    /// True once, when the session must end.
+    fn tick(&mut self, now_ms: u64) -> bool {
+        match self.link_lost_at {
+            Some(at) if now_ms.saturating_sub(at) >= LINK_LOSS_LIMIT_MS => {
+                self.session_active = false;
+                self.link_lost_at = None;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 fn log(msg: impl AsRef<str>) {
-    eprintln!("[labagent] {}", msg.as_ref());
+    eprintln!("[grlab] {}", msg.as_ref());
 }
 
 impl Shared {
     fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
-    }
-
-    fn wired_status(&self) -> WiredStatus {
-        match &self.cfg.wired_interface {
-            None => WiredStatus { interface: None, ok: true },
-            Some(name) => WiredStatus { interface: Some(name.clone()), ok: transport::interface_state(name).map(|(_, up)| up).unwrap_or(false) },
-        }
-    }
-
-    fn shaping_status(&self) -> ShapingStatus {
-        let s = self.shaper.lock().unwrap();
-        ShapingStatus { interface: s.interface.clone(), available: s.available() }
     }
 
     fn helper_connected(&self) -> bool {
@@ -171,6 +194,37 @@ impl Shared {
         }
     }
 
+    /// `grlab pair`: a window with a code for the admin to read; replaces any window a host asked for.
+    fn open_admin_window(&self) -> String {
+        self.end_card();
+        self.pair_request.lock().unwrap().requester_fp = None;
+        let code = pairing::generate_code(&mut rand::thread_rng());
+        self.pairing.lock().unwrap().open(self.now_ms(), code.clone());
+        code
+    }
+
+    /// The window a host asked for has ended: take the code off the tester's screen.
+    fn end_card(&self) {
+        let mut st = self.pair_request.lock().unwrap();
+        if st.card_shown {
+            st.card_shown = false;
+            st.requester_fp = None;
+            drop(st);
+            self.send_to_helper(&ToHelper::PairingHide {});
+        }
+    }
+
+    /// The pairing window closed for any reason other than expiry: stamp the time (cooldown) and end the card.
+    fn pairing_closed(&self) {
+        self.pairing.lock().unwrap().mark_closed(self.now_ms());
+        self.end_card();
+    }
+
+    /// A helper is connected that can draw on the screen (so a pairing code can be shown there).
+    fn display_available(&self) -> bool {
+        self.helper.lock().unwrap().as_ref().is_some_and(|h| h.capabilities.overlay)
+    }
+
     fn send_to_host(&self, m: Message) {
         if let Some(c) = self.control.lock().unwrap().as_ref() {
             let _ = c.tx.send(m);
@@ -178,58 +232,13 @@ impl Shared {
     }
 
     fn status_message(&self) -> Message {
-        Message::Status { wired: self.wired_status(), shaping: self.shaping_status(), helper_connected: self.helper_connected(), session_id: self.session_id() }
+        Message::Status { helper_connected: self.helper_connected(), session_id: self.session_id() }
     }
 
-    fn save_shaping_state(&self) {
-        let token = self.shaper.lock().unwrap().pf_token().map(str::to_string);
-        let body = serde_json::json!({ "pf_token": token });
-        let _ = std::fs::write(self.cfg.state.shaping_state_file(), body.to_string());
-    }
-
-    fn clear_rules(&self) {
-        if let Err(e) = self.shaper.lock().unwrap().clear() {
-            log(format!("clearing network rules failed: {e}"));
-        }
-        self.save_shaping_state();
-    }
-
-    fn apply_profile(&self, p: &crate::shaping::Profile) -> Result<Applied> {
-        let r = self.shaper.lock().unwrap().apply(p);
-        self.save_shaping_state();
-        r
-    }
-
-    /// Runs the actions the safety guard asked for (those without a reply to the host).
-    fn run_actions(&self, actions: Vec<Action>) {
-        for a in actions {
-            match a {
-                Action::ClearRules => self.clear_rules(),
-                Action::ApplyProfile(p) => {
-                    if let Err(e) = self.apply_profile(&p) {
-                        log(format!("applying profile failed: {e}"));
-                    }
-                }
-                Action::EndSession => {
-                    self.end_session(EndReason::HostLinkLost);
-                }
-            }
-        }
-    }
-
-    fn guard_event(&self, ev: Event) -> Vec<Action> {
-        self.guard.lock().unwrap().handle(ev)
-    }
-
-    /// Ends the running session: rules off, capture off, media connections closed. Returns its id.
+    /// Ends the running session: capture off, media connections closed. Returns its id.
     fn end_session(&self, reason: EndReason) -> Option<String> {
         let sess = self.session.lock().unwrap().take()?;
-        let actions = self.guard_event(Event::SessionEnded);
-        for a in actions {
-            if a == Action::ClearRules {
-                self.clear_rules();
-            }
-        }
+        self.watch.lock().unwrap().session_ended();
         self.send_to_helper(&ToHelper::CaptureStop {});
         self.last_text.lock().unwrap().clear();
         let _ = self.bus.send(Bus::SessionEnded);
@@ -262,10 +271,9 @@ pub struct PairingOffer {
 }
 
 impl RunningAgent {
-    /// Opens a 5-minute pairing window with a fresh 6-digit code (what `labagent pair` does).
+    /// Opens a 5-minute pairing window with a fresh 6-digit code (what `grlab pair` does).
     pub fn open_pairing(&self) -> PairingOffer {
-        let code = pairing::generate_code(&mut rand::thread_rng());
-        self.shared.pairing.lock().unwrap().open(self.shared.now_ms(), code.clone());
+        let code = self.shared.open_admin_window();
         PairingOffer { code, expires_in_ms: pairing::WINDOW_MS }
     }
 
@@ -288,7 +296,7 @@ impl RunningAgent {
         for t in self.tasks {
             t.abort();
         }
-        self.shared.clear_rules();
+        self.shared.end_card();
         let _ = std::fs::remove_file(&self.shared.cfg.helper_socket);
         let _ = std::fs::remove_file(&self.shared.cfg.admin_socket);
     }
@@ -317,16 +325,6 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
     let identity = Identity::load_or_create(&cfg.state.root, "greenroom-lab-agent")?;
     let trust = TrustStore::load(&cfg.state.trust_file())?;
 
-    let runner: Box<dyn CommandRunner> = match cfg.shaping {
-        ShapingMode::DryRun => Box::new(DryRunner { out: std::io::stderr() }),
-        ShapingMode::System => Box::new(SystemRunner),
-    };
-    let pf_token = std::fs::read(cfg.state.shaping_state_file())
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v["pf_token"].as_str().map(str::to_string));
-    let shaper = Shaper::new(cfg.wifi_interface.clone(), runner, pf_token);
-
     let (media, _) = broadcast::channel(MEDIA_QUEUE);
     let (bus, _) = broadcast::channel(64);
     let shared = Arc::new(Shared {
@@ -337,26 +335,21 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         started: Instant::now(),
         trust: Mutex::new(trust),
         pairing: Mutex::new(PairingWindow::default()),
-        shaper: Mutex::new(shaper),
-        guard: Mutex::new(SafetyGuard::default()),
+        watch: Mutex::new(LinkWatch::default()),
         session: Mutex::new(None),
         control: Mutex::new(None),
         helper: Mutex::new(None),
+        pair_request: Mutex::new(PairRequestState::default()),
         last_text: Mutex::new(HashMap::new()),
         media,
         bus,
         next_conn: AtomicU64::new(1),
     });
 
-    // Stale rules from a crash go before anything is served.
-    let actions = shared.guard_event(Event::AgentStarted);
-    shared.run_actions(actions);
-
-    // TLS: the handshake itself admits only paired hosts, or anyone while a pairing window is open.
-    let auth_shared = shared.clone();
-    let authoriser: transport::Authoriser = Arc::new(move |fp| {
-        auth_shared.trust.lock().unwrap().contains(fp) || auth_shared.pairing.lock().unwrap().is_open(auth_shared.now_ms())
-    });
+    // TLS: the handshake admits any host certificate (a host asks for a code with `pair.request` before any window is
+    // open). Everything after it is decided per message: only the `pair` stream is served to a host that is not
+    // paired, and it is rate limited. The pinned mutual TLS is what protects traffic on a shared network.
+    let authoriser: transport::Authoriser = Arc::new(|_fp| true);
     let tls = tokio_rustls::TlsAcceptor::from(transport::server_config(&identity, authoriser)?);
 
     let listener = transport::bind_listener(&cfg.bind)?;
@@ -364,26 +357,15 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let mut tasks = Vec::new();
 
-    // Bonjour, on the wired interface only.
+    // Bonjour, on the normal network.
     let advert = if cfg.advertise {
-        match &cfg.wired_interface {
-            Some(name) => match transport::interface_state(name) {
-                Some((ip, _)) => {
-                    let a = Advert { device_id: device.device_id.clone(), name: device.name.clone(), port: local_addr.port() };
-                    match discovery::advertise(&a, name, ip) {
-                        Ok(h) => Some(h),
-                        Err(e) => {
-                            log(format!("Bonjour advert failed: {e}"));
-                            None
-                        }
-                    }
-                }
-                None => {
-                    log(format!("wired interface {name} has no address; not advertising"));
-                    None
-                }
-            },
-            None => None,
+        let a = Advert { device_id: device.device_id.clone(), name: device.name.clone(), port: local_addr.port() };
+        match discovery::advertise(&a) {
+            Ok(h) => Some(h),
+            Err(e) => {
+                log(format!("Bonjour advert failed: {e}"));
+                None
+            }
         }
     } else {
         None
@@ -402,7 +384,7 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
                         let shared = shared.clone();
                         let tls = tls.clone();
                         tokio::spawn(async move {
-                            if let Err(e) = handle_connection(shared, tls, tcp).await {
+                            if let Err(e) = handle_connection(shared, tls, tcp, peer).await {
                                 log(format!("connection from {peer}: {e}"));
                             }
                         });
@@ -424,24 +406,23 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         tasks.push(tokio::spawn(helper_accept_loop(shared, l)));
     }
 
-    // Admin socket (pair, status, unpair, profile clear).
+    // Admin socket (pair, status, unpair).
     {
         let l = helper_ipc::listen(&cfg.admin_socket)?;
         let shared = shared.clone();
         tasks.push(tokio::spawn(admin_loop(shared, l)));
     }
 
-    // Safety ticker.
+    // Link watchdog: a host that stays silent for 10 s ends the session (nobody is watching the screen any more).
     {
         let shared = shared.clone();
         tasks.push(tokio::spawn(async move {
             let mut t = tokio::time::interval(Duration::from_millis(500));
             loop {
                 t.tick().await;
-                let actions = shared.guard_event(Event::Tick { now_ms: shared.now_ms() });
-                if !actions.is_empty() {
-                    log("host link silent for 10 s: network rules cleared, session ended");
-                    shared.run_actions(actions);
+                if shared.watch.lock().unwrap().tick(shared.now_ms()) {
+                    log("host link silent for 10 s: session ended");
+                    shared.end_session(EndReason::HostLinkLost);
                 }
             }
         }));
@@ -475,11 +456,12 @@ async fn send_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &Message) -> io::Result<(
     write_frame(w, &Frame::Text(m.to_json())).await
 }
 
-async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream) -> Result<()> {
+async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr) -> Result<()> {
     tcp.set_nodelay(true).ok();
     let mut stream: Tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(tcp)).await.map_err(|_| anyhow!("TLS handshake timed out"))??;
     let fp = transport::peer_fingerprint(stream.get_ref().1).ok_or_else(|| anyhow!("no client certificate"))?;
 
+    let peer_ip = peer.ip();
     let first = recv_timeout(&mut stream, FIRST_MESSAGE_TIMEOUT).await?;
     let open = match first {
         Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("first message: {e}"))?,
@@ -494,7 +476,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
         return Ok(());
     }
     if kind == StreamKind::Pair {
-        return handle_pair(shared, stream, fp, host_id, host_name).await;
+        return handle_pair(shared, stream, fp, peer_ip, host_id, host_name).await;
     }
     if !shared.trust.lock().unwrap().contains(&fp) {
         send_msg(&mut stream, &Message::error("not_paired", "this host is not paired with this device", true)).await.ok();
@@ -510,7 +492,120 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
 
 // ---- pairing ----
 
-async fn handle_pair(shared: Arc<Shared>, mut stream: Tls, host_fp: String, host_id: String, host_name: String) -> Result<()> {
+/// What a host may do on a `pair` stream: ask for a code (`pair.request`), withdraw the ask (`pair.cancel`), or run the
+/// SPAKE2 exchange with the code it was shown (`pair.spake`).
+async fn handle_pair(shared: Arc<Shared>, mut stream: Tls, host_fp: String, peer: std::net::IpAddr, host_id: String, host_name: String) -> Result<()> {
+    let first = match recv_timeout(&mut stream, PAIR_STEP_TIMEOUT).await? {
+        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("bad pairing message: {e}"))?,
+        _ => return Err(anyhow!("connection closed before the first pairing message")),
+    };
+    match first {
+        Message::PairRequest { host_name: shown_name, host_fingerprint } => handle_pair_request(shared, stream, host_fp, peer, shown_name, host_fingerprint).await,
+        Message::PairCancel {} => handle_pair_cancel(shared, stream, host_fp).await,
+        spake @ Message::PairSpake { .. } => handle_pair_attempt(shared, stream, host_fp, host_id, host_name, spake).await,
+        _ => {
+            send_msg(&mut stream, &Message::PairFailed { reason: "protocol".into(), tries_left: 0 }).await.ok();
+            Ok(())
+        }
+    }
+}
+
+/// The text the tester sees: no control characters, at most 60 characters.
+fn card_text(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(60).collect::<String>().trim().to_string()
+}
+
+async fn refuse_pair(stream: &mut Tls, reason: &str) {
+    send_msg(stream, &Message::PairFailed { reason: reason.into(), tries_left: 0 }).await.ok();
+    stream.flush().await.ok();
+    stream.shutdown().await.ok();
+}
+
+/// `pair.request`: open the window ourselves and have the helper draw the code on the tester's screen. The code is not
+/// sent to the host.
+async fn handle_pair_request(shared: Arc<Shared>, mut stream: Tls, host_fp: String, peer: std::net::IpAddr, shown_name: String, claimed_fp: String) -> Result<()> {
+    let name = card_text(&shown_name);
+    log(format!("pair request from {peer} ({name:?})"));
+    if claimed_fp != host_fp {
+        log("pair request refused: the host claimed a different certificate than it presented");
+        refuse_pair(&mut stream, "protocol").await;
+        return Ok(());
+    }
+    let now = shared.now_ms();
+    let (reason, generation) = {
+        let mut st = shared.pair_request.lock().unwrap();
+        let mut w = shared.pairing.lock().unwrap();
+        let open = w.is_open(now);
+        // The host that asked for the open window may ask again (a fresh code, fresh tries); everyone else waits.
+        let same_host = open && st.requester_fp.as_deref() == Some(host_fp.as_str());
+        let closed_at = w.closed_at_ms();
+        let held_by_other_host = open && !same_host && st.requester_fp.is_some();
+        match st.limiter.check(peer, now, held_by_other_host, closed_at) {
+            Err(r) => (Some(r.reason()), 0),
+            Ok(()) if open && !same_host && st.requester_fp.is_none() => (Some("no_display"), 0), // `grlab pair` is showing a code: type that one
+            Ok(()) if !shared.display_available() => (Some("no_display"), 0),
+            Ok(()) => {
+                let code = pairing::generate_code(&mut rand::thread_rng());
+                w.open(now, code.clone());
+                st.requester_fp = Some(host_fp.clone());
+                st.generation += 1;
+                st.card_shown = true;
+                let expires_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + pairing::WINDOW_MS / 1000;
+                let shown = shared.send_to_helper(&ToHelper::PairingShow { code, host_name: name.clone(), expires_at });
+                if !shown {
+                    w.close();
+                    w.mark_closed(now);
+                    st.requester_fp = None;
+                    st.card_shown = false;
+                    (Some("no_display"), 0)
+                } else {
+                    (None, st.generation)
+                }
+            }
+        }
+    };
+    if let Some(r) = reason {
+        log(format!("pair request from {peer} refused: {r}"));
+        refuse_pair(&mut stream, r).await;
+        return Ok(());
+    }
+    // If nobody pairs, the window runs out; take the card down then (the helper also counts down on its own).
+    {
+        let shared = shared.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(pairing::WINDOW_MS + 500)).await;
+            let current = shared.pair_request.lock().unwrap().generation == generation;
+            if current {
+                shared.end_card();
+            }
+        });
+    }
+    log(format!("pair request from {peer} accepted: the code is on this device's screen for {name:?}"));
+    send_msg(&mut stream, &Message::PairWaiting { expires_in_s: pairing::WINDOW_MS / 1000 }).await.ok();
+    stream.flush().await.ok();
+    stream.shutdown().await.ok();
+    Ok(())
+}
+
+/// `pair.cancel`: only the host that asked for the window can close it.
+async fn handle_pair_cancel(shared: Arc<Shared>, mut stream: Tls, host_fp: String) -> Result<()> {
+    let mine = shared.pair_request.lock().unwrap().requester_fp.as_deref() == Some(host_fp.as_str());
+    if mine {
+        shared.pairing.lock().unwrap().close();
+        shared.pairing_closed();
+        log("pairing cancelled by the host; the code is off the screen");
+    }
+    stream.shutdown().await.ok();
+    Ok(())
+}
+
+async fn handle_pair_attempt(shared: Arc<Shared>, mut stream: Tls, host_fp: String, host_id: String, host_name: String, first: Message) -> Result<()> {
+    // A window a host asked for belongs to that host: another host's guesses neither count nor get through.
+    let requester = shared.pair_request.lock().unwrap().requester_fp.clone();
+    if requester.is_some_and(|fp| fp != host_fp) {
+        refuse_pair(&mut stream, "busy").await;
+        return Ok(());
+    }
     let attempt = shared.pairing.lock().unwrap().begin_attempt(shared.now_ms());
     let code = match attempt {
         Ok(c) => c,
@@ -519,7 +614,7 @@ async fn handle_pair(shared: Arc<Shared>, mut stream: Tls, host_fp: String, host
             return Ok(());
         }
     };
-    let result = pair_exchange(&shared, &mut stream, &code, &host_fp).await;
+    let result = pair_exchange(&shared, &mut stream, &code, &host_fp, first).await;
     let ok = result.is_ok();
     let outcome = shared.pairing.lock().unwrap().finish_attempt(ok);
     match (ok, outcome) {
@@ -534,6 +629,7 @@ async fn handle_pair(shared: Arc<Shared>, mut stream: Tls, host_fp: String, host
                 });
                 t.save()?;
             }
+            shared.pairing_closed();
             log(format!("paired with {host_name}"));
             send_msg(&mut stream, &Message::PairPaired { device_id: shared.device.device_id.clone() }).await.ok();
         }
@@ -542,6 +638,7 @@ async fn handle_pair(shared: Arc<Shared>, mut stream: Tls, host_fp: String, host
             send_msg(&mut stream, &Message::PairFailed { reason: "wrong_code".into(), tries_left }).await.ok();
         }
         (false, _) => {
+            shared.pairing_closed();
             log("pairing failed; window closed");
             send_msg(&mut stream, &Message::PairFailed { reason: "window_closed".into(), tries_left: 0 }).await.ok();
         }
@@ -560,9 +657,9 @@ async fn next_text(stream: &mut Tls) -> Result<Message> {
 
 /// Runs the agent side of the SPAKE2 exchange. Ok only when the host proved the code and the
 /// certificates, and acknowledged ours.
-async fn pair_exchange(shared: &Shared, stream: &mut Tls, code: &str, observed_host_fp: &str) -> Result<()> {
+async fn pair_exchange(shared: &Shared, stream: &mut Tls, code: &str, observed_host_fp: &str, first: Message) -> Result<()> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    let Message::PairSpake { spake: host_spake_b64, fingerprint: claimed, .. } = next_text(stream).await? else {
+    let Message::PairSpake { spake: host_spake_b64, fingerprint: claimed, .. } = first else {
         return Err(anyhow!("expected pair.spake"));
     };
     if claimed != observed_host_fp {
@@ -618,8 +715,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         send_msg(&mut wr, &Message::error("busy", "another host is controlling this device", true)).await.ok();
         return Ok(());
     }
-    let actions = shared.guard_event(Event::HostLinkRestored);
-    shared.run_actions(actions);
+    shared.watch.lock().unwrap().link_restored();
 
     // The reader runs on its own so the select below only waits on cancel-safe channels.
     let (in_tx, mut in_rx) = mpsc::unbounded_channel::<io::Result<Option<(Frame, u64)>>>();
@@ -652,8 +748,6 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         name: shared.device.name.clone(),
         os: std::env::consts::OS.into(),
         agent_version: env!("CARGO_PKG_VERSION").into(),
-        wired: shared.wired_status(),
-        shaping: shared.shaping_status(),
         helper_connected: shared.helper_connected(),
         session_id: shared.session_id(),
         clock_us: shared.clock.now_us(),
@@ -713,8 +807,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         drop(c);
         // A silent link was lost when it went quiet, not when we noticed.
         let lost_at = if silent { last_rx_ms } else { shared.now_ms() };
-        let actions = shared.guard_event(Event::HostLinkLost { now_ms: lost_at });
-        shared.run_actions(actions);
+        shared.watch.lock().unwrap().link_lost(lost_at);
     }
     result
 }
@@ -737,7 +830,7 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
     match msg {
         Message::ClockPing { id, t1 } => vec![Message::ClockPong { id, t1, t2, t3: shared.clock.now_us() }],
         Message::ClockPong { .. } => vec![],
-        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension, profile } => start_session(shared, session_id, screen, camera, mic, fps, max_dimension, profile),
+        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension } => start_session(shared, session_id, screen, camera, mic, fps, max_dimension),
         Message::SessionStop { session_id } => {
             if shared.session_id().as_deref() == Some(session_id.as_str()) {
                 // end_session already tells the host (session.stopped) through the control channel.
@@ -747,8 +840,6 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
                 vec![Message::error("no_session", "that session is not running", false)]
             }
         }
-        Message::ProfileSet { profile } => set_profile(shared, Some(profile)),
-        Message::ProfileClear {} => set_profile(shared, None),
         Message::ControlStart { .. } | Message::ControlEnd { .. } | Message::TalkOn {} | Message::TalkOff {} => forward_to_helper(shared, msg),
         m if m.is_helper_bound() => forward_to_helper(shared, m),
         _ => vec![Message::error("unknown_type", "this message is not accepted from a host", false)],
@@ -774,7 +865,6 @@ fn start_session(
     mic: bool,
     fps: Option<u32>,
     max_dimension: Option<u32>,
-    profile: Option<crate::shaping::ProfileSpec>,
 ) -> Vec<Message> {
     let host_fp = match shared.control.lock().unwrap().as_ref() {
         Some(c) => c.fp.clone(),
@@ -786,15 +876,6 @@ fn start_session(
         }
         return vec![Message::error("session_active", "another session is running on this device", false)];
     }
-    let wired = shared.wired_status();
-    if !wired.ok {
-        return vec![Message::error("wired_link_missing", "the wired lab link is down; results from this device would not be valid", false)];
-    }
-    let resolved = match profile.as_ref().map(|p| p.resolve()) {
-        Some(Err(e)) => return vec![Message::error("bad_profile", &e, false)],
-        Some(Ok(p)) => Some(p),
-        None => None,
-    };
     if !shared.helper_connected() {
         return vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)];
     }
@@ -810,57 +891,11 @@ fn start_session(
     }
     streams.push(StreamKind::Talk);
 
-    let actions = shared.guard_event(Event::SessionStarted);
-    shared.run_actions(actions);
+    shared.watch.lock().unwrap().session_started();
     *shared.session.lock().unwrap() = Some(Session { id: id.clone(), host_fp, streams: streams.clone() });
     shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension));
 
-    let mut out = vec![Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() }];
-    if let Some(p) = resolved {
-        out.extend(apply_requested_profile(shared, Some(p)));
-    }
-    out
-}
-
-fn set_profile(shared: &Arc<Shared>, spec: Option<crate::shaping::ProfileSpec>) -> Vec<Message> {
-    match spec {
-        None => apply_requested_profile(shared, None),
-        Some(spec) => match spec.resolve() {
-            Ok(p) => apply_requested_profile(shared, Some(p)),
-            Err(e) => vec![Message::error("bad_profile", &e, false)],
-        },
-    }
-}
-
-fn apply_requested_profile(shared: &Arc<Shared>, profile: Option<crate::shaping::Profile>) -> Vec<Message> {
-    let iface = shared.shaping_status().interface;
-    match profile {
-        None => {
-            let actions = shared.guard_event(Event::ProfileCleared);
-            shared.run_actions(actions);
-            let dry = shared.shaper.lock().unwrap().dry_run();
-            vec![Message::ProfileConfirmed { profile: None, interface: iface, applied: !dry, dry_run: dry, note: Some("network rules cleared".into()) }]
-        }
-        Some(p) => {
-            if !shared.shaping_status().available {
-                return vec![Message::error("shaping_unavailable", "this device has no Wi-Fi interface configured for shaping", false)];
-            }
-            let actions = shared.guard_event(Event::ProfileRequested(p));
-            let Some(Action::ApplyProfile(p)) = actions.into_iter().next() else {
-                return vec![Message::error("no_session", "start a session before setting a profile", false)];
-            };
-            match shared.apply_profile(&p) {
-                Ok(a) => vec![Message::ProfileConfirmed {
-                    profile: Some(a.profile),
-                    interface: Some(a.interface),
-                    applied: !a.dry_run,
-                    dry_run: a.dry_run,
-                    note: a.dry_run.then(|| "dry run: rules were printed, not applied".to_string()),
-                }],
-                Err(e) => vec![Message::error("shaping_failed", &e.to_string(), false)],
-            }
-        }
-    }
+    vec![Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() }]
 }
 
 // ---- media out, talk in ----
@@ -1124,8 +1159,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
     let ok = |d: serde_json::Value| AdminReply { ok: true, error: None, data: Some(d) };
     match req.cmd.as_str() {
         "pair.open" => {
-            let code = pairing::generate_code(&mut rand::thread_rng());
-            shared.pairing.lock().unwrap().open(shared.now_ms(), code.clone());
+            let code = shared.open_admin_window();
             ok(serde_json::json!({ "code": code, "expires_in_s": pairing::WINDOW_MS / 1000, "device_id": shared.device.device_id, "name": shared.device.name }))
         }
         "status" => {
@@ -1135,7 +1169,6 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 (p.is_open(now), p.remaining_ms(now) / 1000)
             };
             let peers: Vec<_> = shared.trust.lock().unwrap().peers().iter().map(|p| serde_json::json!({"name": p.name, "id": p.id, "fingerprint": p.fingerprint})).collect();
-            let active = shared.shaper.lock().unwrap().active().map(|p| p.name.clone());
             ok(serde_json::json!({
                 "device_id": shared.device.device_id,
                 "name": shared.device.name,
@@ -1144,8 +1177,6 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "helper_connected": shared.helper_connected(),
                 "host_connected": shared.control.lock().unwrap().is_some(),
                 "session": shared.session_id(),
-                "wired": shared.wired_status(),
-                "shaping": { "interface": shared.shaping_status().interface, "active_profile": active, "dry_run": shared.shaper.lock().unwrap().dry_run() },
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,
             }))
@@ -1157,15 +1188,11 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
             }
             None => fail("host is required"),
         },
-        "profile.clear" => {
-            shared.clear_rules();
-            ok(serde_json::json!({ "cleared": true }))
-        }
         _ => fail("unknown command"),
     }
 }
 
-/// `labagent pair|status|unpair|profile clear` call this: one line out, one line back.
+/// `grlab pair|status|unpair` call this: one line out, one line back.
 pub async fn admin_request(socket: &std::path::Path, cmd: &str, host: Option<&str>) -> Result<AdminReply> {
     let mut s = tokio::net::UnixStream::connect(socket).await.map_err(|e| anyhow!("cannot reach the agent at {} ({e}). Is it running?", socket.display()))?;
     let req = serde_json::json!({ "cmd": cmd, "host": host });
@@ -1173,4 +1200,39 @@ pub async fn admin_request(socket: &std::path::Path, cmd: &str, host: Option<&st
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).await?;
     Ok(serde_json::from_str(&line)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ten_seconds_of_link_loss_ends_the_session_once() {
+        let mut w = LinkWatch::default();
+        w.session_started();
+        w.link_lost(5_000);
+        assert!(!w.tick(14_999));
+        assert!(w.tick(15_000));
+        assert!(!w.tick(99_000), "only once");
+    }
+
+    #[test]
+    fn a_host_that_comes_back_in_time_keeps_the_session() {
+        let mut w = LinkWatch::default();
+        w.session_started();
+        w.link_lost(0);
+        w.link_restored();
+        assert!(!w.tick(60_000));
+    }
+
+    #[test]
+    fn a_second_loss_report_does_not_restart_the_clock_and_loss_outside_a_session_does_nothing() {
+        let mut w = LinkWatch::default();
+        w.link_lost(0);
+        assert!(!w.tick(50_000));
+        w.session_started();
+        w.link_lost(0);
+        w.link_lost(9_000);
+        assert!(w.tick(10_000));
+    }
 }

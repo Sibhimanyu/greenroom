@@ -1,9 +1,9 @@
-//! Bonjour: advertise `_greenroomlab._tcp` on the wired interface only. The TXT record holds an
+//! Bonjour: advertise `_greenroomlab._tcp` on the normal network (every interface, with its addresses kept up to date). The TXT record holds an
 //! opaque device id and a display name, nothing else (no OS, no user, no addresses beyond the
 //! A record the protocol needs). The host name is derived from the id, never from the machine's name.
 
 use anyhow::Result;
-use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
+use mdns_sd::{ServiceDaemon, ServiceInfo};
 
 use crate::config::SERVICE_TYPE;
 use crate::protocol::PROTOCOL_VERSION;
@@ -18,10 +18,10 @@ pub struct Advert {
 impl Advert {
     /// The service instance name: opaque.
     pub fn instance(&self) -> String {
-        format!("labagent-{}", &self.device_id[..self.device_id.len().min(8)])
+        format!("grlab-{}", &self.device_id[..self.device_id.len().min(8)])
     }
 
-    /// `labagent-1a2b3c4d.local.`
+    /// `grlab-1a2b3c4d.local.`
     pub fn host_name(&self) -> String {
         format!("{}.local.", self.instance())
     }
@@ -49,15 +49,12 @@ impl Drop for Advertisement {
     }
 }
 
-/// Starts advertising. `interface` is the wired interface name and `ip` its address; mDNS is
-/// switched off on every other interface so the advert never leaves the lab network.
-pub fn advertise(advert: &Advert, interface: &str, ip: std::net::Ipv4Addr) -> Result<Advertisement> {
+/// Starts advertising on every interface; the A records follow the Mac's addresses (Wi-Fi roaming, a new network).
+pub fn advertise(advert: &Advert) -> Result<Advertisement> {
     let daemon = ServiceDaemon::new()?;
-    daemon.disable_interface(IfKind::All)?;
-    daemon.enable_interface(IfKind::Name(interface.to_string()))?;
     let txt = advert.txt();
     let props: Vec<(&str, &str)> = txt.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let info = ServiceInfo::new(SERVICE_TYPE, &advert.instance(), &advert.host_name(), std::net::IpAddr::V4(ip), advert.port, &props[..])?;
+    let info = ServiceInfo::new(SERVICE_TYPE, &advert.instance(), &advert.host_name(), "", advert.port, &props[..])?.enable_addr_auto();
     let fullname = info.get_fullname().to_string();
     daemon.register(info)?;
     Ok(Advertisement { daemon, fullname })
@@ -80,8 +77,8 @@ mod tests {
     #[test]
     fn names_are_derived_from_the_opaque_id_not_the_machine() {
         let a = advert();
-        assert_eq!(a.instance(), "labagent-01234567");
-        assert_eq!(a.host_name(), "labagent-01234567.local.");
+        assert_eq!(a.instance(), "grlab-01234567");
+        assert_eq!(a.host_name(), "grlab-01234567.local.");
         assert_eq!(crate::config::SERVICE_TYPE, "_greenroomlab._tcp.local.");
     }
 

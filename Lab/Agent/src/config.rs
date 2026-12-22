@@ -41,14 +41,11 @@ impl StateDir {
     pub fn device_file(&self) -> PathBuf {
         self.root.join("device.json")
     }
-    pub fn shaping_state_file(&self) -> PathBuf {
-        self.root.join("shaping-state.json")
-    }
     /// Where the session helper connects.
     pub fn helper_socket(&self) -> PathBuf {
         self.root.join("helper.sock")
     }
-    /// Where `labagent pair|status|unpair|profile` talk to the running agent.
+    /// Where `grlab pair|status|unpair` talk to the running agent.
     pub fn admin_socket(&self) -> PathBuf {
         self.root.join("admin.sock")
     }

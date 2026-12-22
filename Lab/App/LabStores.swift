@@ -19,7 +19,8 @@ struct LabDeviceStore {
     func load() -> [LabPairedDevice] {
         guard let data = try? Data(contentsOf: fileURL),
               let devices = try? JSONDecoder().decode([LabPairedDevice].self, from: data) else { return [] }
-        return devices
+        // Older builds could list a built-in "This Mac (demo)" device (ids start "lab-demo-"); it is gone, so forget it.
+        return devices.filter { !$0.id.hasPrefix("lab-demo-") }
     }
 
     @discardableResult

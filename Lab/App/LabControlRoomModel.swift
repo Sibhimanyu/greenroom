@@ -72,7 +72,6 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
 @MainActor
 final class LabTile: ObservableObject, Identifiable {
     let device: LabSessionDevice
-    let kind: LabDeviceKind
     /// The device's name in file names.
     let folderName: String
     let screenPort = LabPicturePort()
@@ -94,10 +93,6 @@ final class LabTile: ObservableObject, Identifiable {
     @Published var level = 0.0
     @Published var muted: Bool
     @Published var talking = false
-    /// What the observer set (a preset or a custom profile); `confirmed` is what the device says is really in effect.
-    @Published var choice: LabProfileChoice
-    @Published var confirmed: NetworkProfileValues?
-    @Published var applying = false
     /// Take control: asked for and waiting for the device (R39), then granted.
     @Published var controlPending = false
     @Published var inControl = false
@@ -105,12 +100,10 @@ final class LabTile: ObservableObject, Identifiable {
     /// The pen toolbar is showing and a tool is picked.
     @Published var drawing = false
 
-    init(device: LabSessionDevice, kind: LabDeviceKind, folderName: String) {
+    init(device: LabSessionDevice, folderName: String) {
         self.device = device
-        self.kind = kind
         self.folderName = folderName
-        self.muted = LabAudioRules.startsMuted(kind: kind)
-        self.choice = .preset(device.profile)
+        self.muted = false
     }
 
     var isConnected: Bool { link == .connected }
@@ -163,8 +156,7 @@ final class LabControlRoomModel: ObservableObject {
         self.hub = hub
         let names = LabTakeFiles.folderNames(for: file.devices.map(\.name))
         self.tiles = zip(file.devices, names).map { device, folderName in
-            let kind = hub.paired.first { $0.id == device.id }?.kind ?? .agent
-            return LabTile(device: device, kind: kind, folderName: folderName)
+            LabTile(device: device, folderName: folderName)
         }
         router.onSignal = { [weak self] signal, device in self?.handle(signal, device: device) }
         for tile in tiles {
@@ -215,13 +207,12 @@ final class LabControlRoomModel: ObservableObject {
         for tile in tiles {
             let status = hub.statuses[tile.id]
             let word = LabDeviceRules.link(for: status)
-            // A real agent is linked by us: found on the network (Ready) is enough to open the link. The demo device is linked by its own state.
-            let wants = word == .connected || (word == .ready && tile.kind == .agent)
+            // An agent is linked by us: found on the network (Ready) is enough to open the link.
+            let wants = word == .connected || word == .ready
             if wants, !connected.contains(tile.id), let conn = connection(of: tile) {
                 connected.insert(tile.id)
                 conn.connect(sink: router)
                 conn.send(.sessionStart(name: file.name))
-                conn.send(.networkProfile(tile.choice))
                 if state.isRunning { log(LabEventRules.device(connected: true, reason: "link opened", at: nowMs(), device: tile.id)) }
             } else if !wants, connected.contains(tile.id) {
                 connected.remove(tile.id)
@@ -247,12 +238,6 @@ final class LabControlRoomModel: ObservableObject {
             endControl(on: tile, sendToDevice: false)
             if state.isRunning { log(LabEventRules.device(connected: false, reason: reason, at: nowMs(), device: device)) }
         case .problem(let text): tile.problem = text
-        case .profileApplied(let values, let note):
-            tile.applying = false
-            tile.confirmed = values
-            if let note { notice = note }
-            // R38: the log carries what the device confirmed, not what was asked for.
-            if state.isRunning, values != nil { log(LabEventRules.network(choice: tile.choice, confirmed: values, at: nowMs(), device: device)) }
         case .source(let name, let connected, let detail):
             if connected {
                 if tile.problem != nil, name == "screen" || name == "helper" { tile.problem = nil }
@@ -344,10 +329,9 @@ final class LabControlRoomModel: ObservableObject {
         router.recorder = recorder
         stayAwake.begin()
         state = .recording
-        // What is true at the start, so a reader of the log never has to look back: who is there, their network, the marks on screen.
+        // What is true at the start, so a reader of the log never has to look back: who is there, the marks on screen.
         for tile in recording {
             log(LabEventRules.device(connected: true, reason: "start of take", at: 0, device: tile.id))
-            log(LabEventRules.network(choice: tile.choice, confirmed: tile.confirmed, at: 0, device: tile.id))
             if !tile.markState.marks.isEmpty { log(LabEventRules.markErase(at: 0, device: tile.id, remaining: tile.markState.marks)) }
         }
         reloadTakes()
@@ -484,18 +468,6 @@ final class LabControlRoomModel: ObservableObject {
     func setMuted(_ muted: Bool, on tile: LabTile) {
         tile.muted = muted
         router.monitor.setMuted(muted, device: tile.id)
-    }
-
-    /// R38: sends the profile; the tile shows "Applying" until the device says what is really in effect.
-    func setProfile(_ preset: LabNetworkPreset, on tile: LabTile) { setProfile(.preset(preset), on: tile) }
-
-    func setProfile(_ choice: LabProfileChoice, on tile: LabTile) {
-        guard choice != tile.choice || tile.confirmed == nil else { return }
-        tile.choice = choice
-        tile.applying = true
-        tile.confirmed = nil
-        connection(of: tile)?.send(.networkProfile(choice))
-        if !tile.isConnected { tile.applying = false }
     }
 
     /// R39: asks the device for control; it answers `.controlStarted` (then `inControl`) or `.controlDenied`.

@@ -188,13 +188,12 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Greenroom Lab
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
-        INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab shows the camera of a lab device and, in the demo device, this Mac's own camera.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab records the tester's voice and lets the control room talk back.
         INFOPLIST_FILE: App/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/App/LabBridging-Header.h"
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Agent/pairing-ffi/include"
         OTHER_LDFLAGS: "$(SRCROOT)/Agent/target/universal/liblabpairing.a"
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Greenroom Lab finds and talks to lab devices on the lab network.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Greenroom Lab finds and talks to lab devices on your network.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: App/Lab.entitlements
@@ -209,7 +208,6 @@ targets:
       # Pure Lab rules (the tests' subjects), compiled directly.
       - path: App/LabIdentity.swift
       - path: App/LabPairingRules.swift
-      - path: App/NetworkProfileRules.swift
       - path: App/LabDeviceRules.swift
       - path: App/LabSessionRules.swift
       - path: App/LabStores.swift

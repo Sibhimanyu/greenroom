@@ -26,13 +26,7 @@ final class LabNetRulesTests: XCTestCase {
     func testErrorWordsNameTheDeviceAndSayWhatToDo() {
         XCTAssertTrue(LabAgentWords.error(code: "unpaired", message: "", name: "Lab Mac 1").contains("pair it again"))
         XCTAssertTrue(LabAgentWords.error(code: "busy", message: "", name: "Lab Mac 1").contains("Another control room"))
-        XCTAssertTrue(LabAgentWords.error(code: "wired_link_missing", message: "", name: "Lab Mac 1").contains("Ethernet"))
-        XCTAssertTrue(LabAgentWords.error(code: "bad_profile", message: "delay too big", name: "X").contains("delay too big"))
         XCTAssertTrue(LabAgentWords.error(code: "never_heard_of_it", message: "", name: "X").contains("never_heard_of_it"))
-    }
-
-    func testAWiredLinkDownRefusesBecauseResultsWouldNotBeValid() {
-        XCTAssertTrue(LabAgentWords.wiredDown(name: "Lab Mac 1").contains("would not be valid"))
     }
 
     func testLostSourcesSayWhichPermission() {
@@ -144,21 +138,6 @@ final class LabNetRulesTests: XCTestCase {
         XCTAssertFalse(LabReconnectRules.shouldRetry(afterErrorCode: "version"))
         XCTAssertTrue(LabReconnectRules.shouldRetry(afterErrorCode: "silent"))
         XCTAssertTrue(LabReconnectRules.shouldRetry(afterErrorCode: "busy"))
-    }
-
-    // MARK: Interfaces
-
-    func testTheLabInterfaceIsTheFirstWiredEthernetUnlessTheSavedOneIsThere() {
-        let en0 = LabInterfaceInfo(name: "en0", kind: .wifi), en5 = LabInterfaceInfo(name: "en5", kind: .wired)
-        let en10 = LabInterfaceInfo(name: "en10", kind: .wired), lo = LabInterfaceInfo(name: "lo0", kind: .loopback)
-        XCTAssertEqual(LabInterfaceRules.pick(saved: nil, available: [en0, en10, en5], allowLoopback: false), en5, "en5 sorts before en10")
-        XCTAssertEqual(LabInterfaceRules.pick(saved: "en10", available: [en0, en10, en5], allowLoopback: false), en10)
-        XCTAssertEqual(LabInterfaceRules.pick(saved: "en7", available: [en0, en5], allowLoopback: false), en5, "a saved interface that is gone falls back")
-        XCTAssertNil(LabInterfaceRules.pick(saved: nil, available: [en0, lo], allowLoopback: false), "Wi-Fi is never the lab network by default, loopback only in DEBUG")
-        XCTAssertEqual(LabInterfaceRules.pick(saved: nil, available: [en0, lo], allowLoopback: true), lo)
-        XCTAssertNil(LabInterfaceRules.pick(saved: "lo0", available: [lo], allowLoopback: false))
-        XCTAssertTrue(LabInterfaceRules.sentence(picked: nil).contains("No wired network"))
-        XCTAssertEqual(LabInterfaceRules.sentence(picked: en5), "Lab network: en5 \u{00B7} Ethernet")
     }
 
     // MARK: Discovery

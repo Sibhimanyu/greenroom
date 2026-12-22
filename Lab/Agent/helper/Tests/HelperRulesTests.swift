@@ -270,3 +270,46 @@ final class HelperMediaRulesTests: XCTestCase {
         XCTAssertTrue(R.needsEchoCancellation(transport: R.fourCC("zzzz"), dataSource: nil), "unknown: cancel")
     }
 }
+
+final class HelperPairingCardRulesTests: XCTestCase {
+    func testWordsGroupingAndCountdown() {
+        XCTAssertEqual(PairingCardRules.title(hostName: "Control room A"), "Pairing with Control room A")
+        XCTAssertEqual(PairingCardRules.title(hostName: "  \n "), "Pairing with the control room")
+        XCTAssertEqual(PairingCardRules.cleanHostName("A\u{7}B\nC"), "ABC", "control characters never reach the screen")
+        XCTAssertEqual(PairingCardRules.cleanHostName(String(repeating: "x", count: 200)).count, 60)
+        XCTAssertEqual(PairingCardRules.groupedCode("004217"), "004 217")
+        XCTAssertEqual(PairingCardRules.groupedCode("12345"), "12345")
+        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: 299), "4:59")
+        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: 60), "1:00")
+        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: -3), "0:00")
+        XCTAssertEqual(PairingCardRules.countdownLine(secondsLeft: 5), "Expires in 0:05")
+    }
+
+    func testSecondsLeftRoundsUpAndExpiryIsZero() {
+        let now = Date()
+        XCTAssertEqual(PairingCardRules.secondsLeft(expiresAt: now.addingTimeInterval(299.2), now: now), 300)
+        XCTAssertEqual(PairingCardRules.secondsLeft(expiresAt: now.addingTimeInterval(-1), now: now), 0)
+        XCTAssertTrue(PairingCardRules.isExpired(PairingCard(code: "1", hostName: "", expiresAt: now), now: now))
+        XCTAssertFalse(PairingCardRules.isExpired(PairingCard(code: "1", hostName: "", expiresAt: now.addingTimeInterval(1)), now: now))
+    }
+
+    func testTheCardIsCentredAndSizedForTheDisplay() {
+        for display in [CGSize(width: 1440, height: 900), CGSize(width: 1280, height: 800), CGSize(width: 2560, height: 1440), CGSize(width: 600, height: 400)] {
+            let f = PairingCardRules.cardFrame(display: display)
+            XCTAssertEqual(f.midX, display.width / 2, accuracy: 1, "\(display)")
+            XCTAssertEqual(f.midY, display.height / 2, accuracy: 1, "\(display)")
+            XCTAssertLessThanOrEqual(f.width, display.width - 24 * 2 + 0.5, "inside the display with a margin: \(display)")
+            XCTAssertGreaterThan(f.height, 0)
+        }
+        XCTAssertEqual(PairingCardRules.cardSize(display: CGSize(width: 1440, height: 900)).width, 432, "30 % of the width")
+        XCTAssertEqual(PairingCardRules.cardSize(display: CGSize(width: 800, height: 600)).width, 420, "never narrower than 420")
+        XCTAssertEqual(PairingCardRules.cardSize(display: CGSize(width: 5120, height: 2880)).width, 640, "never wider than 640")
+    }
+
+    func testTheCodeIsTheLargestThingOnTheCard() {
+        for w in [420.0, 432, 640] {
+            XCTAssertGreaterThan(PairingCardRules.codeFontSize(cardWidth: w), PairingCardRules.titleFontSize(cardWidth: w) * 2)
+            XCTAssertGreaterThan(PairingCardRules.titleFontSize(cardWidth: w), PairingCardRules.smallFontSize(cardWidth: w))
+        }
+    }
+}

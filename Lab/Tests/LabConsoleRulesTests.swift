@@ -64,7 +64,6 @@ final class LabConsoleRulesTests: XCTestCase {
         XCTAssertEqual(LabAudioRules.meter(db: -80), 0)
         XCTAssertEqual(LabAudioRules.meter(db: -30), 0.5, accuracy: 0.001)
         XCTAssertEqual(LabAudioRules.meter(db: 6), 1)
-        XCTAssertTrue(LabAudioRules.startsMuted(kind: .demo))
         XCTAssertEqual(LabAudioRules.monitorGain(muted: true), 0)
         XCTAssertEqual(LabAudioRules.monitorGain(muted: false), 1)
     }

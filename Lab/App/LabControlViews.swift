@@ -1,14 +1,12 @@
 //
 //  LabControlViews.swift
 //
-//  Two small views of M5 and M7 (docs/specs/lab.md R38, R39):
+//  One small view of M7 (docs/specs/lab.md R39):
 //
 //   - `LabControlCapture`: while a tile is in control, this sits exactly over the tester's picture and turns the mouse and the
 //     keyboard into `LabControlInput` in 0 to 1 device coordinates (`LabControlInputRules`, the key names are the session
 //     helper's own `HelperKeys`). Esc gives control back; Shift-Esc sends an Escape to the device. Menu shortcuts (Command-key
 //     equivalents) go to the device too, except Quit, Close, Minimise and Hide, so the observer is never locked in.
-//   - `LabCustomProfileSheet`: the editor for a custom network profile, checked against the agent's limits (`LabCustomProfile`)
-//     before it is sent. Look: DESIGN.md, the same sheet shape as "Pair a device".
 //
 import AppKit
 import SwiftUI
@@ -101,59 +99,5 @@ final class LabControlCaptureView: NSView {
         if mods == ["command"], let c = event.charactersIgnoringModifiers?.lowercased(), ["q", "w", "m", "h"].contains(c) { return false }
         key(event, down: true)
         return true
-    }
-}
-
-struct LabCustomProfileSheet: View {
-    @State private var draft: LabCustomProfile
-    let deviceName: String
-    let done: (LabCustomProfile?) -> Void
-
-    init(start: LabCustomProfile, deviceName: String, done: @escaping (LabCustomProfile?) -> Void) {
-        _draft = State(initialValue: start)
-        self.deviceName = deviceName
-        self.done = done
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Custom network").font(.system(size: 20, weight: .heavy)).tracking(-0.3)
-            Text("The limits the agent puts on \(deviceName)\u{2019}s Wi-Fi. Delay and jitter apply in each direction, so a 400 ms delay adds about 800 ms to a round trip. 0 for a rate means no limit.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow {
-                    Text("Name")
-                    TextField("Custom", text: $draft.name).textFieldStyle(.greenroom)
-                }
-                numberRow("Download (kbps)", value: $draft.values.downKbps)
-                numberRow("Upload (kbps)", value: $draft.values.upKbps)
-                numberRow("Delay (ms)", value: $draft.values.delayMs)
-                numberRow("Jitter (ms)", value: $draft.values.jitterMs)
-                GridRow {
-                    Text("Loss (%)")
-                    TextField("0", value: $draft.values.lossPercent, format: .number).textFieldStyle(.greenroom)
-                }
-            }
-            if let why = draft.blockReason {
-                Text(why).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
-                Text(draft.values.summary).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
-                Button("Apply") { done(draft) }
-                    .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                    .keyboardShortcut(.defaultAction)
-                    .unavailable(because: draft.blockReason)
-            }
-        }
-        .padding(24).frame(width: 420)
-    }
-
-    private func numberRow(_ title: String, value: Binding<Int>) -> some View {
-        GridRow {
-            Text(title)
-            TextField("0", value: value, format: .number.grouping(.never)).textFieldStyle(.greenroom)
-        }
     }
 }

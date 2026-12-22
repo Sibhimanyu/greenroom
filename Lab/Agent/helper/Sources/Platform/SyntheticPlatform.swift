@@ -110,6 +110,14 @@ private final class SyntheticOverlay: OverlayPresenting {
     let size: CGSize
     var windowID: UInt32 { 4242 }
     init(size: CGSize) { self.size = size }
+    func showPairing(_ card: PairingCard) {
+        // Selftest only: echo the code the helper was asked to draw, so a test can read it (a real helper never prints it).
+        SelftestReport.emit(["event": "pairing.show", "code": card.code, "host_name": card.hostName, "expires_at": Int(card.expiresAt.timeIntervalSince1970),
+                             "title": PairingCardRules.title(hostName: card.hostName), "grouped": PairingCardRules.groupedCode(card.code),
+                             "frame": [Double(PairingCardRules.cardFrame(display: size).origin.x), Double(PairingCardRules.cardFrame(display: size).origin.y),
+                                       Double(PairingCardRules.cardSize(display: size).width), Double(PairingCardRules.cardSize(display: size).height)]])
+    }
+    func hidePairing() { SelftestReport.emit(["event": "pairing.hide"]) }
     func show() { SelftestReport.emit(["event": "overlay.show"]) }
     func hide() { SelftestReport.emit(["event": "overlay.hide"]) }
     func update(_ board: MarkBoard) {

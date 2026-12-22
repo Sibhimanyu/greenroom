@@ -2,9 +2,8 @@
 //  LabNetRules.swift
 //
 //  The decisions of the real agent connection, as pure values (docs/specs/lab.md R34 to R40): fingerprints, the words
-//  for what an agent reports, how strokes become `mark.*` messages, when to reconnect, which interface is the lab's,
-//  what a Bonjour record may say, and how the mouse over a tile becomes 0..1 device input. Foundation, CoreGraphics and
-//  CryptoKit only; tested in Lab/Tests/LabNetRulesTests.swift.
+//  for what an agent reports, how strokes become `mark.*` messages, when to reconnect, what a Bonjour record may say, how the
+//  pairing words read, and how the mouse over a tile becomes 0..1 device input. Foundation, CoreGraphics and CryptoKit only; tested in Lab/Tests/LabNetRulesTests.swift.
 //
 import CoreGraphics
 import CryptoKit
@@ -42,21 +41,12 @@ enum LabAgentWords {
         case "replaced": return "Another window of Greenroom Lab took over \(name)."
         case "silent": return "The link to \(name) went quiet and was closed."
         case "version": return "\(name) runs a different version of the lab protocol. Update Greenroom Lab or the agent."
-        case "wired_link_missing": return wiredDown(name: name)
         case "helper_unavailable": return "\(name) has no one logged in, or its session helper is not running."
         case "session_active": return "\(name) is already running another session."
         case "no_session": return "\(name) has no session running."
-        case "bad_profile": return "\(name) refused that network profile: \(message)"
-        case "shaping_unavailable": return "\(name) has no Wi-Fi interface set up for network profiles."
-        case "shaping_failed": return "\(name) could not change its network: \(message)"
         case "invalid", "bad_message", "unknown_type": return "\(name) did not understand a message: \(message)"
         default: return message.isEmpty ? "\(name) reported a problem (\(code))." : "\(name): \(message)"
         }
-    }
-
-    /// R25: a session on a device whose wired link is down would measure the wrong network.
-    static func wiredDown(name: String) -> String {
-        "\(name) has no wired lab connection, so no session starts on it: its results would not be valid. Plug in its Ethernet cable."
     }
 
     /// A capture source the agent lost (`device.lost`), for the tile.
@@ -88,7 +78,7 @@ enum LabAgentWords {
 // MARK: Pair results
 
 enum LabPairFailure: Error, Equatable {
-    /// The agent refused: `wrong_code`, `window_closed`, `expired`, `busy`, `protocol`.
+    /// The agent refused: `wrong_code`, `window_closed`, `expired`, `busy`, `protocol`; to `pair.request`: `no_display`, `busy`, `rate_limited`.
     case refused(reason: String, triesLeft: Int)
     case unreachable
     /// The agent answered with a certificate it did not claim, or a confirmation that did not verify (a man in the middle).
@@ -224,41 +214,6 @@ enum LabReconnectRules {
     }
 }
 
-// MARK: Interfaces
-
-struct LabInterfaceInfo: Equatable, Identifiable {
-    enum Kind: String, Equatable { case wired, wifi, loopback, other }
-    var name: String
-    var kind: Kind
-    var id: String { name }
-
-    var label: String {
-        switch kind {
-        case .wired: return "\(name) \u{00B7} Ethernet"
-        case .wifi: return "\(name) \u{00B7} Wi-Fi"
-        case .loopback: return "\(name) \u{00B7} this Mac only"
-        case .other: return name
-        }
-    }
-}
-
-enum LabInterfaceRules {
-    /// The interface the lab network is on: the one the person chose if it is still there, else the first wired Ethernet
-    /// (by name), else (DEBUG) loopback. Wi-Fi is never chosen for the person: the lab link must not be the tested one.
-    static func pick(saved: String?, available: [LabInterfaceInfo], allowLoopback: Bool) -> LabInterfaceInfo? {
-        let usable = available.filter { $0.kind == .wired || $0.kind == .other || $0.kind == .wifi || (allowLoopback && $0.kind == .loopback) }
-        if let saved, let hit = usable.first(where: { $0.name == saved }) { return hit }
-        if let wired = available.filter({ $0.kind == .wired }).sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }).first { return wired }
-        return allowLoopback ? available.first { $0.kind == .loopback } : nil
-    }
-
-    /// What the Devices screen says about the choice.
-    static func sentence(picked: LabInterfaceInfo?) -> String {
-        guard let picked else { return "No wired network found. Plug the Mac into the lab network or choose an interface." }
-        return "Lab network: \(picked.label)"
-    }
-}
-
 // MARK: Discovery
 
 struct LabDiscoveredDevice: Equatable, Identifiable {
@@ -287,17 +242,37 @@ enum LabPairWords {
         case "window_closed": return .windowClosed
         case "expired": return .windowExpired
         case "busy": return .busy
-        default: return .failed("The device ended pairing (\(reason)). Ask for a new code on the device.")
+        default: return .failed("The device ended pairing (\(reason)). Press Pair for the device again.")
+        }
+    }
+
+    /// The agent's answer to `pair.request`: `pair.waiting` (a code is on its screen) or `pair.failed` with a reason.
+    static func requestOutcome(reason: String) -> LabPairingRules.RequestOutcome {
+        switch reason {
+        case "no_display": return .noDisplay
+        case "busy": return .busy
+        case "rate_limited": return .rateLimited
+        default: return .failed("The device would not show a code (\(reason)). Try again in a moment.")
+        }
+    }
+
+    /// A request that never got an answer.
+    static func requestOutcome(_ failure: LabPairFailure) -> LabPairingRules.RequestOutcome {
+        switch failure {
+        case .refused(let reason, _): return requestOutcome(reason: reason)
+        case .unreachable: return .failed("The device could not be reached on the network.")
+        case .timedOut: return .failed("The device did not answer in time. Try again.")
+        case .notTrusted, .dropped, .internalError: return .failed("The connection to the device failed. Try again.")
         }
     }
 
     static func verdict(_ failure: LabPairFailure) -> LabPairingRules.Verdict {
         switch failure {
         case .refused(let reason, let left): return verdict(reason: reason, triesLeft: left)
-        case .unreachable: return .failed("The device could not be reached on the lab network.")
-        case .notTrusted: return .failed("The device did not prove it has the code, so nothing was saved. Try again, and check you are on the lab network.")
-        case .timedOut: return .failed("The device did not answer in time. Run the pair command again and retry.")
-        case .dropped: return .failed("The connection to the device dropped. Run the pair command again and retry.")
+        case .unreachable: return .failed("The device could not be reached on the network.")
+        case .notTrusted: return .failed("The device did not prove it has the code, so nothing was saved. Try again, and check you are on the same Wi-Fi network.")
+        case .timedOut: return .failed("The device did not answer in time. Press Pair on the device again and retry.")
+        case .dropped: return .failed("The connection to the device dropped. Press Pair on the device again and retry.")
         case .internalError(let why): return .failed("Pairing could not run: \(why)")
         }
     }
@@ -339,7 +314,7 @@ enum LabControlInputRules {
 // MARK: Reading what the tester did
 
 enum LabInputWords {
-    /// The key as the sidecar shows it ("\u{2318}A", "\u{21A9}"): modifier symbols, then the key. Same look as `FakeAgent`'s.
+    /// The key as the sidecar shows it ("\u{2318}A", "\u{21A9}"): modifier symbols, then the key. 
     static func keyDisplay(key: String, modifiers: [String]) -> String {
         var parts = ""
         if modifiers.contains("control") { parts += "\u{2303}" }

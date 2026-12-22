@@ -15,25 +15,24 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 |---|---|
 | `GreenroomLabApp.swift` | `@main`, one window |
 | `LabRootView.swift` | sidebar (Devices, Sessions), shared page header, list box, link chip |
-| `LabDevicesView.swift`, `LabPairSheet.swift` | Devices screen, "Pair a device" code sheet |
+| `LabDevicesView.swift`, `LabPairSheet.swift` | Devices screen (paired devices; found-but-unpaired devices each with a Pair button), the Pair sheet (asks for a code, then "Type the code shown on <device>'s screen") |
 | `LabSessionsView.swift`, `LabSessionSetupSheet.swift` | Sessions list, New session sheet |
 | `ControlRoomView.swift`, `LabTileView.swift` | control room: top bar, grid or focus, notes bar; one device tile |
-| `LabControlRoomModel.swift` | the console's state: take lifecycle, tasks, notes, talk, mute, profile, marks, storage; `LabMediaRouter` is the sink agents write into |
+| `LabControlRoomModel.swift` | the console's state: take lifecycle, tasks, notes, talk, mute, marks, storage; `LabMediaRouter` is the sink agents write into |
 | `LabRecorder.swift`, `LabClock.swift` | one take's writers (layers per device, voices, events, marker, disk watchdog) on the host take clock |
 | `LabCrashRecovery.swift` | launch-time recovery of Lab's own folder |
-| `LabAgentConnection.swift` | `LabAgent` and `LabAgentConnection` protocols (fake and real), `LabAgentFeed`, `LabTalkEncoder`, `LabHostCommand`, `LabControlInput` |
-| `LabMacCapture.swift` | screen, camera and mic capture for the fake agent |
+| `LabAgentConnection.swift` | `LabAgent` and `LabAgentConnection` protocols, `LabAgentFeed`, `LabTalkEncoder`, `LabHostCommand`, `LabControlInput` |
+| `LabMicCapture.swift` | the microphone for talk-back |
 | `LabAudioIO.swift`, `LabPictureView.swift` | monitor mix (per-device mute), talk mic; picture port for frames |
 | `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
 | `LabSessionPage.swift`, `LabPlayerView.swift`, `LabPlayerModel.swift`, `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
 | `LabModel.swift`, `LabDeviceHub.swift` | window state; every agent, paired devices, pairing |
-| `FakeAgent.swift` | the in-host demo agent behind the `LabAgent` protocol |
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
-| `LabPairingRules.swift`, `LabDeviceRules.swift`, `NetworkProfileRules.swift`, `LabSessionRules.swift` | pure decisions, tested in `Lab/Tests/` |
+| `LabPairingRules.swift`, `LabDeviceRules.swift`, `LabSessionRules.swift` | pure decisions, tested in `Lab/Tests/` |
 | `Net/` | M4 real agents: see "Net" below |
-| `LabControlViews.swift` | take-control capture view (mouse, scroll, keys over a tile), custom network profile sheet |
+| `LabControlViews.swift` | take-control capture view (mouse, scroll, keys over a tile) |
 | `Info.plist`, `LabBridging-Header.h` | Bonjour service name; exposes `labpairing.h` (the Rust pairing library) to Swift |
 | `Shims/` | `Brand`, `SecretStore`, `MeetingAudioClock`, `SessionPhase`: Greenroom types Lab cannot link (each file says why) |
 | `Assets.xcassets` | Lab's own `AccentColor` (copy of Greenroom's) |
@@ -42,21 +41,22 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 
 | File | Role |
 |---|---|
-| `LabRealAgent.swift` | `LabAgent` + `LabAgentConnection` for a real labagent: control link, hello, clock pings, wired check, session, media streams, marks, talk, profile, take control, reconnect |
+| `LabRealAgent.swift` | `LabAgent` + `LabAgentConnection` for a real grlab: control link, hello, clock pings, session, media streams, marks, talk, take control, reconnect |
 | `LabTLSChannel.swift` | one mutual-TLS 1.3 `NWConnection` with PROTOCOL.md framing; pins a fingerprint (or accepts any while pairing) |
-| `LabPairingClient.swift` | host side of pairing (PROTOCOL.md section 5) over `LabPairingSession` |
+| `LabPairRequestClient.swift` | `pair.request` (the code appears on the tester's screen) and `pair.cancel` |
+| `LabPairingClient.swift` | host side of the code exchange (PROTOCOL.md section 5) over `LabPairingSession` |
 | `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (openssl, `.p12`) and the Keychain trust store (Lab service names) |
-| `LabDiscovery.swift` | `NWBrowser` for `_greenroomlab._tcp` and the wired-interface monitor |
+| `LabDiscovery.swift` | `NWBrowser` for `_greenroomlab._tcp` on the normal network |
 | `LabWireMessages.swift` | agent messages parsed (`LabAgentMessage`), outbound builders (`LabWire`) |
-| `LabNetRules.swift` | fingerprints, agent error words, mark diff (`LabMarkWire`), reconnect, interface pick, discovery TXT, control input mapping |
+| `LabNetRules.swift` | fingerprints, agent error words, mark diff (`LabMarkWire`), reconnect, discovery TXT, control input mapping |
 | `LabClockRules.swift` | clock exchange, min-RTT offset estimator, ping tracker |
 | `LabOpusTalkEncoder.swift` | talk-back Opus encoder behind `LabTalkEncoder` |
 
-Outside `Lab/App`: `Lab/Agent/` is the device side (Rust `labagent`, `PROTOCOL.md` the wire contract, `README.md`), `Lab/Agent/helper/` the Swift session helper (capture, overlay, input, speaker; `--selftest` for synthetic devices; `build.sh`), `Lab/Agent/pairing-ffi/` the SPAKE2 library for Swift (`build-universal.sh` makes `target/universal/liblabpairing.a`). Setup guide: `docs/lab-setup.md`.
+Outside `Lab/App`: `Lab/Agent/` is the device side (Rust crate `labagent`, binary `grlab`; packaging and install: `Lab/scripts/package-agent.sh`, `Lab/scripts/release-agent.sh`, `docs/lab/install.sh`; `PROTOCOL.md` the wire contract, `README.md`), `Lab/Agent/helper/` the Swift session helper (capture, overlay, input, speaker; `--selftest` for synthetic devices; `build.sh`), `Lab/Agent/pairing-ffi/` the SPAKE2 library for Swift (`build-universal.sh` makes `target/universal/liblabpairing.a`). Setup guide: `docs/lab-setup.md`.
 
 ## Data flow (M4: a real agent)
 
-`LabDiscovery` (Bonjour on the wired interface) → `LabDeviceHub.found` → Pair sheet → `LabPairingClient` → `LabTrustStore` → `LabRealAgent` (endpoint from discovery). Link: `LabTLSChannel` control → `hello` (wired check) → pings → `LabOffsetEstimator` → agent stamps become take-clock seconds. Session: `session.start` (with the profile) → screen/camera/mic channels → `LabAgentFeed` (`WifiCamDecoder`, `WifiMicIngest`) → `LabMediaRouter` as for the fake. Out: marks (`LabMarkWire`), talk (`LabOpusTalkEncoder`), `profile.set`, `control.*` (from `LabControlCaptureView`). In: `profile.confirmed` → `network.profile` event; `control.started/denied`; `device.connected/lost` → tile problem and event.
+`LabDiscovery` (Bonjour) → `LabDeviceHub.found` → Pair button → `LabPairRequestClient` (the agent has its helper draw a code on the tester's screen) → Pair sheet → `LabPairingClient` → `LabTrustStore` → `LabRealAgent` (endpoint from discovery). Link: `LabTLSChannel` control → `hello` → pings → `LabOffsetEstimator` → agent stamps become take-clock seconds. Session: `session.start` (with the profile) → screen/camera/mic channels → `LabAgentFeed` (`WifiCamDecoder`, `WifiMicIngest`) → `LabMediaRouter` as for the fake. Out: marks (`LabMarkWire`), talk (`LabOpusTalkEncoder`), `profile.set`, `control.*` (from `LabControlCaptureView`). In: `profile.confirmed` → `network.profile` event; `control.started/denied`; `device.connected/lost` → tile problem and event.
 
 ## Data flow (M1)
 
@@ -64,7 +64,7 @@ Outside `Lab/App`: `Lab/Agent/` is the device side (Rust `labagent`, `PROTOCOL.m
 
 ## Data flow (M2)
 
-Agent (`LabAgentConnection`; the fake captures this Mac) → `LabMediaRouter` → tile pictures (`LabPicturePort`), meters and the monitor mix, and, while a take runs, `LabRecorder` (pictures → `StageLayerFrame` → one `TakeLayers` per device; tester audio → `TakeVoices`; control-room talk → `TakeVoices`). The observer's actions (marks, talk, profile, tasks, notes, control) → `LabEventRules` → `LabEventStore` (`T.lab.jsonl`, finished to `T.lab.json`) and out to the device. Every stamp is the host take clock (`LabTakeClock` over `PauseClock`). After Stop: `LabSpeechAnalyzer` adds `tester.speech`. Sessions → take → `LabTakeLoader` → `LabPlayerModel` (one `AVPlayer`).
+Agent (`LabAgentConnection`) → `LabMediaRouter` → tile pictures (`LabPicturePort`), meters and the monitor mix, and, while a take runs, `LabRecorder` (pictures → `StageLayerFrame` → one `TakeLayers` per device; tester audio → `TakeVoices`; control-room talk → `TakeVoices`). The observer's actions (marks, talk, profile, tasks, notes, control) → `LabEventRules` → `LabEventStore` (`T.lab.jsonl`, finished to `T.lab.json`) and out to the device. Every stamp is the host take clock (`LabTakeClock` over `PauseClock`). After Stop: `LabSpeechAnalyzer` adds `tester.speech`. Sessions → take → `LabTakeLoader` → `LabPlayerModel` (one `AVPlayer`).
 
 Before calling any shared code that names a Greenroom path, check `docs/specs/lab.md`, "M2 concerns".
 
@@ -81,8 +81,7 @@ Before calling any shared code that names a Greenroom path, check `docs/specs/la
 | Live video, tester audio | `WifiCamDecoder`, `WifiFeedRules`, `WifiMicIngest`, `OpusPacketDecoder`, `PhoneAudioAligner` | compiled in; wrapped by `LabAgentFeed` (used by M4's real connection) |
 | Talk-back | `MicrophoneTap`, `MicRules`, `AudioMixer.floats(from:)` | compiled in; Opus encode is the helper's `OpusEncoder` + `OpusBlocker` (`LabOpusTalkEncoder`) |
 | Monitor mix | none: `AudioMixer` is a single-stream mixer, so `LabMonitorMix` uses `AVAudioEngine` | new |
-| Screen capture | `StageScreenSource` core | copied into `LabMacCapture` (the original needs `CoordinatorController`) |
-| Per-device clicks and keys | `RecordingEvents`, `InputEventTracker` rules | compiled in; `FakeAgent` copies the tracker's privacy rules (it cannot emit live) |
+| Per-device clicks and keys | `RecordingEvents`, `InputEventTracker` rules | compiled in (the helper copies the tracker's privacy rules) |
 | Notes | `ScreenroomNote`, `ScreenroomNotesFile` | compiled in |
 | Event log pattern | `ChatLogRules`, `ReactionLogStore` pattern | clock compiled in; store pattern copied into `LabEventStore` |
 | Speech spans | `SpeechActivity` | compiled in |

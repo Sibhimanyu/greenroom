@@ -1,34 +1,32 @@
 //
 //  LabRealAgent.swift
 //
-//  A labagent on the lab network, as the control room sees it (docs/specs/lab.md R34 to R40). It is a `LabAgent` (status for
-//  the Devices screen) and a `LabAgentConnection` (frames and audio in, commands out), the same seam `FakeAgent` is behind,
-//  so the screens and the recorder do not know which kind of device they have.
+//  A grlab on the lab network, as the control room sees it (docs/specs/lab.md R34 to R40). It gives the Devices screen its
+//  `status()` and is a `LabAgentConnection` (frames and audio in, commands out), the seam the screens and the recorder
+//  talk to (tests put a stand-in behind it).
 //
 //  One mutual-TLS control connection (`LabTLSChannel`) carries JSON: hello, a clock ping every second, session start and stop,
-//  network profile, marks, talk on and off, take control, and what the device reports. While a session runs there is one more
+//  marks, talk on and off, take control, and what the device reports. While a session runs there is one more
 //  connection per stream (screen, camera, mic) coming in and `talk` going out. The agent's stamps are mapped onto the host's
 //  take clock with the minimum-RTT offset (`LabOffsetEstimator`); pictures and sound go through `LabAgentFeed`, which wraps
 //  Greenroom's own `WifiCamDecoder` and `WifiMicIngest`. The Rust reference host is Lab/Agent/src/client.rs.
 //
-//  Rules kept here (PROTOCOL.md): no session starts while `hello.wired.ok` is false (R25); a link that drops is retried with
+//  Rules kept here (PROTOCOL.md): a link that drops is retried with
 //  backoff and, if the agent still has our session, picked up again; the host sends a ping at least once a second.
 //  Everything below runs on one serial queue; `status()` reads a locked snapshot.
 //
 import Foundation
 import Network
 
-/// What a real agent needs from the app: who we are, which interface is the lab's, whom we trust.
+/// What a real agent needs from the app: who we are and whom we trust.
 struct LabAgentEnvironment {
     var identity: () throws -> LabHostIdentity
-    var interface: (NWEndpoint) -> LabChannelInterface
     var trust: LabTrustStore
     var hostName: () -> String = { LabHostIdentity.hostName }
 }
 
-final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
+final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     let deviceID: String
-    var kind: LabDeviceKind { .agent }
     var deviceName: String { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshot.name }
 
     /// Called (on any queue) when what `status()` would say changed.
@@ -39,7 +37,6 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         var reachable = false
         var linked = false
         var system = ""
-        var wiredUp = true
     }
 
     private let env: LabAgentEnvironment
@@ -69,9 +66,6 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
     private var startPending = false
     private var sessionRunning = false
     private var activeStreams: [String] = []
-    private var choice: LabProfileChoice = .preset(.default)
-    /// What the running (or starting) session was started with, so a profile chosen while it was starting is sent after it.
-    private var startedWith: LabProfileChoice?
     private var media: [String: LabTLSChannel] = [:]
     private var mediaReady: Set<String> = []
     private var mediaRetries: [String: Int] = [:]
@@ -89,17 +83,14 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         self.queue = DispatchQueue(label: "greenroom.lab.agent.\(deviceID.prefix(8))")
     }
 
-    // MARK: LabAgent
+    // MARK: Status
 
     func status() -> LabAgentStatus {
         snapshotLock.lock(); defer { snapshotLock.unlock() }
-        return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system, wiredUp: snapshot.wiredUp)
+        return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system)
     }
 
-    /// Real agents are paired by the sheet's exchange (`LabPairingClient`), never by comparing a code here.
-    func acceptsPairing(code: String) -> Bool { false }
-
-    /// The hub tells the agent where Bonjour (or a DEBUG address) found it; nil when it is gone.
+    /// The hub tells the agent where Bonjour found it; nil when it is gone.
     func setEndpoint(_ e: NWEndpoint?) {
         queue.async { [self] in
             guard e != endpoint else { return }
@@ -109,7 +100,7 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         }
     }
 
-    /// For tests and the DEBUG readout: how many clock exchanges the offset rests on, and the offset (agent minus host, microseconds).
+    /// For tests: how many clock exchanges the offset rests on, and the offset (agent minus host, microseconds).
     func clockSnapshot() -> (samples: Int, offsetUs: Int64?) { queue.sync { (clock.count, clock.offsetUs) } }
 
     // MARK: LabAgentConnection
@@ -165,11 +156,6 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         case .talkAudio(let packet):
             guard mediaReady.contains("talk"), let ch = media["talk"] else { return }
             ch.send(binary: LabWire.opusFrame(packet, hostMicros: LabClockRules.hostMicros(LabTakeClock.hostNow())))
-        case .networkProfile(let selected):
-            choice = selected
-            guard sessionRunning, let control else { return }      // while a start is pending it is sent as soon as the session is up
-            startedWith = selected
-            control.send(text: LabWire.profileSet(selected))
         case .control(let on):
             if on {
                 guard sessionRunning else { sink?.labSignal(.controlDenied("\(deviceName) has no session running yet."), device: deviceID); return }
@@ -198,7 +184,7 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         let before = snapshot
         change(&snapshot)
         let changed = snapshot.reachable != before.reachable || snapshot.linked != before.linked || snapshot.system != before.system
-            || snapshot.wiredUp != before.wiredUp || snapshot.name != before.name
+            || snapshot.name != before.name
         snapshotLock.unlock()
         if changed { onChange?() }
     }
@@ -222,7 +208,7 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
             return
         }
         lastFatal = nil
-        let ch = LabTLSChannel(endpoint: endpoint, interface: env.interface(endpoint), identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
+        let ch = LabTLSChannel(endpoint: endpoint, identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
         control = ch
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.control === ch else { return }
@@ -293,25 +279,18 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         let name = deviceName
         switch message {
         case .hello(let h): handleHello(h)
-        case .status(let wired, let shaping, let helper, let session):
+        case .status(let helper, let session):
             guard var h = hello else { return }
-            let wasWired = h.wired.ok
-            h.wired = wired; h.shaping = shaping; h.helperConnected = helper; h.sessionID = session
+            h.helperConnected = helper; h.sessionID = session
             hello = h
-            updateSnapshot { $0.wiredUp = wired.ok }
-            if wired.ok != wasWired {
-                if wired.ok { sink?.labSignal(.connected, device: deviceID) } else { sink?.labSignal(.problem(LabAgentWords.wiredDown(name: name)), device: deviceID) }
-            }
             reconcileSession()
         case .error(let code, let text, let fatal):
             if fatal { lastFatal = (code, text); return }
             startPending = false
             let words = LabAgentWords.error(code: code, message: text, name: name)
             switch code {
-            case "bad_profile", "shaping_unavailable", "shaping_failed": sink?.labSignal(.profileApplied(nil, note: words), device: deviceID)
-            case "wired_link_missing", "helper_unavailable": sink?.labSignal(.problem(words), device: deviceID)
             case "no_session", "session_active": break
-            default: sink?.labSignal(.profileApplied(nil, note: words), device: deviceID)
+            default: sink?.labSignal(.problem(words), device: deviceID)
             }
         case .clockPong(let id, _, let t2, let t3):
             let t4 = LabClockRules.hostMicros(LabTakeClock.hostNow())
@@ -326,10 +305,8 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
             media = [:]; mediaReady = []
             feed?.reset()
             if wantsSession, reason != "host_stopped" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
-        case .profileConfirmed(let c):
-            sink?.labSignal(.profileApplied(c.values, note: c.dryRun ? "\(name) is in dry-run: it printed the network rules and applied none." : c.note), device: deviceID)
         case .relayed(let host): handleRelayed(host)
-        case .pairSpake, .pairConfirm, .pairPaired, .pairFailed, .unknown: break
+        case .pairSpake, .pairConfirm, .pairPaired, .pairFailed, .pairWaiting, .unknown: break
         }
     }
 
@@ -340,11 +317,10 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         clock.reset(); pings = LabPingTracker(); pingsSent = 0
         startPinging()
         updateSnapshot {
-            $0.linked = true; $0.reachable = true; $0.system = LabInputWords.system(os: h.os); $0.wiredUp = h.wired.ok
+            $0.linked = true; $0.reachable = true; $0.system = LabInputWords.system(os: h.os)
             if !h.name.isEmpty { $0.name = h.name }
         }
         sink?.labSignal(.connected, device: deviceID)
-        if !h.wired.ok { sink?.labSignal(.problem(LabAgentWords.wiredDown(name: h.name)), device: deviceID) }
         if let running = h.sessionID {
             if running == sessionID, wantsSession {
                 // The agent kept our session through the gap: take it up again.
@@ -359,14 +335,12 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
     private func reconcileSession() {
         guard let control, let h = hello else { return }
         if wantsSession, !sessionRunning, !startPending {
-            guard h.wired.ok else { return }
             if let stale = h.sessionID, stale != sessionID { return }       // its own stop is on the way
             sessionCounter += 1
             let sid = sessionID ?? "s\(Int(Date().timeIntervalSince1970))-\(sessionCounter)"
             sessionID = sid
             startPending = true
-            startedWith = choice
-            control.send(text: LabWire.sessionStart(id: sid, camera: true, profile: choice))
+            control.send(text: LabWire.sessionStart(id: sid, camera: true))
         } else if !wantsSession, sessionRunning || startPending, let sid = sessionID {
             control.send(text: LabWire.sessionStop(id: sid))
             sessionRunning = false; startPending = false
@@ -384,7 +358,6 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         for name in streams where ["screen", "camera", "mic", "talk"].contains(name) { openMedia(name) }
         for m in markWire.resync() { sendHost(m) }
         if talking { sendHost(.talkOn) }
-        if startedWith != choice, let control { startedWith = choice; control.send(text: LabWire.profileSet(choice)) }
     }
 
     private func startPinging() {
@@ -440,7 +413,7 @@ final class LabRealAgent: LabAgent, LabAgentConnection, @unchecked Sendable {
         guard let sid = sessionID, let endpoint, let fingerprint = env.trust.fingerprint(for: deviceID), let identity = try? env.identity() else { return }
         media[stream]?.close()
         mediaReady.remove(stream)
-        let ch = LabTLSChannel(endpoint: endpoint, interface: env.interface(endpoint), identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
+        let ch = LabTLSChannel(endpoint: endpoint, identity: identity.identity, pin: .fingerprint(fingerprint), queue: queue)
         media[stream] = ch
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.media[stream] === ch else { return }

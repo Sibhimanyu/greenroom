@@ -19,6 +19,7 @@ enum LabEventKind: String, Codable, CaseIterable, Equatable {
     case testerSpeech = "tester.speech"
     /// Reserved now, implemented by M7 (take control): the UI logs them today.
     case controlStart = "control.start", controlClick = "control.click", controlEnd = "control.end"
+    /// Never written now (network shaping is gone); kept so a take made by an earlier build still decodes.
     case networkProfile = "network.profile"
     case taskStart = "task.start", taskEnd = "task.end"
     case note
@@ -49,9 +50,6 @@ struct LabEventPayload: Codable, Equatable {
     var x: Double?
     var y: Double?
     var button: String?
-    // network.profile: the preset asked for (or "custom", named in `title`), and the values the agent confirmed (nil until it confirms).
-    var preset: String?
-    var values: NetworkProfileValues?
     // task.*
     var taskID: String?
     var title: String?
@@ -115,17 +113,6 @@ enum LabEventRules {
 
     /// Talk-back to every device at once.
     static let allTarget = "all"
-
-    static func network(preset: LabNetworkPreset, confirmed: NetworkProfileValues?, at ms: Int, device: String) -> LabEvent {
-        network(choice: .preset(preset), confirmed: confirmed, at: ms, device: device)
-    }
-
-    /// `preset` is the preset's key, or "custom" with the profile's name in `title`; `values` are what the agent confirmed.
-    static func network(choice: LabProfileChoice, confirmed: NetworkProfileValues?, at ms: Int, device: String) -> LabEvent {
-        var p = LabEventPayload(); p.preset = choice.eventKey; p.values = confirmed
-        if case .custom = choice { p.title = choice.title }
-        return make(.networkProfile, at: ms, device: device, payload: p)
-    }
 
     static func task(_ start: Bool, task: LabTask, at ms: Int) -> LabEvent {
         var p = LabEventPayload(); p.taskID = task.id; p.title = task.title

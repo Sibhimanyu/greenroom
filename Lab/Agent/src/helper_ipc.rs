@@ -125,6 +125,13 @@ pub enum ToHelper {
     /// (take control), and `control.click|move|scroll|key` (inject input).
     #[serde(rename = "forward")]
     Forward { message: Message },
+    /// Draw the pairing code on the tester's screen (a centred card on the overlay): "Pairing with <host_name>", the
+    /// code, and a countdown to `expires_at` (Unix seconds). The code reaches only this screen, never the host.
+    #[serde(rename = "pairing.show")]
+    PairingShow { code: String, host_name: String, expires_at: u64 },
+    /// Take the pairing card down (paired, three wrong tries, expired, cancelled).
+    #[serde(rename = "pairing.hide")]
+    PairingHide {},
 }
 
 /// Helper to service.

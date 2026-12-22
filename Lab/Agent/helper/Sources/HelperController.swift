@@ -36,6 +36,8 @@ final class HelperController {
     private var micFromSpeaker = false
     private var session: Session?
     private var idleTimer: DispatchSourceTimer?
+    private var pairingCard: PairingCard?
+    private var pairingExpiry: DispatchWorkItem?
 
     private final class PicturePipe {
         let stream: HelperStream
@@ -84,7 +86,7 @@ final class HelperController {
     }
 
     /// The socket closed: nobody is listening, so nothing keeps running.
-    func linkClosed() { q.sync { self.stopEverything(announce: false) } }
+    func linkClosed() { q.sync { self.stopEverything(announce: false); self.hidePairing() } }
 
     // MARK: Messages (controller queue)
 
@@ -103,7 +105,33 @@ final class HelperController {
             session?.pictures[stream]?.encoder?.requestKeyframe()
         case .forward(let host):
             forward(host)
+        case let .pairingShow(code, hostName, expiresAt):
+            showPairing(PairingCard(code: code, hostName: PairingCardRules.cleanHostName(hostName), expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt))))
+        case .pairingHide:
+            hidePairing()
         }
+    }
+
+    // MARK: Pairing card
+
+    /// The code the control room asked for appears on this screen (and only here). It comes down by itself when it runs out.
+    private func showPairing(_ card: PairingCard) {
+        guard platform.capabilities.overlay, !PairingCardRules.isExpired(card, now: Date()) else { return }
+        pairingExpiry?.cancel()
+        pairingCard = card
+        let o = overlay ?? platform.makeOverlay()
+        overlay = o
+        o.showPairing(card)
+        let work = DispatchWorkItem { [weak self] in self?.hidePairing() }
+        pairingExpiry = work
+        q.asyncAfter(deadline: .now() + max(0, card.expiresAt.timeIntervalSinceNow), execute: work)
+    }
+
+    private func hidePairing() {
+        pairingExpiry?.cancel(); pairingExpiry = nil
+        guard pairingCard != nil else { return }
+        pairingCard = nil
+        overlay?.hidePairing()
     }
 
     private func report(_ device: String, _ status: HelperCaptureStatus, _ detail: String? = nil) {

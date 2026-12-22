@@ -177,6 +177,9 @@ enum ToHelper: Equatable {
     case captureStop
     case keyframe(stream: String)
     case forward(HostMessage)
+    /// Draw the pairing code on this screen (`expiresAt` in Unix seconds); take it down again with `pairingHide`.
+    case pairingShow(code: String, hostName: String, expiresAt: UInt64)
+    case pairingHide
 }
 
 extension ToHelper: Codable {
@@ -193,6 +196,10 @@ extension ToHelper: Codable {
         case "capture.stop": self = .captureStop
         case "keyframe": self = .keyframe(stream: try c.decode(String.self, forKey: key("stream")))
         case "forward": self = .forward(try c.decode(HostMessage.self, forKey: key("message")))
+        case "pairing.show":
+            self = .pairingShow(code: try c.decode(String.self, forKey: key("code")), hostName: try c.decode(String.self, forKey: key("host_name")),
+                                expiresAt: try c.decode(UInt64.self, forKey: key("expires_at")))
+        case "pairing.hide": self = .pairingHide
         case let other:
             throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown service message \(other)")
         }
@@ -209,6 +216,9 @@ extension ToHelper: Codable {
         case .captureStop: try put("type", "capture.stop")
         case let .keyframe(stream): try put("type", "keyframe"); try put("stream", stream)
         case let .forward(message): try put("type", "forward"); try put("message", message)
+        case let .pairingShow(code, hostName, expiresAt):
+            try put("type", "pairing.show"); try put("code", code); try put("host_name", hostName); try put("expires_at", expiresAt)
+        case .pairingHide: try put("type", "pairing.hide")
         }
     }
 }

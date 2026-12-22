@@ -22,17 +22,17 @@ fi
 
 xcodegen generate --spec project.yml >"$LOG" 2>&1 || { tail -20 "$LOG"; fail "xcodegen generate"; }
 
-xcodebuild build -project LabAgentHelper.xcodeproj -scheme labagent-helper -configuration Debug \
+xcodebuild build -project LabAgentHelper.xcodeproj -scheme grlab-helper -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath "$DD" >"$LOG" 2>&1
 if [ $? -ne 0 ]; then errors; fail "GreenroomLabHelper Debug build"; fi
 
 TEST_RUNNER_LABPAIRING_ORACLE="$AGENT/target/oracle/agent_oracle" \
-xcodebuild test -project LabAgentHelper.xcodeproj -scheme labagent-helperTests \
+xcodebuild test -project LabAgentHelper.xcodeproj -scheme grlab-helperTests \
   -destination 'platform=macOS' -derivedDataPath "$DD" >"$LOG" 2>&1
 rc=$?
 errors
 grep -E "Executed [0-9]+ tests?" "$LOG" | tail -1 | sed 's/^[[:space:]]*//'
-[ $rc -eq 0 ] || fail "labagent-helperTests"
+[ $rc -eq 0 ] || fail "grlab-helperTests"
 
 if [ "${1:-}" != "--no-rust" ]; then
   HELPER_BIN="$DD/Build/Products/Debug/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper"

@@ -36,7 +36,7 @@ struct LabSessionPage: View {
                 if let file {
                     section("Devices") {
                         ForEach(file.devices) { d in
-                            HStack { Text(d.name); Spacer(); Text(d.profile.title).foregroundStyle(.secondary) }
+                            Text(d.name).frame(maxWidth: .infinity, alignment: .leading)
                                 .font(.system(size: 13)).padding(.horizontal, 12).padding(.vertical, 8)
                             if d.id != file.devices.last?.id { Divider() }
                         }

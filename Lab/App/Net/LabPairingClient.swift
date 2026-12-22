@@ -1,7 +1,7 @@
 //
 //  LabPairingClient.swift
 //
-//  The host's side of pairing (PROTOCOL.md section 5; the Rust reference is Lab/Agent/src/client.rs `pair`):
+//  The host's side of pairing, after the code is on the device's screen (`LabPairRequestClient` got it there; PROTOCOL.md section 5; the Rust reference is Lab/Agent/src/client.rs `pair`):
 //
 //      open{pair} -> pair.spake (SPAKE2 message + our fingerprint) <- pair.spake (agent's, its fingerprint, id, name)
 //      -> pair.confirm (HMAC) <- pair.confirm -> pair.done <- pair.paired
@@ -21,7 +21,6 @@ final class LabPairingClient {
     }
 
     private let endpoint: NWEndpoint
-    private let interface: LabChannelInterface
     private let host: LabHostIdentity
     private let hostName: String
     private let code: String
@@ -37,8 +36,8 @@ final class LabPairingClient {
     /// Seconds for the whole exchange (the agent allows 10 per step).
     static let overall: TimeInterval = 30
 
-    init(endpoint: NWEndpoint, interface: LabChannelInterface, host: LabHostIdentity, hostName: String = LabHostIdentity.hostName, code: String) {
-        self.endpoint = endpoint; self.interface = interface; self.host = host; self.hostName = hostName; self.code = code
+    init(endpoint: NWEndpoint, host: LabHostIdentity, hostName: String = LabHostIdentity.hostName, code: String) {
+        self.endpoint = endpoint; self.host = host; self.hostName = hostName; self.code = code
     }
 
     func run() async -> Result<Paired, LabPairFailure> {
@@ -49,7 +48,7 @@ final class LabPairingClient {
                     finish(.failure(.internalError("the code must be six digits"))); return
                 }
                 self.session = session
-                let ch = LabTLSChannel(endpoint: endpoint, interface: interface, identity: host.identity, pin: .acceptAny, queue: queue)
+                let ch = LabTLSChannel(endpoint: endpoint, identity: host.identity, pin: .acceptAny, queue: queue)
                 channel = ch
                 ch.onReady = { [weak self] in self?.ready() }
                 ch.onFrame = { [weak self] frame in self?.received(frame) }

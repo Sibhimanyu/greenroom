@@ -1,4 +1,4 @@
-//! Installing the agent as a macOS service: a LaunchDaemon (root; pairing, network, shaping) and a
+//! Installing the agent as a macOS service: a LaunchDaemon (root; pairing, the network link to the host) and a
 //! LaunchAgent for the session helper (in the logged-in user's session). Everything is built as a
 //! list of `Step`s first, so `--dry-run` can print the plists and commands and tests can check them.
 //! Executing a plan (`execute`) needs root and is NOT exercised by tests.
@@ -9,23 +9,27 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, Result};
 
 use crate::config::{HELPER_LABEL, SERVICE_LABEL, SERVICE_LOG, SERVICE_STATE_DIR};
-use crate::shaping::{clear_plan, Command, CommandRunner};
+use crate::commands::{Command, CommandRunner};
 
+/// Where `grlab` itself lives once installed (the LaunchDaemon runs this path).
+pub const BIN_PATH: &str = "/usr/local/bin/grlab";
+/// Where the session helper app lives.
 pub const INSTALL_DIR: &str = "/usr/local/libexec/greenroomlab";
+pub const HELPER_APP: &str = "/usr/local/libexec/greenroomlab/GreenroomLabHelper.app";
 pub const DAEMON_PLIST: &str = "/Library/LaunchDaemons/com.sibhimanyu.greenroom.lab.agent.plist";
 pub const AGENT_PLIST: &str = "/Library/LaunchAgents/com.sibhimanyu.greenroom.lab.helper.plist";
 pub const DEFAULT_HELPER: &str = "/usr/local/libexec/greenroomlab/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper";
 
 #[derive(Debug, Clone)]
 pub struct InstallOptions {
-    /// The labagent binary to copy into place (normally `current_exe`).
+    /// The grlab binary to copy into place (normally `current_exe`). Not copied when it already is `BIN_PATH`.
     pub source_binary: PathBuf,
+    /// A `GreenroomLabHelper.app` to copy to `HELPER_APP` (found next to the binary); None when it is already in
+    /// place (the install script puts it there) or there is none.
+    pub helper_bundle_source: Option<PathBuf>,
     pub helper_path: PathBuf,
     /// The logged-in user whose session gets the helper.
     pub console_uid: u32,
-    /// Wired lab interface (`--wired`), Wi-Fi interface for shaping (`--wifi`).
-    pub wired_interface: Option<String>,
-    pub wifi_interface: Option<String>,
     pub device_name: Option<String>,
 }
 
@@ -77,15 +81,9 @@ fn plist(label: &str, args: &[String], extra: &str) -> String {
     s
 }
 
-/// The LaunchDaemon: `labagent run --service`, root, starts at boot, restarts if it dies.
+/// The LaunchDaemon: `grlab run --service`, root, starts at boot, restarts if it dies.
 pub fn daemon_plist(o: &InstallOptions) -> String {
-    let mut args = vec![format!("{INSTALL_DIR}/labagent"), "run".to_string(), "--service".to_string()];
-    if let Some(w) = &o.wired_interface {
-        args.extend(["--wired".to_string(), w.clone()]);
-    }
-    if let Some(w) = &o.wifi_interface {
-        args.extend(["--wifi".to_string(), w.clone()]);
-    }
+    let mut args = vec![BIN_PATH.to_string(), "run".to_string(), "--service".to_string()];
     if let Some(n) = &o.device_name {
         args.extend(["--name".to_string(), n.clone()]);
     }
@@ -104,32 +102,57 @@ pub fn helper_plist(o: &InstallOptions) -> String {
 }
 
 pub fn install_plan(o: &InstallOptions) -> Vec<Step> {
-    let install_dir = PathBuf::from(INSTALL_DIR);
-    vec![
-        Step::MakeDir { path: install_dir.clone(), mode: 0o755 },
-        Step::CopyFile { from: o.source_binary.clone(), to: install_dir.join("labagent"), mode: 0o755 },
+    let mut steps = vec![
+        // Stop both jobs first, so files can be replaced under them (an upgrade).
+        Step::Run(Command::new("launchctl", &["bootout", &format!("gui/{}/{HELPER_LABEL}", o.console_uid)]).tolerant()),
+        Step::Run(Command::new("launchctl", &["bootout", &format!("system/{SERVICE_LABEL}")]).tolerant()),
+        Step::MakeDir { path: PathBuf::from(INSTALL_DIR), mode: 0o755 },
+    ];
+    if !same_file(&o.source_binary, Path::new(BIN_PATH)) {
+        steps.push(Step::MakeDir { path: PathBuf::from("/usr/local/bin"), mode: 0o755 });
+        steps.push(Step::CopyFile { from: o.source_binary.clone(), to: PathBuf::from(BIN_PATH), mode: 0o755 });
+    }
+    if let Some(app) = &o.helper_bundle_source {
+        if !same_file(app, Path::new(HELPER_APP)) {
+            steps.push(Step::RemoveDir { path: PathBuf::from(HELPER_APP) });
+            steps.push(Step::Run(Command::new("ditto", &[&app.to_string_lossy(), HELPER_APP])));
+        }
+    }
+    steps.extend([
         Step::MakeDir { path: PathBuf::from(SERVICE_STATE_DIR), mode: 0o700 },
         Step::WriteFile { path: PathBuf::from(DAEMON_PLIST), contents: daemon_plist(o), mode: 0o644 },
         Step::WriteFile { path: PathBuf::from(AGENT_PLIST), contents: helper_plist(o), mode: 0o644 },
-        // Clear anything a previous install left, then start.
-        Step::Run(Command::new("launchctl", &["bootout", &format!("system/{SERVICE_LABEL}")]).tolerant()),
         Step::Run(Command::new("launchctl", &["bootstrap", "system", DAEMON_PLIST])),
-        Step::Run(Command::new("launchctl", &["bootout", &format!("gui/{}/{HELPER_LABEL}", o.console_uid)]).tolerant()),
         Step::Run(Command::new("launchctl", &["bootstrap", &format!("gui/{}", o.console_uid), AGENT_PLIST])),
-    ]
+    ]);
+    steps
 }
 
-/// Removes every rule, both launch jobs, and the installed files. `purge` also deletes the identity,
-/// the trust store and the logs (a clean slate; the host must pair again).
-pub fn uninstall_plan(console_uid: u32, pf_token: Option<&str>, purge: bool) -> Vec<Step> {
-    let mut steps: Vec<Step> = clear_plan(pf_token).into_iter().map(Step::Run).collect();
-    steps.push(Step::Run(Command::new("launchctl", &["bootout", &format!("gui/{console_uid}/{HELPER_LABEL}")]).tolerant()));
-    steps.push(Step::Run(Command::new("launchctl", &["bootout", &format!("system/{SERVICE_LABEL}")]).tolerant()));
-    // Booting the daemon out can leave rules if it died mid-session; clear once more.
-    steps.extend(clear_plan(pf_token).into_iter().map(Step::Run));
-    steps.push(Step::RemoveFile { path: PathBuf::from(AGENT_PLIST) });
-    steps.push(Step::RemoveFile { path: PathBuf::from(DAEMON_PLIST) });
-    steps.push(Step::RemoveDir { path: PathBuf::from(INSTALL_DIR) });
+/// True when both paths exist and are the same file (so a copy would be a file onto itself).
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// A `GreenroomLabHelper.app` sitting next to the binary (the unpacked release tarball), if any.
+pub fn bundled_helper_next_to(binary: &Path) -> Option<PathBuf> {
+    let app = binary.parent()?.join("GreenroomLabHelper.app");
+    app.is_dir().then_some(app)
+}
+
+/// Stops both launch jobs and removes the installed files. `purge` also deletes the identity, the trust store and
+/// the logs (a clean slate; the host must pair again).
+pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
+    let mut steps = vec![
+        Step::Run(Command::new("launchctl", &["bootout", &format!("gui/{console_uid}/{HELPER_LABEL}")]).tolerant()),
+        Step::Run(Command::new("launchctl", &["bootout", &format!("system/{SERVICE_LABEL}")]).tolerant()),
+        Step::RemoveFile { path: PathBuf::from(AGENT_PLIST) },
+        Step::RemoveFile { path: PathBuf::from(DAEMON_PLIST) },
+        Step::RemoveDir { path: PathBuf::from(INSTALL_DIR) },
+        Step::RemoveFile { path: PathBuf::from(BIN_PATH) },
+    ];
     if purge {
         steps.push(Step::RemoveDir { path: PathBuf::from(SERVICE_STATE_DIR) });
         steps.push(Step::RemoveFile { path: PathBuf::from(SERVICE_LOG) });
@@ -151,7 +174,13 @@ pub fn execute(steps: &[Step], runner: &mut dyn CommandRunner) -> Result<()> {
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(*mode))?;
             }
             Step::CopyFile { from, to, mode } => {
-                std::fs::copy(from, to)?;
+                if same_file(from, to) {
+                    continue;
+                }
+                // Copy beside, then rename: replacing a running binary in place can fail or crash it.
+                let tmp = to.with_extension("new");
+                std::fs::copy(from, &tmp)?;
+                std::fs::rename(&tmp, to)?;
                 std::fs::set_permissions(to, std::fs::Permissions::from_mode(*mode))?;
             }
             Step::RemoveFile { path } => match std::fs::remove_file(path) {
@@ -184,11 +213,10 @@ mod tests {
 
     fn opts() -> InstallOptions {
         InstallOptions {
-            source_binary: PathBuf::from("/tmp/labagent"),
+            source_binary: PathBuf::from("/tmp/grlab"),
+            helper_bundle_source: None,
             helper_path: PathBuf::from(DEFAULT_HELPER),
             console_uid: 501,
-            wired_interface: Some("en5".into()),
-            wifi_interface: Some("en0".into()),
             device_name: Some("Lab <Mac> & co".into()),
         }
     }
@@ -197,9 +225,9 @@ mod tests {
     fn daemon_plist_runs_the_service_at_boot_and_keeps_it_alive() {
         let p = daemon_plist(&opts());
         assert!(p.contains("<key>Label</key>\n    <string>com.sibhimanyu.greenroom.lab.agent</string>"));
-        assert!(p.contains("<string>/usr/local/libexec/greenroomlab/labagent</string>"));
+        assert!(p.contains("<string>/usr/local/bin/grlab</string>"));
         assert!(p.contains("<string>--service</string>"));
-        assert!(p.contains("<string>--wired</string>\n        <string>en5</string>"));
+        assert!(!p.contains("--wired") && !p.contains("--wifi"));
         assert!(p.contains("<key>RunAtLoad</key>\n    <true/>"));
         assert!(p.contains("<key>KeepAlive</key>\n    <true/>"));
         assert!(p.contains(SERVICE_LOG));
@@ -229,20 +257,56 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_clears_rules_before_anything_else_and_after_the_daemon_stops() {
-        let plan = uninstall_plan(501, Some("99"), false);
-        let shown: Vec<String> = plan.iter().map(Step::display).collect();
-        assert!(shown[0].starts_with("pfctl -a com.apple/250.GreenroomLab -F all"));
-        let bootout = shown.iter().position(|s| s == "launchctl bootout system/com.sibhimanyu.greenroom.lab.agent").unwrap();
-        assert!(shown[bootout + 1..].iter().any(|s| s.starts_with("pfctl -a com.apple/250.GreenroomLab -F all")));
-        assert!(shown.iter().any(|s| s == "pfctl -X 99"));
+    fn install_plan_stops_jobs_before_replacing_files_and_copies_binary_and_helper() {
+        let mut o = opts();
+        o.helper_bundle_source = Some(PathBuf::from("/tmp/pkg/GreenroomLabHelper.app"));
+        let shown: Vec<String> = install_plan(&o).iter().map(Step::display).collect();
+        let pos = |p: &str| shown.iter().position(|s| s.starts_with(p)).unwrap_or_else(|| panic!("missing {p}: {shown:#?}"));
+        assert!(pos("launchctl bootout system/") < pos("copy /tmp/grlab -> /usr/local/bin/grlab"));
+        assert!(pos("launchctl bootout gui/501/") < pos("copy /tmp/grlab"));
+        assert!(pos("ditto /tmp/pkg/GreenroomLabHelper.app") > pos("rm -rf /usr/local/libexec/greenroomlab/GreenroomLabHelper.app"));
+        assert!(pos("copy /tmp/grlab") < pos("launchctl bootstrap system"));
+    }
+
+    #[test]
+    fn a_binary_already_in_place_is_not_copied_onto_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("grlab");
+        std::fs::write(&f, b"x").unwrap();
+        assert!(same_file(&f, &f));
+        assert!(!same_file(&f, Path::new("/nonexistent/grlab")));
+        let mut r = crate::commands::RecordingRunner::default();
+        execute(&[Step::CopyFile { from: f.clone(), to: f.clone(), mode: 0o755 }], &mut r).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"x");
+    }
+
+    #[test]
+    fn finds_the_helper_app_next_to_the_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("grlab");
+        assert_eq!(bundled_helper_next_to(&bin), None);
+        std::fs::create_dir(dir.path().join("GreenroomLabHelper.app")).unwrap();
+        assert_eq!(bundled_helper_next_to(&bin), Some(dir.path().join("GreenroomLabHelper.app")));
+    }
+
+    #[test]
+    fn uninstall_removes_the_binary_too() {
+        let shown: Vec<String> = uninstall_plan(501, false).iter().map(Step::display).collect();
+        assert!(shown.contains(&format!("rm -f {BIN_PATH}")));
+    }
+
+    #[test]
+    fn uninstall_stops_the_jobs_then_removes_the_files_and_keeps_trust_without_purge() {
+        let shown: Vec<String> = uninstall_plan(501, false).iter().map(Step::display).collect();
+        assert_eq!(shown[0], "launchctl bootout gui/501/com.sibhimanyu.greenroom.lab.helper");
+        assert_eq!(shown[1], "launchctl bootout system/com.sibhimanyu.greenroom.lab.agent");
         assert!(shown.contains(&format!("rm -f {DAEMON_PLIST}")));
         assert!(!shown.iter().any(|s| s.contains(SERVICE_STATE_DIR)), "trust store kept without --purge");
     }
 
     #[test]
     fn purge_also_removes_identity_and_trust() {
-        let shown: Vec<String> = uninstall_plan(501, None, true).iter().map(Step::display).collect();
+        let shown: Vec<String> = uninstall_plan(501, true).iter().map(Step::display).collect();
         assert!(shown.contains(&format!("rm -rf {SERVICE_STATE_DIR}")));
     }
 }

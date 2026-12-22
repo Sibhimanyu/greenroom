@@ -1,8 +1,8 @@
 import XCTest
 
 final class LabSessionRulesTests: XCTestCase {
-    private let devices = [LabPairedDevice(id: "a", name: "A", kind: .agent, pairedAt: 0),
-                           LabPairedDevice(id: "b", name: "B", kind: .demo, pairedAt: 0)]
+    private let devices = [LabPairedDevice(id: "a", name: "A", pairedAt: 0),
+                           LabPairedDevice(id: "b", name: "B", pairedAt: 0)]
 
     func testTasksAreTrimmedAndDeduplicated() {
         let tasks = LabSessionRules.tasks(from: ["  Sign in ", "", "sign in", "Pay"])
@@ -32,12 +32,11 @@ final class LabSessionRulesTests: XCTestCase {
         XCTAssertTrue(name.hasPrefix("Checkout- test - 19"), name)
     }
 
-    func testFileKeepsPickOrderAndProfiles() {
+    func testFileKeepsPickOrder() {
         var draft = LabSessionDraft(); draft.name = "T"; draft.deviceIDs = ["b", "a"]
-        draft.profiles["a"] = .slow3G; draft.taskLines = ["One", ""]
+        draft.taskLines = ["One", ""]
         let file = LabSessionRules.file(for: draft, devices: devices, created: Date(timeIntervalSince1970: 5))
         XCTAssertEqual(file.devices.map(\.id), ["b", "a"])
-        XCTAssertEqual(file.devices.map(\.profile), [.goodWifi, .slow3G])
         XCTAssertEqual(file.tasks.map(\.title), ["One"])
     }
 
@@ -66,13 +65,13 @@ final class LabStoresTests: XCTestCase {
     func testDeviceStoreRoundTrip() {
         let store = LabDeviceStore(directory: tmp)
         XCTAssertEqual(store.load(), [])
-        let d = [LabPairedDevice(id: "a", name: "A", kind: .demo, pairedAt: 1)]
+        let d = [LabPairedDevice(id: "a", name: "A", pairedAt: 1)]
         XCTAssertTrue(store.save(d))
         XCTAssertEqual(store.load(), d)
     }
 
     func testCreateWritesFolderAndListFindsIt() {
-        let devices = [LabPairedDevice(id: "a", name: "A", kind: .demo, pairedAt: 0)]
+        let devices = [LabPairedDevice(id: "a", name: "A", pairedAt: 0)]
         let store = LabSessionStore(root: tmp)
         XCTAssertEqual(store.list(), [])
         var draft = LabSessionDraft(); draft.name = "Checkout"; draft.deviceIDs = ["a"]; draft.taskLines = ["Pay"]
@@ -89,7 +88,7 @@ final class LabStoresTests: XCTestCase {
     }
 
     func testSameNameTwiceMakesTwoFolders() {
-        let devices = [LabPairedDevice(id: "a", name: "A", kind: .demo, pairedAt: 0)]
+        let devices = [LabPairedDevice(id: "a", name: "A", pairedAt: 0)]
         let store = LabSessionStore(root: tmp)
         var draft = LabSessionDraft(); draft.name = "Same"; draft.deviceIDs = ["a"]
         let now = Date(timeIntervalSince1970: 1_000)

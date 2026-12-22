@@ -1,7 +1,7 @@
 //
 //  HelperLink.swift
 //
-//  The helper's end of the Unix socket to the labagent service: plain POSIX (connect, a reader thread, a serial writer
+//  The helper's end of the Unix socket to the grlab service: plain POSIX (connect, a reader thread, a serial writer
 //  queue), no framework, so it runs the same in the app and in a headless test. Frames are `HelperFraming`.
 //
 //  Writes never block a capture queue: they go through a serial queue, and when more than `maxPendingBytes` are waiting

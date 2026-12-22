@@ -5,6 +5,8 @@
     {"type":"capture.start","session_id":"s1","screen":true,"camera":false,"mic":true,"fps":30,"max_dimension":1920,"agent_clock_us":48300000},
     {"type":"capture.start","session_id":"s2","screen":false,"camera":true,"mic":false,"fps":null,"max_dimension":null,"agent_clock_us":0},
     {"type":"capture.stop"},
+    {"type":"pairing.show","code":"123456","host_name":"Control room A","expires_at":1766400000},
+    {"type":"pairing.hide"},
     {"type":"keyframe","stream":"screen"},
     {"type":"keyframe","stream":"camera"},
     {"type":"forward","message":{"type":"mark.begin","id":"m1","tool":"pen","color":"#FF3B30","points":[{"x":0.1,"y":0.2}]}},

@@ -28,6 +28,10 @@ protocol OverlayPresenting: AnyObject {
     func show()
     func hide()
     func update(_ board: MarkBoard)
+    /// Draws the pairing card (centred, on top of everything) until `hidePairing`. Independent of `show`/`hide`: it appears
+    /// when no session is running, and the panel stays up for as long as either needs it.
+    func showPairing(_ card: PairingCard)
+    func hidePairing()
     /// The overlay's CGWindowID (0 when it has none).
     var windowID: UInt32 { get }
 }

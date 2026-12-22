@@ -15,7 +15,7 @@ name = "labagent"
 path = "src/lib.rs"
 
 [[bin]]
-name = "labagent"
+name = "grlab"
 path = "src/main.rs"
 
 [dependencies]

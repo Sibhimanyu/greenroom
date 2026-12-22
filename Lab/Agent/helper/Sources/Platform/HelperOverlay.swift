@@ -9,7 +9,8 @@
 //  not have: here nothing is drawn by the tester and the panel never takes a click.
 //
 //  The panel is excluded from the screen capture by window id (HelperScreenCapture), so the stream never shows
-//  its own marks.
+//  its own marks. The pairing card (PairingCardRules) is drawn on the same panel: a centred white card with the code in
+//  large type and a countdown. It is part of the overlay, so it is click-through and (while capture runs) not in the picture.
 //
 //  Needs a window server; the helper's logic reaches it only through `OverlayPresenting`. Untested here (no GUI
 //  is launched by the build); the mapping and replay it uses are unit-tested (HelperMarkRules).
@@ -22,6 +23,9 @@ final class HelperOverlay: OverlayPresenting {
     private var canvas: OverlayCanvas?
     private var board = MarkBoard()
     private var screenObserver: NSObjectProtocol?
+    private var sessionShown = false
+    private var card: PairingCard?
+    private var cardTimer: Timer?
 
     var windowID: UInt32 {
         var id: UInt32 = 0
@@ -31,17 +35,45 @@ final class HelperOverlay: OverlayPresenting {
 
     func show() {
         onMain {
-            if self.panel == nil { self.build() }
-            self.panel?.orderFrontRegardless()
-            self.layout()
+            self.sessionShown = true
+            self.updatePanel()
         }
     }
 
     func hide() {
         onMain {
+            self.sessionShown = false
             self.board = MarkBoard()
             MainActor.assumeIsolated { self.model?.clear() }
-            self.panel?.orderOut(nil)
+            self.updatePanel()
+        }
+    }
+
+    func showPairing(_ card: PairingCard) {
+        onMain {
+            self.card = card
+            self.cardTimer?.invalidate()
+            self.cardTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.canvas?.needsDisplay = true }
+            self.updatePanel()
+        }
+    }
+
+    func hidePairing() {
+        onMain {
+            self.card = nil
+            self.cardTimer?.invalidate(); self.cardTimer = nil
+            self.updatePanel()
+        }
+    }
+
+    /// The panel is up while a session or a pairing card needs it.
+    private func updatePanel() {
+        if sessionShown || card != nil {
+            if panel == nil { build() }
+            panel?.orderFrontRegardless()
+            layout()
+        } else {
+            panel?.orderOut(nil)
         }
     }
 
@@ -71,6 +103,7 @@ final class HelperOverlay: OverlayPresenting {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         model = MainActor.assumeIsolated { ScreenAnnotationModel() }
         let canvas = OverlayCanvas(model: model)
+        canvas.cardProvider = { [weak self] in self?.card }
         panel.contentView = canvas
         MainActor.assumeIsolated { model.onMarksChanged = { [weak canvas] in canvas?.needsDisplay = true } }
         self.panel = panel
@@ -107,6 +140,7 @@ private final class OverlayPanel: NSPanel {
 /// Top-left origin, so the points the painter gets are the display-relative points `MarkMapping` produced.
 private final class OverlayCanvas: NSView {
     private let model: ScreenAnnotationModel
+    var cardProvider: () -> PairingCard? = { nil }
     init(model: ScreenAnnotationModel) {
         self.model = model
         super.init(frame: .zero)
@@ -119,5 +153,54 @@ private final class OverlayCanvas: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         for mark in MainActor.assumeIsolated({ model.marks }) { AnnotationPainter.draw(mark) }
+        if let card = cardProvider() { drawCard(card) }
+    }
+
+    private static func colour(_ rgb: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255, blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+    }
+
+    /// Top-left origin (isFlipped), so the frame from `PairingCardRules.cardFrame` is used as it is.
+    private func drawCard(_ card: PairingCard) {
+        typealias P = PairingCardRules.Palette
+        let frame = PairingCardRules.cardFrame(display: bounds.size)
+        let width = frame.width
+        let path = NSBezierPath(roundedRect: frame, xRadius: PairingCardRules.cornerRadius, yRadius: PairingCardRules.cornerRadius)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+        shadow.shadowBlurRadius = 28
+        shadow.shadowOffset = NSSize(width: 0, height: -8)      // flipped view: negative is down
+        shadow.set()
+        Self.colour(P.surface).setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        Self.colour(P.line).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+
+        let pad = (width * 0.07).rounded()
+        let inner = frame.insetBy(dx: pad, dy: pad)
+        func draw(_ text: String, size: CGFloat, weight: NSFont.Weight, mono: Bool = false, colour: Int, kern: CGFloat = 0, at y: CGFloat, centred: Bool = false) -> CGFloat {
+            let font = mono ? NSFont.monospacedSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight)
+            let style = NSMutableParagraphStyle()
+            style.alignment = centred ? .center : .left
+            style.lineBreakMode = .byTruncatingTail
+            let attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: Self.colour(colour), .kern: kern, .paragraphStyle: style])
+            let h = ceil(font.ascender - font.descender + font.leading)
+            attributed.draw(in: NSRect(x: inner.minX, y: y, width: inner.width, height: h))
+            return h
+        }
+        let small = PairingCardRules.smallFontSize(cardWidth: width)
+        var y = inner.minY
+        y += draw(PairingCardRules.eyebrow, size: small - 1, weight: .semibold, mono: true, colour: P.faint, kern: 0.8, at: y) + 6
+        y += draw(PairingCardRules.title(hostName: card.hostName), size: PairingCardRules.titleFontSize(cardWidth: width), weight: .bold, colour: P.ink, at: y)
+        let codeSize = PairingCardRules.codeFontSize(cardWidth: width)
+        let codeHeight = ceil(codeSize * 1.2)
+        let codeY = frame.midY - codeHeight / 2 + small
+        _ = draw(PairingCardRules.groupedCode(card.code), size: codeSize, weight: .semibold, mono: true, colour: P.ink, kern: 2, at: codeY, centred: true)
+        _ = draw(PairingCardRules.hint, size: small, weight: .regular, colour: P.body, at: inner.maxY - small * 2.9)
+        let left = PairingCardRules.secondsLeft(expiresAt: card.expiresAt, now: Date())
+        _ = draw(PairingCardRules.countdownLine(secondsLeft: left), size: small, weight: .medium, mono: true, colour: P.body, at: inner.maxY - small * 1.4)
     }
 }

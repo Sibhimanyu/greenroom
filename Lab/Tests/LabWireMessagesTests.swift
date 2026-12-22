@@ -18,20 +18,21 @@ final class LabWireMessagesTests: XCTestCase {
         XCTAssertEqual((long["host_name"] as? String)?.count, 60)
     }
 
-    func testSessionStartCarriesAPresetOrACustomProfile() throws {
-        let a = try object(LabWire.sessionStart(id: "s1", camera: false, profile: .preset(.slow3G)))
+    func testSessionStart() throws {
+        let a = try object(LabWire.sessionStart(id: "s1", camera: false))
         XCTAssertEqual(a["type"] as? String, "session.start")
-        XCTAssertEqual(a["profile"] as? NSDictionary, ["preset": "slow_3g"] as NSDictionary)
+        XCTAssertNil(a["profile"], "network shaping is gone")
         XCTAssertEqual(a["camera"] as? Bool, false)
         XCTAssertEqual(a["fps"] as? Int, 30)
         XCTAssertEqual(a["max_dimension"] as? Int, 1920)
-        let custom = LabCustomProfile(name: "Hotel", values: NetworkProfileValues(downKbps: 2000, upKbps: 500, delayMs: 60, jitterMs: 30, lossPercent: 3))
-        let b = try object(LabWire.profileSet(.custom(custom)))
-        XCTAssertEqual(b["profile"] as? NSDictionary, ["name": "Hotel", "down_kbps": 2000, "up_kbps": 500, "delay_ms": 60, "jitter_ms": 30, "loss_pct": 3] as NSDictionary)
     }
 
-    func testAllFourPresetsHaveTheAgentsKeys() {
-        XCTAssertEqual(LabNetworkPreset.allCases.map(LabWire.presetKey), ["good_wifi", "slow_3g", "patchy_wifi", "offline"])
+    func testPairRequestAndCancel() throws {
+        let fp = String(repeating: "AB", count: 32)
+        let r = try object(LabWire.pairRequest(hostName: "Observer Mac", fingerprint: fp))
+        XCTAssertEqual(r, ["type": "pair.request", "host_name": "Observer Mac", "host_fingerprint": fp.lowercased()] as NSDictionary)
+        XCTAssertEqual((try object(LabWire.pairRequest(hostName: String(repeating: "n", count: 90), fingerprint: fp))["host_name"] as? String)?.count, 60)
+        XCTAssertEqual(try object(LabWire.pairCancel), ["type": "pair.cancel"] as NSDictionary)
     }
 
     func testPairing() throws {
@@ -43,7 +44,6 @@ final class LabWireMessagesTests: XCTestCase {
         XCTAssertEqual(try object(LabWire.pairDone), ["type": "pair.done"] as NSDictionary)
         XCTAssertEqual(try object(LabWire.clockPing(id: 7, t1: 1000200)), ["type": "clock.ping", "id": 7, "t1": 1000200] as NSDictionary)
         XCTAssertEqual(try object(LabWire.sessionStop(id: "s1")), ["type": "session.stop", "session_id": "s1"] as NSDictionary)
-        XCTAssertEqual(try object(LabWire.profileClear), ["type": "profile.clear"] as NSDictionary)
     }
 
     func testTalkBackFrameIsAWifiCamWireOpusMessageStampedOnTheHostClock() {
@@ -83,18 +83,24 @@ final class LabWireMessagesTests: XCTestCase {
     // MARK: Agent to host
 
     func testHello() throws {
-        let text = #"{"type":"hello","v":1,"device_id":"913276a17af9ae91","name":"Lab Mac 1","os":"macos","agent_version":"0.1.0","wired":{"interface":"en5","ok":true},"shaping":{"interface":"en0","available":true},"helper_connected":true,"session_id":null,"clock_us":48213377}"#
+        let text = #"{"type":"hello","v":1,"device_id":"913276a17af9ae91","name":"Lab Mac 1","os":"macos","agent_version":"0.1.0","helper_connected":true,"session_id":null,"clock_us":48213377}"#
         guard case .hello(let h) = LabAgentMessage.parse(text) else { return XCTFail() }
         XCTAssertEqual(h.deviceID, "913276a17af9ae91")
-        XCTAssertEqual(h.wired, LabWiredStatus(interface: "en5", ok: true))
-        XCTAssertEqual(h.shaping, LabShapingStatus(interface: "en0", available: true))
         XCTAssertTrue(h.helperConnected)
         XCTAssertNil(h.sessionID)
         XCTAssertEqual(h.clockUs, 48213377)
-        // A cable out.
-        let out = text.replacingOccurrences(of: #""ok":true"#, with: #""ok":false"#)
-        guard case .hello(let h2) = LabAgentMessage.parse(out) else { return XCTFail() }
-        XCTAssertFalse(h2.wired.ok)
+        XCTAssertEqual(h.name, "Lab Mac 1")
+    }
+
+    func testAnOlderHelloWithWiredAndShapingFieldsIsStillRead() {
+        let text = #"{"type":"hello","v":1,"device_id":"913276a17af9ae91","name":"L","os":"macos","agent_version":"0.1.0","wired":{"interface":"en5","ok":false},"shaping":{"interface":"en0","available":true},"helper_connected":false,"clock_us":1}"#
+        guard case .hello(let h) = LabAgentMessage.parse(text) else { return XCTFail() }
+        XCTAssertEqual(h.deviceID, "913276a17af9ae91")
+    }
+
+    func testStatusCarriesHelperAndSession() {
+        XCTAssertEqual(LabAgentMessage.parse(#"{"type":"status","helper_connected":true,"session_id":"s1"}"#), .status(helperConnected: true, sessionID: "s1"))
+        XCTAssertEqual(LabAgentMessage.parse(#"{"type":"status","wired":{"ok":true},"shaping":{"available":false},"helper_connected":false}"#), .status(helperConnected: false, sessionID: nil))
     }
 
     func testClockSessionAndErrors() {
@@ -109,24 +115,6 @@ final class LabWireMessagesTests: XCTestCase {
         XCTAssertNil(LabAgentMessage.parse(#"{"no":"type"}"#))
     }
 
-    func testProfileConfirmedKeepsFractionsOfAPercent() {
-        let text = #"{"type":"profile.confirmed","profile":{"name":"Slow 3G","down_kbps":400,"up_kbps":400,"delay_ms":400,"jitter_ms":50,"loss_pct":0.5},"interface":"en0","applied":true,"dry_run":false}"#
-        guard case .profileConfirmed(let c) = LabAgentMessage.parse(text) else { return XCTFail() }
-        XCTAssertEqual(c.name, "Slow 3G")
-        XCTAssertEqual(c.values, LabNetworkPreset.slow3G.values, "the host's Slow 3G is the agent's")
-        XCTAssertEqual(c.values?.summary, "0.4 Mbps down \u{00B7} 400 ms \u{00B7} 0.5% loss")
-        XCTAssertTrue(c.applied); XCTAssertFalse(c.dryRun)
-        guard case .profileConfirmed(let cleared) = LabAgentMessage.parse(#"{"type":"profile.confirmed","profile":null,"interface":"en0","applied":false,"dry_run":true}"#) else { return XCTFail() }
-        XCTAssertNil(cleared.values)
-        XCTAssertTrue(cleared.dryRun)
-    }
-
-    func testPresetsAreTheAgentsValues() {
-        XCTAssertEqual(LabNetworkPreset.goodWifi.values, NetworkProfileValues(downKbps: 30_000, upKbps: 15_000, delayMs: 10, jitterMs: 2, lossPercent: 0))
-        XCTAssertEqual(LabNetworkPreset.patchyWifi.values, NetworkProfileValues(downKbps: 5_000, upKbps: 2_000, delayMs: 80, jitterMs: 60, lossPercent: 8))
-        XCTAssertEqual(LabNetworkPreset.offline.values.lossPercent, 100)
-    }
-
     func testPairingMessages() {
         let spake = Data(repeating: 0x42, count: 33)
         let text = #"{"type":"pair.spake","spake":"\#(spake.base64EncodedString())","fingerprint":"aa","device_id":"913276a17af9ae91","name":"Lab Mac 1"}"#
@@ -134,5 +122,7 @@ final class LabWireMessagesTests: XCTestCase {
         XCTAssertEqual(LabAgentMessage.parse(#"{"type":"pair.confirm","mac":"ab"}"#), .pairConfirm(mac: "ab"))
         XCTAssertEqual(LabAgentMessage.parse(#"{"type":"pair.paired","device_id":"d"}"#), .pairPaired(deviceID: "d"))
         XCTAssertEqual(LabAgentMessage.parse(#"{"type":"pair.failed","reason":"wrong_code","tries_left":2}"#), .pairFailed(reason: "wrong_code", triesLeft: 2))
+        XCTAssertEqual(LabAgentMessage.parse(#"{"type":"pair.waiting","expires_in_s":300}"#), .pairWaiting(expiresIn: 300))
+        XCTAssertEqual(LabAgentMessage.parse(#"{"type":"pair.failed","reason":"no_display","tries_left":0}"#), .pairFailed(reason: "no_display", triesLeft: 0))
     }
 }

@@ -1,11 +1,11 @@
 import XCTest
 
 final class LabDeviceRulesTests: XCTestCase {
-    private func device(_ id: String, _ name: String, kind: LabDeviceKind = .agent) -> LabPairedDevice {
-        LabPairedDevice(id: id, name: name, kind: kind, pairedAt: 0)
+    private func device(_ id: String, _ name: String) -> LabPairedDevice {
+        LabPairedDevice(id: id, name: name, pairedAt: 0)
     }
-    private func status(reachable: Bool = true, linked: Bool = false, wired: Bool = true) -> LabAgentStatus {
-        LabAgentStatus(reachable: reachable, linked: linked, system: "macOS 15", wiredUp: wired)
+    private func status(reachable: Bool = true, linked: Bool = false) -> LabAgentStatus {
+        LabAgentStatus(reachable: reachable, linked: linked, system: "macOS 15")
     }
 
     func testThreeWords() {
@@ -24,17 +24,15 @@ final class LabDeviceRulesTests: XCTestCase {
     }
 
     func testDetailLines() {
-        let demo = device("x", "This Mac (demo)", kind: .demo)
-        XCTAssertEqual(LabDeviceRules.detail(device: demo, status: status()), "Built into this Mac \u{00B7} macOS 15")
-        XCTAssertEqual(LabDeviceRules.detail(device: device("y", "PC"), status: status(wired: false)), "macOS 15 \u{00B7} Wired link down")
-        XCTAssertEqual(LabDeviceRules.detail(device: device("y", "PC"), status: nil), "Not found on the lab network")
+        XCTAssertEqual(LabDeviceRules.detail(status: status()), "macOS 15")
+        XCTAssertEqual(LabDeviceRules.detail(status: status(reachable: false)), "Not found on the network")
+        XCTAssertEqual(LabDeviceRules.detail(status: nil), "Not found on the network")
     }
 
-    func testAddingAndRemoving() {
+    func testRemoving() {
         let a = device("a", "A")
-        XCTAssertEqual(LabDeviceRules.adding(a, to: [a]).count, 1)
-        XCTAssertEqual(LabDeviceRules.adding(device("b", "B"), to: [a]).map(\.id), ["a", "b"])
         XCTAssertEqual(LabDeviceRules.removing(id: "a", from: [a]), [])
+        XCTAssertEqual(LabDeviceRules.removing(id: "b", from: [a]), [a])
     }
 
     func testAtMostFourDevicesPerSession() {

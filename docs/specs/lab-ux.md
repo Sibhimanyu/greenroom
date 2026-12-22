@@ -28,23 +28,11 @@ One main window (the **Machines** grid and the **Sessions** tab, a switcher in t
 
 **Full screen** works while only viewing too. The bar at the top edge has Pointer, and, while viewing, Draw and Take control; in control, End control. Taking or ending control stays in full screen.
 
-**Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for a quarter of a second: any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
+**Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for 0.4 seconds, and never while a text field has the cursor or a tester has the keyboard (in control, give the keyboard back first with ⌃⌥): any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
 
 **Gaze calibration (Experimental).** Started per machine from the eye button or the card's menu, never by Record. One calibration covers every recording until it is turned off (inspector ▸ Turn off, or the card's menu) or Lab quits.
 
-**Keyboard:**
-
-| Action | Keys |
-|---|---|
-| Add machine | ⌘N |
-| Record all / Pause / Stop | ⌘R / ⌘P / ⌘. |
-| Talk | hold right ⌥ (main window: the selected machines, or all), or hold Space in a machine window |
-| Listen / Draw / Pointer in a machine window | M / D / P |
-| Full screen / Inspector | ⌃⌘F / ⌥⌘I |
-| Select several cards | ⌘-click, ⌘A |
-| Give the keyboard back while in control | press and release ⌃⌥, or click outside the screen |
-
-While a machine's keyboard is captured, keys go to the tester instead.
+**Keyboard:** every key is in [Keys](#keys), below.
 
 ## When something goes missing
 
@@ -63,11 +51,95 @@ While a machine's keyboard is captured, keys go to the tester instead.
 
 - **Left, the player.** A `GreenroomSegmented` switcher of the testers over the chosen device's screen with its camera inset. Below it, the transport: ±5 s, play, previous and next moment, the time, and menus for speed, Sound (which voices you hear) and Show (screen, camera, your pointer), then Save clip.
 - **The timeline**, under the transport: a time ruler and lanes sharing one playhead. Moments are ticks coloured by group (note, control, talk, problem, other), Clicks are the tester's own clicks (a burst of them is where they struggled), Speech, Mac sound and your pointer are bars. Press or drag to move, hover for detail.
-- **Keys** (not while a text field has the cursor): Space or K plays and pauses, J and L skip 5 s, ← and → jump to the previous and next moment, ⇧← and ⇧→ step 1 s, Esc or ⌘[ goes back.
+- **Keys** (not while a text field has the cursor): see [Keys](#keys), Session player.
 - **Right, the panel**, with `GreenroomUnderlineTabs` (the watch page is the one place DESIGN.md allows them): **Moments** (chips for Notes, Control, Talk and Problems, a types menu, rows that jump; a row can copy its line or save a clip), **Transcript** (when each side spoke), **Heatmaps**. The toolbar search narrows Moments and the timeline by their words.
 - **A clip** is 10 s before to 20 s after the moment, with the sounds that are on. Drawings and your pointer are not burned in.
 - **Heatmaps tab.** Type (Clicks, Pointer, Gaze **Experimental**), over the whole take. The heatmap draws over the player's picture, frozen at the start of the take, so the player becomes the heatmap view. Gaze shows its calibration accuracy in a line under the controls. **Export PNG**.
 - Toolbar: take menu, Rename (session or take; names only, no folder or file is renamed), Show in Finder, Export (clip, event log, or the session folder as a zip), Delete (to the Trash, with Undo).
+
+## Keys
+
+The single list of Lab's keys. It is generated from `Lab/App/LabShortcuts.swift`, which also feeds the menu bar and **Help ▸ Keyboard Shortcuts**; `LabShortcutsTests` fails when this differs. Change the code, then paste `LabShortcuts.markdown()` here.
+
+Rules: one key has one meaning in any one place. Lab never takes ⌘Q, ⌘W, ⌘M, ⌘H or ⌥⌘H. M is Listen, so a moment with no tag is 0. No key marks, listens or draws while a text field has the cursor. While the tester has the keyboard, menu keys go to the tester too. ⌘. typed into a dialog does not stop the recording (close the dialog with Esc).
+
+### Everywhere
+
+Right ⌥ does not talk while you type or a machine has your keyboard.
+
+| Keys | What it does |
+|---|---|
+| ⌘/ | Keyboard shortcuts |
+| ⌘N | Add a machine |
+| ⌘F | Search, in the main window |
+| Hold right ⌥ | Talk to the selected machines, or all |
+| ⌘, | Settings |
+
+### Recording
+
+Tags work while a take runs and you are not typing.
+
+| Keys | What it does |
+|---|---|
+| ⌘R | Record all machines |
+| ⌘P | Pause or resume |
+| ⌘. | Stop |
+| 1 2 3 4 | Tag this moment: Confused, Bug, Quote, Delight |
+| 0 | Mark a moment with no tag |
+
+### Machines grid
+
+| Keys | What it does |
+|---|---|
+| ← → ↑ ↓ | Move between machines |
+| ⇧← ⇧→ ⇧↑ ⇧↓ | Add to the selection |
+| ⌘A | Select all |
+| ↩ | Open its window |
+| Space | Quick Look |
+| Esc | Close Quick Look, then clear the selection |
+
+### Machine window
+
+While you control a machine, your keys go to it.
+
+| Keys | What it does |
+|---|---|
+| Hold Space | Talk to this machine |
+| M | Listen, or stop listening |
+| D | Draw on its screen |
+| P | Point at its screen |
+| ⌃⌘F | Full screen, in and out |
+| ⌥⌘I | Show or hide the inspector |
+| ⌃⌥ | In control: take your keyboard back |
+
+### While drawing
+
+| Keys | What it does |
+|---|---|
+| P H A E | Pen, highlighter, arrow, eraser |
+| V | Put the pen down |
+| ⌘Z | Undo |
+| Esc | Finish and clear the marks |
+
+### Full screen
+
+| Keys | What it does |
+|---|---|
+| Hold Esc | Leave full screen |
+| P | Point at its screen, while viewing |
+| D | Draw on its screen, while viewing |
+
+### Session player
+
+| Keys | What it does |
+|---|---|
+| Space or K | Play or pause |
+| J | Back 5 seconds |
+| L | Forward 5 seconds |
+| ← | Previous moment |
+| → | Next moment |
+| ⇧← or ⇧→ | Step 1 second |
+| ⌘[ or Esc | Back to Sessions |
 
 ## On the tester's screen
 

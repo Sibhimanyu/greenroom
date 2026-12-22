@@ -277,7 +277,11 @@ final class LabControlRoomModel: ObservableObject {
 
     /// One per paired machine, in pairing order.
     @Published private(set) var tiles: [LabTile] = []
-    @Published private(set) var state: LabTakeState = .idle
+    @Published private(set) var state: LabTakeState = .idle {
+        didSet { if let words = LabAnnounce.recording(from: oldValue, to: state) { announce(words) } }
+    }
+    /// What VoiceOver is told. Tests listen here.
+    var announce: (String) -> Void = { LabAnnounce.post($0) }
     @Published private(set) var clockMs = 0
     @Published private(set) var takeName: String?
     @Published private(set) var takes: [String] = []
@@ -725,6 +729,7 @@ final class LabControlRoomModel: ObservableObject {
             if was == nil {
                 linkDown(tile, reason: "lost contact", at: clock?.ms(at: since))
                 if tile.inControl || tile.pointing { _ = inputPaused(on: tile) }
+                announce(LabAnnounce.notResponding(tile.label, inputPaused: tile.inputPauseTold))
             }
         } else if was != nil, status?.linked == true {
             linkUp(tile)
@@ -1375,6 +1380,7 @@ final class LabControlRoomModel: ObservableObject {
             receipt.eventIDs.insert(event.id)
         }
         lastMark = receipt
+        announce(receipt.text)
         let id = receipt.id
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(LabTagRules.undoSeconds * 1_000_000_000))
@@ -1401,6 +1407,7 @@ final class LabControlRoomModel: ObservableObject {
         recorder?.remove(events: receipt.eventIDs)
         takeNotes.removeAll { receipt.noteIDs.contains($0.id) }
         for id in receipt.noteIDs { takeMarks[id] = nil; noteTags[id] = nil }
+        announce(LabAnnounce.markRemoved)
     }
 
     // MARK: Talk-back

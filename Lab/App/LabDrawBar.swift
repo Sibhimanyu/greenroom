@@ -18,7 +18,8 @@ struct LabDrawBar: View {
                 button(tool.icon, help: "\(tool.title) (\(tool.shortcut))", selected: selected) { model.tool = selected ? .pointer : tool }
             }
             divider
-            ForEach(Array(ScreenAnnotationModel.colors.enumerated()), id: \.offset) { _, color in
+            ForEach(Array(ScreenAnnotationModel.colors.enumerated()), id: \.offset) { index, color in
+                let name = LabDrawRules.colorName(index)
                 let selected = model.color == color
                 Button {
                     model.color = color
@@ -30,8 +31,8 @@ struct LabDrawBar: View {
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.85))
                 .labHandCursor()
-                .help("Ink colour")
-                .accessibilityLabel("Ink colour")
+                .help(name)
+                .accessibilityLabel(name)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
             divider

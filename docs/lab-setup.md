@@ -112,7 +112,7 @@ Greenroom Lab has two tabs: **Machines** (one card for each paired Mac, with a s
 
 - **Open a machine.** Double-click its card. It opens in its own window. **View** only watches. **Control** uses its keyboard and mouse: click the screen to type there, then press and release ⌃⌥ (or click outside the screen) to get your keyboard back.
 - **Full screen.** Settings (⌘,) chooses what Control opens: full screen (the default) or the machine window. Hold ⌥ while pressing Control to do the other one. Full screen works while only viewing too (the toolbar button or ⌃⌘F): the bar at the top edge has Pointer, Draw and **Take control**. ⌃⌘F leaves full screen.
-- **Talk.** Hold the Talk button, or hold the **right ⌥** key on its own for a moment (with any other key it just types). A click on the button keeps talk on.
+- **Talk.** Hold the Talk button, or hold the **right ⌥** key on its own for a moment (with any other key it just types). It does not talk while you type in a field or while a tester has your keyboard. A click on the button keeps talk on.
 - **Listen, draw, volume, brightness.** These are in the machine window's toolbar. Volume and brightness need agent 0.1.3 (brightness works on a built-in display only).
 - **Record.** Nothing is recorded or written to disk until you press Record. Use Record in a machine window or in a card's ⋯ menu (also right-click), or **Record all** at the top. A recording takes up to four machines and is saved as a session. It does not wait for a camera that is missing, off or not allowed.
 

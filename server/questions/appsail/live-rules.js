@@ -109,7 +109,25 @@ function syntheticStop(events, lastCall) {
   if (!t.open) return null;
   const at = Math.max(t.startedAt, lastCall > 0 ? lastCall : t.startedAt);
   const take_ms = L.takeMsAt(recs, at);
-  return { kind: 'rec.stop', take_no: t.takeNo, at, take_ms: take_ms === null ? 0 : take_ms, cid: 'synth-' + t.takeNo, eid: 'rsy' + t.takeNo, data: { synth: true } };
+  // A take opened again (LS3) and quiet again gets a new client id, or the dedupe would swallow the second stop.
+  const was = voidedStop(recs, t.takeNo);
+  return { kind: 'rec.stop', take_no: t.takeNo, at, take_ms: take_ms === null ? 0 : take_ms, cid: 'synth-' + t.takeNo + (was ? '-' + was.ver : ''), eid: 'rsy' + t.takeNo, data: { synth: true } };
+}
+// ---- a gap does not close a take for good (LS3). `rec.void` is a newer version of the synthetic stop's event that cancels it: every rule counts
+// only rec.start / pause / resume / stop, so the take is open again. It keeps the cancelled stop's time and take_ms.
+// The synthetic stop of take `takeNo` the Mac's "still recording" cancels: only the latest take, only when closed, only when the stop is synthetic.
+function reopenableStop(events, takeNo) {
+  const t = takeState(events);
+  if (t.open || takeNo == null || t.lastTakeNo !== takeNo) return null;
+  return replaceableStop(events, takeNo);
+}
+const voidedStop = (events, takeNo) => recsOf(events).find((e) => e.kind === 'rec.void' && e.take_no === takeNo) || null;
+// The section the voided stop closed (closeSectionsAfterStop's own end), to be opened again: {eid, end_ms} | null. A person's end stays.
+function sectionToReopen(events, takeNo, stopMs) {
+  if (takeNo == null || stopMs == null) return null;
+  const open = SR.foldSections(events).filter((e) => !e.deleted && e.take_no === takeNo && e.take_ms != null).sort((a, b) => b.take_ms - a.take_ms)[0];
+  if (!open || !(open.data && open.data.closedAtStop === true) || open.end_ms !== Math.max(stopMs, open.take_ms + 1)) return null;
+  return { eid: open.eid, end_ms: open.end_ms };
 }
 // The synthetic stop of take `takeNo` that a real rec.stop replaces: the latest stop of that take, when it is synthetic. null otherwise.
 function replaceableStop(events, takeNo) {
@@ -162,6 +180,6 @@ const STALE_LINE = 'That session has ended. Enter the new code from the host.';
 
 module.exports = {
   HOST_LOST_MS, HOST_END_MS, BEAT_MS, ENDED_KEEP_MS, GATE_ERROR, STALE_LINE,
-  hostPhase, recsOf, takeState, nextTakeNo, roomState, publicRoom, sameRoom, emptyRoom, gate, gateBody, stamp, takeNoFor, syntheticStop, replaceableStop,
+  hostPhase, recsOf, takeState, nextTakeNo, roomState, publicRoom, sameRoom, emptyRoom, gate, gateBody, stamp, takeNoFor, syntheticStop, replaceableStop, reopenableStop, voidedStop, sectionToReopen,
   onAirName, autoSectionFor, openingDuplicate, sectionToClose,
 };

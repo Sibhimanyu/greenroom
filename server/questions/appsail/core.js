@@ -195,9 +195,16 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'question' && method === 'POST') {
       if (!session.is_open) return err(409, 'This session is closed.');
-      // Live truth (LT10): a question only while a take runs and the host is there. `gate` answers null (open) or {phase}.
-      if (gate) { const g = await gate({ session, store, now }); if (g) return out(409, { error: 'not_recording', phase: g.phase }); }
       const v = R.validateQuestion(body);
+      // LS5: the same words from the same device within 2 minutes is the same question (an answer that got lost, a second tap). From the
+      // stored rows, so it holds after a restart; before the gate, so a retry is not told "not recording" about a question already taken.
+      if (v.ok && (cache || store.listQuestions)) {
+        const load = async () => (await listWithFeatured(store, session, null)).filter((q) => R.inVisit(q, session));
+        const same = (cache ? await cache.questions(session.code, load) : await load()).find((q) => q.device_id === v.deviceId && q.text === v.text && now - q.created <= R.LIMITS.sameQuestionMs);
+        if (same) return out(201, { id: same.id });
+      }
+      // Live truth (LT10): a question only while a take runs and the host is there. `gate` answers null (open), {phase}, or {unavailable} (LS10).
+      if (gate) { const g = await gate({ session, store, now }); if (g) return g.unavailable ? err(503, 'Try again in a moment.') : out(409, { error: 'not_recording', phase: g.phase }); }
       if (!v.ok) return err(400, v.error);
       const recent = await store.countRecentQuestions(v.deviceId, now - R.LIMITS.windowMs);
       if (!R.rateAllowed('question', recent)) return err(429, 'Slow down a little, then try again.');

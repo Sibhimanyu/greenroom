@@ -139,6 +139,28 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     for (const e of room.hostStreams) { try { e.res.write(hostFrame(it)); } catch (_) { /* gone */ } }
     return it;
   }
+  // LS4: the page sent the same action again (`again`): the answer it may have missed is given again; with no answer kept, the Mac is told
+  // again (it runs an id once and answers a repeat with what it answered before). Only the sender's own id.
+  async function repeatAction(room, me, action, now) {
+    let owner = room.owners.get(action.id);
+    if (!owner && shared) owner = await lcache.get('ao:' + sk(room) + ':' + action.id);
+    if (owner !== me.id) return;
+    if (shared) {
+      const kept = (await ms.read(sk(room), { to: me.id, after: 0, settle: false, types: ['ack'] })).items.filter((x) => x.data.id === action.id).pop();
+      if (kept) { await ms.send(sk(room), { to: me.id, type: 'ack', data: kept.data, ref: action.id }); fanout.publish(room.key, { type: 'hint', part: 'mail', at: clock() }); drainMail(room).catch(() => {}); return; }
+    } else {
+      const kept = room.acks.filter((x) => x.to === me.id && x.id === action.id).pop();
+      if (kept) {
+        const item = { ...kept, seq: ++room.ackSeq };
+        room.acks.push(item);
+        while (room.acks.length > C.ACK_KEEP) room.acks.shift();
+        send(room, 'ack', { seq: item.seq, id: item.id, ok: item.ok, error: item.error, message: item.message }, { id: item.seq, only: me.id });
+        return;
+      }
+    }
+    const it = hostPush(room, 'action', action, now);
+    if (it.stored) await it.stored;
+  }
   // ---- Delivery of the shared mailbox to the streams held HERE. The Mac's stream has a cursor (messages come in seq order, only once settled); a crew stream
   // has the set of ack seqs it has sent (an ack written a moment late with a lower seq is still delivered).
   function drainMail(room) {
@@ -338,11 +360,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
 
   // ---- Live truth (live-truth.md): the host is judged by the time of its LAST CALL; the room state comes from the ledger's rec.* events.
-  const roomStateOf = (room, now = clock()) => LV.roomState({ events: ledger.recEvents(room.key), hostLost: room.hostLost, now });
+  // null while unknown (LS8): this room's ledger could not be read yet, so nothing is said and the pages keep what they showed.
+  const roomStateOf = (room, now = clock()) => (liveTruth && !ledger.isLoaded(room.key) ? null : LV.roomState({ events: ledger.recEvents(room.key), hostLost: room.hostLost, now }));
   // Tell every side (crew streams, the presenter stage streams, the audience pages) when the room state changed.
   function publishRoom(room, now = clock(), force = false) {
     const st = roomStateOf(room, now);
-    if (!force && LV.sameRoom(room.lastRoom, st)) return st;
+    if (!st || (!force && LV.sameRoom(room.lastRoom, st))) return st;
     room.lastRoom = st;
     if (changes) changes.forKey(room.key, 'sessions');   // lost, regained, recording and ended all change what a library list says (one-truth B1)
     send(room, 'room', st);
@@ -370,6 +393,22 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       try { await ledger.commit(room.key, store, ev); } catch (e) { console.error('live: synthetic stop not written (' + (e && e.message ? e.message : String(e)) + ')'); }
     });
     await closeSectionsAfterStop(room, now);
+  }
+  // LS3: the host was quiet for a while and the service wrote a synthetic stop, but the Mac says this take still records. The stop is voided
+  // (a newer version of the same event), the section it closed is opened again, and the room is published. A real stop is never undone.
+  async function reopenTake(room, takeNo, now) {
+    const store = room.store;
+    const stopMs = await serial(room, async () => {
+      const recs = ledger.recEvents(room.key);
+      const stop = LV.reopenableStop(recs, takeNo);
+      if (!stop) { const was = LV.voidedStop(recs, takeNo); return was && LV.takeState(recs).takeNo === takeNo ? was.take_ms : null; }   // voided before: its section may still be closed
+      const ev = { eid: stop.eid, kind: 'rec.void', cid: 'unsyn-' + takeNo + '-' + stop.ver, by: { ...stop.by }, to: '', at: stop.at, take_ms: stop.take_ms, end_ms: null, take_no: takeNo, data: { voids: 'rec.stop' }, deleted: false };
+      try { await ledger.commit(room.key, store, ev); } catch (e) { console.error('live: take not opened again (' + (e && e.message ? e.message : String(e)) + ')'); return null; }
+      return stop.take_ms;
+    });
+    const c = stopMs == null ? null : LV.sectionToReopen(ledger.all(room.key), takeNo, stopMs);
+    if (!c) return;
+    await writeSection(room, store, { id: 'mac', name: hostActor(room).name, role: 'host' }, { cid: 'reopen-' + c.eid + '-' + c.end_ms, kind: 'section.edit', eid: c.eid, take_ms: null, take_no: null, end_ms: null, deleted: false, data: { closedAtStop: false } }, now).catch(() => {});
   }
   // The server closes the open section of a take at its rec.stop (real or synthetic).
   async function closeSectionsAfterStop(room, now) {
@@ -656,8 +695,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const dupEv = ledger.duplicate(key, actor.id, v.cid);
       if (dupEv) return { record: L.recordFromEvent(dupEv), duplicate: true };
       const all = ledger.all(key), recs = ledger.recEvents(key);
-      const prevEv = v.eid ? ledger.latest(key, v.eid) : null;
-      let ev;
+      let eid = v.eid, prevEv = v.eid ? ledger.latest(key, v.eid) : null;
+      // LS1: an edit of a start that was folded into the take's opening (the Mac, or an older Mac, still knows its own eid).
+      if (eid && !prevEv && v.kind !== 'section.start') { const folded = all.find((e) => SR.isSectionEvent(e) && e.data && e.data.alias === eid); if (folded) { eid = folded.eid; prevEv = folded; } }
+      let ev, renamed = true;
       if (!v.eid || (v.kind === 'section.start' && !prevEv)) {
         if (SR.foldSections(all).filter((e) => !e.deleted).length >= MAX_SECTIONS) return err(413, 'This session has reached ' + MAX_SECTIONS + ' sections.');
         // A section starts only while recording (live-truth.md LT13): the stamp comes from the ledger's rec events, or from the Mac's own (take_ms, take_no).
@@ -679,22 +720,25 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (dupOpening) {
           // The Mac's own opening of a take whose opening the server already made: the same section, with the Mac's name (deduped by take_no).
           const cur = ledger.latest(key, dupOpening.eid);
-          if (!cur || cur.data.name === dupOpening.name) return { record: L.recordFromEvent(cur), duplicate: true };
-          ev = SR.newEvent({ eid: dupOpening.eid, kind: 'section.edit', cid: v.cid, by: whoOf(actor), at: now, take_ms: cur.take_ms, take_no: cur.take_no, end_ms: cur.end_ms, data: { ...cur.data, name: dupOpening.name } });
+          // The Mac's own eid is kept on the opening (LS1): its later edits name it.
+          const alias = v.eid && v.eid !== dupOpening.eid && cur && cur.data.alias !== v.eid ? v.eid : null;
+          renamed = !!cur && cur.data.name !== dupOpening.name;
+          if (!cur || (!renamed && !alias)) return { record: L.recordFromEvent(cur), duplicate: true };
+          ev = SR.newEvent({ eid: dupOpening.eid, kind: 'section.edit', cid: v.cid, by: whoOf(actor), at: now, take_ms: cur.take_ms, take_no: cur.take_no, end_ms: cur.end_ms, data: { ...cur.data, name: dupOpening.name, ...(alias ? { alias } : {}) } });
         } else {
           const data = { ...v.data, name: v.data.name || SR.defaultName(SR.resolveSections(all, recs, null)), source: v.data.source || 'manual' };
           ev = SR.newEvent({ eid: v.eid || 's' + hex(4), kind: 'section.start', cid: v.cid, by: whoOf(actor), at: now, take_ms: stamp.take_ms, end_ms: v.end_ms === undefined ? null : v.end_ms, take_no: stamp.take_no, data });
         }
       } else {
         if (!prevEv || prevEv.deleted || !SR.isSectionEvent(prevEv)) return err(404, 'section not found');
-        const resolved = SR.resolveSections(all, recs, null).find((x) => x.id === v.eid) || null;
+        const resolved = SR.resolveSections(all, recs, null).find((x) => x.id === eid) || null;
         const m = SR.mergeEdit(prevEv, resolved, v);
-        ev = SR.newEvent({ eid: v.eid, kind: v.kind === 'section.assign' ? 'section.assign' : 'section.edit', cid: v.cid, by: whoOf(actor), at: now, ...m });
+        ev = SR.newEvent({ eid, kind: v.kind === 'section.assign' ? 'section.assign' : 'section.edit', cid: v.cid, by: whoOf(actor), at: now, ...m });
       }
       let done;
       try { done = await ledger.commit(key, store, ev); } catch (_) { return err(503, SAVE_FAILED); }
       if (changes) changes.forKey(key, 'sessions');   // session pages and editors that are open read the sections again
-      return { record: L.recordFromEvent(done.event), ...(done.event.data && done.event.data.held ? { held: true } : {}), ...(done.memory ? { memory: true } : {}) };
+      return { record: L.recordFromEvent(done.event), ...(renamed ? {} : { duplicate: true }), ...(done.event.data && done.event.data.held ? { held: true } : {}), ...(done.memory ? { memory: true } : {}) };
     });
   }
   // The library's edit after the session (library-sections.js): the ledger of any saved session, by its key. {event, duplicate?, memory?}
@@ -793,6 +837,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // The one clock step of a room: fold the shared host liveness in, then who is online and who is lost.
   async function roomClock(r, now) {
     await refreshHost(r);
+    if (liveTruth && r.store && !ledger.isLoaded(r.key)) { try { await loadRecords(r, r.store); publishRoom(r, now); } catch (_) { /* still unknown */ } }
     macCheck(r, now);
     if (shared) { drainMail(r).catch(() => {}); if (r.streams.size && now - (r.watchAt || 0) >= 10000) shareWatching(r, now).catch(() => {}); }
     await liveCheck(r, now);
@@ -802,7 +847,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // reason 'rotated' when the host made a new code, else 'closed' (Stage left). Every co-host hears `bye` with it.
   // Any close but a rotation is the end of the session for everybody: every side hears the ended room state first, at once, then `bye`.
   async function endRoom(room, now, { reason = 'closed', endedBy = '', at = now, unexpected = false } = {}) {
-    const st = { ...roomStateOf(room, now), ended: true, endedBy: String(endedBy || hostActor(room).name || '').slice(0, 80) };
+    const st = { ...(roomStateOf(room, now) || LV.emptyRoom(now)), ended: true, endedBy: String(endedBy || hostActor(room).name || '').slice(0, 80) };
     room.endedState = st; room.lastRoom = st;
     if (changes) changes.forKey(room.key, 'sessions');
     send(room, 'room', st);
@@ -866,7 +911,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const rh = await rs.host(found.sk);
       const room = newRoom({ meta: found.meta, store, now, seenAt: rh ? rh.seenAt : now, lost: !!(rh && rh.lost) });
       room.shell = true;
-      room.codes.add(code);
+      if (code !== room.audienceCode) room.codes.add(code);
+      // LS8: the ledger is read before the room is seen by anyone, so it never says "nothing records" for a take it has not looked at.
+      // A read that fails leaves the state unknown (roomStateOf) until a later call reads it.
+      if (liveTruth && store) { try { await loadRecords(room, store); } catch (_) { /* unknown */ } }
+      const made = rooms.get(code) || roomByKey.get(room.key);   // /open made it while the ledger was read
+      if (made) return made;
       for (const c of room.codes) rooms.set(c, room);
       rooms.set(room.code, room);
       roomByKey.set(room.key, room);
@@ -875,11 +925,30 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     hydrating.set(code, p);
     return p;
   }
+  // LS8: an audience read after a restart makes the room's copy (and reads its ledger) before it says anything about recording. When the cache
+  // cannot be asked, the state is unknown for a moment (roomStateFor answers null). A code with no room is not asked about again for a few seconds.
+  const unsure = new Map();   // code -> until when the state is unknown
+  const noRoom = new Map();   // code -> until when "no room" stands
+  const NO_ROOM_MS = 5000;
+  async function warm(code, store = null, now = clock()) {
+    const c = R.normalizeCode(code);
+    if (!liveTruth || !c || rooms.has(c) || roomOfAudience(c) || ended.has(c) || (noRoom.get(c) || 0) > clock()) return;
+    try {
+      const r = await hydrate(c, now, store);
+      unsure.delete(c);
+      if (r) { r.lastUse = now; return; }
+      noRoom.set(c, clock() + NO_ROOM_MS);
+      if (noRoom.size > 2000) noRoom.delete(noRoom.keys().next().value);
+    } catch (_) {
+      unsure.set(c, clock() + NO_ROOM_MS);
+      if (unsure.size > 2000) unsure.delete(unsure.keys().next().value);
+    }
+  }
   // A session key that has a room on another instance gets a local copy too (the owner's console and invite joins land on any instance).
   async function ensureKey(key, store = null, now = clock()) {
     if (!key || roomByKey.has(key)) return roomByKey.get(key) || null;
     const m = await rs.meta(key);
-    return m && m.code ? hydrate(m.code, now, store) : null;
+    return m && m.code ? hydrate(m.code, now, store).catch(() => null) : null;
   }
   function newRoom({ meta, store, now, seenAt = now, lost = false }) {
     return {
@@ -924,6 +993,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const room = roomOfAudience(session.code);
     try { if (key && L.isKey(key)) await ledger.refresh(key, store); } catch (_) { /* memory is what we know */ }
     if (!liveTruth) return null;
+    if (key && L.isKey(key) && !ledger.isLoaded(key)) return { unavailable: true };   // LS10: never read is not "not recording"
     const g = LV.gate(key ? ledger.recEvents(key) : [], !!(room && room.hostLost));
     return g.ok ? null : g;
   }
@@ -933,7 +1003,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const r = c && (rooms.get(c) || roomOfAudience(c));
     if (r) return roomStateOf(r);
     const e = c && endedFor(c);
-    return e ? e.state : LV.emptyRoom(clock());
+    if (e) return e.state;
+    return c && (unsure.get(c) || 0) > clock() ? null : LV.emptyRoom(clock());
   }
   const reactionsEvent = (code, payload) => { const r = roomOfAudience(code); if (r) send(r, 'reactions', payload); };
   const reactionsNudge = (code) => { const r = roomOfAudience(code); if (r) hostNudge(r, 'reactions', {}, clock()); };
@@ -1064,7 +1135,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return out(200, { ok: true, id: q.id, status: to, ...(cleared.length ? { cleared } : {}) });
   }
 
-  async function handle({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null, cache = null, notify = () => {}, reactions = null, user = async () => null }) {
+  // LS9: a room that could not be looked up (the cache did not answer) is 503 "try again", never "no such room".
+  async function handle(req) {
+    try { return await handleOne(req); } catch (e) { if (e && e.unasked) return err(503, 'Try again in a moment.'); throw e; }
+  }
+  async function handleOne({ method, path, headers = {}, query = {}, body, raw = null, store, now = Date.now(), ip = 'unknown', limits = null, cache = null, notify = () => {}, reactions = null, user = async () => null }) {
     const parts = String(path || '/').replace(/^\/api\/cohost(?=\/|$)/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch (_) { return ''; } });
     if (rooms.size > C.MAX_ROOMS / 2) sweep(now);
     const [a, b, c, d] = parts;
@@ -1113,7 +1188,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (rooms.size >= C.MAX_ROOMS) return err(503, 'try again');
         const fresh = newRoom({ meta: { key: L.sessionKey(session), code, codes: [code], audienceCode: session.code, hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), ownerControl: true, epoch: now }, store, now });
         rooms.set(code, fresh);
-      } else { const had = existing; extend(had, now); had.store = store; await touchHost(had, now); macCheck(had, now); publishRoom(had, now, true); putMeta(had, now); return out(200, { ok: true, created: false, room: roomStateOf(had, now) }); }
+      } else {
+        const had = existing; extend(had, now); had.store = store; await touchHost(had, now); macCheck(had, now);
+        try { await loadRecords(had, store); } catch (_) { /* unknown until a read works (LS8) */ }
+        publishRoom(had, now, true); putMeta(had, now);
+        return out(200, { ok: true, created: false, room: roomStateOf(had, now) });
+      }
       // The session's ledger is read once the room exists, so the first push after a restart already knows what was there.
       const made = rooms.get(code);
       roomByKey.set(made.key, made);
@@ -1223,8 +1303,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (!hostOk(room, headers)) return err(403, 'forbidden');
         await touchHost(room, now);
         if (now - (room.metaAt || 0) > 3600000) { putMeta(room, now); cs.renew(sk(room)).catch(() => {}); }   // the meta's TTL, renewed hourly by the ping
-        try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { /* the state below is what this process knows */ }
-        return out(200, { ok: true, ...roomStateOf(room, now) });
+        try {
+          await loadRecords(room, store); await ledger.refresh(room.key, store);
+          // LS3: what the Mac says it is doing. An older Mac says nothing and changes nothing.
+          if (liveTruth && body && (body.recording === 'on' || body.recording === 'paused') && Number.isInteger(body.takeNo)) { room.store = store || room.store; await reopenTake(room, body.takeNo, now); }
+        } catch (_) { /* the state below is what this process knows */ }
+        return out(200, { ok: true, ...(roomStateOf(room, now) || {}) });
       }
 
       // ================= the Mac as a producer (session-ledger.md L2, L4): rec.start / rec.pause / rec.resume / rec.stop, idempotent by cid
@@ -1238,7 +1322,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (w.status) return w;
           return out(w.duplicate ? 200 : 201, { event: w.record, ...(w.duplicate ? { duplicate: true } : {}), ...(w.memory ? { stored: 'memory' } : {}) });
         }
-        try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { return err(503, SAVE_FAILED); }
+        // A rec event is judged against the whole take, so it is read now: this copy's ledger may be older than another instance's rec.start.
+        try { await loadRecords(room, store); await ledger.refresh(room.key, store, { force: v.kind.startsWith('rec.') }); } catch (_) { return err(503, SAVE_FAILED); }
         if (v.kind.startsWith('rec.')) {
           const r = await writeRecEvent(room, store, v, now);
           if (r.status) return r;
@@ -1508,7 +1593,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const res = {
           rev: room.state ? room.state.rev : 0, previewN: room.preview && roleNow(me) !== 'moderator' ? room.preview.n : 0,
           acks: shared ? sharedAcks.map((x) => ({ seq: x.seq, id: x.data.id, ok: x.data.ok, error: x.data.error, message: x.data.message })) : room.acks.filter((x) => x.to === me.id && x.seq > ack).map((x) => ({ seq: x.seq, id: x.id, ok: x.ok, error: x.error, message: x.message })),
-          room: roomStateOf(room, now), slot: slotPayload(room), live: ledger.states(room.key), presence: C.presenceAll(room.presence, now),
+          ...(roomStateOf(room, now) ? { room: roomStateOf(room, now) } : {}), slot: slotPayload(room), live: ledger.states(room.key), presence: C.presenceAll(room.presence, now),
           lastAck: shared ? (sharedAcks.length ? sharedAcks[sharedAcks.length - 1].seq : ack) : room.ackSeq, cohosts: publicList(room), you: userPart(me, false), mac: { online: macOnline(room, now), seenAt: room.hostSeenAt || null },
         };
         if (room.state && room.state.rev > rev) res.state = room.state.state;
@@ -1549,7 +1634,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         const v = C.validateAction(body);
         if (!v.ok) return err(400, v.error);
         if (!C.actionAllowed(roleNow(me), v.action.type)) return noOperator(me);
-        if (room.owners.has(v.action.id) || (shared && await lcache.get('ao:' + sk(room) + ':' + v.action.id))) return out(200, { ok: true, duplicate: true });
+        if (room.owners.has(v.action.id) || (shared && await lcache.get('ao:' + sk(room) + ':' + v.action.id))) {
+          if (body.again === true) await repeatAction(room, me, { ...v.action, from: { id: me.id, name: me.name }, at: now }, now);
+          return out(200, { ok: true, duplicate: true });
+        }
         room.owners.set(v.action.id, me.id);
         while (room.owners.size > 400) room.owners.delete(room.owners.keys().next().value);
         if (shared) await lcache.put('ao:' + sk(room) + ':' + v.action.id, me.id, { ttlHours: 1 });
@@ -1578,6 +1666,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (b === 'upload' && c && method === 'POST' && rest.length === 2) {
         const dir = sk(room), mk = 'ru:' + dir + ':' + c;
         const u = await lcache.get(mk);
+        // LS4: the same finish asked again for an answer that never came (the Mac may already have fetched and dropped the file).
+        if (rest[1] === 'finish' && body && body.again === true && (!u || u.ready)) {
+          const actionId = 'up-' + c;
+          const owner = room.owners.get(actionId) || (shared ? await lcache.get('ao:' + dir + ':' + actionId) : null);
+          if (owner === me.id) {
+            await repeatAction(room, me, { id: actionId, rev: 0, type: 'addSlide', uploadId: c, name: u ? u.name : '', size: u ? u.size : 0, mime: u ? u.mime : '', from: { id: me.id, name: me.name }, at: now }, now);
+            return out(200, { ok: true, actionId });
+          }
+        }
         if (!u || u.cohostId !== me.id) return err(404, 'not found');
         if (rest[1] === 'chunk') {
           if (u.ready) return err(409, 'already finished');
@@ -1661,7 +1758,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (releaseCrew) { const was = entry.drop; entry.drop = () => { releaseCrew(); was(); }; }
     res.on('close', entry.drop);
     // What this side has not seen yet: the latest state and preview, the list, and the acks after Last-Event-ID.
-    res.write(C.frame('room', roomStateOf(room, now)));
+    const known = roomStateOf(room, now);
+    if (known) res.write(C.frame('room', known));
     if (room.state) res.write(C.frame('state', room.state));
     if (room.preview && roleNow(stream.cohost) !== 'moderator') res.write(C.frame('preview', { n: room.preview.n }));
     if (shared) { mailTimer(room); for (const it of stream.acksBack || []) { entry.sent.add(it.seq); res.write(ackFrame(it)); } }
@@ -1761,7 +1859,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   async function primeLive(keys) {
     const now = clock();
     await Promise.all([...new Set(keys)].filter((k) => k && L.isKey(k) && !roomByKey.has(k)).map(async (k) => {
-      const m = await rs.meta(k);
+      let m;
+      // LS9: a cache that could not be asked is not a room that is gone (sweepGone would end the row): what was known stays, else "lost".
+      try { m = await rs.sure('rm:' + k); } catch (_) { const had = sharedLive.get(k); sharedLive.set(k, had && had.state ? { ...had, at: now } : { at: now, state: 'lost', code: '' }); return; }
       if (!m || !(Number(m.expiresAt) > now)) { sharedLive.set(k, { at: now, state: '', code: '' }); return; }
       const rh = await rs.host(k);
       const lost = rh ? LV.hostPhase(rh.seenAt, now) !== 'live' : false;
@@ -1832,8 +1932,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (r) touchHost(r, now);
     else if (c) rs.byCode(c).then((f) => (f ? rs.seen(f.sk, now) : null)).catch(() => {});   // a call that reached the stage side of another instance still counts
   }
-  function hostUpdate(code, blocked) { const room = rooms.get(R.normalizeCode(code)); if (room) send(room, 'room', { ...roomStateOf(room), hostUpdateRequired: blocked }); }
-  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, crewOfShared, ensureKey, primeLive, liveOfShared, codeOfKeyShared, roomStore: rs, crewStore: cs, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, hasKey: (key) => roomByKey.has(key), stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  function hostUpdate(code, blocked) { const room = rooms.get(R.normalizeCode(code)); const st = room && roomStateOf(room); if (room && (st || blocked)) send(room, 'room', { ...(st || {}), hostUpdateRequired: blocked }); }
+  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, warm, questionGate, gateFor, rotate, crewOf, crewOfShared, ensureKey, primeLive, liveOfShared, codeOfKeyShared, roomStore: rs, crewStore: cs, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, hasKey: (key) => roomByKey.has(key), stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

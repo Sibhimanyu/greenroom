@@ -80,7 +80,9 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   const reactions = makeReactions({ liveCache, instance: instanceId });
   // A change event carries the view version, and (once set) the session's reactions and name, so an ask page applies them at once.
   // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
-  const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
+  // null while the room state is unknown (live-truth LS8): the ask page keeps what it showed.
+  const roomFor = (code, blocked) => { const r = cohost.roomPublicFor(code); return r || blocked ? { ...r, ...(blocked ? { hostUpdateRequired: true } : {}) } : null; };
+  const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: roomFor(code, hostVersions.cached(code)) }) });
   const limits = makeLimits();
   const streamsOpen = makeRegistry();   // every SSE response of this app (drain.js ends them; each is guarded against a slow reader)
   // Draining is this app's own flag (one process holds one app in production; the chaos tests hold several), mirrored to instance.js.
@@ -374,9 +376,10 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
       const audienceMatch = /^\/api\/questions\/session\/([^/]+)\/(?:public|stream)\/?$/.exec(url.pathname);
       const audienceSession = audienceMatch ? await hostVersions.find(store, audienceMatch[1]) : null;
       const hostBlocked = audienceSession && await hostVersions.blocked(store, audienceSession);
+      if (audienceSession) await cohost.warm(audienceMatch[1], store);   // after a restart: the room and its ledger before anything is said about recording
       const result = await handle({
         method: req.method, path: url.pathname, headers: req.headers,
-        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, hint: qHint, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => ({ ...cohost.roomPublicFor(c), ...(hostBlocked ? { hostUpdateRequired: true } : {}) }),
+        query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, hint: qHint, ip: clientIp(req), limits, cache, reactions, onQuestion: cohost.recordQuestionEvent, onCounts: (c) => changes.forCode(c, 'sessions'), gate: cohost.questionGate, roomOf: (c) => roomFor(c, hostBlocked),
       });
       if (req.method === 'POST' && url.pathname === '/api/questions/session' && result.status === 201) {
         const created = await hostVersions.find(store, result.body.code);

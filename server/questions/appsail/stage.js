@@ -51,7 +51,7 @@ const err = (status, error) => out(status, { error });
 // Streams stay in the instance that holds them. What reaches them: a hint (part `stage`, fanout.js) says "read again"; each instance also reads on a 1 s timer while it has streams.
 // Dropping a presenter or the hop device is a change of `slots`/`hopHash` (with the reason in `drops`): the instance that holds that stream sees its token is no longer the slot's and says `bye`.
 // A new presenter does not delete old signals: `floors[role]` (a seq) hides what was queued before it. A reset or a close is a new `epoch` or `closed`.
-function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 5000, startSeq = Date.now(), roomState = () => null, onHostCall = null,
+function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 5000, startSeq = Date.now(), roomState = () => undefined, onHostCall = null,
   fanout = null, liveCache = null, clock = Date.now, instanceId = 'i', mailSettleMs = 300, knockSettleMs = 150 } = {}) {
   const shared = !!(fanout && fanout.kind === 'poll');
   const lcache = liveCache || makeMemoryCache({ clock });
@@ -239,9 +239,12 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     if (!shared || !c) return c ? sessions.get(c) || null : null;
     const local = sessions.get(c);
     if (local && !force && Date.now() - (local.hydratedAt || 0) < fresh) return local;
-    const sk = (local && local.key) || await lcache.get('sc:' + c);
-    const rec = typeof sk === 'string' && sk ? await lcache.get(smKey(sk)) : null;
-    if (!rec || typeof rec !== 'object') return local || null;
+    // LS9: a cache that did not answer is not "no such room": this instance's copy serves, else the caller answers 503.
+    let asked = true;
+    const read = async (k) => { if (!lcache.ask) return lcache.get(k); const r = await lcache.ask(k); if (!r.known) asked = false; return r.value; };
+    const sk = (local && local.key) || await read('sc:' + c);
+    const rec = typeof sk === 'string' && sk ? await read(smKey(sk)) : null;
+    if (!rec || typeof rec !== 'object') { if (!local && !asked) throw Object.assign(new Error('cache unavailable'), { unasked: true }); return local || null; }
     if (rec.closed) { if (local) destroy(local, clock(), true, rec.closed === 'rotated' ? 'rotated' : 'closed'); return null; }
     if (local && local.epoch !== rec.epoch) { destroy(local, clock(), true, 'rotated'); return makeLocal(rec); }
     if (!local) return makeLocal(rec);
@@ -290,7 +293,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
   }
   async function closeRoomS(code, now, reason) {
     const c = R.normalizeCode(code);
-    const st = await hydrate(c, { force: true });
+    const st = await hydrate(c, { force: true }).catch(() => null);
     if (!st) return;
     const why = reason === 'rotated' ? 'rotated' : 'closed';
     st.rev += 1;
@@ -300,7 +303,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     destroy(st, now, true, why);
   }
   async function rotateS(oldCode, newCode) {
-    const st = await hydrate(oldCode, { force: true });
+    const st = await hydrate(oldCode, { force: true }).catch(() => null);
     if (!st || !newCode) return;
     await mutate(st, () => { st.codes.add(newCode); st.presenterCode = newCode; });
     sessions.set(newCode, st);
@@ -415,7 +418,8 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
   }
 
   async function handle(req) {
-    const r = await handleOne(req);
+    let r;
+    try { r = await handleOne(req); } catch (e) { if (!(e && e.unasked)) throw e; r = err(503, 'Try again in a moment.'); }
     if (shared && stores.size) await Promise.all([...stores]);
     return r;
   }
@@ -516,7 +520,9 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
 
       if (b === 'state' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
-        return out(200, (shared && st.room) || roomState(R.normalizeCode(a)) || { host: 'live', ended: false, recording: 'off', takeNo: null, takes: 0, pausedTotalMs: 0, startedAt: null, pausedAt: null, now });
+        const known = (shared && st.room) || roomState(R.normalizeCode(a));
+        if (known === null) return err(503, 'Try again in a moment.');   // not known yet (live-truth LS8): the page keeps what it showed
+        return out(200, known || { host: 'live', ended: false, recording: 'off', takeNo: null, takes: 0, pausedTotalMs: 0, startedAt: null, pausedAt: null, now });
       }
 
       if (b === 'knock' && method === 'GET') {

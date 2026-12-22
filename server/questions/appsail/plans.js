@@ -56,6 +56,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
   // here, at once, without waiting for any sweep. `settle` gives the plan the state a client draws; `effective` is the same for code that only needs the state.
   async function effective(lib, plan, now) {
     if (plan.state !== 'live' || !plan.session_key) return lifecycle.planOf(plan, null, now);
+    if (lifecycle.prime) await lifecycle.prime([plan.session_key]);
     return lifecycle.planOf(plan, lifecycle.boundRow(await lib.select('LibSession', { session_key: plan.session_key })), now);
   }
   async function settle(lib, plan, v, now) {
@@ -84,7 +85,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     // On a live plan the seat they actually hold counts, not the invite's role: an operator invite that joined as a moderator (seats full, I21) has no right.
     if (p.state === 'live') {
       const email = R.normEmail(me.email);
-      const seat = (crewFor(codeOfKey(p.session_key), p.session_code) || []).find((c) => c && R.normEmail(c.email) === email);
+      const seat = ((await crewFor(codeOfKey(p.session_key), p.session_code)) || []).find((c) => c && R.normEmail(c.email) === email);
       if (!seat || seat.role !== 'operator') return null;
     }
     return p;
@@ -212,7 +213,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
       return out(200, { code: p.code, presenterCode: p.presenterCode, presenterToken: p.presenterToken, mode: p.mode, slot: p.slot, role: 'presenter', path: '/present/', invite: String(row.id), signedIn: true, needsSignIn: false });
     }
     if (!joinInvited) return err(404, 'not found');
-    const r = joinInvited({ key: plan.session_key, user: me, role: row.role, now });
+    const r = await joinInvited({ key: plan.session_key, user: me, role: row.role, now });
     if (!r.ok) return err(r.status, r.error, { state: 'live' });
     if (row.state !== 'joined') { await lib.update('CrewInvite', row.id, { state: 'joined', joined_at: now }); changed(plan); }   // I23
     const { ok, ...answer } = r;

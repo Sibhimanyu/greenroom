@@ -56,16 +56,10 @@ const LV = require('./live-rules');   // live-truth.md: host liveness, room stat
 const { makeLedger } = require('./ledger');
 const { makeLocalFanout } = require('./fanout');
 const { makeMemoryFiles, keys: LK } = require('./live-files');
+const { makeMemoryCache } = require('./live-cache');
+const { makeRoomStore } = require('./room-store');
+const { instanceId } = require('./instance');
 
-// The same three methods as live-cache.js, in this process (the default when none is given).
-function makeLocalCache() {
-  const m = new Map();
-  return {
-    async get(key) { const e = m.get(key); if (!e) return null; if (e.until && Date.now() > e.until) { m.delete(key); return null; } return JSON.parse(e.v); },
-    async put(key, value, { ttlHours = 1 } = {}) { m.set(key, { v: JSON.stringify(value), until: Date.now() + ttlHours * 3600 * 1000 }); return true; },
-    async del(key) { m.delete(key); return true; },
-  };
-}
 const PREVIEW_LOCAL_MS = 1000;    // a preview this instance received in the last second is served from memory
 const THUMB_LOCAL_MS = 30 * 1000;
 const ETAG_N = (v) => (typeof v === 'string' ? (/^(?:W\/)?"?(\d+)"?$/.exec(v.trim()) || [])[1] : undefined);
@@ -93,10 +87,12 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null, claimSettleMs = 300, instanceId: INSTANCE = instanceId } = {}) {
   // Phase 3 (resilient-cloud-design.md): the live bytes (upload chunks, thumbnails, the preview) go to `files` (Stratus: live-files.js), their small facts to `liveCache`
   // (get/put/del, never throw; phase 1's live-cache.js). Both default to this process, which is right while AppSail runs one instance.
-  const lcache = liveCache || makeLocalCache();
+  const lcache = liveCache || makeMemoryCache({ clock });
+  // Phase 4a: the shared half of a room (rm, rc, rh, rx, re) lives in room-store.js over the same cache.
+  const rs = makeRoomStore({ cache: lcache, clock, instanceId: INSTANCE, settleMs: claimSettleMs });
   const bytes = files || makeMemoryFiles();
   // legacyKnock (crew-signin-only.md): off in production. The crew joins by invite only; a code takes no new knock (410 invite_only), and only a token
   // that was already allowed before this change rejoins. Tests that exercise the admit side (seats, roles, records) switch it on to make crew quickly.
@@ -188,9 +184,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return st;
   }
   // Any call with the host key: the host is there (and a lost host is back).
+  // The call is also written to the shared rh (at most every 2 s per instance, at once when the host had been lost); the promise is for callers that want it settled.
   function touchHost(room, now) {
-    room.hostSeenAt = now;
-    if (room.hostLost) { room.hostLost = false; publishRoom(room, now); }
+    const wasLost = !!room.hostLost;
+    room.hostSeenAt = Math.max(room.hostSeenAt || 0, now);
+    if (wasLost) { room.hostLost = false; publishRoom(room, now); }
+    return rs.seen(sk(room), now, { force: wasLost }).catch(() => false);
   }
   // Host lost with a take open: a synthetic rec.stop at the last host call time, so no item is stamped into a take that may have ended.
   async function writeSyntheticStop(room, now) {
@@ -239,21 +238,33 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const g = LV.gate(ledger.recEvents(key), !!(room && room.hostLost));
     return g.ok ? null : g;
   }
-  // Called every few seconds: lost after 20 s without a host call, ended by the server after 10 min.
-  function liveCheck(room, now) {
+  // The shared host liveness (rh) folded into this room: the newest call any instance heard. Local memory alone never decides (the Mac may ping another instance).
+  async function refreshHost(room) {
+    const rh = await rs.host(sk(room));
+    if (rh && rh.seenAt > (room.hostSeenAt || 0)) room.hostSeenAt = rh.seenAt;
+    return rh;
+  }
+  // Called every few seconds: lost after 20 s without a host call, ended by the server after 10 min. Decided from the shared rh. The end claim (rx) makes
+  // exactly one instance end the session for everybody (onEnded once); the others only close their own copy of the room.
+  async function liveCheck(room, now) {
     if (!liveTruth) return;
     const phase = LV.hostPhase(room.hostSeenAt, now);
-    if (phase === 'live') return;
-    if (phase === 'lost' || phase === 'gone') {
-      if (!room.hostLost) {
-        room.hostLost = true;
-        writeSyntheticStop(room, now).catch(() => {}).then(() => publishRoom(room, clock()));
-        publishRoom(room, now);
-      }
+    if (phase === 'live') {
+      if (room.hostLost) { room.hostLost = false; publishRoom(room, now); }
+      return;
+    }
+    if (!room.hostLost) {
+      room.hostLost = true;
+      rs.markLost(sk(room), now).catch(() => {});
+      writeSyntheticStop(room, now).catch(() => {}).then(() => publishRoom(room, clock()));   // deduped by cid synth-<take>, so every instance may try
+      publishRoom(room, now);
     }
     if (phase === 'gone' && !room.ending) {
       room.ending = true;
-      endRoom(room, now, { reason: 'closed', endedBy: '', at: room.hostSeenAt, unexpected: true }).catch(() => {});
+      const won = await rs.claimEnd(sk(room));
+      if (roomByKey.get(room.key) !== room) return;   // already closed meanwhile
+      if (won) endRoom(room, now, { reason: 'closed', endedBy: '', at: room.hostSeenAt, unexpected: true }).catch(() => {});
+      else { room.noShare = true; endRoom(room, now, { reason: 'closed', endedBy: '', at: room.hostSeenAt, unexpected: false }).catch(() => {}); }
     }
   }
 
@@ -536,6 +547,11 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     for (const c of room.codes) ended.set(c, { at: now, crew, state: room.endedState || null });
     ended.set(room.code, { at: now, crew, state: room.endedState || null });
     if (room.audienceCode) ended.set(room.audienceCode, { at: now, crew, state: room.endedState || null });
+    // The same answer for every instance (re:<code>, 24 h), then the shared room is gone (rm, rc, rh, rx). Only the instance that ended the room writes it (noShare: a copy closing because another one ended it).
+    if (!room.noShare) {
+      const codes = [...room.codes, room.code, room.audienceCode];
+      sharedTail = sharedTail.then(() => rs.putEnded(codes, { at: now, crew, state: room.endedState || null })).then(() => rs.delRoom(sk(room), codes)).catch(() => {});
+    }
     bytes.delPrefix(LK.room(sk(room))).catch(() => {});   // every live byte of the room goes with it
     endCohostStreams(room, null, reason);
     for (const e of [...room.hostStreams]) { e.drop(); try { e.res.end(); } catch (_) { /* gone */ } }
@@ -561,12 +577,39 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // The room lives as long as the stored session does, and the stored session lives while the host is heard from: a host call or
   // a host stream still open pushes the room's expiry forward (it was copied once, at open, and would end mid-session).
   function extend(r, now) { r.expiresAt = Math.max(r.expiresAt, now + R.SESSION_TTL_MS); }
+  // Resolves when every room's clock step (the shared host liveness, who is online, who is lost or gone) has run; the timer and handle() let it go, tests wait for it.
   function sweep(now) {
-    for (const r of [...rooms.values()]) {
+    const steps = [];
+    for (const r of [...new Set(rooms.values())]) {
       if (r.hostStreams.size > 0) extend(r, now);
-      if (r.expiresAt <= now) { forgetRecords(r); destroy(r, now, 'closed'); } else { sweepRoom(r, now); macCheck(r, now); liveCheck(r, now); }
+      if (r.expiresAt <= now) { forgetRecords(r); r.noShare = r.noShare || !!r.shell; destroy(r, now, 'closed'); } else { sweepRoom(r, now); steps.push(roomClock(r, now).catch(() => {}), sweepShared(r, now).catch(() => {})); }
     }
+    return Promise.all(steps).then(() => undefined);
   }
+  // A local copy of a room made from the shared meta (hydrate): dropped after 2 minutes with nobody listening on it (and no crew roster only this copy holds: until
+  // phase 4b the roster is per instance). A room another instance ended (re: exists) is closed here too, so its streams hear it. Hourly: the meta's TTL is renewed.
+  async function sweepShared(r, now) {
+    if (r.noShare && r.ending) return;
+    if (now - (r.sharedAt || 0) < 10000) return;
+    r.sharedAt = now;
+    if (r.shell && r.hostStreams.size === 0 && r.streams.size === 0 && r.cohosts.size === 0 && now - (r.lastUse || 0) > SHELL_IDLE_MS) { dropLocal(r); return; }
+    const e = await rs.ended(r.code);
+    if (e && e.state && rooms.get(r.code) === r) { r.noShare = true; r.endedState = e.state; await endRoom(r, now, { reason: 'closed', endedBy: (e.state && e.state.endedBy) || '', unexpected: false }); return; }
+  }
+  const SHELL_IDLE_MS = 2 * 60 * 1000;
+  function dropLocal(room) {
+    for (const c of room.codes) rooms.delete(c);
+    rooms.delete(room.code);
+    if (roomByKey.get(room.key) === room) roomByKey.delete(room.key);
+  }
+  // The one clock step of a room: fold the shared host liveness in, then who is online and who is lost.
+  async function roomClock(r, now) {
+    await refreshHost(r);
+    macCheck(r, now);
+    await liveCheck(r, now);
+  }
+  const metaOf = (room, now) => ({ key: room.key, code: room.code, codes: [...room.codes], audienceCode: room.audienceCode, hostHash: room.hostHash, expiresAt: room.expiresAt, ownerControl: room.ownerControl !== false, epoch: room.epoch || now });
+  function putMeta(room, now = clock()) { room.metaAt = now; return rs.putMeta(sk(room), metaOf(room, now)).catch(() => false); }
   // reason 'rotated' when the host made a new code, else 'closed' (Stage left). Every co-host hears `bye` with it.
   // Any close but a rotation is the end of the session for everybody: every side hears the ended room state first, at once, then `bye`.
   async function endRoom(room, now, { reason = 'closed', endedBy = '', at = now, unexpected = false } = {}) {
@@ -588,6 +631,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // 410 for a code whose room just ended (kept a day): the pages show the ended screen, not "not found".
   const endedFor = (code) => { if (!liveTruth) return null; const e = ended.get(R.normalizeCode(code)); return e && e.state ? e : null; };
+  // The same, from the shared re:<code> when this instance did not end the room (any instance answers 410 "ended").
+  async function endedForShared(code) {
+    const e = endedFor(code);
+    if (e || !liveTruth) return e;
+    const c = R.normalizeCode(code);
+    const x = c ? await rs.ended(c) : null;
+    return x && x.state ? x : null;
+  }
   const endedAnswer = (e) => out(410, { error: 'ended', ended: true, ...(e.state && e.state.endedBy ? { endedBy: e.state.endedBy } : {}) });
 
   // "New code": the same room under a new way in. The old code still reaches whoever is already let in (by their token) but
@@ -596,18 +647,59 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     const r = rooms.get(R.normalizeCode(oldCode));
     if (!r || !newCode) return;
     r.codes.add(newCode); r.code = newCode; rooms.set(newCode, r);
+    if (!r.noShare) rs.addCode(sk(r), newCode).catch(() => {});
   }
 
-  function live(code, now, headers) {
+  // The room of a code: this instance's, else a local copy made from the shared meta (rc -> rm; no streams, no roster: hydrate).
+  async function live(code, now, headers, store = null) {
     const c = R.normalizeCode(code);
-    const r = c && rooms.get(c);
+    if (!c) return null;
+    const r = rooms.get(c) || (ended.has(c) ? null : await hydrate(c, now, store));   // a code this instance just ended is not made again from a rm still being deleted
     if (!r) return null;
-    if (headers && hostOk(r, headers)) touchHost(r, now);
+    r.lastUse = now;
+    if (headers && hostOk(r, headers)) await touchHost(r, now);
     if (r.hostStreams.size > 0 || (headers && hostOk(r, headers))) extend(r, now);
-    if (r.expiresAt <= now) { forgetRecords(r); destroy(r, now, 'closed'); return null; }
+    if (r.expiresAt <= now) { forgetRecords(r); r.noShare = r.noShare || !!r.shell; destroy(r, now, 'closed'); return null; }
     sweepRoom(r, now);
     macCheck(r, now);
     return r;
+  }
+  let sharedTail = Promise.resolve();   // the shared writes of rooms that ended here, in order: a new /open waits for them
+  const hydrating = new Map();   // code -> the promise of a copy being made, so two calls at once make one room
+  function hydrate(code, now, store = null) {
+    if (hydrating.has(code)) return hydrating.get(code);
+    const p = (async () => {
+      const found = await rs.byCode(code);
+      if (!found || !found.meta || !(Number(found.meta.expiresAt) > now)) return null;
+      const again = rooms.get(code) || roomByKey.get(found.meta.key);
+      if (again) { rooms.set(code, again); return again; }
+      if (rooms.size >= C.MAX_ROOMS) return null;
+      const rh = await rs.host(found.sk);
+      const room = newRoom({ meta: found.meta, store, now, seenAt: rh ? rh.seenAt : now, lost: !!(rh && rh.lost) });
+      room.shell = true;
+      room.codes.add(code);
+      for (const c of room.codes) rooms.set(c, room);
+      rooms.set(room.code, room);
+      roomByKey.set(room.key, room);
+      return room;
+    })().finally(() => hydrating.delete(code));
+    hydrating.set(code, p);
+    return p;
+  }
+  // A session key that has a room on another instance gets a local copy too (the owner's console and invite joins land on any instance).
+  async function ensureKey(key, store = null, now = clock()) {
+    if (!key || roomByKey.has(key)) return roomByKey.get(key) || null;
+    const m = await rs.meta(key);
+    return m && m.code ? hydrate(m.code, now, store) : null;
+  }
+  function newRoom({ meta, store, now, seenAt = now, lost = false }) {
+    return {
+      code: meta.code, codes: new Set([...(meta.codes || []), meta.code]), hostHash: meta.hostHash, expiresAt: Number(meta.expiresAt), box: { ...S.newMailbox(), seq: startSeq },
+      hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
+      thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
+      recs: newRecs(), storeCode: meta.code, key: meta.key, audienceCode: meta.audienceCode, qcids: new Map(), store, hostSeenAt: seenAt, hostLost: lost, lastRoom: null, macOn: false, hostRate: [],
+      slot: { value: null, by: null, at: 0 }, joinCard: { value: false, by: null, at: 0 }, activity: [], presence: {}, qchain: Promise.resolve(), hostAct: { actions: [] }, ownerControl: meta.ownerControl !== false, epoch: meta.epoch || now, lastUse: now,
+    };
   }
   function hostOk(room, headers) {
     const k = headers['x-host-key'];
@@ -793,8 +885,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const tokenGiven = !!(body && typeof body.cohostToken === 'string' && body.cohostToken);
       if (!legacyKnock && !tokenGiven) return err(410, INVITE_ONLY, { code: 'invite_only' });
       if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
-      const room = live(body && body.code, now);
-      if (!room) { const gone = endedFor(body && body.code); if (gone) return endedAnswer(gone); if (limits && !(await known(store, body && body.code))) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
+      const room = await live(body && body.code, now, undefined, store);
+      if (!room) { const gone = await endedForShared(body && body.code); if (gone) return endedAnswer(gone); if (limits && !(await known(store, body && body.code))) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       const had = cohostByToken(room, body.cohostToken);
       if (!legacyKnock && !(had && had.state === 'allowed')) return err(410, INVITE_ONLY, { code: 'invite_only' });   // an old pending knock gets no further either
       // A replaced code (New code) still lets back in whoever was already let in, but takes no new knock.
@@ -823,19 +915,20 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (!session || R.isExpired(session, now)) return err(404, 'not found');
       const key = headers['x-host-key'];
       if (typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
-      if (!rooms.has(code)) {
+      // A room that exists on any instance (rm) is not made again: created:false, so the Mac keeps its action position.
+      await sharedTail;
+      const existing = rooms.get(code) || await hydrate(code, now, store);
+      if (!existing) {
         if (rooms.size >= C.MAX_ROOMS) return err(503, 'try again');
-        rooms.set(code, {
-          code, codes: new Set([code]), hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox(), seq: startSeq },
-          hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
-          thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
-          recs: newRecs(), storeCode: code, key: L.sessionKey(session), audienceCode: session.code, qcids: new Map(), store, hostSeenAt: now, hostLost: false, lastRoom: null, macOn: false, hostRate: [],
-          slot: { value: null, by: null, at: 0 }, joinCard: { value: false, by: null, at: 0 }, activity: [], presence: {}, qchain: Promise.resolve(), hostAct: { actions: [] }, ownerControl: true,
-        });
-      } else { const had = rooms.get(code); extend(had, now); had.store = store; touchHost(had, now); macCheck(had, now); publishRoom(had, now, true); return out(200, { ok: true, created: false, room: roomStateOf(had, now) }); }
+        const fresh = newRoom({ meta: { key: L.sessionKey(session), code, codes: [code], audienceCode: session.code, hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), ownerControl: true, epoch: now }, store, now });
+        rooms.set(code, fresh);
+      } else { const had = existing; extend(had, now); had.store = store; await touchHost(had, now); macCheck(had, now); publishRoom(had, now, true); putMeta(had, now); return out(200, { ok: true, created: false, room: roomStateOf(had, now) }); }
       // The session's ledger is read once the room exists, so the first push after a restart already knows what was there.
       const made = rooms.get(code);
       roomByKey.set(made.key, made);
+      await putMeta(made, now);
+      await rs.seen(sk(made), now, { force: true });
+      rs.delEnded(code).catch(() => {});
       if (changes) changes.forKey(made.key, 'sessions');   // room /open: the row is live for everyone who sees it
       ended.delete(code);   // a new room under a code that ended: it is live again
       try { await loadRecords(made, store); } catch (_) { /* the first call that needs it tries again */ }
@@ -844,10 +937,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     }
 
     if (a && b) {
-      const room = live(a, now, headers);
+      const room = await live(a, now, headers, store);
       // Never for the host: a request with the room's host key is not a guess, whatever others behind the same address did.
       if (limits && limits.blocked(ip, now) && !(room && hostOk(room, headers))) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
-      if (!room) { const gone = endedFor(a); if (gone) return endedAnswer(gone); if (limits && !(await known(store, a))) limits.miss(ip, now); return err(404, 'not found'); }
+      if (!room) { const gone = await endedForShared(a); if (gone) return endedAnswer(gone); if (limits && !(await known(store, a))) limits.miss(ip, now); return err(404, 'not found'); }
       const rest = parts.slice(2);
       if (store) room.store = store;
 
@@ -937,7 +1030,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       // ================= the Mac's heartbeat (live-truth.md LT1): every 5 s with the host key; the answer is the room state
       if (b === 'ping' && parts.length === 2 && method === 'POST') {
         if (!hostOk(room, headers)) return err(403, 'forbidden');
-        touchHost(room, now);
+        await touchHost(room, now);
+        if (now - (room.metaAt || 0) > 3600000) putMeta(room, now);   // the meta's TTL, renewed hourly by the ping
         try { await loadRecords(room, store); await ledger.refresh(room.key, store); } catch (_) { /* the state below is what this process knows */ }
         return out(200, { ok: true, ...roomStateOf(room, now) });
       }
@@ -1027,6 +1121,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (b === 'owner-control' && method === 'POST') {
           if (!body || typeof body.allow !== 'boolean') return err(400, 'Send allow as true or false.');
           room.ownerControl = body.allow;
+          putMeta(room, now);
           if (!body.allow) {
             for (const k of [...room.cohosts.values()]) if (k.owner) { endCohostStreams(room, k.id, 'removed'); dropUploads(room, k.id); room.cohosts.delete(k.id); }
             announce(room, now);
@@ -1385,10 +1480,39 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   }
   // The room's code for a normal knock, when this session key is open here ('' when not).
   // LT24: 'live' | 'lost' | '' (no room of this key in memory): what a library row's Live is judged by.
-  function liveOf(key) { const room = roomByKey.get(key); if (!room || room.expiresAt <= clock()) return ''; return room.hostLost ? 'lost' : 'live'; }
+  // Sync (the lifecycle and every list read it): this instance's room, else what primeLive last read from the shared meta and rh (at most a minute old).
+  const sharedLive = new Map();   // key -> {at, state, code}
+  const SHARED_FRESH_MS = 5000, SHARED_MAX_MS = 60000;
+  function liveOf(key) {
+    const room = roomByKey.get(key);
+    if (room) return room.expiresAt <= clock() ? '' : (room.hostLost ? 'lost' : 'live');
+    const s = sharedLive.get(key);
+    if (!s || clock() - s.at > SHARED_MAX_MS) { if (L.isKey(key)) primeLive([key]).catch(() => {}); return ''; }
+    if (clock() - s.at > SHARED_FRESH_MS) primeLive([key]).catch(() => {});
+    return s.state;
+  }
+  // Reads rm and rh of session keys that have no room here: library lists, plans and sweepGone call it first, so "no room in this process" never means gone.
+  async function primeLive(keys) {
+    const now = clock();
+    await Promise.all([...new Set(keys)].filter((k) => k && L.isKey(k) && !roomByKey.has(k)).map(async (k) => {
+      const m = await rs.meta(k);
+      if (!m || !(Number(m.expiresAt) > now)) { sharedLive.set(k, { at: now, state: '', code: '' }); return; }
+      const rh = await rs.host(k);
+      const lost = rh ? LV.hostPhase(rh.seenAt, now) !== 'live' : false;
+      sharedLive.set(k, { at: now, state: lost ? 'lost' : 'live', code: m.code });
+    }));
+    if (sharedLive.size > 2000) sharedLive.delete(sharedLive.keys().next().value);
+  }
+  async function liveOfShared(key) { await primeLive([key]); return liveOf(key); }
   // I46: plans.js says an invite was made, sent again, withdrawn or joined: every crew stream and the Mac's host stream (any instance) read the list again.
   function invitesChanged(key) { if (key) fanout.publish(key, { type: 'invites', at: clock() }); }
-  function codeOfKey(key) { const room = roomByKey.get(key); return room && room.expiresAt > clock() ? room.code : ''; }
+  function codeOfKey(key) {
+    const room = roomByKey.get(key);
+    if (room) return room.expiresAt > clock() ? room.code : '';
+    const s = sharedLive.get(key);
+    return s && clock() - s.at <= SHARED_MAX_MS ? s.code : '';
+  }
+  async function codeOfKeyShared(key) { await primeLive([key]); return codeOfKey(key); }
 
   // The crew of a room, live or just ended: [{id, name, role, userId?, email?}] (only signed-in people carry an email).
   function crewOf(...codes) {
@@ -1403,11 +1527,24 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     return [];
   }
 
+  // The same, reading the shared ended answer (re:<code>) when this instance did not end the room.
+  async function crewOfShared(...codes) {
+    const here = crewOf(...codes);
+    if (here.length) return here;
+    for (const code of codes) {
+      const c = R.normalizeCode(code);
+      if (!c || rooms.get(c)) continue;
+      const e = await rs.ended(c);
+      if (e && Array.isArray(e.crew)) return e.crew;
+    }
+    return here;
+  }
+
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
   // The room clock's step (every 2 s): who is online, who is lost, who is gone for good. The scenario harness calls it by hand after moving its fake clock.
-  function tick(t = clock()) { for (const r of [...rooms.values()]) { macCheck(r, t); liveCheck(r, t); } }
-  const macTimer = setIv(() => tick(), 2000);
+  async function tick(t = clock()) { await Promise.all([...new Set(rooms.values())].map((r) => roomClock(r, t).catch(() => {}))); }
+  const macTimer = setIv(() => { tick().catch(() => {}); }, 2000);
   if (macTimer.unref) macTimer.unref();
   // What the audience may see of a session's live values: {key: {value, at}} (no crew names); {} when the room is not here.
   function liveFor(audienceCode) {
@@ -1422,9 +1559,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // The audience's view of a code's room state (no names), for the public answers and the change payload.
   const roomPublicFor = (code) => LV.publicRoom(roomStateFor(code));
   // A call with the host key that reached the stage side (stage.js): the Mac is there.
-  function hostCall(code, now) { const r = rooms.get(R.normalizeCode(code)); if (r) touchHost(r, now); }
+  function hostCall(code, now) {
+    const c = R.normalizeCode(code);
+    const r = rooms.get(c);
+    if (r) touchHost(r, now);
+    else if (c) rs.byCode(c).then((f) => (f ? rs.seen(f.sk, now) : null)).catch(() => {});   // a call that reached the stage side of another instance still counts
+  }
   function hostUpdate(code, blocked) { const room = rooms.get(R.normalizeCode(code)); if (room) send(room, 'room', { ...roomStateOf(room), hostUpdateRequired: blocked }); }
-  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, hasKey: (key) => roomByKey.has(key), stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, tick, closeRoom, hostCall, hostUpdate, roomPublicFor, roomStateFor, questionGate, gateFor, rotate, crewOf, crewOfShared, ensureKey, primeLive, liveOfShared, codeOfKeyShared, roomStore: rs, ownerJoin, joinInvited, codeOfKey, invitesChanged, liveOf, liveFor, refreshAll, recordQuestionEvent, appendSectionEvent, ledger, takeFor, reactionsEvent, reactionsNudge, hasKey: (key) => roomByKey.has(key), stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

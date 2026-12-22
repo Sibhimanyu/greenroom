@@ -92,8 +92,8 @@ function summary(row, mine, role, now = 0, ctx = {}) {
 }
 
 // libFor(req) -> lib (libstore.js); crewFor(code) -> [{id, name, role, userId?, email?}] (cohost.crewOf).
-function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
-  const life = lifecycle || makeLifecycle({ clock, roomLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
+function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, ledger = null, auth, libFor, crewFor = () => [], ownerConsole = null, packages = null, publisher = null, grants = null, appendSection = null, onSessionEnded = null, onServerEnded = null, roomLive = null, roomLiveShared = null, primeLive = null, clock = Date.now, lifecycle = null, onLifecycle = null }) {
+  const life = lifecycle || makeLifecycle({ clock, roomLive, primeLive });   // the one lifecycle (lifecycle.js); the app passes the same one to plans
   const bootAt = life.bootAt;
   roomLive = roomLive || life.roomLive;
   const ctx = { liveOf: roomLive, bootAt };
@@ -122,7 +122,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     if (!(started > 0) || started > now + 3600000 || (!open && (ended < started || ended > now + 3600000))) return err(400, 'bad times');
     const yt = body.youtubeId ? youtubeId(String(body.youtubeId)) : '';
     // Who was on the crew: the service's own list knows who signed in (and their email); the Mac adds the names it saw.
-    const known = roomless ? [] : crewFor(session.team_code || code, code) || [];
+    const known = roomless ? [] : (await crewFor(session.team_code || code, code)) || [];
     const crew = known.slice(0, MAX_CREW).map((c) => ({ id: String(c.id || ''), name: clean(c.name, 40), role: roleOf(c.role), ...(c.email ? { email: normEmail(c.email), userId: String(c.userId || '') } : {}) }));
     for (const c of Array.isArray(body.crew) ? body.crew.slice(0, MAX_CREW) : []) {
       const name = clean(c && c.name, 40);
@@ -202,7 +202,9 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
           if (onLifecycle) { try { onLifecycle(r); } catch (_) { /* the next refresh catches it */ } }
         }
         if (now - bootAt < GONE_MS || !ROOM_KEY.test(r.session_key || '')) continue;
-        if (roomLive(r.session_key) !== '' || now - Math.max(bootAt, num(r.started)) <= GONE_MS) continue;
+        if (now - Math.max(bootAt, num(r.started)) <= GONE_MS) continue;
+        // "No room in this process" is not gone: the shared room (rm) and its host liveness (rh) say whether another instance has it.
+        if ((roomLiveShared ? await roomLiveShared(r.session_key) : roomLive(r.session_key)) !== '') continue;
         await endRow(lib, r, num(r.started) + 1); n++;
         if (onServerEnded) { try { await onServerEnded({ lib, key: r.session_key, now: num(r.started) + 1, server: true }); } catch (e) { console.error('plan not ended', e && e.message ? e.message : String(e)); } }
       }
@@ -233,6 +235,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
 
   async function list({ lib, access, copies, me, store, now }) {
     const mine = (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => !LS.isTrashed(r));
+    await life.prime(mine.filter((r) => !(num(r.ended) > 0)).map((r) => r.session_key));
     const rows = mine.map((r) => summary(r, true, 'owner', now, ctx));
     const raw = new Map(mine.map((r) => [String(r.id), r]));
     const scoped = new Map();   // session id -> a sections scope (sections.md SC12)
@@ -357,6 +360,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
   async function closeRow({ lib, me, row, body, now }) {
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can end a session.');
     if (num(row.ended) > 0) return out(200, { id: row.id, ended: num(row.ended), already: true });
+    await life.prime([row.session_key]);
     if (roomLive && ROOM_KEY.test(row.session_key || '') && roomLive(row.session_key) === 'live') return err(409, 'This session is live.');
     const at = Math.min(Math.max(Math.floor(num(body.ended)) || now, num(row.started) + 1), now);
     await lib.update('LibSession', row.id, { ended: at });
@@ -401,6 +405,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
     if (!ownerConsole) return err(404, 'not found');
     if (String(row.owner_id) !== String(me.userId)) return err(403, 'Only the owner can open the console from the web.');
     if (await hostUpdateRequired(store, row.session_key)) return out(409, { error: 'host_update_required', message: "The host's Greenroom app needs updating before this session can run." });
+    await life.prime([row.session_key]);
     if (statusOf(row, now, ctx) !== 'live' || num(row.ended) > 0) return err(409, 'This session is not live.');
     if (!/^[0-9a-z]{1,13}$/.test(row.session_key || '')) return err(409, 'This session has no room to control from the web.');
     const r = await ownerConsole({ key: row.session_key, user: me, now });

@@ -36,10 +36,12 @@ function planStateOf(plan, status, expired = false) {
   return { state, stateWord: state === 'planned' && expired ? 'Missed' : PLAN_WORDS[state] !== undefined ? PLAN_WORDS[state] : '' };
 }
 
-function makeLifecycle({ clock = Date.now, roomLive = null, bootAt = clock() } = {}) {
+// primeLive(keys) (async, optional): reads the shared room state of keys with no room in this process, so the sync roomLive answers right (cohost.primeLive).
+function makeLifecycle({ clock = Date.now, roomLive = null, primeLive = null, bootAt = clock() } = {}) {
   const ctx = { liveOf: roomLive, bootAt };
   return {
-    bootAt, roomLive, OPEN_MAX_MS, GONE_MS, ROOM_KEY,
+    bootAt, roomLive, OPEN_MAX_MS,
+    prime: async (keys) => { if (primeLive) { try { await primeLive(keys.filter(Boolean)); } catch (_) { /* what is known stands */ } } }, GONE_MS, ROOM_KEY,
     statusOf: (row, now = clock()) => statusOf(row, now, ctx),
     wordOf,
     // The newest row of a room (the key is shared by every visit of that room): rows is a LibSession list.

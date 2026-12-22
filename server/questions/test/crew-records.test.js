@@ -528,7 +528,7 @@ test('mac: online while the host stream is open or a host call came within 8 s; 
   const a = await joined(c, 'Ana');
   T = 100000;
   // the Mac's last call was long ago: offline in the first frames
-  c.cohost.sweep(T);
+  await c.cohost.sweep(T);
   const s1 = await crewStream(c, a, {}, { now: T });
   assert.deepStrictEqual(macFrames(s1), [{ online: false, seenAt: macFrames(s1)[0].seenAt }]);
   // a host call: online, pushed to the open crew stream
@@ -538,21 +538,21 @@ test('mac: online while the host stream is open or a host call came within 8 s; 
   // a crew stream opened now starts with online
   assert.strictEqual(macFrames(await crewStream(c, a, {}, { now: T + 2000 }))[0].online, true);
   // 8 s later with no call: offline (the sweep notices), not before
-  c.cohost.sweep(T + 1000 + 7999);
+  await c.cohost.sweep(T + 1000 + 7999);
   assert.deepStrictEqual(macFrames(s1).map((m) => m.online), [false, true]);
-  c.cohost.sweep(T + 1000 + 8001);
+  await c.cohost.sweep(T + 1000 + 8001);
   assert.deepStrictEqual(macFrames(s1).map((m) => m.online), [false, true, false]);
-  c.cohost.sweep(T + 20000);
+  await c.cohost.sweep(T + 20000);
   assert.strictEqual(macFrames(s1).length, 3, 'no event without a change');
   // an open host stream keeps it online however long since the last call
   const hs = await hostStream(c, {}, { now: T + 30000 });
   assert.deepStrictEqual(macFrames(s1).map((m) => m.online), [false, true, false, true]);
-  c.cohost.sweep(T + 90000);
+  await c.cohost.sweep(T + 90000);
   assert.strictEqual(macFrames(s1).length, 4);
   // closed: a closed socket is not a host call (live-truth.md LT1): offline once the last call is 8 s old
   T = T + 90000;
   hs.end();
-  c.cohost.sweep(T + 5000);
+  await c.cohost.sweep(T + 5000);
   assert.deepStrictEqual(macFrames(s1).map((m) => m.online), [false, true, false, true, false]);
   // the poll fallback says it too
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q, now: T + 9000 })).body.mac.online, false);
@@ -614,7 +614,7 @@ test('records/done is remembered (never goes back); an expired room forgets its 
   assert.strictEqual((await done({ seq: S(1) })).body.done, S(1));
   assert.strictEqual((await done({ seq: '0' })).body.done, S(1), 'never goes back');
   // The rows stay (the web reads them after the session; phase 4 archives them first): expiry only drops the room and its memory.
-  c.cohost.sweep(13 * 3600 * 1000);
+  await c.cohost.sweep(13 * 3600 * 1000);
   await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual(store.deleted, []);
   assert.strictEqual(store.rows.length, 2);

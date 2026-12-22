@@ -96,20 +96,20 @@ test('LT1: ping answers the room state and counts as a host call; the room is li
   assert.strictEqual(r.status, 200);
   assert.deepStrictEqual([r.body.host, r.body.ended, r.body.recording, r.body.takeNo], ['live', false, 'off', null]);
   assert.strictEqual((await c.call('POST', `/${c.code}/ping`, { headers: {}, now: T })).status, 403);
-  for (let i = 1; i <= 6; i++) { T += 5000; await ping(c, T); c.cohost.sweep(T); }
+  for (let i = 1; i <= 6; i++) { T += 5000; await ping(c, T); await c.cohost.sweep(T); }
   assert.strictEqual(c.cohost.roomStateFor(c.code).host, 'live');
 });
 
 test('LT2: 20 s without a host call: lost, with a synthetic rec.stop at the last call; any host call brings it back', async () => {
+  T = 100000;   // before the room opens: the shared host liveness only moves forward
   const c = await setup();
-  T = 100000;
   const st = await mac(c, { cid: 'r1', kind: 'rec.start' }, T);
   assert.strictEqual(st.body.takeNo, 1);
   await ping(c, T + 5000);
   const last = T + 5000;
-  c.cohost.sweep(last + 20000);
+  await c.cohost.sweep(last + 20000);
   assert.strictEqual(c.cohost.roomStateFor(c.code).host, 'live');
-  c.cohost.sweep(last + 20001);
+  await c.cohost.sweep(last + 20001);
   await new Promise((r) => setImmediate(r));
   const lost = c.cohost.roomStateFor(c.code);
   assert.strictEqual(lost.host, 'lost');
@@ -129,7 +129,7 @@ test('LT5: the real rec.stop of that take replaces the synthetic one: the same e
   T = 100000;
   await mac(c, { cid: 'r1', kind: 'rec.start' }, T);
   await ping(c, T + 1000);
-  c.cohost.sweep(T + 30000);
+  await c.cohost.sweep(T + 30000);
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(events(c, 'rec.stop').length, 1);
   const real = await mac(c, { cid: 'r2', kind: 'rec.stop', take_no: 1, at: T + 50000 }, T + 60000);
@@ -151,7 +151,7 @@ test('LT2: ten minutes without the host: the server ends the session at its last
   T = 100000;
   await ping(c, T);
   const a = await joined(c, 'Ana');
-  c.cohost.sweep(T + 600001);
+  await c.cohost.sweep(T + 600001);
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(c.ended.length, 1);
   assert.deepStrictEqual([c.ended[0].at, c.ended[0].unexpected, c.ended[0].audienceCode], [T, true, c.audience]);
@@ -199,7 +199,7 @@ test('LT10: notes, questions and chat are refused (a section is queued, SC26) wi
   await mac(c, { cid: 'r2', kind: 'rec.pause' }, T + 3000);
   assert.strictEqual((await noteOf(c, a, 'n3', 'paused', T + 4000)).status, 201, 'a paused take counts as open');
   // the host goes quiet: lost closes it
-  c.cohost.sweep(T + 3000 + 21000);
+  await c.cohost.sweep(T + 3000 + 21000);
   await new Promise((r) => setImmediate(r));
   const lost = await asked(c, 'Lost?', T + 25000);
   assert.deepStrictEqual([lost.status, lost.body.phase], [409, 'lost']);

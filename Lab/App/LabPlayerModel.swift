@@ -2,7 +2,7 @@
 //  LabPlayerModel.swift
 //
 //  The multi-track player behind Sessions (docs/specs/lab.md R30): one device's screen layer and camera layer in sync with
-//  its microphone voice and the control room's voice, with the take's notes and event timeline beside it, and the marks
+//  its microphone voice, what its Mac played and the control room's voice, with the take's notes and event timeline beside it, and the marks
 //  that were on the tester's screen drawn back over the picture.
 //
 //  Playback is ONE `AVPlayer` over an `AVMutableComposition`: the screen and camera files and the two voices all start at
@@ -38,6 +38,9 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var speech: [ClosedRange<Double>] = []
     @Published var hearTester = true { didSet { applyMix() } }
     @Published var hearControlRoom = true { didSet { applyMix() } }
+    @Published var hearMacSound = true { didSet { applyMix() } }
+    /// Where this tester's Mac was playing something (the sound lane).
+    @Published private(set) var soundSpans: [(start: Int, end: Int)] = []
     @Published private(set) var message: String?
     /// The heatmap control (R43, R44): Off, Clicks, Pointer or Gaze (experimental), over the whole take.
     @Published var heatMode: LabHeatmapMode = .off { didSet { if heatMode != oldValue { refreshHeatmap() } } }
@@ -57,6 +60,7 @@ final class LabPlayerModel: ObservableObject {
     private var mix: [AVMutableAudioMixInputParameters] = []
     private var micTrackID: CMPersistentTrackID?
     private var controlTrackID: CMPersistentTrackID?
+    private var soundTrackID: CMPersistentTrackID?
     private var cameraRect = CGRect.zero
 
     init(session: LabSessionSummary, file: LabSessionFile, folder: URL, takeName: String) {
@@ -134,14 +138,14 @@ final class LabPlayerModel: ObservableObject {
         player.pause(); isPlaying = false
         heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
-        guard LabPlayerRules.isPlayable(device) || device.micFile != nil else {
+        guard LabPlayerRules.isPlayable(device) || device.micFile != nil || device.soundFile != nil else {
             message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
         }
         message = nil
         let built = await Self.compose(device: device, control: contents.controlRoomVoice)
         guard let built else { message = "This take could not be opened."; return }
         mix = []
-        micTrackID = built.micID; controlTrackID = built.controlID
+        micTrackID = built.micID; controlTrackID = built.controlID; soundTrackID = built.soundID
         screenAspect = built.screenSize.map { $0.width / max(1, $0.height) } ?? 16.0 / 9
         totalMs = Int((built.duration * 1000).rounded())
         let item = AVPlayerItem(asset: built.composition)
@@ -150,6 +154,11 @@ final class LabPlayerModel: ObservableObject {
         applyMix()
         currentMs = 0; marks = []
         await loadSpeech(device: device)
+        soundSpans = []
+        if let url = device.soundFile {
+            let spans = LabSoundRules.audibleSpans(mono: await LabSpeechAnalyzer.samples(of: url))
+            if selected == folderName { soundSpans = spans }
+        }
         heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
                                        aspect: Double(screenAspect), totalMs: totalMs)
         refreshHeatmap()
@@ -196,6 +205,7 @@ final class LabPlayerModel: ObservableObject {
         var duration: Double
         var micID: CMPersistentTrackID?
         var controlID: CMPersistentTrackID?
+        var soundID: CMPersistentTrackID?
     }
 
     private static func compose(device: LabTakeContents.DeviceTracks, control: URL?) async -> Built? {
@@ -228,7 +238,8 @@ final class LabPlayerModel: ObservableObject {
         if let url = device.cameraFile, let (track, size) = await addVideo(url) { cameraTrack = track; cameraSize = size }
         let micID = await device.micFile.asyncFlatMap(addAudio)
         let controlID = await control.asyncFlatMap(addAudio)
-        guard screenTrack != nil || cameraTrack != nil || micID != nil else { return nil }
+        let soundID = await device.soundFile.asyncFlatMap(addAudio)
+        guard screenTrack != nil || cameraTrack != nil || micID != nil || soundID != nil else { return nil }
 
         var video: AVVideoComposition?
         if let screenTrack, let screenSize {
@@ -251,14 +262,14 @@ final class LabPlayerModel: ObservableObject {
             vc.instructions = [instruction]
             video = vc
         }
-        return Built(composition: comp, video: video, screenSize: screenSize, duration: duration, micID: micID, controlID: controlID)
+        return Built(composition: comp, video: video, screenSize: screenSize, duration: duration, micID: micID, controlID: controlID, soundID: soundID)
     }
 
     private func applyMix() {
         guard let item = player.currentItem else { return }
         let audio = AVMutableAudioMix()
         var params: [AVMutableAudioMixInputParameters] = []
-        for (id, on) in [(micTrackID, hearTester), (controlTrackID, hearControlRoom)] {
+        for (id, on) in [(micTrackID, hearTester), (controlTrackID, hearControlRoom), (soundTrackID, hearMacSound)] {
             guard let id, let track = item.asset.track(withTrackID: id) else { continue }
             let p = AVMutableAudioMixInputParameters(track: track)
             p.setVolume(on ? 1 : 0, at: .zero)

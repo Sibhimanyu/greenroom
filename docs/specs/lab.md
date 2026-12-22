@@ -125,6 +125,7 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 ### R26. LabRecorder (M2)
 
 - Records separate tracks, not one picture: one `TakeLayers` track per device screen and per camera, `TakeVoices` with one file per tester and one for the control room (new `Speaker` cases are Lab's own, not an edit to the shared enum), the Lab event log, per-device `RecordingEvents`, and `notes.jsonl`. All share the host take clock (`PauseClock`). Disk watchdog, take marker and crash recovery work as in Greenroom.
+- What each tester's Mac plays is its own stereo track, "<Device> sound" (agents with `system_audio`), never containing the control room's talk-back; the control room's voice stays the "Control room" track.
 - No overview video in Phase 1.
 - Status: built (M2). `LabRecorder`; details in R30. One `TakeLayers` per device in `Take N layers/<Device>/` (TakeLayers' file names are fixed). `TakeVoices.Speaker` is a closed enum, so voices use the existing `.phoneMic(id:name:)` case: the tester is "<Device> mic", the control room is "Control room"; `voices.json` marks them `beside: true`.
 

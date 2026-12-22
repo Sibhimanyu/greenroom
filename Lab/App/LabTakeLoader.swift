@@ -15,7 +15,9 @@ enum LabTakeLoader {
         var devices: [LabTakeContents.DeviceTracks] = []
         for folderName in deviceFolders {
             let dir = LabTakeFiles.layersFolder(device: folderName, for: take)
+            let sound = voices.appendingPathComponent(LabTakeFiles.soundVoiceFile(device: folderName))
             guard fm.fileExists(atPath: dir.path) || fm.fileExists(atPath: voices.appendingPathComponent(LabTakeFiles.micVoiceFile(device: folderName)).path)
+                    || fm.fileExists(atPath: sound.path)
             else { continue }
             let manifest = TakeLayerManifest(document: LayerStore.readFinal(in: dir),
                                              fileExists: { fm.fileExists(atPath: dir.appendingPathComponent($0).path) })
@@ -33,7 +35,8 @@ enum LabTakeLoader {
             }
             let mic = voices.appendingPathComponent(LabTakeFiles.micVoiceFile(device: folderName))
             devices.append(LabTakeContents.DeviceTracks(folderName: folderName, screenFile: playable(.screen, fallback: LayerStore.screenName),
-                                                        cameraFile: camera, micFile: fm.fileExists(atPath: mic.path) ? mic : nil))
+                                                        cameraFile: camera, micFile: fm.fileExists(atPath: mic.path) ? mic : nil,
+                                                        soundFile: fm.fileExists(atPath: sound.path) ? sound : nil))
         }
         let control = voices.appendingPathComponent(LabTakeFiles.controlRoomVoiceFile)
         return LabTakeContents(name: takeName, devices: devices, controlRoomVoice: fm.fileExists(atPath: control.path) ? control : nil)

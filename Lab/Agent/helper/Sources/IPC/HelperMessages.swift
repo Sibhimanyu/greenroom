@@ -18,6 +18,8 @@ enum HelperStream: UInt8 {
     case screen = 1, camera = 2, mic = 3
     /// Service to helper: the control room's voice.
     case talk = 4
+    /// What this Mac plays (Opus stereo).
+    case sound = 5
 
     /// The name the JSON uses (`StreamKind` in protocol.rs).
     var jsonName: String {
@@ -26,6 +28,7 @@ enum HelperStream: UInt8 {
         case .camera: "camera"
         case .mic: "mic"
         case .talk: "talk"
+        case .sound: "sound"
         }
     }
     init?(jsonName: String) {
@@ -34,6 +37,7 @@ enum HelperStream: UInt8 {
         case "camera": self = .camera
         case "mic": self = .mic
         case "talk": self = .talk
+        case "sound": self = .sound
         default: return nil
         }
     }
@@ -239,7 +243,7 @@ enum HelperPairingState: String, Codable, Equatable {
 /// Service to helper.
 enum ToHelper: Equatable {
     case serviceHello(v: Int)
-    case captureStart(sessionID: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool = false)
+    case captureStart(sessionID: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool = false, sound: Bool = false)
     case captureStop
     case keyframe(stream: String)
     case forward(HostMessage)
@@ -268,7 +272,8 @@ extension ToHelper: Codable {
             self = .captureStart(sessionID: try c.decode(String.self, forKey: key("session_id")), screen: try c.decode(Bool.self, forKey: key("screen")),
                                  camera: try c.decode(Bool.self, forKey: key("camera")), mic: try c.decode(Bool.self, forKey: key("mic")),
                                  fps: try c.decodeIfPresent(Int.self, forKey: key("fps")), maxDimension: try c.decodeIfPresent(Int.self, forKey: key("max_dimension")),
-                                 agentClockUS: try c.decode(UInt64.self, forKey: key("agent_clock_us")), preview: try c.decodeIfPresent(Bool.self, forKey: key("preview")) ?? false)
+                                 agentClockUS: try c.decode(UInt64.self, forKey: key("agent_clock_us")), preview: try c.decodeIfPresent(Bool.self, forKey: key("preview")) ?? false,
+                                 sound: try c.decodeIfPresent(Bool.self, forKey: key("sound")) ?? false)
         case "capture.stop": self = .captureStop
         case "keyframe": self = .keyframe(stream: try c.decode(String.self, forKey: key("stream")))
         case "forward": self = .forward(try c.decode(HostMessage.self, forKey: key("message")))
@@ -293,10 +298,11 @@ extension ToHelper: Codable {
         func put<T: Encodable>(_ k: String, _ v: T) throws { try c.encode(v, forKey: DynamicKey(k)) }
         switch self {
         case let .serviceHello(v): try put("type", "service.hello"); try put("v", v)
-        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, clock, preview):
+        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, clock, preview, sound):
             try put("type", "capture.start"); try put("session_id", sessionID); try put("screen", screen); try put("camera", camera); try put("mic", mic)
             try put("fps", fps); try put("max_dimension", maxDimension); try put("agent_clock_us", clock)   // None is `null`, as serde writes it
             if preview { try put("preview", true) }
+            if sound { try put("sound", true) }
         case .captureStop: try put("type", "capture.stop")
         case let .keyframe(stream): try put("type", "keyframe"); try put("stream", stream)
         case let .forward(message): try put("type", "forward"); try put("message", message)

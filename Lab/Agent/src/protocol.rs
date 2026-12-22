@@ -20,13 +20,18 @@ pub enum StreamKind {
     Camera,
     /// Agent to host: Opus blocks of the tester's microphone.
     Mic,
+    /// Agent to host: Opus blocks (stereo) of what the tester's Mac plays (`system_audio`, 0.1.4+).
+    Sound,
     /// Host to agent: Opus blocks of the control room's voice.
     Talk,
 }
 
 impl StreamKind {
     pub fn is_agent_to_host_media(self) -> bool {
-        matches!(self, StreamKind::Screen | StreamKind::Camera | StreamKind::Mic)
+        matches!(self, StreamKind::Screen | StreamKind::Camera | StreamKind::Mic | StreamKind::Sound)
+    }
+    pub fn is_audio(self) -> bool {
+        matches!(self, StreamKind::Mic | StreamKind::Sound | StreamKind::Talk)
     }
 }
 
@@ -267,11 +272,14 @@ pub enum Message {
         /// tester's screen. Needs the `preview` capability. A real session replaces it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         preview: bool,
+        /// Also send what the tester's Mac plays, on the `sound` stream. Needs the `system_audio` capability; never in a preview.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sound: bool,
     },
     #[serde(rename = "session.started")]
     SessionStarted {
         session_id: String,
-        /// The streams the host may now open: any of `screen`, `camera`, `mic`, `talk`.
+        /// The streams the host may now open: any of `screen`, `camera`, `mic`, `sound`, `talk`.
         streams: Vec<StreamKind>,
         t_agent_us: u64,
     },

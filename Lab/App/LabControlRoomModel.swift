@@ -76,6 +76,11 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         recorder?.audio(block, device: device)
     }
 
+    func labSound(_ block: LabSoundBlock, device: String) {
+        monitor.play(LabSoundRules.mono(block.samples), device: LabMonitorMix.soundKey(device))
+        recorder?.sound(block, device: device)
+    }
+
     func labInput(_ event: LabInputEvent, device: String) {
         recorder?.input(event, device: device)
         if case let .click(x, y) = event.kind {

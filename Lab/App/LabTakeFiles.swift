@@ -9,7 +9,7 @@
 //
 //  Session folder (docs/specs/lab.md R26):
 //    Take 1 layers/<Device>/screen.mp4, camera.mov, layers.json   one TakeLayers per device (see below)
-//    Take 1 voices/<Device> mic.m4a, Control room.m4a, voices.json
+//    Take 1 voices/<Device> mic.m4a, <Device> sound.m4a, Control room.m4a, voices.json
 //    Take 1.lab.jsonl -> Take 1.lab.json                           the event log
 //    Take 1.<Device>.events.json                                   clicks and keys (RecordingEvents)
 //    Take 1.<Device>.pointer.jsonl -> .pointer.json                pointer positions at 10 Hz and clicks with their button (R42)
@@ -88,6 +88,15 @@ enum LabTakeFiles {
 
     static func micVoiceFile(device folderName: String) -> String { voiceFile(named: micVoiceName(device: folderName)) }
     static var controlRoomVoiceFile: String { voiceFile(named: controlRoomVoiceName) }
+
+    /// What the tester's Mac played: "<Device> sound". A long device name keeps its end ("(2)"), so that the 40
+    /// characters of `safeName` never cut the word that tells it from the microphone's file.
+    static func soundVoiceName(device folderName: String) -> String {
+        let device = folderName.count > 34 ? "\(folderName.prefix(28))\(folderName.suffix(6))" : folderName
+        return "\(device) sound"
+    }
+
+    static func soundVoiceFile(device folderName: String) -> String { voiceFile(named: soundVoiceName(device: folderName)) }
 }
 
 enum LabTakeRules {

@@ -275,7 +275,7 @@ mod wire {
         control.recv_until(|m| matches!(m, Message::Status { helper_connected: true, .. }).then_some(())).await.unwrap();
         let update = Message::AgentUpdate { version: req.version, url: req.url, sha256: req.sha256 };
 
-        control.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false }).await.unwrap();
+        control.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
         assert!(matches!(next(&mut control).await, Message::SessionStarted { .. }));
         control.send(&update).await.unwrap();
         assert!(matches!(next(&mut control).await, Message::AgentUpdateFailed { reason } if reason.contains("session is running")));

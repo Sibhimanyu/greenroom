@@ -26,10 +26,16 @@ final class LabMonitorMix {
     /// Blocks waiting in a player: past this the monitor is behind and drops, so it never lags the room.
     private static let maxPending = 12
 
+    /// Listening to a tester is their voice and what their Mac plays.
     func setMuted(_ isMuted: Bool, device: String) {
-        lock.lock(); muted[device] = isMuted; let player = players[device]; lock.unlock()
-        player?.volume = LabAudioRules.monitorGain(muted: isMuted)
+        for key in [device, Self.soundKey(device)] {
+            lock.lock(); muted[key] = isMuted; let player = players[key]; lock.unlock()
+            player?.volume = LabAudioRules.monitorGain(muted: isMuted)
+        }
     }
+
+    /// The player of a device's own sound, beside its voice's.
+    static func soundKey(_ device: String) -> String { device + "#sound" }
 
     func play(_ samples: [Float], device: String) {
         lock.lock()

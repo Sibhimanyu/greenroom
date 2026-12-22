@@ -17,6 +17,8 @@ typealias LabAudioOutput = AudioOutput
 /// Every name an agent may list in `capabilities`.
 enum LabCapability: String, CaseIterable {
     case preview
+    /// The Mac's own sound as a `sound` stream (PROTOCOL.md 6.3).
+    case systemAudio = "system_audio"
     case powerLock = "power.lock"
     case powerDisplaySleep = "power.display_sleep"
     case powerSleep = "power.sleep"

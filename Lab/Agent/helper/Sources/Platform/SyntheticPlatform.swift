@@ -60,6 +60,7 @@ final class SyntheticPlatform: HelperPlatform {
     func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { SyntheticPictures(width: 1280, height: 800, name: "screen") }
     func makeCamera() -> PictureSource { SyntheticPictures(width: 640, height: 360, name: "camera") }
     func makeMic() -> MicSource { SyntheticMic() }
+    func makeSystemAudio() -> SystemAudioSource { SyntheticSystemAudio() }
     func makeOverlay() -> OverlayPresenting { SyntheticOverlay(size: displayFrame.size) }
     func makeInputLogger() -> InputLogging { SyntheticInputLogger() }
     func makeInjector() -> InputInjecting { SyntheticInjector() }
@@ -236,4 +237,24 @@ private final class SyntheticSpeaker: TalkPlaying {
         SelftestReport.emit(["event": "speaker.play", "bytes": packet.count, "decodedSamples": decoder?.decode(packet).count ?? -1])
     }
     func stop() { SelftestReport.emit(["event": "speaker.stop"]) }
+}
+
+private final class SyntheticSystemAudio: SystemAudioSource {
+    private var timer: DispatchSourceTimer?
+    private let queue = DispatchQueue(label: "greenroom.lab.helper.synthetic.sound")
+    func start(onSamples: @escaping ([Float], Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
+        var phase = 0.0
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 0.02, repeating: 0.01)
+        t.setEventHandler {
+            // 10 ms of a 660 Hz tone on the left only, so a test can tell the two sides apart.
+            var block = [Float](repeating: 0, count: 960)
+            for i in 0..<480 { block[i * 2] = Float(sin(phase)) * 0.3; phase += 2 * .pi * 660 / 48_000 }
+            onSamples(block, CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+        }
+        timer = t
+        t.resume()
+        onState(.running, "synthetic tone")
+    }
+    func stop() { timer?.cancel(); timer = nil }
 }

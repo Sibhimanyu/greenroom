@@ -23,6 +23,13 @@ protocol MicSource: AnyObject {
     func stop()
 }
 
+/// What the Mac itself plays, without this process's own sound (talk-back), as interleaved stereo 48 kHz floats
+/// with the capture time of the first frame.
+protocol SystemAudioSource: AnyObject {
+    func start(onSamples: @escaping ([Float], Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void)
+    func stop()
+}
+
 protocol OverlayPresenting: AnyObject {
     /// Shows the (empty) panel. Called before screen capture starts so its window can be excluded from the picture.
     func show()
@@ -127,6 +134,7 @@ protocol HelperPlatform: AnyObject {
     func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource
     func makeCamera() -> PictureSource
     func makeMic() -> MicSource
+    func makeSystemAudio() -> SystemAudioSource
     func makeOverlay() -> OverlayPresenting
     func makeInputLogger() -> InputLogging
     func makeInjector() -> InputInjecting

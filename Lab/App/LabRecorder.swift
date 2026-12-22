@@ -11,6 +11,8 @@
 //                 is a closed enum Lab does not edit, so Lab uses its existing `.phoneMic(id:name:)` case, which already
 //                 means "a named microphone that joins the take from outside Zoom" and names the file after `name`.
 //                 (Its entry in voices.json says `beside: true`; Lab's player does not care.)
+//    sound        what each tester's Mac played, stereo, "<Device> sound" beside the voices (`LabSoundWriter`, which
+//                 keeps `TakeVoices`' clock and padding rules) and listed in the same voices.json
 //    events       `T.lab.jsonl` -> `T.lab.json` (`LabEventStore`), `T.<Device>.events.json` (`RecordingEvents`: clicks and
 //                 keys from the device), `T.<Device>.pointer.json` (pointer positions at 10 Hz and clicks with their button,
 //                 live in `.pointer.jsonl`, R42) and `take-in-progress.json` (`TakeMarker`) while the take runs
@@ -77,6 +79,10 @@ final class LabRecorder {
     private var states: [String: DeviceState] = [:]
     private var events: [LabEvent] = []
     private var voices: TakeVoices?
+    /// Device id to its sound file; touched only on `writerQueue` (and by `stop` after it has drained).
+    private var sounds: [String: LabSoundWriter] = [:]
+    /// The take is closing: nothing more goes into a sound file (also only on `writerQueue`).
+    private var soundsClosed = false
     private var tickTimer: DispatchSourceTimer?
     private var slowTimer: DispatchSourceTimer?
     private var running = false
@@ -175,6 +181,20 @@ final class LabRecorder {
              as: .phoneMic(id: device.id, name: LabTakeFiles.micVoiceName(device: device.folderName)))
     }
 
+    /// A block of what a tester's Mac played.
+    func sound(_ block: LabSoundBlock, device id: String) {
+        guard let device = devices.first(where: { $0.id == id }), let start = clock.start,
+              let mapped = clock.mapped(block.hostStart) else { return }     // inside a pause, or before the take
+        writerQueue.async { [weak self] in
+            guard let self, !self.soundsClosed else { return }
+            let writer = self.sounds[id] ?? LabSoundWriter(folder: LabTakeFiles.voicesFolder(for: self.takeURL),
+                                                           name: LabTakeFiles.soundVoiceName(device: device.folderName),
+                                                           log: { [weak self] in self?.note($0) })
+            self.sounds[id] = writer
+            writer.write(block.samples, at: mapped - start)
+        }
+    }
+
     /// The control room's voice (the talk button).
     func controlRoomAudio(_ samples: [Float], hostStart: Double) {
         send(samples, at: hostStart, as: .phoneMic(id: "control-room", name: LabTakeFiles.controlRoomVoiceName))
@@ -255,6 +275,7 @@ final class LabRecorder {
             guard let self else { return }
             self.lock.lock(); let v = self.voices; self.lock.unlock()
             v?.tick(position: position)
+            if !self.soundsClosed { for sound in self.sounds.values { sound.tick(position: position) } }
         }
     }
 
@@ -303,7 +324,7 @@ final class LabRecorder {
         tickTimer?.cancel(); slowTimer?.cancel()
         tickTimer = nil; slowTimer = nil
         let seconds = clock.position(at: host)
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in writerQueue.async { c.resume() } }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in writerQueue.async { self.soundsClosed = true; c.resume() } }
 
         lock.lock()
         let all = states
@@ -320,7 +341,15 @@ final class LabRecorder {
             Self.save(s.inputs, to: LabTakeFiles.eventsURL(device: d.folderName, for: takeURL))
             LabPointerStore.finish(s.pointer.track, device: d.folderName, for: takeURL)
         }
-        let entries = await v?.finish(totalSeconds: seconds) ?? []
+        var entries = await v?.finish(totalSeconds: seconds) ?? []
+        var soundEntries: [VoiceEntry] = []
+        for d in devices {
+            if let entry = await sounds[d.id]?.finish(totalSeconds: seconds) { soundEntries.append(entry) }
+        }
+        if !soundEntries.isEmpty {
+            entries += soundEntries
+            VoiceStore.save(entries, in: LabTakeFiles.voicesFolder(for: takeURL))
+        }
 
         eventLock.lock()
         let written = LabEventStore.finish(events, for: takeURL)

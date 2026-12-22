@@ -75,6 +75,7 @@ The host opens one TLS connection per stream. **The first message on every conne
 | `screen` | agent to host | H.264 frames of the whole display, plus `config` text | paired + a running session with `screen` |
 | `camera` | agent to host | H.264 frames of the tester's camera | paired + session with `camera` |
 | `mic` | agent to host | Opus blocks of the tester's mic | paired + session with `mic` |
+| `sound` | agent to host | Opus blocks (stereo) of what the tester's Mac plays, never the helper's own talk-back | paired + session with `sound` (`system_audio`, 0.1.4+) |
 | `talk` | host to agent | Opus blocks of the control room's voice | paired + a running session |
 
 * `host_id` is the host's opaque id (any stable string up to 64 chars); `host_name` is shown in `grlab status` (60 chars).
@@ -199,7 +200,7 @@ Agent's first message after `open` is `hello`. Everything is JSON text. `->` hos
     "permissions":{"screen":true,"camera":true,"mic":true,"accessibility":false,"input":false}}
 ```
 
-* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14 and `preview`. Left out while empty
+* `capabilities` (0.1.4+, also on `status`): what this device can do now: the command names of 6.14, `preview` and `system_audio`. Left out while empty
   (no helper yet); a `status` follows when the helper has said. A host fades what is not listed.
 * A second host's `error{code:"busy"}` also carries `holder`, the name of the host that holds the device.
 * `session_id` non-null: a session is already running (the host reconnected); resume by opening media streams for it.
@@ -235,6 +236,11 @@ See section 10. The agent also accepts `clock.pong` (ignores it).
 ```
 
 * `screen` default true, `camera` default false, `mic` default true. `fps` and `max_dimension` (longest side, px) are optional. `session_id`: 1 to 64 chars, chosen by the host.
+* **The Mac's sound** (0.1.4+, capability `system_audio`): `"sound":true` (default false) also asks for what the tester's Mac plays, as
+  its own `sound` stream; `session.started.streams` lists it when it will be sent. Ignored without the capability and in a preview. Send it only
+  when `capabilities` lists `system_audio`. It is everything the Mac's apps play **except the helper's own sound** (`excludesCurrentProcessAudio`),
+  so the control room's talk-back is never in it. It needs the same Screen Recording permission as the screen. Volume and mute on the tester's
+  Mac are the Mac's own business; muting in the control room only silences the control room, the take still records the stream.
 * Sending `session.start` again with the same id is answered again with `session.started` (idempotent); a different
   id while one runs is `session_active`.
 * Errors: `helper_unavailable` (no helper connected).
@@ -320,7 +326,7 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
 
 * `input.event`: the tester's own clicks, keys, scrolls and moves, stamped `t` on the **agent clock** (microseconds).
   Keys carry the key name only, never typed text. `kind`: `click|key|scroll|move`. Feeds `T.<Device>.events.json`.
-* `device.connected` / `device.lost`: `device` is one of `screen`, `camera`, `mic`, `speaker`, `input`, `helper`.
+* `device.connected` / `device.lost`: `device` is one of `screen`, `camera`, `mic`, `sound`, `speaker`, `input`, `helper`.
   `reason` for a lost capture source: `denied` (OS permission missing), `unavailable`, `stopped`, or the helper's detail text.
 
 ### 6.10 Identify
@@ -530,6 +536,7 @@ bytes 9...  payload (must be non-empty: WifiCamWire.parseFrameHeader refuses a b
   size is the `avcC` record's `lengthSizeMinusOne + 1` (almost always 4). Key frames carry SPS/PPS in the `config`, not in-band.
 * **Audio** (`mic` agent to host, `talk` host to agent): kind 4, **one Opus packet per message, 20 ms, 48 kHz, mono**
   (`PhoneMicRules.rate`); the timestamp is the capture time of the packet's first sample.
+  `sound` is the same but **stereo** (`"channels":2` in its `audio` text, 96 kbps).
 * **Text messages on a media connection** are the phone page's (`WifiCamWire.PhoneMessage`), same JSON:
 
   ```json
@@ -553,7 +560,7 @@ bytes 9...  payload (must be non-empty: WifiCamWire.parseFrameHeader refuses a b
 
 The service listens on a Unix-domain socket (`/var/run/greenroomlab/helper.sock` installed; `<state dir>/helper.sock` in development), mode `0600`,
 handed to the console user; the helper connects and each connection's peer uid is checked. Framing is the same as section 3.
-**Text** = JSON below. **Binary** = `u8 stream` + one WifiCamWire frame (8): `1` screen, `2` camera, `3` mic (helper to service), `4` talk (service to helper).
+**Text** = JSON below. **Binary** = `u8 stream` + one WifiCamWire frame (8): `1` screen, `2` camera, `3` mic (helper to service), `4` talk (service to helper), `5` sound (helper to service).
 One helper at a time; a new one replaces the old; the service tells the host (`device.lost helper` / `device.connected helper`).
 
 Service to helper:
@@ -586,6 +593,8 @@ Service to helper:
   real helper never prints or logs the code).
 * `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
 * `setup.show` (6.12, or `grlab setup`): open the set-up window.
+* `capture.start.sound:true` (left out otherwise): capture what this Mac plays with ScreenCaptureKit (48 kHz stereo,
+  `excludesCurrentProcessAudio`), send it as `audio` text + Opus blocks on stream `5`, report it as `capture.state` device `sound`.
 * `capture.start.preview:true` (left out otherwise): screen only, no overlay, input log, camera or microphone, and the set-up window is not closed.
 * `host.gone`: the control host left and no session runs; the helper lets go of keep-awake.
 * Commands (6.14) come as `forward` with the `command` message; the helper answers `relay` `command.result`, `test.progress` and `device.info`.
@@ -633,7 +642,7 @@ Helper to service:
   `keyframe` on a still screen.
 * Back-pressure: a delta video frame or audio block that would queue behind more than 4 MiB is dropped and a key frame is
   requested from the encoder; text messages and key frames are never dropped.
-* `capture.state.device` names used: `screen`, `camera`, `mic`, `input` (the event tap), `speaker` (talk-back). With no Input
+* `capture.state.device` names used: `screen`, `camera`, `mic`, `sound`, `input` (the event tap), `speaker` (talk-back). With no Input
   Monitoring permission, `input` is `denied` and no `input.event` is sent; with no Accessibility permission, `control.start`
   is answered `control.denied{reason:"accessibility_not_granted"}`.
 * Talk-back with no headset: the helper turns on voice processing (echo cancellation) and, while `talk.on` lasts, takes the

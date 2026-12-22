@@ -140,12 +140,15 @@ enum LabWire {
     static func clockPing(id: UInt64, t1: UInt64) -> String { json(["type": "clock.ping", "id": id, "t1": t1]) }
 
     static func sessionStart(id: String, screen: Bool = true, camera: Bool = true, mic: Bool = true, fps: Int? = 30,
-                             maxDimension: Int? = 1920, preview: Bool = false) -> String {
+                             maxDimension: Int? = 1920, preview: Bool = false,
+                             sound: Bool = false) -> String {
         var o: [String: Any] = ["type": "session.start", "session_id": id, "screen": screen, "camera": camera, "mic": mic]
         if let fps { o["fps"] = fps }
         if let maxDimension { o["max_dimension"] = maxDimension }
         // Only for an agent that lists `preview` (6.3).
         if preview { o["preview"] = true }
+        // Only for an agent that lists `system_audio`: the Mac's own sound as the `sound` stream.
+        if sound { o["sound"] = true }
         return json(o)
     }
 

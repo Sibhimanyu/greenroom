@@ -122,6 +122,8 @@ struct LabTakeContents: Equatable {
         var screenFile: URL?
         var cameraFile: URL?
         var micFile: URL?
+        /// What the tester's Mac played (stereo).
+        var soundFile: URL? = nil
         var id: String { folderName }
     }
     var name: String

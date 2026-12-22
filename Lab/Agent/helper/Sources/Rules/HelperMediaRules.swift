@@ -53,6 +53,8 @@ struct OpusBlocker {
     static let blockFrames = 960   // 20 ms at 48 kHz (PhoneMicRules.rate)
     static let reanchorSeconds = 0.05
 
+    /// Interleaved channels: a block is `blockFrames` frames of each.
+    var channels = 1
     private var pending: [Float] = []
     /// Host-time seconds of `pending[0]`; nil while empty.
     private var pendingStart: Double?
@@ -61,7 +63,7 @@ struct OpusBlocker {
         guard !samples.isEmpty else { return [] }
         let rate = Double(PhoneMicRules.rate)
         if let start = pendingStart {
-            let expected = start + Double(pending.count) / rate
+            let expected = start + Double(pending.count / channels) / rate
             if abs(hostSeconds - expected) > Self.reanchorSeconds {
                 pending.removeAll(keepingCapacity: true)
                 pendingStart = hostSeconds
@@ -72,9 +74,10 @@ struct OpusBlocker {
         pending.append(contentsOf: samples)
         var out: [(block: [Float], hostSeconds: Double)] = []
         var start = pendingStart ?? hostSeconds
-        while pending.count >= Self.blockFrames {
-            out.append((Array(pending[0..<Self.blockFrames]), start))
-            pending.removeFirst(Self.blockFrames)
+        let size = Self.blockFrames * channels
+        while pending.count >= size {
+            out.append((Array(pending[0..<size]), start))
+            pending.removeFirst(size)
             start += Double(Self.blockFrames) / rate
         }
         pendingStart = pending.isEmpty ? nil : start

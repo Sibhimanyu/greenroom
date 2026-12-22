@@ -28,6 +28,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabControlRoomModel.swift` | the fleet (`LabModel.fleet`): one `LabTile` per paired machine, links open while reachable, stream level per machine, recording lifecycle (a session exists only while recording), notes, talk, mute, marks, volume and brightness, storage; `LabMediaRouter` is the sink agents write into |
 | `LabRecorder.swift`, `LabClock.swift` | one take's writers (layers per device, voices, events, marker, disk watchdog) on the host take clock |
 | `LabCrashRecovery.swift` | launch-time recovery of Lab's own folder |
+| `LabSound.swift` | the tester Mac's own sound (stream `sound`, stereo): Opus decode and alignment, the take's "<Device> sound" writer (TakeVoices' clock and padding rules), lane spans |
 | `LabAgentConnection.swift` | `LabAgent` and `LabAgentConnection` protocols, `LabAgentFeed`, `LabTalkEncoder`, `LabHostCommand`, `LabControlInput` |
 | `LabUpdateRules.swift` | agent updates (R45): versions, newest release, when Update can be pressed, progress states and words |
 | `LabMicCapture.swift` | the microphone for talk-back |
@@ -109,6 +110,8 @@ func canWake(_ id: String) -> Bool
 
 Helper input log (`HelperInput`, moves throttled) → agent `input.event` → `LabRealAgent` (`.move`, click button) → `LabMediaRouter.labInput` → `LabRecorder.input` → `LabPointerSampler` → `Take N.<Device>.pointer.jsonl`, finished to `.pointer.json` at Stop (or by `LabCrashRecovery`). Player: `LabPlayerModel.refreshHeatmap` → `LabHeatmapData` (pointer file, else `events.json` clicks; `gaze.json`) → `LabHeatmapRules.grid` → `LabHeatmapRender.compose` over a still of `screen.mp4`.
 
+The Mac's sound: helper `HelperSystemAudioCapture` (ScreenCaptureKit, `HelperSoundRules`; `excludesCurrentProcessAudio`, so the helper's own talk-back playback is never in it) → Opus stereo on stream `sound` (only when `session.start.sound` and the capability `system_audio`, never a preview) → `LabSoundIngest` → monitor (with Listen), `LabRecorder.sound` → `Take N voices/<Device> sound.m4a` (listed in `voices.json`) → player lane and "Mac sound" toggle.
+
 Set-up (R46): helper `HelperSetupCoordinator` (window `HelperSetupView`, rules and words `Rules/HelperSetupRules.swift`, also compiled into the host; renders `HelperSetupRender`) → `helper.permissions` / `device.rename` → `agent.rs` (hello, status, Bonjour `setup=1`) → `LabRealAgent` → `LabAgentStatus.permissions` → `LabSetupNotice` (machine window; the card names the missing permissions) and Add machine's "Setting up permissions…". Back: **Show setup** → `LabDeviceHub.showSetup` → `setup.show` → helper. Installer: `docs/lab/install.sh`; public instructions: `docs/lab/index.html`.
 
 Tester's screen (helper): `HelperController` → `CardPresenter` (one glass card in `HelperOverlay`'s single panel, so capture exclusion covers it) with `TesterCardView` (`HelperCardViews`), rules in `HelperCardRules` / `HelperPairingCardRules`; agent sends `pairing.show|update|hide` and `identify` (host `LabRealAgent.identify(testerLabel:)`, `LabTesterScreen.swift`). `grlab-helper --render-cards DIR` renders each card to PNG (`HelperCardRender`).
@@ -117,7 +120,7 @@ Gaze (experimental): Settings toggle at Record start → `LabHostCommand.gazeCal
 
 ## Data flow (M2)
 
-Agent (`LabAgentConnection`) → `LabMediaRouter` → machine pictures (`LabPicturePort`), meters and the monitor mix, and, while a take runs, `LabRecorder` (pictures → `StageLayerFrame` → one `TakeLayers` per device; tester audio → `TakeVoices`; control-room talk → `TakeVoices`). The observer's actions (marks, talk, profile, notes, control, volume, brightness) → `LabEventRules` → `LabEventStore` (`T.lab.jsonl`, finished to `T.lab.json`) and out to the device. Every stamp is the host take clock (`LabTakeClock` over `PauseClock`). After Stop: `LabSpeechAnalyzer` adds `tester.speech`. Sessions → take → `LabTakeLoader` → `LabPlayerModel` (one `AVPlayer`).
+Agent (`LabAgentConnection`) → `LabMediaRouter` → machine pictures (`LabPicturePort`), meters and the monitor mix, and, while a take runs, `LabRecorder` (pictures → `StageLayerFrame` → one `TakeLayers` per device; tester audio → `TakeVoices`; the Mac's own sound → `LabSoundWriter`; control-room talk → `TakeVoices`). The observer's actions (marks, talk, profile, notes, control, volume, brightness) → `LabEventRules` → `LabEventStore` (`T.lab.jsonl`, finished to `T.lab.json`) and out to the device. Every stamp is the host take clock (`LabTakeClock` over `PauseClock`). After Stop: `LabSpeechAnalyzer` adds `tester.speech`. Sessions → take → `LabTakeLoader` → `LabPlayerModel` (one `AVPlayer`).
 
 Before calling any shared code that names a Greenroom path, check `docs/specs/lab.md`, "M2 concerns".
 

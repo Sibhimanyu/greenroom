@@ -1,8 +1,8 @@
 //
 //  LabPlayerView.swift
 //
-//  The watch page (docs/specs/lab-ux.md, "The session page"): a tester switcher over the picture, transport, and two timeline
-//  lanes (Speech, Moments; hover for detail, click to seek); beside it an inspector with Moments, Transcript and
+//  The watch page (docs/specs/lab-ux.md, "The session page"): a tester switcher over the picture, transport, and timeline
+//  lanes (Speech, Mac sound, Moments; hover for detail, click to seek); beside it an inspector with Moments, Transcript and
 //  Heatmaps. The heatmap draws over the player. `LabWatchView` takes a `LabPlayerModel`, which a render can fill by hand.
 //  This file also keeps the two AppKit layers the picture is made of: the player layer and the replayed marks.
 //
@@ -96,6 +96,8 @@ struct LabWatchView: View {
                 .menuStyle(.borderlessButton).fixedSize().help("Playback speed").accessibilityLabel("Speed")
             let testerWhy = player.contents.devices.first { $0.folderName == player.selected }?.micFile == nil ? "This tester has no voice in this take." : nil
             Toggle("Tester", isOn: $player.hearTester).toggleStyle(.checkbox).unavailable(because: testerWhy)
+            let soundWhy = player.contents.devices.first { $0.folderName == player.selected }?.soundFile == nil ? "This take has no sound from this tester\u{2019}s Mac." : nil
+            Toggle("Mac sound", isOn: $player.hearMacSound).toggleStyle(.checkbox).unavailable(because: soundWhy)
             let roomWhy = player.contents.controlRoomVoice == nil ? "Nobody used the talk button in this take." : nil
             Toggle("Control room", isOn: $player.hearControlRoom).toggleStyle(.checkbox).unavailable(because: roomWhy)
         }
@@ -199,7 +201,8 @@ struct LabWatchView: View {
     }
 }
 
-/// Two lanes under the transport: Speech (bars: tester above, control room below), Moments (glyphs).
+/// Lanes under the transport: Speech (bars: tester above, control room below), Mac sound (where the tester's Mac played
+/// something, when the take has that track), Moments (glyphs).
 /// Hover names what is under the pointer; a click seeks there.
 struct LabLanesView: View {
     @ObservedObject var player: LabPlayerModel
@@ -214,6 +217,18 @@ struct LabLanesView: View {
                         .frame(width: bw, height: 7).offset(x: x, y: b.source == .tester ? -5 : 5)
                 }
             } detail: { ms in LabLaneRules.bar(player.speechBars, atMs: ms).map(LabLaneRules.barDetail) }
+            if hasSound {
+                lane("Mac sound") { w in
+                    ForEach(player.soundSpans, id: \.start) { span in
+                        let x = w * LabLaneRules.fraction(ms: span.start, totalMs: total)
+                        Capsule().fill(Color.secondary.opacity(0.6))
+                            .frame(width: max(2, w * LabLaneRules.fraction(ms: span.end, totalMs: total) - x), height: 7).offset(x: x)
+                    }
+                } detail: { ms in
+                    player.soundSpans.first { ($0.start...$0.end).contains(ms) }
+                        .map { "\(player.testerLabels[player.selected] ?? player.selected) sound \(ChatLogRules.clock(ms: $0.start))" }
+                }
+            }
             lane("Moments") { w in
                 ForEach(player.moments) { m in
                     Image(systemName: m.symbol).font(.system(size: 11, weight: .semibold))
@@ -224,8 +239,10 @@ struct LabLanesView: View {
                 LabLaneRules.nearestMoment(player.moments, atFraction: LabLaneRules.fraction(ms: ms, totalMs: total), totalMs: total).map { ChatLogRules.clock(ms: $0.ms) + "  " + $0.text }
             }
         }
-        .frame(height: 2 * 26 + 6)
+        .frame(height: hasSound ? 3 * 26 + 12 : 2 * 26 + 6)
     }
+
+    private var hasSound: Bool { player.contents.devices.first { $0.folderName == player.selected }?.soundFile != nil }
 
     private func lane<C: View>(_ title: String, @ViewBuilder content: @escaping (CGFloat) -> C, detail: @escaping (Int) -> String?) -> some View {
         LabLane(title: title, player: player, content: content, detail: detail)

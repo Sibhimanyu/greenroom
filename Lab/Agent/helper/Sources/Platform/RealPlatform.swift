@@ -28,6 +28,7 @@ final class RealPlatform: HelperPlatform {
     func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { HelperScreenCapture(displayID: selectedDisplayID, excludingWindow: excludingWindow) }
     func makeCamera() -> PictureSource { HelperCameraCapture() }
     func makeMic() -> MicSource { HelperMicCapture() }
+    func makeSystemAudio() -> SystemAudioSource { HelperSystemAudioCapture() }
     func makeOverlay() -> OverlayPresenting {
         let overlay = HelperOverlay()
         if selectedDisplayID != nil { overlay.setDisplay(selectedDisplayID) }

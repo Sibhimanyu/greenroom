@@ -104,6 +104,10 @@ final class HelperController {
         var micBlocker = OpusBlocker()
         var opus: OpusEncoder?
         var micAnnounced = false
+        var sound: SystemAudioSource?
+        var soundBlocker: OpusBlocker = { var b = OpusBlocker(); b.channels = HelperSoundRules.channels; return b }()
+        var soundOpus: OpusEncoder?
+        var soundAnnounced = false
         var logger: InputLogging?
         /// The input tap is running, so Esc can be heard (and skips a calibration).
         var escapeWorks = false
@@ -156,8 +160,8 @@ final class HelperController {
             sendText(.permissions(platform.setup.permissions))
             startLevels()
             startControls()
-        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock, preview):
-            startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock, preview: preview)
+        case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock, preview, sound):
+            startCapture(id: sessionID, screen: screen, camera: camera, mic: mic, fps: fps, maxDimension: maxDimension, agentClockUS: agentClock, preview: preview, sound: sound)
         case .captureStop:
             // The end of a preview is not the end of a session: what was set up for a test stays.
             let wasSession = hasSession
@@ -273,7 +277,7 @@ final class HelperController {
 
     // MARK: Capture
 
-    private func startCapture(id: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool) {
+    private func startCapture(id: String, screen: Bool, camera: Bool, mic: Bool, fps: Int?, maxDimension: Int?, agentClockUS: UInt64, preview: Bool, sound: Bool) {
         stopEverything(announce: false)
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         let s = Session(id: id, clock: AgentClockMap(agentAtAnchorUS: agentClockUS, anchorHostSeconds: now),
@@ -300,6 +304,7 @@ final class HelperController {
             if caps.mic { startMic(in: s) }
             else { report("mic", .unavailable, "This device cannot capture its microphone.") }
         }
+        if sound && !preview { startSound(in: s) }
         if caps.inputLog && !preview { startInputLog(in: s) }
         startIdleTimer()
     }
@@ -378,6 +383,48 @@ final class HelperController {
         }
     }
 
+    // MARK: The Mac's own sound
+
+    private func startSound(in s: Session) {
+        guard let opus = OpusEncoder(bitRate: HelperSoundRules.bitRate, channels: HelperSoundRules.channels) else {
+            report("sound", .unavailable, "The Opus encoder is not available.")
+            sendText(.streamText(stream: "sound", text: .audioOff(reason: "unsupported")))
+            return
+        }
+        s.soundOpus = opus
+        let source = platform.makeSystemAudio()
+        s.sound = source
+        source.start(onSamples: { [weak self] samples, host in
+            self?.q.async { self?.onSoundSamples(samples, host, session: s) }
+        }, onState: { [weak self] status, detail in
+            self?.q.async {
+                guard let self, self.session === s else { return }
+                self.report("sound", status, detail)
+                switch status {
+                case .running: self.announceSound(s)
+                case .denied: self.sendText(.streamText(stream: "sound", text: .audioOff(reason: "denied")))
+                default: self.sendText(.streamText(stream: "sound", text: .audioOff(reason: "none")))
+                }
+            }
+        })
+    }
+
+    private func announceSound(_ s: Session) {
+        guard !s.soundAnnounced else { return }
+        s.soundAnnounced = true
+        sendText(.streamText(stream: "sound", text: .audio(codec: "opus", rate: PhoneMicRules.rate, channels: HelperSoundRules.channels)))
+    }
+
+    private func onSoundSamples(_ samples: [Float], _ host: Double, session s: Session) {
+        guard session === s, let opus = s.soundOpus else { return }
+        announceSound(s)
+        for (block, start) in s.soundBlocker.push(samples, hostSeconds: host) {
+            guard let packet = opus.encode(block) else { continue }
+            let wire = WifiCamWire.frameHeaderBytes(kind: .opus, timestampMicros: s.clock.agentMicros(hostSeconds: start)) + packet
+            _ = send(HelperFraming.media(.sound, frame: wire), true)
+        }
+    }
+
     private func startInputLog(in s: Session) {
         let logger = platform.makeInputLogger()
         s.logger = logger
@@ -427,6 +474,7 @@ final class HelperController {
                 if announce { report(stream.jsonName, .stopped) }
             }
             if let mic = s.mic { mic.stop(); if announce { report("mic", .stopped) } }
+            if let sound = s.sound { sound.stop(); if announce { report("sound", .stopped) } }
             if let logger = s.logger { logger.stop(); if announce { report("input", .stopped) } }
         }
         session = nil

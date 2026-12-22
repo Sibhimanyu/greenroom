@@ -163,7 +163,7 @@ async fn pairing_then_mutual_tls_hello_clock_marks_and_media() {
         mic: true,
         fps: Some(30),
         max_dimension: None,
-   preview: false, })
+   preview: false, sound: false })
     .await
     .unwrap();
     let streams = c.recv_until(|m| if let Message::SessionStarted { streams, .. } = m { Some(streams.clone()) } else { None }).await.unwrap();
@@ -361,7 +361,7 @@ async fn only_one_host_controls_a_device_and_a_session_needs_a_helper() {
     }
 
     // No helper yet: a session cannot start.
-    ca.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, preview: false }).await.unwrap();
+    ca.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
     let code = ca.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
     assert_eq!(code, "helper_unavailable");
     // Marks outside a session are refused too.
@@ -616,7 +616,7 @@ async fn the_set_up_window_hears_the_name_and_pairing_and_reports_permissions_to
     assert!(got.is_ok());
 
     // Never during a session.
-    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false }).await.unwrap();
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
     c.send(&Message::SetupShow {}).await.unwrap();
     let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
     assert_eq!(code, "session_active");
@@ -661,7 +661,7 @@ async fn volume_and_brightness_need_no_session_and_a_later_host_still_learns_the
     assert_eq!(code, "unknown_type");
 
     // Repeated after session.started.
-    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false }).await.unwrap();
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
     c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
     c.recv_until(|m| (*m == louder).then_some(())).await.unwrap();
 
@@ -684,7 +684,7 @@ async fn after_a_session_stops_and_the_link_drops_the_same_host_connects_and_sta
     for (round, id) in ["s1", "s2", "s3"].into_iter().enumerate() {
         let mut c = control(&l, &h, &peer.fingerprint).await;
         assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { session_id: None, .. })), "round {round}");
-        c.send(&Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false }).await.unwrap();
+        c.send(&Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
         c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
         c.send(&Message::SessionStop { session_id: id.into() }).await.unwrap();
         c.recv_until(|m| matches!(m, Message::SessionStopped { .. }).then_some(())).await.unwrap();
@@ -832,7 +832,7 @@ async fn device_info_carries_what_the_service_knows_and_a_second_host_is_told_wh
 // ---- preview (PROTOCOL.md 6.3) ----
 
 fn start(id: &str, preview: bool) -> Message {
-    Message::SessionStart { session_id: id.into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(1920), preview }
+    Message::SessionStart { session_id: id.into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(1920), preview, sound: false }
 }
 
 async fn error_code(c: &mut Connection) -> String {
@@ -911,5 +911,53 @@ async fn a_preview_ends_as_soon_as_its_host_leaves() {
     drop(c);
     helper.next_text_matching("capture.stop").await;
     helper.next_text_matching("host.gone").await;
+    l.agent.shutdown().await;
+}
+
+// ---- the Mac's own sound (PROTOCOL.md 8, `system_audio`) ----
+
+#[tokio::test]
+async fn sound_is_its_own_stream_only_when_asked_of_a_helper_that_can() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    let with_sound = |id: &str, preview: bool| Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, preview, sound: true };
+    let streams = |m: &Message| if let Message::SessionStarted { streams, .. } = m { Some(streams.clone()) } else { None };
+
+    // A helper that does not list it is never asked: no stream is promised.
+    c.send(&with_sound("s0", false)).await.unwrap();
+    assert_eq!(c.recv_until(streams).await.unwrap(), [StreamKind::Screen, StreamKind::Mic, StreamKind::Talk]);
+    assert!(!helper.next_text_matching("capture.start").await.contains("sound"));
+    c.send(&Message::SessionStop { session_id: "s0".into() }).await.unwrap();
+    helper.next_text_matching("capture.stop").await;
+
+    helper.send(Frame::Text(FromHelper::Controls { controls: vec!["preview".into(), "system_audio".into()] }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if capabilities.iter().any(|x| x == "system_audio")).then_some(())).await.unwrap();
+
+    // Never in a preview.
+    c.send(&with_sound("p1", true)).await.unwrap();
+    assert_eq!(c.recv_until(streams).await.unwrap(), [StreamKind::Screen, StreamKind::Talk]);
+    assert!(!helper.next_text_matching("capture.start").await.contains("sound"));
+
+    c.send(&with_sound("s1", false)).await.unwrap();
+    assert_eq!(c.recv_until(streams).await.unwrap(), [StreamKind::Screen, StreamKind::Mic, StreamKind::Sound, StreamKind::Talk]);
+    assert!(helper.next_text_matching("capture.start").await.contains(r#""sound":true"#));
+
+    let mut sound = Connection::connect(l.addr, &h, Some(&peer.fingerprint), StreamKind::Sound, Some("s1")).await.unwrap();
+    let text = MediaText::Audio { codec: "opus".into(), rate: 48_000, channels: 2 };
+    helper.send(Frame::Text(FromHelper::StreamText { stream: StreamKind::Sound, text: text.clone() }.to_json())).await;
+    match sound.recv_frame().await.unwrap().unwrap() {
+        Frame::Text(t) => assert_eq!(MediaText::from_json(&t), Some(text)),
+        _ => panic!("the format comes first"),
+    }
+    let frame = media::encode_frame(FrameKind::Opus, 5_000, &[0xF8, 0xFF, 0xFE]);
+    helper.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Sound, &frame))).await;
+    match sound.recv_frame().await.unwrap().unwrap() {
+        Frame::Binary(b) => assert_eq!(b, frame, "byte for byte"),
+        _ => panic!("expected the sound frame"),
+    }
     l.agent.shutdown().await;
 }

@@ -55,6 +55,7 @@ enum LabAgentWords {
         case ("screen", "denied"): return "Screen Recording is off for the Greenroom Lab helper on \(name). Allow it in System Settings, Privacy & Security."
         case ("camera", "denied"): return "Camera access is off for the Greenroom Lab helper on \(name)."
         case ("mic", "denied"): return "Microphone access is off for the Greenroom Lab helper on \(name)."
+        case ("sound", "denied"): return "Screen & System Audio Recording is off for the Greenroom Lab helper on \(name): its sound is not recorded."
         case ("input", "denied"): return "Input Monitoring is off on \(name): the tester's clicks and keys are not recorded."
         case ("speaker", let why) where why != "unavailable": return "\(name): \(why)"
         case ("helper", _): return "The session helper on \(name) is not running. Is anyone logged in?"

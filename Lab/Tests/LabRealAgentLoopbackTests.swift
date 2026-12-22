@@ -24,6 +24,8 @@ private final class RecordingSink: LabMediaSink, @unchecked Sendable {
 
     func labPicture(_ picture: LabPicture, track: LabVideoTrack, device: String) { lock.lock(); pictures[track, default: []].append(picture); lock.unlock() }
     func labAudio(_ block: LabAudioBlock, device: String) { lock.lock(); audio.append(block); lock.unlock() }
+    private(set) var sound: [LabSoundBlock] = []
+    func labSound(_ block: LabSoundBlock, device: String) { lock.lock(); sound.append(block); lock.unlock() }
     func labInput(_ event: LabInputEvent, device: String) { lock.lock(); inputs.append(event); lock.unlock() }
     func labSignal(_ signal: LabDeviceSignal, device: String) { lock.lock(); signals.append(signal); lock.unlock() }
 
@@ -206,6 +208,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         sink.read { s in
             XCTAssertTrue(s.signals.contains(.streaming(preview: true)))
             XCTAssertTrue(s.audio.isEmpty)
+            XCTAssertTrue(s.sound.isEmpty, "a preview has none of the Mac's sound")
             XCTAssertNil(s.pictures[.camera])
         }
         XCTAssertFalse(agent.readyStreams().contains("mic"), "a preview has no microphone stream")
@@ -227,6 +230,15 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         await waitUntil(20, "screen pictures") { sink.read { ($0.pictures[.screen]?.count ?? 0) >= 3 } }
         await waitUntil(20, "camera pictures") { sink.read { ($0.pictures[.camera]?.count ?? 0) >= 1 } }
         await waitUntil(20, "microphone audio") { sink.read { $0.audio.reduce(0) { $0 + $1.samples.count } >= 9_600 } }
+        // The Mac's own sound is its own stream, in stereo: the selftest tone is on the left only.
+        await waitUntil(20, "the Mac's sound") { sink.read { $0.sound.reduce(0) { $0 + $1.samples.count } >= 19_200 } }
+        sink.read { s in
+            let all = s.sound.dropFirst(2).flatMap(\.samples)
+            let left = stride(from: 0, to: all.count, by: 2).map { abs(all[$0]) }.max() ?? 0
+            let right = stride(from: 1, to: all.count, by: 2).map { abs(all[$0]) }.max() ?? 0
+            XCTAssertGreaterThan(left, 0.15)
+            XCTAssertLessThan(right, 0.1)
+        }
         await waitUntil(20, "a click from the tester") { sink.read { !$0.inputs.isEmpty } }
         // The pointer: the helper's moves come through the agent as `.move` events with the click's button on the click.
         await waitUntil(20, "pointer moves from the tester") { sink.read { $0.inputs.contains { if case .move = $0.kind { return true }; return false } } }

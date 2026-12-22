@@ -39,7 +39,7 @@ pub const COMMANDS: &[&str] = &[
 ];
 
 /// Capability names that are not commands: `preview` (`session.start` may carry `preview:true`, PROTOCOL.md 6.3).
-pub const FEATURES: &[&str] = &["preview"];
+pub const FEATURES: &[&str] = &["preview", "system_audio"];
 pub const PREVIEW_DEFAULT_FPS: u32 = 3;
 pub const PREVIEW_MAX_FPS: u32 = 5;
 pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;

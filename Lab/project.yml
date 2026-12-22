@@ -250,6 +250,7 @@ targets:
       - path: App/LabControlRoomModel.swift
       - path: App/LabDeviceHub.swift
       - path: App/LabRecorder.swift
+      - path: App/LabSound.swift
       - path: App/LabThumbnailStore.swift
       - path: App/LabAudioIO.swift
       - path: App/LabMicCapture.swift

@@ -17,20 +17,23 @@ final class OpusEncoder {
     private let pcm: AVAudioFormat
     private let opus: AVAudioFormat
 
-    /// `bitRate` in bits per second; 32 kbps mono is clear speech.
-    init?(bitRate: Int = 32_000) {
+    private let channels: Int
+
+    /// `bitRate` in bits per second; 32 kbps mono is clear speech. With two channels the blocks are interleaved.
+    init?(bitRate: Int = 32_000, channels: Int = 1) {
         var asbd = AudioStreamBasicDescription(mSampleRate: Self.rate, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0,
-                                               mFramesPerPacket: UInt32(Self.blockFrames), mBytesPerFrame: 0, mChannelsPerFrame: 1, mBitsPerChannel: 0, mReserved: 0)
+                                               mFramesPerPacket: UInt32(Self.blockFrames), mBytesPerFrame: 0, mChannelsPerFrame: UInt32(channels), mBitsPerChannel: 0, mReserved: 0)
         guard let o = AVAudioFormat(streamDescription: &asbd),
-              let p = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.rate, channels: 1, interleaved: false),
+              let p = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.rate, channels: AVAudioChannelCount(channels), interleaved: channels > 1),
               let c = AVAudioConverter(from: p, to: o) else { return nil }
         c.bitRate = bitRate
         converter = c; pcm = p; opus = o
+        self.channels = channels
     }
 
-    /// One packet for exactly `blockFrames` samples; nil when the encoder did not produce one.
+    /// One packet for exactly `blockFrames` frames (times the channels); nil when the encoder did not produce one.
     func encode(_ block: [Float]) -> Data? {
-        guard block.count == Int(Self.blockFrames),
+        guard block.count == Int(Self.blockFrames) * channels,
               let input = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: Self.blockFrames), let channel = input.floatChannelData else { return nil }
         block.withUnsafeBufferPointer { channel[0].update(from: $0.baseAddress!, count: block.count) }
         input.frameLength = Self.blockFrames

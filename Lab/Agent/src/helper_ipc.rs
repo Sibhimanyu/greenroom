@@ -30,6 +30,8 @@ pub enum MediaStream {
     Mic = 3,
     /// Service to helper: the control room's voice (Opus frames, host take-clock stamps).
     Talk = 4,
+    /// What the Mac itself plays (Opus stereo).
+    Sound = 5,
 }
 
 impl MediaStream {
@@ -39,6 +41,7 @@ impl MediaStream {
             2 => MediaStream::Camera,
             3 => MediaStream::Mic,
             4 => MediaStream::Talk,
+            5 => MediaStream::Sound,
             _ => return None,
         })
     }
@@ -48,6 +51,7 @@ impl MediaStream {
             MediaStream::Camera => StreamKind::Camera,
             MediaStream::Mic => StreamKind::Mic,
             MediaStream::Talk => StreamKind::Talk,
+            MediaStream::Sound => StreamKind::Sound,
         }
     }
     pub fn from_kind(k: StreamKind) -> Option<MediaStream> {
@@ -56,6 +60,7 @@ impl MediaStream {
             StreamKind::Camera => MediaStream::Camera,
             StreamKind::Mic => MediaStream::Mic,
             StreamKind::Talk => MediaStream::Talk,
+            StreamKind::Sound => MediaStream::Sound,
             _ => return None,
         })
     }
@@ -117,6 +122,9 @@ pub enum ToHelper {
         /// Screen only; see `session.start.preview`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         preview: bool,
+        /// Capture what this Mac plays too (never the helper's own sound).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sound: bool,
     },
     #[serde(rename = "capture.stop")]
     CaptureStop {},
@@ -184,7 +192,7 @@ pub enum FromHelper {
     },
     #[serde(rename = "capture.state")]
     CaptureState {
-        /// `screen`, `camera`, `mic`, `speaker`, `input`.
+        /// `screen`, `camera`, `mic`, `sound`, `speaker`, `input`.
         device: String,
         status: CaptureStatus,
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -434,8 +434,8 @@ impl Shared {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn start_capture_message(&self, id: &str, screen: bool, camera: bool, mic: bool, fps: Option<u32>, max_dimension: Option<u32>, preview: bool) -> ToHelper {
-        ToHelper::CaptureStart { session_id: id.to_string(), screen, camera, mic, fps, max_dimension, agent_clock_us: self.clock.now_us(), preview }
+    fn start_capture_message(&self, id: &str, screen: bool, camera: bool, mic: bool, fps: Option<u32>, max_dimension: Option<u32>, preview: bool, sound: bool) -> ToHelper {
+        ToHelper::CaptureStart { session_id: id.to_string(), screen, camera, mic, fps, max_dimension, agent_clock_us: self.clock.now_us(), preview, sound }
     }
 }
 
@@ -686,7 +686,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
     match kind {
         StreamKind::Control => handle_control(shared, stream, fp, card_text(&host_name)).await,
         StreamKind::Talk => handle_talk(shared, stream, fp, session_id).await,
-        StreamKind::Screen | StreamKind::Camera | StreamKind::Mic => handle_media_out(shared, stream, fp, kind, session_id).await,
+        StreamKind::Screen | StreamKind::Camera | StreamKind::Mic | StreamKind::Sound => handle_media_out(shared, stream, fp, kind, session_id).await,
         StreamKind::Pair => unreachable!(),
     }
 }
@@ -1068,8 +1068,8 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
     match msg {
         Message::ClockPing { id, t1 } => vec![Message::ClockPong { id, t1, t2, t3: shared.clock.now_us() }],
         Message::ClockPong { .. } => vec![],
-        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension, preview } => {
-            let mut replies = start_session(shared, session_id, screen, camera, mic, fps, max_dimension, preview);
+        Message::SessionStart { session_id, screen, camera, mic, fps, max_dimension, preview, sound } => {
+            let mut replies = start_session(shared, session_id, screen, camera, mic, fps, max_dimension, preview, sound);
             if matches!(replies.last(), Some(Message::SessionStarted { .. })) {
                 replies.extend(shared.levels());
             }
@@ -1241,6 +1241,7 @@ fn start_session(
     fps: Option<u32>,
     max_dimension: Option<u32>,
     preview: bool,
+    sound: bool,
 ) -> Vec<Message> {
     let host_fp = match shared.control.lock().unwrap().as_ref() {
         Some(c) => c.fp.clone(),
@@ -1272,6 +1273,8 @@ fn start_session(
     } else {
         (screen, camera, mic, fps, max_dimension)
     };
+    // Only a helper that says it can, and never in a preview.
+    let sound = sound && !preview && shared.capabilities().iter().any(|c| c == "system_audio");
     // The old preview goes first, and the host hears it before `session.started`.
     let mut replies = Vec::new();
     if replaces {
@@ -1294,12 +1297,15 @@ fn start_session(
     if mic {
         streams.push(StreamKind::Mic);
     }
+    if sound {
+        streams.push(StreamKind::Sound);
+    }
     streams.push(StreamKind::Talk);
 
     shared.watch.lock().unwrap().session_started(&host_fp);
     *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview });
     drop(session);
-    shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension, preview));
+    shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension, preview, sound));
 
     replies.push(Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() });
     replies
@@ -1322,7 +1328,7 @@ async fn handle_media_out(shared: Arc<Shared>, stream: Tls, fp: String, kind: St
     if let Some(t) = latest {
         write_frame(&mut wr, &Frame::Text(t.to_json())).await?;
     }
-    if kind != StreamKind::Mic {
+    if !kind.is_audio() {
         shared.send_to_helper(&ToHelper::Keyframe { stream: kind });
     }
     let (in_tx, mut in_rx) = mpsc::unbounded_channel::<Option<Frame>>();
@@ -1358,7 +1364,7 @@ async fn media_out_loop(
                 Ok(_) => {}
                 // The host is not keeping up: frames were dropped, so the picture needs a fresh start.
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    if kind != StreamKind::Mic { shared.send_to_helper(&ToHelper::Keyframe { stream: kind }); }
+                    if !kind.is_audio() { shared.send_to_helper(&ToHelper::Keyframe { stream: kind }); }
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
@@ -1473,7 +1479,8 @@ async fn handle_helper(shared: Arc<Shared>, sock: tokio::net::UnixStream) -> Res
     }
     if let Some(s) = shared.session.lock().unwrap().clone() {
         let (screen, camera, mic) = (s.streams.contains(&StreamKind::Screen), s.streams.contains(&StreamKind::Camera), s.streams.contains(&StreamKind::Mic));
-        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None, false));
+        let sound = s.streams.contains(&StreamKind::Sound);
+        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None, false, sound));
     }
     shared.send_device_state();
 

@@ -21,6 +21,7 @@ final class HelperControllerTests: XCTestCase {
         func makeScreen(excludingWindow: @escaping () -> UInt32?) -> PictureSource { excluded = excludingWindow(); return inner.makeScreen(excludingWindow: excludingWindow) }
         func makeCamera() -> PictureSource { inner.makeCamera() }
         func makeMic() -> MicSource { inner.makeMic() }
+        func makeSystemAudio() -> SystemAudioSource { inner.makeSystemAudio() }
         func makeOverlay() -> OverlayPresenting { overlay }
         func makeInputLogger() -> InputLogging { logger }
         func makeInjector() -> InputInjecting { injector }
@@ -145,6 +146,53 @@ final class HelperControllerTests: XCTestCase {
         send(c, .forward(.deviceSetBrightness(level: 7)))     // clamped
         wait("the levels after both sets") { self.levels(out).last == DeviceLevels(volume: 0.9, muted: true, brightness: 1) }
         XCTAssertEqual(p.inner.readLevels(), DeviceLevels(volume: 0.9, muted: true, brightness: 1))
+    }
+
+    // MARK: The Mac's own sound
+
+    private func soundTexts(_ out: Collector) -> [HelperMediaText] {
+        out.texts().compactMap { if case .streamText("sound", let m) = $0 { return m } else { return nil } }
+    }
+
+    /// The observer's voice is played by this process, so this setting is what keeps it off the tester's sound track.
+    func testSystemAudioNeverIncludesTheHelpersOwnSound() {
+        let c = HelperSoundRules.configuration()
+        XCTAssertTrue(c.capturesAudio)
+        XCTAssertTrue(c.excludesCurrentProcessAudio)
+        XCTAssertEqual([c.sampleRate, c.channelCount], [48_000, 2])
+    }
+
+    func testPlanarBuffersBecomeInterleavedStereo() {
+        XCTAssertEqual(HelperSoundRules.interleaved([[1, 2], [3, 4]]), [1, 3, 2, 4])
+        XCTAssertEqual(HelperSoundRules.interleaved([[1, 2]]), [1, 1, 2, 2])
+        XCTAssertEqual(HelperSoundRules.interleaved([]), [])
+    }
+
+    func testStereoBlocksAreTwentyMillisecondsOfEachSide() {
+        var blocker = OpusBlocker(); blocker.channels = 2
+        let blocks = blocker.push([Float](repeating: 0, count: 960 * 3), hostSeconds: 10)      // 30 ms of stereo
+        XCTAssertEqual(blocks.map(\.block.count), [1920])
+        XCTAssertEqual(blocker.push([Float](repeating: 0, count: 960), hostSeconds: 10.03).map(\.hostSeconds), [10.02])
+    }
+
+    func testSoundIsStreamedOnlyWhenAskedAndNeverInAPreview() {
+        let (c, _, out) = make()
+        send(c, .captureStart(sessionID: "s1", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 1_000_000, sound: true))
+        wait("sound blocks") { out.media(.sound).count >= 6 }
+        XCTAssertEqual(soundTexts(out).first, .audio(codec: "opus", rate: 48_000, channels: 2))
+        XCTAssertTrue(out.media(.sound).allSatisfy { $0.header.kind == .opus && $0.header.timestampMicros > 500_000 })
+        send(c, .captureStop)
+        wait("the source to stop") { out.texts().contains { if case .captureState("sound", .stopped, _) = $0 { return true } else { return false } } }
+
+        for start: ToHelper in [.captureStart(sessionID: "s2", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0),
+                                .captureStart(sessionID: "p1", screen: false, camera: false, mic: false, fps: 3, maxDimension: 640, agentClockUS: 0, preview: true, sound: true)] {
+            let (c2, _, out2) = make()
+            send(c2, start)
+            Thread.sleep(forTimeInterval: 0.2)
+            XCTAssertTrue(out2.media(.sound).isEmpty)
+            XCTAssertTrue(soundTexts(out2).isEmpty)
+            c2.linkClosed()
+        }
     }
 
     func testHelloAnswersTheServiceWithCapabilitiesAndTheDisplay() {

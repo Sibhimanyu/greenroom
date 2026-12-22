@@ -76,8 +76,14 @@ protocol LabMediaSink: AnyObject {
     /// Any queue. Must return quickly.
     func labPicture(_ picture: LabPicture, track: LabVideoTrack, device: String)
     func labAudio(_ block: LabAudioBlock, device: String)
+    /// What the tester's Mac plays (stereo), from a device that lists `system_audio`.
+    func labSound(_ block: LabSoundBlock, device: String)
     func labInput(_ event: LabInputEvent, device: String)
     func labSignal(_ signal: LabDeviceSignal, device: String)
+}
+
+extension LabMediaSink {
+    func labSound(_ block: LabSoundBlock, device: String) {}
 }
 
 enum LabHostCommand: Equatable {
@@ -134,6 +140,7 @@ final class LabAgentFeed {
     let screen = WifiCamDecoder(label: "Lab screen")
     let camera = WifiCamDecoder(label: "Lab camera")
     let mic = WifiMicIngest()
+    let sound = LabSoundIngest()
 
     /// The real connection asks the agent for a key frame when a decoder says it needs one.
     var onNeedKeyframe: ((LabVideoTrack) -> Void)?
@@ -153,6 +160,10 @@ final class LabAgentFeed {
         camera.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?(.camera) }
         screen.onUnusable = { [weak self] in self?.onNeedRestart?(.screen) }
         camera.onUnusable = { [weak self] in self?.onNeedRestart?(.camera) }
+        sound.onBlock = { [weak self] block in
+            guard let self else { return }
+            self.sink?.labSound(block, device: self.device)
+        }
         mic.onBlock = { [weak self] samples, start in
             guard let self else { return }
             self.sink?.labAudio(LabAudioBlock(samples: samples, hostStart: start), device: self.device)
@@ -174,7 +185,7 @@ final class LabAgentFeed {
         sink?.labPicture(LabPicture(buffer: buffer, hostTime: time), track: track, device: device)
     }
 
-    func reset() { screen.reset(); camera.reset(); mic.reset(); lock.lock(); stamps = [:]; lock.unlock() }
+    func reset() { screen.reset(); camera.reset(); mic.reset(); sound.reset(); lock.lock(); stamps = [:]; lock.unlock() }
 }
 
 // MARK: Talk-back audio encoding

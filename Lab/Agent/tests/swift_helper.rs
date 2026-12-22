@@ -85,7 +85,7 @@ async fn swift_helper_selftest_against_the_real_agent() {
     assert_eq!(steps, want.map(|(a, b)| (a.to_string(), b.to_string())));
 
     // A preview from the real helper: small screen pictures, and the scripted tester click is never logged.
-    c.send(&Message::SessionStart { session_id: "p1".into(), screen: true, camera: false, mic: false, fps: Some(3), max_dimension: Some(320), preview: true }).await.unwrap();
+    c.send(&Message::SessionStart { session_id: "p1".into(), screen: true, camera: false, mic: false, fps: Some(3), max_dimension: Some(320), preview: true, sound: false }).await.unwrap();
     c.recv_until(|m| matches!(m, Message::SessionStarted { session_id, .. } if session_id == "p1").then_some(())).await.unwrap();
     let mut glance = Connection::connect(agent.local_addr, &h, Some(&peer.fingerprint), StreamKind::Screen, Some("p1")).await.unwrap();
     while let Frame::Text(t) = glance.recv_frame().await.unwrap().expect("preview screen open") {
@@ -104,9 +104,10 @@ async fn swift_helper_selftest_against_the_real_agent() {
     .unwrap();
     assert!(!logged, "no input during a preview");
 
-    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(640), preview: false }).await.unwrap();
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: true, mic: true, fps: Some(30), max_dimension: Some(640), preview: false, sound: true }).await.unwrap();
     let (started_at, streams) = c.recv_until(|m| if let Message::SessionStarted { t_agent_us, streams, .. } = m { Some((*t_agent_us, streams.clone())) } else { None }).await.unwrap();
     assert!(streams.contains(&StreamKind::Screen) && streams.contains(&StreamKind::Mic));
+    assert!(streams.contains(&StreamKind::Sound), "the helper lists system_audio: {streams:?}");
 
     // Devices come up as the helper reports them.
     for want in ["screen", "camera", "mic"] {
@@ -166,6 +167,21 @@ async fn swift_helper_selftest_against_the_real_agent() {
                 assert_eq!(hd.kind, FrameKind::Opus);
                 assert!(b.len() > media::HEADER_LEN + 2 && b.len() < media::HEADER_LEN + 400);
                 opus += 1;
+            }
+        }
+    }
+
+    // What the Mac plays: its own stream, stereo Opus (the synthetic helper plays a tone).
+    let mut sound = Connection::connect(agent.local_addr, &h, Some(&peer.fingerprint), StreamKind::Sound, Some("s1")).await.unwrap();
+    let mut saw_stereo = false;
+    let mut blocks = 0;
+    while blocks < 5 {
+        match sound.recv_frame().await.unwrap().expect("sound stream open") {
+            Frame::Text(t) => saw_stereo |= matches!(MediaText::from_json(&t), Some(MediaText::Audio { ref codec, rate: 48000, channels: 2 }) if codec == "opus"),
+            Frame::Binary(b) => {
+                assert!(saw_stereo, "audio config first");
+                assert_eq!(media::parse_header(&b).unwrap().kind, FrameKind::Opus);
+                blocks += 1;
             }
         }
     }

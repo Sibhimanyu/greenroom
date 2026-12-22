@@ -7,7 +7,7 @@
 //
 //  One mutual-TLS control connection (`LabTLSChannel`) carries JSON: hello, a clock ping every second, session start and stop,
 //  marks, talk on and off, take control, and what the device reports. While a session runs there is one more
-//  connection per stream (screen, camera, mic) coming in and `talk` going out. The agent's stamps are mapped onto the host's
+//  connection per stream (screen, camera, mic, sound) coming in and `talk` going out. The agent's stamps are mapped onto the host's
 //  take clock with the minimum-RTT offset (`LabOffsetEstimator`); pictures and sound go through `LabAgentFeed`, which wraps
 //  Greenroom's own `WifiCamDecoder` and `WifiMicIngest`. The Rust reference host is Lab/Agent/src/client.rs.
 //
@@ -557,7 +557,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             control.send(text: previewSession
                          ? LabWire.sessionStart(id: sid, camera: false, mic: false, fps: LabStreamRules.previewFps, maxDimension: LabStreamRules.previewMaxDimension,
                                                 preview: sentPreview)
-                         : LabWire.sessionStart(id: sid, camera: true))
+                         : LabWire.sessionStart(id: sid, camera: true, sound: h.capabilities.has(.systemAudio)))
         } else if !wantsSession, sessionRunning || startPending {
             stopRunningSession()
         }
@@ -576,7 +576,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         sessionRunning = true; startPending = false
         activeStreams = streams
         feed?.reset()
-        for name in streams where ["screen", "camera", "mic", "talk"].contains(name) { openMedia(name) }
+        for name in streams where ["screen", "camera", "mic", "sound", "talk"].contains(name) { openMedia(name) }
         if !sentPreview { for m in markWire.resync() { sendHost(m) } }
         if talking { sendHost(.talkOn) }
         sink?.labSignal(.streaming(preview: previewSession), device: deviceID)
@@ -689,9 +689,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             switch WifiCamWire.parsePhoneMessage(text) {
             case .config(let cfg):
                 if stream == "screen" { feed.screen.configure(cfg) } else if stream == "camera" { feed.camera.configure(cfg) }
-            case .audio(let cfg): if stream == "mic" { feed.mic.configure(cfg) }
+            case .audio(let cfg): if stream == "mic" { feed.mic.configure(cfg) } else if stream == "sound" { feed.sound.configure(cfg) }
             case .audioOff(let why):
-                if stream == "mic" { sink?.labSignal(.source(name: "mic", connected: false, detail: LabAgentWords.sourceLost(device: "mic", reason: why, name: deviceName)), device: deviceID) }
+                if stream == "mic" || stream == "sound" { sink?.labSignal(.source(name: stream, connected: false, detail: LabAgentWords.sourceLost(device: stream, reason: why, name: deviceName)), device: deviceID) }
             default: break
             }
         case .binary(let data):
@@ -701,11 +701,11 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             switch stream {
             case "screen": feed.submitVideo(.screen, header: header, payload: payload, hostSeconds: host)
             case "camera": feed.submitVideo(.camera, header: header, payload: payload, hostSeconds: host)
-            case "mic":
+            case "mic", "sound":
                 // The block's stamp, moved onto the host clock, goes to `PhoneAudioAligner` in place of the agent's.
                 var stamped = header
                 if let host { stamped = WifiCamWire.FrameHeader(kind: header.kind, timestampMicros: LabClockRules.hostMicros(host)) }
-                feed.mic.submit(stamped, payload)
+                if stream == "mic" { feed.mic.submit(stamped, payload) } else { feed.sound.submit(stamped, payload) }
             default: break
             }
         }

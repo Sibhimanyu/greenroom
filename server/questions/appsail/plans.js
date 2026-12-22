@@ -50,7 +50,7 @@ function originOf(req) {
   return proto + '://' + host;
 }
 
-function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }) }) {
+function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinInvited = null, crewFor = () => [], crewForShared = null, codeOfKey = () => '', joinPresenter = null, presenterCodeOfKey = () => '', mail = catalystMail, inviterMail = null, onInvitesChanged = null, mailFrom = () => process.env.MAIL_FROM || '', origin = originOf, clock = Date.now, randomBytes = crypto.randomBytes, lifecycle = makeLifecycle({ clock }) }) {
   const live = (p) => p.state === 'live';
   // One-truth rule 1 (D2): a plan bound to a session reports the bound row's status, so a plan stored `live` whose row is not live reads `ended` or `notEnded`
   // here, at once, without waiting for any sweep. `settle` gives the plan the state a client draws; `effective` is the same for code that only needs the state.
@@ -85,7 +85,7 @@ function makePlans({ hostUpdateRequired = async () => false, auth, libFor, joinI
     // On a live plan the seat they actually hold counts, not the invite's role: an operator invite that joined as a moderator (seats full, I21) has no right.
     if (p.state === 'live') {
       const email = R.normEmail(me.email);
-      const seat = ((await crewFor(codeOfKey(p.session_key), p.session_code)) || []).find((c) => c && R.normEmail(c.email) === email);
+      const seat = ((await (crewForShared || crewFor)(codeOfKey(p.session_key), p.session_code)) || []).find((c) => c && R.normEmail(c.email) === email);
       if (!seat || seat.role !== 'operator') return null;
     }
     return p;

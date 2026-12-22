@@ -719,7 +719,7 @@ test('crew-signin-only: a code takes no new crew knock (410 invite_only); a toke
   }
   // a live session survives the deploy: a token that is already allowed (here made by an invite, the same state an old knock's admit leaves) rejoins by code
   const key = require('../appsail/ledger-rules').sessionKey(c.store.sessions[c.aud]);
-  const inRoom = strict.joinInvited({ key, user: { userId: 'u9', email: 'old@x.org', name: 'Old' }, role: 'moderator', now: ROOM_NOW });
+  const inRoom = await strict.joinInvited({ key, user: { userId: 'u9', email: 'old@x.org', name: 'Old' }, role: 'moderator', now: ROOM_NOW });
   assert.equal(inRoom.ok, true);
   const back = await call('POST', '/join', { body: { code: c.code, cohostToken: inRoom.cohostToken } });
   assert.equal(back.status, 200); assert.equal(back.body.cohostToken, inRoom.cohostToken); assert.equal(back.body.role, 'moderator');

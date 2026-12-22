@@ -103,3 +103,81 @@ test('a question made on app A is in app B\'s /public (makeApp level, one cache,
   const seen = (await pub()).body.questions.map((q) => q.text);
   assert.ok(seen.includes('Why is the sky blue?'), 'B read the hint and dropped its stale copy: ' + JSON.stringify(seen));
 }));
+
+// ---- Phase 4b: the crew roster in the shared cache (crew-store.js)
+const BOB = 'bob@x.org', CY = 'cy@x.org', DEE = 'dee@x.org';
+const joinToken = (inv) => inv.link.split('#i=')[1];
+const WEB = (email) => ({ 'x-test-user': email, 'x-greenroom': '1' });
+const invite = async (h, s, email, role) => (await h.web(ADA).post('/api/plans/' + s.planned.body.plan.id + '/invites', { email, role, send: false })).body.invite;
+const knock = (inst, s, tok) => inst.get('/api/cohost/' + s.teamCode + '/knock?t=' + tok);
+const hostRoster = async (inst, s) => (await inst.get('/api/cohost/' + s.teamCode + '/cohosts', { ...V, ...s.hk })).body.cohosts;
+const ticks = async (h, ...inst) => { for (let i = 0; i < 12; i++) { h.advance(100); for (const x of inst) await x.app.modules.fanout.tick(); } };
+
+test('an invite joined on A authenticates a crew call on B (one GET of ct, then the member)', () => withShared(async (h) => {
+  const B = await h.instance('instB');
+  const s = await h.macStart(ADA);
+  const joined = await h.web(BOB).post('/api/invite/' + joinToken(await invite(h, s, BOB, 'moderator')) + '/join', {});
+  assert.equal(joined.status, 200, joined.text);
+  const tok = joined.body.cohostToken;
+  const k = await knock(B, s, tok);
+  assert.equal(k.status, 200, 'B has no local member: the shared roster answers: ' + k.text);
+  assert.deepEqual([k.body.state, k.body.id, k.body.role], ['allowed', joined.body.id, 'moderator']);
+  const act = await B.post('/api/cohost/' + s.teamCode + '/action', { id: 'a1', rev: 1, type: 'setPaused', on: true }, { 'x-cohost-token': tok });
+  assert.ok(act.status < 400 || act.status === 403, 'an action reaches B\'s room: ' + act.status);   // a moderator may not act; the point is authentication passed
+  assert.notEqual((await knock(B, s, 'not-a-token')).status, 200);
+  assert.equal((await hostRoster(B, s)).some((c) => c.id === joined.body.id), true, 'and the host reading B\'s roster sees them');
+}));
+
+test('three operator invites joined at once on A and B: two operators and one demoted to a moderator with the notice', () => withShared(async (h) => {
+  const B = await h.instance('instB');
+  const s = await h.macStart(ADA);
+  const toks = [];
+  for (const e of [BOB, CY, DEE]) toks.push(joinToken(await invite(h, s, e, 'operator')));
+  const post = (inst, email, tok) => (inst === 'A' ? h.web(email).post('/api/invite/' + tok + '/join', {}) : B.post('/api/invite/' + tok + '/join', {}, WEB(email)));
+  const rs = await Promise.all([post('A', BOB, toks[0]), post('B', CY, toks[1]), post('A', DEE, toks[2])]);
+  for (const r of rs) assert.equal(r.status, 200, r.text);
+  const roles = rs.map((r) => r.body.role).sort();
+  assert.deepEqual(roles, ['moderator', 'operator', 'operator']);
+  const demoted = rs.find((r) => r.body.role === 'moderator');
+  assert.ok(demoted.body.notice, 'the demoted one is told');
+  assert.equal(demoted.body.requested, 'operator');
+  const stored = await A_crew(h, s);
+  assert.deepEqual(stored.map((m) => m.role).sort(), ['moderator', 'operator', 'operator'], 'the shared roster agrees');
+}));
+const A_crew = (h, s) => h.app.modules.cohost.crewOfShared(s.teamCode, s.code);
+
+test('remove on A: B rejects the token within the hint interval and ends the person\'s stream', () => withShared(async (h) => {
+  const B = await h.instance('instB');
+  const s = await h.macStart(ADA);
+  const joined = await h.web(BOB).post('/api/invite/' + joinToken(await invite(h, s, BOB, 'moderator')) + '/join', {});
+  const tok = joined.body.cohostToken;
+  assert.equal((await knock(B, s, tok)).status, 200);   // B holds a copy now
+  const ac = new AbortController();
+  const stream = await fetch(B.url + '/api/cohost/' + s.teamCode + '/stream?t=' + tok, { signal: ac.signal });
+  assert.equal(stream.status, 200);
+  let bye = false;
+  const reader = stream.body.getReader(); const dec = new TextDecoder();
+  const pump = (async () => { try { for (;;) { const { value, done } = await reader.read(); if (done) return; if (/event: bye/.test(dec.decode(value))) bye = true; } } catch (_) { /* aborted */ } })();
+  const rm = await h.anon.post('/api/cohost/' + s.teamCode + '/remove', { id: joined.body.id }, { ...V, ...s.hk });
+  assert.equal(rm.status, 200, rm.text);
+  await ticks(h, h.app && { app: h.app }, B);   // within a second of fake time, a few ticks
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await knock(B, s, tok)).status, 403, 'B no longer authenticates the removed token');
+  assert.equal(bye, true, 'and B told the open stream');
+  ac.abort(); await pump;
+  assert.equal((await knock(h.app && { get: (p) => h.anon.get(p) }, s, tok)).status, 403, 'A too');
+}));
+
+test('owner re-seat after a restart keeps the seat: same crew id, the earlier token still works', () => withShared(async (h) => {
+  const s = await h.macStart(ADA);
+  const first = await h.web(ADA).post('/api/library/sessions/' + s.id + '/console', {});
+  assert.equal(first.status, 200, first.text);
+  await h.restart();   // every in-memory room is gone; the cache is not
+  const again = await h.web(ADA).post('/api/library/sessions/' + s.id + '/console', {});
+  assert.equal(again.status, 200, again.text);
+  assert.equal(again.body.id, first.body.id, 'one seat per person, across the restart');
+  assert.equal(again.body.owner, true);
+  const old = await knock({ get: (p) => h.anon.get(p) }, s, first.body.cohostToken);
+  assert.equal(old.status, 200, 'the first browser\'s token is still good: ' + old.text);
+  assert.equal(old.body.id, first.body.id);
+}));

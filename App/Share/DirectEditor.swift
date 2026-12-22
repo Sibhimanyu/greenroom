@@ -264,10 +264,12 @@ final class DirectEditor {
             let sessionID = job.sessionID
             let service = self.service
             let total = size
+            let throttle = ProgressThrottle(now: now)
             let item = try await guarded(sessionID) {
                 try await put(name: job.remoteName, size: size, parent: renders) { overwrite in
                     try await client.upload(fileURL: url, name: job.remoteName, parentID: renders, overwrite: overwrite, control: control, progress: { sent in
                         progress(sent, total)
+                        guard throttle.shouldSend(done: sent, total: total) else { return }
                         Task.detached { try? await service.renderProgress(sessionID: sessionID, renderID: rid, doneBytes: sent, fileID: nil) }
                     })
                 }

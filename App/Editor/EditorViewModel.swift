@@ -72,6 +72,7 @@ final class EditorViewModel: ObservableObject {
     @Published var selectedMarkID: UUID?
     /// Sections (docs/specs/sections.md): the open take's session, and the block clicked on the Sections lane.
     @Published var sections: [SectionRules.Section] = []
+    var sectionWatch: AnyCancellable?
     @Published var selectedSectionID: String?
     /// P6: this session's takes and clips, in the Watch list's order and with its names (EditorTakes.swift).
     @Published var sessionSources: [JoinSource] = []

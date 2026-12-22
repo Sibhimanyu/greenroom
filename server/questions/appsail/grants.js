@@ -16,10 +16,12 @@
 const GR = require('./grant-rules');
 const PS = require('./package-state');
 const { normEmail } = require('./session-access');
+const LS = require('./library-sync-rules');
 
 const SWEEP_EVERY_MS = 60 * 1000;
 const SWEEP_MAX = 20;
 const CALL_TIMEOUT_MS = 10000;
+const TRYING = 'trying';   // LibGrant.code while a share call of ours is unanswered
 
 function makeGrants({ libFor, tokenFor, fetch = globalThis.fetch, clock = Date.now } = {}) {
   let lastSweep = 0;
@@ -58,8 +60,11 @@ function makeGrants({ libFor, tokenFor, fetch = globalThis.fetch, clock = Date.n
   // One person on one session.
   async function checkOne({ lib, row, pkg, email, req, now, verify, force }) {
     const access = (await lib.select('LibAccess', { session: String(row.id), email }))[0];
-    const want = !!access && access.role === 'editor' && email !== normEmail(row.owner_email);
-    const g = await rowFor(lib, row.id, email);
+    // In Recently deleted only the owner sees it, in WorkDrive too; a restore gives the permission back.
+    const want = !!access && access.role === 'editor' && email !== normEmail(row.owner_email) && !LS.isTrashed(row);
+    let g = await rowFor(lib, row.id, email);
+    // We asked WorkDrive to share and never heard the answer: a permission found for them now is ours (AC6).
+    const trying = !!g && g.code === TRYING;
     if (!want && !g) return null;
     const link = want ? await linkFor(lib, email) : null;
     const zoho = link ? String(link.zoho_email).trim().toLowerCase() : (g && g.zoho_email) || '';
@@ -67,24 +72,39 @@ function makeGrants({ libFor, tokenFor, fetch = globalThis.fetch, clock = Date.n
     const refused = !!g && g.state === 'refused' && sameZoho && !force;
     const d = GR.decide({ want, linked: !!link, copyReady: !!(pkg && PS.isLive(pkg)), permId: g ? g.perm_id || '' : '', state: g ? g.state : '', refused, verify });
     const base = { user_id: link ? String(link.user_id) : (g && g.user_id) || '', zoho_email: zoho, checked: now };
-    const put = (patch) => save(lib, g, row.id, email, { perm_id: g ? g.perm_id || '' : '', code: '', tries: 0, next_at: 0, ...base, ...patch }, now);
+    const put = (patch) => save(lib, g, row.id, email, { perm_id: g ? g.perm_id || '' : '', code: trying ? TRYING : '', tries: 0, next_at: 0, ...base, ...patch }, now);
     const retry = (state, tries) => put({ state, tries, next_at: now + GR.backoffMs(tries) });
 
-    if (d.action === 'forget') { if (g) await lib.remove('LibGrant', g.id); return { email, state: '' }; }
+    if (d.action === 'forget' && !(trying && zoho && pkg && pkg.folder_id)) { if (g) await lib.remove('LibGrant', g.id); return { email, state: '' }; }
     if (d.action === 'none') {
       if (g && g.state === d.state && g.zoho_email === zoho) { if (g.checked !== now) await lib.update('LibGrant', g.id, { checked: now }); return { email, state: d.state, code: g.code || '' }; }
-      const r = await put({ state: d.state, code: d.state === 'refused' && g ? g.code || '' : '', tries: g ? Number(g.tries) || 0 : 0 });
+      const r = await put({ state: d.state, ...(d.state === 'refused' && g ? { code: g.code || '' } : {}), tries: g ? Number(g.tries) || 0 : 0 });
       return { email, state: r.state, code: r.code };
     }
 
     const t = await ownerToken(row, req);
     if (!t) {
-      const state = GR.ownerFailed(d.action);
+      const state = d.action === 'forget' ? 'removing' : GR.ownerFailed(d.action);
       await put({ state, tries: (g ? Number(g.tries) || 0 : 0) + 1, next_at: now + GR.backoffMs((g ? Number(g.tries) || 0 : 0) + 1) });
       return { email, state };
     }
     const tries = (g ? Number(g.tries) || 0 : 0) + 1;
     const folder = pkg && pkg.folder_id;
+
+    // Removed before the retry: find the permission our unanswered call may have made and take it away.
+    if (d.action === 'forget') {
+      const listed = await call(t, 'GET', `files/${folder}/permissions`);
+      const lc = GR.classify(listed.status, listed.json);
+      let gone = lc.kind === 'missing';
+      if (lc.kind === 'ok') {
+        const mine = GR.parsePerms(listed.json).find((p) => p.email === zoho);
+        const c = mine ? GR.classify((await call(t, 'DELETE', `permissions/${encodeURIComponent(mine.id)}`)).status, {}) : { kind: 'ok' };
+        gone = c.kind === 'ok' || c.kind === 'missing';
+      }
+      if (gone) { await lib.remove('LibGrant', g.id); return { email, state: '' }; }
+      await retry('removing', tries);
+      return { email, state: 'removing' };
+    }
 
     if (d.action === 'remove') {
       const r = await call(t, 'DELETE', `permissions/${encodeURIComponent(g.perm_id)}`);
@@ -105,20 +125,25 @@ function makeGrants({ libFor, tokenFor, fetch = globalThis.fetch, clock = Date.n
     const perms = GR.parsePerms(listed.json);
     if (d.action === 'verify' && GR.present(perms, { permId: g.perm_id })) { await put({ state: 'active', perm_id: g.perm_id }); return { email, state: 'active' }; }
     const have = perms.find((p) => p.email === zoho);
-    if (have && d.action === 'add') {   // already shared by hand (or by a racing instance): record it, never remove it
-      await put({ state: 'active', perm_id: '', code: 'existing' });
+    if (have && d.action === 'add') {   // there before any attempt of ours (shared by hand): record it, never remove it. After one of ours: it is ours.
+      await put(trying ? { state: 'active', perm_id: have.id, code: '' } : { state: 'active', perm_id: '', code: 'existing' });
       return { email, state: 'active' };
     }
+    // Recorded BEFORE the POST: if the answer is lost, the next run knows the permission it finds is ours.
+    g = await save(lib, g, row.id, email, { ...base, state: d.action === 'verify' ? g.state : 'applying', perm_id: d.action === 'verify' ? g.perm_id : '', code: TRYING, tries, next_at: now + GR.backoffMs(tries) }, now);
     const res = await call(t, 'POST', 'permissions', { data: { type: 'permissions', attributes: { resource_id: folder, email_id: zoho, shared_type: 'personal', role_id: GR.EDITOR_ROLE, send_notification_mail: false } } });
     const c = GR.classify(res.status, res.json);
     if (c.kind === 'ok') {
       const id = String((res.json.data && res.json.data[0] && res.json.data[0].id) || '');
-      await put({ state: 'active', perm_id: id });
+      if (!id) { await put({ state: 'applying', perm_id: '', code: TRYING, tries, next_at: now + GR.backoffMs(tries) }); return { email, state: 'applying' }; }   // the next run finds it
+      await put({ state: 'active', perm_id: id, code: '' });
       return { email, state: 'active' };
     }
     if (c.kind === 'refused' || c.kind === 'unknown_email') { await put({ state: 'refused', code: c.code, perm_id: '' }); return { email, state: 'refused', code: c.code }; }
     const state = c.kind === 'auth' ? 'owner_offline' : 'applying';
-    await put({ state, perm_id: d.action === 'verify' ? '' : g ? g.perm_id || '' : '', tries, next_at: now + GR.backoffMs(tries) });
+    // 401 and 404 are answers: nothing was made. No answer, or a server error, may still have made it.
+    const code = c.kind === 'auth' || c.kind === 'missing' ? '' : TRYING;
+    await put({ state, perm_id: '', code, tries, next_at: now + GR.backoffMs(tries) });
     return { email, state };
   }
 

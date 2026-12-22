@@ -471,7 +471,9 @@ final class ShareController: ObservableObject {
     func resendFallbacks() async {
         for var r in records {
             guard let id = r.sessionID, let all = r.deliveries else { continue }
-            let todo = ShareConnectRules.fallbackResend(all, order: r.recipients.map { $0.lowercased() })
+            // Only to people the service still lists; when it cannot say, nothing is sent.
+            guard let listed = await LibraryClient.shared.people(id) else { continue }
+            let todo = ShareConnectRules.fallbackResend(all, order: r.recipients.map { $0.lowercased() }, listed: Set(listed.map { $0.email.lowercased() }))
             guard !todo.isEmpty else { continue }
             var fresh = all
             for email in todo {
@@ -480,6 +482,7 @@ final class ShareController: ObservableObject {
                                                                   scope: ShareStatusRules.scope(for: original, in: r), resend: true)
                 if let d { fresh[email] = d }
             }
+            r = store.load().first { $0.folderPath == r.folderPath } ?? r
             r.deliveries = fresh
             upsert(r)
         }
@@ -617,7 +620,12 @@ final class ShareController: ObservableObject {
             meta.deletedCloudLink = nil; meta.deletedFromCloud = nil; meta.localOnly = nil
             meta.save(in: folder)
         }
-        upsert(record)
+        // A record that is gone from the store was stopped while the job ran: it stays gone. Otherwise its people win.
+        if let latest = store.load().first(where: { $0.folderPath == record.folderPath }) {
+            var merged = record
+            merged.takePeople(from: latest)
+            upsert(merged)
+        }
         changedFolders.remove(record.folderPath)
         Task {
             await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips()
@@ -889,7 +897,7 @@ final class ShareController: ObservableObject {
         }
     }
 
-    /// "Delete everywhere": the cloud copy and its library entry go (through the service, with the owner's own WorkDrive token).
+    /// Stops sharing and deletes the cloud copy (through the service, with the owner's own WorkDrive token). The session stays in the list.
     /// The session on this Mac is never touched.
     func deleteEverywhere(sessionID: String, folderPath: String?) {
         Task {

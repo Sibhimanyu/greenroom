@@ -7,6 +7,7 @@
 //  add at the playhead, remove) is kept in `sections.edits.json` at once, so the lane answers straight away and nothing is lost offline, then
 //  sent through the library route (`CarrierClient.sectionsCall`). These are edits to the SESSION, not to the video: they are not in undo.
 //
+import Combine
 import Foundation
 
 extension EditorViewModel {
@@ -29,6 +30,12 @@ extension EditorViewModel {
         guard let folder = sectionFolder else { sections = []; return }
         sections = SectionStore.sections(folder: folder, recordingLengthMs: takeEndMsForSections)
         Task { await syncSections(folder: folder) }
+        if sectionWatch == nil {
+            sectionWatch = NotificationCenter.default.publisher(for: .librarySessionsChanged).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                guard let self, let folder = sectionFolder else { return }
+                Task { await self.syncSections(folder: folder) }
+            }
+        }
     }
 
     /// The service's list is the base when it answers; this Mac's unsent edits go over it, then they are sent.

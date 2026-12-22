@@ -59,7 +59,10 @@ final class ShareConnectTests: XCTestCase {
                  "b@x.org": InviteDelivery(email: "b@x.org", mail: .sent, via: "me@x.org"),
                  "c@x.org": InviteDelivery(email: "c@x.org", mail: .failed, via: nil),
                  "d@x.org": InviteDelivery(email: "d@x.org", mail: .notSetUp, via: nil)]
-        XCTAssertEqual(R.fallbackResend(d, order: ["a@x.org", "b@x.org", "c@x.org", "d@x.org", "e@x.org"]), ["a@x.org", "c@x.org", "d@x.org"])
+        XCTAssertEqual(R.fallbackResend(d, order: ["a@x.org", "b@x.org", "c@x.org", "d@x.org", "e@x.org"],
+                                        listed: ["a@x.org", "b@x.org", "c@x.org", "d@x.org", "e@x.org"]), ["a@x.org", "c@x.org", "d@x.org"])
+        // Somebody the service no longer lists is never sent to (that would add them back).
+        XCTAssertEqual(R.fallbackResend(d, order: ["a@x.org", "c@x.org"], listed: ["c@x.org"]), ["c@x.org"])
     }
 
     func testDecodeTheShareAnswer() {

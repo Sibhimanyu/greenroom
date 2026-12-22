@@ -693,6 +693,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       }
       let done;
       try { done = await ledger.commit(key, store, ev); } catch (_) { return err(503, SAVE_FAILED); }
+      if (changes) changes.forKey(key, 'sessions');   // session pages and editors that are open read the sections again
       return { record: L.recordFromEvent(done.event), ...(done.event.data && done.event.data.held ? { held: true } : {}), ...(done.memory ? { memory: true } : {}) };
     });
   }

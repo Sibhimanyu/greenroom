@@ -970,6 +970,9 @@ test('sessionSignature moves on end, take list and recording facts; sessionPollD
   const sig = R.sessionSignature(d);
   assert.equal(R.sessionSignature({ ...d, notes: [1] }), sig);
   assert.notEqual(R.sessionSignature({ ...d, takes: [{ no: 1 }, { no: 2 }] }), sig, 'a new take');
+  const part = { ...d, sections: [{ id: 's1', name: 'Asha', takeNo: 1, startMs: 0, endMs: 9 }] };
+  assert.notEqual(R.sessionSignature(part), sig, 'a section');
+  assert.notEqual(R.sessionSignature({ ...part, sections: [{ ...part.sections[0], name: 'Ben' }] }), R.sessionSignature(part), 'a renamed section');
   assert.notEqual(R.sessionSignature({ session: { ...d.session, open: false, ended: 9 }, takes: d.takes }), sig, 'ended');
   assert.equal(R.sessionPollDelay(d), 10000);
   assert.equal(R.sessionPollDelay({ session: { open: false, ended: 9 } }), 0);

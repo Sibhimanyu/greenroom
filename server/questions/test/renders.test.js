@@ -69,7 +69,7 @@ test('render rules: parse, stale after 30 minutes, transitions, visibility', () 
 function world({ missing = [], files = {} } = {}) {
   const { lib, backend } = fakeLib({ missing });
   const auth = makeAuth({ lookup: async (req) => req.user || null, libFor: () => lib });
-  const st = { mails: [], noTok: new Set(), texts: {}, ownerUp: true, calls: [], trashed: [], now: T0 + 60_000, uploads: 0 };
+  const st = { mails: [], noTok: new Set(), texts: { MANIF1: '{"files":[]}' }, ownerUp: true, calls: [], trashed: [], now: T0 + 60_000, uploads: 0 };
   const dir = (id, name) => ({ id, name, folder: true });
   const tree = {
     PKGFOLDER1: [{ id: 'MANIF1', name: 'greenroom-share.json', size: 50 }, dir('VERS01', 'versions'), dir('MED001', 'shared-media'), dir('REN001', 'renders'), dir('LAY001', 'Take 1 layers'),
@@ -229,6 +229,7 @@ test('renders: cancel trashes the partial file (by the id given, else by name) a
   const w = world(); const id = await published(w);
   const a = await w.call(MEERA, 'POST', S(id) + '/renders', { name: 'a.mp4', size: 5000 });
   await w.call(MEERA, 'POST', S(id) + '/renders/' + a.body.id + '/progress', { doneBytes: 100, fileId: 'PART001' });
+  w.tree.REN001.push({ id: 'PART001', name: 'a.mp4', size: 100 });
   assert.equal((await w.call(VIC, 'POST', S(id) + '/renders/' + a.body.id + '/cancel', {})).status, 403);
   const x = await w.call(MEERA, 'POST', S(id) + '/renders/' + a.body.id + '/cancel', {});
   assert.deepEqual([x.status, x.body.state], [200, 'canceled']);
@@ -491,6 +492,18 @@ test('SV8: a new automatic video trashes the older automatic ones of that take, 
   for (const kept of [byHand, otherTake, owners, pinned, last]) assert.equal(await stateOf(w, kept.rid), 'ready');
   const list = (await w.call(VIC, 'GET', S(id) + '/renders')).body.renders;
   assert.deepEqual([list.find((r) => r.id === last.rid).auto, list.find((r) => r.id === last.rid).takeNo, list.find((r) => r.id === byHand.rid).auto], [true, 1, undefined]);
+});
+test('SV8: the clean-up trashes only a file that is in this session\'s renders folder, never one another video plays', async () => {
+  const w = world(); const id = await published(w);
+  const hand = await send(w, id, ADA);
+  for (const claimed of ['RECID1', hand.file]) {   // an unfinished video whose file id was only ever claimed
+    const c = await w.call(MEERA, 'POST', S(id) + '/renders', { name: 'x.mp4', size: 100, auto: true, takeFile: 'Take 1.mp4', takeNo: 1 });
+    await w.lib.update('LibRender', c.body.id, { file_id: claimed, state: 'failed' });
+    await send(w, id, MEERA, { auto: 1 });
+    assert.equal(w.st.trashed.filter((x) => x.id === claimed).length, 0, claimed);
+    assert.equal(await stateOf(w, c.body.id), 'canceled', 'the row itself is done with');
+  }
+  assert.equal(await stateOf(w, hand.rid), 'ready');
 });
 test('SV9: the take asked for plays its own automatic video, the others keep their recording; the take list stays', async () => {
   const w = world(); const id = await published(w); twoTakes(w);

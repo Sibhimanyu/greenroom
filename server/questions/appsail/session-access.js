@@ -7,8 +7,8 @@
 //        who = {userId, email}; a preview ticket's claims map to it ({userId: c.u, email: c.e}). null = no access (callers answer 404,
 //        the same as a session that is not there).
 //        role: 'owner' | 'crew' | 'invited' | 'editor' (the LibAccess row; the owner is by owner_id).
-//        canShare (W150): the owner, or anyone with Can edit (role 'editor'; an operator gets 'editor' from seedCrew; a crew-list operator also
-//        counts). Can view ('invited') and moderators ('crew') cannot invite. An editor may invite as Can view or Can edit, but only the owner
+//        canShare (W150): the owner, or anyone with Can edit (role 'editor'; an operator gets 'editor' from seedCrew). Only the LibAccess row
+//        counts, never the row's old crew list. Can view ('invited') and moderators ('crew') cannot invite. An editor may invite as Can view or Can edit, but only the owner
 //        changes the role of someone who already has access. canRemove, canSetVideo, canManagePackage: the owner only.
 //        canEdit: owner or 'editor' (a saved version may be sent back).
 //   access.seedCrew(sessionId, ownerEmail, crew, byUserId)  End session: owner row + every signed-in crew member
@@ -25,6 +25,7 @@
 //   access.sharedCount(sessionId, me) -> people besides the owner and me
 //   access.grantedTo(me) -> [{session, role}]   sessions shared with my email (the Sessions list)
 //   access.revokeAll(sessionId)                 every access row of a session (a package-only session going away)
+//   access.revoke(row, email)                    take someone off: access row, open invites, WorkDrive permission and change signal (every removal goes through it)
 //   access.editFor(row, grant) -> {state, message}   what the reader can do (W162): owner 'active'; Can edit = the grant's state (grants.js) with its words; everyone else 'view'
 //   access.people rows also carry edit:{state, message} (the owner's wording); access.pendingRemovals(row) -> [{email, message}] (removed from Greenroom, WorkDrive access still going)
 //   makeSessionAccess({ lib, onChange }): onChange(sessionId, email|null) is awaited after share, unshare, a role change and seedCrew (grants.js checks WorkDrive; it never throws)
@@ -57,12 +58,6 @@ function manageRole(row, who, email) {
 
 function makeSessionAccess({ lib, onChange = null }) {
   const notify = async (sessionId, email) => { if (onChange) { try { await onChange(String(sessionId), email || null); } catch (_) { /* a WorkDrive hiccup never fails the share */ } } };
-  const crewRole = (row, who) => {
-    const email = normEmail(who.email);
-    const c = parseCrew(row.crew).find((x) => email && normEmail(x.email) === email);
-    return c ? roleOf(c.role) : null;
-  };
-
   async function grantFor(row, who) {
     let role = null, a_ = null;
     if (String(row.owner_id) === String(who.userId)) role = 'owner';
@@ -82,9 +77,33 @@ function makeSessionAccess({ lib, onChange = null }) {
     const isOwner = role === 'owner';
     const scope = role === 'invited' ? SR.scopeOfRow(a_) : SR.WHOLE;
     return {
-      scope, scoped: SR.isScoped(scope), userId: who.userId, email: normEmail(who.email), role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor' || crewRole(row, who) === 'operator',
+      scope, scoped: SR.isScoped(scope), userId: who.userId, email: normEmail(who.email), role, isOwner, canEdit: canEditRole(role), canShare: isOwner || role === 'editor',   // LibAccess is the only source of rights: the row's old crew list grants nothing
       canRemove: isOwner, canSetVideo: isOwner, canManagePackage: isOwner,
     };
+  }
+
+  // Removed and not asked back: every invite they have here is withdrawn and carries the removed mark (revoke() below, sessions.js I33).
+  async function wasRemoved(sessionId, email) {
+    const invites = await lib.select('CrewInvite', { session: String(sessionId), email });
+    return invites.length > 0 && invites.every((i) => i.state === 'revoked') && invites.some((i) => i.mail_state === 'removed');
+  }
+  // THE way a person is taken off a session: the access row, the open invites, then the WorkDrive permission and the change signal (onChange, grants.js).
+  // Every step runs even when an earlier one failed, and the first failure is thrown, so calling it again finishes the job. The owner's row stays.
+  async function revoke(row, rawEmail, { by = '' } = {}) {
+    const email = normEmail(rawEmail);
+    if (!email) return;
+    const session = String(row.id);
+    let failed = null;
+    const step = async (fn) => { try { await fn(); } catch (e) { failed = failed || e; } };
+    await step(async () => { for (const a of await lib.select('LibAccess', { session, email })) if (a.role !== 'owner') await lib.remove('LibAccess', a.id); });
+    await step(async () => {
+      const invites = await lib.select('CrewInvite', { session, email });
+      for (const i of invites) if (i.state !== 'revoked') await lib.update('CrewInvite', i.id, { state: 'revoked', mail_state: 'removed' });
+      // While it runs they may still be on the crew list End session seeds from: a person with no invite gets a withdrawn one as the mark.
+      if (!invites.length && Number(row.started) > 0 && openRow(row)) await lib.insert('CrewInvite', { session, email, role: 'moderator', state: 'revoked', mail_state: 'removed', token_hash: '', invited_by: String(by), sent_at: 0, joined_at: 0, created: Date.now() });
+    });
+    await notify(session, email);
+    if (failed) throw failed;
   }
 
   async function seedCrew(sessionId, ownerEmail, crew, byUserId) {
@@ -92,6 +111,7 @@ function makeSessionAccess({ lib, onChange = null }) {
     const existing = await lib.select('LibAccess', { session: sessionId });
     for (const [email, role] of wanted) {
       const was = existing.find((a) => a.email === email);
+      if (!was && role !== 'owner' && await wasRemoved(sessionId, email)) continue;   // removed while the session ran: End session never puts them back
       if (!was) await lib.insert('LibAccess', { session: sessionId, email, role, invited_by: byUserId });
       else if (was.role === 'crew' && role === 'editor' && was.id) await lib.update('LibAccess', was.id, { role });
     }
@@ -145,6 +165,8 @@ function makeSessionAccess({ lib, onChange = null }) {
       return out(200, scope === undefined ? { ok: true } : { ok: true, scope: wantsScope ? scope : SR.WHOLE });
     }
     const current = have.role === 'invited' ? SR.scopeOfRow(have) : SR.WHOLE;
+    // Given by hand now: it no longer counts as access they got by joining the crew (invited_by = themselves), so a live removal leaves it.
+    if (have.role !== 'owner' && String(have.invited_by) !== String(grant.userId)) await lib.update('LibAccess', have.id, { invited_by: grant.userId });
     const changesScope = scope !== undefined && !SR.sameScope(scope, current);
     if (changesScope && !grant.isOwner) return err(403, 'Only the host can change what someone sees.');
     if ((have.role === 'invited' || have.role === 'editor') && have.role !== role && !grant.isOwner) return err(403, 'Only the host can change what someone can do.');
@@ -174,10 +196,8 @@ function makeSessionAccess({ lib, onChange = null }) {
     const email = normEmail(typeof rawEmail === 'function' ? rawEmail() : rawEmail);
     if (!email) return err(400, 'Give an email address.');
     const have = (await lib.select('LibAccess', { session: row.id })).find((a) => a.email === email);
-    if (!have) return out(200, { ok: true });
-    if (have.role === 'owner') return err(400, 'The owner stays.');
-    await lib.remove('LibAccess', have.id);
-    await notify(row.id, email);
+    if (have && have.role === 'owner') return err(400, 'The owner stays.');
+    await revoke(row, email, { by: grant.userId });   // also with no access row: an earlier, half-finished removal is finished
     return out(200, { ok: true });
   }
 
@@ -214,7 +234,7 @@ function makeSessionAccess({ lib, onChange = null }) {
     for (const a of await lib.select('LibAccess', { session: String(sessionId) })) await lib.remove('LibAccess', a.id);
   }
 
-  return { grantFor, seedCrew, crewJoined, planner, share, unshare, people, sharedCount, grantedTo, revokeAll, editFor, pendingRemovals };
+  return { grantFor, seedCrew, crewJoined, planner, share, unshare, revoke, people, sharedCount, grantedTo, revokeAll, editFor, pendingRemovals };
 }
 
 module.exports = { makeSessionAccess, normEmail, EMAIL_RE, parseCrew, roleOf, accessRole, canEditRole, MAX_PEOPLE };

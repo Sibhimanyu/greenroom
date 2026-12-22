@@ -114,7 +114,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // A change the audience can see (core.js changed(), crew calls, the end of a session): tell the other instances.
   const qHint = (code, part = 'q', v) => fanout.publish(code, { type: 'hint', part, ...(Number.isFinite(v) ? { v } : {}) });
   const notifyAll = (code) => { bus.notify(code); qHint(code, 'q', cache.version(code)); };
-  const cohost = makeCohost({ setInterval: setIv, clock, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
+  const cohost = makeCohost({ setInterval: setIv, clock, instanceId, changes, liveCache, files: liveFiles, requireSignIn: true, liveTruth: true, fanout, onRemoved: (o) => plans.onRemoved({ ...o, lib: libFor(lastReq) }), onLive: (code, key, value, at) => bus.push(code, 'live', { key, value, at }),
     onRoomState: (code, st) => stage.pushRoom(code, st), onRoom: (code, st) => { bus.push(code, 'room', st); bus.notify(code); },
     // The host went silent for 10 minutes: the library row ends at its last call (flagged), both codes die, the audience page says so.
     onEnded: async ({ audienceCode, at, key, code }) => {

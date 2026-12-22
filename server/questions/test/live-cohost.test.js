@@ -90,8 +90,8 @@ const asked = (c, text, now) => handle({ method: 'POST', path: `/api/questions/s
 const events = (c, kind) => c.store.events.filter((e) => e.kind === kind);
 
 test('LT1: ping answers the room state and counts as a host call; the room is live while it comes', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   const r = await ping(c, T);
   assert.strictEqual(r.status, 200);
   assert.deepStrictEqual([r.body.host, r.body.ended, r.body.recording, r.body.takeNo], ['live', false, 'off', null]);
@@ -125,8 +125,8 @@ test('LT2: 20 s without a host call: lost, with a synthetic rec.stop at the last
 });
 
 test('LT5: the real rec.stop of that take replaces the synthetic one: the same event, the real time wins', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   await mac(c, { cid: 'r1', kind: 'rec.start' }, T);
   await ping(c, T + 1000);
   await c.cohost.sweep(T + 30000);
@@ -147,8 +147,8 @@ test('LT5: the real rec.stop of that take replaces the synthetic one: the same e
 });
 
 test('LT2: ten minutes without the host: the server ends the session at its last call and closes the room', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   await ping(c, T);
   const a = await joined(c, 'Ana');
   await c.cohost.sweep(T + 600001);
@@ -164,8 +164,8 @@ test('LT2: ten minutes without the host: the server ends the session at its last
 });
 
 test('LT15: End session: every side is told the room ended and by whom at once, then the code answers 410', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   const a = await joined(c, 'Ana');
   const res = fakeRes();
   const s = await c.call('GET', `/${c.code}/stream`, { query: a.q });
@@ -182,8 +182,8 @@ test('LT15: End session: every side is told the room ended and by whom at once, 
 });
 
 test('LT10: notes, questions and chat are refused (a section is queued, SC26) with 409 not_recording unless a take is open and the host is there', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   const a = await joined(c, 'Ana');
   const before = await noteOf(c, a, 'n1', 'too early', T);
   assert.deepStrictEqual([before.status, before.body], [409, { error: 'not_recording', phase: 'before' }]);
@@ -213,8 +213,8 @@ test('LT10: notes, questions and chat are refused (a section is queued, SC26) wi
 });
 
 test('LT13: every rec.start opens an auto section (Part N); a rec.stop closes the open one; a section never spans takes', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   await mac(c, { cid: 'r1', kind: 'rec.start' }, T);
   await mac(c, { cid: 'r2', kind: 'rec.stop' }, T + 30000);
   await mac(c, { cid: 'r3', kind: 'rec.start' }, T + 60000);
@@ -233,8 +233,8 @@ test('LT13: every rec.start opens an auto section (Part N); a rec.stop closes th
 });
 
 test('SC26: with live truth on, a queued section replaces the take\'s auto opening and is closed at rec.stop like any other', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   const a = await joined(c, 'Ana');
   await c.call('POST', `/${c.code}/section`, { query: a.q, body: { cid: 'q1', name: 'First' }, now: T });
   await c.call('POST', `/${c.code}/section`, { query: a.q, body: { cid: 'q2', name: 'Second' }, now: T + 100 });
@@ -255,8 +255,8 @@ test('LT3: a rec.* retry (same cid) is the first answer with its take number', a
 });
 
 test('LT8: the stage answers the room state, pushes changes on presenter streams, and forgets nothing about an ended room', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   const sh = await c.stage.handle({ method: 'POST', path: '/api/stage/session', headers: c.host, body: { code: c.code }, store: c.store, now: T, ip: '1.1.1.1' });
   assert.strictEqual(sh.status, 200);
   const state = (code) => c.stage.handle({ method: 'GET', path: `/api/stage/${code}/state`, headers: {}, query: {}, store: c.store, now: T, ip: '3.3.3.3' });
@@ -274,8 +274,8 @@ test('LT8: the stage answers the room state, pushes changes on presenter streams
 });
 
 test('LT10: audience reactions only while a take runs; the bucket carries the take number and never spans two takes', async () => {
-  const c = await setup();
   T = 100000;
+  const c = await setup();
   const reactions = makeReactions({ clock: () => T, setTimer: noTimers, clearTimer: () => {} });
   reactions.attach({ takeFor: c.cohost.takeFor, gate: c.cohost.gateFor });
   const session = c.store.sessions[c.audience];

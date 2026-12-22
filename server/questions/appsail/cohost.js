@@ -1392,6 +1392,9 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const entry = { res, drop: null };
       entry.drop = () => { clearInterval(beat); room.hostStreams.delete(entry); };
       room.hostStreams.add(entry);
+      // The Mac's stream is here: this key is polled at the host tier (fanout.watch), until the stream closes.
+      const release = fanout.watch && room.key ? fanout.watch(room.key, 'host') : null;
+      if (release) { const was = entry.drop; entry.drop = () => { release(); was(); }; }
       res.on('close', entry.drop);
       macCheck(room, now);
       for (const it of S.signalsAfter(room.box, 'host', stream.after, now)) res.write(hostFrame(it));

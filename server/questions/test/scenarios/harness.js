@@ -22,11 +22,15 @@ const userIdOf = (email) => String(1000 + (parseInt(sha(email).slice(0, 6), 16) 
 const nameOf = (email) => email.split('@')[0].replace(/^./, (c) => c.toUpperCase());
 const macTokenOf = (email) => sha('mac:' + email);
 
-async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined } = {}) {
+async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined, shared = false } = {}) {
   const fake = makeFakeDatastore();
   const store = makeStore(makeTables({ zcql: fake.zcql, ds: fake.ds, warn: () => {} }));
   const clock = { t: now };
-  const h = { fake, store, clock, url: '', app: null, server: null, macs: new Set() };
+  const h = { fake, store, clock, url: '', app: null, server: null, macs: new Set(), extra: [] };
+  // shared: true puts every app of this harness on ONE memory live cache (the poll fanout between them is on), the way AppSail instances share the Catalyst Cache segment.
+  // The cache outlives restart(), as the real one does. h.instance(id) adds another app on the same Data Store, clock and cache.
+  const { makeMemoryCache } = require('../../appsail/live-cache');
+  if (shared) h.liveCache = makeMemoryCache({ clock: () => clock.t, log: () => {} });
 
   // Fake sign-in: the lookup is what Catalyst's cookie check would answer.
   const lookup = async (req) => {
@@ -41,12 +45,13 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined } 
     const libFor = () => makeLib({ backend: store.lib, memory, warn: () => {} });
     // auth writes (DeviceLink) must reach the change feed too, so it asks the app's own wrapped libFor (set once makeApp has returned).
     const auth = makeAuth({ lookup, libFor: (req) => h.app.libFor(req), clock: () => clock.t });
-    h.app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...env }, ...(fetchFn ? { fetch: fetchFn } : {}) });
+    h.app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...(shared ? { LIVE_CACHE_SEGMENT: 'test' } : {}), ...env }, ...(shared ? { liveCache: h.liveCache, instanceId: 'instA' } : {}), ...(fetchFn ? { fetch: fetchFn } : {}) });
     h.server = http.createServer(h.app.handler);
     await new Promise((r) => h.server.listen(0, '127.0.0.1', r));
     h.url = 'http://127.0.0.1:' + h.server.address().port;
   }
   async function shutdown() {
+    for (const x of h.extra.splice(0)) await x.stop();
     h.app.stop();
     h.server.closeAllConnections && h.server.closeAllConnections();
     await new Promise((r) => h.server.close(r));
@@ -64,6 +69,24 @@ async function start({ now = Date.now(), env = {}, fetch: fetchFn = undefined } 
     patch: (p, body = {}, headers) => call('PATCH', p, { headers: { ...base, ...headers }, body }),
     del: (p, headers) => call('DELETE', p, { headers: { ...base, ...headers } }),
   });
+  // Another AppSail instance: its own app, server and in-memory state; the Data Store, the clock and (shared) the live cache are the first one's.
+  h.instance = async (id = 'instB') => {
+    const libFor = () => makeLib({ backend: store.lib, memory: makeMemory(), warn: () => {} });
+    const auth = makeAuth({ lookup, libFor: (req) => app.libFor(req), clock: () => clock.t });
+    const app = makeApp({ storeFor: () => store, libFor, auth, clock: () => clock.t, env: { MAIL_FROM: '', PUBLIC_ORIGIN: 'http://greenroom.test', ...(shared ? { LIVE_CACHE_SEGMENT: 'test' } : {}), ...env }, instanceId: id, ...(shared ? { liveCache: h.liveCache } : {}) });
+    const server = http.createServer(app.handler);
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const url = 'http://127.0.0.1:' + server.address().port;
+    const go = async (method, path, { headers = {}, body } = {}) => {
+      const res = await fetch(url + path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers }, body: body !== undefined ? JSON.stringify(body) : undefined });
+      const text = await res.text(); let json = null; try { json = text ? JSON.parse(text) : null; } catch (_) { /* not JSON */ }
+      return { status: res.status, body: json, text };
+    };
+    const inst = { app, url, get: (p, headers) => go('GET', p, { headers }), post: (p, body = {}, headers) => go('POST', p, { headers, body }),
+      stop: async () => { app.stop(); server.closeAllConnections && server.closeAllConnections(); await new Promise((r) => server.close(r)); } };
+    h.extra.push(inst);
+    return inst;
+  };
   h.anon = client({});
   h.web = (email) => client({ 'x-test-user': email, 'x-greenroom': '1' });
   // The Mac: a linked device. The DeviceLink row is what linking writes (the token itself is never stored, only its SHA-256).

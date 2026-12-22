@@ -263,6 +263,13 @@ final class LabRecorder {
         LabEventStore.append(e, for: takeURL)
     }
 
+    /// Takes events back out of the running take's log (Undo on a mark).
+    func remove(events ids: Set<String>) {
+        eventLock.lock(); defer { eventLock.unlock() }
+        events.removeAll { ids.contains($0.id) }
+        LabEventStore.rewrite(events, for: takeURL)
+    }
+
     // MARK: Ticks
 
     private func tick() {

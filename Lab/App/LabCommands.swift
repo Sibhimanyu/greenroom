@@ -21,11 +21,23 @@ struct LabCommands: Commands {
                 .keyboardShortcut("p", modifiers: .command).disabled(!fleet.state.isRunning)
             Button("Stop") { fleet.stop() }.keyboardShortcut(".", modifiers: .command).disabled(!fleet.state.canStop)
             Divider()
+            Button("Mark Moment") { mark(.moment) }.keyboardShortcut("m", modifiers: .command).disabled(!fleet.state.isRunning)
+            Menu("Tag Moment") {
+                ForEach(LabTag.named, id: \.self) { tag in
+                    Button("\(LabTagNames.shared.name(tag))   \(tag.keyLabel)") { mark(tag) }
+                }
+            }
+            .disabled(!fleet.state.isRunning)
+            Divider()
             // A hint, not a command: a menu cannot hold a key down.
             Button("Hold to Talk   right \u{2325}") {}.disabled(true)
         }
         CommandGroup(after: .help) {
             Button("Lab Setup Guide") { model.showingGuide = true }
         }
+    }
+
+    private func mark(_ tag: LabTag) {
+        fleet.mark(tag, scope: LabMarkKeys.shared.keyScope() ?? .grid(model.selection))
     }
 }

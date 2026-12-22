@@ -135,6 +135,9 @@ private struct LabMachineContent: View {
         guard let window else { return }
         let id = tile.id
         LabTalkKey.shared.register(window) { [id] }
+        LabMarkKeys.shared.register(window, fleet: fleet) { [weak tile] in
+            MainActor.assumeIsolated { tile?.captured == true ? nil : .machine(id) }
+        }
     }
 
     private var controlWhy: String? {
@@ -445,6 +448,7 @@ struct LabMachineScreen: View {
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
                            wake: wake)
             if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
+            LabMarkPill(fleet: fleet)
             gazeNotice
             if let toast = controls.toast { LabToastView(toast: toast, ask: { controls.send(.askPermission($0.permission)) }) }
             if let denied = tile.deniedPermission {

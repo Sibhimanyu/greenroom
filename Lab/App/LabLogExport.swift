@@ -20,15 +20,17 @@ struct LabLogRow: Codable, Equatable {
     var text: String
     var ok: Bool?
     var detail: String?
+    /// The note's moment tag, as it was called.
+    var tag: String?
 
     enum CodingKeys: String, CodingKey {
-        case take, takeTime = "take_time", takeMs = "take_ms", absoluteTime = "absolute_time", device, actor, type, event, text, ok, detail
+        case take, takeTime = "take_time", takeMs = "take_ms", absoluteTime = "absolute_time", device, actor, type, event, text, ok, detail, tag
     }
 }
 
 enum LabLogExport {
     static func rows(takes: [(take: String, events: [LabEvent], notes: [ScreenroomNote])], deviceNames: [String: String],
-                     timeZone: TimeZone = .current) -> [LabLogRow] {
+                     timeZone: TimeZone = .current, marks: [UUID: LabNoteMark] = [:]) -> [LabLogRow] {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         formatter.timeZone = timeZone
@@ -41,20 +43,24 @@ enum LabLogExport {
             }
             var texts: [String: String] = [:]
             for n in notes { texts[n.id.uuidString] = n.text }
+            var tags: [String: LabNoteMark] = [:]
+            for n in notes { if let m = marks[n.id] { tags[n.id.uuidString] = m } }
             var noteIDs = Set<String>()
             var rows: [LabLogRow] = ordered.map { e in
                 var text = LabTimelineRules.describe(e, deviceNames: deviceNames)
-                if let id = e.payload.noteID, let words = texts[id] { text = words; noteIDs.insert(id) }
+                let mark = e.payload.noteID.flatMap { tags[$0] }
+                if let id = e.payload.noteID, let words = texts[id] { text = mark?.line(words) ?? words; noteIDs.insert(id) }
                 return LabLogRow(take: take, takeTime: clock(e.t), takeMs: e.t, absoluteTime: wall(e),
                                  device: e.device.map { deviceNames[$0] ?? $0 }, actor: e.actor.rawValue,
                                  type: LabEventRules.category(e).rawValue, event: e.kind.rawValue, text: text,
-                                 ok: e.payload.ok, detail: e.payload.detail ?? e.payload.target.map { deviceNames[$0] ?? $0 })
+                                 ok: e.payload.ok, detail: e.payload.detail ?? e.payload.target.map { deviceNames[$0] ?? $0 }, tag: mark?.name)
             }
             // A note whose event was lost is still a line of the log.
             for n in notes where !noteIDs.contains(n.id.uuidString) {
                 let e = LabEventRules.note(id: n.id.uuidString, at: n.atMs)
                 rows.append(LabLogRow(take: take, takeTime: clock(e.t), takeMs: e.t, absoluteTime: wall(e), device: nil,
-                                      actor: e.actor.rawValue, type: LabEventCategory.note.rawValue, event: e.kind.rawValue, text: n.text))
+                                      actor: e.actor.rawValue, type: LabEventCategory.note.rawValue, event: e.kind.rawValue,
+                                      text: marks[n.id]?.line(n.text) ?? n.text, tag: marks[n.id]?.name))
             }
             return rows.enumerated().sorted { $0.element.takeMs != $1.element.takeMs ? $0.element.takeMs < $1.element.takeMs : $0.offset < $1.offset }
                 .map(\.element)
@@ -68,12 +74,12 @@ enum LabLogExport {
         return s >= 3600 ? "\(s / 3600):\(tail)" : tail
     }
 
-    static let header = ["take", "take_time", "take_ms", "absolute_time", "device", "actor", "type", "event", "text", "ok", "detail"]
+    static let header = ["take", "take_time", "take_ms", "absolute_time", "device", "actor", "type", "event", "text", "ok", "detail", "tag"]
 
     static func csv(_ rows: [LabLogRow]) -> String {
         let lines = [header] + rows.map { r in
             [r.take, r.takeTime, String(r.takeMs), r.absoluteTime ?? "", r.device ?? "", r.actor, r.type, r.event, r.text,
-             r.ok.map(String.init) ?? "", r.detail ?? ""]
+             r.ok.map(String.init) ?? "", r.detail ?? "", r.tag ?? ""]
         }
         return lines.map { $0.map(field).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
     }

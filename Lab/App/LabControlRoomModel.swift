@@ -291,6 +291,10 @@ final class LabControlRoomModel: ObservableObject {
     /// A take has been saved: its name, its session folder and the recorded device folder names (the app writes it down).
     var onTakeSaved: ((String, URL, [String]) -> Void)?
     @Published private(set) var takeNotes: [ScreenroomNote] = []
+    /// The tags of this take's notes (`LabTagRules`).
+    @Published private(set) var takeMarks: [UUID: LabNoteMark] = [:]
+    /// The mark just made, while it can still be undone.
+    @Published private(set) var lastMark: LabMarkReceipt?
     @Published private(set) var talkTarget: String?
     /// The machines being talked to, and the microphone's level (0 to 1) while they are.
     @Published private(set) var talkIDs = Set<String>()
@@ -1243,6 +1247,7 @@ final class LabControlRoomModel: ObservableObject {
         if talkTarget != nil { endTalk() }
         for tile in tiles where tile.recorded && (tile.inControl || tile.controlPending) { setControl(false, on: tile) }
         log(LabEventRules.simple(.recordingStop, at: nowMs(), reason: reason))
+        lastMark = nil
         pointerLog?.finish()
         pointerLog = nil
         state = .saving
@@ -1290,7 +1295,7 @@ final class LabControlRoomModel: ObservableObject {
     private func finishSession() {
         lastSaved = session
         session = nil; folder = nil; file = Self.emptyFile
-        takes = []; takeName = nil; clockMs = 0; takeNotes = []; noteTags = [:]
+        takes = []; takeName = nil; clockMs = 0; takeNotes = []; noteTags = [:]; takeMarks = [:]; lastMark = nil
         for tile in tiles { tile.recorded = false }
         applyStreams()
     }
@@ -1327,8 +1332,71 @@ final class LabControlRoomModel: ObservableObject {
         if let about { noteTags[note.id] = about }
     }
 
-    /// The notes about one machine, newest last, for its window's inspector.
-    func notes(about tile: LabTile) -> [ScreenroomNote] { takeNotes.filter { noteTags[$0.id] == tile.id } }
+    /// The notes about one machine, newest last, for its window's inspector. A mark on every machine is one of them.
+    func notes(about tile: LabTile) -> [ScreenroomNote] {
+        takeNotes.filter { noteTags[$0.id] == tile.id || (tile.recorded && noteTags[$0.id] == nil && takeMarks[$0.id] != nil) }
+    }
+
+    // MARK: Moment tags
+
+    /// Whom a mark from `scope` would be about, nil when none of them is being recorded.
+    func markWho(_ scope: LabMarkScope) -> String? {
+        let recorded = recordedTiles
+        let ids = recorded.map(\.id), targets = LabTagRules.targets(scope, recorded: ids)
+        guard !targets.isEmpty else { return nil }
+        return LabTagRules.who(targets: targets, recorded: ids, labels: Dictionary(uniqueKeysWithValues: recorded.map { ($0.id, $0.label) }))
+    }
+
+    /// Marks this moment (or `startedAt`, where the first key of `text` fell). nil when nothing records there.
+    @discardableResult
+    func mark(_ tag: LabTag, scope: LabMarkScope, text: String = "", startedAt: Int? = nil, now: Date = Date()) -> LabMarkReceipt? {
+        guard state.isRunning, let takeName, let folder else { return nil }
+        guard let who = markWho(scope) else { notice = "That machine is not being recorded."; return nil }
+        let recorded = recordedTiles.map(\.id)
+        let targets = LabTagRules.targets(scope, recorded: recorded)
+        let ms = startedAt ?? nowMs()
+        let mark = LabTagNames.shared.mark(tag)
+        var receipt = LabMarkReceipt(mark: mark, text: LabTagRules.pill(mark, who: who, ms: ms), ms: ms, markedAt: now)
+        for device in LabTagRules.noteDevices(targets: targets, recorded: recorded) {
+            var note = ScreenroomNote(atMs: max(0, ms), text: text.trimmingCharacters(in: .whitespacesAndNewlines), markedAt: now)
+            note.timedFrom = takeName
+            LabNotesFile.append(note, mark: mark, in: folder)
+            let event = LabEventRules.note(id: note.id.uuidString, at: ms, device: device)
+            log(event)
+            takeNotes.append(note)
+            takeMarks[note.id] = mark
+            if let device { noteTags[note.id] = device }
+            receipt.noteIDs.insert(note.id)
+            receipt.eventIDs.insert(event.id)
+        }
+        lastMark = receipt
+        let id = receipt.id
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(LabTagRules.undoSeconds * 1_000_000_000))
+            if self?.lastMark?.id == id { self?.lastMark = nil }
+        }
+        return receipt
+    }
+
+    /// Words typed after a mark. False when the mark is gone (undone, or the take ended).
+    @discardableResult
+    func addWords(_ text: String, to receipt: LabMarkReceipt) -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard state.isRunning, let folder, !words.isEmpty, takeNotes.contains(where: { receipt.noteIDs.contains($0.id) }) else { return false }
+        LabNotesFile.setText(words, of: receipt.noteIDs, in: folder)
+        for i in takeNotes.indices where receipt.noteIDs.contains(takeNotes[i].id) { takeNotes[i].text = words }
+        return true
+    }
+
+    func undoMark(now: Date = Date()) {
+        guard let receipt = lastMark else { return }
+        lastMark = nil
+        guard state.isRunning, let folder, LabTagRules.canUndo(markedAt: receipt.markedAt, now: now) else { return }
+        LabNotesFile.remove(receipt.noteIDs, in: folder)
+        recorder?.remove(events: receipt.eventIDs)
+        takeNotes.removeAll { receipt.noteIDs.contains($0.id) }
+        for id in receipt.noteIDs { takeMarks[id] = nil; noteTags[id] = nil }
+    }
 
     // MARK: Talk-back
 

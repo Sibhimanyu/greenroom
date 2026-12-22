@@ -61,6 +61,9 @@ final class LabFullScreenController {
         let window = LabFullScreenWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         let talkID = tile.id
         LabTalkKey.shared.register(window) { [talkID] }
+        LabMarkKeys.shared.register(window, fleet: model) { [weak tile] in
+            MainActor.assumeIsolated { tile?.captured == true ? nil : .machine(talkID) }
+        }
         window.isReleasedWhenClosed = false
         window.backgroundColor = .black
         window.collectionBehavior = [.fullScreenAuxiliary]
@@ -141,6 +144,9 @@ final class LabFullScreenView: NSView {
     private var aspectWatch: AnyCancellable?
     /// "Not responding · 12 s" over the dimmed picture.
     private let silence = NSHostingView(rootView: LabFullScreenNotice(text: ""))
+    /// "Marked: …" with Undo, at the bottom.
+    private let marked: NSHostingView<LabMarkPill>
+    private var markWatch: AnyCancellable?
     private var silenceWatch: AnyCancellable?
 
     init(frame: CGRect, safeTop: CGFloat, tile: LabTile, model: LabControlRoomModel, exit: @escaping () -> Void) {
@@ -153,12 +159,14 @@ final class LabFullScreenView: NSView {
             MainActor.assumeIsolated { if let model, let tile { model.closeDrawing(on: tile) } }
         }))
         bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, exit: exit))
+        marked = NSHostingView(rootView: LabMarkPill(fleet: model))
         super.init(frame: frame)
         // Placed below the notch by `layout`, so SwiftUI must not inset them a second time.
         picture.safeAreaRegions = []
         bar.safeAreaRegions = []
         notice.safeAreaRegions = []
         silence.safeAreaRegions = []
+        marked.safeAreaRegions = []
         drawBar.safeAreaRegions = []
         addSubview(picture)
         addSubview(capture)
@@ -188,6 +196,12 @@ final class LabFullScreenView: NSView {
         }.store(in: &watches)
         addSubview(notice)
         addSubview(silence)
+        addSubview(marked)
+        marked.isHidden = true
+        markWatch = model.$lastMark.map(\.?.id).removeDuplicates().sink { [weak self] id in
+            // After the value is set, so the pill measures what it now says.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.marked.isHidden = id == nil; self?.needsLayout = true } }
+        }
         silence.isHidden = true
         silenceWatch = tile.$silentSeconds.removeDuplicates().sink { [weak self, weak tile] seconds in
             MainActor.assumeIsolated {
@@ -350,6 +364,8 @@ final class LabFullScreenView: NSView {
         silence.frame = CGRect(x: (bounds.width - words.width) / 2, y: (bounds.height - words.height) / 2, width: words.width, height: words.height)
         let size = notice.fittingSize
         notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - size.height - 40, width: size.width, height: size.height)
+        let pill = marked.fittingSize
+        marked.frame = CGRect(x: (bounds.width - pill.width) / 2, y: bounds.height - pill.height - 88, width: pill.width, height: pill.height)
     }
 }
 

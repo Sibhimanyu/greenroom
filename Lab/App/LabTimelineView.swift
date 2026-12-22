@@ -12,12 +12,17 @@ extension LabMomentGroup {
     var color: Color {
         switch self {
         case .note: return Brand.text
+        case .tag: return Color.secondary   // each tag has its own (`LabTimelineItem.color`)
         case .control: return Color(nsColor: .systemBlue)
         case .talk: return Color(nsColor: .systemPurple)
         case .problem: return Color.labAmber
         case .other: return Color.secondary
         }
     }
+}
+
+extension LabTimelineItem {
+    var color: Color { mark?.tag.color ?? group.color }
 }
 
 struct LabTimelineView: View {
@@ -111,8 +116,8 @@ struct LabTimelineView: View {
         switch lane {
         case .moments:
             ForEach(player.timelineItems) { item in
-                let big = item.group == .note || item.group == .problem
-                Capsule().fill(item.group.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
+                let big = item.group == .note || item.group == .tag || item.group == .problem
+                Capsule().fill(item.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
                     .offset(x: min(width - 4, max(0, x(item.ms, width) - (big ? 2 : 1.25))))
             }
         case .clicks:

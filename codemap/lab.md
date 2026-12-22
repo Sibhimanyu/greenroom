@@ -13,11 +13,13 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 
 | File | Role |
 |---|---|
-| `GreenroomLabApp.swift` | `@main`, one window |
-| `LabRootView.swift` | sidebar (Devices, Sessions), shared page header, list box, link chip |
+| `GreenroomLabApp.swift`, `LabCommands.swift` | `@main`, one window; menu bar: ⌘N and the Session menu (titles, keys, reasons from `LabShortcutRules`) |
+| `LabRootView.swift` | `NavigationSplitView`: system sidebar (Live with REC badge, Sessions, Devices with nearby badge), New Session in the toolbar, sheets, Trash undo bar |
+| `LabUXComponents.swift`, `LabKeyMapping.swift`, `LabThumbnailStore.swift`, `LabSessionDetails.swift` | status dot/chip, mono field with Copy, floating bar, amber colours; `LabChord` as SwiftUI keys; cached last-screen thumbnails for Devices; first frames and length for Sessions tiles |
 | `LabDevicesView.swift`, `LabPairSheet.swift` | Devices screen (paired devices; found-but-unpaired devices each with a Pair button), the Pair sheet (asks for a code, then "Type the code shown on <device>'s screen") |
-| `LabSessionsView.swift`, `LabSessionSetupSheet.swift` | Sessions list, New session sheet |
-| `ControlRoomView.swift`, `LabTileView.swift` | control room: top bar, grid or focus, notes bar; one device tile |
+| `LabSessionsView.swift`, `LabSessionSetupSheet.swift` | Sessions browse grid (mosaic tiles, search); New Session sheet (testers with labels, reorderable tasks, options) |
+| `ControlRoomView.swift`, `LabTileView.swift` | control room: toolbar take status, task strip, Talk to all; grid (`LabGridRules`) or focus with a live-feed inspector; notes bar; one tile column (header, picture, camera inset, overlays, Zoom-style controls) |
+| `LabDigitBoxRules`, `LabLayoutRules`, `LabShortcutRules`, `LabTaskStripRules`, `LabNoteTagRules`, `LabDeviceViewRules`, `LabLaneRules`, `LabSessionBrowseRules`, `LabTileStateRules` | UX pure rules, each tested in `Lab/Tests/` |
 | `LabControlRoomModel.swift` | the console's state: take lifecycle, tasks, notes, talk, mute, marks, storage; `LabMediaRouter` is the sink agents write into |
 | `LabRecorder.swift`, `LabClock.swift` | one take's writers (layers per device, voices, events, marker, disk watchdog) on the host take clock |
 | `LabCrashRecovery.swift` | launch-time recovery of Lab's own folder |
@@ -25,7 +27,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabMicCapture.swift` | the microphone for talk-back |
 | `LabAudioIO.swift`, `LabPictureView.swift` | monitor mix (per-device mute), talk mic; picture port for frames |
 | `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
-| `LabSessionPage.swift`, `LabPlayerView.swift`, `LabPlayerModel.swift`, `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
+| `LabSessionPage.swift` (watch page + toolbar), `LabPlayerView.swift` (`LabWatchView`, lanes, inspector tabs incl. Heatmaps), `LabPlayerModel.swift`, `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
 | `LabPointerRules.swift` | pointer sidecar (R42): 10 Hz sampling rule, `LabPointerSampler`, `.pointer.jsonl` lines and the final arrays, `LabPointerStore` (append, finish, load) |
 | `LabHeatmapRules.swift`, `LabHeatmapRender.swift`, `LabPlayerView.swift` (heatmap bar) | heatmaps (R43): modes, ranges from task events, binning, blur, dwell weights, colour ramp, export names; the still (`AVAssetImageGenerator`), composing, PNG, `LabHeatmapData` per device |
@@ -69,6 +71,8 @@ Outside `Lab/App`: `Lab/Agent/` is the device side (Rust crate `labagent`, binar
 
 Helper input log (`HelperInput`, moves throttled) → agent `input.event` → `LabRealAgent` (`.move`, click button) → `LabMediaRouter.labInput` → `LabRecorder.input` → `LabPointerSampler` → `Take N.<Device>.pointer.jsonl`, finished to `.pointer.json` at Stop (or by `LabCrashRecovery`). Player: `LabPlayerModel.refreshHeatmap` → `LabHeatmapData` (pointer file, else `events.json` clicks; `gaze.json`) → `LabHeatmapRules.grid` → `LabHeatmapRender.compose` over a still of `screen.mp4`.
 
+Tester's screen (helper): `HelperController` → `CardPresenter` (one glass card in `HelperOverlay`'s single panel, so capture exclusion covers it) with `TesterCardView` (`HelperCardViews`), rules in `HelperCardRules` / `HelperPairingCardRules`; agent sends `pairing.show|update|hide` and `identify` (host `LabRealAgent.identify(testerLabel:)`, `LabTesterScreen.swift`). `grlab-helper --render-cards DIR` renders each card to PNG (`HelperCardRender`).
+
 Gaze (experimental): tile button or Record-start toggle → `LabHostCommand.gazeCalibrate` → `gaze.calibrate` → agent → helper (`HelperController.startGaze`, `GazeRunTracker`, `OverlayCanvas.drawGazeDot`) → `gaze.calibrated` (agent-clock times) → `LabDeviceSignal.gazeCalibrated` → `gaze.calibration` events (take clock). After Stop: `LabGazeAnalyzer` (camera layer, Vision) → `LabGazeRules.estimate` → `Take N.<Device>.gaze.json`.
 
 ## Data flow (M2)
@@ -108,3 +112,8 @@ Before calling any shared code that names a Greenroom path, check `docs/specs/la
 ## Reuse (copied structure, with the source named in each file)
 
 Device rows and "..." menu from `App/UI/DevicesCameraSection.swift`; the three words from `WifiLink`; sessions tile from `App/UI/SessionsRow.swift`; pairing sheet shape from `App/UI/PhonePairingSheet.swift`. Compiled in directly: `Fields.swift`, `Tiles.swift`, `Glass.swift`, `Unavailable.swift`, `GreenroomPopover.swift`.
+
+
+## Off-screen renders (UX5)
+
+`.context/rr-lab/go.sh` (after `.context/rr-lab/quick-check.sh build`) compiles `main.swift` against the app's debug dylib and writes PNGs of Devices, pairing, New Session, control room, session page and Sessions to `.context/lab-ux-renders/`. `LabModel.adoptPreviewRoom`, `previewPlayer`, `LabControlRoomModel(preview:)` and `LabPlayerModel(preview:)` exist only for it.

@@ -6,18 +6,32 @@
 //  `LabControlRoomModel` (tiles, take lifecycle, LabRecorder); a launch-time pass finishes any take a crash left.
 //
 import Foundation
+import AppKit
+import Combine
 import SwiftUI
 
+/// The sidebar's three rows: the control room while a session runs, past sessions, and the lab laptops.
 enum LabScreen: String, CaseIterable, Identifiable {
-    case devices, sessions
+    case live, sessions, devices
     var id: String { rawValue }
-    var title: String { self == .devices ? "Devices" : "Sessions" }
-    var symbol: String { self == .devices ? "display.2" : "rectangle.stack" }
+    var title: String {
+        switch self { case .live: return "Live"; case .sessions: return "Sessions"; case .devices: return "Devices" }
+    }
+    var symbol: String {
+        switch self { case .live: return "dot.radiowaves.left.and.right"; case .sessions: return "rectangle.stack"; case .devices: return "display.2" }
+    }
 }
 
 @MainActor
 final class LabModel: ObservableObject {
-    @Published var screen: LabScreen = .sessions
+    @Published var screen: LabScreen
+    /// The sheets: New Session, and the three-step setup guide (also from Help).
+    @Published var showingNewSession = false
+    @Published var showingGuide = false
+    /// The Sessions toolbar search.
+    @Published var search = ""
+    /// A session just moved to the Trash, with what Undo needs.
+    @Published private(set) var trashed: LabTrashedSession?
     @Published private(set) var sessions: [LabSessionSummary] = []
     /// The session being looked at: its page, or (with `controlRoom`) its control room.
     @Published var openSession: LabSessionSummary?
@@ -28,10 +42,17 @@ final class LabModel: ObservableObject {
     let hub: LabDeviceHub
     private let sessionStore: LabSessionStore
 
+    private var bag = Set<AnyCancellable>()
+
     init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore()) {
-        self.hub = hub ?? LabDeviceHub()
+        let hub = hub ?? LabDeviceHub()
+        self.hub = hub
         self.sessionStore = sessionStore
+        // A first run with nobody paired opens Devices with the setup guide; otherwise Sessions.
+        self.screen = hub.paired.isEmpty ? .devices : .sessions
         reloadSessions()
+        // The sidebar's badge and the toolbar follow the hub and the open room.
+        hub.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }.store(in: &bag)
         // A take the app never got to end (a crash, a power cut) is finished at launch (R26).
         let root = sessionStore.root
         Task { [weak self] in
@@ -51,31 +72,159 @@ final class LabModel: ObservableObject {
     func openControlRoom(_ session: LabSessionSummary) {
         guard let file = sessionFile(session) else { notice = "That session's setup file could not be read."; return }
         openSession = session
-        controlRoom = LabControlRoomModel(session: session, file: file, folder: sessionStore.folder(session.folderName), hub: hub)
+        let room = LabControlRoomModel(session: session, file: file, folder: sessionStore.folder(session.folderName), hub: hub)
+        controlRoom = room
+        screen = .live
+        // The Session menu and the sidebar's red dot follow the room, republished only when they change.
+        roomBag.removeAll()
+        room.$commandContext.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &roomBag)
+        room.$state.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &roomBag)
+    }
+
+    private var roomBag = Set<AnyCancellable>()
+
+    // MARK: Off-screen renders only (nothing in the app calls these)
+
+    /// A player to show on the session page instead of opening a take from disk.
+    @Published var previewPlayer: LabPlayerModel?
+
+    func adoptPreviewRoom(_ room: LabControlRoomModel) {
+        openSession = room.session; controlRoom = room; screen = .live
+        room.$commandContext.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &roomBag)
     }
 
     func closeControlRoom() {
         controlRoom?.close()
         controlRoom = nil
+        roomBag.removeAll()
     }
+
+    /// End Session (only while no take runs): closes the room and shows the session's page.
+    func endSession() {
+        guard let room = controlRoom, room.state == .idle else { return }
+        let session = room.session
+        closeControlRoom()
+        reloadSessions()
+        openSession = sessions.first { $0.folderName == session.folderName } ?? session
+        screen = .sessions
+    }
+
+    /// The sidebar's red dot: a take is recording.
+    var isRecording: Bool { controlRoom?.state == .recording }
+
+    /// Why New Session cannot open now, nil when it can.
+    var newSessionBlockReason: String? {
+        controlRoom.flatMap { $0.state.isRunning ? LabShortcutRules.reason(.newSession, $0.commandContext) : nil }
+    }
+
+    /// Why a session's control room cannot be opened now (another one has a take running), nil when it can.
+    func openControlRoomBlockReason(_ session: LabSessionSummary) -> String? {
+        guard let room = controlRoom, room.session.folderName != session.folderName, room.state.isRunning else { return nil }
+        return "Stop the take in the other session first."
+    }
+
+    /// New Session: asks to close a room that is open and idle.
+    func beginNewSession() {
+        guard newSessionBlockReason == nil else { return }
+        showingNewSession = true
+    }
+
+    // MARK: Session files
+
+    /// Sessions that match the toolbar search.
+    var visibleSessions: [LabSessionSummary] {
+        sessions.filter { LabSessionBrowseRules.matches(query: search, title: $0.title, testers: $0.testerLabels, notes: $0.notesText) }
+    }
+
+    func showInFinder(_ session: LabSessionSummary) {
+        NSWorkspace.shared.activateFileViewerSelecting([sessionStore.folder(session.folderName)])
+    }
+
+    /// Zips the session folder to `destination` (`ditto`, which keeps the folder as the zip's top level).
+    func export(_ session: LabSessionSummary, to destination: URL) async -> String? {
+        let source = sessionStore.folder(session.folderName)
+        return await Task.detached {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            p.arguments = ["-c", "-k", "--keepParent", source.path, destination.path]
+            let err = Pipe(); p.standardError = err
+            do { try p.run() } catch { return "The session could not be exported: \(error.localizedDescription)" }
+            p.waitUntilExit()
+            return p.terminationStatus == 0 ? nil : "The session could not be exported."
+        }.value
+    }
+
+    /// To the Trash, with Undo (`undoTrash`).
+    func trash(_ session: LabSessionSummary) {
+        let folder = sessionStore.folder(session.folderName)
+        var result: NSURL?
+        do { try FileManager.default.trashItem(at: folder, resultingItemURL: &result) } catch {
+            notice = "The session could not be moved to the Trash."; return
+        }
+        trashed = LabTrashedSession(session: session, original: folder, inTrash: result as URL?)
+        if openSession?.folderName == session.folderName { openSession = nil }
+        reloadSessions()
+    }
+
+    func undoTrash() {
+        guard let t = trashed, let from = t.inTrash else { trashed = nil; return }
+        do { try FileManager.default.moveItem(at: from, to: t.original) } catch { notice = "Undo did not work. The session is still in the Trash." }
+        trashed = nil
+        reloadSessions()
+    }
+
+    func dismissTrashBar() { trashed = nil }
 
     func playerModel(session: LabSessionSummary, file: LabSessionFile, take: String) -> LabPlayerModel? {
         LabPlayerModel(session: session, file: file, folder: sessionStore.folder(session.folderName), takeName: take)
     }
 
-    func reloadSessions() { sessions = sessionStore.list() }
+    func reloadSessions() {
+        sessions = sessionStore.list()
+        loadDetails()
+    }
+
+    // MARK: What the browse grid needs from the recordings (first screens, length), read in the background
+
+    @Published private(set) var details: [String: LabSessionDetail] = [:]
+    private var loadingDetails = Set<String>()
+
+    private func loadDetails() {
+        for session in sessions where details[session.folderName] == nil && !loadingDetails.contains(session.folderName) {
+            guard let file = sessionStore.file(in: session.folderName) else { continue }
+            let folder = sessionStore.folder(session.folderName)
+            let takes = takeNames(session)
+            loadingDetails.insert(session.folderName)
+            let key = session.folderName
+            Task { [weak self] in
+                let detail = await LabSessionDetailLoader.load(folder: folder, file: file, takes: takes)
+                guard let self else { return }
+                self.details[key] = detail
+                self.loadingDetails.remove(key)
+            }
+        }
+    }
 
     /// Creates the folder, refreshes the list and opens the new session's control room.
     func createSession(_ draft: LabSessionDraft) -> String? {
         switch sessionStore.create(draft, devices: hub.paired) {
         case .success(let summary):
             reloadSessions()
-            screen = .sessions
             openSession = summary
+            // A room that is open and idle gives way to the new one.
+            if controlRoom != nil { closeControlRoom() }
             openControlRoom(summary)
             return nil
         case .failure(.blocked(let why)): return why
         case .failure(.disk): return "Could not save the session folder in Documents/\(LabIdentity.folderName)."
         }
     }
+}
+
+
+/// What Undo needs after a session was moved to the Trash.
+struct LabTrashedSession: Equatable {
+    var session: LabSessionSummary
+    var original: URL
+    var inTrash: URL?
 }

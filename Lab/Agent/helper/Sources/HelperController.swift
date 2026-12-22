@@ -10,7 +10,8 @@
 //   * `capture.start` anchors the agent clock, shows the overlay, starts the wanted sources and the input log, and
 //     reports each device with `capture.state`; pictures are H.264 (`config` text, then key/delta frames), the
 //     microphone Opus 20 ms blocks (`audio` text first); every frame carries its capture time on the agent clock;
-//   * `keyframe` forces a key frame; `forward` carries marks, talk and take-control messages;
+//   * `keyframe` forces a key frame; `forward` carries marks, talk, take-control and gaze messages;
+//   * `pairing.show|update|hide` and `identify` put the one card on the tester's screen (it needs no session);
 //   * `capture.stop`, or the link closing, stops everything and ends control.
 //
 import CoreGraphics
@@ -36,17 +37,28 @@ final class HelperController {
     private var micFromSpeaker = false
     private var session: Session?
     private var idleTimer: DispatchSourceTimer?
-    private var pairingCard: PairingCard?
-    private var pairingExpiry: DispatchWorkItem?
+    /// The pairing card lives until its window ends (and a moment after); another card (Identify, the calibration's) shows over
+    /// it while it is up, and the pairing card comes back when that one leaves.
+    private var pairing: PairingCard?
+    private var pairingTimer: DispatchWorkItem?
+    private var transient: TesterCard?
+    private var transientTimer: DispatchWorkItem?
+    private var presented: TesterCard?
     private var gaze: GazeRun?
+    private var doneTimer: DispatchWorkItem?
 
     /// A calibration run in progress: the tracker and its 30 Hz timer.
     private final class GazeRun {
         var tracker: GazeRunTracker
         let session: Session
+        let canSkip: Bool
         var timer: DispatchSourceTimer?
-        init(tracker: GazeRunTracker, session: Session) { self.tracker = tracker; self.session = session }
+        var shownIntro: Int?
+        var introGone = false
+        init(tracker: GazeRunTracker, session: Session, canSkip: Bool) { self.tracker = tracker; self.session = session; self.canSkip = canSkip }
     }
+    /// How a calibration run ended.
+    private enum GazeEnd { case completed, cut, skipped }
 
     private final class PicturePipe {
         let stream: HelperStream
@@ -68,6 +80,8 @@ final class HelperController {
         var opus: OpusEncoder?
         var micAnnounced = false
         var logger: InputLogging?
+        /// The input tap is running, so Esc can be heard (and skips a calibration).
+        var escapeWorks = false
         init(id: String, clock: AgentClockMap, fps: Int, maxDimension: Int?) { self.id = id; self.clock = clock; self.fps = fps; self.maxDimension = maxDimension }
     }
 
@@ -95,7 +109,7 @@ final class HelperController {
     }
 
     /// The socket closed: nobody is listening, so nothing keeps running.
-    func linkClosed() { q.sync { self.stopEverything(announce: false); self.hidePairing() } }
+    func linkClosed() { q.sync { self.stopEverything(announce: false); self.hidePairing(); self.clearTransient() } }
 
     // MARK: Messages (controller queue)
 
@@ -118,29 +132,86 @@ final class HelperController {
             showPairing(PairingCard(code: code, hostName: PairingCardRules.cleanHostName(hostName), expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt))))
         case .pairingHide:
             hidePairing()
+        case let .pairingUpdate(state, triesLeft):
+            updatePairing(state, triesLeft: triesLeft)
+        case let .identify(deviceName, testerLabel):
+            identify(IdentifyRules.card(deviceName: deviceName, testerLabel: testerLabel))
         }
     }
 
-    // MARK: Pairing card
+    // MARK: The card
 
-    /// The code the control room asked for appears on this screen (and only here). It comes down by itself when it runs out.
-    private func showPairing(_ card: PairingCard) {
-        guard platform.capabilities.overlay, !PairingCardRules.isExpired(card, now: Date()) else { return }
-        pairingExpiry?.cancel()
-        pairingCard = card
+    private func ensureOverlay() -> OverlayPresenting {
         let o = overlay ?? platform.makeOverlay()
         overlay = o
-        o.showPairing(card)
-        let work = DispatchWorkItem { [weak self] in self?.hidePairing() }
-        pairingExpiry = work
+        return o
+    }
+
+    /// Shows what should be on top: a transient card (Identify, the calibration's) over the pairing card.
+    private func refreshCard() {
+        let wanted = transient ?? pairing.map(TesterCard.pairing)
+        guard wanted != presented else { return }
+        presented = wanted
+        if wanted == nil { overlay?.presentCard(nil) } else { ensureOverlay().presentCard(wanted) }
+    }
+
+    /// A card that takes the place of the pairing card for a while and then leaves (`seconds` nil: until it is cleared).
+    private func showTransient(_ card: TesterCard, seconds: TimeInterval?) {
+        transientTimer?.cancel(); transientTimer = nil
+        transient = card
+        refreshCard()
+        if let seconds {
+            let work = DispatchWorkItem { [weak self] in self?.clearTransient() }
+            transientTimer = work
+            q.asyncAfter(deadline: .now() + seconds, execute: work)
+        }
+    }
+
+    private func clearTransient() {
+        transientTimer?.cancel(); transientTimer = nil
+        guard transient != nil else { return }
+        transient = nil
+        refreshCard()
+    }
+
+    /// The code the control room asked for appears on this screen (and only here). It ends by itself when the window runs out.
+    private func showPairing(_ card: PairingCard) {
+        guard platform.capabilities.overlay, !PairingCardRules.isExpired(card, now: Date()) else { return }
+        pairingTimer?.cancel()
+        pairing = card
+        refreshCard()
+        let work = DispatchWorkItem { [weak self] in self?.updatePairing(.closed, triesLeft: nil) }
+        pairingTimer = work
         q.asyncAfter(deadline: .now() + max(0, card.expiresAt.timeIntervalSinceNow), execute: work)
     }
 
+    /// A wrong code (the card shakes, says how many tries are left), paired, or closed: the last two stay a moment and leave.
+    private func updatePairing(_ state: HelperPairingState, triesLeft: Int?) {
+        guard let card = pairing else { return }
+        let next = PairingCardRules.apply(state, triesLeft: triesLeft, to: card)
+        guard next != card else { return }
+        pairing = next
+        refreshCard()
+        if let linger = PairingCardRules.linger(next.phase) {
+            pairingTimer?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.hidePairing() }
+            pairingTimer = work
+            q.asyncAfter(deadline: .now() + linger, execute: work)
+        }
+    }
+
+    /// Takes the pairing card away now (a new window replaced it, or the link closed).
     private func hidePairing() {
-        pairingExpiry?.cancel(); pairingExpiry = nil
-        guard pairingCard != nil else { return }
-        pairingCard = nil
-        overlay?.hidePairing()
+        pairingTimer?.cancel(); pairingTimer = nil
+        guard pairing != nil else { return }
+        pairing = nil
+        refreshCard()
+    }
+
+    /// Identify: the device's name and the tester's label for 3 s. A calibration in progress is not interrupted.
+    private func identify(_ card: IdentifyCard) {
+        guard platform.capabilities.overlay, gaze == nil, doneTimer == nil else { return }
+        showTransient(.identify(card), seconds: IdentifyRules.seconds)
     }
 
     private func report(_ device: String, _ status: HelperCaptureStatus, _ detail: String? = nil) {
@@ -261,6 +332,7 @@ final class HelperController {
                 self.sendText(.relay(.inputEvent(t: t, kind: input.kind, x: input.x, y: input.y, button: input.button, key: input.key, down: input.down, modifiers: input.modifiers)))
             }
         }
+        s.escapeWorks = started
         report("input", started ? .running : .denied, started ? nil : "Input Monitoring is off for Greenroom Lab Helper (System Settings \u{2192} Privacy & Security \u{2192} Input Monitoring).")
     }
 
@@ -289,7 +361,8 @@ final class HelperController {
 
     private func stopEverything(announce: Bool) {
         idleTimer?.cancel(); idleTimer = nil
-        endGaze(completedNormally: false)
+        endGaze(.cut)
+        finishDone()
         if let s = session {
             for (stream, pipe) in s.pictures {
                 pipe.source.stop()
@@ -347,41 +420,76 @@ final class HelperController {
 
     // MARK: Gaze calibration (experimental, R44)
 
-    /// Shows the dots one at a time. Needs a running session (the times are on the agent clock) and the overlay; without
-    /// either the host gets an empty, uncompleted answer at once so it never waits.
+    /// The calibration: an intro card counting 3-2-1, the screen dimmed with one dot at a time, a done card, and Esc to skip.
+    /// Needs a running session (the dot times are on the agent clock) and the overlay; without either the host gets an empty,
+    /// uncompleted answer at once so it never waits.
     private func startGaze(id: String, points: [UnitPoint], dwellMs: Int) {
-        endGaze(completedNormally: false)
+        endGaze(.cut)
+        finishDone()
         guard let s = session, platform.capabilities.overlay, let sequence = GazeSequence(points: points, dwellMs: dwellMs) else {
             sendText(.relay(.gazeCalibrated(calibrationID: id, dots: [], completed: false)))
             return
         }
-        let o = overlay ?? platform.makeOverlay()
-        overlay = o
-        let run = GazeRun(tracker: GazeRunTracker(id: id, sequence: sequence, startedAt: CMClockGetTime(CMClockGetHostTimeClock()).seconds), session: s)
+        let o = ensureOverlay()
+        let run = GazeRun(tracker: GazeRunTracker(id: id, sequence: sequence, startedAt: CMClockGetTime(CMClockGetHostTimeClock()).seconds), session: s, canSkip: s.escapeWorks)
         gaze = run
+        if run.canSkip {
+            s.logger?.listenForEscape { [weak self, weak run] in
+                self?.q.async { if let self, let run, self.gaze === run { self.endGaze(.skipped) } }
+            }
+        }
         let t = DispatchSource.makeTimerSource(queue: q)
         t.schedule(deadline: .now(), repeating: .milliseconds(33), leeway: .milliseconds(2))
         t.setEventHandler { [weak self, weak run] in
             guard let self, let run, self.gaze === run else { return }
             let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
-            let display = run.tracker.advance(now: now)
-            o.showGaze(display)
-            if run.tracker.finished { self.endGaze(completedNormally: true) }
+            switch run.tracker.advance(now: now) {
+            case .intro(let left):
+                if run.shownIntro != left {
+                    run.shownIntro = left
+                    self.showTransient(.calibrationIntro(CalibrationIntroCard(secondsLeft: left, canSkip: run.canSkip)), seconds: nil)
+                }
+            case .dot(let dot):
+                if !run.introGone { run.introGone = true; self.clearTransient() }     // the intro card leaves as the dim comes up
+                o.showCalibration(CalibrationScene(dot: dot, total: dot.total, canSkip: run.canSkip))
+            case .over:
+                self.endGaze(.completed)
+            }
         }
         run.timer = t
         t.resume()
     }
 
-    /// Ends the run (if any), takes the dot down and tells the host which dots were shown.
-    private func endGaze(completedNormally: Bool) {
+    /// Ends the run (if any) and tells the host which dots were shown. Finished: the dim stays for the done card, then lifts.
+    /// Skipped (Esc): the host is told so ("Ana skipped calibration"), then the dim lifts at once. Cut (a new run, capture stop): the same, quietly.
+    private func endGaze(_ how: GazeEnd) {
         guard let run = gaze else { return }
         gaze = nil
         run.timer?.cancel(); run.timer = nil
-        if !completedNormally { run.tracker.cut(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds) }
-        overlay?.showGaze(nil)
+        run.session.logger?.listenForEscape(nil)
+        if how != .completed { run.tracker.cut(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds) }
         let dots = run.tracker.shown.map {
             HostGazeDot(x: $0.x, y: $0.y, start: run.session.clock.agentMicros(hostSeconds: $0.start), end: run.session.clock.agentMicros(hostSeconds: $0.end))
         }
-        sendText(.relay(.gazeCalibrated(calibrationID: run.tracker.id, dots: dots, completed: completedNormally && run.tracker.completed)))
+        if how == .skipped { sendText(.relay(.gazeSkipped(calibrationID: run.tracker.id))) }
+        sendText(.relay(.gazeCalibrated(calibrationID: run.tracker.id, dots: dots, completed: how == .completed && run.tracker.completed)))
+        if how == .completed, let o = overlay {
+            o.showCalibration(CalibrationScene(dot: nil, total: run.tracker.sequence.points.count, canSkip: false))
+            showTransient(.calibrationDone, seconds: nil)
+            let work = DispatchWorkItem { [weak self] in self?.finishDone() }
+            doneTimer = work
+            q.asyncAfter(deadline: .now() + Double(GazeRules.doneCardMs) / 1000, execute: work)
+        } else {
+            clearTransient()
+            overlay?.showCalibration(nil)
+        }
+    }
+
+    /// The done card is over (or something cut in): it leaves and the dim lifts.
+    private func finishDone() {
+        guard doneTimer != nil else { return }
+        doneTimer?.cancel(); doneTimer = nil
+        clearTransient()
+        overlay?.showCalibration(nil)
     }
 }

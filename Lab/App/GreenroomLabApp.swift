@@ -3,6 +3,7 @@
 //
 //  Greenroom Lab: the host app of the UX-testing sibling of Greenroom (docs/specs/lab.md).
 //  Its own bundle id, defaults domain, Keychain services and folders (LabIdentity).
+//  The Session menu and ⌘N are `LabCommands`.
 //
 import SwiftUI
 
@@ -16,6 +17,7 @@ struct GreenroomLabApp: App {
                 .tint(Brand.green)
                 .onAppear { FieldFocusRelease.install() }
         }
-        .defaultSize(width: 980, height: 660)
+        .defaultSize(width: 1200, height: 760)
+        .commands { LabCommands(model: model) }
     }
 }

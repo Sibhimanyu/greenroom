@@ -48,7 +48,54 @@ final class LabDeviceHub: ObservableObject {
         var next: [String: LabAgentStatus] = [:]
         for agent in agents { next[agent.deviceID] = agent.status() }
         if next != statuses { statuses = next }
+        noteSeen()
     }
+
+    /// "Last seen" on a device's tile: stamped when the device is reachable, at most once a minute (it is written to disk).
+    private func noteSeen(now: Double = Date().timeIntervalSince1970) {
+        var changed = false
+        for (i, device) in paired.enumerated() where statuses[device.id]?.reachable == true {
+            if device.lastSeen.map({ now - $0 > 60 }) ?? true { paired[i].lastSeen = now; changed = true }
+        }
+        if changed { store.save(paired) }
+    }
+
+    /// The row's words for a device: connected, ready or not connected with when it was last seen.
+    func chip(for id: String, now: Double = Date().timeIntervalSince1970) -> LabDeviceViewRules.Chip {
+        let link = LabDeviceRules.link(for: statuses[id])
+        return LabDeviceViewRules.chip(link: link, lastSeen: paired.first { $0.id == id }?.lastSeen, now: now)
+    }
+
+    /// Renames a device here (the name on its tile, in New Session and in recordings). The laptop keeps its own name.
+    @discardableResult
+    func rename(id: String, to name: String) -> String? {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let others = paired.filter { $0.id != id }.map(\.name)
+        if let why = LabDeviceViewRules.renameBlockReason(clean, others: others) { return why }
+        guard let i = paired.firstIndex(where: { $0.id == id }) else { return "That device is no longer paired." }
+        paired[i].name = clean
+        store.save(paired)
+        objectWillChange.send()
+        return nil
+    }
+
+    /// Flashes the device's name (and the tester's label, when there is one) on its own screen for 3 s, so a person can tell which
+    /// laptop it is. The one place the Identify buttons (Devices tile menu, control room More menu) go through.
+    @discardableResult
+    func identify(id: String, testerLabel: String = "") -> Bool {
+        guard let agent = connection(for: id) as? LabIdentifying else { return false }
+        agent.identify(testerLabel: testerLabel)
+        return true
+    }
+
+    /// Whether Identify can run.
+    var canIdentify: Bool { true }
+
+    /// Why Identify is dimmed, nil when it can run.
+    var identifyReason: String? { nil }
+
+    /// The count on the sidebar's Devices badge.
+    var nearbyCount: Int { pairable.count }
 
     // MARK: The network
 
@@ -127,6 +174,7 @@ final class LabDeviceHub: ObservableObject {
             agents.removeAll { $0.deviceID == id }
             trust.remove(id)
         }
+        LabThumbnailStore.shared.remove(id)
         paired = LabDeviceRules.removing(id: id, from: paired)
         store.save(paired)
         refreshStatuses()

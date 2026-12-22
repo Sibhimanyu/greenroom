@@ -1,87 +1,96 @@
 //
 //  LabSessionPage.swift
 //
-//  One session (docs/specs/lab.md R30): its devices and tasks, "Open control room", and the takes recorded in it, each with
-//  Play (the multi-track player). Opened from the Sessions list; a new session goes straight to its control room.
+//  One session, as the watch page (docs/specs/lab-ux.md, "The session page"; docs/specs/lab.md R30): the newest take plays
+//  in `LabWatchView` (switcher, picture, transport, lanes, inspector). A session with several takes gets a take menu in the
+//  toolbar. The toolbar also has Open Control Room, Show in Finder, Export (a zip) and Delete (to the Trash, with Undo on
+//  the Sessions page). A session with no take yet says so and offers the control room.
 //
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LabSessionPage: View {
     @ObservedObject var model: LabModel
     let session: LabSessionSummary
     @State private var takes: [String] = []
     @State private var file: LabSessionFile?
-    @State private var playing: String?
+    @State private var take: String?
+    @State private var player: LabPlayerModel?
+    @State private var tab: LabWatchTab = .moments
+    @State private var exportMessage: String?
 
     var body: some View {
         Group {
-            if let playing, let file, let player = model.playerModel(session: session, file: file, take: playing) {
-                LabPlayerView(player: player) { self.playing = nil }
-            } else { page }
+            if let player { LabWatchView(player: player, tab: $tab) }
+            else { empty }
         }
-        .onAppear(perform: reload)
-    }
-
-    private var page: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Button { model.openSession = nil } label: { Label("Sessions", systemImage: "chevron.left") }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
-                LabPageHeader(eyebrow: "Session", title: session.title) {
-                    Button("Open control room") { model.openControlRoom(session) }
-                        .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-                }
-                Text("\(session.createdAt.formatted(date: .abbreviated, time: .shortened)) \u{00B7} \(LabSessionRules.detail(session))")
-                    .font(.callout).foregroundStyle(.secondary)
-                if let file {
-                    section("Devices") {
-                        ForEach(file.devices) { d in
-                            Text(d.name).frame(maxWidth: .infinity, alignment: .leading)
-                                .font(.system(size: 13)).padding(.horizontal, 12).padding(.vertical, 8)
-                            if d.id != file.devices.last?.id { Divider() }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { player?.player.pause(); model.openSession = nil } label: { Label("Sessions", systemImage: "chevron.left") }
+                    .help("Back to all sessions").accessibilityLabel("Back to Sessions")
+            }
+            if takes.count > 1 {
+                ToolbarItem(placement: .automatic) {
+                    Menu {
+                        ForEach(takes, id: \.self) { name in
+                            Button { take = name } label: { if name == take { Label(name, systemImage: "checkmark") } else { Text(name) } }
                         }
-                    }
-                    if !file.tasks.isEmpty {
-                        section("Tasks") {
-                            ForEach(file.tasks) { t in
-                                Text(t.title).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                                if t.id != file.tasks.last?.id { Divider() }
-                            }
-                        }
-                    }
-                }
-                section("Takes") {
-                    if takes.isEmpty {
-                        Text("No takes yet. Open the control room and press Record.").font(.callout).foregroundStyle(.secondary)
-                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    ForEach(takes, id: \.self) { take in
-                        HStack {
-                            Text(take).font(.system(size: 13, weight: .semibold))
-                            Spacer()
-                            Button("Play") { playing = take }
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        if take != takes.last { Divider() }
-                    }
+                    } label: { Text(take ?? "Take") }
+                        .help("Which take to watch").accessibilityLabel("Take")
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            ToolbarItemGroup(placement: .automatic) {
+                let why = model.openControlRoomBlockReason(session)
+                Button { model.openControlRoom(session) } label: { Label("Open Control Room", systemImage: "dot.radiowaves.left.and.right") }
+                    .unavailable(because: why).help(why ?? "Open this session's control room to record another take")
+                Button { model.showInFinder(session) } label: { Label("Show in Finder", systemImage: "folder") }.help("Show in Finder")
+                Button { export() } label: { Label("Export", systemImage: "square.and.arrow.up") }.help("Save the session as a zip")
+                Button { player?.player.pause(); model.trash(session) } label: { Label("Delete", systemImage: "trash") }
+                    .help("Move this session to the Trash. You can undo it.")
+            }
         }
+        .navigationSubtitle(session.title + (take.map { " \u{00B7} \($0)" } ?? ""))
+        .onAppear(perform: reload)
+        .onChange(of: take) { _, _ in if model.previewPlayer == nil { openTake() } }
+        .onDisappear { player?.player.pause() }
+        .alert("Export", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
+            Button("OK") { exportMessage = nil }
+        } message: { Text(exportMessage ?? "") }
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: @escaping () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(0.88).foregroundStyle(Brand.text)
-            LabListBox(content: content)
+    private var empty: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "film").font(.system(size: 30)).foregroundStyle(.tertiary)
+            Text("No takes yet").font(.system(size: 15, weight: .bold))
+            Text("Open the control room and press Record. The take shows up here to watch.").font(.callout).foregroundStyle(.secondary)
+            let why = model.openControlRoomBlockReason(session)
+            Button("Open Control Room") { model.openControlRoom(session) }
+                .buttonStyle(.borderedProminent).tint(Brand.buttonFill).unavailable(because: why)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func reload() {
+        if let preview = model.previewPlayer { player = preview; take = preview.takeName; takes = [preview.takeName]; return }
         file = model.sessionFile(session)
         takes = model.takeNames(session)
+        if take == nil || !takes.contains(take ?? "") { take = takes.last }
+        openTake()
+    }
+
+    private func openTake() {
+        guard let take, let file else { player = nil; return }
+        player?.player.pause()
+        player = model.playerModel(session: session, file: file, take: take)
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = session.title + ".zip"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { exportMessage = await model.export(session, to: url).map { $0 } }
     }
 }

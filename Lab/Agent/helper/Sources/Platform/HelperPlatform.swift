@@ -28,13 +28,13 @@ protocol OverlayPresenting: AnyObject {
     func show()
     func hide()
     func update(_ board: MarkBoard)
-    /// Draws the pairing card (centred, on top of everything) until `hidePairing`. Independent of `show`/`hide`: it appears
-    /// when no session is running, and the panel stays up for as long as either needs it.
-    func showPairing(_ card: PairingCard)
-    func hidePairing()
-    /// Draws one calibration dot (R44) until the next call; nil takes it down. Like marks and the card it is part of the overlay,
-    /// so it is never in the screen capture.
-    func showGaze(_ dot: GazeDisplay?)
+    /// The one card on the tester's screen (pairing, Identify, the calibration's intro and done cards), or none. A card of
+    /// another kind crossfades over the old one; the same kind is updated in place. Independent of `show`/`hide`: a card
+    /// appears when no session is running, and the panel stays up for as long as anything needs it.
+    func presentCard(_ card: TesterCard?)
+    /// The calibration's dim and dot (R44), or none (the dim lifts). Like marks and cards it is part of the one overlay
+    /// panel, so it is never in the screen capture.
+    func showCalibration(_ scene: CalibrationScene?)
     /// The overlay's CGWindowID (0 when it has none).
     var windowID: UInt32 { get }
 }
@@ -55,6 +55,10 @@ protocol InputLogging: AnyObject {
     /// Returns false (and logs nothing) when the permission is missing.
     func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool
     func stop()
+    /// While set, a press of Esc by the tester (never an injected one) calls it, on any thread. This is how the gaze calibration
+    /// is skipped; the controller sets it only during a calibration and clears it after. Esc still reaches the app in front:
+    /// the tap only listens.
+    func listenForEscape(_ handler: (() -> Void)?)
 }
 
 protocol InputInjecting: AnyObject {

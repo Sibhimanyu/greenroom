@@ -414,15 +414,18 @@ async fn a_host_asks_for_a_code_it_is_drawn_on_the_screen_and_the_host_pairs_wit
     assert_eq!(code.len(), 6);
     assert!(l.agent.is_pairing_open());
 
-    // A wrong code costs a try; the right one pairs, closes the window and takes the card down.
+    // A wrong code costs a try and the card hears of it; the right one pairs, closes the window and tells the card.
     let wrong = if code == "000000" { "000001" } else { "000000" };
     match client::pair(l.addr, &h, wrong).await {
         Err(PairError::Refused { reason, tries_left }) => assert_eq!((reason.as_str(), tries_left), ("wrong_code", 2)),
         other => panic!("{other:?}"),
     }
+    let t = helper.next_text_matching("pairing.update").await;
+    assert_eq!(t, r#"{"type":"pairing.update","state":"wrong_code","tries_left":2}"#);
     let peer = client::pair(l.addr, &h, &code).await.expect("the code on the screen pairs");
     assert_eq!(peer.fingerprint, l.agent.fingerprint);
-    helper.next_text_matching("pairing.hide").await;
+    let t = helper.next_text_matching("pairing.update").await;
+    assert_eq!(t, r#"{"type":"pairing.update","state":"paired"}"#);
     assert!(!l.agent.is_pairing_open());
     assert!(TrustStore::load(&l.state.trust_file()).unwrap().contains(&h.identity.fingerprint));
     l.agent.shutdown().await;
@@ -461,7 +464,8 @@ async fn cancel_closes_the_window_and_hides_the_code_but_only_for_the_host_that_
     }
 
     client::cancel_pairing(l.addr, &a).await.unwrap();
-    helper.next_text_matching("pairing.hide").await;
+    let t = helper.next_text_matching("pairing.update").await;
+    assert_eq!(t, r#"{"type":"pairing.update","state":"closed"}"#);
     assert!(!l.agent.is_pairing_open());
     // The ten second cooldown after a window closes.
     match client::request_pairing(l.addr, &a).await {
@@ -502,5 +506,67 @@ async fn while_grlab_pair_is_showing_a_code_a_request_says_to_type_that_one() {
         Err(PairError::Refused { reason, .. }) => assert_eq!(reason, "no_display"),
         other => panic!("{other:?}"),
     }
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_card_hears_each_wrong_code_and_the_third_closes_it() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Guesser");
+    client::request_pairing(l.addr, &h).await.unwrap();
+    let (code, _) = shown_code(&mut helper).await;
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    for left in [2, 1] {
+        assert!(client::pair(l.addr, &h, wrong).await.is_err());
+        let t = helper.next_text_matching("pairing.update").await;
+        assert_eq!(t, format!(r#"{{"type":"pairing.update","state":"wrong_code","tries_left":{left}}}"#));
+    }
+    assert!(client::pair(l.addr, &h, wrong).await.is_err());
+    let t = helper.next_text_matching("pairing.update").await;
+    assert_eq!(t, r#"{"type":"pairing.update","state":"closed"}"#, "the third wrong try closes the window: no wrong_code update");
+    assert!(!l.agent.is_pairing_open());
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn identify_reaches_the_helper_with_the_device_name_and_needs_no_session() {
+    let l = lab().await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+
+    // No helper: the host is told, nothing is queued.
+    c.send(&Message::Identify { tester_label: "Tester 2".into() }).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "helper_unavailable");
+
+    let mut helper = FakeHelper::connect(&l).await;
+    c.send(&Message::Identify { tester_label: "Tester\n 2".into() }).await.unwrap();
+    let t = helper.next_text_matching("identify").await;
+    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+    assert_eq!(v["type"], "identify");
+    assert_eq!(v["device_name"], serde_json::Value::String(l.agent.device_name.clone()));
+    assert_eq!(v["tester_label"], "Tester 2", "control characters never reach the screen");
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn gaze_skipped_comes_back_from_the_helper_to_the_host() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    let skipped = Message::GazeSkipped { calibration_id: "g1".into() };
+    helper.send(Frame::Text(FromHelper::Relay { message: skipped.clone() }.to_json())).await;
+    let got = c.recv_until(|m| matches!(m, Message::GazeSkipped { .. }).then(|| m.clone())).await.unwrap();
+    assert_eq!(got, skipped);
+    // A host cannot send the helper's message.
+    c.send(&skipped).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "unknown_type");
     l.agent.shutdown().await;
 }

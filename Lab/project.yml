@@ -168,12 +168,16 @@ targets:
       - path: ../App/UI/Tiles.swift
       - path: ../App/UI/TileAppearance.swift
       - path: ../App/UI/UnavailableNote.swift
+      # UX: the one segmented switcher and the watch page's underline tabs (and the arithmetic they use)
+      - path: ../App/UI/Segmented.swift
+      - path: ../App/UI/SegmentedMath.swift
       # Layout value type used by the Stage rules
       - path: ../App/Layout/UnitRect.swift
       # ---- M4: the session helper's own files, compiled in place (one copy of the host messages, framing, key names, Opus) ----
       # HostMessage (Codable twin of the host messages in Agent/src/protocol.rs) and HelperFraming (u32 length | kind | body),
       # HelperKeys / MoveThrottle (key names and mouse throttle for take control), OpusBlocker + OpusEncoder (talk-back).
       - path: Agent/helper/Sources/IPC/HelperMessages.swift
+      - path: Agent/helper/Sources/Rules/HelperGazeRules.swift   # GazeRules: the helper's calibration timeline (LabGazePlan reads it)
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift
@@ -231,6 +235,16 @@ targets:
       - path: App/LabPointerRules.swift
       - path: App/LabHeatmapRules.swift
       - path: App/LabGazeRules.swift
+      # UX: pure rules of the redesigned host (digit boxes, grid arithmetic, shortcuts, task strip, lanes, ...)
+      - path: App/LabDigitBoxRules.swift
+      - path: App/LabLayoutRules.swift
+      - path: App/LabTaskStripRules.swift
+      - path: App/LabNoteTagRules.swift
+      - path: App/LabShortcutRules.swift
+      - path: App/LabDeviceViewRules.swift
+      - path: App/LabLaneRules.swift
+      - path: App/LabSessionBrowseRules.swift
+      - path: App/LabTileStateRules.swift
       # M4: the real agent connection (rules, wire messages, TLS channel, pairing, identity, trust) and the files it shares with the helper
       - path: App/Net
       - path: App/LabAgentConnection.swift
@@ -238,6 +252,7 @@ targets:
       # HostMessage (Codable twin of the host messages in Agent/src/protocol.rs) and HelperFraming (u32 length | kind | body),
       # HelperKeys / MoveThrottle (key names and mouse throttle for take control), OpusBlocker + OpusEncoder (talk-back).
       - path: Agent/helper/Sources/IPC/HelperMessages.swift
+      - path: Agent/helper/Sources/Rules/HelperGazeRules.swift   # GazeRules: the helper's calibration timeline (LabGazePlan reads it)
       - path: Agent/helper/Sources/IPC/HelperFraming.swift
       - path: Agent/helper/Sources/Rules/HelperInputRules.swift
       - path: Agent/helper/Sources/Rules/HelperMediaRules.swift

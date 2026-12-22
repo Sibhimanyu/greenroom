@@ -272,45 +272,108 @@ final class HelperMediaRulesTests: XCTestCase {
 }
 
 final class HelperPairingCardRulesTests: XCTestCase {
-    func testWordsGroupingAndCountdown() {
-        XCTAssertEqual(PairingCardRules.title(hostName: "Control room A"), "Pairing with Control room A")
-        XCTAssertEqual(PairingCardRules.title(hostName: "  \n "), "Pairing with the control room")
-        XCTAssertEqual(PairingCardRules.cleanHostName("A\u{7}B\nC"), "ABC", "control characters never reach the screen")
-        XCTAssertEqual(PairingCardRules.cleanHostName(String(repeating: "x", count: 200)).count, 60)
-        XCTAssertEqual(PairingCardRules.groupedCode("004217"), "004 217")
-        XCTAssertEqual(PairingCardRules.groupedCode("12345"), "12345")
-        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: 299), "4:59")
-        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: 60), "1:00")
-        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: -3), "0:00")
-        XCTAssertEqual(PairingCardRules.countdownLine(secondsLeft: 5), "Expires in 0:05")
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+    private func card(_ edit: (inout PairingCard) -> Void = { _ in }) -> PairingCard {
+        var c = PairingCard(code: "482913", hostName: "Sibhi's Mac", expiresAt: now.addingTimeInterval(292))
+        edit(&c)
+        return c
     }
 
-    func testSecondsLeftRoundsUpAndExpiryIsZero() {
-        let now = Date()
+    func testWordsAreTheSpecsAndNeverShowControlCharacters() {
+        XCTAssertEqual(PairingCardRules.title(hostName: "Control room A"), "Pairing with Control room A")
+        XCTAssertEqual(PairingCardRules.title(hostName: "  \n "), "Pairing with the control room")
+        XCTAssertEqual(PairingCardRules.cleanHostName("A\u{7}B\nC"), "ABC")
+        XCTAssertEqual(PairingCardRules.cleanHostName(String(repeating: "x", count: 200)).count, 60)
+        XCTAssertEqual(PairingCardRules.pairedLine(hostName: "Sibhi's Mac"), "Paired with Sibhi's Mac")
+        XCTAssertEqual(PairingCardRules.pairedLine(hostName: ""), "Paired")
+        XCTAssertEqual(PairingCardRules.closedLine, "Pairing closed")
+        XCTAssertEqual(PairingCardRules.hint, "The observer types this code in Greenroom Lab.")
+        XCTAssertEqual(PairingCardRules.wrongCodeLine(triesLeft: 2), "That didn't match. 2 tries left.")
+        XCTAssertEqual(PairingCardRules.wrongCodeLine(triesLeft: 1), "That didn't match. 1 try left.")
+    }
+
+    func testTheCodeIsThreePlusThree() {
+        XCTAssertEqual(PairingCardRules.codeGroups("004217").0, "004")
+        XCTAssertEqual(PairingCardRules.codeGroups("004217").1, "217")
+        XCTAssertNil(PairingCardRules.codeGroups("12345").1)
+        XCTAssertEqual(PairingCardRules.groupedCode("004217"), "004 217")
+        XCTAssertEqual(PairingCardRules.codeFontSize, 56)
+    }
+
+    func testCountdownTextAndRing() {
+        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: 292), "4:52")
+        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: 60), "1:00")
+        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: 5), "0:05")
+        XCTAssertEqual(PairingCardRules.countdown(secondsLeft: -3), "0:00")
         XCTAssertEqual(PairingCardRules.secondsLeft(expiresAt: now.addingTimeInterval(299.2), now: now), 300)
         XCTAssertEqual(PairingCardRules.secondsLeft(expiresAt: now.addingTimeInterval(-1), now: now), 0)
+        XCTAssertEqual(PairingCardRules.ringFraction(secondsLeft: 150, windowSeconds: 300), 0.5)
+        XCTAssertEqual(PairingCardRules.ringFraction(secondsLeft: 999, windowSeconds: 300), 1)
+        XCTAssertEqual(PairingCardRules.ringFraction(secondsLeft: 5, windowSeconds: 0), 0)
         XCTAssertTrue(PairingCardRules.isExpired(PairingCard(code: "1", hostName: "", expiresAt: now), now: now))
         XCTAssertFalse(PairingCardRules.isExpired(PairingCard(code: "1", hostName: "", expiresAt: now.addingTimeInterval(1)), now: now))
     }
 
-    func testTheCardIsCentredAndSizedForTheDisplay() {
-        for display in [CGSize(width: 1440, height: 900), CGSize(width: 1280, height: 800), CGSize(width: 2560, height: 1440), CGSize(width: 600, height: 400)] {
-            let f = PairingCardRules.cardFrame(display: display)
-            XCTAssertEqual(f.midX, display.width / 2, accuracy: 1, "\(display)")
-            XCTAssertEqual(f.midY, display.height / 2, accuracy: 1, "\(display)")
-            XCTAssertLessThanOrEqual(f.width, display.width - 24 * 2 + 0.5, "inside the display with a margin: \(display)")
-            XCTAssertGreaterThan(f.height, 0)
-        }
-        XCTAssertEqual(PairingCardRules.cardSize(display: CGSize(width: 1440, height: 900)).width, 432, "30 % of the width")
-        XCTAssertEqual(PairingCardRules.cardSize(display: CGSize(width: 800, height: 600)).width, 420, "never narrower than 420")
-        XCTAssertEqual(PairingCardRules.cardSize(display: CGSize(width: 5120, height: 2880)).width, 640, "never wider than 640")
+    func testAWrongCodeShakesOnceAndSaysHowManyTriesAreLeft() {
+        let c = PairingCardRules.apply(.wrongCode, triesLeft: 2, to: card())
+        XCTAssertEqual(c.triesLeft, 2)
+        XCTAssertEqual(c.shakes, 1)
+        XCTAssertEqual(c.phase, .waiting)
+        let d = PairingCardRules.apply(.wrongCode, triesLeft: 1, to: c)
+        XCTAssertEqual(d.shakes, 2, "one shake per wrong code")
+        XCTAssertEqual(d.triesLeft, 1)
     }
 
-    func testTheCodeIsTheLargestThingOnTheCard() {
-        for w in [420.0, 432, 640] {
-            XCTAssertGreaterThan(PairingCardRules.codeFontSize(cardWidth: w), PairingCardRules.titleFontSize(cardWidth: w) * 2)
-            XCTAssertGreaterThan(PairingCardRules.titleFontSize(cardWidth: w), PairingCardRules.smallFontSize(cardWidth: w))
-        }
+    func testPairedAndClosedEndTheCardAndLaterUpdatesAreIgnored() {
+        let paired = PairingCardRules.apply(.paired, triesLeft: nil, to: card { $0.triesLeft = 1 })
+        XCTAssertEqual(paired.phase, .paired)
+        XCTAssertNil(paired.triesLeft)
+        XCTAssertEqual(PairingCardRules.apply(.closed, triesLeft: nil, to: paired).phase, .paired)
+        XCTAssertEqual(PairingCardRules.apply(.closed, triesLeft: nil, to: card()).phase, .closed)
+        XCTAssertEqual(PairingCardRules.apply(.wrongCode, triesLeft: 0, to: card()).phase, .closed, "no tries left is the window closing")
+        XCTAssertEqual(PairingCardRules.linger(.paired), 1.5)
+        XCTAssertEqual(PairingCardRules.linger(.closed), 2)
+        XCTAssertNil(PairingCardRules.linger(.waiting))
+    }
+}
+
+final class HelperCardRulesTests: XCTestCase {
+    func testTheCardIsFourteenRadiusThirtyTwoPaddingAtMost420AndCentred() {
+        XCTAssertEqual(CardRules.cornerRadius, 14)
+        XCTAssertEqual(CardRules.padding, 32)
+        XCTAssertEqual(CardRules.iconSize, 20)
+        XCTAssertEqual(CardRules.width(display: CGSize(width: 2560, height: 1440)), 420)
+        XCTAssertEqual(CardRules.width(display: CGSize(width: 400, height: 700)), 352, "never closer than 24 to the edge")
+        let f = CardRules.frame(display: CGSize(width: 1440, height: 900), size: CGSize(width: 420, height: 260))
+        XCTAssertEqual(f.midX, 720, accuracy: 1)
+        XCTAssertEqual(f.midY, 450, accuracy: 1)
+    }
+
+    func testMotionIsFadeAndRiseFromNinetyEightAndFadesOnlyUnderReduceMotion() {
+        XCTAssertEqual(CardRules.Motion.enterDuration, 0.2)
+        XCTAssertEqual(CardRules.Motion.leaveDuration, 0.15)
+        XCTAssertEqual(CardRules.enterScale(reduceMotion: false), 0.98)
+        XCTAssertEqual(CardRules.enterScale(reduceMotion: true), 1)
+        XCTAssertFalse(CardRules.shakeOffsets(reduceMotion: false).isEmpty)
+        XCTAssertTrue(CardRules.shakeOffsets(reduceMotion: true).isEmpty, "no shake under Reduce Motion")
+        XCTAssertEqual(CardRules.shakeOffsets(reduceMotion: false).first, 0)
+        XCTAssertEqual(CardRules.shakeOffsets(reduceMotion: false).last, 0, "the shake settles where it began")
+    }
+
+    func testCardsOfTheSameKindUpdateInPlaceAndOthersCrossfade() {
+        let a = TesterCard.pairing(PairingCard(code: "1", hostName: "", expiresAt: .distantFuture))
+        var p = PairingCard(code: "1", hostName: "", expiresAt: .distantFuture); p.shakes = 3
+        XCTAssertEqual(a.kind, TesterCard.pairing(p).kind)
+        XCTAssertNotEqual(a.kind, TesterCard.calibrationDone.kind)
+        XCTAssertNotEqual(TesterCard.identify(IdentifyCard(deviceName: "x", testerLabel: "")).kind, a.kind)
+    }
+
+    func testIdentifyShowsTheCleanedNameForThreeSeconds() {
+        XCTAssertEqual(IdentifyRules.seconds, 3)
+        XCTAssertEqual(IdentifyRules.nameFontSize, 34)
+        XCTAssertEqual(IdentifyRules.card(deviceName: "Lab\n-04", testerLabel: " Tester 2 "), IdentifyCard(deviceName: "Lab-04", testerLabel: "Tester 2"))
+        XCTAssertEqual(IdentifyRules.card(deviceName: "  ", testerLabel: "").deviceName, "This device")
+        XCTAssertEqual(IdentifyRules.card(deviceName: String(repeating: "n", count: 200), testerLabel: "").deviceName.count, 60)
     }
 }
 
@@ -319,6 +382,7 @@ final class HelperGazeRulesTests: XCTestCase {
     private func sequence(_ n: Int = 3, dwell: Int = 1500) -> GazeSequence {
         GazeSequence(points: (0..<n).map { UnitPoint(x: Double($0) / 10, y: 0.5) }, dwellMs: dwell)!
     }
+    private let intro = Double(GazeRules.introMs) / 1000, lead = Double(GazeRules.leadInMs) / 1000
 
     func testThePointsAreCleanedAndTheDwellClamped() {
         let s = GazeSequence(points: [UnitPoint(x: -1, y: 2), UnitPoint(x: .nan, y: 0.5), UnitPoint(x: 0.3, y: 0.3)], dwellMs: 50)!
@@ -327,48 +391,103 @@ final class HelperGazeRulesTests: XCTestCase {
         XCTAssertEqual(GazeSequence(points: [UnitPoint(x: 0, y: 0)], dwellMs: 60_000)!.dwellMs, 5000)
         XCTAssertNil(GazeSequence(points: [], dwellMs: 1500))
         XCTAssertEqual(GazeSequence(points: (0..<40).map { _ in UnitPoint(x: 0.5, y: 0.5) }, dwellMs: 1500)!.points.count, 25)
-        XCTAssertEqual(sequence().totalMs, 800 + 3 * 1500)
+        XCTAssertEqual(sequence().totalMs, 3000 + 600 + 3 * 1500)
+    }
+
+    func testTheStandardPointsAreCentreCornersThenEdgeMiddlesInsetEightPercent() {
+        let p = GazeRules.standardPoints
+        XCTAssertEqual(p.count, 9)
+        XCTAssertEqual(p[0], UnitPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(Set(p[1...4].map { "\($0.x),\($0.y)" }), ["0.08,0.08", "0.92,0.08", "0.92,0.92", "0.08,0.92"])
+        XCTAssertEqual(Set(p[5...8].map { "\($0.x),\($0.y)" }), ["0.5,0.08", "0.92,0.5", "0.5,0.92", "0.08,0.5"])
+        XCTAssertEqual(p.count, Set(p.map { "\($0.x),\($0.y)" }).count)
+    }
+
+    func testTheIntroCountsThreeTwoOneForThreeSeconds() {
+        var t = GazeRunTracker(id: "g", sequence: sequence(), startedAt: 100)
+        XCTAssertEqual(t.advance(now: 100.0), .intro(secondsLeft: 3))
+        XCTAssertEqual(t.advance(now: 100.9), .intro(secondsLeft: 3))
+        XCTAssertEqual(t.advance(now: 101.1), .intro(secondsLeft: 2))
+        XCTAssertEqual(t.advance(now: 102.2), .intro(secondsLeft: 1))
+        XCTAssertEqual(t.advance(now: 102.99), .intro(secondsLeft: 1))
+        XCTAssertTrue(t.shown.isEmpty, "the intro is never a dot")
     }
 
     func testTheFirstDotIsUpDuringTheLeadInAndNotCounted() {
         var t = GazeRunTracker(id: "g", sequence: sequence(), startedAt: 100)
-        let d = t.advance(now: 100.4)
-        XCTAssertEqual(d, GazeDisplay(x: 0, y: 0.5, progress: 0, leadIn: true))
+        let f = t.advance(now: 100 + intro + 0.2)
+        XCTAssertEqual(f, .dot(GazeDisplay(x: 0, y: 0.5, progress: 0, leadIn: true, index: 0, total: 3)))
         XCTAssertTrue(t.shown.isEmpty)
     }
 
-    func testEachDotStartsWhereThePreviousEnds() {
+    func testEachDotStartsWhereThePreviousEndsAndGlidesInOverThreeHundredMs() {
         var t = GazeRunTracker(id: "g", sequence: sequence(), startedAt: 100)
-        _ = t.advance(now: 100.9)                 // dot 0 begins (800 ms lead-in has passed)
-        var d = t.advance(now: 101.65)
-        XCTAssertEqual(d?.leadIn, false)
-        XCTAssertEqual(d?.x, 0)
-        XCTAssertEqual(d!.progress, 0.5, accuracy: 0.1)
-        d = t.advance(now: 102.4)                 // dot 1 (800 + 1500 = 2300 ms)
-        XCTAssertEqual(d?.x, 0.1)
-        _ = t.advance(now: 103.9)                 // dot 2 (3800 ms)
-        XCTAssertNil(t.advance(now: 105.4))       // done at 5300 ms
+        let d0 = 100 + intro + lead                        // dot 0 begins
+        _ = t.advance(now: d0 + 0.01)
+        guard case .dot(let mid) = t.advance(now: d0 + 0.75) else { return XCTFail() }
+        XCTAssertFalse(mid.leadIn)
+        XCTAssertEqual(mid.index, 0)
+        XCTAssertEqual(mid.progress, 0.5, accuracy: 0.01, "the centre has shrunk half way")
+        // Dot 1 begins at d0 + 1.5: at its first instant the dot has not left dot 0, 150 ms in it is half way, after 300 ms it is there.
+        guard case .dot(let start) = t.advance(now: d0 + 1.5) else { return XCTFail() }
+        XCTAssertEqual(start.x, 0, accuracy: 1e-9)
+        guard case .dot(let half) = t.advance(now: d0 + 1.5 + 0.15) else { return XCTFail() }
+        XCTAssertEqual(half.x, 0.05, accuracy: 0.001, "ease in and out is half way at half the time")
+        guard case .dot(let arrived) = t.advance(now: d0 + 1.5 + 0.31) else { return XCTFail() }
+        XCTAssertEqual(arrived.x, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(arrived.index, 1)
+        _ = t.advance(now: d0 + 3.05)                       // dot 2
+        XCTAssertEqual(t.advance(now: d0 + 4.6), .over)
         XCTAssertTrue(t.finished)
         let shown = t.shown
         XCTAssertEqual(shown.count, 3)
-        XCTAssertEqual(shown[0].start, 100.9, accuracy: 1e-9)
+        XCTAssertEqual(shown[0].start, d0 + 0.01, accuracy: 1e-9)
         XCTAssertEqual(shown[0].end, shown[1].start, accuracy: 1e-9)
-        XCTAssertEqual(shown[2].end, 105.4, accuracy: 1e-9)
+        XCTAssertEqual(shown[2].end, d0 + 4.6, accuracy: 1e-9)
         XCTAssertTrue(t.completed)
+    }
+
+    func testTheGlideIsEasedAndNeverAJump() {
+        XCTAssertEqual(GazeRules.easeInOut(0), 0)
+        XCTAssertEqual(GazeRules.easeInOut(1), 1)
+        XCTAssertEqual(GazeRules.easeInOut(0.5), 0.5, accuracy: 1e-9)
+        XCTAssertLessThan(GazeRules.easeInOut(0.1), 0.1, "slow to start")
+        XCTAssertGreaterThan(GazeRules.easeInOut(0.9), 0.9, "slow to land")
+        let a = UnitPoint(x: 0, y: 0), b = UnitPoint(x: 1, y: 1)
+        var last = 0.0
+        for ms in stride(from: 0, through: 300, by: 20) {
+            let x = GazeRules.position(from: a, to: b, intoDotMs: ms).x
+            XCTAssertGreaterThanOrEqual(x, last)
+            XCTAssertLessThan(x - last, 0.2, "no jump between 20 ms steps")
+            last = x
+        }
+        XCTAssertEqual(GazeRules.position(from: a, to: b, intoDotMs: 900), b)
+        XCTAssertEqual(GazeRules.position(from: nil, to: b, intoDotMs: 0), b, "the first dot appears in place")
     }
 
     func testACutRunKeepsOnlyTheDotsItShowedAndIsNotCompleted() {
         var t = GazeRunTracker(id: "g", sequence: sequence(), startedAt: 0)
-        _ = t.advance(now: 0.9)
-        _ = t.advance(now: 2.4)                   // dot 1 is up
-        t.cut(now: 2.6)
+        let d0 = intro + lead
+        _ = t.advance(now: d0 + 0.1)
+        _ = t.advance(now: d0 + 1.6)              // dot 1 is up
+        t.cut(now: d0 + 1.8)
         XCTAssertEqual(t.shown.count, 2)
-        XCTAssertEqual(t.shown[1].end, 2.6, accuracy: 1e-9)
+        XCTAssertEqual(t.shown[1].end, d0 + 1.8, accuracy: 1e-9)
         XCTAssertFalse(t.completed)
     }
 
-    func testTheDotRadiusIsBigAndScalesWithTheDisplay() {
-        XCTAssertEqual(GazeRules.dotRadius(displayWidth: 1000), 22)
-        XCTAssertEqual(GazeRules.dotRadius(displayWidth: 3000), 36)
+    func testTheDotLooksAsSpecified() {
+        XCTAssertEqual(GazeRules.Dot.diameter, 28)
+        XCTAssertEqual(GazeRules.Dot.ringWidth, 3)
+        XCTAssertEqual(GazeRules.Dot.deep, 0x00401C)
+        XCTAssertEqual(GazeRules.dimAlpha, 0.7)
+        XCTAssertEqual(GazeRules.centreDiameter(progress: 0), 10)
+        XCTAssertEqual(GazeRules.centreDiameter(progress: 1), 3)
+        XCTAssertLessThan(GazeRules.centreDiameter(progress: 0.6), GazeRules.centreDiameter(progress: 0.3), "the centre shrinks as the dwell goes")
+        XCTAssertEqual(GazeRules.counterLine(index: 3, total: 9, canSkip: false), "4 of 9")
+        XCTAssertEqual(GazeRules.counterLine(index: 3, total: 9, canSkip: true), "4 of 9 \u{00B7} Esc to skip")
+        XCTAssertEqual(GazeRules.doneLine, "Thanks, all done.")
+        XCTAssertEqual(GazeRules.doneCardMs, 1200)
+        XCTAssertEqual(GazeRules.dimMs, 200)
     }
 }

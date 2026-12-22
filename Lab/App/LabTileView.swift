@@ -1,197 +1,313 @@
 //
 //  LabTileView.swift
 //
-//  One device in the control room (docs/specs/lab.md R24): the tester's screen with their camera in a corner, and under
-//  it the controls for that device: audio level and mute, talk (hold to talk), pen tools, take control.
-//  The same view is the grid tile and the focused (full size) view; `focused` only changes sizes and which hints show.
+//  One tester in the control room (docs/specs/lab-ux.md, "A tile"; DESIGN.md "Panel composition"). A tile is ONE column:
+//  header (status dot, tester label, device name, speaking bars), the picture (the screen with the camera inset on it),
+//  and under the picture the controls drawn Zoom-style (glyph over an 11 pt caption). The picture keeps its screen's aspect;
+//  the column is exactly as wide as the picture. A problem covers the picture in amber with what to do; take control draws a
+//  green ring and a banner; calibration dims the picture with its progress. `LabGridRules.place` gives the sizes.
 //
-//  Look: DESIGN.md. System fonts, the 4-point scale, `sm` 6 and `md` 10 radii, Greenroom's glass for the floating pen
-//  bar (`AnnotationToolbarView` draws its own), `Brand.green` for the level and the active states, never a hardcoded green.
-//
+import AppKit
 import SwiftUI
 
 struct LabTileView: View {
     @ObservedObject var tile: LabTile
     @ObservedObject var model: LabControlRoomModel
+    /// The column's size: the picture's width, and header + picture + controls tall.
+    let placement: LabGridRules.Placement
     let focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dragOffset: CGSize = .zero
+
+    private var picture: CGSize { placement.picture.size }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            picture
-            controls
+            header.frame(width: picture.width, height: LabGridRules.headerHeight)
+            pictureView.frame(width: picture.width, height: picture.height)
+            controls.frame(width: picture.width, height: LabGridRules.controlsHeight)
+            caption.frame(width: picture.width, height: LabGridRules.captionHeight, alignment: .top)
         }
-        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(width: picture.width)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(tile.label), \(tile.device.name)")
     }
 
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Text(tile.device.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-            LabLinkChip(link: tile.link)
-            if tile.talking {
-                Label("Talking", systemImage: "mic.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.text)
-            }
-            if tile.inControl {
-                Label("In control", systemImage: "cursorarrow.click").font(.system(size: 11, weight: .semibold)).foregroundStyle(.primary)
-            } else if tile.controlPending {
-                Label("Asking\u{2026}", systemImage: "cursorarrow.click").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            }
+        let dot = LabTileStateRules.dot(link: tile.link, problem: tile.problem)
+        return HStack(spacing: 7) {
+            LabStatusDot(kind: dot == .connected ? .connected : dot == .waiting ? .ready : .problem, size: 7)
+                .accessibilityHidden(true)
+            Text(tile.label).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            Text(tile.device.name).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            LabSpeakingBars(speaking: tile.speaking, reduceMotion: reduceMotion)
             Spacer(minLength: 4)
+            if tile.talking { badge("mic.fill", "Talking") }
+            if tile.inControl { badge("cursorarrow.click", "In control") }
+            else if tile.controlPending { badge("cursorarrow.click", "Asking\u{2026}") }
             Button { model.focused = focused ? nil : tile.id } label: {
-                Image(systemName: focused ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 12))
+                Image(systemName: focused ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11))
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
-            .help(focused ? "Back to all devices" : "Show \(tile.device.name) full size")
-            .accessibilityLabel(focused ? "Back to all devices" : "Show \(tile.device.name) full size")
+            .help(focused ? "Back to all testers (Esc)" : "Show \(tile.label) full size")
+            .accessibilityLabel(focused ? "Back to all testers" : "Show \(tile.label) full size")
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityValue(LabTileStateRules.dotWords(dot) + (tile.speaking ? ", speaking" : ""))
+    }
+
+    private func badge(_ symbol: String, _ text: String) -> some View {
+        Label(text, systemImage: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.text)
     }
 
     // MARK: Picture
 
-    private var picture: some View {
-        GeometryReader { proxy in
-            let screen = LabGeometryRules.fit(aspect: tile.screenAspect, in: proxy.size)
-            let reference = LabMarkRules.referenceSize(aspect: tile.screenAspect)
-            ZStack(alignment: .topLeading) {
-                Color.black
-                if tile.hasScreen {
-                    LabPictureView(port: tile.screenPort)
-                        .frame(width: screen.width, height: screen.height)
-                        .offset(x: screen.minX, y: screen.minY)
-                    if tile.hasCamera {
-                        let cam = LabGeometryRules.cameraRect(in: screen, cameraAspect: tile.cameraAspect)
-                        LabPictureView(port: tile.cameraPort, gravity: .resizeAspectFill)
-                            .frame(width: cam.width, height: cam.height)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.7), lineWidth: 1))
-                            .offset(x: cam.minX, y: cam.minY)
-                            .allowsHitTesting(false)
-                    }
-                    PenLayer(tile: tile, annotation: tile.annotation, reference: reference)
-                        .frame(width: screen.width, height: screen.height)
-                        .offset(x: screen.minX, y: screen.minY)
-                    if tile.inControl {
-                        LabControlCapture(tile: tile, model: model)
-                            .frame(width: screen.width, height: screen.height)
-                            .offset(x: screen.minX, y: screen.minY)
-                        Rectangle().strokeBorder(Brand.green, lineWidth: 3)
-                            .frame(width: screen.width, height: screen.height)
-                            .offset(x: screen.minX, y: screen.minY)
-                            .allowsHitTesting(false)
-                    } else if !tile.drawing {
-                        // A click on the picture focuses the tile, unless it is already focused.
-                        Color.clear.contentShape(Rectangle())
-                            .onTapGesture { if !focused { model.focused = tile.id } }
-                    }
-                    if tile.inControl {
-                        Label("You are controlling \(tile.device.name). Esc gives it back.", systemImage: "cursorarrow.click")
-                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(Capsule().fill(Brand.buttonFill))
-                            .frame(maxWidth: .infinity, alignment: .bottom).frame(maxHeight: .infinity, alignment: .bottom)
-                            .padding(.bottom, 8)
-                            .allowsHitTesting(false)
-                    }
-                    if tile.drawing {
-                        AnnotationToolbarView(model: tile.annotation,
-                                              onWhiteboard: { tile.annotation.say("The whiteboard is Greenroom\u{2019}s; in the lab you draw over the tester\u{2019}s own screen.") },
-                                              onDone: { model.finishDrawing(on: tile) })
-                            .tint(Brand.green)
-                            .scaleEffect(min(1, proxy.size.width / 580), anchor: .top)
-                            .frame(maxWidth: .infinity, alignment: .top)
-                            .padding(.top, 4)
-                    }
-                } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: tile.link == .connected ? "display" : "display.trianglebadge.exclamationmark")
-                            .font(.system(size: 22)).foregroundStyle(.secondary)
-                        Text(tile.problem ?? placeholder).font(.callout).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center).padding(.horizontal, 16)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var pictureView: some View {
+        let overlay = LabTileStateRules.overlay(link: tile.link, hasScreen: tile.hasScreen, problem: tile.problem,
+                                                takeRunning: model.state.isRunning, wasConnected: tile.wasConnected)
+        let reference = LabMarkRules.referenceSize(aspect: tile.screenAspect)
+        let rect = CGRect(origin: .zero, size: picture)
+        return ZStack(alignment: .topLeading) {
+            Color.black
+            if tile.hasScreen || tile.stillImage != nil {
+                screen.frame(width: picture.width, height: picture.height)
+                camera(in: rect)
+                PenLayer(tile: tile, annotation: tile.annotation, reference: reference).frame(width: picture.width, height: picture.height)
+                if tile.inControl {
+                    LabControlCapture(tile: tile, model: model).frame(width: picture.width, height: picture.height)
+                    Rectangle().strokeBorder(Brand.green, lineWidth: 3).allowsHitTesting(false)
+                } else if !tile.drawing && !focused {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { model.focused = tile.id }
                 }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            if let overlay { problemView(overlay) }
+            gazeOverlay
+            if tile.inControl { banner }
+            if tile.drawing { drawBar }
         }
-        .aspectRatio(focused ? nil : 16.0 / 9.0, contentMode: .fit)
-        .frame(minHeight: focused ? 240 : nil)
+        .frame(width: picture.width, height: picture.height)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: tile.inControl)
     }
 
-    private var placeholder: String {
-        switch tile.link {
-        case .connected: return "Waiting for the screen\u{2026}"
-        case .ready: return "Paired and found, but not connected."
-        case .notConnected: return "Not found on the network."
+    @ViewBuilder private var screen: some View {
+        if let image = tile.stillImage {
+            Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
+        } else {
+            LabPictureView(port: tile.screenPort)
         }
+    }
+
+    @ViewBuilder private func camera(in picture: CGRect) -> some View {
+        if (tile.hasCamera || tile.stillCamera != nil) && !tile.cameraHidden {
+            let r = LabCameraInsetRules.rect(in: picture, cameraAspect: tile.cameraAspect, corner: tile.cameraCorner)
+            Group {
+                if let image = tile.stillCamera { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill) }
+                else { LabPictureView(port: tile.cameraPort, gravity: .resizeAspectFill) }
+            }
+            .frame(width: r.width, height: r.height)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.75), lineWidth: 1))
+            .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
+            .offset(x: r.minX + dragOffset.width, y: r.minY + dragOffset.height)
+            .gesture(DragGesture()
+                .onChanged { dragOffset = $0.translation }
+                .onEnded { value in
+                    let end = CGPoint(x: r.midX + value.translation.width, y: r.midY + value.translation.height)
+                    dragOffset = .zero
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                        tile.cameraCorner = LabCameraInsetRules.nearestCorner(to: end, in: picture)
+                    }
+                })
+            .onTapGesture(count: 2) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { tile.cameraHidden = true } }
+            .help("Drag to a corner. Double-click to hide.")
+            .accessibilityLabel("\(tile.label)\u{2019}s camera")
+            .accessibilityHint("Drag to move it to another corner. Double-click to hide it.")
+        }
+    }
+
+    private func problemView(_ o: LabTileStateRules.Overlay) -> some View {
+        ZStack {
+            if o.dimsPicture { Color.black.opacity(0.6) }
+            VStack(spacing: 6) {
+                Image(systemName: o.symbol).font(.system(size: 20)).foregroundStyle(o.isAmber ? Color.labAmber : Color.white.opacity(0.7))
+                Text(o.text).font(.system(size: 12.5)).multilineTextAlignment(.center)
+                    .foregroundStyle(o.isAmber ? Color(nsColor: NSColor(srgbRed: 0xF0 / 255, green: 0xB2 / 255, blue: 0x4A / 255, alpha: 1)) : Color.white.opacity(0.75))
+                    .padding(.horizontal, 18)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder private var gazeOverlay: some View {
+        if case let .calibrating(step, total) = tile.gaze {
+            ZStack {
+                Color.black.opacity(0.55)
+                VStack(spacing: 6) {
+                    ProgressView(value: Double(step), total: Double(total)).progressViewStyle(.linear).frame(width: 140).tint(.white)
+                    Text(LabGazeTileRules.progressWords(step: step, total: total)).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var banner: some View {
+        Label("You are controlling \(tile.label)\u{2019}s screen. Esc gives it back.", systemImage: "cursorarrow.click")
+            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Capsule().fill(Brand.buttonFill))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
+            .allowsHitTesting(false)
+    }
+
+    private var drawBar: some View {
+        AnnotationToolbarView(model: tile.annotation,
+                              onWhiteboard: { tile.annotation.say("The whiteboard is Greenroom\u{2019}s; in the lab you draw over the tester\u{2019}s own screen.") },
+                              onDone: { model.closeDrawing(on: tile) })
+            .tint(Brand.green)
+            .scaleEffect(min(1, picture.width / 580), anchor: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, 6)
     }
 
     // MARK: Controls
 
     private var controls: some View {
-        HStack(spacing: 8) {
-            Button { model.setMuted(!tile.muted, on: tile) } label: {
-                Image(systemName: tile.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18)
+        HStack(spacing: 4) {
+            LabControlCell(symbol: tile.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", caption: tile.muted ? "Muted" : "Listen",
+                           on: !tile.muted, reason: model.reason(.listen, for: tile),
+                           help: tile.muted ? "Listen to \(tile.label) (M)" : "Mute \(tile.label) in this room. It is still recorded. (M)",
+                           hint: "Turns \(tile.label)\u{2019}s sound on or off in this room") {
+                model.setMuted(!tile.muted, on: tile)
             }
-            .buttonStyle(.plain).foregroundStyle(tile.muted ? .secondary : Brand.text)
-            .help(tile.muted ? "Listen to \(tile.device.name)" : "Mute \(tile.device.name) in this room (it is still recorded)")
-            .accessibilityLabel(tile.muted ? "Listen to \(tile.device.name)" : "Mute \(tile.device.name)")
-            LevelMeter(level: tile.level).frame(width: focused ? 120 : 64, height: 6)
-
-            Spacer(minLength: 4)
-
-            talkButton
-            toggle("pencil.tip.crop.circle", on: tile.drawing, help: "Draw on \(tile.device.name)\u{2019}s screen",
-                   reason: tile.hasScreen ? nil : "There is no picture to draw on yet.") {
+            talkCell
+            LabControlCell(symbol: "pencil.tip.crop.circle", caption: "Draw", on: tile.drawing, reason: model.reason(.draw, for: tile),
+                           help: "Draw on \(tile.label)\u{2019}s screen (D)", hint: "Opens the pen tools over this screen") {
                 model.setDrawing(!tile.drawing, on: tile)
             }
-            toggle("scope", on: tile.calibratingGaze, help: "Calibrate gaze on \(tile.device.name) (Experimental)",
-                   reason: model.gazeBlockReason(for: tile)) {
-                model.calibrateGaze(on: tile)
+            LabControlCell(symbol: "cursorarrow.click", caption: tile.inControl ? "Release" : "Control", on: tile.inControl || tile.controlPending,
+                           reason: model.reason(.control, for: tile),
+                           help: tile.inControl ? "Give control back" : "Take control of \(tile.label)\u{2019}s computer (\u{21E7}\u{2318}C)",
+                           hint: "Lets you use \(tile.label)\u{2019}s mouse and keyboard") {
+                model.toggleControl(on: tile)
             }
-            toggle("cursorarrow.click", on: tile.inControl || tile.controlPending, help: tile.inControl ? "Give control back" : "Take control of \(tile.device.name)",
-                   reason: tile.isConnected ? (tile.hasScreen ? nil : "There is no picture to control yet.") : "\(tile.device.name) is not connected.") {
-                model.setControl(!(tile.inControl || tile.controlPending), on: tile)
-            }
+            moreMenu
         }
-        .font(.system(size: 13))
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
     }
 
-    private var talkButton: some View {
-        let reason: String? = tile.isConnected ? nil : "\(tile.device.name) is not connected."
-        return Label("Talk", systemImage: "mic.fill")
-            .font(.system(size: 12, weight: .semibold))
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .foregroundStyle(tile.talking ? Color.white : Color.primary)
-            .background(Capsule().fill(tile.talking ? Brand.buttonFill : Color.primary.opacity(0.08)))
-            .contentShape(Capsule())
+    private var talkCell: some View {
+        let reason = model.reason(.talkFocused, for: tile)
+        return LabControlCell(symbol: "mic.fill", caption: "Talk", on: tile.talking, reason: reason,
+                              help: "Hold to talk to \(tile.label)" + (focused ? " (Space)" : ""),
+                              hint: "Press and hold to speak to \(tile.label)", action: nil)
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in if reason == nil { model.beginTalk(to: tile.id) } }
                 .onEnded { _ in model.endTalk() })
-            .opacity(reason == nil ? 1 : 0.45)
-            .help(reason ?? "Hold to talk to \(tile.device.name)")
-            .accessibilityLabel("Hold to talk to \(tile.device.name)")
-            .accessibilityAddTraits(.isButton)
     }
 
-    private func toggle(_ symbol: String, on: Bool, help: String, reason: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(on ? Color.white : Color.primary)
-                .frame(width: 28, height: 24)
-                .background(Capsule().fill(on ? Brand.buttonFill : Color.primary.opacity(0.08)))
+    private var moreMenu: some View {
+        let gaze = model.gazeBlockReason(for: tile)
+        return Menu {
+            Button { model.calibrateGaze(on: tile) } label: { Text("Calibrate Gaze (Experimental)") }
+                .disabled(gaze != nil).help(gaze ?? "Nine dots on this screen; the camera becomes a gaze heatmap later")
+            Button("Identify") { model.identify(tile) }
+            Button(tile.cameraHidden ? "Show Camera" : "Hide Camera") { model.toggleCameraHidden(on: tile) }
+                .disabled(!(tile.hasCamera || tile.stillCamera != nil))
+            Divider()
+            Text(tile.device.name)
+        } label: {
+            LabControlGlyph(symbol: "ellipsis.circle", caption: "More", on: false)
         }
-        .buttonStyle(.plain)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help("More: calibrate gaze, identify, hide camera")
+        .accessibilityLabel("More for \(tile.label)")
+    }
+
+    // MARK: Caption under the controls
+
+    @ViewBuilder private var caption: some View {
+        if model.hasMarks(tile) {
+            HStack(spacing: 6) {
+                Text("Marks are on \(tile.label)\u{2019}s screen").font(.system(size: 11)).foregroundStyle(.secondary)
+                Button("Clear") { model.clearMarks(on: tile) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.link)
+            }
+        } else if let c = LabGazeTileRules.caption(tile.gaze, label: tile.label) {
+            Text(c.text).font(.system(size: 11)).foregroundStyle(c.isAmber ? Color.labAmberText : Color.secondary).lineLimit(1)
+        }
+    }
+}
+
+/// Glyph over a caption: DESIGN.md's control cell (caption + 10 pt each side, 60 pt at least).
+struct LabControlGlyph: View {
+    let symbol: String
+    let caption: String
+    let on: Bool
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .regular)).frame(height: 22)
+                .foregroundStyle(on ? Brand.text : Color.primary)
+            Text(caption).font(.system(size: 11)).foregroundStyle(on ? Brand.text : Color.secondary).lineLimit(1).fixedSize()
+        }
+        .padding(.horizontal, 10).frame(minWidth: 60).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Color.primary.opacity(0.08) : .clear))
+        .contentShape(Rectangle())
+    }
+}
+
+/// One control: the cell as a button that says why it is faded. `action` nil: the caller attaches its own gesture (hold to talk).
+struct LabControlCell: View {
+    let symbol: String
+    let caption: String
+    let on: Bool
+    let reason: String?
+    let help: String
+    let hint: String
+    var action: (() -> Void)?
+
+    var body: some View {
+        Group {
+            if let action {
+                Button(action: action) { LabControlGlyph(symbol: symbol, caption: caption, on: on) }.buttonStyle(.plain)
+            } else {
+                LabControlGlyph(symbol: symbol, caption: caption, on: on)
+            }
+        }
         .unavailable(because: reason)
-        .help(help)
-        .accessibilityLabel(help)
+        .help(reason ?? help)
+        .accessibilityLabel(help.replacingOccurrences(of: #" \(.*\)$"#, with: "", options: .regularExpression))
+        .accessibilityHint(hint)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+struct LabSpeakingBars: View {
+    let speaking: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        if speaking {
+          TimelineView(.periodic(from: .now, by: 0.18)) { context in
+            let phase = speaking && !reduceMotion ? Int(context.date.timeIntervalSinceReferenceDate / 0.18) : 0
+            let heights = LabTileSpeechRules.barHeights(speaking: speaking, phase: phase)
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(0..<3, id: \.self) { i in
+                    Capsule().fill(speaking ? Brand.green : Color.secondary.opacity(0.35)).frame(width: 2.5, height: heights[i])
+                }
+            }
+            .frame(width: 12, height: 14)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: phase)
+          }
+          .accessibilityHidden(true)
+        }
     }
 }
 
@@ -203,21 +319,6 @@ private struct PenLayer: View {
 
     var body: some View {
         let live = tile.drawing && annotation.tool != .pointer
-        // Marks stay visible after drawing is paused or closed (until Done), so the canvas is always there.
-        LabAnnotationCanvas(tile: tile, reference: reference, active: live)
-            .allowsHitTesting(live)
-    }
-}
-
-struct LevelMeter: View {
-    let level: Double
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.12))
-                Capsule().fill(Brand.green).frame(width: max(0, g.size.width * level))
-            }
-        }
-        .accessibilityElement().accessibilityLabel("Level").accessibilityValue("\(Int(level * 100)) percent")
+        LabAnnotationCanvas(tile: tile, reference: reference, active: live).allowsHitTesting(live)
     }
 }

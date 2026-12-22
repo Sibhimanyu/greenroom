@@ -55,6 +55,8 @@ struct LabEventPayload: Codable, Equatable {
     // task.*
     var taskID: String?
     var title: String?
+    /// task.end: "done", "failed" or "skipped" (absent in a take from before outcomes: done).
+    var outcome: String?
     // note: the text lives in notes.jsonl.
     var noteID: String?
     // device.lost, device.connected
@@ -116,14 +118,16 @@ enum LabEventRules {
     /// Talk-back to every device at once.
     static let allTarget = "all"
 
-    static func task(_ start: Bool, task: LabTask, at ms: Int) -> LabEvent {
+    static func task(_ start: Bool, task: LabTask, at ms: Int, outcome: LabTaskOutcome? = nil) -> LabEvent {
         var p = LabEventPayload(); p.taskID = task.id; p.title = task.title
+        if !start, let outcome { p.outcome = outcome.rawValue }
         return make(start ? .taskStart : .taskEnd, at: ms, payload: p)
     }
 
-    static func note(id: String, at ms: Int) -> LabEvent {
+    /// `device` is the tester the note was tagged to (`LabNoteTagRules`), nil for a note about the whole session.
+    static func note(id: String, at ms: Int, device: String? = nil) -> LabEvent {
         var p = LabEventPayload(); p.noteID = id
-        return make(.note, at: ms, payload: p)
+        return make(.note, at: ms, device: device, payload: p)
     }
 
     static func device(connected: Bool, reason: String?, at ms: Int, device: String) -> LabEvent {

@@ -129,9 +129,30 @@ pub enum ToHelper {
     /// code, and a countdown to `expires_at` (Unix seconds). The code reaches only this screen, never the host.
     #[serde(rename = "pairing.show")]
     PairingShow { code: String, host_name: String, expires_at: u64 },
-    /// Take the pairing card down (paired, three wrong tries, expired, cancelled).
+    /// Take the pairing card down at once (a new window replaced it, or the link closed). The ordinary endings are
+    /// `pairing.update`, which the card shows for a moment before it leaves.
     #[serde(rename = "pairing.hide")]
     PairingHide {},
+    /// What happened to the open window: a wrong code (with the tries left), the pairing succeeded, or the window closed
+    /// (tries used up, timed out or cancelled).
+    #[serde(rename = "pairing.update")]
+    PairingUpdate {
+        state: PairingState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tries_left: Option<u32>,
+    },
+    /// Show the identify card: this device's name and the tester's label, for 3 seconds.
+    #[serde(rename = "identify")]
+    Identify { device_name: String, tester_label: String },
+}
+
+/// The outcome the pairing card shows (`pairing.update.state`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PairingState {
+    WrongCode,
+    Paired,
+    Closed,
 }
 
 /// Helper to service.
@@ -235,6 +256,16 @@ mod tests {
         let m = Message::MarkClear {};
         let j = ToHelper::Forward { message: m.clone() }.to_json();
         assert_eq!(j, r#"{"type":"forward","message":{"type":"mark.clear"}}"#);
+    }
+
+    #[test]
+    fn pairing_update_and_identify_have_the_documented_shape() {
+        let w = ToHelper::PairingUpdate { state: PairingState::WrongCode, tries_left: Some(2) };
+        assert_eq!(w.to_json(), r#"{"type":"pairing.update","state":"wrong_code","tries_left":2}"#);
+        assert_eq!(ToHelper::PairingUpdate { state: PairingState::Paired, tries_left: None }.to_json(), r#"{"type":"pairing.update","state":"paired"}"#);
+        assert_eq!(ToHelper::PairingUpdate { state: PairingState::Closed, tries_left: None }.to_json(), r#"{"type":"pairing.update","state":"closed"}"#);
+        let i = ToHelper::Identify { device_name: "Lab-04".into(), tester_label: "Tester 2".into() };
+        assert_eq!(i.to_json(), r#"{"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}"#);
     }
 
     #[test]

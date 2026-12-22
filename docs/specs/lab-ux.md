@@ -183,17 +183,19 @@ All of these are in the menu bar under **Session**, with their states.
 
 These need the owner's approval before they become DESIGN.md rules. Until then they live only in Lab:
 
-- **Heatmap colour ramp:** a transparent-to-warm ramp (amber to red, never green, so it can't be read as "local"), drawn at 60% over the picture. There is no data ramp in DESIGN.md today.
+- **Heatmap colour ramp:** transparent, then violet (#5B2A86), rose (#D6457A), coral (#FF8C5A), cream (#FFE2B2), no green and no amber (green reads as "local", amber as a warning), drawn over the picture. `LabHeatmapRules.stops` is the source. There is no data ramp in DESIGN.md today.
 - **The tester-screen card and the calibration dot** as a separate small surface family, beside the island and the floating pills.
 - **Digit boxes** for code entry.
 
 ## Build order
 
-1. **UX1: Structure and look.** The sidebar, toolbar, Devices with Nearby, the setup guide, the pairing sheet with digit boxes and its states, New Session, and Sessions as a browse grid.
-2. **UX2: The control room.** Toolbar status, the task strip, the grid and tiles, focus with the inspector, notes, the shortcuts and the Session menu.
-3. **UX3: The session page.** Player, segmented testers, timeline lanes, the inspector tabs and the Heatmaps tab.
-4. **UX4: The tester's screen.** The shared card, pairing card states, calibration (intro, dim, dots, done, skip), the Identify card. This adds the messages it needs to `PROTOCOL.md` (pairing outcome to the helper, `identify`).
-5. **UX5: Polish.** Motion, Reduce Motion, VoiceOver labels and hints on every control, dark and light appearance, and an off-screen render of each page and each tester card to PNG for review (the Screenroom and Webcam render scripts are the pattern).
+1. **UX1: Structure and look (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys).** The sidebar, toolbar, Devices with Nearby, the setup guide, the pairing sheet with digit boxes and its states, New Session, and Sessions as a browse grid.
+2. **UX2: The control room (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys).** Toolbar status, the task strip, the grid and tiles, focus with the inspector, notes, the shortcuts and the Session menu.
+3. **UX3: The session page (built 2026-12-22; renders in `.context/lab-ux-renders/`; untested on a live Mac: real window chrome, sidebar selection, drag, hold keys); the Transcript tab lists when each side spoke, because words are not transcribed.** Player, segmented testers, timeline lanes, the inspector tabs and the Heatmaps tab.
+4. **UX4: The tester's screen (built 2026-12-22, helper + Net; renders in `.context/lab-ux-renders/tester-*.png`; untested on a live Mac: real Liquid Glass, animations, capture exclusion, Esc tap).** The shared card, pairing card states, calibration (intro, dim, dots, done, skip), the Identify card. This adds the messages it needs to `PROTOCOL.md` (pairing outcome to the helper, `identify`).
+5. **UX5: Polish (host half built 2026-12-22: snappy 0.25 with Reduce Motion, VoiceOver labels and hints, light and dark renders via `.context/rr-lab/go.sh`).** Motion, Reduce Motion, VoiceOver labels and hints on every control, dark and light appearance, and an off-screen render of each page and each tester card to PNG for review (the Screenroom and Webcam render scripts are the pattern).
+
+UX4 notes: `pairing.update`, `identify` and `gaze.skipped` are in `PROTOCOL.md` (6.9, 6.10, 9). For the control room: send `LabGazePlan.points` and wait `LabGazePlan.timeoutSeconds()`; call `LabIdentifying.identify(testerLabel:)` (More ▸ Identify); set `LabGazeSkipReporting.onGazeSkipped` to show "<tester> skipped calibration" on the tile (all in `Lab/App/Net/LabTesterScreen.swift`). UX5 tester-card renders: `Lab/Agent/helper/.../grlab-helper --render-cards DIR`.
 
 ## Decisions (owner, 2026-12-22)
 

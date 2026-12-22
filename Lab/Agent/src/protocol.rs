@@ -301,6 +301,20 @@ pub enum Message {
     #[serde(rename = "gaze.calibrated")]
     GazeCalibrated { calibration_id: String, dots: Vec<GazeDot>, completed: bool },
 
+    /// Helper to agent to host: the tester pressed Esc during the calibration, so the run was skipped. Followed by a
+    /// `gaze.calibrated` with `completed: false`.
+    #[serde(rename = "gaze.skipped")]
+    GazeSkipped { calibration_id: String },
+
+    // ---- identify (PROTOCOL.md 6.10) ----
+    /// Host to agent: show this device's name (and the tester's label) on its screen for a few seconds, to tell which laptop is which.
+    /// Needs the session helper, not a session.
+    #[serde(rename = "identify")]
+    Identify {
+        #[serde(default)]
+        tester_label: String,
+    },
+
     #[serde(rename = "device.connected")]
     DeviceConnected {
         /// `screen`, `camera`, `mic`, `speaker`, `helper`.
@@ -473,6 +487,17 @@ mod tests {
         let ok = Message::MarkPoints { id: "a".into(), points: vec![Point { x: 1.0, y: 0.0 }] };
         assert!(ok.validate().is_ok());
         assert!(Message::ControlMove { x: -0.1, y: 0.5 }.validate().is_err());
+    }
+
+    #[test]
+    fn identify_and_gaze_skipped_have_the_documented_shape() {
+        let m = Message::Identify { tester_label: "Tester 2".into() };
+        assert_eq!(m.to_json(), r#"{"type":"identify","tester_label":"Tester 2"}"#);
+        assert_eq!(Message::from_json(r#"{"type":"identify"}"#).unwrap(), Message::Identify { tester_label: String::new() }, "the label is optional");
+        assert!(m.validate().is_ok());
+        let s = Message::GazeSkipped { calibration_id: "g1".into() };
+        assert_eq!(s.to_json(), r#"{"type":"gaze.skipped","calibration_id":"g1"}"#);
+        assert!(!m.is_helper_bound() && !s.is_helper_bound(), "identify goes to the helper in its own message, skipped only comes back");
     }
 
     #[test]

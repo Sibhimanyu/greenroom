@@ -23,6 +23,9 @@ enum LabTimelineRules {
     static func items(events: [LabEvent], notes: [ScreenroomNote], deviceNames: [String: String]) -> [LabTimelineItem] {
         var out: [LabTimelineItem] = []
         var lastGazeEnd: [String: Int] = [:]
+        // A note's tester (the `note` event's device) is where the note is shown; notes with none are about the session.
+        var noteDevice: [String: String] = [:]
+        for e in events where e.kind == .note { if let id = e.payload.noteID, let d = e.device { noteDevice[id] = d } }
         for e in events {
             if e.kind == .markBegin || e.kind == .note { continue }
             if e.kind == .gazeCalibration {
@@ -37,7 +40,7 @@ enum LabTimelineRules {
         }
         for n in notes {
             // The `note` event is skipped above; the note itself is the one line (and shows even if its event was lost).
-            out.append(LabTimelineItem(id: n.id.uuidString, ms: n.atMs, symbol: "note.text", text: n.text, device: nil, isNote: true))
+            out.append(LabTimelineItem(id: n.id.uuidString, ms: n.atMs, symbol: "note.text", text: n.text, device: noteDevice[n.id.uuidString], isNote: true))
         }
         return out.enumerated().sorted { $0.element.ms != $1.element.ms ? $0.element.ms < $1.element.ms : $0.offset < $1.offset }
             .map(\.element)
@@ -80,7 +83,9 @@ enum LabTimelineRules {
         case .controlEnd: return "Gave control of \(who) back"
         case .networkProfile: return "\(who): network changed (an older take)"
         case .taskStart: return "Task started: \(e.payload.title ?? e.payload.taskID ?? "")"
-        case .taskEnd: return "Task ended: \(e.payload.title ?? e.payload.taskID ?? "")"
+        case .taskEnd:
+            let outcome = e.payload.outcome.flatMap(LabTaskOutcome.init(rawValue:)).flatMap { $0 == .done ? nil : " (\($0.title))" } ?? ""
+            return "Task ended: \(e.payload.title ?? e.payload.taskID ?? "")" + outcome
         case .note: return "Note"
         case .deviceConnected: return "\(who) connected"
         case .deviceLost: return "\(who) lost" + (e.payload.reason.map { " (\($0))" } ?? "")

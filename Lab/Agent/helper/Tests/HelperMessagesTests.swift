@@ -111,3 +111,14 @@ extension Data {
         self = d
     }
 }
+
+final class HelperCardMessagesTests: XCTestCase {
+    func testPairingUpdateAndIdentifyHaveTheDocumentedShape() throws {
+        XCTAssertEqual(try HelperJSON.decode(ToHelper.self, from: #"{"type":"pairing.update","state":"wrong_code","tries_left":2}"#), .pairingUpdate(state: .wrongCode, triesLeft: 2))
+        XCTAssertEqual(try HelperJSON.decode(ToHelper.self, from: #"{"type":"pairing.update","state":"paired"}"#), .pairingUpdate(state: .paired, triesLeft: nil))
+        let closed = try JSONSerialization.jsonObject(with: Data(HelperJSON.encode(ToHelper.pairingUpdate(state: .closed, triesLeft: nil)).utf8)) as? NSDictionary
+        XCTAssertEqual(closed, ["type": "pairing.update", "state": "closed"], "no tries_left when there is none")
+        XCTAssertEqual(try HelperJSON.decode(ToHelper.self, from: #"{"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}"#), .identify(deviceName: "Lab-04", testerLabel: "Tester 2"))
+        XCTAssertEqual(try HelperJSON.decode(HostMessage.self, from: #"{"type":"gaze.skipped","calibration_id":"g1"}"#), .gazeSkipped(calibrationID: "g1"))
+    }
+}

@@ -91,6 +91,8 @@ enum HostMessage: Equatable {
     case gazeCalibrate(calibrationID: String, points: [UnitPoint], dwellMs: Int)
     /// The helper's answer: the dots it showed, and whether it got through all of them.
     case gazeCalibrated(calibrationID: String, dots: [HostGazeDot], completed: Bool)
+    /// The tester pressed Esc during the calibration. Relayed to the host, followed by a `gazeCalibrated` with `completed: false`.
+    case gazeSkipped(calibrationID: String)
     case other(type: String)
 }
 
@@ -149,6 +151,7 @@ extension HostMessage: Codable {
         case "gaze.calibrated":
             self = .gazeCalibrated(calibrationID: try c.decode(String.self, forKey: key("calibration_id")), dots: try c.decode([HostGazeDot].self, forKey: key("dots")),
                                    completed: try c.decode(Bool.self, forKey: key("completed")))
+        case "gaze.skipped": self = .gazeSkipped(calibrationID: try c.decode(String.self, forKey: key("calibration_id")))
         default: self = .other(type: type)
         }
     }
@@ -187,9 +190,17 @@ extension HostMessage: Codable {
             try put("type", "gaze.calibrate"); try put("calibration_id", id); try put("points", points); try put("dwell_ms", dwellMs)
         case let .gazeCalibrated(id, dots, completed):
             try put("type", "gaze.calibrated"); try put("calibration_id", id); try put("dots", dots); try put("completed", completed)
+        case let .gazeSkipped(id): try put("type", "gaze.skipped"); try put("calibration_id", id)
         case let .other(type): try put("type", type)
         }
     }
+}
+
+/// What the pairing card shows next (`pairing.update.state`).
+enum HelperPairingState: String, Codable, Equatable {
+    case wrongCode = "wrong_code"
+    case paired
+    case closed
 }
 
 /// Service to helper.
@@ -202,6 +213,10 @@ enum ToHelper: Equatable {
     /// Draw the pairing code on this screen (`expiresAt` in Unix seconds); take it down again with `pairingHide`.
     case pairingShow(code: String, hostName: String, expiresAt: UInt64)
     case pairingHide
+    /// What happened to the open window: a wrong code (with the tries left), paired, or closed.
+    case pairingUpdate(state: HelperPairingState, triesLeft: Int?)
+    /// Show this device's name and the tester's label for a few seconds.
+    case identify(deviceName: String, testerLabel: String)
 }
 
 extension ToHelper: Codable {
@@ -222,6 +237,10 @@ extension ToHelper: Codable {
             self = .pairingShow(code: try c.decode(String.self, forKey: key("code")), hostName: try c.decode(String.self, forKey: key("host_name")),
                                 expiresAt: try c.decode(UInt64.self, forKey: key("expires_at")))
         case "pairing.hide": self = .pairingHide
+        case "pairing.update":
+            self = .pairingUpdate(state: try c.decode(HelperPairingState.self, forKey: key("state")), triesLeft: try c.decodeIfPresent(Int.self, forKey: key("tries_left")))
+        case "identify":
+            self = .identify(deviceName: try c.decode(String.self, forKey: key("device_name")), testerLabel: try c.decodeIfPresent(String.self, forKey: key("tester_label")) ?? "")
         case let other:
             throw DecodingError.dataCorruptedError(forKey: key("type"), in: c, debugDescription: "unknown service message \(other)")
         }
@@ -241,6 +260,11 @@ extension ToHelper: Codable {
         case let .pairingShow(code, hostName, expiresAt):
             try put("type", "pairing.show"); try put("code", code); try put("host_name", hostName); try put("expires_at", expiresAt)
         case .pairingHide: try put("type", "pairing.hide")
+        case let .pairingUpdate(state, triesLeft):
+            try put("type", "pairing.update"); try put("state", state)
+            if let triesLeft { try put("tries_left", triesLeft) }
+        case let .identify(deviceName, testerLabel):
+            try put("type", "identify"); try put("device_name", deviceName); try put("tester_label", testerLabel)
         }
     }
 }

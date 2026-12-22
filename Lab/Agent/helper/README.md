@@ -11,7 +11,7 @@ marks and the pairing code on a click-through overlay, logs the tester's clicks 
 control room's voice (talk-back).
 
 ```
-Lab/Agent/helper/build.sh          # pairing-ffi, xcodegen, build, 54 tests, then tests/swift_helper.rs against the real agent
+Lab/Agent/helper/build.sh          # pairing-ffi, xcodegen, build, 89 tests, then tests/swift_helper.rs against the real agent
 GreenroomLabHelper --socket PATH [--selftest]     # --selftest: synthetic devices, no GUI; prints "SELFTEST {json}" lines
 ```
 
@@ -47,15 +47,25 @@ that is needed is rewritten here with a header comment naming the original.
 Sources/main.swift                 options, runner (connect / reconnect), NSApplication or --selftest
 Sources/HelperController.swift     the brain: protocol in, capture/encode/overlay/input/speaker out
 Sources/IPC/                       HelperMessages (JSON twin of helper_ipc.rs), HelperFraming, HelperLink (POSIX socket client)
-Sources/Rules/                     pure: pairing card (words, grouping, countdown, layout), marks board and mapping, input and key rules, clock, media (avcC, 20 ms blocker, size fit), audio route
+Sources/Rules/                     pure: card, identify and calibration rules (HelperCardRules, HelperGazeRules timeline), pairing card (words, grouping, countdown, layout), marks board and mapping, input and key rules, clock, media (avcC, 20 ms blocker, size fit), audio route
 Sources/Media/                     H264Encoder (VideoToolbox), OpusEncoder (AVAudioConverter)
 Sources/Capture/                   ScreenCaptureKit, camera, microphone
-Sources/Platform/                  the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
-Tests/                             61 XCTests
+Sources/Platform/                  the tester cards (HelperCardViews glass card via App/UI/Glass.swift compiled in place, HelperCardPresenter, HelperCalibrationPainter, HelperCardRender), the protocols between controller and machine; RealPlatform, SyntheticPlatform, overlay, input, speaker
+Tests/                             89 XCTests
 ```
 
 Everything the controller needs from the machine is a protocol (`HelperPlatform.swift`); `SyntheticPlatform` implements all of it
 without a window server, which is what makes the rest testable.
+
+## Tester cards (docs/specs/lab-ux.md, UX4)
+
+One panel holds everything (marks, the card, the calibration dim and dot), so the single capture exclusion covers all of it. Assets:
+`Resources/Assets.xcassets/LabIcon` (copy of `Lab/App/Assets.xcassets/AppIcon.appiconset/icon_64.png`). Esc during calibration is heard
+by the existing listen-only event tap. `GreenroomLabHelper --render-cards DIR` writes each card state to PNG over a sample desktop
+(faux glass; no window, no focus): `.context/lab-ux-renders/tester-*.png`.
+
+NOT tested: the real Liquid Glass look, the enter/leave/shake animations and Reduce Motion in a live panel, the capture exclusion of the
+card and dim, the Esc tap with Input Monitoring granted, multi-display placement.
 
 ## What is tested, and how
 

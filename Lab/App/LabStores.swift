@@ -53,8 +53,10 @@ struct LabSessionStore {
             guard let data = try? Data(contentsOf: url),
                   let file = try? decoder.decode(LabSessionFile.self, from: data) else { return nil }
             let title = SessionMetadata.load(in: folder).title ?? file.name
+            let notes = ScreenroomNotesFile.load(in: folder).map(\.text).joined(separator: "\n")
             return LabSessionSummary(folderName: name, title: title, createdAt: file.createdAt,
-                                     deviceCount: file.devices.count, taskCount: file.tasks.count)
+                                     deviceCount: file.devices.count, taskCount: file.tasks.count,
+                                     testerLabels: file.testerLabels, notesText: notes)
         }
         return LabSessionRules.sorted(found)
     }
@@ -94,6 +96,7 @@ struct LabSessionStore {
             return .failure(.disk)
         }
         return .success(LabSessionSummary(folderName: folder.lastPathComponent, title: file.name, createdAt: now,
-                                          deviceCount: file.devices.count, taskCount: file.tasks.count))
+                                          deviceCount: file.devices.count, taskCount: file.tasks.count,
+                                          testerLabels: file.testerLabels))
     }
 }

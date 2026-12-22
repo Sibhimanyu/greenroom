@@ -8,6 +8,7 @@ final class HelperControllerTests: XCTestCase {
         let inner = SyntheticPlatform()
         let overlay = RecordingOverlay()
         let injector = RecordingInjector()
+        let logger = RecordingLogger()
         var displayFrame: CGRect { inner.displayFrame }
         var displayPixels: CGSize { inner.displayPixels }
         var capabilities: HelperCapabilities { inner.capabilities }
@@ -16,7 +17,7 @@ final class HelperControllerTests: XCTestCase {
         func makeCamera() -> PictureSource { inner.makeCamera() }
         func makeMic() -> MicSource { inner.makeMic() }
         func makeOverlay() -> OverlayPresenting { overlay }
-        func makeInputLogger() -> InputLogging { inner.makeInputLogger() }
+        func makeInputLogger() -> InputLogging { logger }
         func makeInjector() -> InputInjecting { injector }
         func makeSpeaker() -> TalkPlaying { inner.makeSpeaker() }
         func needsEchoCancellation() -> Bool { false }
@@ -30,16 +31,30 @@ final class HelperControllerTests: XCTestCase {
         func show() { lock.lock(); shown += 1; lock.unlock() }
         func hide() { lock.lock(); hidden += 1; lock.unlock() }
         func update(_ board: MarkBoard) { lock.lock(); boards.append(board); lock.unlock() }
-        private var _cards: [PairingCard] = []
-        private var _hides = 0
-        func showPairing(_ card: PairingCard) { lock.lock(); _cards.append(card); lock.unlock() }
-        func hidePairing() { lock.lock(); _hides += 1; lock.unlock() }
-        private var _gaze: [GazeDisplay?] = []
-        func showGaze(_ dot: GazeDisplay?) { lock.lock(); _gaze.append(dot); lock.unlock() }
-        var gaze: [GazeDisplay?] { lock.lock(); defer { lock.unlock() }; return _gaze }
-        var cards: [PairingCard] { lock.lock(); defer { lock.unlock() }; return _cards }
-        var pairingHides: Int { lock.lock(); defer { lock.unlock() }; return _hides }
+        private var _cards: [TesterCard?] = []
+        private var _scenes: [CalibrationScene?] = []
+        func presentCard(_ card: TesterCard?) { lock.lock(); _cards.append(card); lock.unlock() }
+        func showCalibration(_ scene: CalibrationScene?) { lock.lock(); _scenes.append(scene); lock.unlock() }
+        /// Every card the overlay was asked to show, in order (nil: none).
+        var cards: [TesterCard?] { lock.lock(); defer { lock.unlock() }; return _cards }
+        var scenes: [CalibrationScene?] { lock.lock(); defer { lock.unlock() }; return _scenes }
+        var lastCard: TesterCard? { cards.last ?? nil }
+        /// The last thing said about the dim was "lift it".
+        var dimLifted: Bool { if let last = scenes.last { return last == nil } else { return false } }
+        var pairingCards: [PairingCard] { cards.compactMap { if case .pairing(let p)? = $0 { return p } else { return nil } } }
         var lastBoard: MarkBoard? { lock.lock(); defer { lock.unlock() }; return boards.last }
+    }
+    /// An input tap that works, whose Esc the test can press.
+    final class RecordingLogger: InputLogging {
+        private let lock = NSLock()
+        private var handler: (() -> Void)?
+        var started = true
+        private let inner = SyntheticPlatform().makeInputLogger()      // the scripted click and moves
+        func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool { started ? inner.start(display: display, onEvent: onEvent) : false }
+        func stop() { inner.stop() }
+        func listenForEscape(_ h: (() -> Void)?) { lock.lock(); handler = h; lock.unlock() }
+        var listening: Bool { lock.lock(); defer { lock.unlock() }; return handler != nil }
+        func pressEscape() { lock.lock(); let h = handler; lock.unlock(); h?() }
     }
     final class RecordingInjector: InputInjecting {
         var isTrusted = true
@@ -164,7 +179,7 @@ final class HelperControllerTests: XCTestCase {
         let (c, p, out) = make()
         send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 5_000_000))
         send(c, .forward(.gazeCalibrate(calibrationID: "g1", points: [UnitPoint(x: 0.1, y: 0.1), UnitPoint(x: 0.9, y: 0.9)], dwellMs: 500)))
-        wait("the answer", timeout: 6) { out.texts().contains { if case .relay(.gazeCalibrated) = $0 { return true } else { return false } } }
+        wait("the answer", timeout: 12) { out.texts().contains { if case .relay(.gazeCalibrated) = $0 { return true } else { return false } } }
         var answer: (id: String, dots: [HostGazeDot], completed: Bool)?
         for case .relay(.gazeCalibrated(let id, let dots, let completed)) in out.texts() { answer = (id, dots, completed) }
         let a = try XCTUnwrap(answer)
@@ -175,8 +190,60 @@ final class HelperControllerTests: XCTestCase {
         XCTAssertLessThan(a.dots[0].end - a.dots[0].start, 700_000)
         XCTAssertEqual(a.dots[0].end, a.dots[1].start, "dots run back to back")
         XCTAssertGreaterThan(a.dots[0].start, 5_000_000, "on the agent clock the service anchored")
-        XCTAssertNil(p.overlay.gaze.last ?? nil, "the dot is taken down at the end")
-        XCTAssertTrue(p.overlay.gaze.contains { $0?.leadIn == true })
+        XCTAssertTrue(p.overlay.scenes.contains { $0?.dot?.leadIn == true })
+        XCTAssertEqual(p.overlay.scenes.compactMap { $0?.dot?.index }.max(), 1)
+        // The intro card counted 3, 2, 1 first, then gave way; the done card holds the dim for 1.2 s and then everything lifts.
+        let intros = p.overlay.cards.compactMap { c -> Int? in if case .calibrationIntro(let i)? = c { return i.secondsLeft } else { return nil } }
+        XCTAssertEqual(intros, [3, 2, 1])
+        wait("the done card", timeout: 3) { p.overlay.cards.contains { $0 == .calibrationDone } }
+        wait("the dim lifts", timeout: 3) { p.overlay.dimLifted }
+        XCTAssertNil(p.overlay.lastCard, "no card is left")
+        XCTAssertNil(p.overlay.scenes.last ?? nil, "the dim is lifted at the end")
+        send(c, .captureStop)
+    }
+
+    func testEscSkipsTheCalibrationTellsTheHostAndLiftsTheDim() {
+        let (c, p, out) = make()
+        send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
+        send(c, .forward(.gazeCalibrate(calibrationID: "g5", points: GazeRules.standardPoints, dwellMs: 1500)))
+        wait("the intro card") { p.overlay.cards.contains { if case .calibrationIntro(let i)? = $0 { return i.canSkip } else { return false } } }
+        XCTAssertTrue(p.logger.listening, "Esc is heard while the calibration runs")
+        p.logger.pressEscape()
+        wait("the host is told", timeout: 2) { out.texts().contains { if case .relay(.gazeSkipped("g5")) = $0 { return true } else { return false } } }
+        wait("the cut answer") { out.texts().contains { if case .relay(.gazeCalibrated("g5", let d, false)) = $0 { return d.isEmpty } else { return false } } }
+        XCTAssertFalse(p.logger.listening, "Esc is not listened for outside a calibration")
+        wait("everything lifts") { p.overlay.lastCard == nil && p.overlay.cards.count >= 2 }
+        let n = p.overlay.cards.count
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertEqual(p.overlay.cards.count, n, "the run is over: no more cards")
+        send(c, .captureStop)
+    }
+
+    func testEscMidRunReportsTheDotsShownAndNoDoneCard() throws {
+        let (c, p, out) = make()
+        send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
+        send(c, .forward(.gazeCalibrate(calibrationID: "g6", points: GazeRules.standardPoints, dwellMs: 1500)))
+        wait("the first dot", timeout: 6) { p.overlay.scenes.contains { $0?.dot?.leadIn == false } }
+        p.logger.pressEscape()
+        wait("skipped, then the answer") { out.texts().contains { if case .relay(.gazeCalibrated("g6", let d, false)) = $0 { return d.count == 1 } else { return false } } }
+        let order = out.texts().compactMap { t -> String? in
+            if case .relay(.gazeSkipped) = t { return "skipped" }
+            if case .relay(.gazeCalibrated) = t { return "calibrated" }
+            return nil
+        }
+        XCTAssertEqual(order, ["skipped", "calibrated"], "gaze.skipped comes first, then the cut answer")
+        XCTAssertFalse(p.overlay.cards.contains { $0 == .calibrationDone })
+        wait("the dim lifts") { p.overlay.dimLifted }
+        send(c, .captureStop)
+    }
+
+    func testWithoutInputMonitoringTheCalibrationHasNoSkipAndSaysNothingAboutEsc() {
+        let (c, p, _) = make()
+        p.logger.started = false
+        send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
+        send(c, .forward(.gazeCalibrate(calibrationID: "g7", points: GazeRules.standardPoints, dwellMs: 1500)))
+        wait("the intro card") { p.overlay.cards.contains { if case .calibrationIntro(let i)? = $0 { return !i.canSkip } else { return false } } }
+        XCTAssertFalse(p.logger.listening)
         send(c, .captureStop)
     }
 
@@ -190,7 +257,7 @@ final class HelperControllerTests: XCTestCase {
         let (c, _, out) = make()
         send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
         send(c, .forward(.gazeCalibrate(calibrationID: "g2", points: [UnitPoint(x: 0.5, y: 0.5), UnitPoint(x: 0.2, y: 0.2)], dwellMs: 5000)))
-        Thread.sleep(forTimeInterval: 1.3)     // past the lead-in, inside the first dot
+        Thread.sleep(forTimeInterval: 3.9)     // past the intro and the lead-in, inside the first dot
         send(c, .captureStop)
         wait("the cut answer") { out.texts().contains { if case .relay(.gazeCalibrated("g2", let dots, false)) = $0 { return dots.count == 1 } else { return false } } }
     }
@@ -254,38 +321,94 @@ final class HelperControllerTests: XCTestCase {
         wait("speaker stopped") { out.texts().contains { if case .captureState("speaker", .stopped, _) = $0 { return true } else { return false } } }
     }
 
-    // MARK: Pairing card
+    // MARK: The card
+
+    private func inFiveMinutes() -> UInt64 { UInt64(Date().timeIntervalSince1970) + 300 }
 
     func testThePairingCodeIsDrawnOnTheOverlayWithoutASessionAndComesDownOnHide() {
         let (c, p, _) = make()
-        let expires = UInt64(Date().timeIntervalSince1970) + 300
-        send(c, .pairingShow(code: "123456", hostName: "Control room A", expiresAt: expires))
-        wait("the card") { p.overlay.cards.count == 1 }
-        XCTAssertEqual(p.overlay.cards.first?.code, "123456")
-        XCTAssertEqual(p.overlay.cards.first?.hostName, "Control room A")
+        send(c, .pairingShow(code: "123456", hostName: "Control room A", expiresAt: inFiveMinutes()))
+        wait("the card") { p.overlay.pairingCards.count == 1 }
+        XCTAssertEqual(p.overlay.pairingCards.first?.code, "123456")
+        XCTAssertEqual(p.overlay.pairingCards.first?.hostName, "Control room A")
         XCTAssertEqual(p.overlay.shown, 0, "the card needs no capture session")
         send(c, .pairingHide)
-        wait("the card comes down") { p.overlay.pairingHides == 1 }
+        wait("the card comes down") { p.overlay.cards.count == 2 && p.overlay.lastCard == nil }
         send(c, .pairingHide)       // a second hide is not a second window operation
         Thread.sleep(forTimeInterval: 0.1)
-        XCTAssertEqual(p.overlay.pairingHides, 1)
+        XCTAssertEqual(p.overlay.cards.count, 2)
     }
 
-    func testAnExpiredCardIsNeverShownAndALiveOneHidesItselfAtExpiry() {
+    func testAWrongCodeUpdatesTheCardInPlaceAndShakesOnceEach() {
+        let (c, p, _) = make()
+        send(c, .pairingShow(code: "123456", hostName: "A", expiresAt: inFiveMinutes()))
+        send(c, .pairingUpdate(state: .wrongCode, triesLeft: 2))
+        send(c, .pairingUpdate(state: .wrongCode, triesLeft: 1))
+        wait("two updates") { p.overlay.pairingCards.count == 3 }
+        XCTAssertEqual(p.overlay.pairingCards.map(\.shakes), [0, 1, 2])
+        XCTAssertEqual(p.overlay.pairingCards.map(\.triesLeft), [nil, 2, 1])
+        XCTAssertTrue(p.overlay.pairingCards.allSatisfy { $0.phase == .waiting })
+    }
+
+    func testPairedShowsTheCheckForOneAndAHalfSecondsThenLeaves() {
+        let (c, p, _) = make()
+        send(c, .pairingShow(code: "123456", hostName: "Sibhi's Mac", expiresAt: inFiveMinutes()))
+        send(c, .pairingUpdate(state: .paired, triesLeft: nil))
+        wait("paired card") { p.overlay.pairingCards.last?.phase == .paired }
+        let at = Date()
+        wait("it leaves", timeout: 4) { p.overlay.lastCard == nil && p.overlay.cards.count == 3 }
+        XCTAssertGreaterThan(Date().timeIntervalSince(at), 1.2)
+        XCTAssertLessThan(Date().timeIntervalSince(at), 2.2)
+    }
+
+    func testClosedShowsPairingClosedForTwoSecondsThenLeaves() {
+        let (c, p, _) = make()
+        send(c, .pairingShow(code: "123456", hostName: "A", expiresAt: inFiveMinutes()))
+        send(c, .pairingUpdate(state: .closed, triesLeft: nil))
+        wait("closed card") { p.overlay.pairingCards.last?.phase == .closed }
+        let at = Date()
+        wait("it leaves", timeout: 4) { p.overlay.lastCard == nil && p.overlay.cards.count == 3 }
+        XCTAssertGreaterThan(Date().timeIntervalSince(at), 1.7)
+        send(c, .pairingUpdate(state: .paired, triesLeft: nil))      // after it ended: nothing
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(p.overlay.cards.count, 3)
+    }
+
+    func testAnExpiredCardIsNeverShownAndALiveOneClosesItselfAtExpiry() {
         let (c, p, _) = make()
         send(c, .pairingShow(code: "111111", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) - 5))
         Thread.sleep(forTimeInterval: 0.15)
         XCTAssertTrue(p.overlay.cards.isEmpty)
         send(c, .pairingShow(code: "222222", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) + 1))
-        wait("shown") { p.overlay.cards.count == 1 }
-        wait("hides itself when the time is up", timeout: 4) { p.overlay.pairingHides == 1 }
+        wait("shown") { p.overlay.pairingCards.count == 1 }
+        wait("closed when the time is up", timeout: 4) { p.overlay.pairingCards.last?.phase == .closed }
+        wait("and then gone", timeout: 4) { p.overlay.lastCard == nil }
     }
 
     func testTheCardComesDownWhenTheLinkToTheServiceCloses() {
         let (c, p, _) = make()
-        send(c, .pairingShow(code: "333333", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) + 300))
-        wait("shown") { p.overlay.cards.count == 1 }
+        send(c, .pairingShow(code: "333333", hostName: "A", expiresAt: inFiveMinutes()))
+        wait("shown") { p.overlay.pairingCards.count == 1 }
         c.linkClosed()
-        XCTAssertEqual(p.overlay.pairingHides, 1)
+        XCTAssertNil(p.overlay.lastCard)
+    }
+
+    func testIdentifyShowsTheNameAndLabelForThreeSecondsThenLeaves() {
+        let (c, p, _) = make()
+        send(c, .identify(deviceName: "Lab-04", testerLabel: "Tester 2"))
+        wait("the card") { if case .identify(let i)? = p.overlay.lastCard { return i == IdentifyCard(deviceName: "Lab-04", testerLabel: "Tester 2") } else { return false } }
+        XCTAssertEqual(p.overlay.shown, 0, "Identify needs no session")
+        let at = Date()
+        wait("it leaves", timeout: 5) { p.overlay.lastCard == nil }
+        XCTAssertGreaterThan(Date().timeIntervalSince(at), 2.5)
+    }
+
+    func testIdentifyOverThePairingCardCrossfadesAndThePairingCardComesBack() {
+        let (c, p, _) = make()
+        send(c, .pairingShow(code: "123456", hostName: "A", expiresAt: inFiveMinutes()))
+        send(c, .identify(deviceName: "Lab-04", testerLabel: ""))
+        wait("back to pairing", timeout: 6) { p.overlay.cards.count == 3 }
+        let kinds = p.overlay.cards.map { $0?.kind }
+        XCTAssertEqual(kinds, [.pairing, .identify, .pairing], "one card at a time: the newer over the older, then the older again")
     }
 }

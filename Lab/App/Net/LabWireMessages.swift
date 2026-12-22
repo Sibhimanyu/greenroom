@@ -35,7 +35,7 @@ enum LabAgentMessage: Equatable {
     case pairFailed(reason: String, triesLeft: Int)
     /// The answer to `pair.request`: a code is on the device's screen for `expiresIn` seconds.
     case pairWaiting(expiresIn: Int)
-    /// `control.started`, `control.denied`, `input.event`, `device.connected`, `device.lost` (the helper's `HostMessage`).
+    /// `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost` (the helper's `HostMessage`).
     case relayed(HostMessage)
     case unknown(type: String)
 
@@ -72,7 +72,7 @@ enum LabAgentMessage: Equatable {
         case "pair.paired": return .pairPaired(deviceID: str("device_id") ?? "")
         case "pair.waiting": return .pairWaiting(expiresIn: Int(num(obj, "expires_in_s") ?? 0))
         case "pair.failed": return .pairFailed(reason: str("reason") ?? "", triesLeft: Int(num(obj, "tries_left") ?? 0))
-        case "control.started", "control.denied", "input.event", "gaze.calibrated", "device.connected", "device.lost":
+        case "control.started", "control.denied", "input.event", "gaze.calibrated", "gaze.skipped", "device.connected", "device.lost":
             guard let host = try? JSONDecoder().decode(HostMessage.self, from: Data(text.utf8)) else { return nil }
             return .relayed(host)
         default: return .unknown(type: type)
@@ -104,6 +104,9 @@ enum LabWire {
     static func pairRequest(hostName: String, fingerprint: String) -> String {
         json(["type": "pair.request", "host_name": String(hostName.prefix(60)), "host_fingerprint": fingerprint.lowercased()])
     }
+
+    /// Identify (PROTOCOL.md 6.10): the device shows its own name and this label on its screen for 3 seconds. Needs no session.
+    static func identify(testerLabel: String) -> String { json(["type": "identify", "tester_label": String(testerLabel.prefix(60))]) }
 
     static func pairConfirm(mac: String) -> String { json(["type": "pair.confirm", "mac": mac]) }
 

@@ -19,9 +19,18 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     private var levels: [String: (db: Double, at: Double)] = [:]
     private var sizes: [String: [LabVideoTrack: CGSize]] = [:]
     private var _recorder: LabRecorder?
+    private var _recordCamera = true
     let monitor = LabMonitorMix()
     /// Called on the main queue.
     var onSignal: ((LabDeviceSignal, String) -> Void)?
+    /// A click on a tester's screen (0 to 1), on the main queue: the live feed's recent clicks.
+    var onClick: ((Double, Double, String) -> Void)?
+
+    /// The session's "Record camera" option: off, the camera is shown but not written to the take.
+    var recordCamera: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _recordCamera }
+        set { lock.lock(); _recordCamera = newValue; lock.unlock() }
+    }
 
     var recorder: LabRecorder? {
         get { lock.lock(); defer { lock.unlock() }; return _recorder }
@@ -50,9 +59,11 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         let size = CGSize(width: CVPixelBufferGetWidth(picture.buffer), height: CVPixelBufferGetHeight(picture.buffer))
         if sizes[device]?[track] != size { sizes[device, default: [:]][track] = size }
         let recorder = _recorder
+        let keep = track == .screen || _recordCamera
         lock.unlock()
         port?.show(picture.buffer)
-        recorder?.picture(picture, track: track, device: device)
+        if track == .screen { LabThumbnailStore.shared.offer(picture.buffer, device: device) }
+        if keep { recorder?.picture(picture, track: track, device: device) }
     }
 
     func labAudio(_ block: LabAudioBlock, device: String) {
@@ -62,16 +73,39 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         recorder?.audio(block, device: device)
     }
 
-    func labInput(_ event: LabInputEvent, device: String) { recorder?.input(event, device: device) }
+    func labInput(_ event: LabInputEvent, device: String) {
+        recorder?.input(event, device: device)
+        if case let .click(x, y) = event.kind {
+            DispatchQueue.main.async { [weak self] in self?.onClick?(x, y, device) }
+        }
+    }
 
     func labSignal(_ signal: LabDeviceSignal, device: String) {
         DispatchQueue.main.async { [weak self] in self?.onSignal?(signal, device) }
     }
 }
 
+struct LabClickDot: Equatable, Identifiable {
+    var id = UUID()
+    var ms: Int
+    var x: Double
+    var y: Double
+}
+
+/// One task of the running take, for the focused tile's live feed.
+struct LabTaskRecord: Equatable, Identifiable {
+    var id: String
+    var title: String
+    var startMs: Int
+    var endMs: Int?
+    var outcome: LabTaskOutcome?
+}
+
 @MainActor
 final class LabTile: ObservableObject, Identifiable {
     let device: LabSessionDevice
+    /// What the observer calls this tester ("Tester 1", or what was typed in New Session).
+    let label: String
     /// The device's name in file names.
     let folderName: String
     let screenPort = LabPicturePort()
@@ -101,9 +135,24 @@ final class LabTile: ObservableObject, Identifiable {
     @Published var drawing = false
     /// A gaze calibration (experimental) is on this device's screen right now.
     @Published var calibratingGaze = false
+    @Published var gaze: LabGazeTileState = .none
+    var gazeStartedAt: Date?
+    /// The tester's mic is above the speech threshold.
+    @Published var speaking = false
+    /// The camera inset: which corner, and whether the observer hid it for this tile.
+    @Published var cameraCorner: LabCameraCorner = .bottomRight
+    @Published var cameraHidden = false
+    /// A picture to show instead of the live port (off-screen renders only).
+    @Published var stillImage: CGImage?
+    @Published var stillCamera: CGImage?
+    /// The tester's last clicks (0 to 1) with the take-clock time, newest last: the focused tile's live feed.
+    @Published var recentClicks: [LabClickDot] = []
+    /// Seen connected during this room's life: a device that goes quiet is "Lost connection", not "never found".
+    var wasConnected = false
 
-    init(device: LabSessionDevice, folderName: String) {
+    init(device: LabSessionDevice, folderName: String, label: String? = nil) {
         self.device = device
+        self.label = label ?? device.label ?? device.name
         self.folderName = folderName
         self.muted = false
     }
@@ -126,16 +175,31 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var takeName: String?
     @Published private(set) var takes: [String] = []
     @Published private(set) var runningTask: LabTask?
+    /// Where the take is in the task list (drives the toolbar's task strip).
+    @Published private(set) var taskProgress = LabTaskProgress()
+    /// The running take's tasks with their times and outcomes (the focused tile's live feed).
+    @Published private(set) var taskLog: [LabTaskRecord] = []
+    /// Notes written in the running take, with the tester each was tagged to (a device id), in order.
+    @Published private(set) var noteTags: [UUID: String] = [:]
+    /// Control is confirmed once per session: nil until a tile asks and the observer has not said yes yet.
+    @Published var confirmingControl: String?
+    private(set) var controlConfirmed = false
+    /// Bumped by ⌘L; the notes bar focuses its field when it changes.
+    @Published private(set) var noteFocusRequest = 0
+    /// What the Session menu needs, republished only when it changes (not on every clock tick).
+    @Published private(set) var commandContext = LabCommandContext()
+    /// A short line a keyboard shortcut could not act on says (shown briefly over the room).
+    @Published var hint: String?
     @Published private(set) var storageLine: StorageEstimateRules.Line?
     /// One calm line under the top bar (a problem, the disk, a take saved).
     @Published private(set) var notice: String?
     @Published private(set) var takeNotes: [ScreenroomNote] = []
     @Published private(set) var talkTarget: String?
     @Published var draft = "" { didSet { draftChanged(from: oldValue) } }
-    /// Experimental (R44): run the gaze calibration on every device with a camera as each take starts.
-    @Published var autoCalibrateGaze = UserDefaults.standard.bool(forKey: "lab.gaze.autoCalibrate") {
-        didSet { UserDefaults.standard.set(autoCalibrateGaze, forKey: "lab.gaze.autoCalibrate") }
-    }
+    /// Experimental (R44): run the gaze calibration on every device with a camera as each take starts (the session's option).
+    let autoCalibrateGaze: Bool
+    /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
+    let isPreview: Bool
 
     private let router = LabMediaRouter()
     private let talkMic = LabTalkMic()
@@ -157,15 +221,19 @@ final class LabControlRoomModel: ObservableObject {
     private var gazeCounter = 0
     private var gazeRuns: [String: String] = [:]      // device id -> calibration id in flight
 
-    init(session: LabSessionSummary, file: LabSessionFile, folder: URL, hub: LabDeviceHub) {
+    init(session: LabSessionSummary, file: LabSessionFile, folder: URL, hub: LabDeviceHub, preview: Bool = false) {
         self.session = session
         self.file = file
         self.folder = folder
         self.hub = hub
+        self.isPreview = preview
+        self.autoCalibrateGaze = file.calibrateGaze
         let names = LabTakeFiles.folderNames(for: file.devices.map(\.name))
-        self.tiles = zip(file.devices, names).map { device, folderName in
-            LabTile(device: device, folderName: folderName)
+        self.tiles = file.devices.indices.map { i in
+            LabTile(device: file.devices[i], folderName: names[i], label: file.testerLabel(at: i))
         }
+        router.recordCamera = file.recordCamera
+        router.onClick = { [weak self] x, y, device in self?.clicked(x, y, device: device) }
         router.onSignal = { [weak self] signal, device in self?.handle(signal, device: device) }
         for tile in tiles {
             router.register(device: tile.id, screen: tile.screenPort, camera: tile.cameraPort)
@@ -182,12 +250,13 @@ final class LabControlRoomModel: ObservableObject {
         talkMic.onBlock = { [weak self] samples, start in self?.talkBlock(samples, start: start) }
         talkMic.onProblem = { [weak self] text in DispatchQueue.main.async { self?.notice = text } }
         reloadTakes()
+        updateContext()
     }
 
     // MARK: Opening and closing
 
     func open() {
-        guard !opened else { return }
+        guard !opened, !isPreview else { return }
         opened = true
         hub.$statuses.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncLinks() }.store(in: &bag)
         syncLinks()
@@ -220,6 +289,14 @@ final class LabControlRoomModel: ObservableObject {
             if wants, !connected.contains(tile.id), let conn = connection(of: tile) {
                 connected.insert(tile.id)
                 conn.connect(sink: router)
+                (conn as? LabGazeSkipReporting)?.onGazeSkipped = { [weak self, weak tile] id in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            guard let self, let tile, self.gazeRuns[tile.id] == id else { return }
+                            self.gazeRuns[tile.id] = nil; tile.calibratingGaze = false; tile.gaze = .cutShort
+                        }
+                    }
+                }
                 conn.send(.sessionStart(name: file.name))
                 if state.isRunning { log(LabEventRules.device(connected: true, reason: "link opened", at: nowMs(), device: tile.id)) }
             } else if !wants, connected.contains(tile.id) {
@@ -233,7 +310,9 @@ final class LabControlRoomModel: ObservableObject {
             }
             // The word is the link's: a real agent is `.connected` once its control link answered, so `wants` above does not set it.
             tile.link = word
+            if word == .connected { tile.wasConnected = true }
         }
+        updateContext()
         objectWillChange.send()
     }
 
@@ -268,6 +347,7 @@ final class LabControlRoomModel: ObservableObject {
             guard gazeRuns[device] == id else { return }
             gazeRuns[device] = nil
             tile.calibratingGaze = false
+            tile.gaze = completed ? .done : .cutShort
             guard state.isRunning, let clock else { return }
             for e in LabGazeRules.events(device: device, shown: dots, ms: { clock.seconds(at: $0).map { Int(($0 * 1000).rounded()) } }) { log(e) }
             notice = completed ? "Gaze calibration done on \(tile.device.name) (experimental)."
@@ -282,6 +362,14 @@ final class LabControlRoomModel: ObservableObject {
         if let clock, state.isRunning { clockMs = Int((clock.position(at: host) * 1000).rounded()) }
         for tile in tiles {
             tile.level = LabAudioRules.meter(db: router.level(of: tile.id, now: host))
+            let speaking = LabTileSpeechRules.isSpeaking(level: tile.level)
+            if tile.speaking != speaking { tile.speaking = speaking }
+            if tile.calibratingGaze, let began = tile.gazeStartedAt {
+                let step = LabGazeTileRules.step(elapsed: Date().timeIntervalSince(began), dwellMs: LabGazePlan.dwellMs, total: LabGazePlan.points.count)
+                if tile.gaze != .calibrating(step: step, total: LabGazePlan.points.count) {
+                    tile.gaze = .calibrating(step: step, total: LabGazePlan.points.count)
+                }
+            }
             if let s = router.size(of: tile.id, track: .screen) {
                 if !tile.hasScreen { tile.hasScreen = true }
                 let aspect = s.width / max(1, s.height)
@@ -294,6 +382,13 @@ final class LabControlRoomModel: ObservableObject {
             }
         }
         refreshStorage()
+        updateContext()
+    }
+
+    /// A click on a tester's screen, for the live feed (the last eight).
+    private func clicked(_ x: Double, _ y: Double, device: String) {
+        guard let tile = tiles.first(where: { $0.id == device }) else { return }
+        tile.recentClicks = Array((tile.recentClicks + [LabClickDot(ms: nowMs(), x: x, y: y)]).suffix(8))
     }
 
     private var lastStorageCheck = Date.distantPast
@@ -341,6 +436,8 @@ final class LabControlRoomModel: ObservableObject {
         self.clock = clock; self.recorder = recorder
         recordedIDs = Set(recording.map(\.id))
         takeName = name; clockMs = 0; tasks = LabTaskTracker(); runningTask = nil; takeNotes = []; notice = nil
+        taskProgress = LabTaskProgress(); taskLog = []; noteTags = [:]
+        for tile in tiles { tile.gaze = .none; tile.recentClicks = [] }
         recorder.start()
         router.recorder = recorder
         stayAwake.begin()
@@ -372,12 +469,14 @@ final class LabControlRoomModel: ObservableObject {
         let id = "g\(gazeCounter)"
         gazeRuns[tile.id] = id
         tile.calibratingGaze = true
-        connection(of: tile)?.send(.gazeCalibrate(id: id, points: LabGazeRules.calibrationPoints, dwellMs: LabGazeRules.calibrationDwellMs))
+        tile.gazeStartedAt = Date()
+        tile.gaze = .calibrating(step: 1, total: LabGazePlan.points.count)
+        connection(of: tile)?.send(.gazeCalibrate(id: id, points: LabGazePlan.points, dwellMs: LabGazePlan.dwellMs))
         // If the device never answers, the button comes back.
-        DispatchQueue.main.asyncAfter(deadline: .now() + LabGazeRules.calibrationTimeoutSeconds()) { [weak self, weak tile] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + LabGazePlan.timeoutSeconds()) { [weak self, weak tile] in
             MainActor.assumeIsolated {
                 guard let self, let tile, self.gazeRuns[tile.id] == id else { return }
-                self.gazeRuns[tile.id] = nil; tile.calibratingGaze = false
+                self.gazeRuns[tile.id] = nil; tile.calibratingGaze = false; tile.gaze = .cutShort
             }
         }
     }
@@ -395,6 +494,7 @@ final class LabControlRoomModel: ObservableObject {
         // A running task, a held talk button and an open take control end with the take.
         if talkTarget != nil { endTalk() }
         for step in tasks.stopTake() { apply(step) }
+        taskProgress.runningIndex = nil
         for tile in tiles where tile.inControl || tile.controlPending { setControl(false, on: tile) }
         state = .saving
         let taken = takeName ?? ""
@@ -417,6 +517,12 @@ final class LabControlRoomModel: ObservableObject {
             await LabGazeAnalyzer.analyse(take: recorder.takeURL, cameraFiles: cameras, aspects: aspects)
             await MainActor.run {
                 guard let self else { return }
+                // The calibration's measured error is known only now: a rough one says so on the tile.
+                for tile in self.tiles where self.recordedIDs.contains(tile.id) && tile.gaze == .done {
+                    if let data = try? Data(contentsOf: LabTakeFiles.gazeURL(device: tile.folderName, for: recorder.takeURL)),
+                       let file = try? JSONDecoder().decode(LabGazeRules.File.self, from: data),
+                       let error = file.calibration?.errorPercent { tile.gaze = .measured(errorPercent: error) }
+                }
                 self.state = .idle
                 self.stayAwake.end()
                 self.clock = nil; self.recorder = nil; self.recordedIDs = []
@@ -441,24 +547,54 @@ final class LabControlRoomModel: ObservableObject {
 
     // MARK: Tasks
 
+    private var pendingOutcome: LabTaskOutcome?
+
+    var strip: LabTaskStrip { LabTaskStripRules.strip(tasks: file.tasks, progress: taskProgress, takeRunning: state.isRunning) }
+
+    /// Starts `task` (ending the running one, Done).
     func startTask(_ task: LabTask) {
         guard state.isRunning else { return }
         for step in tasks.start(task) { apply(step) }
     }
 
-    func endTask() {
+    func startTask(at index: Int) {
+        guard file.tasks.indices.contains(index) else { return }
+        startTask(file.tasks[index])
+    }
+
+    /// Ends the running task with an outcome (Failed and Skipped come from the strip's menu).
+    func endTask(outcome: LabTaskOutcome = .done) {
         guard state.isRunning else { return }
+        pendingOutcome = outcome
         for step in tasks.end() { apply(step) }
+        pendingOutcome = nil
+    }
+
+    /// The strip's button: start Task 1, or end the running task and start the next (the last one only ends).
+    func nextTask() {
+        let strip = self.strip
+        guard strip.actionReason == nil, state.isRunning else { return }
+        if let start = strip.start { startTask(at: start) } else if strip.endsRunning { endTask() }
     }
 
     private func apply(_ step: LabTaskTracker.Step) {
         switch step {
-        case .start(let t): runningTask = t; log(LabEventRules.task(true, task: t, at: nowMs()))
-        case .end(let t): if runningTask?.id == t.id { runningTask = nil }; log(LabEventRules.task(false, task: t, at: nowMs()))
+        case .start(let t):
+            runningTask = t
+            if let i = file.tasks.firstIndex(where: { $0.id == t.id }) { taskProgress.runningIndex = i }
+            taskLog.append(LabTaskRecord(id: t.id, title: t.title, startMs: nowMs()))
+            log(LabEventRules.task(true, task: t, at: nowMs()))
+        case .end(let t):
+            let outcome = pendingOutcome ?? .done
+            if runningTask?.id == t.id { runningTask = nil }
+            if let i = file.tasks.firstIndex(where: { $0.id == t.id }) { taskProgress.lastEndedIndex = i }
+            if taskProgress.runningIndex == file.tasks.firstIndex(where: { $0.id == t.id }) { taskProgress.runningIndex = nil }
+            if let i = taskLog.lastIndex(where: { $0.id == t.id && $0.endMs == nil }) { taskLog[i].endMs = nowMs(); taskLog[i].outcome = outcome }
+            log(LabEventRules.task(false, task: t, at: nowMs(), outcome: outcome))
         }
     }
 
-    var taskBlockReason: String? { state.isRunning ? nil : "Start recording to time a task." }
+    var taskBlockReason: String? { LabTaskStripRules.menuReason(takeRunning: state.isRunning, hasTasks: !file.tasks.isEmpty) }
 
     // MARK: Notes
 
@@ -470,15 +606,29 @@ final class LabControlRoomModel: ObservableObject {
         if draft.isEmpty { draftStartMs = nil }
     }
 
+    /// The index of the focused tile, nil in the grid.
+    var focusedIndex: Int? { focused.flatMap { id in tiles.firstIndex { $0.id == id } } }
+
+    /// Who the note being typed is about: `@2` at the start, else the focused tile.
+    var draftTag: String? { LabNoteTagRules.chip(draft, labels: tiles.map(\.label), focusedIndex: focusedIndex) }
+
     func submitNote() {
         guard noteBlockReason == nil, let takeName else { return }
         let ms = draftStartMs ?? nowMs()
-        guard let note = LabNoteRules.note(text: draft, firstKeystrokeMs: ms, takeName: takeName) else { return }
+        let parsed = LabNoteTagRules.parse(draft, testerCount: tiles.count, focusedIndex: focusedIndex)
+        guard let note = LabNoteRules.note(text: parsed.text, firstKeystrokeMs: ms, takeName: takeName) else { return }
+        let device = parsed.testerIndex.flatMap { tiles.indices.contains($0) ? tiles[$0].id : nil }
         ScreenroomNotesFile.append(note, in: folder)
-        log(LabEventRules.note(id: note.id.uuidString, at: ms))
+        log(LabEventRules.note(id: note.id.uuidString, at: ms, device: device))
         takeNotes.append(note)
+        if let device { noteTags[note.id] = device }
         draft = ""
     }
+
+    func requestNoteFocus() { noteFocusRequest += 1 }
+
+    /// The notes about one tester (tagged to it), newest last, for the focused tile's live feed.
+    func notes(about tile: LabTile) -> [ScreenroomNote] { takeNotes.filter { noteTags[$0.id] == tile.id } }
 
     // MARK: Talk-back
 
@@ -517,11 +667,107 @@ final class LabControlRoomModel: ObservableObject {
         router.recorder?.controlRoomAudio(samples, hostStart: start)
     }
 
+    // MARK: Commands (the Session menu, the keys and the buttons all come here)
+
+    /// What the Session menu and the shortcuts need to word and gate each command.
+    private func makeContext(focusing tile: LabTile? = nil) -> LabCommandContext {
+        var c = LabCommandContext()
+        c.state = state
+        c.readyDevices = readyCount
+        c.totalDevices = tiles.count
+        c.testerLabels = tiles.map(\.label)
+        let index = tile.flatMap { t in tiles.firstIndex { $0.id == t.id } } ?? focusedIndex
+        c.focusedIndex = index
+        if let i = index {
+            let t = tiles[i]
+            c.focusedConnected = t.isConnected
+            c.focusedHasScreen = t.hasScreen
+            c.focusedListening = !t.muted
+            c.focusedInControl = t.inControl || t.controlPending
+            c.focusedDrawing = t.drawing
+        }
+        c.strip = strip
+        c.roomOpen = true
+        return c
+    }
+
+    /// Why a button under `tile`'s picture is dimmed: the same answer the menu and the keys give, as if `tile` were focused.
+    func reason(_ command: LabCommand, for tile: LabTile) -> String? {
+        LabShortcutRules.reason(command, makeContext(focusing: tile))
+    }
+
+    func updateContext() {
+        let next = makeContext()
+        if next != commandContext { commandContext = next }
+    }
+
+    /// Runs a command, or says why it cannot (a one-line hint over the room, for a key pressed on something dimmed).
+    func perform(_ command: LabCommand) {
+        if let why = LabShortcutRules.reason(command, makeContext()) { hint = why; return }
+        let focusedTile = focusedIndex.map { tiles[$0] }
+        switch command {
+        case .record: record()
+        case .pause: pauseOrResume()
+        case .stop: stop()
+        case .nextTask: nextTask()
+        case .focus1, .focus2, .focus3, .focus4:
+            if let i = command.focusDigit.flatMap({ LabGridRules.focusIndex(forKey: $0, tileCount: tiles.count) }) { focused = tiles[i].id }
+        case .backToGrid: focused = nil
+        case .listen: if let t = focusedTile { setMuted(!t.muted, on: t) }
+        case .draw: if let t = focusedTile { setDrawing(!t.drawing, on: t) }
+        case .note: requestNoteFocus()
+        case .control: if let t = focusedTile { toggleControl(on: t) }
+        case .talkFocused, .talkAll, .newSession, .endSession: break   // held keys and window-level actions live elsewhere
+        }
+        updateContext()
+    }
+
+    /// Esc: control is released by the capture view itself; then the drawing tools close; then focus goes back to the grid.
+    @discardableResult
+    func escape() -> Bool {
+        if let t = tiles.first(where: \.drawing) { closeDrawing(on: t); return true }
+        if focused != nil { focused = nil; return true }
+        return false
+    }
+
+    func toggleCameraHidden(on tile: LabTile) { tile.cameraHidden.toggle() }
+
+    /// Flashes the device's name on its own screen. The call is `LabDeviceHub.identify`.
+    func identify(_ tile: LabTile) {
+        if !hub.identify(id: tile.id, testerLabel: tile.label) { notice = "Identify is not available yet. Check that \(tile.label)\u{2019}s laptop is the one you mean by its name: \(tile.device.name)." }
+    }
+
+    /// Off-screen renders: sets what a live room would have learned from the agents. Not used by the app.
+    func applyPreview(state: LabTakeState = .idle, clockMs: Int = 0, takeName: String? = nil, runningTask: Int? = nil,
+                      lastEnded: Int? = nil, notes: [ScreenroomNote] = [], storage: StorageEstimateRules.Line? = nil) {
+        guard isPreview else { return }
+        self.state = state; self.clockMs = clockMs; self.takeName = takeName
+        taskProgress = LabTaskProgress(runningIndex: runningTask, lastEndedIndex: lastEnded)
+        self.runningTask = runningTask.flatMap { file.tasks.indices.contains($0) ? file.tasks[$0] : nil }
+        takeNotes = notes
+        storageLine = storage
+        updateContext()
+    }
+
     // MARK: Per tile
 
     func setMuted(_ muted: Bool, on tile: LabTile) {
         tile.muted = muted
         router.monitor.setMuted(muted, device: tile.id)
+    }
+
+    /// The Control button: the first time in a session it asks ("Control Ana's MacBook? ..."), then goes ahead.
+    func toggleControl(on tile: LabTile) {
+        if tile.inControl || tile.controlPending { setControl(false, on: tile); return }
+        guard tile.isConnected else { return }
+        if controlConfirmed { setControl(true, on: tile) } else { confirmingControl = tile.id }
+    }
+
+    func confirmControl() {
+        guard let id = confirmingControl, let tile = tiles.first(where: { $0.id == id }) else { confirmingControl = nil; return }
+        controlConfirmed = true
+        confirmingControl = nil
+        setControl(true, on: tile)
     }
 
     /// R39: asks the device for control; it answers `.controlStarted` (then `inControl`) or `.controlDenied`.
@@ -558,12 +804,17 @@ final class LabControlRoomModel: ObservableObject {
         else { tile.annotation.tool = .pointer }
     }
 
-    /// Done on the toolbar: the tools close and the marks go (it clears the device's overlay too).
-    func finishDrawing(on tile: LabTile) {
-        tile.annotation.clear()
+    /// Done on the toolbar, or Esc: the tools close and the marks STAY on the tester's screen until cleared.
+    func closeDrawing(on tile: LabTile) {
         tile.drawing = false
         tile.annotation.tool = .pointer
     }
+
+    /// Clear under the tile: the marks go (it clears the device's overlay too).
+    func clearMarks(on tile: LabTile) { tile.annotation.clear() }
+
+    /// Whether any mark is on this tester's screen right now.
+    func hasMarks(_ tile: LabTile) -> Bool { !tile.annotation.marks.isEmpty }
 
     private func marksChanged(_ tile: LabTile) {
         let reference = LabMarkRules.referenceSize(aspect: tile.screenAspect)

@@ -24,6 +24,8 @@ final class LabPlayerModel: ObservableObject {
     private let folder: URL
     private let deviceIDs: [String: String]   // folderName -> device id
     private let deviceNames: [String: String] // device id -> name
+    /// folderName -> what the observer calls that tester ("Tester 1" or the label typed in New Session).
+    let testerLabels: [String: String]
 
     @Published private(set) var contents: LabTakeContents
     @Published var selected: String
@@ -44,6 +46,10 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var heatmap: LabHeatmapPicture?
     @Published private(set) var heatmapBusy = false
     @Published private(set) var heatmapError: String?
+    /// Playback speed (0.5, 1, 1.5, 2).
+    @Published var rate = 1.0 { didSet { if isPlaying { player.rate = Float(rate) } } }
+    /// A picture to show instead of the video (off-screen renders only).
+    @Published var stillImage: CGImage?
     private var heatData: LabHeatmapData?
     private var heatTask: Task<Void, Never>?
 
@@ -62,6 +68,7 @@ final class LabPlayerModel: ObservableObject {
         let folderNames = LabTakeFiles.folderNames(for: file.devices.map(\.name))
         self.deviceIDs = Dictionary(uniqueKeysWithValues: zip(folderNames, file.devices.map(\.id)))
         self.deviceNames = Dictionary(uniqueKeysWithValues: file.devices.map { ($0.id, $0.name) })
+        self.testerLabels = Dictionary(uniqueKeysWithValues: zip(folderNames, file.devices.indices.map { file.testerLabel(at: $0) }))
         let contents = LabTakeLoader.load(takeName: takeName, in: folder, deviceFolders: folderNames)
         self.contents = contents
         self.selected = contents.devices.first(where: LabPlayerRules.isPlayable)?.folderName ?? contents.devices.first?.folderName ?? ""
@@ -77,6 +84,41 @@ final class LabPlayerModel: ObservableObject {
         }
         Task { await select(selected) }
     }
+
+    /// Off-screen renders: a player that holds what it is given and opens nothing.
+    init(preview session: LabSessionSummary, takeName: String, devices: [LabSessionDevice], labels: [String], events: [LabEvent], notes: [ScreenroomNote],
+         totalMs: Int, currentMs: Int, aspect: CGFloat = 16.0 / 9) {
+        self.session = session
+        self.takeName = takeName
+        self.folder = URL(fileURLWithPath: "/dev/null")
+        let folderNames = LabTakeFiles.folderNames(for: devices.map(\.name))
+        self.deviceIDs = Dictionary(uniqueKeysWithValues: zip(folderNames, devices.map(\.id)))
+        self.deviceNames = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.name) })
+        self.testerLabels = Dictionary(uniqueKeysWithValues: zip(folderNames, labels))
+        self.contents = LabTakeContents(name: takeName, devices: folderNames.map { .init(folderName: $0, screenFile: nil, cameraFile: nil, micFile: nil) }, controlRoomVoice: nil)
+        self.selected = folderNames.first ?? ""
+        self.events = events
+        self.items = LabTimelineRules.items(events: events, notes: LabNoteRules.notes(notes, take: takeName), deviceNames: deviceNames)
+        self.totalMs = totalMs
+        self.currentMs = currentMs
+        self.screenAspect = aspect
+        self.heatRanges = LabHeatmapRules.ranges(events: events, totalMs: totalMs)
+        self.speech = []
+    }
+
+    /// Off-screen renders: the heatmap picture, set by hand.
+    func applyPreview(heatMode: LabHeatmapMode, heatmap: LabHeatmapPicture?, still: CGImage?) {
+        self.heatMode = heatMode
+        self.heatmap = heatmap
+        self.stillImage = still
+        self.speech = LabPlayerRules.laneFractions(spans: events.filter { $0.kind == .testerSpeech }.map { (start: $0.t, end: $0.payload.endMs ?? $0.t) }, totalMs: totalMs)
+    }
+
+    // MARK: Lanes (the watch page's timeline)
+
+    var taskBlocks: [LabLaneBlock] { LabLaneRules.tasks(events: events, totalMs: totalMs) }
+    var speechBars: [LabLaneBar] { LabLaneRules.speech(events: events, device: selectedDeviceID, totalMs: totalMs) }
+    var moments: [LabMoment] { LabLaneRules.moments(items: items, events: events, device: selectedDeviceID) }
 
     deinit { if let observer { player.removeTimeObserver(observer) } }
 
@@ -246,7 +288,7 @@ final class LabPlayerModel: ObservableObject {
         if isPlaying { player.pause(); isPlaying = false }
         else {
             if totalMs > 0, currentMs >= totalMs - 100 { seek(toMs: 0) }
-            player.play(); isPlaying = true
+            player.play(); player.rate = Float(rate); isPlaying = true
         }
     }
 

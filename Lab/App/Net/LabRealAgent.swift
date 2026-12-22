@@ -32,6 +32,11 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     /// Called (on any queue) when what `status()` would say changed.
     var onChange: (() -> Void)?
 
+    /// Called (on the agent's queue) when the tester pressed Esc during a gaze calibration (`gaze.skipped`), with that calibration's
+    /// id (the one `LabHostCommand.gazeCalibrate` was sent with). The tile says "<tester> skipped calibration". The ordinary
+    /// `LabDeviceSignal.gazeCalibrated(completed: false)` follows it. See `LabGazeSkipReporting`.
+    var onGazeSkipped: ((_ calibrationID: String) -> Void)?
+
     private struct Snapshot {
         var name: String
         var reachable = false
@@ -133,6 +138,14 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
 
     func send(_ command: LabHostCommand) {
         queue.async { [self] in handle(command) }
+    }
+
+    /// Identify (R-UX4): the device shows its name and `testerLabel` on its screen for 3 s. Goes out only on a live control link.
+    func identify(testerLabel: String) {
+        queue.async { [self] in
+            guard linkedNow, let control else { return }
+            control.send(text: LabWire.identify(testerLabel: testerLabel))
+        }
     }
 
     // MARK: Commands
@@ -409,6 +422,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
                 return LabGazeShownDot(x: d.x, y: d.y, startHost: s, endHost: e)
             }
             sink?.labSignal(.gazeCalibrated(id: id, dots: shown, completed: completed && shown.count == dots.count), device: deviceID)
+        case .gazeSkipped(let id):
+            onGazeSkipped?(id)
         case .deviceConnected(let device, let detail):
             if device == "helper" { hello?.helperConnected = true }
             sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)

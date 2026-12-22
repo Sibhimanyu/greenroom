@@ -8,6 +8,7 @@
 //    GreenroomLabHelper --socket /var/run/greenroomlab/helper.sock
 //    GreenroomLabHelper --socket PATH --selftest      synthetic devices, no GUI, prints SELFTEST lines, exits when the socket closes
 //    GreenroomLabHelper --version
+//    GreenroomLabHelper --render-cards DIR            draws every tester-screen card to PNGs in DIR, off-screen (no window, no socket)
 //
 import AppKit
 import Foundation
@@ -16,6 +17,7 @@ struct HelperOptions {
     var socket = ProcessInfo.processInfo.environment["GRLAB_HELPER_SOCKET"] ?? "/var/run/greenroomlab/helper.sock"
     var selftest = false
     var version = false
+    var renderCards: String?
 
     static func parse(_ args: [String]) -> HelperOptions {
         var o = HelperOptions()
@@ -25,6 +27,7 @@ struct HelperOptions {
             case "--socket": if let p = it.next() { o.socket = p }
             case "--selftest": o.selftest = true
             case "--version": o.version = true
+            case "--render-cards": o.renderCards = it.next()
             default: break
             }
         }
@@ -71,6 +74,18 @@ final class HelperRunner {
 let options = HelperOptions.parse(CommandLine.arguments)
 if options.version { print("GreenroomLabHelper 0.1.0 ipc \(HelperIPC.version)"); exit(0) }
 signal(SIGPIPE, SIG_IGN)
+
+if let dir = options.renderCards {
+    _ = NSApplication.shared        // SwiftUI's renderer wants the app object to exist; no window is made and no Dock icon (LSUIElement)
+    do {
+        let files = try MainActor.assumeIsolated { try CardRender.renderAll(to: URL(fileURLWithPath: dir, isDirectory: true)) }
+        files.forEach { print($0.path) }
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("render-cards: \(error)\n".utf8))
+        exit(1)
+    }
+}
 
 if options.selftest {
     HelperRunner(options: options, platform: SyntheticPlatform()).start()

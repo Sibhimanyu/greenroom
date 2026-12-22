@@ -29,7 +29,9 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      - path: Resources                                       # the asset catalog: the Greenroom Lab icon on the tester-screen card
       # ---- Greenroom, compiled in place from ../../../App ----
+      - path: ../../../App/UI/Glass.swift                     # GreenroomGlassAppKit.makeBacking: the card's glass (NSGlassEffectView on 26)
       - path: ../../../App/WifiCam/WifiCamWire.swift          # the media frame format (header, avcC parsing)
       - path: ../../../App/WifiCam/PhoneMicRules.swift        # PhoneMicRules.rate: 48 kHz mono blocks
       - path: ../../../App/WifiCam/WifiDeviceRules.swift      # WifiDeviceKind (WifiCamWire names it)
@@ -68,6 +70,10 @@ targets:
       - path: Sources/Media
       - path: Sources/Platform/HelperPlatform.swift
       - path: Sources/Platform/SyntheticPlatform.swift
+      # The card's content and its off-screen render (no window needed), tested and rendered by HelperCardTests.
+      - path: Sources/Platform/HelperCardViews.swift
+      - path: Sources/Platform/HelperCardRender.swift
+      - path: Sources/Platform/HelperCalibrationPainter.swift
       - path: Sources/HelperController.swift
       - path: ../pairing-ffi/swift/LabPairingFFI.swift
       - path: ../../../App/WifiCam/WifiMicIngest.swift

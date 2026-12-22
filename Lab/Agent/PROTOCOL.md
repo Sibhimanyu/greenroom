@@ -109,7 +109,8 @@ device, which opens the same window and prints the code in the terminal.
   so tries cannot be raced. An attempt that is dropped half-way counts as a wrong try.
 * A window a host asked for belongs to that host: another host's `pair.spake` is refused with `busy` and costs no try.
 * Opening the window again (`pair.request` by the same host, or `grlab pair`) makes a new code and gives three new tries.
-* Success closes the window and takes the card off the screen.
+* The card hears each outcome (`pairing.update`, section 9): a wrong code shows "That didn't match. N tries left." on the same card, success
+  shows a check and "Paired with <host>" for 1.5 s, and a closed window (third wrong try, `pair.cancel`, expiry) shows "Pairing closed" for 2 s; then the card leaves.
 
 ### Asking for a code (`pair.request`)
 
@@ -298,6 +299,15 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
 * `device.connected` / `device.lost`: `device` is one of `screen`, `camera`, `mic`, `speaker`, `input`, `helper`.
   `reason` for a lost capture source: `denied` (OS permission missing), `unavailable`, `stopped`, or the helper's detail text.
 
+### 6.10 Identify
+
+```json
+-> {"type":"identify","tester_label":"Tester 2"}
+```
+
+* The device shows a card with its own name (34 pt) and `tester_label` (up to 60 characters; may be empty) under it for 3 s, so the
+  observer can tell which laptop is which. Needs no session, only a helper (`helper_unavailable` otherwise). Ignored while a calibration runs.
+
 ### 6.9 Gaze calibration (experimental)
 
 ```json
@@ -311,6 +321,18 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
   lead-in, and answers with `gaze.calibrated`: for each dot, when it came up (`start`) and went (`end`), agent-clock
   microseconds. `completed` is false when the run was cut short (a new calibration, `session.stop`, link loss); `dots` then
   holds the ones that were shown. A second `gaze.calibrate` replaces a running one.
+* What the tester sees: a card for 3 s counting 3-2-1 with "Esc to skip"; a 70 % black dim over the whole screen; one dot at a time
+  (28 pt lime, deep-green ring, a white centre that shrinks over the dwell), each gliding in over 300 ms (the first 300 ms of its dwell);
+  "4 of 9" at the bottom; then a "Thanks, all done." card for 1.2 s and the dim lifts. The intro (3 s) and a 0.6 s lead-in come before the
+  first dot, so the host should wait `3.6 s + points x dwell + slack` for the answer. The standard order is the centre, the four
+  corners (TL, TR, BR, BL), the four edge middles (T, R, B, L), each 8 % in from the edge; the helper shows the points it is sent.
+* **Esc skips.** The helper hears Esc through its listen-only event tap (needs Input Monitoring) only while a calibration runs. It then
+  lifts everything and sends, in this order, `gaze.skipped` and `gaze.calibrated` with `completed:false`:
+
+```json
+<- {"type":"gaze.skipped","calibration_id":"g1"}
+```
+
 * The host turns the times into take-clock milliseconds and logs one `gaze.calibration` event per dot (R44). The gaze estimate
   itself is made on the host after the take from the camera layer; nothing about it crosses this link.
 
@@ -369,17 +391,26 @@ Service to helper:
 {"type":"capture.stop"}
 {"type":"keyframe","stream":"screen"}
 {"type":"pairing.show","code":"123456","host_name":"Control room A","expires_at":1766400000}
+{"type":"pairing.update","state":"wrong_code","tries_left":2}
+{"type":"pairing.update","state":"paired"}
+{"type":"pairing.update","state":"closed"}
 {"type":"pairing.hide"}
+{"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}
 {"type":"forward","message":{"type":"mark.begin","id":"m1","tool":"pen","color":"#FF3B30","points":[{"x":0.1,"y":0.2}]}}
 ```
 
 * `pairing.show` (after a `pair.request`): the helper draws a **centred card on the overlay panel**: "Pairing with <host_name>", the
   code in large mono type ("123 456"), a hint and an "Expires in m:ss" countdown to `expires_at` (Unix seconds). It needs no session. The
   overlay stays click-through, and while the screen is captured the overlay window is excluded, so the card is not in the stream.
-  The helper hides it by itself at `expires_at` (and ignores a card that has already expired). `pairing.hide` takes it down when the
-  window closes: paired, third wrong try, `pair.cancel`, expiry, or `grlab pair` replacing the window. The service also hides it if the
+  The helper hides it by itself at `expires_at` (and ignores a card that has already expired), showing "Pairing closed" first.
+* `pairing.update` changes the card in place: `wrong_code` (with `tries_left`; one shake and an amber line), `paired` (a check and
+  "Paired with <host>" for 1.5 s) or `closed` ("Pairing closed" for 2 s); the helper takes the card down after the linger.
+  `pairing.hide` removes it at once, with no message: the admin command `grlab pair` replacing the window, or shutdown. The service also hides it if the
   helper link closes. In `--selftest` the synthetic overlay prints `SELFTEST {"event":"pairing.show","code":...}` (for tests only; a
   real helper never prints or logs the code).
+* `identify` (from the host's control `identify`, 6.10): a card with the device name and the tester label for 3 s. It shows over a
+  pairing card, which comes back after it.
+* The card, the calibration dim and the dot all live in the one overlay panel, so the capture exclusion that covers marks covers them.
 * `forward.message` is a host message passed on **unchanged**: `mark.begin|points|end|erase|clear` (draw on the overlay),
   `talk.on|off` (open/close the speaker path), `control.start|end` (take control), `control.click|move|scroll|key` (inject input) and `gaze.calibrate` (6.9: draw the calibration dots on the overlay).
 * `capture.start.agent_clock_us` is the agent clock at the moment the message is sent; the helper stamps frames with
@@ -401,7 +432,7 @@ Helper to service:
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
-* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `control.started`, `control.denied`, `device.connected`, `device.lost`.
+* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `gaze.skipped`, `control.started`, `control.denied`, `device.connected`, `device.lost`.
 * The Swift helper (`helper/`) implements this section; `tests/fixtures/helper_ipc.json` holds one example of every message
   (and two media frames), and both `tests/helper_fixture.rs` and `helper/Tests/HelperMessagesTests.swift` parse each and write it
   back unchanged, so the two sides cannot drift. Add a message to the fixture when you add one to either side.

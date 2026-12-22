@@ -29,6 +29,13 @@ final class HelperInputLogger: InputLogging {
     private var onEvent: ((LoggedInput) -> Void)?
     private var display = CGRect.zero
     private var throttle = HelperInputRules.MoveThrottle()
+    private let escapeLock = NSLock()
+    private var escapeHandler: (() -> Void)?
+
+    /// Set only during a gaze calibration (Esc skips it). The same listen-only tap that logs the input; it adds no tap of its own.
+    func listenForEscape(_ handler: (() -> Void)?) {
+        escapeLock.lock(); escapeHandler = handler; escapeLock.unlock()
+    }
 
     /// Input Monitoring granted?
     static var isAllowed: Bool { CGPreflightListenEventAccess() }
@@ -65,7 +72,12 @@ final class HelperInputLogger: InputLogging {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return
         }
-        guard event.getIntegerValueField(.eventSourceUserData) != injectedMarker, let onEvent else { return }
+        guard event.getIntegerValueField(.eventSourceUserData) != injectedMarker else { return }   // the control room's own keys are not the tester's
+        if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Escape) {
+            escapeLock.lock(); let skip = escapeHandler; escapeLock.unlock()
+            skip?()
+        }
+        guard let onEvent else { return }
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         let at = HelperInputRules.unitPoint(global: event.location, display: display)
         let modifiers = HelperKeys.modifiers(from: event.flags)

@@ -22,7 +22,7 @@ use crate::clock::MonotonicClock;
 use crate::config::{DeviceInfo, StateDir};
 use crate::discovery::{self, Advert, Advertisement};
 use crate::framing::{read_frame, write_frame, Frame};
-use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, MediaStream, ToHelper};
+use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, MediaStream, PairingState, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
 use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
@@ -129,6 +129,17 @@ struct PairRequestState {
     limiter: RequestLimiter,
 }
 
+/// How the card for a host-requested pairing window ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CardEnd {
+    /// Gone at once (a new window replaced it).
+    Hide,
+    /// "Paired with ..." for a moment.
+    Paired,
+    /// "Pairing closed" for a moment (tries used up, timed out or cancelled).
+    Closed,
+}
+
 /// A host that goes quiet for this long, during a session, ends it.
 const LINK_LOSS_LIMIT_MS: u64 = 10_000;
 
@@ -196,28 +207,40 @@ impl Shared {
 
     /// `grlab pair`: a window with a code for the admin to read; replaces any window a host asked for.
     fn open_admin_window(&self) -> String {
-        self.end_card();
+        self.end_card(CardEnd::Hide);
         self.pair_request.lock().unwrap().requester_fp = None;
         let code = pairing::generate_code(&mut rand::thread_rng());
         self.pairing.lock().unwrap().open(self.now_ms(), code.clone());
         code
     }
 
-    /// The window a host asked for has ended: take the code off the tester's screen.
-    fn end_card(&self) {
+    /// The window a host asked for has ended: tell the tester's screen how (the card shows "Paired with ..." or "Pairing
+    /// closed" for a moment and then leaves; `Hide` takes it away at once).
+    fn end_card(&self, how: CardEnd) {
         let mut st = self.pair_request.lock().unwrap();
         if st.card_shown {
             st.card_shown = false;
             st.requester_fp = None;
             drop(st);
-            self.send_to_helper(&ToHelper::PairingHide {});
+            self.send_to_helper(&match how {
+                CardEnd::Hide => ToHelper::PairingHide {},
+                CardEnd::Paired => ToHelper::PairingUpdate { state: PairingState::Paired, tries_left: None },
+                CardEnd::Closed => ToHelper::PairingUpdate { state: PairingState::Closed, tries_left: None },
+            });
+        }
+    }
+
+    /// A wrong code on the window a host asked for: the card shakes once and says how many tries are left.
+    fn card_wrong_code(&self, tries_left: u32) {
+        if self.pair_request.lock().unwrap().card_shown {
+            self.send_to_helper(&ToHelper::PairingUpdate { state: PairingState::WrongCode, tries_left: Some(tries_left) });
         }
     }
 
     /// The pairing window closed for any reason other than expiry: stamp the time (cooldown) and end the card.
-    fn pairing_closed(&self) {
+    fn pairing_closed(&self, how: CardEnd) {
         self.pairing.lock().unwrap().mark_closed(self.now_ms());
-        self.end_card();
+        self.end_card(how);
     }
 
     /// A helper is connected that can draw on the screen (so a pairing code can be shown there).
@@ -296,7 +319,7 @@ impl RunningAgent {
         for t in self.tasks {
             t.abort();
         }
-        self.shared.end_card();
+        self.shared.end_card(CardEnd::Hide);
         let _ = std::fs::remove_file(&self.shared.cfg.helper_socket);
         let _ = std::fs::remove_file(&self.shared.cfg.admin_socket);
     }
@@ -576,7 +599,7 @@ async fn handle_pair_request(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
             tokio::time::sleep(Duration::from_millis(pairing::WINDOW_MS + 500)).await;
             let current = shared.pair_request.lock().unwrap().generation == generation;
             if current {
-                shared.end_card();
+                shared.end_card(CardEnd::Closed);
             }
         });
     }
@@ -592,7 +615,7 @@ async fn handle_pair_cancel(shared: Arc<Shared>, mut stream: Tls, host_fp: Strin
     let mine = shared.pair_request.lock().unwrap().requester_fp.as_deref() == Some(host_fp.as_str());
     if mine {
         shared.pairing.lock().unwrap().close();
-        shared.pairing_closed();
+        shared.pairing_closed(CardEnd::Closed);
         log("pairing cancelled by the host; the code is off the screen");
     }
     stream.shutdown().await.ok();
@@ -629,16 +652,17 @@ async fn handle_pair_attempt(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
                 });
                 t.save()?;
             }
-            shared.pairing_closed();
+            shared.pairing_closed(CardEnd::Paired);
             log(format!("paired with {host_name}"));
             send_msg(&mut stream, &Message::PairPaired { device_id: shared.device.device_id.clone() }).await.ok();
         }
         (false, pairing::Outcome::WrongCode { tries_left }) => {
             log(format!("pairing failed: {}", result.unwrap_err()));
+            shared.card_wrong_code(tries_left);
             send_msg(&mut stream, &Message::PairFailed { reason: "wrong_code".into(), tries_left }).await.ok();
         }
         (false, _) => {
-            shared.pairing_closed();
+            shared.pairing_closed(CardEnd::Closed);
             log("pairing failed; window closed");
             send_msg(&mut stream, &Message::PairFailed { reason: "window_closed".into(), tries_left: 0 }).await.ok();
         }
@@ -841,6 +865,11 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
             }
         }
         Message::ControlStart { .. } | Message::ControlEnd { .. } | Message::TalkOn {} | Message::TalkOff {} => forward_to_helper(shared, msg),
+        // Identify needs the helper's overlay, not a session: it is how the observer finds which laptop is which before one starts.
+        Message::Identify { tester_label } => {
+            let sent = shared.send_to_helper(&ToHelper::Identify { device_name: card_text(&shared.device.name), tester_label: card_text(&tester_label) });
+            if sent { vec![] } else { vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)] }
+        }
         m if m.is_helper_bound() => forward_to_helper(shared, m),
         _ => vec![Message::error("unknown_type", "this message is not accepted from a host", false)],
     }
@@ -1109,7 +1138,7 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             let _ = shared.media.send(MediaItem::Text(stream, text));
         }
         FromHelper::Relay { message } => {
-            if matches!(message, Message::InputEvent { .. } | Message::GazeCalibrated { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
+            if matches!(message, Message::InputEvent { .. } | Message::GazeCalibrated { .. } | Message::GazeSkipped { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
                 shared.send_to_host(message);
             }
         }

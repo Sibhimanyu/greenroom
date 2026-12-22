@@ -15,6 +15,8 @@ struct LabPairedDevice: Codable, Equatable, Identifiable {
     var name: String
     /// Seconds since 1970 of the pairing.
     var pairedAt: Double
+    /// Seconds since 1970 when it was last found on the network (nil: not since this was recorded).
+    var lastSeen: Double? = nil
 }
 
 /// What a device last said about itself (the agent's status report).

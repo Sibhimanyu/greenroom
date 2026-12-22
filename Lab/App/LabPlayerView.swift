@@ -1,45 +1,42 @@
 //
 //  LabPlayerView.swift
 //
-//  The multi-track player (docs/specs/lab.md R30): the picked device's screen with its camera in the corner, the transport
-//  and seek bar with the tester's speech lane under it, voices on or off, and beside it the timeline of notes and events.
-//  Click a line to jump there. The marks the observer drew are replayed over the picture with Greenroom's own painter.
+//  The watch page (docs/specs/lab-ux.md, "The session page"): a tester switcher over the picture, transport, and three timeline
+//  lanes (Tasks, Speech, Moments; hover for detail, click to seek); beside it an inspector with Moments, Transcript and
+//  Heatmaps. The heatmap draws over the player. `LabWatchView` takes a `LabPlayerModel`, which a render can fill by hand.
+//  This file also keeps the two AppKit layers the picture is made of: the player layer and the replayed marks.
 //
 import AVFoundation
 import AppKit
 import SwiftUI
 
-struct LabPlayerView: View {
+enum LabWatchTab: String, CaseIterable, Hashable {
+    case moments = "Moments", transcript = "Transcript", heatmaps = "Heatmaps"
+}
+
+struct LabWatchView: View {
     @ObservedObject var player: LabPlayerModel
-    let back: () -> Void
+    @Binding var tab: LabWatchTab
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button { player.player.pause(); back() } label: { Label(player.session.title, systemImage: "chevron.left") }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
-                Spacer()
-                Text(player.takeName).font(.system(size: 15, weight: .bold))
-                Spacer()
-                if player.deviceChoices.count > 1 {
-                    Picker("Device", selection: Binding(get: { player.selected }, set: { id in Task { await player.select(id) } })) {
-                        ForEach(player.deviceChoices) { Text($0.folderName).tag($0.folderName) }
-                    }
-                    .pickerStyle(.menu).fixedSize()
-                }
+        VStack(spacing: 12) {
+            if player.deviceChoices.count > 1 {
+                GreenroomSegmented("Tester", selection: Binding(get: { player.selected }, set: { id in Task { await player.select(id) } }),
+                                   options: player.deviceChoices.map(\.folderName)) { Text(player.testerLabels[$0] ?? $0) }
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(.horizontal, 24).padding(.vertical, 12)
-            HStack(alignment: .top, spacing: 16) {
-                VStack(spacing: 8) {
-                    picture
-                    transport
-                    heatmapBar
-                }
-                timeline.frame(width: 300)
-            }
-            .padding(.horizontal, 24).padding(.bottom, 16)
+            picture
+            transport
+            LabLanesView(player: player)
+        }
+        .padding(16)
+        .inspector(isPresented: .constant(true)) {
+            inspector.inspectorColumnWidth(min: 280, ideal: 320, max: 420)
         }
     }
+
+    // MARK: Picture
 
     private var picture: some View {
         GeometryReader { proxy in
@@ -48,150 +45,250 @@ struct LabPlayerView: View {
                 Color.black
                 if let message = player.message {
                     Text(message).foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if player.heatMode != .off, let heat = player.heatmap, let image = heat.image {
-                    Image(decorative: image, scale: 1)
-                        .resizable().interpolation(.high)
-                        .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
-                    if let words = heat.emptyWords {
-                        Text(words).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.7), in: Capsule())
-                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
-                    }
-                    if heat.mode.isExperimental { ExperimentalTag().padding(10).offset(x: fit.minX, y: fit.minY) }
                 } else {
-                    LabPlayerLayer(player: player.player)
-                        .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                    Group {
+                        if let still = player.stillImage { Image(decorative: still, scale: 1).resizable().aspectRatio(contentMode: .fill) }
+                        else { LabPlayerLayer(player: player.player) }
+                    }
+                    .frame(width: fit.width, height: fit.height).clipped().offset(x: fit.minX, y: fit.minY)
                     LabMarksOverlay(marks: player.marks, aspect: player.screenAspect)
                         .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
+                    if player.heatMode != .off, let heat = player.heatmap, let image = heat.image {
+                        Image(decorative: image, scale: 1).resizable().interpolation(.high)
+                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
+                            .transition(.opacity)
+                        if let words = heat.emptyWords {
+                            Text(words).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.7), in: Capsule())
+                                .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                        }
+                        if heat.mode.isExperimental { ExperimentalTag().padding(10).offset(x: fit.minX, y: fit.minY) }
+                    }
                 }
             }
         }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .aspectRatio(player.screenAspect, contentMode: .fit)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: player.heatMode)
+        .accessibilityLabel("Recording of \(player.testerLabels[player.selected] ?? player.selected)")
     }
+
+    // MARK: Transport
 
     private var transport: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                Button { player.togglePlay() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").frame(width: 20) }
-                    .buttonStyle(.plain).help(player.isPlaying ? "Pause" : "Play")
-                    .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-                Text(player.timeLabel).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
-                Spacer()
-                Toggle("Tester", isOn: $player.hearTester).toggleStyle(.checkbox)
-                    .unavailable(because: player.contents.devices.first { $0.folderName == player.selected }?.micFile == nil ? "This device has no voice in this take." : nil)
-                Toggle("Control room", isOn: $player.hearControlRoom).toggleStyle(.checkbox)
-                    .unavailable(because: player.contents.controlRoomVoice == nil ? "Nobody used the talk button in this take." : nil)
+        HStack(spacing: 14) {
+            Button { player.seek(toMs: LabLaneRules.skipped(currentMs: player.currentMs, bySeconds: -5, totalMs: player.totalMs)) } label: { Image(systemName: "gobackward.5") }
+                .help("Back 5 seconds").accessibilityLabel("Back 5 seconds")
+            Button { player.togglePlay() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").frame(width: 18) }
+                .keyboardShortcut(.space, modifiers: [])
+                .help(player.isPlaying ? "Pause (Space)" : "Play (Space)").accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            Button { player.seek(toMs: LabLaneRules.skipped(currentMs: player.currentMs, bySeconds: 5, totalMs: player.totalMs)) } label: { Image(systemName: "goforward.5") }
+                .help("Forward 5 seconds").accessibilityLabel("Forward 5 seconds")
+            Text(player.timeLabel).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).monospacedDigit()
+            Slider(value: Binding(get: { Double(player.currentMs) }, set: { player.seek(toMs: Int($0)) }), in: 0...Double(max(player.totalMs, 1)))
+                .tint(Brand.green).accessibilityLabel("Position")
+            Menu {
+                ForEach(LabLaneRules.speeds, id: \.self) { s in
+                    Button { player.rate = s } label: { if s == player.rate { Label(LabLaneRules.speedTitle(s), systemImage: "checkmark") } else { Text(LabLaneRules.speedTitle(s)) } }
+                }
+            } label: { Text(LabLaneRules.speedTitle(player.rate)).font(.system(size: 12, weight: .medium)).monospacedDigit() }
+                .menuStyle(.borderlessButton).fixedSize().help("Playback speed").accessibilityLabel("Speed")
+            let testerWhy = player.contents.devices.first { $0.folderName == player.selected }?.micFile == nil ? "This tester has no voice in this take." : nil
+            Toggle("Tester", isOn: $player.hearTester).toggleStyle(.checkbox).unavailable(because: testerWhy)
+            let roomWhy = player.contents.controlRoomVoice == nil ? "Nobody used the talk button in this take." : nil
+            Toggle("Control room", isOn: $player.hearControlRoom).toggleStyle(.checkbox).unavailable(because: roomWhy)
+        }
+        .buttonStyle(.plain).font(.system(size: 14))
+        .toggleStyle(.checkbox)
+    }
+
+    // MARK: Inspector
+
+    private var inspector: some View {
+        VStack(spacing: 0) {
+            GreenroomUnderlineTabs("Inspector", selection: $tab, options: LabWatchTab.allCases) { Text($0.rawValue) }
+                .padding(.horizontal, 16).padding(.top, 10)
+            Divider().padding(.top, 2)
+            switch tab {
+            case .moments: momentsList
+            case .transcript: transcript
+            case .heatmaps: heatmaps
             }
-            Slider(value: Binding(get: { Double(player.currentMs) }, set: { player.seek(toMs: Int($0)) }),
-                   in: 0...Double(max(player.totalMs, 1)))
-                .tint(Brand.green)
-            speechLane
         }
     }
 
-    /// Heatmap: Off, Clicks, Pointer or Gaze (Experimental), the part of the take, and Export. The picture above becomes the first
-    /// frame of that part with the heat over it; Off brings the video back. One device at a time: the one picked at the top.
-    private var heatmapBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("Heatmap").font(.system(size: 12, weight: .semibold))
-                ForEach(LabHeatmapMode.allCases) { mode in
-                    Button { player.heatMode = mode } label: {
-                        HStack(spacing: 5) {
-                            Text(mode.title)
-                            if mode.isExperimental { ExperimentalTag() }
-                        }
-                        .font(.system(size: 12, weight: player.heatMode == mode ? .semibold : .regular))
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Capsule().fill(player.heatMode == mode ? Color.primary.opacity(0.12) : Color.clear))
-                        .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(mode.isExperimental ? "\(mode.title) heatmap, experimental" : "\(mode.title) heatmap")
-                    .accessibilityAddTraits(player.heatMode == mode ? .isSelected : [])
-                }
-                Spacer()
-                if player.heatMode != .off {
-                    Picker("Range", selection: $player.heatRangeID) {
-                        ForEach(player.heatRanges) { Text($0.title).tag($0.id) }
-                    }
-                    .labelsHidden().pickerStyle(.menu).fixedSize()
-                    Button("Export PNG\u{2026}") { player.exportHeatmap() }
-                        .disabled(player.heatmap?.image == nil)
-                        .help(player.heatMode.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
-                }
-            }
-            if let note = player.heatmap?.note, player.heatMode == .gaze {
-                Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if let error = player.heatmapError { Text(error).font(.system(size: 11)).foregroundStyle(.secondary) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Where the tester was talking (the spans of the `tester.speech` events).
-    private var speechLane: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.08))
-                ForEach(Array(player.speech.enumerated()), id: \.offset) { _, span in
-                    Capsule().fill(Brand.green.opacity(0.8))
-                        .frame(width: max(2, g.size.width * (span.upperBound - span.lowerBound)))
-                        .offset(x: g.size.width * span.lowerBound)
-                }
-            }
-        }
-        .frame(height: 6)
-        .help("Where the tester was talking")
-        .accessibilityLabel("Where the tester was talking")
-    }
-
-    private var timeline: some View {
+    private var momentsList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     let items = player.visibleItems
-                    if items.isEmpty { Text("Nothing was logged in this take.").font(.callout).foregroundStyle(.secondary).padding(8) }
+                    if items.isEmpty { Text("Nothing was logged in this take.").font(.callout).foregroundStyle(.secondary).padding(12) }
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button { player.seek(toMs: max(0, item.ms - 1000)) } label: {
                             HStack(alignment: .top, spacing: 8) {
-                                Text(ChatLogRules.clock(ms: item.ms)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                                    .frame(width: 42, alignment: .leading)
+                                Text(ChatLogRules.clock(ms: item.ms)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 42, alignment: .leading)
                                 Image(systemName: item.symbol).font(.system(size: 11)).foregroundStyle(item.isNote ? Brand.text : .secondary).frame(width: 14)
-                                Text(item.text).font(.system(size: 12, weight: item.isNote ? .semibold : .regular))
-                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                Text(item.text).font(.system(size: 12, weight: item.isNote ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(player.currentIndex == index ? Color.primary.opacity(0.08) : Color.clear))
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(player.currentIndex == index ? Color.primary.opacity(0.08) : .clear))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).id(item.id)
+                        .accessibilityHint("Jumps to this moment")
                     }
                 }
+                .padding(8)
             }
             .onChange(of: player.currentIndex) { _, index in
-                if let index, player.visibleItems.indices.contains(index) { withAnimation { proxy.scrollTo(player.visibleItems[index].id, anchor: .center) } }
+                if let index, player.visibleItems.indices.contains(index) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { proxy.scrollTo(player.visibleItems[index].id, anchor: .center) } }
             }
         }
-        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+    }
+
+    private var transcript: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("The words are not written down yet. These are the times each side spoke; a click plays from there.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).padding(.bottom, 6)
+                let bars = player.speechBars
+                if bars.isEmpty { Text("Nobody spoke in this take.").font(.callout).foregroundStyle(.tertiary) }
+                ForEach(bars) { bar in
+                    Button { player.seek(toMs: max(0, bar.startMs - 500)) } label: {
+                        HStack(spacing: 8) {
+                            Text(ChatLogRules.clock(ms: bar.startMs)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 42, alignment: .leading)
+                            Circle().fill(bar.source == .tester ? Brand.green : Color.secondary).frame(width: 6, height: 6)
+                            Text(LabLaneRules.barDetail(bar)).font(.system(size: 12))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 3).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var heatmaps: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                GreenroomSegmented("Heatmap", selection: $player.heatMode, options: LabHeatmapMode.allCases) { mode in
+                    HStack(spacing: 4) { Text(mode.title); if mode.isExperimental { ExperimentalTag() } }
+                }
+                if player.heatMode == .off {
+                    Text("Pick Clicks, Pointer or Gaze to see where this tester\u{2019}s attention went. The map draws over the video.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Text("Range").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Picker("Range", selection: $player.heatRangeID) { ForEach(player.heatRanges) { Text($0.title).tag($0.id) } }
+                            .labelsHidden().pickerStyle(.menu).fixedSize()
+                        Spacer()
+                        if player.heatmapBusy { ProgressView().controlSize(.small) }
+                    }
+                    if let note = player.heatmap?.note, player.heatMode == .gaze {
+                        Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
+                            .font(.system(size: 12)).foregroundStyle(note.isWarning ? Color.labAmberText : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let error = player.heatmapError { Text(error).font(.system(size: 12)).foregroundStyle(Color.labAmberText) }
+                    Button("Export PNG\u{2026}") { player.exportHeatmap() }
+                        .unavailable(because: player.heatmap?.image == nil ? "There is no map to save yet." : nil)
+                        .help(player.heatMode.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
-/// The small word that goes with everything gaze (R44): in the control, over the picture. Neutral, not amber (amber means "leaves this Mac").
-struct ExperimentalTag: View {
+/// Three lanes under the transport: Tasks (named blocks), Speech (bars: tester above, control room below), Moments (glyphs).
+/// Hover names what is under the pointer; a click seeks there.
+struct LabLanesView: View {
+    @ObservedObject var player: LabPlayerModel
     var body: some View {
-        Text("Experimental")
-            .font(.system(size: 9, weight: .bold)).textCase(.uppercase).tracking(0.4)
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 5).padding(.vertical, 2)
-            .background(Capsule().fill(Color.primary.opacity(0.10)))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1))
-            .accessibilityLabel("Experimental")
+        let total = player.totalMs
+        VStack(spacing: 6) {
+            lane("Tasks") { w in
+                ForEach(player.taskBlocks) { b in
+                    let x = w * LabLaneRules.fraction(ms: b.startMs, totalMs: total)
+                    let bw = max(3, w * (LabLaneRules.fraction(ms: b.endMs, totalMs: total) - LabLaneRules.fraction(ms: b.startMs, totalMs: total)))
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(b.outcome == .failed ? Color.labAmber.opacity(0.35) : Brand.green.opacity(0.28))
+                        .overlay(Text(b.title).font(.system(size: 10.5)).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading))
+                        .frame(width: bw, height: 20).offset(x: x)
+                }
+            } detail: { ms in LabLaneRules.block(player.taskBlocks, atMs: ms).map(LabLaneRules.blockDetail) }
+            lane("Speech") { w in
+                ForEach(player.speechBars) { b in
+                    let x = w * LabLaneRules.fraction(ms: b.startMs, totalMs: total)
+                    let bw = max(2, w * (LabLaneRules.fraction(ms: b.endMs, totalMs: total) - LabLaneRules.fraction(ms: b.startMs, totalMs: total)))
+                    Capsule().fill(b.source == .tester ? AnyShapeStyle(Brand.green.opacity(0.8)) : AnyShapeStyle(Color.secondary.opacity(0.6)))
+                        .frame(width: bw, height: 7).offset(x: x, y: b.source == .tester ? -5 : 5)
+                }
+            } detail: { ms in LabLaneRules.bar(player.speechBars, atMs: ms).map(LabLaneRules.barDetail) }
+            lane("Moments") { w in
+                ForEach(player.moments) { m in
+                    Image(systemName: m.symbol).font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(m.isWarning ? Color.labAmber : m.kind == .note ? Brand.text : Color.secondary)
+                        .offset(x: w * LabLaneRules.fraction(ms: m.ms, totalMs: total) - 6)
+                }
+            } detail: { ms in
+                LabLaneRules.nearestMoment(player.moments, atFraction: LabLaneRules.fraction(ms: ms, totalMs: total), totalMs: total).map { ChatLogRules.clock(ms: $0.ms) + "  " + $0.text }
+            }
+        }
+        .frame(height: 3 * 26 + 12)
+    }
+
+    private func lane<C: View>(_ title: String, @ViewBuilder content: @escaping (CGFloat) -> C, detail: @escaping (Int) -> String?) -> some View {
+        LabLane(title: title, player: player, content: content, detail: detail)
+    }
+}
+
+private struct LabLane<C: View>: View {
+    let title: String
+    @ObservedObject var player: LabPlayerModel
+    @ViewBuilder let content: (CGFloat) -> C
+    let detail: (Int) -> String?
+    @State private var hover: (text: String, x: CGFloat)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.05))
+                    content(g.size.width).frame(maxHeight: .infinity, alignment: .center)
+                    Rectangle().fill(Color.primary.opacity(0.7)).frame(width: 1.5)
+                        .offset(x: g.size.width * LabLaneRules.fraction(ms: player.currentMs, totalMs: player.totalMs))
+                }
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let p):
+                        let ms = LabLaneRules.ms(atFraction: Double(p.x / max(1, g.size.width)), totalMs: player.totalMs)
+                        hover = detail(ms).map { ($0, p.x) }
+                    case .ended: hover = nil
+                    }
+                }
+                .gesture(SpatialTapGesture().onEnded { value in
+                    player.seek(toMs: LabLaneRules.ms(atFraction: Double(value.location.x / max(1, g.size.width)), totalMs: player.totalMs))
+                })
+                .overlay(alignment: .topLeading) {
+                    if let h = hover {
+                        Text(h.text).font(.system(size: 11)).padding(.horizontal, 8).padding(.vertical, 4)
+                            .greenroomGlass(in: Capsule()).fixedSize()
+                            .offset(x: min(max(0, h.x - 20), max(0, g.size.width - 160)), y: -28).allowsHitTesting(false)
+                    }
+                }
+            }
+            .frame(height: 26)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) lane")
+        .accessibilityHint("Click to jump to that time")
     }
 }
 

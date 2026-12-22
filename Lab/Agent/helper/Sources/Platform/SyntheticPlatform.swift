@@ -110,21 +110,33 @@ private final class SyntheticOverlay: OverlayPresenting {
     let size: CGSize
     var windowID: UInt32 { 4242 }
     init(size: CGSize) { self.size = size }
-    func showPairing(_ card: PairingCard) {
-        // Selftest only: echo the code the helper was asked to draw, so a test can read it (a real helper never prints it).
-        SelftestReport.emit(["event": "pairing.show", "code": card.code, "host_name": card.hostName, "expires_at": Int(card.expiresAt.timeIntervalSince1970),
-                             "title": PairingCardRules.title(hostName: card.hostName), "grouped": PairingCardRules.groupedCode(card.code),
-                             "frame": [Double(PairingCardRules.cardFrame(display: size).origin.x), Double(PairingCardRules.cardFrame(display: size).origin.y),
-                                       Double(PairingCardRules.cardSize(display: size).width), Double(PairingCardRules.cardSize(display: size).height)]])
+    private var lastCard: TesterCard?
+    /// Selftest only: what the card says, so a test can read it (a real helper never prints the code).
+    func presentCard(_ card: TesterCard?) {
+        defer { lastCard = card }
+        guard let card else { if lastCard != nil { SelftestReport.emit(["event": "card.hide"]) }; return }
+        switch card {
+        case .pairing(let p):
+            let frame = CardRules.frame(display: size, size: CGSize(width: CardRules.width(display: size), height: 260))
+            if case .pairing(let before)? = lastCard, before.code == p.code, before.hostName == p.hostName {
+                SelftestReport.emit(["event": "pairing.update", "phase": String(describing: p.phase), "tries_left": p.triesLeft ?? -1, "shakes": p.shakes])
+            } else {
+                SelftestReport.emit(["event": "pairing.show", "code": p.code, "host_name": p.hostName, "expires_at": Int(p.expiresAt.timeIntervalSince1970),
+                                     "title": PairingCardRules.title(hostName: p.hostName), "grouped": PairingCardRules.groupedCode(p.code),
+                                     "frame": [Double(frame.origin.x), Double(frame.origin.y), Double(frame.width), Double(frame.height)]])
+            }
+        case .identify(let i): SelftestReport.emit(["event": "identify.show", "device": i.deviceName, "label": i.testerLabel])
+        case .calibrationIntro(let c): SelftestReport.emit(["event": "gaze.intro", "seconds_left": c.secondsLeft, "can_skip": c.canSkip])
+        case .calibrationDone: SelftestReport.emit(["event": "gaze.done"])
+        }
     }
-    func hidePairing() { SelftestReport.emit(["event": "pairing.hide"]) }
-    private var lastGaze: (Double, Double)?
-    /// Selftest only: one line per dot (a change of place), and one when the dot goes.
-    func showGaze(_ dot: GazeDisplay?) {
-        guard let dot else { if lastGaze != nil { lastGaze = nil; SelftestReport.emit(["event": "gaze.hide"]) }; return }
-        guard lastGaze?.0 != dot.x || lastGaze?.1 != dot.y else { return }
-        lastGaze = (dot.x, dot.y)
-        SelftestReport.emit(["event": "gaze.dot", "x": dot.x, "y": dot.y, "leadIn": dot.leadIn])
+    private var lastGaze: Int?
+    /// Selftest only: one line per dot (when its place in the run changes), and one when the dim lifts.
+    func showCalibration(_ scene: CalibrationScene?) {
+        guard let scene else { if lastGaze != nil { lastGaze = nil; SelftestReport.emit(["event": "gaze.hide"]) }; return }
+        guard let dot = scene.dot, lastGaze != dot.index else { return }
+        lastGaze = dot.index
+        SelftestReport.emit(["event": "gaze.dot", "x": dot.x, "y": dot.y, "leadIn": dot.leadIn, "index": dot.index, "total": dot.total, "can_skip": scene.canSkip])
     }
     func show() { SelftestReport.emit(["event": "overlay.show"]) }
     func hide() { SelftestReport.emit(["event": "overlay.hide"]) }
@@ -148,6 +160,7 @@ private final class SyntheticOverlay: OverlayPresenting {
 }
 
 private final class SyntheticInputLogger: InputLogging {
+    func listenForEscape(_ handler: (() -> Void)?) {}
     func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) {
             onEvent(LoggedInput(kind: .click, x: 0.4, y: 0.6, button: .left, hostSeconds: CMClockGetTime(CMClockGetHostTimeClock()).seconds))

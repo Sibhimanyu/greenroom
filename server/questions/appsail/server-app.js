@@ -48,11 +48,15 @@ const { makePlans } = require('./plans');
 const { makeLifecycle } = require('./lifecycle');
 const { makeUpcoming } = require('./upcoming');
 const { makeZohoMail } = require('./zoho-mail');
+const { makeRegistry, makeDrain } = require('./drain');
+const { makeMemguard } = require('./memguard');
+const { SOFT_SESSIONS: LEDGER_SOFT, MAX_SESSIONS: LEDGER_MAX } = require('./ledger');
+const { SOFT_SESSIONS: CACHE_SOFT, MAX_SESSIONS: CACHE_MAX } = require('./viewcache');
 const { makeLiveCache, makeMemoryCache } = require('./live-cache');
 
 
-function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+function json(res, status, body, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(body));
 }
 
@@ -75,6 +79,8 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   // It also carries the session's live values (the question on screen, the join card, the take clock), so a page that connects starts right.
   const bus = makeBus({ payload: (code) => ({ v: cache.version(code), ...reactions.live(code), live: cohost.liveFor(code), room: { ...cohost.roomPublicFor(code), ...(hostVersions.cached(code) ? { hostUpdateRequired: true } : {}) } }) });
   const limits = makeLimits();
+  const streamsOpen = makeRegistry();   // every SSE response of this app (drain.js ends them; each is guarded against a slow reader)
+  const refuseStream = (res) => json(res, 503, { error: 'draining', retryMs: 1000 }, { 'Retry-After': '1' });   // draining: a new SSE goes elsewhere
   // The room state (live-truth.md) is the co-host room's: the stage streams ask it and are told when it changes; a call with the host key there counts as a host call.
   const stage = makeStage({ setInterval: setIv, roomState: (code) => cohost.roomStateFor(code), onHostCall: (code, now) => cohost.hostCall(code, now) });
   // The account and library tables (DeviceLink, LibSession, LibAccess) live in the Data Store once made in the console; until then in this memory.
@@ -199,10 +205,16 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
     if (!me || !me.email) return json(res, 401, { error: 'Sign in first.' });
     changes.learn(me.userId, me.email);
     if (!String(req.headers.accept || '').includes('text/event-stream')) return json(res, 200, changes.snapshot(me.email));
+    if (drain.draining()) return refuseStream(res);
+    streamsOpen.add(res);
     if (!changes.serve({ req, res, email: me.email, ip: clientIp(req) })) return json(res, 429, { error: 'too_many_streams' });
   }
 
   async function api(req, res, url) {
+    // Memory guards (memguard.js). Hard: everything but the host's own calls and the crew's writes is told to come back in 2 s.
+    if (guard.hard() && !req.headers['x-host-key'] && !(/^\/api\/cohost\//.test(url.pathname) && req.method !== 'GET' && req.method !== 'OPTIONS')) return json(res, 503, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
+    // Soft: the Mac's preview pictures slow down.
+    if (guard.soft() && req.method === 'POST' && /^\/api\/cohost\/[^/]+\/preview\/?$/.test(url.pathname)) return json(res, 429, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     if (url.pathname === '/api/internal/library-purge') return scheduledPurge(req, res);
     if (url.pathname === '/api/admin/versions') { const r = macVersion.admin(req.method, req.headers); return json(res, r.status, r.body); }
     if (req.method !== 'OPTIONS') {
@@ -302,10 +314,12 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           body, raw: rawBody, store: storeFor(req), now: clock(), ip: clientIp(req), limits, cache, notify: bus.notify, reactions, user: () => auth.userFor(req),
         });
         if (result.stream) {
+          if (drain.draining()) return refuseStream(res);
           res.writeHead(200, {
             'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
             Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
           });
+          streamsOpen.add(res);
           res.write('retry: 3000\n\n');
           if (!cohost.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
           return;
@@ -330,10 +344,12 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
           body, store: storeFor(req), ip: clientIp(req), limits,
         });
         if (result.stream) {
+          if (drain.draining()) return refuseStream(res);
           res.writeHead(200, {
             'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
             Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
           });
+          streamsOpen.add(res);
           res.write('retry: 3000\n\n');
           if (!stage.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
           return;
@@ -352,10 +368,12 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
         await hostVersions.set(store, created, !req.headers['x-greenroom-version']);
       }
       if (result.stream) {
+        if (drain.draining() || guard.soft()) return json(res, 503, { error: drain.draining() ? 'draining' : 'busy', retryMs: 1000 }, { 'Retry-After': '1' });   // memory soft limit: the page polls instead
         res.writeHead(200, {
           'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
           Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
         });
+        streamsOpen.add(res);
         res.write('retry: 4000\n\n');
         if (!bus.subscribe(result.stream.code, res, { ip: clientIp(req), host: result.stream.host })) return res.end();
         return;
@@ -382,10 +400,18 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   }
 
 
+  // Shrinks under memory pressure (soft) and gives the sizes back; the ledger also sheds idle sessions every minute.
+  const guard = makeMemguard({ env, onSoft: (on) => { cache.setMax(on ? CACHE_SOFT : CACHE_MAX); cohost.ledger.setMax(on ? LEDGER_SOFT : LEDGER_MAX); if (on) directory.shrink(); } });
+  cohost.ledger.setPinned((key) => cohost.hasKey(key));   // a session with a room here keeps its ledger
+  const idleTimer = setIv(() => { cohost.ledger.sweepIdle().catch(() => {}); }, 60000); if (idleTimer.unref) idleTimer.unref();
+  // The drain (drain.js): flush what only this process holds, within 2 s; then the streams end with `retry: 500` + `moved`. app.js calls drain.start({ server }) on SIGTERM.
+  const drain = makeDrain({ registry: streamsOpen, stopApp: () => stop(), flushers: [() => cohost.ledger.flushAll(), () => reactions.flushAll(), () => { changes.flushAll(); return changes.idle(); }] });
+  if (env === process.env) guard.start();
   const handler = (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
-    if (p === '/health') return json(res, 200, { status: 'ok' });
+    if (p === '/health') return drain.draining() ? json(res, 503, { status: 'draining' }, { 'Retry-After': '1' }) : json(res, 200, { status: 'ok' });
+    if (guard.hard() && p !== '/api' && !p.startsWith('/api/')) return json(res, 503, { error: 'busy', retryMs: 2000 }, { 'Retry-After': '2' });
     if (p === '/api' || p.startsWith('/api/')) return api(req, res, url);
     // Everything else is a page (static.js): GET and HEAD only, /<CODE> redirects to /ask/#<CODE>.
     serveStatic(req, res, url);
@@ -395,7 +421,7 @@ function makeApp({ storeFor, liveCache: liveCacheIn = null, files: filesIn = nul
   async function tick() { cohost.tick(); if (lastReq) await library.sweepGone(lastReq, clock()); }
   const tickTimer = setIv(() => { tick().catch(() => {}); }, 60000);
   if (tickTimer.unref) tickTimer.unref();
-  const stop = () => { changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
+  const stop = () => { guard.stop(); changes.closeAll(); for (const t of timers) { clearInterval(t); clearTimeout(t); } timers.length = 0; };
   return { handler, stop, tick, libFor, modules: { liveCache, liveFiles, changes, cohost, stage, bus, cache, reactions, limits, auth, plans, upcoming, library, packages, workdrive, directory, grants, connections, youtube, publisher, hostVersions, macVersion, fanout } };
 }
 

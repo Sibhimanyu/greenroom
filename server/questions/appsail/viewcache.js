@@ -10,17 +10,19 @@
 // restart never repeats a number a page already holds.
 
 const MAX_SESSIONS = 200;
+const SOFT_SESSIONS = 50;     // memguard shrinks to this under memory pressure
 const MAX_QUESTIONS = 600;     // past this the list is dropped and rebuilt (the Data Store view is capped and ordered)
 
 function makeViewCache({ base = Date.now() } = {}) {
   const entries = new Map();   // code -> { session, questions: Array|null, v, loading, byId }
   const versions = new Map();  // code -> last version
+  let max = MAX_SESSIONS;
   const voteLog = new Map();   // deviceId -> [ms] votes in the last window (the per-device rate limit, kept here)
 
   const bumpVersion = (code) => { const v = (versions.get(code) || base) + 1; versions.set(code, v); return v; };
   function trim() {
-    while (entries.size > MAX_SESSIONS) entries.delete(entries.keys().next().value);
-    while (versions.size > MAX_SESSIONS * 4) versions.delete(versions.keys().next().value);
+    while (entries.size > max) entries.delete(entries.keys().next().value);
+    while (versions.size > max * 4) versions.delete(versions.keys().next().value);
   }
   function entryFor(code) { return entries.get(code); }
 
@@ -77,7 +79,8 @@ function makeViewCache({ base = Date.now() } = {}) {
       return list.length - (record ? 1 : 0);
     },
     size: () => entries.size,
+    setMax(n) { max = n > 0 ? n : MAX_SESSIONS; trim(); },
   };
 }
 
-module.exports = { makeViewCache, MAX_QUESTIONS };
+module.exports = { makeViewCache, MAX_QUESTIONS, MAX_SESSIONS, SOFT_SESSIONS };

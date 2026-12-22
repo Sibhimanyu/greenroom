@@ -13,6 +13,9 @@
 const L = require('./ledger-rules');
 
 const OVERLAP = 50;
+const MAX_SESSIONS = 100;            // the LRU cap (resilient-cloud-design row 20); memguard shrinks it to SOFT_SESSIONS under memory pressure
+const SOFT_SESSIONS = 30;
+const IDLE_MS = 15 * 60 * 1000;
 const hasEvents = (s) => !!s && typeof s.insertSessionEvent === 'function' && typeof s.listSessionEvents === 'function';
 const hasStates = (s) => !!s && typeof s.upsertSessionState === 'function' && typeof s.listSessionState === 'function';
 const { seqCmp, seqGt } = L;
@@ -24,12 +27,15 @@ const newer = (a, b) => a.ver > b.ver || (a.ver === b.ver && seqGt(a.seq, b.seq)
 // Both run at once; saving a state never delays them.
 function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, log = (m) => console.error(m), refreshMs = 2000 } = {}) {
   const sessions = new Map();
+  let max = MAX_SESSIONS, pinned = () => false;   // pinned(key): a room on this instance still has the session (its streams listen); never evicted
 
   function sess(key) {
     let s = sessions.get(key);
+    if (s) { s.touched = clock(); sessions.delete(key); sessions.set(key, s); }   // Map order = recency, oldest first
     if (!s) {
-      s = { pub: '0', mem: '0', byEid: new Map(), cids: new Map(), dups: new Set(), counts: new Map(), rec: [], states: new Map(), loaded: false, loading: null, refreshedAt: 0, refreshing: null, chain: Promise.resolve(), persist: Promise.resolve() };
+      s = { touched: clock(), pub: '0', mem: '0', byEid: new Map(), cids: new Map(), dups: new Set(), counts: new Map(), rec: [], states: new Map(), loaded: false, loading: null, refreshedAt: 0, refreshing: null, chain: Promise.resolve(), persist: Promise.resolve() };
       sessions.set(key, s);
+      if (sessions.size > max) trim();
     }
     return s;
   }
@@ -203,10 +209,37 @@ function makeLedger({ clock = Date.now, onEvent = () => {}, onState = () => {}, 
     return out;
   }
   const flush = (key) => { const s = sessions.get(key); return s ? s.persist : Promise.resolve(); };
+  const flushAll = () => Promise.all([...sessions.keys()].map(flush));   // the drain: every session's unsaved live states
   const forget = (key) => { sessions.delete(key); };
+  // Eviction (LRU): the saved copy is the truth, so a session nobody here listens to can go, after its unsaved states are written. Reloaded on the next use.
+  const busy = (s) => !!(s.loading || s.refreshing);
+  async function evict(key) {
+    const s = sessions.get(key);
+    if (!s || busy(s) || pinned(key)) return false;
+    const at = s.touched;
+    await s.persist; await s.chain;
+    const now = sessions.get(key);
+    if (now !== s || s.touched !== at || busy(s) || pinned(key)) return false;   // used again meanwhile
+    sessions.delete(key);
+    return true;
+  }
+  // Over the cap: the least recently used unpinned sessions go. Idle (15 min) and unpinned: go.
+  function trim() {
+    let over = sessions.size - max;
+    for (const [key, s] of sessions) {
+      if (over <= 0) break;
+      if (!pinned(key) && !busy(s)) { over--; evict(key).catch(() => {}); }
+    }
+  }
+  function sweepIdle(idleMs = IDLE_MS) {
+    const t = clock(), out = [];
+    for (const [key, s] of sessions) if (t - s.touched > idleMs && !pinned(key) && !busy(s)) out.push(evict(key).catch(() => false));
+    return Promise.all(out);
+  }
+  const setMax = (n) => { max = n > 0 ? n : MAX_SESSIONS; if (sessions.size > max) trim(); };
   const isLoaded = (key) => { const s = sessions.get(key); return !!s && s.loaded; };
 
-  return { load, refresh, ingest, serial, commit, append, duplicate, latest, count, since, last, all, recEvents, setState, getState, states, flush, forget, isLoaded, OVERLAP };
+  return { load, refresh, ingest, serial, commit, append, duplicate, latest, count, since, last, all, recEvents, setState, getState, states, flush, flushAll, forget, isLoaded, evict, sweepIdle, setMax, setPinned: (fn) => { pinned = typeof fn === 'function' ? fn : () => false; }, size: () => sessions.size, OVERLAP };
 }
 
-module.exports = { makeLedger, OVERLAP };
+module.exports = { MAX_SESSIONS, SOFT_SESSIONS, IDLE_MS, makeLedger, OVERLAP };

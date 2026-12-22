@@ -4,13 +4,16 @@
 // the Data Store through the normal API. A restart drops the listeners; their
 // pages fall back to polling and reconnect.
 //
-// Caps apply to audience streams only: 4 per IP, 400 per session, 2000 in all.
+// Caps apply to audience streams only: 50 per IP (a venue shares one NAT address), 1000 per session, 2000 in all.
+// A stream with over 256 KB unsent (a slow reader) is dropped before the next write (sse-guard.js).
 // The host's stream (valid X-Host-Key, checked by core.js) never counts and is
 // always admitted; when a cap is full, the session's oldest audience stream is
 // dropped to make room (that page falls back to polling and reconnects).
 
-const MAX_PER_IP = 4;
-const MAX_PER_SESSION = 400;
+const { guardedWrite } = require('./sse-guard');
+
+const MAX_PER_IP = 50;
+const MAX_PER_SESSION = 1000;
 const MAX_TOTAL = 2000;
 
 // `payload(code)` is what each change event carries (core's view version); it defaults to nothing.
@@ -23,7 +26,7 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 5000, setTimer = setTimeout, 
   function send(code) {
     pending.delete(code);
     const frame = 'event: change\ndata: ' + JSON.stringify(payload(code) || {}) + '\n\n';
-    for (const e of listeners.get(code) || []) e.res.write(frame);
+    for (const e of [...(listeners.get(code) || [])]) if (!guardedWrite(e.res, frame)) e.drop();
   }
   function notify(code) {
     if (pending.has(code)) return;
@@ -33,7 +36,7 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 5000, setTimer = setTimeout, 
   // A named event to every audience stream at once (no coalescing): a live value with its value in it (session-ledger.md L7).
   function push(code, event, data) {
     const frame = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
-    for (const e of listeners.get(code) || []) if (!e.host) { try { e.res.write(frame); } catch (_) { /* gone */ } }
+    for (const e of [...(listeners.get(code) || [])]) if (!e.host && !guardedWrite(e.res, frame)) e.drop();
   }
   function subscribe(code, res, { ip = 'unknown', host = false } = {}) {
     const set = listeners.get(code) || new Set();
@@ -48,7 +51,7 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 5000, setTimer = setTimeout, 
     const entry = { res, host, ip, drop: null };
     // A browser's EventSource never sees an SSE comment, so an audience page could not tell a live stream from a dead one (2026-12-18: a
     // question did not show until a reload). Audience streams get a named `ping` the page watches; the Mac's stream (host) keeps the comment.
-    const beat = setInterval(() => res.write(host ? ': keep-alive\n\n' : 'event: ping\ndata: ' + JSON.stringify({ t: Date.now() }) + '\n\n'), heartbeatMs);
+    const beat = setInterval(() => { if (!guardedWrite(res, host ? ': keep-alive\n\n' : 'event: ping\ndata: ' + JSON.stringify({ t: Date.now() }) + '\n\n')) entry.drop(); }, heartbeatMs);
     if (beat.unref) beat.unref();
     entry.drop = () => {
       clearInterval(beat);

@@ -10,6 +10,7 @@
 // "re-fetch everything", which covers whatever a restart forgot. Phase 5 puts a Cache journal behind this same interface (changed/snapshot/subscribe).
 const crypto = require('node:crypto');
 const CR = require('./change-rules');
+const { isSlow } = require('./sse-guard');
 
 const MAX_STREAMS_PER_ACCOUNT = 6;
 const MAX_STREAMS_PER_IP = 20;
@@ -134,7 +135,7 @@ function makeChanges({ select = async () => [], now = Date.now, setTimeout: setT
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     let hb = null, max = null, closed = false;
     const s = {
-      send(event, data) { try { res.write(frame(event, data)); } catch (_) { close(); } },
+      send(event, data) { if (isSlow(res)) { close(true); try { res.destroy && res.destroy(); } catch (_) { /* gone */ } return; } try { res.write(frame(event, data)); } catch (_) { close(); } },   // a slow reader (over 256 KB unsent) is dropped; it reconnects with a new epoch snapshot
       end() { close(true); },
     };
     function close(endRes) {
@@ -149,7 +150,7 @@ function makeChanges({ select = async () => [], now = Date.now, setTimeout: setT
     set.add(s); streams.set(ak, set); perIp.set(ip, (perIp.get(ip) || 0) + 1);
     res.write('retry: 3000\n\n');
     s.send('v', snapshot(email));   // registered first, so a change between the snapshot and the first push is not lost
-    hb = setI(() => { try { res.write(': hb\n\n'); } catch (_) { close(); } }, hbMs); if (hb && hb.unref) hb.unref();
+    hb = setI(() => { if (isSlow(res)) { s.send('hb', {}); return; } try { res.write(': hb\n\n'); } catch (_) { close(); } }, hbMs); if (hb && hb.unref) hb.unref();
     max = setT(() => close(true), maxStreamMs); if (max && max.unref) max.unref();   // the client reconnects: a clean drain for a deploy
     if (req && req.on) req.on('close', () => close());
     if (res.on) res.on('close', () => close());

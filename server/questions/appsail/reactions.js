@@ -99,11 +99,13 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
     s.closed.push(done);
     while (s.closed.length > KEEP_BUCKETS) s.closed.shift();
     const store = s.store;
+    let pending = null;
     if (store && typeof store.insertReactionBucket === 'function') {
-      Promise.resolve().then(() => store.insertReactionBucket(s.code, done)).then((ok) => { if (ok === false) s.memoryOnly = true; })
+      pending = Promise.resolve().then(() => store.insertReactionBucket(s.code, done)).then((ok) => { if (ok === false) s.memoryOnly = true; })
         .catch((e) => { s.memoryOnly = true; log('reactions: could not save a bucket (' + (e && e.message ? e.message : String(e)) + ')'); });
     }
     s.macDirty = true; macSoon(s);
+    return pending;   // the save, for flushAll (the drain awaits it)
   }
   function bucketFor(s, now) {
     const t = Math.floor(now / BUCKET_MS) * BUCKET_MS;
@@ -225,6 +227,8 @@ function makeReactions({ clock = Date.now, setTimer = setTimeout, clearTimer = c
     config, known, live, setConfig, setTitle, react, closedAfter, stateOf,
     // For tests: close the open bucket now.
     flush(code) { const s = sessions.get(code); if (s) closeBucket(s); },
+    // The drain (drain.js): close and save every open bucket, resolved when the saves are done.
+    flushAll() { return Promise.all([...sessions.values()].map((s) => closeBucket(s)).filter(Boolean)); },
   };
 }
 

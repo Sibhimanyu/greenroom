@@ -16,6 +16,20 @@
     const why = !wanted ? "you chose not to send it" : i && i.mail === "failed" ? "the email did not go out" : i && i.mail === "needs_mail" ? "your Zoho Mail is not allowed yet" : "email is not set up on this server";
     return { ok: false, text: "Invite added. Email not sent: " + why };
   };
+  // Send for several people at once: `done` = [{invite}], `failed` = [{email, error}]. One person reads exactly as resultLine.
+  const resultLines = (done, failed, wanted) => {
+    const sent = done.filter((i) => i.mail === "sent"), not = done.filter((i) => i.mail !== "sent"), out = [];
+    if (sent.length) out.push(sent.length === 1 ? resultLine(sent[0], wanted).text : sent.length + " invites sent");
+    if (not.length) out.push(not.length === 1 ? resultLine(not[0], wanted).text : not.length + " invites added. Emails not sent: " + resultLine(not[0], wanted).text.split("Email not sent: ")[1]);
+    for (const f of failed) out.push(f.email + ": " + (f.error || "Couldn\u2019t invite. Try again."));
+    return { tone: failed.length ? "err" : not.length ? "warn" : "ok", text: out.join("\n") };
+  };
+  const sendLabel = (n) => (n > 1 ? "Send " + n + " invites" : "Send invite");
+  // What was typed or picked, as addresses; `bad` are the bits that are not one.
+  const addresses = (text) => {
+    const all = String(text || "").split(/[,;\s]+/).filter(Boolean), ok = (w) => /^[^@\s]+@[^@\s]+\.[^@\s.]+$/.test(w);
+    return { emails: [...new Set(all.filter(ok).map((w) => w.toLowerCase()))], bad: all.filter((w) => !ok(w)) };
+  };
   // "just now", "5 min ago", "2 hours ago", "3 days ago".
   const sentAgo = (at, now) => {
     const s = Math.max(0, Math.floor((now - at) / 1000));
@@ -44,7 +58,7 @@
   const joinedShare = (i, rec) => !!(i && i.state === "joined" && i.role === "presenter" && !i.recordingShared && rec && rec.available && rec.canShare);
   const initialsOf = (email) => { const t = String(email || "").split("@")[0].split(/[._\-+]+/).filter(Boolean); return (t[1] ? t[0][0] + t[1][0] : (t[0] || "?").slice(0, 2)).toUpperCase(); };
   const RESENT_MS = 3000;   // "Sent again" stays this long
-  const words = { missedActions, joinedShare, ROLE_NAME, ROLE_HELP, roleName, roleHelp, defaultRole, resultLine, sentAgo, statusOf, metaLine, split, initialsOf, RESENT_MS };
+  const words = { missedActions, joinedShare, ROLE_NAME, ROLE_HELP, roleName, roleHelp, defaultRole, resultLine, resultLines, sendLabel, addresses, sentAgo, statusOf, metaLine, split, initialsOf, RESENT_MS };
 
   const api = { words };
   if (typeof document !== "undefined") {
@@ -79,34 +93,41 @@
         seg = h("div", { class: "iu-seg", role: "radiogroup", "aria-labelledby": id + "R" }, crew.map(btn), pres.length && crew.length ? h("span", { class: "iu-div", "aria-hidden": "true" }) : null, pres.map(btn));
       }
       const form = h("form", { class: "iu-form", novalidate: true },
-        h("div", { class: "iu-f" }, h("label", { class: "iu-lab", for: id + "E" }, "Person"), slot),
+        h("div", { class: "iu-f" }, h("label", { class: "iu-lab", for: id + "E" }, "People"), slot),
         seg ? h("div", { class: "iu-f" }, h("span", { class: "iu-lab", id: id + "R" }, "Role"), seg) : null,
         help, opts.mailNote || null,
         h("label", { class: "iu-chk" }, chk, " Email them the link"),
         msg, res, h("div", { class: "iu-btns" }, cancel, go));
-      if (root.GreenroomPeopleField) { field = root.GreenroomPeopleField.create({ id: id + "E", label: "Person", placeholder: "Add people by name or email" }); input = field.input; slot.append(field.root); }
+      if (root.GreenroomPeopleField) { field = root.GreenroomPeopleField.create({ id: id + "E", label: "People", placeholder: "Add people by name or email", multi: true, onChange: () => { go.textContent = sendLabel(addresses(field ? field.value() : "").emails.length); } }); input = field.input; slot.append(field.root); }
       else { input = h("input", { class: "iu-input", id: id + "E", type: "email", autocomplete: "off", placeholder: "name@example.com" }); slot.append(input); }
       sync();
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const email = (field ? field.value() : input.value).trim(), wanted = chk.checked;
-        if (!email) { msg.textContent = "Type a name or an email address."; msg.className = "iu-msg err"; input.focus(); return; }
+        const a = addresses(field ? field.value() : input.value), wanted = chk.checked, done = [], failed = [];
+        const err = (t) => { msg.textContent = t; msg.className = "iu-msg err"; input.focus(); };
+        if (a.bad.length) return err("Pick " + a.bad.join(" ") + " from the list, or type the full email address.");
+        if (!a.emails.length) return err("Type a name or an email address.");
         go.disabled = true; msg.textContent = "Sending\u2026"; msg.className = "iu-msg"; res.hidden = true;
-        const r = await opts.send(email, role, wanted);
+        for (const email of a.emails) {   // one at a time: each is its own invite and its own mail
+          const r = await opts.send(email, role, wanted);
+          if (r && r.status === 200 && r.body && r.body.invite) done.push(r.body.invite); else failed.push({ email, error: r && r.body && r.body.error });
+        }
         go.disabled = false;
-        if (!r || r.status !== 200 || !r.body || !r.body.invite) { msg.textContent = (r && r.body && r.body.error) || "Couldn\u2019t invite. Try again."; msg.className = "iu-msg err"; return; }
-        const i = r.body.invite, out = resultLine(i, wanted);
-        msg.textContent = out.text; msg.className = "iu-msg " + (out.ok ? "ok" : "warn");
+        const out = resultLines(done, failed, wanted);
+        msg.textContent = out.text; msg.className = "iu-msg " + out.tone;
         res.replaceChildren();
-        if (!out.ok && i.link) {   // not emailed: the link is the way to still get them in
-          const link = h("input", { class: "iu-input mono", readonly: true, value: i.link, "aria-label": "Invite link" });
+        const links = done.filter((i) => i.mail !== "sent" && i.link);   // not emailed: the link is the way to still get them in
+        for (const i of links) {
+          const link = h("input", { class: "iu-input mono", readonly: true, value: i.link, "aria-label": "Invite link for " + i.email });
           const cp = h("button", { type: "button", class: cls(c) }, "Copy link");
           cp.addEventListener("click", async () => { try { await (opts.copy ? opts.copy(i.link) : navigator.clipboard.writeText(i.link)); cp.textContent = "Copied"; } catch (_) { link.select(); } });
-          res.append(link, cp); res.hidden = false;
+          res.append(h("div", { class: "iu-link" }, links.length > 1 ? h("b", null, i.email) : null, link, cp));
         }
-        if (field) field.clear ? field.clear() : field.setValue(""); else input.value = "";
+        res.hidden = !links.length;
+        const again = failed.map((f) => f.email).join(", ");   // who did not go through stays in the box
+        if (field) { field.clear(); if (again) field.setValue(again); } else input.value = again;
         input.focus();
-        if (opts.onSent) opts.onSent(i, wanted);
+        if (done.length && opts.onSent) opts.onSent(done[done.length - 1], wanted);
       });
       return { form, focus: () => input.focus() };
     };

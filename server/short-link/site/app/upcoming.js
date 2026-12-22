@@ -17,21 +17,31 @@
   const tags = (i, ...more) => el("div", { class: "up-tags" }, ...more, badge(R.modeTag(i.mode)), i.kind !== "zoom" && R.chipWord(i) ? badge(R.chipWord(i), R.stateTone(i)) : null);
   const href = (id) => "/app/session/?id=" + encodeURIComponent(id);
   const personChip = (i) => { const l = R.inviteLine(i); return el("span", { class: "up-chip up-tone-" + l.tone, title: i.email }, Sh.avatar("", i.email, "sm"), el("span", null, i.email.split("@")[0], el("i", null, " " + R.roleName(i.role) + " · " + l.label))); };
-  const chips = (list) => (list.length ? el("div", { class: "up-people" }, ...list.slice(0, 4).map(personChip), list.length > 4 ? el("span", { class: "muted" }, "+" + (list.length - 4)) : null) : null);
+  const chips = (list, id) => (list.length ? el("a", { class: "up-people", href: href(id), title: "See and change who is invited" }, ...list.slice(0, 4).map(personChip), list.length > 4 ? el("span", { class: "muted" }, "+" + (list.length - 4)) : null) : null);
+  const onSide = (x) => x.tagName === "BUTTON" || x.classList.contains("up-acts");   // buttons sit at the right of the card
   const card = (cls, attrs, i, at, name, facts, ...rest) => el("li", Object.assign({ class: "up " + cls + (i.state === "live" ? " live" : "") }, attrs),
-    el("div", { class: "up-main" }, el("div", { class: "up-top" }, U.when(at, i.state || "scheduled"), tags(i, cls === "hosting" ? badge("You’re hosting") : cls === "invited" ? badge("Invited") : null)), name, el("div", { class: "facts" }, facts.filter(Boolean).join(" · ")), ...rest.filter((x) => x && x.tagName !== "BUTTON")),
-    ...rest.filter((x) => x && x.tagName === "BUTTON"));
+    el("div", { class: "up-main" }, el("div", { class: "up-top" }, U.when(at, i.state || "scheduled"), tags(i, cls === "hosting" ? badge("You’re hosting") : cls === "invited" ? badge("Invited") : null)), name, el("div", { class: "facts" }, facts.filter(Boolean).join(" · ")), ...rest.filter((x) => x && !onSide(x))),
+    ...rest.filter((x) => x && onSide(x)));
   const nameLink = (title, id) => el("a", { class: "name up-name", href: href(id) }, title);
 
+  // Before it starts: Edit (name, time, host) for whoever planned it, Invite for them and the host. The session page has the rest (withdraw, cancel).
+  const actions = (i, canEdit, done) => {
+    if (i.state !== "scheduled") return null;
+    const G = window.GreenroomSchedule, b = (icon, text, open) => { const n = el("button", { class: "btn small", type: "button", "aria-label": text + " " + i.title }, icon ? Sh.icon(icon) : null, text); n.addEventListener("click", () => open(n)); return n; };
+    const kids = [canEdit ? b("", "Edit", (n) => G.scheduleDialog(i, n, async () => { Sh.toast("Saved."); if (done) await done(); })) : null,
+      R.hasCrew(i) ? b("plus", "Invite", (n) => G.inviteDialog(i, ["operator", "moderator", "presenter"], n, done)) : null].filter(Boolean);
+    return kids.length ? el("div", { class: "up-acts" }, ...kids) : null;
+  };
+
   // One of my own: title, when, who is invited and where they are.
-  U.ownCard = (p) => {
+  U.ownCard = (p, done) => {
     const invites = p.invites || [], crew = R.hasCrew(p);
     const note = invites.some((i) => i.mail === "needs_mail" && i.state === "pending") ? el("p", { class: "up-note" }, "Some invites were not emailed. " + R.MAIL_ASK_LINE + " ", Sh.connectButton(R.MAIL_ALLOW_LABEL, "workdrive", { mail: true }, "linkbtn")) : null;
-    return card("own", { "data-session": p.id }, p, p.plannedAt, nameLink(p.title, p.id), [crew ? R.inviteSummary(invites) : "Start on your Mac", R.hostLine(p), R.hostSeenLine(p)], chips(invites), note);
+    return card("own", { "data-session": p.id }, p, p.plannedAt, nameLink(p.title, p.id), [crew ? R.inviteSummary(invites) : "Start on your Mac", R.hostLine(p), R.hostSeenLine(p)], chips(invites, p.id), note, actions(p, true, done));
   };
   // Someone else's that names me as its Host: I start it from the Mac; here I see who is coming.
-  U.hostingCard = (h) => card("hosting", { "data-session": h.id }, h, h.plannedAt, nameLink(h.title, h.id), ["Planned by " + (h.ownerName || "someone"), R.hasCrew(h) ? R.inviteSummary(h.invites || []) : ""], chips(h.invites || []),
-    h.canStart ? el("p", { class: "up-note" }, "Start it from Greenroom on your Mac") : null);
+  U.hostingCard = (h, done) => card("hosting", { "data-session": h.id }, h, h.plannedAt, nameLink(h.title, h.id), ["Planned by " + (h.ownerName || "someone"), R.hasCrew(h) ? R.inviteSummary(h.invites || []) : ""], chips(h.invites || [], h.id),
+    h.canStart ? el("p", { class: "up-note" }, "Start it from Greenroom on your Mac") : null, actions(h, false, done));
 
   // Join through my own invite, once it is live.
   U.joinButton = (x) => {
@@ -66,7 +76,7 @@
     return card("meeting", { "data-zoom": m.zoomMeetingId }, { mode: "meeting", kind: "zoom" }, m.start, el("span", { class: "name up-name" }, m.title), ["Start on your Mac", m.recurring ? "repeats" : ""], set);
   };
 
-  U.itemCard = (i, done) => (i.kind === "zoom" ? U.meetingCard(i, done) : i.relation === "hosting" ? U.hostingCard(i) : i.relation === "invited" ? U.invitedCard(i) : U.ownCard(i));
+  U.itemCard = (i, done) => (i.kind === "zoom" ? U.meetingCard(i, done) : i.relation === "hosting" ? U.hostingCard(i, done) : i.relation === "invited" ? U.invitedCard(i) : U.ownCard(i, done));
   // Zoom's state is one quiet line.
   U.zoomLine = (z) => (!z || z.status === "ok" ? null : el("p", { class: "muted up-zoom", role: "status" }, z.status === "not_set_up" ? "Add your Zoom app on your Mac to see your Zoom meetings here." : (z.message || "Your Zoom meetings could not be loaded right now.")));
   // GET /api/schedule/upcoming -> {items, zoom}, or {error} when it could not be read.

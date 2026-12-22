@@ -653,6 +653,8 @@ details.own summary:focus-visible { outline: 3px solid var(--green-text); outlin
 .up-name { font-weight: 800; font-size: 16px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 a.up-name:hover { text-decoration: underline; }
 .up .btn { align-self: flex-start; }
+.up-acts { display: flex; gap: 8px; align-self: flex-start; }
+a.up-people { text-decoration: none; color: inherit; }
 .up-people { display: flex; flex-wrap: wrap; gap: 6px; }
 .up-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft2); font-size: 12.5px; font-weight: 700; max-width: 100%; }
 .up-chip i { font-style: normal; font-weight: 600; color: var(--faint); }
@@ -825,7 +827,7 @@ dialog, dialog.sharedlg { border-radius: 28px; }
 .sessions-page .up-when { width: 100%; display: grid; gap: 1px; }
 .sessions-page .up-when .cd { font-size: 19px; font-weight: 600; color: var(--ink); }
 .sessions-page .up-name, .sessions-page .up-main > .facts, .sessions-page .up-people, .sessions-page .up-note { grid-column: 2; }
-.sessions-page .up > .btn { grid-column: 3; grid-row: 1 / span 3; align-self: center; }
+.sessions-page .up > .btn, .sessions-page .up > .up-acts { grid-column: 3; grid-row: 1 / span 3; align-self: center; }
 .sessions-page .up-name { font-weight: 620; }
 .sessions-page .table { border: 0; border-radius: 0; }
 .sessions-page .table th { background: transparent; }
@@ -837,10 +839,12 @@ dialog, dialog.sharedlg { border-radius: 28px; }
 @media(max-width: 860px) {
   .sessions-page .livecard .btn { width: 100%; }
   .sessions-page .up { grid-template-columns: minmax(0,1fr); gap: 4px; padding: 14px; }
-  .sessions-page .up-top, .sessions-page .up-name, .sessions-page .up-main > .facts, .sessions-page .up-people, .sessions-page .up-note, .sessions-page .up > .btn { grid-column: 1; grid-row: auto; }
+  .sessions-page .up-top, .sessions-page .up-name, .sessions-page .up-main > .facts, .sessions-page .up-people, .sessions-page .up-note, .sessions-page .up > .btn, .sessions-page .up > .up-acts { grid-column: 1; grid-row: auto; }
   .sessions-page .up-when { display: flex; width: auto; }
   .sessions-page .up-when .cd { font-size: 16px; }
   .sessions-page .up > .btn { width: 100%; margin-top: 8px; }
+  .sessions-page .up > .up-acts { margin-top: 8px; }
+  .sessions-page .up-acts .btn { flex: 1; }
 }
 .sessions-page .livelist { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .sessions-page .livetag, .home-page .livetag { background: var(--danger-bg); color: var(--danger); }

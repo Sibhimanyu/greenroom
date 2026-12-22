@@ -7,6 +7,7 @@
 .iu-input:focus { border-color: var(--green-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green-text) 18%, transparent); }
 .iu-input.mono { font-family: var(--mono); font-size: 13px; }
 .iu-form .pf-list { z-index: 60; }
+.iu-form .pf-box { min-height: 42px; }
 .iu-seg { display: flex; align-items: stretch; gap: 2px; padding: 2px; background: var(--soft2); border: 1px solid var(--line); border-radius: 10px; }
 .iu-opt { flex: 1 1 0; min-height: 38px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--body); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .iu-opt:hover { color: var(--ink); }
@@ -15,14 +16,16 @@
 .iu-help { margin: -6px 0 0; font-size: 13.5px; color: var(--body); min-height: 1.4em; }
 .iu-chk { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14.5px; font-weight: 600; }
 .iu-chk input { width: 18px; height: 18px; margin: 0; accent-color: var(--green-text); }
-.iu-msg { margin: 0; font-size: 14px; color: var(--body); }
+.iu-msg { white-space: pre-line; margin: 0; font-size: 14px; color: var(--body); }
 .iu-msg:empty { display: none; }
 .iu-msg.ok { color: var(--green-text); }
 .iu-msg.warn { color: var(--warn-text); }
 .iu-msg.err { color: var(--danger); }
-.iu-res { display: flex; gap: 8px; align-items: center; }
+.iu-res { display: grid; gap: 8px; }
+.iu-link { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; }
+.iu-link b { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .iu-res[hidden] { display: none; }
-.iu-res .iu-input { flex: 1; min-width: 0; }
+.iu-res .iu-input { min-width: 0; }
 .iu-btns { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 639px) { .iu-form .pf-list { position: static; margin-top: 6px; max-height: 220px; box-shadow: none; min-width: 0; } .iu-btns > * { flex: 1; } }
 

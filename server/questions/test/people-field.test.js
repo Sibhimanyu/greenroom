@@ -167,15 +167,14 @@ test('P22 the hint is only for an empty box: recent people, typed text and the c
   assert.deepEqual(P.rowsFor({ text: '', people: [{ email: 'a@x.org', source: 'recent' }], chips: ['a@x.org'], org: 'ok' }), [{ kind: 'hint' }], 'everyone suggested is already a chip');
 });
 
-test('P22 the box is a search field with no AutoFill hooks, and every field says "Add people by name or email"', () => {
+test('P22 the box is not a form field, so Safari has nothing to AutoFill, and every field says "Add people by name or email"', () => {
   const code = fs.readFileSync(path.join(SITE, 'shared/people-field.js'), 'utf8');
-  assert.ok(/type: "search"/.test(code) && !/inputmode/.test(code) && !/type: "text"/.test(code));
-  for (const a of ['data-1p-ignore', 'data-lpignore', 'autocorrect: "off"', 'autocomplete: "off"']) assert.ok(code.includes(a), a);
-  assert.ok(/name: uid \+ "-q"/.test(code), 'a name without "email" in it');
+  assert.ok(!/el\("(input|textarea)"/.test(code) && code.includes('contenteditable: "plaintext-only"'), 'an editable line, never an input');
+  assert.ok(code.includes('requestSubmit()'), 'Enter still sends the form');
   const css = fs.readFileSync(path.join(SITE, 'shared/people-field.css'), 'utf8');
-  assert.ok(/search-cancel-button/.test(css));
+  assert.ok(/\.pf-input:empty::before/.test(css), 'the placeholder');
   assert.equal(P.PLACEHOLDER, 'Add people by name');
-  assert.ok(code.includes('data-bwignore') && code.includes('"aria-haspopup": "listbox"'));
+  assert.ok(code.includes('"aria-haspopup": "listbox"'));
   assert.equal(P.plainText('Add people by name or email', 'x'), 'Add people by name');
   assert.equal(P.plainText('Email', 'Person'), 'Person');
   assert.equal(P.plainText('Email address', 'Person'), 'Person');

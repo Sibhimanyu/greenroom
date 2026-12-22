@@ -27,9 +27,10 @@
 .pf-row.connect:first-child { border-top: 0; margin-top: 0; }
 /* The drop-down hangs below the box, so a dialog that holds one must not clip it. */
 dialog:has(.pf) { overflow: visible; }
-/* The box is type="search" so Safari's own email AutoFill stays away; its clear button and magnifier are not wanted. */
-.pf-input[type="search"] { -webkit-appearance: none; appearance: none; }
-.pf-input::-webkit-search-cancel-button, .pf-input::-webkit-search-decoration, .pf-input::-webkit-search-results-button { -webkit-appearance: none; appearance: none; display: none; }
+/* The box is an editable line, not a form field, so Safari has nothing to lay its Contacts list over (people-field.js textBox). */
+.pf-input { white-space: pre; overflow: hidden; cursor: text; -webkit-user-select: text; user-select: text; }
+.pf-input.field { line-height: 1.5; padding-top: 7px; padding-bottom: 7px; }
+.pf-input:empty::before { content: attr(data-ph); color: var(--faint); pointer-events: none; }
 /* P22: the hint row is only text. */
 .pf-row.hint { cursor: default; min-height: 40px; }
 .pf-row.hint:hover { background: transparent; }

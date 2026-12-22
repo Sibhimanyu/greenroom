@@ -62,3 +62,14 @@ test('one-session: Didn\u2019t join, Missed, Cancelled, and Share recording for 
   assert.equal(W.joinedShare({ state: 'joined', role: 'presenter' }, undefined), false, 'not ended yet');
   assert.equal(W.statusOf({ state: 'joined', recordingShared: true }).label, 'Joined \u00B7 recording shared');
 });
+
+test('several people at once: one line for the sent, a reason for the rest, and who failed by name', () => {
+  const W = require('../../short-link/site/shared/invite-ui.js').words;
+  const a = { email: 'a@x.org', mail: 'sent' }, b = { email: 'b@x.org', mail: 'sent' }, n = { email: 'c@x.org', mail: 'needs_mail' };
+  assert.deepEqual(W.resultLines([a], [], true), { tone: 'ok', text: 'Invite sent to a@x.org' });
+  assert.deepEqual(W.resultLines([a, b], [], true), { tone: 'ok', text: '2 invites sent' });
+  assert.deepEqual(W.resultLines([a, n], [{ email: 'd@x.org', error: 'That person is already invited.' }], true),
+    { tone: 'err', text: 'Invite sent to a@x.org\nInvite added. Email not sent: your Zoho Mail is not allowed yet\nd@x.org: That person is already invited.' });
+  assert.equal(W.sendLabel(0), 'Send invite'); assert.equal(W.sendLabel(1), 'Send invite'); assert.equal(W.sendLabel(3), 'Send 3 invites');
+  assert.deepEqual(W.addresses('A@x.org, a@x.org; b@x.org hari'), { emails: ['a@x.org', 'b@x.org'], bad: ['hari'] });
+});

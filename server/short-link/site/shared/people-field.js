@@ -11,6 +11,33 @@
   const S = window.GreenroomSignin, P = window.PeopleFieldRules, el = S.el;
   let seq = 0;
 
+  // P22: the box is NOT an <input>. Safari lays its own Contacts list over any form field it takes for a name or an email, whatever autocomplete says, and
+  // it only ever does that to form fields. So this is an editable line that answers to the few things an input does: value, select(), focus(), Enter submits.
+  function textBox(attrs) {
+    const b = el("div", Object.assign({ contenteditable: "plaintext-only", tabindex: "0", spellcheck: "false", autocapitalize: "off", autocorrect: "off", inputmode: "email", enterkeyhint: "done" }, attrs));
+    if (b.contentEditable !== "plaintext-only") b.setAttribute("contenteditable", "true");   // an older browser: the paste handler below keeps it plain
+    const caret = (all) => { const g = window.getSelection(), n = document.createRange(); n.selectNodeContents(b); if (!all) n.collapse(false); g.removeAllRanges(); g.addRange(n); };
+    Object.defineProperty(b, "value", {
+      get: () => b.textContent.replace(/[\u00a0\r\n]/g, " "),
+      set: (t) => { b.textContent = t || ""; if (document.activeElement === b) caret(false); },
+    });
+    b.select = () => caret(true);
+    b.addEventListener("input", () => { if (!b.textContent) b.replaceChildren(); });   // a leftover <br> would hide the placeholder
+    b.addEventListener("beforeinput", (e) => { if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") e.preventDefault(); });
+    b.addEventListener("paste", (e) => {
+      const t = e.clipboardData && e.clipboardData.getData("text/plain");
+      if (!t) return;
+      e.preventDefault(); document.execCommand("insertText", false, t.replace(/\s+/g, " "));
+    });
+    b.addEventListener("drop", (e) => e.preventDefault());
+    return b;
+  }
+  // <label for> does not reach an element that is not a form field.
+  document.addEventListener("click", (e) => {
+    const l = e.target.closest && e.target.closest("label[for]"), b = l && document.getElementById(l.getAttribute("for"));
+    if (b && b.classList.contains("pf-input")) b.focus();
+  });
+
   function create(o) {
     o = o || {};
     const uid = "pf" + (++seq);
@@ -18,7 +45,7 @@
     const chips = [];            // [{email, name}]
     let people = [], org = "ok", rows = [], active = -1, open = false, focused = false, timer = 0, ask = 0, fetchedFor = null;
 
-    const input = el("input", { class: multi ? "pf-input" : "field pf-input", id: o.id || null, type: "search", name: uid + "-q", role: "combobox", "aria-autocomplete": "list", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": uid + "-list", "aria-label": o.label ? P.plainText(o.label, "Person") : null, placeholder: P.plainText(o.placeholder || P.PLACEHOLDER, P.PLACEHOLDER), autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "data-1p-ignore": "true", "data-lpignore": "true", "data-bwignore": "true", "data-form-type": "other" });   // plain search combobox: no login look (see plainText)
+    const input = textBox({ class: multi ? "pf-input" : "field pf-input", id: o.id || null, role: "combobox", "aria-autocomplete": "list", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": uid + "-list", "aria-label": P.plainText(o.label, "Person"), "data-ph": P.plainText(o.placeholder || P.PLACEHOLDER, P.PLACEHOLDER) });
     const list = el("ul", { class: "pf-list", id: uid + "-list", role: "listbox", "aria-label": "People", hidden: true });
     const box = multi ? el("div", { class: "pf-box" }, input) : input;
     const root = el("div", { class: "pf" + (multi ? " multi" : "") }, box, list);
@@ -120,8 +147,14 @@
     input.addEventListener("focus", () => { focused = true; if (fetchedFor === null) fetchNow(); else render(); });
     input.addEventListener("blur", () => { focused = false; clearTimeout(timer); setOpen(false); });
     input.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
       const a = P.keyAction({ open, active, count: P.pickableCount(rows), text: textNow(), chips: chips.length, multi }, e.key, e.shiftKey);
-      if (a.type === "none") return;
+      if (a.type === "none") {
+        if (e.key !== "Enter") return;
+        e.preventDefault();   // one line: Enter sends the form, as it does from an input
+        const f = input.closest("form"); if (f) f.requestSubmit();
+        return;
+      }
       if (a.type === "move" || a.type === "open") { e.preventDefault(); active = a.active; if (a.type === "open") setOpen(true, true); render(); list.querySelector(".on") && list.querySelector(".on").scrollIntoView({ block: "nearest" }); }
       else if (a.type === "pick") { e.preventDefault(); pick(); }
       else if (a.type === "close") { e.preventDefault(); e.stopPropagation(); setOpen(false); }
@@ -134,7 +167,11 @@
       root, input,
       value: () => P.valueOf(chips.map((c) => c.email), input.value),
       clear: () => { chips.length = 0; input.value = ""; drawChips(); active = -1; render(); },
-      setValue: (t) => { input.value = t || ""; render(); if (o.onChange) o.onChange(); },
+      setValue: (t) => {
+        const c = multi ? P.chipsFromText(String(t || "") + " ") : { emails: [], rest: t || "" };   // whole addresses become chips
+        for (const e of c.emails) addChip(e, "");
+        input.value = c.rest; render(); if (o.onChange) o.onChange();
+      },
       focus: () => input.focus(),
       chips: () => chips.map((c) => ({ ...c })),
     };

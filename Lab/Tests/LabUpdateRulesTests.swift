@@ -35,10 +35,10 @@ final class LabUpdateRulesTests: XCTestCase {
         XCTAssertNil(LabUpdateRules.sha256(fromAsset: Data("Not Found".utf8)))
     }
 
-    func testAskedAtMostOnceAnHour() {
+    func testAskedAtMostEveryTenMinutes() {
         XCTAssertTrue(LabUpdateRules.shouldCheck(lastChecked: nil, now: 0))
-        XCTAssertFalse(LabUpdateRules.shouldCheck(lastChecked: 100, now: 100 + 3599))
-        XCTAssertTrue(LabUpdateRules.shouldCheck(lastChecked: 100, now: 100 + 3600))
+        XCTAssertFalse(LabUpdateRules.shouldCheck(lastChecked: 100, now: 100 + 599))
+        XCTAssertTrue(LabUpdateRules.shouldCheck(lastChecked: 100, now: 100 + 600))
         XCTAssertTrue(LabUpdateRules.shouldCheck(lastChecked: 5000, now: 100), "a clock set back does not freeze it")
     }
 
@@ -102,15 +102,35 @@ final class LabUpdateRulesTests: XCTestCase {
         let check = LabReleaseCheck(defaults: defaults, fetch: { url in
             asked += 1
             if offline { throw URLError(.notConnectedToInternet) }
+            if url == LabUpdateRules.siteLatest { throw URLError(.fileDoesNotExist) }
             return url == LabUpdateRules.releasesAPI ? listing : Data("\(hash)  x\n".utf8)
         }, now: { now })
         let first = await check.latest()
         XCTAssertEqual(first, LabAgentRelease(version: "0.2.0", url: LabUpdateRules.downloadURL(version: "0.2.0"), sha256: hash))
         _ = await check.latest()
-        XCTAssertEqual(asked, 2, "the listing and the checksum, once")
+        XCTAssertEqual(asked, 3, "the site file (missing), the listing and the checksum, once")
         now += 3600; offline = true
         let later = await check.latest()
         XCTAssertEqual(later, first, "offline keeps the last answer")
-        XCTAssertEqual(asked, 3)
+        XCTAssertEqual(asked, 5, "site file and listing, both offline")
+    }
+
+    @MainActor
+    func testReleaseCheckReadsTheSiteFileBeforeGitHubsAPI() async throws {
+        let suite = "labrel-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let hash = String(repeating: "b", count: 64)
+        var asked: [URL] = []
+        let check = LabReleaseCheck(defaults: defaults, fetch: { url in
+            asked.append(url)
+            if url == LabUpdateRules.siteLatest { return Data("0.1.4\n".utf8) }
+            if url == LabUpdateRules.releasesAPI { throw URLError(.badServerResponse) }
+            return Data("\(hash)  grlab-macos-0.1.4.tar.gz\n".utf8)
+        }, now: { 1000 })
+        let got = await check.latest()
+        XCTAssertEqual(got, LabAgentRelease(version: "0.1.4", url: LabUpdateRules.downloadURL(version: "0.1.4"), sha256: hash))
+        XCTAssertFalse(asked.contains(LabUpdateRules.releasesAPI), "the API is not asked when the site answers")
+        XCTAssertNil(LabUpdateRules.version(fromSiteLatest: Data("<html>".utf8)))
     }
 }

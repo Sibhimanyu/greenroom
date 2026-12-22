@@ -69,8 +69,18 @@ enum LabUpdateDisplay: Equatable {
 enum LabUpdateRules {
     static let tagPrefix = "lab-agent-v"
     static let releasesAPI = URL(string: "https://api.github.com/repos/Sibhimanyu/greenroom/releases?per_page=100")!
-    /// How often GitHub is asked, at most.
-    static let checkInterval: Double = 3600
+    /// The site's one-line "newest version" file, the same one the installer reads. Asked first: GitHub's API limits
+    /// unauthenticated callers per address, and a lab shares one address.
+    static let siteLatest = URL(string: "https://sibhimanyu.github.io/greenroom/lab/latest")!
+    /// How often the newest version is asked for, at most.
+    static let checkInterval: Double = 600
+
+    /// The version in the site's `lab/latest` file, nil when it is not one.
+    static func version(fromSiteLatest data: Data) -> String? {
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count <= 20, LabAgentVersion(text) != nil, text.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
+        return text
+    }
 
     static func shouldCheck(lastChecked: Double?, now: Double) -> Bool {
         guard let lastChecked else { return true }

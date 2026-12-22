@@ -1,9 +1,10 @@
 //
 //  LabReleaseCheck.swift
 //
-//  The newest published agent (docs/specs/lab.md R45): asks GitHub's releases API (unauthenticated) when Lab starts and
-//  when Devices opens, at most once an hour, and remembers the answer in Lab's own defaults. Offline or rate limited it
-//  says nothing and keeps the last answer.
+//  The newest published agent (docs/specs/lab.md R45): reads the site's `lab/latest` file (what the installer reads),
+//  falling back to GitHub's releases API, at most every 10 minutes, and remembers the answer in Lab's own defaults. The
+//  checksum comes from the release's `.sha256` download, not the API. Offline or rate limited it says nothing and keeps
+//  the last answer.
 //
 import Foundation
 
@@ -33,7 +34,7 @@ final class LabReleaseCheck {
         // Stamped before asking, so two callers do not both ask.
         defaults.set(now(), forKey: Self.checkedKey)
         do {
-            guard let newest = LabUpdateRules.newest(releasesJSON: try await fetch(LabUpdateRules.releasesAPI)) else { return cached }
+            guard let newest = await newestRelease() else { return cached }
             if let cached, cached.version == newest.version { return cached }
             guard let sum = LabUpdateRules.sha256(fromAsset: try await fetch(newest.sumURL)) else { return cached }
             let release = LabAgentRelease(version: newest.version, url: newest.url, sha256: sum)
@@ -42,6 +43,15 @@ final class LabReleaseCheck {
         } catch {
             return cached
         }
+    }
+
+    private func newestRelease() async -> (version: String, url: String, sumURL: URL)? {
+        if let data = try? await fetch(LabUpdateRules.siteLatest), let version = LabUpdateRules.version(fromSiteLatest: data) {
+            let url = LabUpdateRules.downloadURL(version: version)
+            if let sum = URL(string: url + ".sha256") { return (version, url, sum) }
+        }
+        guard let listing = try? await fetch(LabUpdateRules.releasesAPI) else { return nil }
+        return LabUpdateRules.newest(releasesJSON: listing)
     }
 
     nonisolated static func download(_ url: URL) async throws -> Data {

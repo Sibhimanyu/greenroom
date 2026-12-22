@@ -2172,6 +2172,8 @@ final class CoordinatorController: ObservableObject {
     var cameraOnlyCompositor: ChannelCompositor?
     /// R69.4: what the video sender is attached to: the plain camera, or the program with "In my video".
     var meetingVideoSwitch: MeetingVideoSwitch?
+    /// Between Zoom's Reconnecting and InMeeting (studio-recording R144).
+    var reconnectingMeeting = false
     /// The delivery state `applyMeetingFeed` last saw (the pipeline reapplies only when it changes), and whether the
     /// size line was logged for this In my video stretch (R69.4).
     var lastShareDeliveryState: ShareDeliveryRules.State?

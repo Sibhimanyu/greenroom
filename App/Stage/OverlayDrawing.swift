@@ -116,12 +116,55 @@ final class OverlayDrawing {
             return result
         }
 
+        /// R143: the panel's plate and title, then the messages from the newest up until the list is full.
+        func chatPanel(_ frame: OverlayFrame, box: CGRect, over base: CIImage) -> CIImage {
+            let m = ChatPanelRules.Metrics.self
+            let bounds = area(box).bounds
+            let messages = frame.messages.filter { $0.arrival <= frame.now }
+            let header = ChatPanelRules.showsHeader(boxHeight: box.height)
+            let plateKey = "panel|\(box.width)x\(box.height)|\(messages.isEmpty)|\(Self.isFlush(box))|\(scale)"
+            used.insert(plateKey)
+            let plate = cachedOverlay(plateKey) {
+                Self.drawPanel(size: bounds.size, header: header, empty: messages.isEmpty, flush: Self.isFlush(box), scale: scale)
+            }
+            var result = plate.transformed(by: CGAffineTransform(translationX: bounds.minX, y: bounds.minY)).composited(over: base)
+            guard !messages.isEmpty else { return result }
+            let pad = m.pad * scale
+            let listTop = bounds.maxY - (header ? m.headerHeight * scale + pad / 2 : pad), listBottom = bounds.minY + pad
+            let list = CGRect(x: bounds.minX, y: listBottom, width: bounds.width, height: max(0, listTop - listBottom))
+            // Older messages slide out under the title's hairline, not at a line of their own.
+            let clip = CGRect(x: list.minX, y: list.minY, width: list.width, height: (header ? bounds.maxY - (m.headerHeight + 2) * scale : bounds.maxY - pad / 2) - list.minY)
+            guard list.height > 0, bounds.width > 2 * pad else { return result }
+            var images: [CIImage] = [], gaps: [CGFloat] = [], entered: [Double] = [], filled: CGFloat = 0
+            for i in messages.indices.reversed() where filled <= list.height {
+                let continues = ChatPanelRules.continues(i, in: messages)
+                let key = "msg|\(messages[i].id)|\(continues)|\(bounds.width)|\(scale)"
+                used.insert(key)
+                let image = cachedOverlay(key) { Self.drawMessage(messages[i], continues: continues, width: bounds.width - 2 * pad, scale: scale) }
+                let gap = (continues ? m.sameSenderGap : m.messageGap) * scale
+                let e = ChatPanelRules.entered(messages[i], now: frame.now)
+                images.insert(image, at: 0); gaps.insert(gap, at: 0); entered.insert(e, at: 0)
+                filled += (image.extent.height + gap) * CGFloat(e)
+            }
+            let tops = ChatPanelRules.tops(heights: images.map(\.extent.height), gaps: gaps, entered: entered, list: list.height)
+            for (i, image) in images.enumerated() {
+                var moved = image.transformed(by: CGAffineTransform(translationX: bounds.minX + pad, y: listTop - tops[i] - image.extent.height))
+                if entered[i] < 1 {
+                    moved = moved.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(entered[i]))])
+                }
+                result = moved.cropped(to: clip).composited(over: result)
+            }
+            return result
+        }
+
         // R44.6, R52: the chat is the comment column, bottom-left of the Chat box (or the picture), chats only. Reactions
         // float up the right side of the picture, or inside a design's Reactions box.
+        // R143: a Chat box holds the chat panel; live comments are then over the whole picture. (A take from before the panel
+        // has a box and no panel: its comments stay in the box, as they were.)
+        if settings.chatPanel, let box = regions.chat { out = chatPanel(frame, box: box, over: out) }
         if settings.chatOn {
-            out = column(OverlayRules.feed(messages: frame.messages, now: frame.now, maxRows: maxRows(for: regions.chat),
-                                           stays: settings.chatStays),
-                         region: regions.chat, over: out)
+            let region = settings.chatPanel ? nil : regions.chat
+            out = column(OverlayRules.feed(messages: frame.messages, now: frame.now, maxRows: maxRows(for: region)), region: region, over: out)
         }
         if settings.reactionsOn {
             out = floating(OverlayRules.floaters(frame.reactions, now: frame.now), region: regions.reactions, over: out)
@@ -203,6 +246,83 @@ final class OverlayDrawing {
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             body.draw(with: NSRect(x: box.minX + padX, y: box.minY + padY, width: inner, height: bodyH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
+    }
+
+    // MARK: The chat panel (R143)
+
+    private static func isFlush(_ box: CGRect) -> Bool {
+        let p = DirectorRules.programSize
+        return ShotStandard.isFlush(UnitRect(x: box.minX / p.width, y: box.minY / p.height, w: box.width / p.width, h: box.height / p.height))
+    }
+
+    /// The plate with the look every box has (PictureLook: its rounding and border, or square at the canvas edge), the
+    /// title and a hairline under it.
+    private static func drawPanel(size: CGSize, header: Bool, empty: Bool, flush: Bool, scale: CGFloat) -> CIImage {
+        let m = ChatPanelRules.Metrics.self
+        return bitmap(width: size.width, height: size.height) { _ in
+            let rect = NSRect(origin: .zero, size: size)
+            let r = PictureLook.cornerRadius(box: size, flush: flush)
+            let shape = NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r)
+            let ink = PictureLook.backdrop
+            func lifted(_ v: Double) -> CGFloat { CGFloat(v) + (1 - CGFloat(v)) * m.lift }
+            NSColor(srgbRed: lifted(ink.red), green: lifted(ink.green), blue: lifted(ink.blue), alpha: 1).setFill()
+            shape.fill()
+            let pad = m.pad * scale, titleSize = OverlayRules.Metrics.nameSize
+            var bodyTop = size.height
+            if header {
+                let h = m.headerHeight * scale
+                bodyTop = size.height - h
+                let title = NSAttributedString(string: ChatPanelRules.title, attributes: [
+                    .font: font(titleSize, .semibold, scale: scale), .foregroundColor: NSColor.white])
+                // Past the corner's curve, so the title never touches it.
+                title.draw(at: NSPoint(x: max(pad, r * 0.45), y: bodyTop + (h - title.size().height) / 2))
+                NSColor.white.withAlphaComponent(0.14).setFill()
+                NSRect(x: 0, y: bodyTop, width: size.width, height: max(1, 2 * scale)).fill()
+            }
+            if empty {
+                let text = NSAttributedString(string: ChatPanelRules.emptyText, attributes: [
+                    .font: font(OverlayRules.Metrics.textSize, .regular, scale: scale), .foregroundColor: NSColor.white.withAlphaComponent(0.55)])
+                let ts = text.size()
+                if ts.width < size.width - 2 * pad { text.draw(at: NSPoint(x: (size.width - ts.width) / 2, y: (bodyTop - ts.height) / 2)) }
+            }
+            if !flush {
+                let w = PictureLook.borderWidth(canvasHeight: DirectorRules.programSize.height * scale)
+                let line = NSBezierPath(roundedRect: rect.insetBy(dx: w / 2, dy: w / 2), xRadius: max(0, r - w / 2), yRadius: max(0, r - w / 2))
+                line.lineWidth = w
+                NSColor.white.withAlphaComponent(PictureLook.borderWhite).setStroke()
+                line.stroke()
+            }
+        }
+    }
+
+    /// One message: a round avatar, the name, then the words, all of them, over the panel's full width. One that continues
+    /// the same person's has the words only.
+    private static func drawMessage(_ message: OverlayMessage, continues: Bool, width: CGFloat, scale: CGFloat) -> CIImage {
+        let m = ChatPanelRules.Metrics.self
+        let avatar = m.avatarSize * scale, textX = avatar + m.avatarGap * scale
+        let inner = max(1, width - textX)
+        let nameFont = font(OverlayRules.Metrics.nameSize, .semibold, scale: scale)
+        let name = NSAttributedString(string: message.sender, attributes: [.font: nameFont, .foregroundColor: NSColor.white.withAlphaComponent(0.65)])
+        let body = NSAttributedString(string: message.text, attributes: [
+            .font: font(OverlayRules.Metrics.textSize, .regular, scale: scale), .foregroundColor: NSColor.white])
+        let nameH = continues ? 0 : ceil(nameFont.boundingRectForFont.height)
+        let bodyH = ceil(body.boundingRect(with: CGSize(width: inner, height: 10_000), options: [.usesLineFragmentOrigin]).height)
+        let total = continues ? bodyH : max(avatar, nameH + bodyH)
+        return bitmap(width: width, height: total) { _ in
+            if !continues {
+                let circle = NSRect(x: 0, y: total - avatar, width: avatar, height: avatar)
+                let c = OverlayRules.avatarPalette[OverlayRules.avatarColourIndex(message.sender)]
+                NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1).setFill()
+                NSBezierPath(ovalIn: circle).fill()
+                let t = NSAttributedString(string: OverlayRules.initials(message.sender), attributes: [
+                    .font: font(22, .semibold, scale: scale), .foregroundColor: NSColor.white])
+                let ts = t.size()
+                t.draw(at: NSPoint(x: circle.midX - ts.width / 2, y: circle.midY - ts.height / 2))
+                name.draw(with: NSRect(x: textX, y: total - nameH, width: inner, height: nameH),
+                          options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            }
+            body.draw(with: NSRect(x: textX, y: total - nameH - bodyH, width: inner, height: bodyH), options: [.usesLineFragmentOrigin])
         }
     }
 

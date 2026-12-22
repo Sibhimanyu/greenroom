@@ -59,7 +59,7 @@ struct HomeRecordPanel: View {
                         isOn: Binding(get: { coordinator.autoRecordOnStart }, set: { coordinator.autoRecordOnStart = $0 }),
                         help: "Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). It is off again every time Greenroom opens.")
                     HomeTileToggleRow(
-                        title: "Chat on the recording",
+                        title: StudioPageWords.chatTitle,
                         isOn: Binding(get: { RecordLiteRules.chatOn(coordinator.overlaySettings) },
                                       set: { coordinator.overlaySettings = RecordLiteRules.settingChat($0, from: coordinator.overlaySettings) }),
                         help: StudioPageWords.chatDetail + " " + RecordingPanelRules.overlayCaption)

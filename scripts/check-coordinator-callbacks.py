@@ -65,6 +65,7 @@ MAIN_ONLY = {
     "rosterNames": "CuesController is @MainActor",
     # Zoom client is @MainActor; the SDK calls its delegates on main.
     "onJoined": "ZoomMeetingSDKClient (@MainActor): meeting-status delegate",
+    "onReconnecting": "ZoomMeetingSDKClient.onMeetingStatusChange, the same main-thread SDK callback as onJoined; must run before the old connection is let go",
     "onMyVideoStatus": "ZoomMeetingSDKClient (@MainActor): SDK delegate",
     "onMyVideoAtJoin": "ZoomMeetingSDKClient (@MainActor): Task { @MainActor }",
     "onReaction": "ZoomMeetingSDKClient room events (@MainActor): SDK delegate",

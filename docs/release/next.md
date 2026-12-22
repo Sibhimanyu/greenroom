@@ -23,10 +23,12 @@ Greenroom's service has changed, so sessions with an audience, a presenter or a 
 - Deleting a session moves it to Recently deleted for 30 days.
 
 ## Fixed
+- If Zoom refuses your screen share, you can now stop your screen from being recorded, from the Share menu.
 - Snap Windows Back moves only your windows. It no longer starts sharing again or turns your camera back on.
 - With screen sharing off, the meeting gets just your camera, even if you last shared inside your scene.
 - People in an Everyone box are arranged to fill its shape, so two people in a tall box are stacked and larger.
-- A Chat or Reactions box in a scene always shows, even with its switch off, and messages stay in the Chat box until newer ones replace them.
+- A Chat box in a scene shows a proper chat panel that stays in the picture. The chat switch is now "Live comments": messages that pop up and fade, like a livestream.
+- After Zoom reconnects during a meeting, everyone's video, and their sound and picture in the recording, come back by themselves.
 - The Recording panel opens where your workspace puts it, not inside the Meeting window.
 - A session that lost its Mac no longer stays "Live".
 - A session with no recording says so, and is not uploaded.

@@ -259,29 +259,49 @@ final class OverlayRulesTests: XCTestCase {
 
     private let boxRect = CGRect(x: 0, y: 0, width: 400, height: 600)
 
-    // Spec: studio-recording R133
-    func testABoxShowsItsElementWhateverTheSwitchSays() {
-        let off = OverlaySettings()
-        let both = off.effective(regions: OverlayRegions(chat: boxRect, reactions: boxRect))
-        XCTAssertTrue(both.chatOn)
-        XCTAssertTrue(both.reactionsOn)
-        XCTAssertTrue(both.chatStays)
-        let chatOnly = off.effective(regions: OverlayRegions(chat: boxRect, reactions: nil))
-        XCTAssertTrue(chatOnly.chatOn)
-        XCTAssertFalse(chatOnly.reactionsOn, "a Chat box says nothing about reactions")
-        let reactionsOnly = off.effective(regions: OverlayRegions(chat: nil, reactions: boxRect))
-        XCTAssertFalse(reactionsOnly.chatOn)
-        XCTAssertFalse(reactionsOnly.chatStays)
-        XCTAssertTrue(reactionsOnly.reactionsOn)
+    // Spec: studio-recording R143 (owner, 2026-12-22: "if I have a chat box then the chat window should show... the toggle
+    // should only be if I want the livestream")
+    func testAChatBoxHoldsThePanelAndTheSwitchIsOnlyLiveComments() {
+        let boxed = OverlayRegions(chat: boxRect, reactions: nil)
+        for switchOn in [false, true] {
+            let s = OverlaySettings(chatOn: switchOn).effective(regions: boxed)
+            XCTAssertTrue(s.chatPanel)
+            XCTAssertFalse(s.chatOn, "live comments start off in a scene with a Chat box")
+            XCTAssertFalse(s.reactionsOn, "a Chat box says nothing about reactions")
+            XCTAssertFalse(s.isOff)
+        }
+        let on = OverlaySettings().settingLiveComments(true, sceneHasChatBox: true)
+        XCTAssertTrue(on.effective(regions: boxed).chatOn, "and can be turned on there")
+        XCTAssertTrue(on.effective(regions: boxed).chatPanel)
+        XCTAssertFalse(on.effective(regions: OverlayRegions()).chatOn, "the other scenes keep their own answer")
+        XCTAssertTrue(OverlaySettings().settingLiveComments(true, sceneHasChatBox: false).effective(regions: OverlayRegions()).chatOn)
     }
 
     // Spec: studio-recording R133
-    func testWithoutABoxTheSwitchesDecideAndMessagesFade() {
+    func testWithoutABoxTheSwitchesDecide() {
         XCTAssertTrue(OverlaySettings().effective(regions: OverlayRegions()).isOff)
         let on = OverlaySettings(chatOn: true, reactionsChosen: true).effective(regions: OverlayRegions())
         XCTAssertTrue(on.chatOn)
         XCTAssertTrue(on.reactionsOn)
-        XCTAssertFalse(on.chatStays)
+        XCTAssertFalse(on.chatPanel)
+        XCTAssertTrue(OverlaySettings().effective(regions: OverlayRegions(chat: nil, reactions: boxRect)).reactionsOn)
+    }
+
+    // Spec: studio-recording R143
+    func testThePanelFillsFromTheTopThenScrolls() {
+        typealias P = ChatPanelRules
+        let some = P.tops(heights: [50, 50], gaps: [20, 20], entered: [1, 1], list: 300)
+        XCTAssertEqual(some, [0, 70], "from the top down while it fits")
+        let many = P.tops(heights: [100, 100, 100, 100], gaps: [20, 20, 20, 20], entered: [1, 1, 1, 1], list: 300)
+        XCTAssertEqual(many.last! + 100, 300, "the newest sits at the bottom")
+        XCTAssertLessThan(many[0], 0, "the oldest moved out of the top")
+        let arriving = P.tops(heights: [100, 100, 100], gaps: [0, 0, 0], entered: [1, 1, 0], list: 200)
+        XCTAssertEqual(arriving, [0, 100, 200], "a message about to come in has pushed nothing yet")
+        XCTAssertTrue(P.continues(1, in: [msg("a", at: 0), msg("b", at: 1)]) == (msg("a", at: 0).sender == msg("b", at: 1).sender))
+        XCTAssertFalse(P.continues(0, in: [msg("a", at: 0)]))
+        var f = OverlayFrame(settings: OverlaySettings(), messages: [], now: 10)
+        f.settings.chatPanel = true
+        XCTAssertTrue(R.hasContent(f), "the panel shows before the first message")
     }
 
     // Spec: studio-recording R133 R36.3
@@ -293,23 +313,11 @@ final class OverlayRulesTests: XCTestCase {
         }
     }
 
-    // Spec: studio-recording R133
-    func testInAChatBoxMessagesStayUntilNewerOnesPushThemOut() {
-        let old = [msg("a", at: 0)]
-        XCTAssertTrue(R.feed(messages: old, now: 600).isEmpty, "without a box it fades")
-        XCTAssertEqual(R.feed(messages: old, now: 600, stays: true).map(\.id), ["a"])
-        XCTAssertEqual(R.feed(messages: old, now: 600, stays: true).first?.opacity, 1)
-        let many = (0..<8).map { msg("m\($0)", at: Double($0)) }
-        XCTAssertEqual(R.feed(messages: many, now: 600, maxRows: 3, stays: true).map(\.id), ["m5", "m6", "m7"])
-    }
-
     // Spec: studio-recording R133 R21.4
     func testHasContentHonoursAStayingChat() {
         var f = OverlayFrame(settings: OverlaySettings(), messages: [msg("a", at: 0)], reactions: [], now: 600)
         XCTAssertFalse(R.hasContent(f.effective(regions: OverlayRegions())), "switch off, no box")
         XCTAssertTrue(R.hasContent(f.effective(regions: OverlayRegions(chat: boxRect, reactions: nil))))
-        f.messages = []
-        XCTAssertFalse(R.hasContent(f.effective(regions: OverlayRegions(chat: boxRect, reactions: nil))), "nothing said yet")
     }
 
     // Spec: studio-recording R133 (reactions in a box still float away)

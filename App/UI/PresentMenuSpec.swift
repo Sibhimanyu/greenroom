@@ -59,6 +59,8 @@ enum PresentMenu {
 
     static let stopSharingTitle = "Stop sharing"
     static let shareAgainTitle = "Share again"
+    /// R145: the meeting does not get the screen, but this Mac still captures it for the recording.
+    static let stopCapturingTitle = "Stop recording my screen"
 
     static func entries(_ s: State, _ a: Actions) -> [MenuEntry] {
         var out: [MenuEntry] = [.header("What everyone sees")]
@@ -90,6 +92,8 @@ enum PresentMenu {
         // Share off is just me (R18.4): one row for the off state, no "Just my camera" choice.
         if s.kind == .nothing || s.zoomEndedIt {
             out.append(.item(shareAgainTitle) { a.setShared(true) })
+            // R145: Zoom ended or refused the share; without this row nothing could turn the screen off.
+            if s.kind != .nothing { out.append(.item(stopCapturingTitle) { a.setShared(false) }) }
         } else {
             // R30.10: always allowed. With the camera off the recording shows a card and Zoom shows your name.
             out.append(.item(stopSharingTitle) { a.setShared(false) })

@@ -776,10 +776,9 @@ struct RecordingPanelView: View {
             .background(PointerCursor())
     }
 
-    /// R44.6: Chat and Reactions are two plain chips.
+    /// R44.6, R143: Live comments and Reactions are two plain chips. A Chat box in the scene has no switch: it is in the scene.
     private var chatChip: some View {
-        chip("Chat", on: shownOverlays.chatOn, help: R.overlayCaption) { model.actions.setChat(!s.overlays.chatOn) }
-            .unavailable(because: R.boxKeepsOn("Chat", switchOn: s.overlays.chatOn, shown: shownOverlays.chatOn))
+chip("Live comments", on: shownOverlays.chatOn, help: R.liveCommentsHelp) { model.actions.setChat(!shownOverlays.chatOn) }
     }
 
     // MARK: Key map (R35.2)
@@ -907,9 +906,9 @@ extension RecordingPanelView {
     /// R21.1, R21.3: chat and reactions on the recording. The corner folds away with the chat Off.
     fileprivate var overlayChoices: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HomeTileToggleRow(title: "Chat on the recording",
-                              isOn: Binding(get: { s.overlays.chatOn }, set: { model.actions.setChat($0) }),
-                              help: RecordingPanelRules.overlayCaption)
+            HomeTileToggleRow(title: StudioPageWords.chatTitle,
+                              isOn: Binding(get: { shownOverlays.chatOn }, set: { model.actions.setChat($0) }),
+                              help: RecordingPanelRules.liveCommentsHelp)
             HomeTileToggleRow(title: "Reactions on the recording",
                               isOn: Binding(get: { s.overlays.reactionsOn }, set: { model.actions.setReactions($0) }),
                               help: RecordingPanelRules.overlayCaption)

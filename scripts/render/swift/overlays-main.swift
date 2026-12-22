@@ -96,3 +96,22 @@ let burst: [(String, String)] = [("\u{1F44F}", "Ana Ruiz"), ("\u{2764}\u{FE0F}",
                                  ("\u{1F62E}", "Dara Quinn"), ("\u{1F389}", "Priya Nair")]
 let floatingSet = burst.enumerated().map { reaction("f\($0.offset)", $0.element.1, $0.element.0, age: 0.2 + Double($0.offset) * 0.35) }
 save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, messages: live + incoming, reactions: floatingSet), scale: 1), scale: 1, "f-reactions-float")
+
+// (g) R143: the chat panel a Chat box holds, on Ink beside flat colour boxes: a tall box, full; a wide short one with two
+// messages; an empty one; and the tall one as a preview tile. No live comments.
+let ink = CIImage(color: CIColor(red: 16.0 / 255, green: 24.0 / 255, blue: 40.0 / 255))
+func panel(_ box: CGRect, _ m: [OverlayMessage], comments: Bool = false, scale: CGFloat = 1, _ name: String) {
+    var f = OverlayFrame(settings: OverlaySettings(), messages: m, now: now)
+    f.settings.chatPanel = true
+    f.settings.chatOn = comments
+    let canvas = ink.cropped(to: CGRect(x: 0, y: 0, width: 1920 * scale, height: 1080 * scale))
+    let photo = CIImage(color: CIColor(red: 0.62, green: 0.52, blue: 0.42)).cropped(to: CGRect(x: 90 * scale, y: 240 * scale, width: 1060 * scale, height: 596 * scale))
+    save(OverlayDrawing().apply(to: photo.composited(over: canvas), f, scale: scale, regions: OverlayRegions(chat: box, reactions: nil)), scale: scale, name)
+}
+let tall = CGRect(x: 1240, y: 90, width: 590, height: 900)
+let talk = chat + [message("8", "Cy Tran", "Now I get it", age: 1.5), message("9", "Priya Nair", "Is this in the test next week? I want to make a note of the page.", age: 1)]
+panel(tall, talk, "g-chat-panel-full")
+panel(CGRect(x: 90, y: 760, width: 1060, height: 270), Array(chat.prefix(2)), "g2-chat-panel-short")
+panel(tall, [], "g3-chat-panel-empty")
+panel(tall, talk, scale: tile, "g4-chat-panel-tile")
+panel(tall, Array(chat.prefix(3)) + live, comments: true, "g5-chat-panel-and-live-comments")

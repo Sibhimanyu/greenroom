@@ -19,7 +19,7 @@ struct PeopleFrame { var userID: UInt32; var isShare: Bool; var pixelBuffer: CVP
 SWIFT
   cp scripts/render/swift/export-speed-main.swift "$STAGE/main.swift"
   swiftc -O -suppress-warnings -module-name Render "$STAGE/Stubs.swift" \
-  App/Editor/TakeComposer.swift \
+  App/Editor/TakeComposer.swift App/Stage/ShotBoxRules.swift \
   App/Editor/TakeComposeSource.swift \
   App/Editor/TakeComposeRules.swift \
   App/Editor/EditComposition.swift \
@@ -38,7 +38,7 @@ SWIFT
   App/Editor/VoiceTracksRules.swift App/Recording/ExtraMicRules.swift \
   App/Recording/LayerRules.swift \
   App/Recording/LayerTimeline.swift \
-  App/Recording/TakeLayerManifest.swift \
+  App/Recording/TakeLayerManifest.swift App/Editor/MeetingPictures.swift \
   App/Recording/ProgramLayoutTimeline.swift \
   App/Recording/OverlayBurnIn.swift \
   App/Recording/SessionTimelineRules.swift \

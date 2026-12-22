@@ -480,18 +480,30 @@ enum ShotDesignRules {
     /// to tell apart, and to read overlays from.
     static func resolve(_ shot: Shot, _ s: DirectorSources) -> ResolvedShot {
         let design = shot.design
-        let program = DirectorRules.programSize
         var out: [ResolvedBox] = []
         let youShown = design.showsYou
         for raw in design.boxes {
             let box = raw.clamped
             let sources = self.sources(for: box.role, s, cast: shot.cast, youShown: youShown)
             guard !sources.isEmpty else { continue }
-            let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
-                              width: box.rect.w * program.width, height: box.rect.h * program.height)
-            out.append(ResolvedBox(id: box.id, role: box.role, sources: sources, rect: rect, radius: box.radius,
-                                   border: box.border, fit: box.fit, nameChip: box.nameChip, layerShape: box.layerShape))
+            out.append(resolved(box, showing: sources))
         }
+        return resolvedShot(background: design.background, boxes: out)
+    }
+
+    /// A box of a design, in program space, showing `sources`.
+    static func resolved(_ box: ShotBox, showing sources: [ProgramSource]) -> ResolvedBox {
+        let program = DirectorRules.programSize
+        let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
+                          width: box.rect.w * program.width, height: box.rect.h * program.height)
+        return ResolvedBox(id: box.id, role: box.role, sources: sources, rect: rect, radius: box.radius,
+                           border: box.border, fit: box.fit, nameChip: box.nameChip, layerShape: box.layerShape)
+    }
+
+    /// R33.2: the boxes with something to show; with no picture box among them the shot is My stage.
+    static func resolvedShot(background: ShotBackground, boxes: [ResolvedBox]) -> ResolvedShot {
+        let program = DirectorRules.programSize
+        var out = boxes
         var fellBack = false
         if !out.contains(where: { !$0.role.isOverlay }) {
             fellBack = true
@@ -499,7 +511,7 @@ enum ShotDesignRules {
                                     radius: 0, border: false, fit: .fit, nameChip: false)
             out.insert(stage, at: 0)
         }
-        return ResolvedShot(background: design.background, boxes: out, fellBackToStage: fellBack)
+        return ResolvedShot(background: background, boxes: out, fellBackToStage: fellBack)
     }
 
     /// The pictures a role has right now; empty when the role is empty. A role named in `cast` shows that person (a name card

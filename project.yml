@@ -359,6 +359,7 @@ targets:
       - path: App/Recording/TakeStoragePolicy.swift
       - path: App/Recording/LayerTimeline.swift
       - path: App/Recording/TakeLayerManifest.swift
+      - path: App/Editor/MeetingPictures.swift
       - path: App/Recording/ChatLogRules.swift
       - path: App/Recording/QuestionLog.swift
       - path: App/Recording/QuestionLogRules.swift

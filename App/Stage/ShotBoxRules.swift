@@ -39,7 +39,7 @@ enum ShotBoxRules {
     static func cells(of boxes: [Box]) -> [ProgramCell] {
         boxes.flatMap { b -> [ProgramCell] in
             let rect = CGRect(x: b.rect.x, y: b.rect.y, width: b.rect.width, height: b.rect.height)
-            let sources = b.sources.compactMap(programSource)
+            let sources = b.sources.compactMap(source)
             switch b.role {
             case ShotRole.chat.rawValue, ShotRole.reactions.rawValue: return []
             case ShotRole.everyoneGrid.rawValue: return DirectorRules.gridCells(of: sources, in: rect)
@@ -48,7 +48,8 @@ enum ShotBoxRules {
         }
     }
 
-    private static func programSource(_ word: String) -> ProgramSource? {
+    /// The source a recorded box's word names.
+    static func source(_ word: String) -> ProgramSource? {
         switch word {
         case "share": return .share
         case "ownerCamera": return .ownerCamera

@@ -48,7 +48,7 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     enum Kind {
         /// A joined clip of the picture track.
         case clip(track: CMPersistentTrackID, segment: Int)
-        /// R64.3: the take composed with the program's own drawing from screen, Camera 1 and Camera 2 (`TakeComposer`).
+        /// R64.3: the take composed with the program's own drawing from the take's layers (`TakeComposer`).
         case program(ids: TakeTrackIDs, composer: TakeFrameDrawing)
     }
 
@@ -56,17 +56,20 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let kind: Kind
     let recipe: LayerRecipe
     let enablePostProcessing = false
-    let containsTweening = false
+    /// Cut to the tracks it reads: its picture still changes with time (boxes, names, cards) while its sources hold still.
+    let containsTweening: Bool
     let passthroughTrackID = kCMPersistentTrackID_Invalid
     let requiredSourceTrackIDs: [NSValue]?
 
-    init(timeRange: CMTimeRange, kind: Kind, recipe: LayerRecipe) {
+    /// `tracks`: the take's tracks this stretch reads; nil: all the drawer ever reads.
+    init(timeRange: CMTimeRange, kind: Kind, recipe: LayerRecipe, tracks: [CMPersistentTrackID]? = nil) {
+        self.containsTweening = tracks != nil
         self.timeRange = timeRange; self.kind = kind; self.recipe = recipe
         switch kind {
         case .clip(let track, _):
             requiredSourceTrackIDs = [NSNumber(value: track)]
         case .program(let ids, let composer):
-            requiredSourceTrackIDs = composer.requiredTracks(ids).map { NSNumber(value: $0) }
+            requiredSourceTrackIDs = (tracks ?? composer.requiredTracks(ids)).map { NSNumber(value: $0) }
         }
         super.init()
     }

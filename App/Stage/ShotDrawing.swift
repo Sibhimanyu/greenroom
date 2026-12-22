@@ -21,6 +21,9 @@ final class ShotDrawing {
         var sources: DirectorSources
         var people: [UInt32: PeopleFrame] = [:]
         var share: PeopleFrame?
+        /// R148: pictures already made, used before the frames above: a meeting take's people and shared screen read back
+        /// from their files.
+        var pictures: [ProgramSource: CIImage] = [:]
         /// R34: Camera 2's newest fresh frame (BGRA), nil when it has none.
         var camera2: CVPixelBuffer?
         /// R49.1: how the two cameras sit in the camera picture; nil draws the one camera.
@@ -64,8 +67,8 @@ final class ShotDrawing {
     private func image(of source: ProgramSource, _ snap: Inputs) -> CIImage? {
         switch source {
         case .stage: return mePicture(snap)
-        case .person(let id): return snap.people[id].flatMap(converted)
-        case .share: return snap.share.flatMap(converted)
+        case .person(let id): return snap.pictures[source] ?? snap.people[id].flatMap(converted)
+        case .share: return snap.pictures[source] ?? snap.share.flatMap(converted)
         case .ownerCamera: return snap.hidesOwnCamera ? nil : cameraPicture(snap)
         case .camera1: return snap.hidesOwnCamera ? nil : firstCameraPicture(snap)
         case .camera2: return snap.hidesOwnCamera ? nil : secondCameraPicture(snap)
@@ -187,9 +190,14 @@ final class ShotDrawing {
     /// own fit, rounding, border and name chip. The program and every preview go through here, so what the editor
     /// shows is what records. Chat and Reactions boxes are drawn after, by `applyOverlays`.
     private func designPicture(_ shot: Shot, _ snap: Inputs, scale: CGFloat) -> CIImage {
+        picture(of: ShotDesignRules.resolve(shot, snap.sources), snap, scale: scale)
+    }
+
+    /// Boxes whose pictures are already decided, drawn: what the program does after resolving a design, and what composing a
+    /// take does with the sources the take recorded (R148.8: never worked out again from who speaks).
+    func picture(of resolved: ResolvedShot, _ snap: Inputs, scale: CGFloat = 1) -> CIImage {
         let outputSize = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let canvas = CGRect(origin: .zero, size: outputSize)
-        let resolved = ShotDesignRules.resolve(shot, snap.sources)
         var out = PictureKit.backdrop(canvas)   // R71: Ink, whatever the design records
         for (index, box) in resolved.boxes.enumerated() where !box.role.isOverlay {
             // R60.4: my camera (a My camera box, or my camera as the sharer's in the corner) over a box behind it.

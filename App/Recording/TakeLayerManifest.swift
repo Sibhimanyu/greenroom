@@ -124,6 +124,8 @@ enum TakeLayerRules {
 struct TakeLayerManifest: Equatable {
     var version = TakeLayerRules.manifestVersion
     var entries: [TakeLayerEntry] = []
+    /// R148: the other people and the screen someone else shared, for composing.
+    var meeting = MeetingPictures()
 
     func entry(_ kind: TakeLayerKind) -> TakeLayerEntry? { entries.first { $0.kind == kind } }
 
@@ -131,6 +133,7 @@ struct TakeLayerManifest: Equatable {
     /// says whether a file named in it is on disk. A document from before Camera 2 simply has no camera2 entry.
     init(document: LayerDocument?, fileExists: (String) -> Bool) {
         guard let document else { return }
+        meeting = MeetingPictures(document: document, fileExists: fileExists)
         func entry(_ kind: TakeLayerKind, _ track: LayerTrackInfo?, hasMask: Bool) -> TakeLayerEntry? {
             guard let track else { return nil }
             var status = TakeLayerStatus(rawValue: track.status) ?? .failed

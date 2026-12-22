@@ -4,7 +4,7 @@
 //
 //  The pure parts of "one drawer" (docs/specs/studio-recording.md R64.3): Edit mode and every export from it compose a take from
 //  its layers with the program's own drawing, following the take's layout timeline. This file decides which takes can be
-//  composed and which layers they need, holds the per-take ARRANGEMENT (the edit: Camera 1 and Camera 2 moved or resized, the
+//  composed and which layers they need (a meeting take also needs the file of everyone it put on air, R148.8), holds the per-take ARRANGEMENT (the edit: Camera 1 and Camera 2 moved or resized, the
 //  camera look changed), says what the layout is at a time with it laid over, and what watching shows. Foundation and CoreGraphics
 //  only; the tests compile this file as it is. The drawing is `TakeComposer.swift`.
 //
@@ -153,6 +153,17 @@ struct TakeComposePlan: Equatable {
     var maskedCameras: Set<ComposePiece>
     /// Cameras whose layer carries a person mask at all (a person can then choose Cutout for them in the editor).
     var maskAvailable: Set<ComposePiece> = []
+    /// R148: a take with meeting layers. `people` is EVERY person whose file can be drawn, on air or not, so a box can be
+    /// given someone else; only the ones a frame draws are decoded.
+    var meeting = false
+    var people: [TakeMeetingTrack] = []
+    var share: TakeMeetingTrack?
+
+    /// The pieces a person can pick in the editor: the screen and the cameras decoded, less a second camera that is only
+    /// inside the one camera picture ("My camera" with two cameras) and so has no box of its own.
+    var layerPieces: [ComposePiece] {
+        ComposePiece.allCases.filter { needs.contains($0.kind) && ($0 != .camera2 || movable.contains(.camera2)) }
+    }
 
     func canChangeLook(_ piece: ComposePiece) -> Bool { piece == .camera1 && maskedCameras.contains(piece) }
     /// Camera 1's look can be changed (the only camera with a look).
@@ -195,9 +206,12 @@ enum TakeComposeRules {
         }
     }
 
-    /// The layers a picture box draws from; nil when it draws something that is not in the layers (another person, Zoom's share).
-    private static func layers(of box: ProgramLayoutSnapshot.Box) -> [TakeLayerKind]? {
-        guard box.sources.allSatisfy({ drawableSources.contains($0) }) else { return nil }
+    /// The owner's layers a picture box draws from; nil when it draws something that is not in the layers (another person or
+    /// Zoom's share, in a take that saved neither).
+    private static func layers(of box: ProgramLayoutSnapshot.Box, meeting: Bool) -> [TakeLayerKind]? {
+        guard box.sources.allSatisfy({
+            drawableSources.contains($0) || (meeting && ($0 == "share" || TakeMeetingTrack.personID($0) != nil))
+        }) else { return nil }
         var kinds: [TakeLayerKind] = []
         for s in box.sources {
             switch s {
@@ -219,7 +233,8 @@ enum TakeComposeRules {
         guard let timeline, !timeline.overlaysBurnedIn else { return .notProgram }
         let snapshots = timeline.entries.compactMap(\.layout)
         let boxes = snapshots.flatMap(\.boxes).filter { !overlayRoles.contains($0.role) }
-        guard !manifest.entries.isEmpty else { return .flatOnly(noLayersLine) }
+        let meeting = manifest.meeting
+        guard !manifest.entries.isEmpty || meeting.recorded else { return .flatOnly(noLayersLine) }
         // A snapshot with no picture box is from before built-in shots recorded theirs (a designed shot always has one, at
         // worst Me): composing it would draw "your camera" for whatever was really on air. The layers exist; say so.
         let hasPicture: (ProgramLayoutSnapshot) -> Bool = { $0.boxes.contains { !overlayRoles.contains($0.role) } }
@@ -227,15 +242,25 @@ enum TakeComposeRules {
 
         var needs: Set<TakeLayerKind> = []
         for box in boxes {
-            guard let kinds = layers(of: box) else { return .flatOnly(otherPeopleLine) }
+            guard let kinds = layers(of: box, meeting: meeting.recorded) else { return .flatOnly(otherPeopleLine) }
             needs.formUnion(kinds)
         }
-        // "My camera" of a take with a second camera is the two-camera picture, whose arrangement the file does not keep.
-        if manifest.entry(.camera2) != nil, boxes.contains(where: { $0.role == "myCamera" || $0.role == "myScreen" }) {
+        // "My camera" of a take with a second camera is the two-camera picture. Where the file says how the two sat in it
+        // (R148) both layers are drawn; a take that never said cannot be composed.
+        let drawsMyCamera: (ProgramLayoutSnapshot) -> Bool = { s in
+            s.boxes.contains { !overlayRoles.contains($0.role) && ($0.role == "myScreen" || $0.sources.contains("ownerCamera")) }
+        }
+        let twoInOne = snapshots.contains { $0.cameraArrangement != nil && drawsMyCamera($0) }
+        if twoInOne {
+            needs.insert(.camera2)
+        } else if manifest.entry(.camera2) != nil, boxes.contains(where: { $0.role == "myCamera" || $0.role == "myScreen" }) {
             return .flatOnly(otherPeopleLine)
         }
+        let pictures = meetingPictures(meeting, timeline: timeline)
+        if let line = pictures.line { return .flatOnly(line) }
         let ordered = TakeLayerKind.allCases.filter(needs.contains)
-        guard !ordered.isEmpty else { return .flatOnly(noBoxesLine) }
+        guard !ordered.isEmpty || boxes.contains(where: { $0.sources.contains { $0 == "share" || TakeMeetingTrack.personID($0) != nil } })
+        else { return .flatOnly(noBoxesLine) }
         var entries: [TakeLayerEntry] = []
         for kind in ordered {
             // The composer has no picture past a layer's end, so a short layer sends the whole take to the recording.
@@ -253,10 +278,77 @@ enum TakeComposeRules {
         var masked: Set<ComposePiece> = []
         let cutout = snapshots.contains { $0.cameraShape == "cutout" }
         if let e = manifest.entry(.camera1), e.hasMask, movable.contains(.camera1), cutout || snapshots.contains(where: lookIsOn) { masked.insert(.camera1) }
-        if let e = manifest.entry(.camera2), e.hasMask, movable.contains(.camera2), cutout { masked.insert(.camera2) }
+        if let e = manifest.entry(.camera2), e.hasMask, movable.contains(.camera2) || twoInOne, cutout { masked.insert(.camera2) }
+        // In a meeting "Me" is often all there is of your camera: its look must still be applied, or the composed picture
+        // would differ from the recording (R148.9).
+        if meeting.recorded || twoInOne, let e = manifest.entry(.camera1), e.hasMask, needs.contains(.camera1),
+           snapshots.contains(where: { drawsMyCamera($0) && (lookIsOn($0) || $0.cameraShape == "cutout") }) {
+            masked.insert(.camera1)
+        }
         var available: Set<ComposePiece> = []
         for p in movable where manifest.entry(p.kind)?.hasMask == true { available.insert(p) }
-        return .composable(TakeComposePlan(needs: ordered, entries: entries, movable: movable, maskedCameras: masked, maskAvailable: available))
+        return .composable(TakeComposePlan(needs: ordered, entries: entries, movable: movable, maskedCameras: masked, maskAvailable: available,
+                                            meeting: meeting.recorded, people: pictures.people, share: pictures.share))
+    }
+
+    // MARK: The other people and the shared screen (R148.8)
+
+    /// The pictures that can be drawn, marked with whether the take had them on air, and the one line that sends the take to
+    /// the recording when one that was on air cannot be. A person never there (no `on` event) is a name card and stops nothing;
+    /// a picture nobody put on air does not matter.
+    private static func meetingPictures(_ meeting: MeetingPictures, timeline: ProgramLayoutTimeline)
+        -> (people: [TakeMeetingTrack], share: TakeMeetingTrack?, line: String?) {
+        guard meeting.recorded else { return ([], nil, nil) }
+        // Each layout with the stretch it was on; the first one also covers the time before it.
+        let changes = timeline.entries.filter { $0.layout != nil }
+        var onAir: [String] = []   // source words, in the order they first went on air
+        for (i, entry) in changes.enumerated() {
+            let start = i == 0 ? 0 : entry.t
+            let end = i + 1 < changes.count ? changes[i + 1].t : .infinity
+            for box in entry.layout?.boxes ?? [] where !overlayRoles.contains(box.role) {
+                for word in box.sources where !onAir.contains(word) {
+                    let spans: [MeetingPresence.Span]
+                    if word == "share" { spans = meeting.presence.share }
+                    else if let id = TakeMeetingTrack.personID(word) { spans = meeting.presence.people[id] ?? [] }
+                    else { continue }
+                    // A change stamped on the same tick on both sides is not a stretch on air.
+                    if spans.contains(where: { min($0.end, end) - max($0.start, start) > 0.001 }) { onAir.append(word) }
+                }
+            }
+        }
+        var failed: [String] = [], short: [String] = []
+        var usable: [String: TakeMeetingTrack] = [:]
+        for word in onAir {
+            let id = TakeMeetingTrack.personID(word)
+            let track = id.map { id in meeting.people.first { $0.id == id } } ?? meeting.share
+            let name = id.map { id in
+                "\(meeting.presence.name(of: id, at: 0) ?? track?.name ?? "A participant")'s picture"
+            } ?? "the shared screen"
+            switch track?.status {
+            case .ok:
+                if var found = track { found.onAir = true; usable[found.key] = found }
+            case .short: short.append(name)
+            default: failed.append(name)
+            }
+        }
+        let line: String?
+        if !failed.isEmpty {
+            line = "\(sentence(failed)) could not be saved for editing, so this take is edited from the recording."
+        } else if !short.isEmpty {
+            line = "\(sentence(short)) \(short.count == 1 ? "stops" : "stop") part way through this take, so it is edited from the recording."
+        } else {
+            line = nil
+        }
+        // Off air a short file still serves up to where it stopped.
+        func offered(_ t: TakeMeetingTrack) -> TakeMeetingTrack? {
+            usable[t.key] ?? ((t.status == .ok || t.status == .short) && !onAir.contains(t.id.map { "person(\($0))" } ?? "share") ? t : nil)
+        }
+        return (meeting.people.compactMap(offered), meeting.share.flatMap(offered), line)
+    }
+
+    private static func sentence(_ names: [String]) -> String {
+        let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        return list.prefix(1).uppercased() + list.dropFirst()
     }
 
     // MARK: Which layer files a save decodes
@@ -264,8 +356,10 @@ enum TakeComposeRules {
     /// The layer files (`TakeComposeSource.File.key`) a frame needs decoded. A fallback mask movie (`camera1.mask`) is read only
     /// where the picture uses the camera's mask (`wantedMasks`); the composition used to ask for every file every frame, so a
     /// take with masks it never drew still paid for decoding them. The picture files are always needed.
-    static func requiredKeys(_ keys: [String], wantedMasks: Set<ComposePiece>) -> [String] {
+    static func requiredKeys(_ keys: [String], wantedMasks: Set<ComposePiece>, pictures: Set<String> = []) -> [String] {
         keys.filter { key in
+            // R148: a meeting has many picture files; only those the frame draws are asked for.
+            if key == TakeMeetingTrack.shareWord || key.hasPrefix("person.") { return pictures.contains(key) }
             guard key.hasSuffix(".mask") else { return true }
             guard let piece = ComposePiece(rawValue: String(key.dropLast(".mask".count))) else { return true }
             return wantedMasks.contains(piece)

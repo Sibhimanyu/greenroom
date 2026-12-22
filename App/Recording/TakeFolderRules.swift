@@ -40,7 +40,7 @@ struct TakeCapabilities: Equatable {
         let availability = TakeComposeRules.decide(manifest: manifest, timeline: timeline)
         let plan = availability.plan
         let layers: TakeLayersState
-        if manifest.entries.isEmpty { layers = .none }
+        if manifest.entries.isEmpty && !manifest.meeting.hasFiles { layers = .none }
         else if manifest.entries.contains(where: { $0.status == .failed || $0.status == .missing || $0.status == .short }) { layers = .failed }
         else { layers = .ok }
         return TakeCapabilities(layers: layers, hasLayoutTimeline: timeline != nil,

@@ -25,6 +25,8 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
     case renderUpload
     /// A section's own short copy (sections.md SC18), cut on this Mac and sent to the session's `sections/` folder for a person who may see only that part.
     case sectionClip
+    /// The video of a saved edit, made by itself for the people a session is shared with (workdrive-sharing.md SV1 to SV12).
+    case sharedVideo
 
     var symbol: String {
         switch self {
@@ -35,6 +37,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .render: return "film"
         case .renderUpload: return "film.stack"
         case .sectionClip: return "scissors"
+        case .sharedVideo: return "film"
         }
     }
 
@@ -45,7 +48,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .versionUpload: return .versions
         case .download: return .cloudDown
         case .youtube: return .youtube
-        case .render: return .render
+        case .render, .sharedVideo: return .render
         case .renderUpload: return .cloudUp
         case .sectionClip: return .cloudUp
         }
@@ -59,6 +62,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .download: return "Downloading"
         case .render: return "Exporting"
         case .sectionClip: return "Preparing"
+        case .sharedVideo: return "Updating"
         }
     }
 
@@ -72,6 +76,7 @@ enum JobKind: String, Codable, CaseIterable, Equatable {
         case .render: return "Exporting video"
         case .renderUpload: return "Sending the render to the session"
         case .sectionClip: return "Preparing"
+        case .sharedVideo: return "Updating the shared video"
         }
     }
 }
@@ -117,6 +122,10 @@ struct JobItem: Identifiable, Equatable {
     var autoRetries = 0
     /// The job shows its own failure message (YouTube's sign-in buttons), so the centre adds no in-app toast for it.
     var ownsFailureToast = false
+    /// Queued but not to start yet, with `detail` saying why (a recording is on). It takes no place in its lane.
+    var held = false
+    /// Nobody is told when it works (the shared video that follows a save); a failure still speaks.
+    var quietSuccess = false
     /// Notified once, ever (JobNotificationRules).
     var notified = false
 
@@ -139,7 +148,7 @@ enum JobQueueRules {
         for item in items where item.state == .running || item.state == .paused { used[item.kind.lane, default: 0] += 1 }
         var out: [String] = []
         // First come, first served within a lane; version uploads ahead of everything else.
-        let queued = items.filter { $0.state == .queued }
+        let queued = items.filter { $0.state == .queued && !$0.held }
         let ordered = queued.filter { $0.kind == .versionUpload } + queued.filter { $0.kind != .versionUpload }
         for item in ordered {
             let lane = item.kind.lane
@@ -266,6 +275,7 @@ enum JobTextRules {
         case .render: return "Export ready"
         case .renderUpload: return "Render sent to the session"
         case .sectionClip: return "Section ready"
+        case .sharedVideo: return "Shared video updated"
         }
     }
 
@@ -278,6 +288,7 @@ enum JobTextRules {
         case .render: return "Export failed"
         case .renderUpload: return "Could not send the render"
         case .sectionClip: return "Could not prepare the section"
+        case .sharedVideo: return "Could not update the shared video"
         }
     }
 
@@ -392,8 +403,8 @@ enum JobNotificationRules {
     /// front on the page of that very session the person sees it happen, so a toast does the job; anywhere else a banner,
     /// which the system holds back during a Focus.
     static func decide(kind: JobKind, outcome: JobOutcome, alreadyNotified: Bool,
-                       appActive: Bool, viewingSession: Bool) -> JobNoteDecision {
-        if alreadyNotified || kind == .versionUpload { return .none }
+                       appActive: Bool, viewingSession: Bool, quietSuccess: Bool = false) -> JobNoteDecision {
+        if alreadyNotified || kind == .versionUpload || (quietSuccess && outcome == .done) { return .none }
         if appActive && viewingSession { return .toast }
         return .banner
     }
@@ -460,7 +471,7 @@ enum JobQuitRules {
 
     /// What quitting does to them: uploads to WorkDrive carry on from the last finished file next time.
     static func message(_ items: [JobItem]) -> String {
-        func resumable(_ k: JobKind) -> Bool { k == .cloudUpload || k == .renderUpload }
+        func resumable(_ k: JobKind) -> Bool { k == .cloudUpload || k == .renderUpload || k == .sharedVideo }
         let resumes = items.contains { $0.isActive && resumable($0.kind) }
         let stops = items.contains { $0.isActive && !resumable($0.kind) && $0.kind != .versionUpload }
         switch (resumes, stops) {

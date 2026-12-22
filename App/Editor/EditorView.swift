@@ -95,7 +95,7 @@ struct EditorSupport: ViewModifier {
                                     })
                 }
             }
-            // Back to the app after a drive or a trash: write again, or let go of a take that is gone (R154, R159).
+            // Back to the app after a drive or a trash: write again, or let go of a take that is gone (R156, R161).
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 vm.closeIfTakeGone()
                 vm.saveEditDocument()
@@ -127,7 +127,7 @@ extension View {
 }
 
 extension View {
-    /// R155: asked before a save that would leave out someone else's newer version. `when` keeps the page and the history
+    /// R157: asked before a save that would leave out someone else's newer version. `when` keeps the page and the history
     /// sheet from both putting it up.
     func newerVersionAsk(_ vm: EditorViewModel, when active: Bool) -> some View {
         confirmationDialog(VersionRules.newerAskTitle,
@@ -140,7 +140,7 @@ extension View {
     }
 }
 
-/// R152: a joined video is gone, so the edit is not applied until the person chooses.
+/// R154: a joined video is gone, so the edit is not applied until the person chooses.
 struct BlockedTakeCard: View {
     let blocked: BlockedTake
     /// Why the last choice did not work (a file too short, a draft that could not be written).

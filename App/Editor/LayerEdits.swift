@@ -236,7 +236,7 @@ struct LayerEditSet: Codable, Equatable {
 
     var version = LayerEditSet.currentVersion
     var edits: [LayerEdit] = []
-    /// Edits this version cannot draw (R151): kept as they were written and written back.
+    /// Edits this version cannot draw (R153): kept as they were written and written back.
     var unknown: [KeptJSON] = []
 
     init(edits: [LayerEdit] = []) { self.edits = edits }

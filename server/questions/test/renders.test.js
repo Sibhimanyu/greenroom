@@ -432,3 +432,99 @@ test('CW5 an owner who works fine is never emailed; the owner themself is not em
   await w.call(ADA, 'GET', S(id) + '/preview');
   assert.equal(w.st.mails.length, 0);
 });
+
+// ---- the shared video follows the saved edit (SV8, SV9, SV10)
+const TAKES = { 'Take 2.mp4': 'RECID2' };
+function twoTakes(w) { w.tree.PKGFOLDER1.push({ id: TAKES['Take 2.mp4'], name: 'Take 2.mp4', size: 1500 }); }
+let fileNo = 0;
+// Sends one video and commits it. `auto` = the take number of an automatic one.
+async function send(w, id, user, { auto = 0, name } = {}) {
+  const n = ++fileNo, file = 'AFILE' + String(n).padStart(3, '0');
+  const mark = auto ? { auto: true, takeFile: `Take ${auto}.mp4`, takeNo: auto } : {};
+  const title = name || `v${n}.mp4`;
+  w.st.now += 1000;
+  const c = await w.call(user, 'POST', S(id) + '/renders', { name: title, size: 100, ...mark });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  w.tree.REN001.push({ id: file, name: title, size: 100 });
+  const done = await w.call(user, 'POST', S(id) + '/renders/' + c.body.id + '/commit', { fileId: file, ...mark });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  return { rid: c.body.id, source: 'render:' + c.body.id, file };
+}
+const stateOf = async (w, rid) => (await w.lib.select('LibRender', { id: rid }))[0].state;
+
+test('SV8 rules: only the same person\'s older automatic videos of the same take, never the pinned one', () => {
+  const row = (id, made, extra) => ({ id, made, state: 'ready', by_id: '2', auto_edit: '1', take_file: 'Take 1.mp4', take_no: 1, ...extra });
+  const made = row('9', T0 + 100);
+  const rows = [made, row('1', T0 + 1), row('2', T0 + 2, { auto_edit: '' }), row('3', T0 + 3, { by_id: '1' }), row('4', T0 + 4, { take_file: 'Take 2.mp4', take_no: 2 }),
+    row('5', T0 + 5), row('6', T0 + 200), row('7', T0 + 7, { state: 'canceled' }), row('8', T0 + 8, { state: 'failed' })];
+  assert.deepEqual(RR.superseded(rows, made, 'render:5', T0 + 300).map((r) => r.id), ['1', '8']);
+  assert.deepEqual(RR.superseded(rows, { ...made, auto_edit: '' }, '', T0 + 300), [], 'a render sent by hand replaces nothing');
+  assert.deepEqual(RR.parseAuto({ auto: true, takeFile: 'Take 1.mp4', takeNo: 1 }), { takeFile: 'Take 1.mp4', takeNo: 1 });
+  for (const bad of [{ takeFile: 'a.mp4', takeNo: 1 }, { auto: true, takeNo: 1 }, { auto: true, takeFile: 'a/b.mp4', takeNo: 1 }, { auto: true, takeFile: 'a.mp4', takeNo: 0 }]) assert.equal(RR.parseAuto(bad), null, JSON.stringify(bad));
+});
+test('SV9 rules: with several takes an automatic video stands in only for its own take', () => {
+  const files = [f('Take 1.mp4', 2000, 'REC'), f('Take 2.mp4', 1500, 'REC2'), f('renders/a.mp4', 10, 'FA'), f('renders/h.mp4', 20, 'FH')];
+  const auto2 = { id: '1', state: 'ready', file_id: 'FA', made: 200, auto_edit: '1', take_no: 2 }, hand = { id: '2', state: 'ready', file_id: 'FH', made: 100 };
+  assert.equal(R.pickPlay({ files, renders: [auto2], takeNos: [1, 2] }).source, 'recording', 'an edit of take 2 does not replace take 1');
+  assert.equal(R.pickPlay({ files, renders: [auto2, hand], takeNos: [1, 2] }).source, 'render:2');
+  assert.equal(R.pickPlay({ files, renders: [auto2], takeNos: [1] }).source, 'render:1');
+  assert.equal(R.pickTakePlay({ files, renders: [auto2, hand], takeNo: 2 }).source, 'render:1');
+  assert.equal(R.pickTakePlay({ files, renders: [auto2, hand], takeNo: 1 }), null);
+  assert.equal(R.pickTakePlay({ files, renders: [auto2, hand], play: 'render:2', takeNo: 2 }), null, 'a pinned choice stays the choice');
+  assert.equal(R.pickTakePlay({ files, renders: [auto2], play: 'recording', takeNo: 2 }), null);
+});
+test('SV8: a new automatic video trashes the older automatic ones of that take, and nothing else', async () => {
+  const w = world(); const id = await published(w); twoTakes(w);
+  const byHand = await send(w, id, MEERA);
+  const old = await send(w, id, MEERA, { auto: 1 });
+  const otherTake = await send(w, id, MEERA, { auto: 2 });
+  const owners = await send(w, id, ADA, { auto: 1 });
+  assert.equal(w.st.trashed.length, 0);
+  const pinned = await send(w, id, MEERA, { auto: 1 });
+  assert.equal(await stateOf(w, old.rid), 'canceled', 'replaced by the next one');
+  await w.call(ADA, 'POST', S(id) + '/play', { source: pinned.source });
+  w.st.trashed.length = 0;
+  const next = await send(w, id, MEERA, { auto: 1 });
+  assert.deepEqual(w.st.trashed, [], 'the pinned one stays');
+  const last = await send(w, id, MEERA, { auto: 1 });
+  assert.deepEqual(w.st.trashed.map((t) => t.id), [next.file]);
+  for (const kept of [byHand, otherTake, owners, pinned, last]) assert.equal(await stateOf(w, kept.rid), 'ready');
+  const list = (await w.call(VIC, 'GET', S(id) + '/renders')).body.renders;
+  assert.deepEqual([list.find((r) => r.id === last.rid).auto, list.find((r) => r.id === last.rid).takeNo, list.find((r) => r.id === byHand.rid).auto], [true, 1, undefined]);
+});
+test('SV9: the take asked for plays its own automatic video, the others keep their recording; the take list stays', async () => {
+  const w = world(); const id = await published(w); twoTakes(w);
+  const two = await send(w, id, MEERA, { auto: 2 });
+  w.st.now += 61_000;
+  const pv = (q) => w.call(VIC, 'GET', S(id) + '/preview', {}, q).then((r) => r.body);
+  const t2 = await pv({ take: '2' });
+  assert.deepEqual([t2.kind, t2.source, t2.takeNo, t2.takes.map((t) => t.no)], ['render', two.source, 2, [1, 2]]);
+  const t1 = await pv({ take: '1' });
+  assert.deepEqual([t1.kind, t1.name, t1.takeNo], ['recording', 'Take 1.mp4', 1]);
+  assert.equal((await pv()).name, 'Edited.mp4', 'no take asked: the edit of take 2 does not stand for the session');
+  assert.equal((await pv({ source: 'recording', take: '2' })).name, 'Take 2.mp4', 'the recording of the take is still reachable');
+  assert.equal((await w.call(VIC, 'GET', S(id) + '/renders', {}, { take: '2' })).body.default, two.source);
+  assert.equal((await w.call(VIC, 'GET', S(id) + '/renders', {}, { take: '1' })).body.default, 'recording');
+  await w.call(ADA, 'POST', S(id) + '/play', { source: 'export' });
+  assert.equal((await pv({ take: '2' })).name, 'Take 2.mp4', 'pinned: the automatic video does not override the choice');
+});
+test('SV: without the automatic columns the video is still sent, as an ordinary render', async () => {
+  const w = world(); const id = await published(w);
+  const real = w.lib.update;
+  w.lib.update = async (t, i, patch) => { if ('auto_edit' in patch) throw new Error('no such column'); return real(t, i, patch); };
+  const a = await send(w, id, MEERA, { auto: 1 });
+  const b = await send(w, id, MEERA, { auto: 1 });
+  assert.equal(await stateOf(w, a.rid), 'ready'); assert.equal(await stateOf(w, b.rid), 'ready');
+  assert.equal(w.st.trashed.length, 0, 'nothing is marked, so nothing is cleaned up');
+  assert.equal((await w.call(VIC, 'GET', S(id) + '/preview')).body.source, b.source);
+});
+test('SV11: a person who may see only sections gets nothing new', async () => {
+  const w = world(); const id = await published(w);
+  await send(w, id, MEERA, { auto: 1 });
+  const vic = (await w.lib.select('LibAccess', { session: id })).find((r) => r.email === 'vic@x.org');
+  await w.lib.update('LibAccess', vic.id, { scope: 'sections', video_mode: 'part', section_ids: 'sec1' });
+  const list = await w.call(VIC, 'GET', S(id) + '/renders');
+  assert.deepEqual(list.body.renders, []);
+  const pv = await w.call(VIC, 'GET', S(id) + '/preview');
+  assert.equal(pv.status, 403, JSON.stringify(pv.body));
+});

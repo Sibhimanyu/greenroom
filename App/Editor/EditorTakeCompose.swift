@@ -85,7 +85,7 @@ final class EditorTakeCompose: ObservableObject {
         var videoStart = 0.0
     }
 
-    /// `edit` is the draft being opened. Its arrangement is kept whether or not the layers can be drawn (R151).
+    /// `edit` is the draft being opened. Its arrangement is kept whether or not the layers can be drawn (R153).
     static func read(take: URL, edit: TakeEditDocument) async -> Loaded {
         let contents = await Task.detached(priority: .userInitiated) { TakeFolder.read(take, edit: edit) }.value
         var loaded = Loaded(take: take, capabilities: contents.capabilities, source: contents.composeSource,

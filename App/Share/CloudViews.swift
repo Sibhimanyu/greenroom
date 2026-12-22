@@ -334,10 +334,14 @@ struct CloudSessionPage: View {
 /// "Save new sessions to the cloud automatically" (on by default), under Account > WorkDrive.
 struct CloudAutoSaveToggle: View {
     @AppStorage(CloudRules.autoSaveKey) private var on = true
+    @AppStorage(SharedVideoRules.settingKey) private var updateShared = true
 
     var body: some View {
         Toggle(LibrarySyncRules.autoUploadSwitch, isOn: $on)
         Text(LibrarySyncRules.autoUploadHelp)
+            .font(.callout).foregroundStyle(.secondary)
+        Toggle("Update the shared video when I save an edit", isOn: $updateShared)
+        Text("For a session in the cloud, Greenroom makes the video of your latest save and sends it, so everyone with the session sees it. Never while you are recording or in a meeting.")
             .font(.callout).foregroundStyle(.secondary)
     }
 }

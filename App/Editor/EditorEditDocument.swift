@@ -43,13 +43,16 @@ extension EditorViewModel {
         return unshown.merged(into: d)
     }
 
-    /// R151: the one line about what is not there, or nil.
+    /// R153: the one line about what is not there, or nil.
     var unshownLine: String? {
-        let layersGone = takeCompose.source == nil && !takeCompose.arrangement.isEmpty
-        return UnshownEdits.line(music: unshown.music.map { URL(fileURLWithPath: $0.path).lastPathComponent },
-                                 missingVoices: missingVoiceNames,
-                                 missingLayers: layersGone ? sourceURL.map { TakeFiles.layersFolder(for: $0).lastPathComponent } : nil,
-                                 unknown: unshown.marks.count + takeCompose.arrangement.edits.unknown.count)
+        var problems: [ExportProblem] = []
+        if let music = unshown.music { problems.append(.missingMusic(URL(fileURLWithPath: music.path).lastPathComponent)) }
+        problems += missingVoiceFiles.map(ExportProblem.missingVoice)
+        if let need = ExportRules.layerNeeds(takeCompose.arrangement).first,
+           takeCompose.source == nil || !missingLayerFiles.isEmpty {
+            problems.append(.missingLayer(file: missingLayerFiles.first, need: need))
+        }
+        return UnshownEdits.line(problems, unknown: unshown.marks.count + takeCompose.arrangement.edits.unknown.count)
     }
 
     // MARK: Opening: the saved edit comes back
@@ -97,12 +100,12 @@ extension EditorViewModel {
 
     /// Writes the edit if it changed since it was last written (older files it replaces go with it). The Timeline panel's
     /// removals on disk are kept as they are. Does nothing while a take is loading or closed. False when the write failed:
-    /// the message stays until a write works, and nothing that would lose the edit goes on (R154).
+    /// the message stays until a write works, and nothing that would lose the edit goes on (R156).
     @discardableResult
     func saveEditDocument() -> Bool {
         guard documentReady, let take = sourceURL else { return true }
         let document = currentEditDocument()
-        // A take that was trashed has nothing to write to (R159).
+        // A take that was trashed has nothing to write to (R161).
         let written = document == savedDocument || TakeGone.isGone(take)
             || TakeFolder.updateEdit(for: take, { $0.setEditing(from: document) })
         if written { savedDocument = document }

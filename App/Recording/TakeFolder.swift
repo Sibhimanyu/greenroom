@@ -58,7 +58,7 @@ enum TakeFolder {
 
     // MARK: The edit document (the only thing a person's edits are read from and written to)
 
-    /// The take's edit and, when a file that holds it cannot be used, why (R153).
+    /// The take's edit and, when a file that holds it cannot be used, why (R155).
     struct EditReading: Equatable {
         var document: TakeEditDocument
         var problem: DraftProblem?
@@ -102,8 +102,8 @@ enum TakeFolder {
     }
 
     /// Writes the document (an empty one is no file), then removes the older files it replaces; one that could not be read is
-    /// moved aside instead (R153). False when the disk does not say what the document says: the write failed (the older files are
-    /// then kept), or the document is empty and an older file that would bring an edit back could not be removed (R154).
+    /// moved aside instead (R155). False when the disk does not say what the document says: the write failed (the older files are
+    /// then kept), or the document is empty and an older file that would bring an edit back could not be removed (R156).
     @discardableResult
     static func saveEdit(_ document: TakeEditDocument, for take: URL, fileManager fm: FileManager = .default) -> Bool {
         guard TakeEditStore.save(document, for: take, fileManager: fm) else { return false }

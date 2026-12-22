@@ -80,8 +80,8 @@ final class EditorVoices: ObservableObject {
         var lanesOpen = false
         var settings = VoiceMixSettings()
         var availability = VoiceAvailability.none
-        /// Listed voices whose files are not there (their settings stay in the draft, R151).
-        var missingNames: [String] = []
+        /// Listed voices whose files are not there (their settings stay in the draft, R153).
+        var missingFiles: [String] = []
     }
 
     /// Looks at the take's voices folder: the list, whether each file is there
@@ -99,7 +99,7 @@ final class EditorVoices: ObservableObject {
 
         loaded.folder = dir
         loaded.entries = present
-        loaded.missingNames = ordered.filter { entry in !present.contains { $0.file == entry.file } }.map(\.name)
+        loaded.missingFiles = ordered.map(\.file).filter { file in !present.contains { $0.file == file } }
         loaded.lanesOpen = LaneViewState.load(in: dir).voicesOpen
         var settings = saved ?? VoiceMixSettings()
         settings.prune(to: present.map(\.file))

@@ -695,36 +695,79 @@ tests: `Tests/TakeVersionRulesTests.swift`.
   size (chosen at Export), the "Edit from layers" switch (a version always draws from the layers when the take has them).
 - R150 Not checked in the running app: all of the above (build and unit tests only).
 
-## P9. Edits are never lost (R149 to R160)
+## Preview matches export
+
+The export is right; the editor follows it. From the 2026-12-22 audit.
+
+- PV1 Blur, text and arrows are drawn and placed through the same auto zoom as the export. `ZoomWindow`
+  (`App/Editor/ZoomRules.swift`) is the one function for the zoom window, used by `EffectsRenderer` and the viewer; the
+  overlay takes its keyframes from the effects the player's picture was built with. Placing, dragging and resizing during
+  a zoom store the position on the un-zoomed picture. A blur on a layer and the camera boxes are zoomed by the export too,
+  so `ViewerSpace` includes the zoom. Cropping never shows the zoom, so the crop box is unchanged.
+- PV2 Music position, length, loops and fades in the editor are in final time, after cuts and speed (`MusicPlacement`,
+  `App/Editor/MusicRules.swift`): the preview player, the Music lane, its trim handles and "Starts in the video at".
+  With "preview edits" off the take plays at 1x, and the music is placed for that.
+- PV3 Playback speed comes from `EditTimeline.speedRanges`, so overlapping speed blocks play as they export.
+
+Tests: `ZoomRulesTests` (there and back, edges, no zoom, the export's pixels against the old lines), `MusicRulesTests`
+(30 s of music over a 60 s stretch at 2x plays whole, overlapping speeds, loops and fades, and against the export's
+own audio mix with cuts and speed). Not checked in the running app.
+
+## Export safety
+
+From the 2026-12-22 audit. Code: `App/Editor/ExportRules.swift`, `SafeOutput.swift`, `ExportRunner.swift`,
+`ExportRecipeBuilder.swift`, `FastExportEngine.swift`. Tests: `Tests/ExportSafetyTests.swift`.
+
+- EX1 An immutable `ExportRequest` is taken at the press of Export: the draft's recipe (or the version's edit), take, output,
+  format, size, length, versionId, whether to send to the session, title. Queued, retried and restarted exports use only it.
+  Whether a draft equals the latest version is decided then.
+- EX2 A video is made in a temporary folder on the destination's volume and swapped into place only when complete; the time map
+  is written after the swap. A failure, a cancel or a quit removes only the temporary file. A file already there survives.
+- EX3 An output that is any file of the edit (take, joined takes, music, voices, layer files) is refused before anything
+  starts: "Choose another name. That file is part of this video." Symlinks and letter case count.
+- EX4 Cancel stops the reader and writer and throws `CancellationError`, also while the recipe is being built and for a queued
+  job. Nothing says Exported and nothing is sent. A failed write stops at once.
+- EX5 A version or draft whose joined take, music, voice or needed editing file is missing is not rendered without it; the
+  reason names the file and is shown by Watch and Export. A voice is needed when separate voices are on and it is not muted. A
+  blur or zoom needs the screen's layer, a camera move that camera's. "Remove the editing files" says which saved versions and
+  blurs will stop working first.
+- EX6 One builder (`ExportRecipeBuilder.build`: edit document and resolved files to recipe) for the editor and saved versions.
+  "Edit from layers" off stays a draft-only switch (R149).
+- EX7 A version uses its own comment removals, not today's.
+- EX8 Joined clips keep their own chat and reactions when the main take has layers, in the preview, exports and versions.
+- EX9 Time maps number takes as the session does (`LiveTruthRules.openTakeNo` over session.json; dates only as the fallback).
+- Not checked in the running app: all of the above (build and unit tests only).
+
+## P9. Edits are never lost (R151 to R162)
 
 Whatever goes wrong (a damaged file, a missing drive, a full disk, fast switching, quitting), the edit is still on disk or still
 open, and the person is told in one plain sentence. Pure rules: `TakeOpenRules.swift`, `TakeVersionRules.swift`, `TakeFolder`.
 
-- R149 One owner for the open take. A load reads everything about the take being opened before it changes anything, then applies
+- R151 One owner for the open take. A load reads everything about the take being opened before it changes anything, then applies
   it in one step. If it cannot be opened, the take before stays open and keeps saving, and the error is shown. Opening the take
   that is already open changes nothing.
-- R150 Only the newest load applies. A joined take, an overlay audio length, a Follow result or a section list that arrives after
+- R152 Only the newest load applies. A joined take, an overlay audio length, a Follow result or a section list that arrives after
   the take has changed is dropped.
-- R151 What cannot be shown is kept: music and voices whose files are gone, marks and camera or screen edits of a kind this
+- R153 What cannot be shown is kept: music and voices whose files are gone, marks and camera or screen edits of a kind this
   version does not know, and layer edits whose layer files are gone. They are written back unchanged, carried into saved versions,
   not counted as unsaved changes and not dropped by Undo. One line in the editor names what is missing. They come back when the
   file does. Choosing new music replaces the kept music.
-- R152 A missing or unreadable JOINED take is different, because everything after it is timed on the joined timeline. The edit is
+- R154 A missing or unreadable JOINED take is different, because everything after it is timed on the joined timeline. The edit is
   not applied or autosaved; a card names the file with "Locate…" (the file must hold the stored trim end), "Remove It" (the join
   goes; later cuts, speed, splits, marks and music move back; what is wholly inside it goes) and "Close". The draft on disk is
   unchanged until the person chooses, and Watch still plays the take. A join records its file's length for this.
-- R153 Reading a draft has three answers: missing, readable, unreadable (damaged, or a newer format). An unreadable file is never
+- R155 Reading a draft has three answers: missing, readable, unreadable (damaged, or a newer format). An unreadable file is never
   written over: it is moved to `<take>.edit.unreadable-<stamp>.json` before the first write, and the person is told when the take
   is opened. The same for the older edit files. These copies go to the Trash with their take.
-- R154 A draft write reports failure, including an empty document whose old file could not be removed. Leaving, switching, Save as
+- R156 A draft write reports failure, including an empty document whose old file could not be removed. Leaving, switching, Save as
   a Version, restore and discard then stay where they are. The message stays until a write works. "Restored" is said only after
   it was.
-- R155 A draft knows the version it started from (`baseVersion`, optional, not an edit). Saving when the latest version is someone
+- R157 A draft knows the version it started from (`baseVersion`, optional, not an edit). Saving when the latest version is someone
   else's and the draft did not start from it asks first, with "Save Anyway" and "Keep Editing". A version's `parent` is that base.
   Your own newer versions, and drafts from before this, do not ask.
-- R156 Quit and logout write the draft at once. If that fails on a quit (not a logout), the person is asked.
-- R157 Watch reads the hidden comments from disk before it changes them, and again on leaving Edit.
-- R158 Click ripples, keystrokes and auto zoom are in Undo.
-- R159 A take trashed or moved while open closes the editor without writing (a drive that is not there does not), and no later
+- R158 Quit and logout write the draft at once. If that fails on a quit (not a logout), the person is asked.
+- R159 Watch reads the hidden comments from disk before it changes them, and again on leaving Edit.
+- R160 Click ripples, keystrokes and auto zoom are in Undo.
+- R161 A take trashed or moved while open closes the editor without writing (a drive that is not there does not), and no later
   save makes its session folder again.
-- R160 Not in this work: export and render code, and sharing.
+- R162 Not in this work: export and render code, and sharing.

@@ -51,6 +51,31 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     try { await lib.update('LibRender', id, patch); } catch (_) { /* the render is fine without its map */ }
   }
 
+  // The automatic mark (SV8), written on its own like the map: without its columns the video is sent as an ordinary render.
+  async function keepAuto(lib, id, auto) {
+    if (!auto) return;
+    try { await lib.update('LibRender', id, { auto_edit: '1', take_file: auto.takeFile, take_no: auto.takeNo }); } catch (_) { /* an ordinary render then */ }
+  }
+
+  // SV8: once an automatic video is ready, the ones it replaces go to the WorkDrive trash. Best effort: what cannot be trashed stays listed
+  // and is tried again when the next one is ready. A video a YouTube upload is still reading is left alone.
+  async function tidy(ctx, id) {
+    const { lib, row, now } = ctx;
+    try {
+      const rows = await rowsOf(lib, row);
+      const made = rows.find((r) => String(r.id) === String(id));
+      let busy = new Set();
+      try { busy = new Set((await lib.select('YouTubeJob', { session: String(row.id) })).filter((j) => j.state === 'pending' || j.state === 'uploading').map((j) => j.source)); } catch (_) { /* no YouTube table */ }
+      for (const old of RR.superseded(rows, made, row.play || '', now)) {
+        if (busy.has(RR.sourceOf(old))) continue;
+        try {
+          if (old.file_id) await ops.trash(ctx, String(old.file_id));
+          await lib.update('LibRender', old.id, { state: 'canceled', up_at: now });
+        } catch (_) { /* tried again with the next one */ }
+      }
+    } catch (_) { /* the new video is in; tidying is extra */ }
+  }
+
   async function create(ctx) {
     const { lib, me, row, body, headers, now } = ctx;
     const g = writeGate(me, headers); if (g) return g;
@@ -66,6 +91,7 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     const made = await lib.insert('LibRender', { session: String(row.id), file_id: '', name: p.name, size: p.size, length_s: p.lengthSeconds, by_id: String(me.userId), by_name: clean(me.name, 80), by_email: normEmail(me.email), made: now, state: 'uploading', up_done: 0, up_at: now });
     if (made.stored === 'memory') { await lib.remove('LibRender', made.id); return NOT_READY; }
     await keepMap(lib, made.id, p);
+    await keepAuto(lib, made.id, p.auto);
     return out(200, { id: made.id, existing: false, state: 'uploading', folderId: await folderOf(), fileId: '', upDone: 0 });
   }
 
@@ -117,6 +143,8 @@ function makeRenders({ ops, copiesOf, writeGate, clock = Date.now }) {
     if (Object.keys(patch.patch).length) await lib.update('LibRender', r.id, patch.patch);
     if (ev === 'commit') await keepMap(lib, r.id, RR.parseCreate({ name: r.name || 'x.mp4', size: 1, timeMap: b.timeMap, versionId: b.versionId }));
     if (ev === 'commit') {
+      await keepAuto(lib, r.id, RR.parseAuto(b));
+      await tidy(ctx, r.id);
       const pkg = await copiesOf(lib).of(row.id);
       if (pkg) { await lib.update('LibPackage', pkg.id, { updated: now }); ops.changed(pkg); }
     }

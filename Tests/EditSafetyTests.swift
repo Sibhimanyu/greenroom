@@ -1,6 +1,6 @@
 import XCTest
 
-// Spec: editor-redesign R149 to R160 ("edits are never lost", ES1 to ES10).
+// Spec: editor-redesign R151 to R162 ("edits are never lost", ES1 to ES10).
 final class EditSafetyTests: XCTestCase {
     private var dir: URL!
     private var take: URL!
@@ -184,9 +184,20 @@ final class EditSafetyTests: XCTestCase {
     }
 
     func testTheLineSaysWhatIsMissingByName() {
-        XCTAssertNil(UnshownEdits.line(music: nil, missingVoices: [], missingLayers: nil, unknown: 0))
-        XCTAssertEqual(UnshownEdits.line(music: "song.mp3", missingVoices: ["Meera"], missingLayers: "T layers", unknown: 1),
-                       "Not found: song.mp3, the voice of Meera, T layers (screen and camera edits). 1 edit needs a newer Greenroom. Your edit keeps them.")
+        XCTAssertNil(UnshownEdits.line([], unknown: 0))
+        XCTAssertEqual(UnshownEdits.line([.missingMusic("song.mp3"), .missingVoice("meera.m4a")], unknown: 1),
+                       "The music file song.mp3 is missing. The voice file meera.m4a is missing. 1 edit needs a newer Greenroom. Your edit keeps them.")
+    }
+
+    /// The draft carries the kept music, so Export refuses by name instead of leaving it out (EX5).
+    func testAnExportOfADraftWithKeptMusicRefusesByName() {
+        let kept = UnshownEdits.of(unshownDocument(), knownMarks: ["text"], musicExists: false, presentVoices: ["here.m4a"])
+        let draft = kept.merged(into: TakeEditDocument())
+        var files = RecipeFiles(take: RecipeClip(url: take, duration: 10, size: CGSize(width: 1920, height: 1080), events: nil))
+        files.musicExists = false
+        XCTAssertThrowsError(try ExportRecipeBuilder.build(edit: draft, files: files)) {
+            XCTAssertEqual($0 as? ExportProblem, .missingMusic("song.mp3"))
+        }
     }
 
     // MARK: ES3 a missing joined take

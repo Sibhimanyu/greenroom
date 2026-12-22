@@ -138,13 +138,29 @@ function takeVideos(files, meta = null) {
   return [...byNo.entries()].sort((a, b) => a[0] - b[0]).map(([takeNo, list]) => ({ takeNo, file: bestOf(list) }));
 }
 
+// An automatic video of a saved edit (SV8, SV9): it counts for its own take only. Rows made by hand, or before the columns existed, are not.
+const isAutoRender = (r) => !!r && String(r.auto_edit) === '1' && Number(r.take_no) >= 1;
+const newestReady = (renders) => (renders || []).filter((r) => r.state === 'ready').sort((a, b) => (Number(b.made) - Number(a.made)) || (Number(String(b.id).replace(/\D/g, '')) - Number(String(a.id).replace(/\D/g, ''))));
 // What plays when nobody asks for a particular one: the session's `play` choice, else the latest ready render, else the owner's export, else the recording.
-function pickPlay({ files, renders, play }) {
+// `takeNos`: the session's takes. With several, an automatic video stands in only for the first (the one that would play without it).
+function pickPlay({ files, renders, play, takeNos = [] }) {
   const hit = play && resolveSource(play, files, renders);
   if (hit) return hit;
-  const ready = (renders || []).filter((r) => r.state === 'ready').sort((a, b) => (Number(b.made) - Number(a.made)) || (Number(String(b.id).replace(/\D/g, '')) - Number(String(a.id).replace(/\D/g, ''))));
-  for (const r of ready) { const x = resolveSource('render:' + r.id, files, renders); if (x) return x; }
+  const first = takeNos.length > 1 ? Math.min(...takeNos) : 0;
+  for (const r of newestReady(renders)) {
+    if (first && isAutoRender(r) && Number(r.take_no) !== first) continue;
+    const x = resolveSource('render:' + r.id, files, renders);
+    if (x) return x;
+  }
   return resolveSource('export', files, renders) || resolveSource('recording', files, renders) || null;
+}
+// One take of a session with several (SV9): the automatic video of that take, else null (its recording then plays). A pinned `play` choice
+// stays the choice (SV10): only when it is itself an automatic video of this take does it play here.
+function pickTakePlay({ files, renders, play, takeNo }) {
+  const mine = (r) => isAutoRender(r) && Number(r.take_no) === Number(takeNo);
+  if (play) { const x = resolveSource(play, files, renders); if (x) return x.render && mine(x.render) ? x : null; }
+  for (const r of newestReady(renders).filter(mine)) { const x = resolveSource('render:' + r.id, files, renders); if (x) return x; }
+  return null;
 }
 // A poster: an image at the root called thumbnail/poster/cover/preview (any case); null when there is none.
 function pickPoster(files) {
@@ -174,4 +190,4 @@ function previewRange(header) {
   return { start, end: Math.min(end, start + CHUNK_BYTES - 1) };
 }
 
-module.exports = { RENDERS_DIR, SECTIONS_DIR, isSectionPath, isRenderPath, parseSource, resolveSource, pickPlay, THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, takeVideos, takeInName, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };
+module.exports = { RENDERS_DIR, SECTIONS_DIR, isSectionPath, isRenderPath, parseSource, resolveSource, pickPlay, pickTakePlay, isAutoRender, THUMB_BUCKET_MS, THUMB_MAX_BYTES, PREVIEW_TTL_MS, CHUNK_BYTES, videoType, imageType, takeVideos, takeInName, pickPreview, pickPoster, signPreview, verifyPreview, previewRange, KEY_RE, FOLDER_RE, MAX_PATHS, MAX_VERSION_CHARS, LINK_HOURS, isKey, isFolderId, safePath, cleanPaths, stamp, safeName, versionFileName, linkExpiry, parseChildren, flattenTree, linkUrl };

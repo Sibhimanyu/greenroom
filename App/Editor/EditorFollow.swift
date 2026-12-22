@@ -94,7 +94,7 @@ final class EditorFollow: ObservableObject {
         findTask = Task { [weak self] in
             do {
                 let scene = try await FollowAnalyzer.findPeople(camera: layer, screen: screen, at: seedT)
-                // Dropped if another take was opened while looking (R150).
+                // Dropped if another take was opened while looking (R152).
                 guard self?.vm?.gate.isSameTake(take) == true else { return }
                 self?.found(scene, piece: piece, seedT: seedT, end: end)
             } catch is CancellationError {

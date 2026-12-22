@@ -147,6 +147,8 @@ struct RecordingsView: View {
     @State private var confirmingRemoveEditingFiles = false
     /// R64.3: the player is composing the take from its layers (an edit exists), so the chat and reactions are drawn by it, not over it.
     @State private var watchComposed = false
+    /// Why the chosen version cannot be shown (EX5); the player then has the recording as it is.
+    @State private var watchProblem: String?
     /// Versions of the take on the Watch page (R142): the list follows the folder, the choice is Watch's own.
     @StateObject private var versionList = VersionList()
     @State private var versionChoice = VersionRules.Choice.latest
@@ -326,14 +328,14 @@ struct RecordingsView: View {
             if case .editor = old, !isEditor {
                 let at = editor.playhead
                 let wasEdited = editor.hasVideo
-                // The draft could not be written: stay in the editor, with its message (R154).
+                // The draft could not be written: stay in the editor, with its message (R156).
                 editor.closeIfTakeGone()
                 guard editor.closeVideo() else {
                     coordinator.mainPage = old
                     return
                 }
                 editor.savedExportURL = nil
-                // A version restored while editing may have changed the hidden comments (R157).
+                // A version restored while editing may have changed the hidden comments (R159).
                 if let selection { timelineEdits = TakeFolder.removals(of: selection.url) }
                 if wasEdited, case .detail = page, duration > 0 { scrub(to: min(at, max(duration - 0.2, 0))) }
                 // A version saved while editing is what Watch shows now.
@@ -613,7 +615,7 @@ struct RecordingsView: View {
             Button(EditingFilesRules.removeButton, role: .destructive) { removeEditingFiles() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(EditingFilesRules.message(hasArrangement: selection.map { TakeFolder.hasArrangement($0.url) } ?? false))
+            Text(removeEditingFilesMessage)
         }
         .confirmationDialog("Move this recording to the Trash?",
                             isPresented: Binding(get: { confirmingDelete != nil },
@@ -1050,7 +1052,7 @@ struct RecordingsView: View {
         return actions
     }
 
-    /// The editor's take switcher: Watch follows to the take only once it has opened (R149).
+    /// The editor's take switcher: Watch follows to the take only once it has opened (R151).
     private func followTakeSwitches(in session: Session) {
         editor.onSwitchTake = { url, leaving in
             Task {
@@ -1088,6 +1090,12 @@ struct RecordingsView: View {
     @ViewBuilder private func timeline(for session: Session) -> some View {
         if let selection {
             VStack(spacing: 0) {
+            if let watchProblem {
+                Text(watchProblem)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
             WatchVersionBar(list: versionList, choice: $versionChoice) { showing in
                 guard case .version(let entry) = showing else { return }
                 editor.exportName = EditorViewModel.exportName(for: entry, take: selection.url, format: editor.exportFormat)
@@ -1205,6 +1213,21 @@ struct RecordingsView: View {
             .padding(.horizontal, 12).padding(.vertical, 4)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// The warning before the editing files go: what will stop working without them (EX5).
+    private var removeEditingFilesMessage: String {
+        guard let take = selection?.url else { return EditingFilesRules.confirmMessage }
+        var stopping: [Int] = [], blurred: [Int] = []
+        for entry in versionList.visible {
+            guard let number = entry.number, let edit = TakeVersionStore.resolvedEdit(of: entry, take: take) else { continue }
+            let needs = ExportRules.layerNeeds(edit.arrangement)
+            if !needs.isEmpty { stopping.append(number) }
+            if needs.contains("The blur") { blurred.append(number) }
+        }
+        let draft = TakeFolder.readEdit(of: take).arrangement
+        return EditingFilesRules.message(hasArrangement: !draft.isEmpty, stoppingVersions: stopping, blurredVersions: blurred,
+                                         draftHasBlur: ExportRules.layerNeeds(draft).contains("The blur"))
     }
 
     private func removeEditingFiles() {
@@ -1368,7 +1391,7 @@ struct RecordingsView: View {
     /// R63.4: marks a chat message or reaction hidden (or puts it back) and saves it beside the take.
     private func setHidden(_ entry: TimelineEntry, _ hidden: Bool) {
         guard let selection else { return }
-        // Read from disk, not from what was loaded with the page: a restore may have changed them since (R157).
+        // Read from disk, not from what was loaded with the page: a restore may have changed them since (R159).
         var edits = TakeFolder.removals(of: selection.url)
         guard hidden ? edits.hide(entryID: entry.id) : edits.restore(entryID: entry.id) else { return }
         let unreadable = TakeFolder.readState(of: selection.url).problem
@@ -1561,13 +1584,18 @@ struct RecordingsView: View {
         let url = recording.url
         Task {
             var built: AVPlayerItem?
+            var problem: String?
             switch showing {
             case .version(let entry):
-                if let edit = TakeVersionStore.resolvedEdit(of: entry, take: url) { built = await VersionRender.playerItem(take: url, edit: edit) }
+                if let edit = TakeVersionStore.resolvedEdit(of: entry, take: url) {
+                    do { built = try await VersionRender.playerItem(take: url, edit: edit) }
+                    catch { problem = "This version cannot be shown. \(error.localizedDescription)" }
+                }
             case .original:
                 if key == "legacy", TakeFolder.hasArrangement(url) { built = await TakeComposedPlayback.item(for: url) }
             }
             guard self.player === player, selection?.url == url, playingVersion == key else { return }
+            watchProblem = problem
             if key == "legacy", built == nil { return }
             let item = built ?? AVPlayerItem(url: url)
             let at = first || key != "legacy" ? CMTime.zero : player.currentTime()
@@ -1585,6 +1613,7 @@ struct RecordingsView: View {
 
     private func teardownPlayer() {
         playingVersion = nil
+        watchProblem = nil
         versionList.stop()
         WatchFullScreen.shared.close()
         stopSkipping()

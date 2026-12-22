@@ -360,6 +360,13 @@ struct EditTimeline: Sendable {
 
     // MARK: playback
 
+    /// The speed the saved video has at timeline time `t`, from the same ranges the export retimes by (PV3):
+    /// overlapping speed blocks are already settled there.
+    func speedFactor(atTimeline t: Double) -> Double {
+        let edited = editedTime(forTimeline: t)
+        return speedRanges.first { edited >= $0.start && edited < $0.end }?.factor ?? 1
+    }
+
     /// Where the timeline time `t` falls: the piece containing it, or the
     /// start of the next piece when it is in a gap; nil when nothing is left
     /// ahead of it.

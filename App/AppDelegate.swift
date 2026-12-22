@@ -135,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let quitReason = NSAppleEventManager.shared().currentAppleEvent?
                 .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
             var savingEditor: EditorViewModel?
-            // R156: the open take's draft is written before anything else happens. A logout is never held up by a failure.
+            // R158: the open take's draft is written before anything else happens. A logout is never held up by a failure.
             if let editor = EditorViewModel.current, !editor.saveEditDocument(), !LiveExit.isSystemEnd(quitReason: quitReason) {
                 let alert = NSAlert()
                 alert.messageText = "Your latest edit could not be saved"

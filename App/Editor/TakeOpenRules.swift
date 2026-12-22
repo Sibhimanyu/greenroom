@@ -2,7 +2,7 @@
 //  TakeOpenRules.swift
 //  Greenroom
 //
-//  What keeps an edit safe while takes are opened, left and trashed (docs/specs/editor-redesign.md R151 to R160), as pure
+//  What keeps an edit safe while takes are opened, left and trashed (docs/specs/editor-redesign.md R153 to R162), as pure
 //  decisions and one small type for the load ordering, so tests can drive them without a window.
 //  Foundation and CoreGraphics only.
 //
@@ -16,9 +16,9 @@ enum TakeLeaving: Equatable {
     case replaceDraft(TakeEditDocument)
 }
 
-/// One owner for the open take (R149): a load reads everything aside and applies it in one step on the main actor, and only the
+/// One owner for the open take (R151): a load reads everything aside and applies it in one step on the main actor, and only the
 /// newest load applies. `openSerial` moves whenever another take (or none) is in the editor, so a result that was started for
-/// the take before can be dropped (R150).
+/// the take before can be dropped (R152).
 @MainActor
 final class LoadGate {
     enum Outcome: Equatable {
@@ -54,7 +54,7 @@ final class LoadGate {
     func isSameTake(_ serial: Int) -> Bool { serial == openSerial }
 }
 
-/// What the draft holds that the editor cannot show (R151): a music file or voices that are gone, marks of a kind this version
+/// What the draft holds that the editor cannot show (R153): a music file or voices that are gone, marks of a kind this version
 /// does not know. It is written back unchanged. Joined videos are not here: see `JoinRemoval`.
 struct UnshownEdits: Equatable {
     struct Mark: Equatable { var index: Int; var annotation: TakeEditDocument.Annotation }
@@ -100,21 +100,15 @@ struct UnshownEdits: Equatable {
         return d
     }
 
-    /// The one line in the editor, or nil. `missingVoices` are names; `missingLayers` the folder's name when the take's
-    /// screen and camera edits cannot be drawn.
-    static func line(music: String?, missingVoices: [String], missingLayers: String?, unknown: Int) -> String? {
-        var names: [String] = []
-        if let music { names.append(music) }
-        names += missingVoices.map { "the voice of \($0)" }
-        if let missingLayers { names.append("\(missingLayers) (screen and camera edits)") }
-        var parts: [String] = []
-        if !names.isEmpty { parts.append("Not found: \(names.joined(separator: ", ")).") }
+    /// The one line in the editor, or nil: what is missing in the sentences Export refuses with, then that it is kept.
+    static func line(_ problems: [ExportProblem], unknown: Int) -> String? {
+        var parts = problems.compactMap(\.errorDescription)
         if unknown > 0 { parts.append(unknown == 1 ? "1 edit needs a newer Greenroom." : "\(unknown) edits need a newer Greenroom.") }
         return parts.isEmpty ? nil : parts.joined(separator: " ") + " Your edit keeps them."
     }
 }
 
-/// A joined video that is gone (R152). Cuts, speed, splits, marks and music after it are kept in the joined timeline's time, so
+/// A joined video that is gone (R154). Cuts, speed, splits, marks and music after it are kept in the joined timeline's time, so
 /// the editor does not apply the edit until the person locates the file or takes it out.
 enum JoinRemoval {
     /// The length of a join on the timeline, as far as it is known without its file.
@@ -180,7 +174,7 @@ enum JoinRemoval {
     }
 }
 
-/// A take that was trashed or moved while open (R159): the editor closes and writes nothing. A drive that is not there is not
+/// A take that was trashed or moved while open (R161): the editor closes and writes nothing. A drive that is not there is not
 /// that: the folder above the session folder is gone too, and the edit stays open.
 enum TakeGone {
     static func isGone(_ take: URL, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {

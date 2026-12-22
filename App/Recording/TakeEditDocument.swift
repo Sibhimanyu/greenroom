@@ -49,7 +49,7 @@ struct TakeEditDocument: Codable, Equatable {
     /// The chat messages and reactions taken out of the video (R63.4).
     var removals = TimelineEdits()
 
-    /// The saved version this draft was started from (R155): a version id, "" when it was started on the recording itself, nil
+    /// The saved version this draft was started from (R157): a version id, "" when it was started on the recording itself, nil
     /// when that is not known (a draft from before). Not an edit: `VersionRules.comparable` leaves it out.
     var baseVersion: String?
 
@@ -60,7 +60,7 @@ struct TakeEditDocument: Codable, Equatable {
     /// version still finds it when the folder is somewhere else. `path` stays as the fallback.
     struct Join: Codable, Equatable {
         var id: UUID; var path: String; var trimStart: Double; var trimEnd: Double; var relativePath: String?
-        /// The whole length of the joined file, so it can be taken out when the file is gone (R152). Nil in older drafts.
+        /// The whole length of the joined file, so it can be taken out when the file is gone (R154). Nil in older drafts.
         var duration: Double?
     }
     struct Annotation: Codable, Equatable {
@@ -156,7 +156,7 @@ struct TakeEditDocument: Codable, Equatable {
     }
 }
 
-/// Why a draft file that is there cannot be used (R153).
+/// Why a draft file that is there cannot be used (R155).
 enum DraftProblem: Equatable {
     /// Not JSON, cut short, unreadable bytes.
     case damaged
@@ -170,7 +170,7 @@ enum DraftProblem: Equatable {
     }
 }
 
-/// Reading a draft has three answers (R153): there is none, here it is, or it is there and cannot be used.
+/// Reading a draft has three answers (R155): there is none, here it is, or it is there and cannot be used.
 enum TakeEditRead: Equatable {
     case missing
     case readable(TakeEditDocument)
@@ -252,7 +252,7 @@ enum TakeEditStore {
     }
 
     /// An empty document is no file. True only when the disk now says what the document says. A file that cannot be read is
-    /// moved aside first (R153).
+    /// moved aside first (R155).
     @discardableResult
     static func save(_ document: TakeEditDocument, for take: URL, fileManager fm: FileManager = .default) -> Bool {
         let target = url(for: take)

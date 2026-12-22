@@ -54,7 +54,7 @@ enum TakeVersionStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(version) else { throw SaveError.couldNotWrite }
         let dir = folder(for: take)
-        // Never a session folder again (R159): with the take gone there is nothing to keep a version of.
+        // Never a session folder again (R161): with the take gone there is nothing to keep a version of.
         guard makeFolder(for: take) else { throw SaveError.couldNotWrite }
         let url = dir.appendingPathComponent(VersionID.versionFile(id))
         guard !FileManager.default.fileExists(atPath: url.path), coordinatedWrite(data, to: url) else { throw SaveError.couldNotWrite }

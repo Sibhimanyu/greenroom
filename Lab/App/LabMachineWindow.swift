@@ -45,7 +45,6 @@ private struct LabMachineContent: View {
     @State private var showBrightness = false
     @State private var sheet: LabMachineSheet?
     @State private var actualPixels = false
-    @State private var width: CGFloat = 1180
     @FocusState private var focused: Bool
 
     init(model: LabModel, hub: LabDeviceHub, fleet: LabControlRoomModel, tile: LabTile) {
@@ -81,9 +80,8 @@ private struct LabMachineContent: View {
                 LabInspector(model: model, fleet: fleet, tile: tile, controls: controls)
                     .inspectorColumnWidth(min: 250, ideal: 280, max: 360)
             }
-            .background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, new in width = new } })
-            // The window menu's name; the toolbar draws its own title, with the state dot.
             .navigationTitle(tile.label)
+            .navigationSubtitle(subtitle)
             .toolbar { toolbar }
             .background(LabWindowReader(window: $window, willClose: { fleet.windowClosed(tile.id) }))
             .sheet(item: $sheet) { which in
@@ -105,13 +103,11 @@ private struct LabMachineContent: View {
             }
             .onAppear {
                 quality = LabStreamQuality.stored(machine: tile.id)
-                window?.titleVisibility = .hidden
                 fleet.windowOpened(tile.id)
                 focused = true
                 takeRequest()
             }
             .onDisappear { fleet.windowClosed(tile.id) }
-            .onChange(of: window) { _, new in new?.titleVisibility = .hidden }
             .onChange(of: hub.info(for: tile.id)) { _, _ in controls.reported() }
             .onChange(of: showInspector) { _, shown in if shown { Task { await controls.refreshApps() } } }
             .onChange(of: fleet.controlRequests[tile.id]) { _, _ in takeRequest() }
@@ -170,27 +166,28 @@ private struct LabMachineContent: View {
         })
     }
 
+    /// Standard toolbar items, icon only, grouped by what they act on. The system gives them their size, padding and glass.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) { title }
-        ToolbarItem(placement: .principal) {
-            GreenroomSegmented("Mode", selection: mode, options: LabMachineMode.allCases, toolbar: true) { m in
-                Text(m == .view ? "View" : "Control")
-            }
-            .segmentsEnabled { $0 == .view || controlWhy == nil }
-            .segmentHelp { $0 == .view ? "Watch only" : (controlWhy ?? "Use its keyboard and mouse. Hold \u{2325} for the other of full screen and this window.") }
+        // The switcher draws its own capsule (Segmented.swift), so the system's background is hidden on macOS 26.
+        if #available(macOS 26, *) {
+            ToolbarItem(placement: .principal) { modeSwitcher }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .principal) { modeSwitcher }
         }
+        // Talk, hear, mark and keep: what you do with the person at the machine.
         ToolbarItemGroup(placement: .primaryAction) {
-            LabHoldToTalk(fleet: fleet, ids: [tile.id], reason: away) {
-                tool("Hold to talk", tile.talking ? "mic.fill" : "mic").foregroundStyle(.secondary).padding(.horizontal, 2)
-            }
-            Button { fleet.setMuted(!tile.muted, on: tile) } label: { tool("Listen", tile.muted ? "headphones" : "headphones.circle.fill") }
+            talk
+            Button { fleet.setMuted(!tile.muted, on: tile) } label: { Label("Listen", systemImage: tile.muted ? "headphones" : "headphones.circle.fill") }
                 .unavailable(because: away).help(away ?? (tile.muted ? "Listen to \(tile.label) (M)" : "Stop listening. It is still recorded. (M)"))
                 .accessibilityAddTraits(tile.muted ? [] : .isSelected)
             let drawWhy = tile.hasScreen ? nil : "There is no picture to draw on yet."
-            Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { tool("Draw", tile.drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") }
+            Button { fleet.setDrawing(!tile.drawing, on: tile) } label: { Label("Draw", systemImage: tile.drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") }
                 .unavailable(because: drawWhy).help(drawWhy ?? "Draw on its screen (D)")
             record
-            Spacer()
+        }
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        // The machine itself.
+        ToolbarItemGroup(placement: .primaryAction) {
             if tile.inControl {
                 Menu {
                     ForEach(LabSendKey.allCases) { key in
@@ -198,82 +195,88 @@ private struct LabMachineContent: View {
                     }
                     Divider()
                     LabInputMenuItems(target: controls.target, typeText: { sheet = .typeText }, sendClipboard: controls.sendClipboard)
-                } label: { tool("Send keys", "keyboard") }
-                    .help("Keys macOS keeps for itself, typing a text, and the clipboard")
+                } label: { Label("Send keys", systemImage: "keyboard") }
+                    .help("Send keys: keys macOS keeps for itself, typing a text, and the clipboard")
             }
             apps
             let target = controls.target
             let levelsWhy = LabLevelRules.blockReason(name: tile.label, connected: tile.isConnected, levels: tile.levels)
             let soundWhy = target.allBlocked([.listAudioOutputs, .setInputVolume(0), .doNotDisturb(true)]) == nil ? nil : levelsWhy
-            Button { showVolume = true } label: { tool("Volume", "speaker.wave.2") }
-                .unavailable(because: soundWhy).help(soundWhy ?? "Its sound and Do Not Disturb")
+            Button { showVolume = true } label: { Label("Volume", systemImage: "speaker.wave.2") }
+                .unavailable(because: soundWhy).help(soundWhy ?? "Volume: its sound and Do Not Disturb")
                 .popover(isPresented: $showVolume, arrowEdge: .bottom) { LabSoundPopover(tile: tile, fleet: fleet, controls: controls) }
             let screenWhy = target.allBlocked([.nightShift(true), .appearance(.dark), .selectDisplay(id: 0)]) == nil ? nil : levelsWhy
-            Button { showBrightness = true } label: { tool("Brightness", "sun.max") }
+            Button { showBrightness = true } label: { Label("Brightness", systemImage: "sun.max") }
                 .unavailable(because: screenWhy).help(screenWhy ?? "Its screen: brightness, Night Shift, appearance, display")
                 .popover(isPresented: $showBrightness, arrowEdge: .bottom) { LabDisplayPopover(tile: tile, fleet: fleet, controls: controls) }
             power
+        }
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        // This window.
+        ToolbarItemGroup(placement: .primaryAction) {
             let fullWhy = tile.inControl ? nil : "Switch to Control first: full screen is for using this machine."
-            Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: { tool("Full screen", "arrow.up.left.and.arrow.down.right") }
+            Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: { Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") }
                 .unavailable(because: fullWhy).help(fullWhy ?? "Full screen (\u{2303}\u{2318}F)")
                 .keyboardShortcut("f", modifiers: [.control, .command])
-            Button { showInspector.toggle() } label: { tool("Inspector", "sidebar.right") }
+            Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
                 .keyboardShortcut("i", modifiers: [.option, .command]).help("Inspector (\u{2325}\u{2318}I)")
         }
     }
 
-    private func tool(_ title: String, _ symbol: String) -> some View {
-        // Below these widths the words do not fit beside the title and the switch.
-        Label(title, systemImage: symbol).labelStyle(LabToolLabelStyle(compact: width < (tile.inControl ? 1160 : 1080)))
+    private var modeSwitcher: some View {
+        GreenroomSegmented("Mode", selection: mode, options: LabMachineMode.allCases, toolbar: true) { m in
+            Text(m == .view ? "View" : "Control")
+        }
+        .segmentsEnabled { $0 == .view || controlWhy == nil }
+        .segmentHelp { $0 == .view ? "Watch only" : (controlWhy ?? "Use its keyboard and mouse. Hold \u{2325} for the other of full screen and this window.") }
     }
 
-    private var title: some View {
+    /// Not a `Button`: a toolbar button drops the press-and-hold gesture. The frame is a toolbar button's hit area.
+    private var talk: some View {
+        LabHoldToTalk(fleet: fleet, ids: [tile.id], reason: away) {
+            Label("Hold to talk", systemImage: tile.talking ? "mic.fill" : "mic")
+                .labelStyle(.iconOnly).frame(width: 36, height: 28)
+        }
+    }
+
+    private var subtitle: String {
         let state = state
         let word: String
         if case .recording(let ms) = state { word = "\(state.word) \(LabConsoleRules.clock(ms: ms))" } else { word = state.word }
-        return HStack(spacing: 8) {
-            LabStateDot(dot: state.dot, size: 9)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(tile.label).font(.system(size: 13.5, weight: .bold))
-                Text([word, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-        }
-        .lineLimit(1).fixedSize().padding(.horizontal, 6)
-        .accessibilityElement(children: .combine)
+        return [word, tile.roundTripMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     /// A menu, or a faded button with the reason when this machine can do none of it.
     @ViewBuilder private var power: some View {
         if let why = controls.target.allBlocked(LabPowerMenuItems.commands) {
-            Button {} label: { tool("Power", "power") }.unavailable(because: why).help(why)
+            Button {} label: { Label("Power", systemImage: "power") }.unavailable(because: why).help(why)
         } else {
             Menu {
                 LabPowerMenuItems(target: controls.target,
                                   keepAwake: controls.keepAwake ?? hub.info(for: tile.id)?.keepAwake ?? false)
-            } label: { tool("Power", "power") }
-                .menuIndicator(.hidden).help("Lock, sleep, restart, shut down")
+            } label: { Label("Power", systemImage: "power") }
+                .menuIndicator(.hidden).help("Power: lock, sleep, restart, shut down")
         }
     }
 
     @ViewBuilder private var apps: some View {
         if let why = controls.target.allBlocked(LabAppMenuItems.commands) {
-            Button {} label: { tool("Apps", "square.grid.2x2") }.unavailable(because: why).help(why)
+            Button {} label: { Label("Apps", systemImage: "square.grid.2x2") }.unavailable(because: why).help(why)
         } else {
             Menu {
                 LabAppMenuItems(target: controls.target, apps: controls.apps, openApp: { sheet = .openApp },
                                 openURL: { sheet = .openURL }, refresh: { Task { await controls.refreshApps() } })
-            } label: { tool("Apps", "square.grid.2x2") }
-                .menuIndicator(.hidden).help("Open, quit and hide apps")
+            } label: { Label("Apps", systemImage: "square.grid.2x2") }
+                .menuIndicator(.hidden).help("Apps: open, quit and hide")
         }
     }
 
     @ViewBuilder private var record: some View {
         if tile.recorded {
-            Button { fleet.stop() } label: { tool("Stop", "stop.fill") }.help("Stop the recording")
+            Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }.help("Stop the recording")
         } else {
             let why = fleet.recordBlockReason([tile.id])
-            Button { model.record([tile.id]) } label: { tool("Record", "record.circle") }
+            Button { model.record([tile.id]) } label: { Label("Record", systemImage: "record.circle") }
                 .unavailable(because: why).help(why ?? "Record this machine")
         }
     }

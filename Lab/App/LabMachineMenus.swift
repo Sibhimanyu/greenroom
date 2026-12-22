@@ -322,21 +322,3 @@ struct LabToastView: View {
         .greenroomGlass(in: Capsule())
     }
 }
-
-/// A toolbar item as the mockup has it: the icon over its word.
-struct LabToolLabelStyle: LabelStyle {
-    /// A narrow window keeps the icons alone, so nothing falls into the toolbar's overflow menu.
-    var compact = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        if compact {
-            configuration.icon
-        } else {
-            VStack(spacing: 1) {
-                configuration.icon.font(.system(size: 13)).frame(height: 15)
-                configuration.title.font(.system(size: 9.5)).lineLimit(1).fixedSize()
-            }
-            .frame(minWidth: 34)
-        }
-    }
-}

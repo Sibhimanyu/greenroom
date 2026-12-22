@@ -1,7 +1,7 @@
 //
 //  LabRootView.swift
 //
-//  The main window (docs/specs/lab-machines.md, "Structure"): no sidebar. A top bar (the mark, Machines | Sessions, search,
+//  The main window (docs/specs/lab-machines.md, "Structure"): no sidebar. The window toolbar (Machines | Sessions, search,
 //  Record all and Add machine) over the Machines grid or the Sessions grid. The Trash's Undo floats at the bottom.
 //
 import SwiftUI
@@ -37,24 +37,30 @@ struct LabRootView: View {
         }
     }
 
+    /// Standard toolbar items; the system gives them their size, padding and glass.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // The mark only: the window's own title already says the name.
-        ToolbarItem(placement: .navigation) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).padding(.horizontal, 4).accessibilityHidden(true)
+        // The switcher and the recording pill draw their own capsules, so the system's background is hidden on macOS 26.
+        if #available(macOS 26, *) {
+            ToolbarItem(placement: .principal) { pageSwitcher }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .principal) { pageSwitcher }
         }
-        ToolbarItem(placement: .principal) {
-            GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
-            if fleet.state.isRunning || fleet.state == .saving {
-                LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused)
+        if fleet.state.isRunning || fleet.state == .saving {
+            if #available(macOS 26, *) {
+                ToolbarItem(placement: .primaryAction) { recPill }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .primaryAction) { recPill }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button { fleet.pauseOrResume() } label: { Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill") }
                     .unavailable(because: fleet.state.isRunning ? nil : "The recording is being saved.")
                     .help("Pause or resume the recording (\u{2318}P)")
                 Button { fleet.stop() } label: { Label("Stop", systemImage: "stop.fill") }
                     .unavailable(because: fleet.state.isRunning ? nil : "The recording is being saved.")
                     .help("Stop the recording (\u{2318}.)")
-            } else {
+            }
+        } else {
+            ToolbarItem(placement: .primaryAction) {
                 let why = fleet.recordAllBlockReason
                 Button { model.record(fleet.tiles.map(\.id)) } label: {
                     Label { Text("Record all") } icon: { Image(systemName: "record.circle").foregroundStyle(Color.red) }
@@ -62,10 +68,20 @@ struct LabRootView: View {
                 }
                 .unavailable(because: why).help(why ?? "Record every connected machine (\u{2318}R)")
             }
+        }
+        // A capsule of its own, not one shared with the recording controls.
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        ToolbarItem(placement: .primaryAction) {
             Button { model.showingAddMachine = true } label: { Label("Add machine", systemImage: "plus").labelStyle(.titleAndIcon) }
                 .buttonStyle(.borderedProminent).tint(Brand.buttonFill).help("Add a machine (\u{2318}N)")
         }
     }
+
+    private var pageSwitcher: some View {
+        GreenroomSegmented("Page", selection: $model.tab, options: LabTab.allCases, toolbar: true) { Text($0.title) }
+    }
+
+    private var recPill: some View { LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused) }
 
     @ViewBuilder private var undoBar: some View {
         if let t = model.trashed {

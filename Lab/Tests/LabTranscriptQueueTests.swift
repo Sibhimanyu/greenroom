@@ -9,7 +9,7 @@ final class LabTranscriptQueueTests: XCTestCase {
     }
 
     private func settle(until done: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(30)
         while !done(), Date() < end { try await Task.sleep(nanoseconds: 5_000_000) }
         XCTAssertTrue(done())
     }

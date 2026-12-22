@@ -112,8 +112,8 @@ Greenroom Lab mark; menu lists machines with state dots; per machine: Open, Cont
 5. Prepare for test and presets.
 6. Menu bar extra, multi-select actions.
 
-## Open questions
+## Decisions (2026-12-22)
 
-- Is Cua Spaces' look the target pixel for pixel, or its model (grid of live desktops, own window per desktop)? This plan takes the model and keeps Greenroom's design language; screenshots of the parts you like would sharpen it.
-- Which power actions are allowed in the lab (Shut down and Log out are the risky ones)?
-- Should Prepare for test be allowed to quit the tester's apps on their own laptop, or only on lab-owned machines?
+- Greenroom's own style, Cua Spaces' model (the mockup in `.context/artifacts/lab-machines-mockup`).
+- All power actions are available; each confirms with the machine's name; Log out, Restart and Shut down need a second confirm on a machine that is recording.
+- Prepare for test may quit apps on any paired machine, but never force-quits: apps with unsaved work are skipped and named.

@@ -961,3 +961,35 @@ async fn sound_is_its_own_stream_only_when_asked_of_a_helper_that_can() {
     }
     l.agent.shutdown().await;
 }
+
+#[tokio::test]
+async fn permissions_ask_is_listed_checked_and_forwarded_to_the_helper() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    let ask = |id: &str, permission: Option<&str>| CommandRequest { request_id: id.into(), name: "permissions.ask".into(), permission: permission.map(Into::into), ..Default::default() };
+
+    // A helper that does not list it is never asked.
+    send_command(&mut c, ask("r0", Some("mic"))).await;
+    assert_eq!(outcome(&mut c, "r0").await.code.as_deref(), Some("unsupported"));
+
+    helper.send(Frame::Text(FromHelper::Controls { controls: vec!["permissions.ask".into()] }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if capabilities.iter().any(|x| x == "permissions.ask")).then_some(())).await.unwrap();
+
+    for (id, bad) in [("r1", None), ("r2", Some("microphone"))] {
+        send_command(&mut c, ask(id, bad)).await;
+        assert_eq!(outcome(&mut c, id).await.code.as_deref(), Some("invalid"), "{bad:?}");
+    }
+
+    // No session needed; it arrives as the host wrote it.
+    send_command(&mut c, ask("r3", Some("mic"))).await;
+    let got = helper.next_text_matching("permissions.ask").await;
+    assert!(got.contains(r#""permission":"mic""#) && got.contains(r#""request_id":"r3""#), "{got}");
+    let done = CommandOutcome { request_id: "r3".into(), name: "permissions.ask".into(), ok: true, text: Some("prompted".into()), ..Default::default() };
+    helper.send(Frame::Text(FromHelper::Relay { message: Message::CommandResult(Box::new(done)) }.to_json())).await;
+    assert_eq!(outcome(&mut c, "r3").await.text.as_deref(), Some("prompted"));
+    l.agent.shutdown().await;
+}

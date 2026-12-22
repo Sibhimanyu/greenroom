@@ -36,7 +36,11 @@ pub const COMMANDS: &[&str] = &[
     "clipboard.get",
     "test.prepare",
     "test.finish",
+    "permissions.ask",
 ];
+
+/// What `permissions.ask` may name: the fields of `permissions` in `hello` and `status`.
+pub const PERMISSION_NAMES: &[&str] = &["screen", "camera", "mic", "accessibility", "input"];
 
 /// Capability names that are not commands: `preview` (`session.start` may carry `preview:true`, PROTOCOL.md 6.3).
 pub const FEATURES: &[&str] = &["preview", "system_audio"];
@@ -89,6 +93,7 @@ pub fn check_args(r: &CommandRequest) -> Result<(), String> {
     }
     let bundle = |v: &Option<String>| -> Result<(), String> { check(bundle_id_ok(need(v, "bundle_id")?), "bundle_id is not a bundle identifier") };
     match r.name.as_str() {
+        "permissions.ask" => check(PERMISSION_NAMES.contains(&need(&r.permission, "permission")?.as_str()), "permission must be screen, camera, mic, accessibility or input"),
         "power.keep_awake" | "display.night_shift" | "focus.dnd" => need(&r.on, "on").map(|_| ()),
         "apps.open" | "apps.quit" | "apps.force_quit" => bundle(&r.bundle_id),
         "apps.hide_others" => r.bundle_id.as_ref().map_or(Ok(()), |_| bundle(&r.bundle_id)),

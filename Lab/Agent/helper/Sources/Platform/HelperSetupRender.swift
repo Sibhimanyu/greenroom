@@ -43,9 +43,20 @@ enum SetupRender {
         ]
     }
 
+    /// The one-permission cards, as `tester-ask-<permission>.png`.
+    static func renderCards(to directory: URL) throws -> [URL] {
+        try SetupPermission.allCases.map { permission in
+            let host = NSHostingView(rootView: PermissionCardView(permission: permission).environment(\.colorScheme, .light))
+            guard let png = png(of: host, dark: false) else { throw NSError(domain: "SetupRender", code: 1, userInfo: [NSLocalizedDescriptionKey: "could not draw the card"]) }
+            let url = directory.appendingPathComponent("tester-ask-\(permission.wireName).png")
+            try png.write(to: url)
+            return url
+        }
+    }
+
     static func renderAll(to directory: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return try shots.map { shot in
+        return try renderCards(to: directory) + shots.map { shot in
             guard let png = png(of: shot) else { throw NSError(domain: "SetupRender", code: 1, userInfo: [NSLocalizedDescriptionKey: "could not draw \(shot.name)"]) }
             let url = directory.appendingPathComponent(shot.name + ".png")
             try png.write(to: url)
@@ -54,11 +65,14 @@ enum SetupRender {
     }
 
     static func png(of shot: Shot) -> Data? {
-        let host = NSHostingView(rootView: HelperSetupView(snapshot: shot.snapshot, clock: .fixed(CardRender.now))
-            .environment(\.colorScheme, shot.dark ? .dark : .light))
+        png(of: NSHostingView(rootView: HelperSetupView(snapshot: shot.snapshot, clock: .fixed(CardRender.now))
+            .environment(\.colorScheme, shot.dark ? .dark : .light)), dark: shot.dark)
+    }
+
+    private static func png<V: View>(of host: NSHostingView<V>, dark: Bool) -> Data? {
         let size = host.fittingSize
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: shot.dark ? .darkAqua : .aqua)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.title = SetupRules.windowTitle
         window.contentView = host
         window.layoutIfNeeded()

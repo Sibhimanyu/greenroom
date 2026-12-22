@@ -122,6 +122,69 @@ final class HelperControllerTests: XCTestCase {
         out.texts().compactMap { if case .relay(.deviceLevels(let v, let m, let b)) = $0 { return DeviceLevels(volume: v, muted: m, brightness: b) } else { return nil } }
     }
 
+    // MARK: Asking for permissions
+
+    private func start(_ c: HelperController, camera: Bool = true, preview: Bool = false, sound: Bool = false, id: String = "s1") {
+        send(c, .captureStart(sessionID: id, screen: true, camera: camera, mic: true, fps: nil, maxDimension: nil, agentClockUS: 0, preview: preview, sound: sound))
+        c.q.sync {}
+    }
+
+    func testASessionAsksForWhatItsStreamsNeed() {
+        let (c, p, _) = make()
+        start(c, camera: false, sound: true)
+        XCTAssertEqual(p.fakeSetup.asks.map(\.permissions), [[.microphone, .screen, .inputMonitoring]])
+        XCTAssertEqual(p.fakeSetup.asks.map(\.explicit), [false])
+        c.linkClosed()
+    }
+
+    func testAPreviewNeverAsks() {
+        let (c, p, _) = make()
+        p.fakeSetup.permissions = HelperPermissions()
+        p.injector.isTrusted = false
+        start(c, preview: true)
+        send(c, .forward(.talkOn))
+        send(c, .forward(.controlStart(controlID: "c1")))
+        c.q.sync {}
+        XCTAssertTrue(p.fakeSetup.asks.isEmpty)
+        c.linkClosed()
+    }
+
+    func testTakeControlAsksForAccessibilityOnlyThen() {
+        let (c, p, out) = make()
+        p.injector.isTrusted = false
+        start(c)
+        XCTAssertFalse(p.fakeSetup.asks.flatMap(\.permissions).contains(.accessibility))
+        send(c, .forward(.controlStart(controlID: "c1")))
+        c.q.sync {}
+        XCTAssertEqual(p.fakeSetup.asks.last?.permissions, [.accessibility])
+        XCTAssertTrue(out.texts().contains { if case .relay(.controlDenied) = $0 { return true } else { return false } })
+        c.linkClosed()
+    }
+
+    func testTheHostsAskIsCarriedOutAndAnswered() {
+        let (c, p, out) = make()
+        p.fakeSetup.permissions.mic = false
+        send(c, .forward(.command(CommandRequest(requestID: "r1", name: "permissions.ask", permission: "mic"))))
+        send(c, .forward(.command(CommandRequest(requestID: "r2", name: "permissions.ask", permission: "nonsense"))))
+        c.q.sync {}
+        XCTAssertEqual(p.fakeSetup.asks.map(\.permissions), [[.microphone]])
+        XCTAssertEqual(p.fakeSetup.asks.map(\.explicit), [true])
+        let results = out.texts().compactMap { if case .relay(.commandResult(let r)) = $0 { return r } else { return nil } }
+        XCTAssertEqual(results.map(\.ok), [true, false])
+        XCTAssertEqual(results.first?.text, "card")
+    }
+
+    func testTalkWithoutTheMicrophoneStillPlaysWithoutVoiceProcessing() {
+        let (c, p, out) = make()
+        p.echoCancel = true
+        p.fakeSetup.permissions.mic = false
+        start(c)
+        send(c, .forward(.talkOn))
+        c.q.sync {}
+        XCTAssertTrue(out.texts().contains { if case .captureState("speaker", .running, "Headset") = $0 { return true } else { return false } })
+        c.linkClosed()
+    }
+
     func testLevelsAreSaidOnConnectAndOnlyOnChange() {
         let p = TestPlatform(), out = Collector()
         let c = HelperController(platform: p, send: { f, _ in out.add(f); return true }, levelPollSeconds: 0.05)

@@ -444,10 +444,12 @@ struct CommandRequest: Codable, Equatable {
     var confirm: String? = nil
     var preset: PreparePreset? = nil
     var after: AfterTest? = nil
+    /// `permissions.ask`: `screen`, `camera`, `mic`, `accessibility` or `input`.
+    var permission: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case requestID = "request_id"
-        case name, on, mode, device, level
+        case name, on, mode, device, level, permission
         case displayID = "display_id"
         case bundleID = "bundle_id"
         case url, text, confirm, preset, after

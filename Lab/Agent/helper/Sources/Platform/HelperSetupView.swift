@@ -312,6 +312,41 @@ struct SetupSpinner: View {
     }
 }
 
+/// One permission, when something in a test needs it and it is missing (`HelperSetupCoordinator`'s card panel).
+struct PermissionCardView: View {
+    static let width: CGFloat = 380
+
+    var permission: SetupPermission
+    var restarting = false
+    var open: () -> Void = {}
+    var restart: () -> Void = {}
+    var later: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: permission.symbol).font(.system(size: 30)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(PermissionAskRules.cardTitle(permission)).font(.system(size: 15, weight: .bold)).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            if restarting {
+                HStack(spacing: 6) { SetupSpinner(); Text(SetupRules.restarting).font(.system(size: 12)).foregroundStyle(.secondary) }
+            } else {
+                Text(SetupRules.switchHint).font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button(PermissionAskRules.notNow, action: later).buttonStyle(SetupButton(large: true))
+                    Button(PermissionAskRules.openSettings, action: open).buttonStyle(SetupButton(prominent: true, large: true))
+                }
+                if permission == .screen || permission == .inputMonitoring {
+                    Button("Restart helper", action: restart).buttonStyle(SetupLink()).help("If the switch is on and this is still here")
+                }
+            }
+        }
+        .padding(22)
+        .frame(width: Self.width)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
 /// What to look for on the other Mac: its Add machine sheet with this Mac's row and the Pair button.
 private struct PairIllustration: View {
     let deviceName: String

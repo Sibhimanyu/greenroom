@@ -242,6 +242,8 @@ targets:
       - path: App/LabLiveRules.swift
       - path: App/LabMachineRules.swift
       - path: App/LabDragSelectRules.swift
+      - path: App/LabMachineNoticeRules.swift
+      - path: App/LabStreamQuality.swift
       - path: App/LabControlModeRules.swift
       - path: App/LabLevelRules.swift
       # The control room's model and what it drives (LabLiveModelTests).

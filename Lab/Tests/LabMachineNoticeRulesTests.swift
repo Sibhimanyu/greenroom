@@ -1,0 +1,59 @@
+import XCTest
+
+final class LabMachineNoticeRulesTests: XCTestCase {
+    private func resolve(_ change: (inout LabMachineNoticeRules.Input) -> Void = { _ in }) -> LabMachineNoticeRules.Result {
+        var i = LabMachineNoticeRules.Input(machine: "Lab-01")
+        change(&i)
+        return LabMachineNoticeRules.resolve(i)
+    }
+
+    func testNothingToSay() {
+        XCTAssertEqual(resolve(), .init())
+    }
+
+    func testSecureInput() {
+        let n = resolve { $0.secureInputActive = true }.notices
+        XCTAssertEqual(n.map(\.text), ["Typing is blocked: a password field is active on Lab-01."])
+        XCTAssertEqual(n.first?.tone, .amber)
+        XCTAssertEqual(n.first?.actions, [])
+    }
+
+    func testLocalInput() {
+        let n = resolve { $0.localInputDuringControl = true }.notices
+        XCTAssertEqual(n.map(\.text), ["Lab-01\u{2019}s tester is also using the mouse."])
+        XCTAssertEqual(n.first?.tone, .quiet)
+    }
+
+    func testBothInputNoticesTogether() {
+        let n = resolve { $0.secureInputActive = true; $0.localInputDuringControl = true }.notices
+        XCTAssertEqual(n.map(\.id), ["secureInput", "localInput"])
+    }
+
+    func testLockedOffersWakeAndStopControl() {
+        let n = resolve { $0.screenLocked = true; $0.secureInputActive = true; $0.localInputDuringControl = true }.notices
+        XCTAssertEqual(n.map(\.text), ["Lab-01 locked its screen"], "the lock screen's password field is not news")
+        XCTAssertEqual(n.first?.actions, [.wake, .stopControl])
+        XCTAssertEqual(n.first?.tone, .amber)
+    }
+
+    func testControlledByAnotherHost() {
+        let n = resolve { $0.controlledByOtherHost = "Sibhi\u{2019}s Mac"; $0.secureInputActive = true; $0.localInputDuringControl = true }.notices
+        XCTAssertEqual(n.map(\.text), ["Controlled by Sibhi\u{2019}s Mac. You can watch."])
+        XCTAssertEqual(n.first?.tone, .quiet)
+        XCTAssertEqual(n.first?.actions, [])
+        XCTAssertEqual(resolve { $0.screenLocked = true; $0.controlledByOtherHost = "A" }.notices.map(\.id), ["locked", "otherHost"])
+        XCTAssertEqual(resolve { $0.controlledByOtherHost = "" }.notices, [])
+    }
+
+    func testALostLinkIsTheReconnectingCoverAlone() {
+        let r = resolve { $0.linkLost = true; $0.screenLocked = true; $0.secureInputActive = true; $0.controlledByOtherHost = "A" }
+        XCTAssertTrue(r.reconnecting)
+        XCTAssertEqual(r.notices, [])
+    }
+
+    func testControlIsBlockedOnlyByAnotherHost() {
+        XCTAssertNil(LabMachineNoticeRules.controlBlockReason(controlledByOtherHost: nil))
+        XCTAssertNil(LabMachineNoticeRules.controlBlockReason(controlledByOtherHost: ""))
+        XCTAssertEqual(LabMachineNoticeRules.controlBlockReason(controlledByOtherHost: "A"), "Controlled by A. You can watch.")
+    }
+}

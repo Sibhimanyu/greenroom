@@ -55,6 +55,20 @@ const SR = require('./section-rules');
 const LV = require('./live-rules');   // live-truth.md: host liveness, room state, the gate, take stamps   // sections.md: section events on the ledger
 const { makeLedger } = require('./ledger');
 const { makeLocalFanout } = require('./fanout');
+const { makeMemoryFiles, keys: LK } = require('./live-files');
+
+// The same three methods as live-cache.js, in this process (the default when none is given).
+function makeLocalCache() {
+  const m = new Map();
+  return {
+    async get(key) { const e = m.get(key); if (!e) return null; if (e.until && Date.now() > e.until) { m.delete(key); return null; } return JSON.parse(e.v); },
+    async put(key, value, { ttlHours = 1 } = {}) { m.set(key, { v: JSON.stringify(value), until: Date.now() + ttlHours * 3600 * 1000 }); return true; },
+    async del(key) { m.delete(key); return true; },
+  };
+}
+const PREVIEW_LOCAL_MS = 1000;    // a preview this instance received in the last second is served from memory
+const THUMB_LOCAL_MS = 30 * 1000;
+const ETAG_N = (v) => (typeof v === 'string' ? (/^(?:W\/)?"?(\d+)"?$/.exec(v.trim()) || [])[1] : undefined);
 
 // ?records=<seq> on a stream asks for the records after seq to be replayed (absent: none, the page pulls GET /records).
 const recordsAfterOf = (q) => (q && q.records !== undefined && /^\d+$/.test(String(q.records)) ? L.cursorOf(q.records) : null);   // a digit string
@@ -79,7 +93,11 @@ function limitsFor(method, path) {
 // the person as a moderator for every gate and answers an operator-only call with NEEDS_SIGNIN. app.js turns it on; tests opt in.
 // `fanout` carries what happened to every stream that cares (fanout.js: in this process, or relayed between AppSail instances); `onLive(audienceCode, key, publicValue, at, states)` is
 // the audience's side of a live value (app.js pushes it to the ask pages at once); `ledger` is injectable for tests.
-function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false } = {}) {
+function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = LV.BEAT_MS, startSeq = Date.now(), clock = Date.now, requireSignIn = false, fanout = makeLocalFanout(), onLive = null, onRemoved = null, onRoomState = null, onRoom = null, onEnded = null, changes = null, liveTruth = false, ledger: injected = null, refreshMs, legacyKnock = false, liveCache = null, files = null } = {}) {
+  // Phase 3 (resilient-cloud-design.md): the live bytes (upload chunks, thumbnails, the preview) go to `files` (Stratus: live-files.js), their small facts to `liveCache`
+  // (get/put/del, never throw; phase 1's live-cache.js). Both default to this process, which is right while AppSail runs one instance.
+  const lcache = liveCache || makeLocalCache();
+  const bytes = files || makeMemoryFiles();
   // legacyKnock (crew-signin-only.md): off in production. The crew joins by invite only; a code takes no new knock (410 invite_only), and only a token
   // that was already allowed before this change rejoins. Tests that exercise the admit side (seats, roles, records) switch it on to make crew quickly.
   // liveTruth (live-truth.md): the gate for items, host liveness (lost after 20 s, ended after 10 min), the auto section and the 410 for an ended code. app.js turns it on; tests opt in.
@@ -492,8 +510,20 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   // the nightly cleanup removes them with the session, and phase 4 archives them first).
   function forgetRecords(room) { ledger.forget(room.key); }
 
-  function dropUploads(room, cohostId) {
-    for (const [id, u] of [...room.uploads]) if (!cohostId || u.cohostId === cohostId) room.uploads.delete(id);
+  // The bytes and facts of one upload (any instance's): chunks out of Stratus, the facts out of the cache. Never throws.
+  const sk = (room) => room.key || ('t' + room.storeCode);
+  function removeUpload(room, id) {
+    room.uploads.delete(id);
+    bytes.delPrefix(LK.upDir(sk(room), id)).catch(() => {});
+    lcache.del('ru:' + sk(room) + ':' + id).catch(() => {});
+  }
+  // A person's earlier upload goes when they start another (the pointer rc: lives in the cache, so it works from any instance).
+  async function dropUploads(room, cohostId) {
+    for (const [id, u] of [...room.uploads]) if (!cohostId || u.cohostId === cohostId) removeUpload(room, id);
+    if (cohostId) {
+      const prev = await lcache.get('rc:' + sk(room) + ':' + cohostId).catch(() => null);
+      if (prev && typeof prev === 'string' && !room.uploads.has(prev)) removeUpload(room, prev);
+    }
   }
   // Who was on the crew when a room ended, kept a day so the Mac's library save (A4) can still ask after Stage closed the room.
   const ended = new Map();   // code -> {at, crew}
@@ -506,6 +536,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     for (const c of room.codes) ended.set(c, { at: now, crew, state: room.endedState || null });
     ended.set(room.code, { at: now, crew, state: room.endedState || null });
     if (room.audienceCode) ended.set(room.audienceCode, { at: now, crew, state: room.endedState || null });
+    bytes.delPrefix(LK.room(sk(room))).catch(() => {});   // every live byte of the room goes with it
     endCohostStreams(room, null, reason);
     for (const e of [...room.hostStreams]) { e.drop(); try { e.res.end(); } catch (_) { /* gone */ } }
     for (const c of room.codes) rooms.delete(c);
@@ -522,8 +553,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     }
     for (const [id, u] of [...room.uploads]) {
       const t = u.ready ? u.readyAt + C.UPLOAD_READY_TTL_MS : u.at + C.UPLOAD_OPEN_TTL_MS;
-      if (now >= t) room.uploads.delete(id);
+      if (now >= t) removeUpload(room, id);
     }
+    // The preview picture is held here for a second at most (then a read goes to Stratus); its number stays.
+    if (room.preview && room.preview.buf && now - room.preview.at > PREVIEW_LOCAL_MS) room.preview.buf = null;
   }
   // The room lives as long as the stored session does, and the stored session lives while the host is heard from: a host call or
   // a host stream still open pushes the room's expiry forward (it was copied once, at open, and would end mid-session).
@@ -1040,7 +1073,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (!raw) return err(413, 'preview too large');
           if (!C.isJpeg(raw)) return err(415, 'preview must be a JPEG');
           if (room.previewAt && now - room.previewAt < C.RATE.previewMinGapMs) return out(429, { error: 'slow down', retryMs: C.RATE.previewMinGapMs });
-          const n = (room.preview ? room.preview.n : 0) + 1;
+          // The number comes from the room's last preview (this instance's, else the cache's: another instance may have received the earlier ones).
+          let last = room.preview ? room.preview.n : 0;
+          if (!last) { const m = await lcache.get('rp:' + sk(room)); last = m && Number.isInteger(m.n) ? m.n : 0; }
+          const n = last + 1;
+          try {
+            await bytes.put(LK.preview(sk(room)), raw, { contentType: 'image/jpeg' });
+            await lcache.put('rp:' + sk(room), { n, at: now }, { ttlHours: 1 });
+          } catch (e) { console.error('preview not stored', e && e.message ? e.message : String(e)); return out(503, { error: 'try again', retryMs: 2000 }); }
           room.preview = { n, buf: raw, at: now }; room.previewAt = now;
           send(room, 'preview', { n }, { filter: (e) => roleNow(e.cohost) !== 'moderator' });
           return out(200, { n, watching: watching(room) });
@@ -1050,8 +1090,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (!raw) return err(413, 'thumbnail too large');
           if (!C.isJpeg(raw)) return err(415, 'thumbnail must be a JPEG');
           if (!room.thumbs.has(c) && room.thumbs.size >= C.MAX_THUMBS) return err(409, 'too many thumbnails');
-          const rev = (room.thumbs.get(c) ? room.thumbs.get(c).rev : 0) + 1;
-          room.thumbs.set(c, { rev, buf: raw });
+          let last = room.thumbs.get(c) ? room.thumbs.get(c).rev : 0;
+          if (!last) { const m = await lcache.get('rt:' + sk(room) + ':' + c); last = m && Number.isInteger(m.rev) ? m.rev : 0; }
+          const rev = last + 1;
+          try {
+            await bytes.put(LK.thumb(sk(room), c), raw, { contentType: 'image/jpeg' });
+            await lcache.put('rt:' + sk(room) + ':' + c, { rev }, { ttlHours: 1 });
+          } catch (e) { console.error('thumbnail not stored', e && e.message ? e.message : String(e)); return err(503, 'try again'); }
+          room.thumbs.set(c, { rev, buf: raw, at: now });
           return out(200, { ok: true, rev });
         }
         if (b === 'ack' && method === 'POST') {
@@ -1078,12 +1124,21 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           return out(200, { events: items, last: room.box.seq });
         }
         if (b === 'upload' && c && method === 'GET' && rest.length === 1) {
-          const u = room.uploads.get(c);
+          const u = await lcache.get('ru:' + sk(room) + ':' + c);
           if (!u || !u.ready) return err(404, 'not found');
-          return { status: 200, raw: u.buf, contentType: u.mime, headers: { 'X-File-Name': encodeURIComponent(u.name) } };
+          // Streamed chunk by chunk: the server never holds more than one chunk of the file (app.js writes `pipe.chunks`).
+          const count = Math.ceil(u.size / C.CHUNK_BYTES), dir = sk(room);
+          const chunks = (async function* () {
+            for (let i = 0; i < count; i++) {
+              const part = await bytes.get(LK.chunk(dir, c, i));
+              if (!part) throw new Error('chunk ' + i + ' missing');
+              yield part;
+            }
+          })();
+          return { status: 200, pipe: { chunks, length: u.size }, contentType: u.mime, headers: { 'X-File-Name': encodeURIComponent(u.name) } };
         }
         if (b === 'upload' && c && method === 'POST' && rest[1] === 'delete') {
-          room.uploads.delete(c);
+          removeUpload(room, c);
           return out(200, { ok: true });
         }
         return err(404, 'not found');
@@ -1130,12 +1185,31 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       }
       if ((b === 'preview' || b === 'thumb') && method === 'GET' && roleNow(me) === 'moderator') return needsSignIn(me) ? noOperator(me) : err(403, C.OPERATORS_SEE_PICTURE);
       if (b === 'preview' && method === 'GET') {
-        if (!room.preview) return err(404, 'no preview yet');
-        return { status: 200, raw: room.preview.buf, contentType: 'image/jpeg', headers: { 'X-Preview-N': String(room.preview.n) } };
+        // A picture this instance got in the last second comes from memory; else the latest one is in Stratus (its number in the cache).
+        const have = ETAG_N(headers['if-none-match']);
+        const local = room.preview && room.preview.buf && now - room.preview.at <= PREVIEW_LOCAL_MS ? room.preview : null;
+        let n = local ? local.n : 0;
+        if (!local) { const m = await lcache.get('rp:' + sk(room)); n = m && Number.isInteger(m.n) ? m.n : 0; }
+        if (!n) return err(404, 'no preview yet');
+        const hd = { 'X-Preview-N': String(n), ETag: '"' + n + '"' };
+        if (have !== undefined && Number(have) === n) return { status: 304, raw: Buffer.alloc(0), contentType: 'image/jpeg', headers: hd };
+        const buf = local ? local.buf : await bytes.get(LK.preview(sk(room)));
+        if (!buf) return err(404, 'no preview yet');
+        return { status: 200, raw: buf, contentType: 'image/jpeg', headers: hd };
       }
       if (b === 'thumb' && method === 'GET') {
-        const t = c && room.thumbs.get(c);
-        if (!t) return err(404, 'not found');
+        if (!c || !C.THUMB_KEY_RE.test(c)) return err(404, 'not found');
+        let t = room.thumbs.get(c);
+        if (!t || !t.buf || now - (t.at || 0) > THUMB_LOCAL_MS) {
+          const m = await lcache.get('rt:' + sk(room) + ':' + c);
+          if (t && t.buf && m && m.rev === t.rev) t.at = now;     // still the newest: keep the local copy
+          else {
+            const buf = await bytes.get(LK.thumb(sk(room), c));
+            if (!buf) return err(404, 'not found');
+            t = { rev: m && Number.isInteger(m.rev) ? m.rev : (t ? t.rev : 1), buf, at: now };
+            room.thumbs.set(c, t);
+          }
+        }
         return { status: 200, raw: t.buf, contentType: 'image/jpeg', headers: { 'X-Thumb-Rev': String(t.rev), 'Cache-Control': 'private, max-age=300' } };
       }
 
@@ -1160,17 +1234,17 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
         if (!C.can(roleNow(me), 'slides')) return noOperator(me);
         const v = C.validateUploadStart(body);
         if (!v.ok) return err(v.status, v.error);
-        dropUploads(room, me.id);
-        const total = [...room.uploads.values()].reduce((n, u) => n + u.size, 0);
-        let all = 0;
-        for (const rm of rooms.values()) for (const u of rm.uploads.values()) all += u.size;
-        if (!C.uploadRoomFor(v.size, total, all)) return err(503, 'The server is busy with other uploads. Try again in a minute.');
+        await dropUploads(room, me.id);
         const id = hex(12);
-        room.uploads.set(id, { id, cohostId: me.id, name: v.name, size: v.size, mime: v.type, chunks: new Map(), ready: false, at: now, readyAt: 0, buf: null });
+        const meta = { cohostId: me.id, name: v.name, size: v.size, mime: v.type, ready: false, at: now, readyAt: 0 };
+        await lcache.put('ru:' + sk(room) + ':' + id, meta, { ttlHours: 1 });
+        await lcache.put('rc:' + sk(room) + ':' + me.id, id, { ttlHours: 1 });
+        room.uploads.set(id, { id, cohostId: me.id, ready: false, at: now, readyAt: 0 });   // this instance's index, for its sweep
         return out(200, { uploadId: id, chunkBytes: C.CHUNK_BYTES, chunks: v.chunks });
       }
       if (b === 'upload' && c && method === 'POST' && rest.length === 2) {
-        const u = room.uploads.get(c);
+        const dir = sk(room), mk = 'ru:' + dir + ':' + c;
+        const u = await lcache.get(mk);
         if (!u || u.cohostId !== me.id) return err(404, 'not found');
         if (rest[1] === 'chunk') {
           if (u.ready) return err(409, 'already finished');
@@ -1180,20 +1254,27 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           if (n < 0 || n >= count) return err(400, 'bad chunk number');
           if (!raw) return err(413, 'chunk too large');
           if (raw.length !== C.chunkLength(u.size, n)) return err(400, 'bad chunk length');
-          u.chunks.set(n, raw);
-          return out(200, { received: u.chunks.size });
+          try { await bytes.put(LK.chunk(dir, c, n), raw); } catch (e) { console.error('chunk not stored', e && e.message ? e.message : String(e)); return err(503, 'Try again in a moment.'); }
+          return out(200, { received: n + 1 });
         }
         if (rest[1] === 'finish') {
           const count = Math.ceil(u.size / C.CHUNK_BYTES);
-          if (u.ready) return out(200, { ok: true, actionId: 'up-' + u.id });
-          for (let i = 0; i < count; i++) if (!u.chunks.has(i)) return err(409, 'missing chunk ' + i);
-          const buf = Buffer.concat([...Array(count).keys()].map((i) => u.chunks.get(i)));
-          const real = C.sniff(buf);
-          if (!real || !C.sameFamily(u.mime, real)) { room.uploads.delete(u.id); return err(415, 'That file is not what it says it is. Use an image or a PDF.'); }
-          u.buf = buf; u.mime = real; u.chunks = new Map(); u.ready = true; u.readyAt = now;
-          const actionId = 'up-' + u.id;
+          if (u.ready) return out(200, { ok: true, actionId: 'up-' + c });
+          // Every chunk is there (a HEAD each, a few at a time), and the first one says what the file is: no file is ever put together here.
+          for (let i = 0; i < count; i += 10) {
+            const heads = await Promise.all(Array.from({ length: Math.min(10, count - i) }, (_, j) => bytes.head(LK.chunk(dir, c, i + j)).catch(() => false)));
+            const gap = heads.indexOf(false);
+            if (gap >= 0) return err(409, 'missing chunk ' + (i + gap));
+          }
+          const first = await bytes.get(LK.chunk(dir, c, 0));
+          const real = C.sniff(first);
+          if (!real || !C.sameFamily(u.mime, real)) { removeUpload(room, c); return err(415, 'That file is not what it says it is. Use an image or a PDF.'); }
+          const done = { ...u, mime: real, ready: true, readyAt: now };
+          await lcache.put(mk, done, { ttlHours: 1 });
+          room.uploads.set(c, { id: c, cohostId: me.id, ready: true, at: u.at, readyAt: now });
+          const actionId = 'up-' + c;
           room.owners.set(actionId, me.id);
-          hostPush(room, 'action', { id: actionId, rev: 0, type: 'addSlide', uploadId: u.id, name: u.name, size: u.size, mime: real, from: { id: me.id, name: me.name }, at: now }, now);
+          hostPush(room, 'action', { id: actionId, rev: 0, type: 'addSlide', uploadId: c, name: u.name, size: u.size, mime: real, from: { id: me.id, name: me.name }, at: now }, now);
           return out(200, { ok: true, actionId });
         }
       }

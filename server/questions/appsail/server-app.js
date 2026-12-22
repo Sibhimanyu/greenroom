@@ -300,6 +300,14 @@ function makeApp({ storeFor, libFor: libForIn = null, auth: authIn = null, clock
           if (!cohost.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
           return;
         }
+        if (result.pipe) {
+          // A file streamed chunk by chunk (an upload for the Mac): never more than one chunk is held here.
+          res.writeHead(result.status, { 'Content-Type': result.contentType, 'Content-Length': result.pipe.length, 'Cache-Control': 'no-store', ...(result.headers || {}) });
+          try {
+            for await (const part of result.pipe.chunks) { if (!res.write(part)) await new Promise((ok) => res.once('drain', ok)); }
+            return res.end();
+          } catch (e) { console.error('file stream failed', e && e.message ? e.message : String(e)); return res.destroy(); }
+        }
         if (result.raw) {
           res.writeHead(result.status, { 'Content-Type': result.contentType, 'Content-Length': result.raw.length, 'Cache-Control': 'no-store', ...(result.headers || {}) });
           return res.end(result.raw);

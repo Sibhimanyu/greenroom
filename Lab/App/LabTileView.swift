@@ -240,6 +240,9 @@ struct LabTileView: View {
             }
         } else if let c = LabGazeTileRules.caption(tile.gaze, label: tile.label) {
             Text(c.text).font(.system(size: 11)).foregroundStyle(c.isAmber ? Color.labAmberText : Color.secondary).lineLimit(1)
+        } else {
+            // Update is offered on Devices; here the button says why it waits.
+            LabUpdateRow(display: model.updateDisplay(for: tile), deviceName: tile.device.name, compact: true)
         }
     }
 }

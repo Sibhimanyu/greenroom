@@ -259,6 +259,9 @@ final class LabControlRoomModel: ObservableObject {
         guard !opened, !isPreview else { return }
         opened = true
         hub.$statuses.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncLinks() }.store(in: &bag)
+        // The tiles' agent-update line.
+        hub.$updatePhases.map { _ in () }.merge(with: hub.$latestRelease.map { _ in () })
+            .receive(on: RunLoop.main).sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         syncLinks()
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -275,6 +278,9 @@ final class LabControlRoomModel: ObservableObject {
         router.monitor.stop()
         talkMic.end()
     }
+
+    /// What a tile says about its device's agent. In a room the button is always faded: the device is in a session.
+    func updateDisplay(for tile: LabTile) -> LabUpdateDisplay { hub.updateDisplay(for: tile.id) }
 
     private func connection(of tile: LabTile) -> LabAgentConnection? { hub.connection(for: tile.id) }
 

@@ -66,6 +66,16 @@ sudo ./grlab install --name "Lab Mac 1"                # copies grlab and the he
 
 Publishing (maintainer): `Lab/scripts/release-agent.sh` builds the package and prints the `gh release create lab-agent-v<version>` command (a prerelease); it does not run it. `docs/lab/install.sh` is served by GitHub Pages from `docs/`.
 
+### Updating the agents
+
+Agents never update by themselves. To publish an update: raise `version` in `Lab/Agent/Cargo.toml`, run `Lab/scripts/release-agent.sh`, then run the `gh release create lab-agent-v<version>` command it prints. Both assets matter (the tarball and its `.sha256`), and the release must not be a draft.
+
+Greenroom Lab asks GitHub for the newest `lab-agent-v*` release when it starts and when Devices opens, at most once an hour. A laptop on an older version shows **Update available (0.1.0 → 0.2.0)** on its Devices tile. Press **Update**: it goes through Downloading, Checking, Installing and Restarting, then says **Updated to 0.2.0**. Update is faded while the laptop is in a session (end the session first) or not on the network. The laptop needs internet access to github.com.
+
+If the new version does not start within 30 seconds, the laptop puts the old one back by itself and the tile says so. The same update can be run on the laptop: `sudo grlab update` (`--version X.Y.Z` for a particular one, `--dry-run` to read the steps first). Going back to an older version is done with the install command and `GRLAB_VERSION`.
+
+A laptop whose agent is from before this feature needs the install command once. The log of an update is in `sudo grlab logs`.
+
 ### Permissions on the tester Mac
 
 The helper needs these. The first three prompt on first use; Screen Recording and Accessibility must be switched on by hand in System Settings > Privacy & Security, for **Greenroom Lab Helper**:
@@ -107,6 +117,7 @@ New session > pick the paired devices > start. Then per tile: marks, talk, take 
 
 **Not verified (needs a real lab):**
 - `grlab install` for real, `launchctl`, starting at boot.
+- A real update on a real Mac (root swap, restart, rollback under launchd, privacy permissions afterwards). The update path is tested with a temp install root and a stubbed `launchctl`.
 - Bonjour between two real Macs on one Wi-Fi and the host's `NWBrowser` against it.
 - The pairing card drawn by the real overlay window (the synthetic helper only reports it); its look on a real display.
 - The helper's real devices: ScreenCaptureKit, the camera, the microphone, the overlay window, the event tap, CGEvent injection, speaker playback; and all the permission prompts. Also the helper as a LaunchAgent, Gatekeeper, notarisation, multi-display.

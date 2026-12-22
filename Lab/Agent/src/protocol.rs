@@ -179,6 +179,17 @@ pub enum Message {
         tries_left: u32,
     },
 
+    // ---- update on request (PROTOCOL.md 6.11) ----
+    /// Host to agent: replace yourself with this release. `url` must be this version's asset on the project's GitHub releases.
+    #[serde(rename = "agent.update")]
+    AgentUpdate { version: String, url: String, sha256: String },
+    /// Agent to host: `downloading`, `checking`, `installing` or `restarting`.
+    #[serde(rename = "agent.update.progress")]
+    AgentUpdateProgress { step: String },
+    /// Agent to host: nothing changed (or the previous version was put back); `reason` is a sentence for the person.
+    #[serde(rename = "agent.update.failed")]
+    AgentUpdateFailed { reason: String },
+
     // ---- clock ----
     #[serde(rename = "clock.ping")]
     ClockPing { id: u64, t1: u64 },

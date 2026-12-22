@@ -17,9 +17,10 @@ struct LabPairedTile: Identifiable, Equatable {
     var system: String
     var thumbnail: CGImage?
     var pairedAt: Double
+    var update: LabUpdateDisplay = .none
 
     static func == (a: LabPairedTile, b: LabPairedTile) -> Bool {
-        a.id == b.id && a.name == b.name && a.chip == b.chip && a.system == b.system && a.pairedAt == b.pairedAt && (a.thumbnail == nil) == (b.thumbnail == nil)
+        a.id == b.id && a.name == b.name && a.chip == b.chip && a.system == b.system && a.pairedAt == b.pairedAt && a.update == b.update && (a.thumbnail == nil) == (b.thumbnail == nil)
     }
 }
 
@@ -37,6 +38,7 @@ struct LabDevicesPage: View {
     var remove: (LabPairedTile) -> Void = { _ in }
     var showGuide: () -> Void = {}
     var identifyReason: String?
+    var update: (LabPairedTile) -> Void = { _ in }
 
     @State private var info: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,7 +64,8 @@ struct LabDevicesPage: View {
             sectionTitle("Paired", count: paired.count)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                 ForEach(paired) { tile in
-                    LabDeviceTileView(tile: tile, info: $info, rename: rename, identify: identify, remove: remove, identifyReason: identifyReason)
+                    LabDeviceTileView(tile: tile, info: $info, rename: rename, identify: identify, remove: remove, identifyReason: identifyReason,
+                                      update: update)
                         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
                 }
             }
@@ -125,6 +128,7 @@ struct LabDeviceTileView: View {
     var identify: (LabPairedTile) -> Void
     var remove: (LabPairedTile) -> Void
     var identifyReason: String?
+    var update: (LabPairedTile) -> Void = { _ in }
 
     private var connected: Bool { tile.chip.dot == .connected }
 
@@ -137,6 +141,8 @@ struct LabDeviceTileView: View {
                     LabChipView(chip: tile.chip)
                 }
                 .padding(.horizontal, 4).padding(.bottom, 2)
+                // Room for the update line, drawn over the tile below (a button cannot sit inside the tile's button).
+                if tile.update != .none { updateRow.hidden().accessibilityHidden(true) }
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -144,6 +150,7 @@ struct LabDeviceTileView: View {
         }
         .greenroomTile(role: .choice(selected: false), radius: 14)
         .overlay(alignment: .topTrailing) { menu.padding(14) }
+        .overlay(alignment: .bottomLeading) { if tile.update != .none { updateRow.padding(8) } }
         .popover(isPresented: Binding(get: { info == tile.id }, set: { if !$0 && info == tile.id { info = nil } }), arrowEdge: .bottom) {
             LabDeviceInfoView(name: tile.name, chip: tile.chip, system: tile.system, pairedAt: tile.pairedAt)
         }
@@ -151,6 +158,12 @@ struct LabDeviceTileView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(LabDeviceViewRules.spoken(name: tile.name, chip: tile.chip))
         .accessibilityHint("Opens the device's details")
+    }
+
+    private var updateRow: some View {
+        LabUpdateRow(display: tile.update, deviceName: tile.name) { update(tile) }
+            .padding(.horizontal, 4).padding(.bottom, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var thumbnail: some View {
@@ -185,6 +198,13 @@ struct LabDeviceTileView: View {
         Button("Rename\u{2026}") { rename(tile) }
         Button("Identify") { identify(tile) }
             .disabled(identifyReason != nil).help(identifyReason ?? "Shows this device's name on its own screen for 3 seconds")
+        switch tile.update {
+        case let .available(_, version, why):
+            Button(LabUpdateRules.buttonTitle(version: version)) { update(tile) }.disabled(why != nil).help(why ?? "Installs the new agent on this laptop")
+        case let .failed(_, why):
+            Button("Try the Update Again") { update(tile) }.disabled(why != nil).help(why ?? "Installs the new agent on this laptop")
+        default: EmptyView()
+        }
         Divider()
         Button("Remove\u{2026}", role: .destructive) { remove(tile) }
     }
@@ -210,6 +230,55 @@ struct LabDeviceInfoView: View {
 
     private func row(_ title: String, _ value: String) -> some View {
         HStack { Text(title).foregroundStyle(.secondary); Spacer(); Text(value) }.font(.system(size: 12))
+    }
+}
+
+// MARK: Agent update
+
+/// The agent-update line of a device: available with Update, the running step, updated, or what went wrong with Try again.
+/// `compact` is the control room's one-line form.
+struct LabUpdateRow: View {
+    let display: LabUpdateDisplay
+    let deviceName: String
+    var compact = false
+    var update: () -> Void = {}
+
+    var body: some View {
+        switch display {
+        case .none: EmptyView()
+        case let .available(words, _, why):
+            line { text(words, .secondary); button("Update", why) }
+        case let .updating(words):
+            line { ProgressView().controlSize(.small).scaleEffect(compact ? 0.7 : 1); text(words, .secondary) }
+        case let .updated(words):
+            line { Image(systemName: "checkmark.circle").font(.system(size: 11)).foregroundStyle(Brand.text); text(words, .secondary) }
+        case let .failed(reason, why):
+            line {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Color.labAmber)
+                text(reason, Color.labAmberText).help(reason)
+                button("Try again", why)
+            }
+        }
+    }
+
+    private func line<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 6) { content() }.accessibilityElement(children: .contain)
+    }
+
+    private func text(_ words: String, _ color: Color) -> some View {
+        Text(words).font(.system(size: 11)).foregroundStyle(color).lineLimit(compact ? 1 : 3).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func button(_ title: String, _ why: String?) -> some View {
+        let label = Button(title, action: update)
+        Group {
+            if compact { label.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.link) }
+            else { label.buttonStyle(.bordered).controlSize(.small) }
+        }
+        .fixedSize()
+        .unavailable(because: why)
+        .help(why ?? "Installs the new agent on \(deviceName)")
+        .accessibilityLabel("\(title): \(deviceName)")
     }
 }
 
@@ -286,7 +355,7 @@ struct LabDevicesView: View {
         return hub.rows.map { row in
             let device = hub.paired.first { $0.id == row.id }
             return LabPairedTile(id: row.id, name: row.name, chip: hub.chip(for: row.id, now: now), system: row.detail,
-                                 thumbnail: thumbnails[row.id], pairedAt: device?.pairedAt ?? 0)
+                                 thumbnail: thumbnails[row.id], pairedAt: device?.pairedAt ?? 0, update: hub.updateDisplay(for: row.id))
         }
     }
 
@@ -299,7 +368,9 @@ struct LabDevicesView: View {
             identify: { _ = hub.identify(id: $0.id) },
             remove: { removing = $0 },
             showGuide: { model.showingGuide = true },
-            identifyReason: hub.identifyReason)
+            identifyReason: hub.identifyReason,
+            update: { hub.update(id: $0.id) })
+        .onAppear { hub.devicesOpened() }
         .sheet(item: $pairing) { device in LabPairSheet(hub: hub, device: device) { pairing = nil } }
         .sheet(item: $renaming) { tile in
             LabRenameSheet(current: tile.name, others: hub.paired.filter { $0.id != tile.id }.map(\.name)) { name in

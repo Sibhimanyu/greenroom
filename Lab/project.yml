@@ -245,6 +245,7 @@ targets:
       - path: App/LabLaneRules.swift
       - path: App/LabSessionBrowseRules.swift
       - path: App/LabTileStateRules.swift
+      - path: App/LabUpdateRules.swift
       # M4: the real agent connection (rules, wire messages, TLS channel, pairing, identity, trust) and the files it shares with the helper
       - path: App/Net
       - path: App/LabAgentConnection.swift

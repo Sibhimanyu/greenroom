@@ -18,6 +18,9 @@ pub const INSTALL_DIR: &str = "/usr/local/libexec/greenroomlab";
 pub const HELPER_APP: &str = "/usr/local/libexec/greenroomlab/GreenroomLabHelper.app";
 pub const DAEMON_PLIST: &str = "/Library/LaunchDaemons/com.sibhimanyu.greenroom.lab.agent.plist";
 pub const AGENT_PLIST: &str = "/Library/LaunchAgents/com.sibhimanyu.greenroom.lab.helper.plist";
+/// The one-shot job that puts the previous agent back when an update does not start (`update.rs`).
+pub const WATCH_LABEL: &str = "com.sibhimanyu.greenroom.lab.update";
+pub const WATCH_PLIST: &str = "/Library/LaunchDaemons/com.sibhimanyu.greenroom.lab.update.plist";
 pub const DEFAULT_HELPER: &str = "/usr/local/libexec/greenroomlab/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper";
 
 #[derive(Debug, Clone)]
@@ -67,6 +70,10 @@ fn xml_escape(s: &str) -> String {
 }
 
 fn plist(label: &str, args: &[String], extra: &str) -> String {
+    plist_with(label, args, true, extra)
+}
+
+fn plist_with(label: &str, args: &[String], keep_alive: bool, extra: &str) -> String {
     let mut s = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n",
     );
@@ -75,7 +82,10 @@ fn plist(label: &str, args: &[String], extra: &str) -> String {
     for a in args {
         let _ = writeln!(s, "        <string>{}</string>", xml_escape(a));
     }
-    s.push_str("    </array>\n    <key>RunAtLoad</key>\n    <true/>\n    <key>KeepAlive</key>\n    <true/>\n");
+    s.push_str("    </array>\n    <key>RunAtLoad</key>\n    <true/>\n");
+    if keep_alive {
+        s.push_str("    <key>KeepAlive</key>\n    <true/>\n");
+    }
     s.push_str(extra);
     s.push_str("</dict>\n</plist>\n");
     s
@@ -101,23 +111,60 @@ pub fn helper_plist(o: &InstallOptions) -> String {
     plist(HELPER_LABEL, &args, extra)
 }
 
+/// The update watchdog: runs the PREVIOUS grlab once (again at boot if the Mac went down mid-update).
+pub fn watch_plist(previous_binary: &Path, console_uid: u32) -> String {
+    let args = [previous_binary.to_string_lossy().into_owned(), "update-watch".into(), "--console-uid".into(), console_uid.to_string()];
+    let extra = format!("    <key>StandardOutPath</key>\n    <string>{SERVICE_LOG}</string>\n    <key>StandardErrorPath</key>\n    <string>{SERVICE_LOG}</string>\n");
+    plist_with(WATCH_LABEL, &args, false, &extra)
+}
+
+/// Puts `grlab` and the helper app in place. The one way files land, for install, reinstall, update and rollback.
+pub fn place_files(bin: &Path, helper_app: &Path, source_binary: &Path, source_app: Option<&Path>) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if let Some(dir) = helper_app.parent() {
+        steps.push(Step::MakeDir { path: dir.to_path_buf(), mode: 0o755 });
+    }
+    let mut placed = Vec::new();
+    if !same_file(source_binary, bin) {
+        if let Some(dir) = bin.parent() {
+            steps.push(Step::MakeDir { path: dir.to_path_buf(), mode: 0o755 });
+        }
+        steps.push(Step::CopyFile { from: source_binary.to_path_buf(), to: bin.to_path_buf(), mode: 0o755 });
+        placed.push(bin.to_string_lossy().into_owned());
+    }
+    if let Some(app) = source_app {
+        if !same_file(app, helper_app) {
+            steps.push(Step::RemoveDir { path: helper_app.to_path_buf() });
+            steps.push(Step::Run(Command::new("ditto", &[&app.to_string_lossy(), &helper_app.to_string_lossy()])));
+            placed.push(helper_app.to_string_lossy().into_owned());
+        }
+    }
+    if !placed.is_empty() {
+        // A file saved by a browser carries a quarantine flag, which would stop it running.
+        let mut args = vec!["-dr", "com.apple.quarantine"];
+        args.extend(placed.iter().map(String::as_str));
+        steps.push(Step::Run(Command::new("xattr", &args).tolerant()));
+    }
+    steps
+}
+
+/// Forgets any half-finished update, so its watchdog cannot put old files over a fresh install.
+fn clear_update_steps() -> Vec<Step> {
+    vec![
+        Step::Run(Command::new("launchctl", &["bootout", &format!("system/{WATCH_LABEL}")]).tolerant()),
+        Step::RemoveFile { path: PathBuf::from(WATCH_PLIST) },
+        Step::RemoveDir { path: Path::new(SERVICE_STATE_DIR).join("update") },
+    ]
+}
+
 pub fn install_plan(o: &InstallOptions) -> Vec<Step> {
     let mut steps = vec![
         // Stop both jobs first, so files can be replaced under them (an upgrade).
         Step::Run(Command::new("launchctl", &["bootout", &format!("gui/{}/{HELPER_LABEL}", o.console_uid)]).tolerant()),
         Step::Run(Command::new("launchctl", &["bootout", &format!("system/{SERVICE_LABEL}")]).tolerant()),
-        Step::MakeDir { path: PathBuf::from(INSTALL_DIR), mode: 0o755 },
     ];
-    if !same_file(&o.source_binary, Path::new(BIN_PATH)) {
-        steps.push(Step::MakeDir { path: PathBuf::from("/usr/local/bin"), mode: 0o755 });
-        steps.push(Step::CopyFile { from: o.source_binary.clone(), to: PathBuf::from(BIN_PATH), mode: 0o755 });
-    }
-    if let Some(app) = &o.helper_bundle_source {
-        if !same_file(app, Path::new(HELPER_APP)) {
-            steps.push(Step::RemoveDir { path: PathBuf::from(HELPER_APP) });
-            steps.push(Step::Run(Command::new("ditto", &[&app.to_string_lossy(), HELPER_APP])));
-        }
-    }
+    steps.extend(clear_update_steps());
+    steps.extend(place_files(Path::new(BIN_PATH), Path::new(HELPER_APP), &o.source_binary, o.helper_bundle_source.as_deref()));
     steps.extend([
         Step::MakeDir { path: PathBuf::from(SERVICE_STATE_DIR), mode: 0o700 },
         Step::WriteFile { path: PathBuf::from(DAEMON_PLIST), contents: daemon_plist(o), mode: 0o644 },
@@ -153,6 +200,7 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
         Step::RemoveDir { path: PathBuf::from(INSTALL_DIR) },
         Step::RemoveFile { path: PathBuf::from(BIN_PATH) },
     ];
+    steps.extend(clear_update_steps());
     if purge {
         steps.push(Step::RemoveDir { path: PathBuf::from(SERVICE_STATE_DIR) });
         steps.push(Step::RemoveFile { path: PathBuf::from(SERVICE_LOG) });
@@ -301,7 +349,7 @@ mod tests {
         assert_eq!(shown[0], "launchctl bootout gui/501/com.sibhimanyu.greenroom.lab.helper");
         assert_eq!(shown[1], "launchctl bootout system/com.sibhimanyu.greenroom.lab.agent");
         assert!(shown.contains(&format!("rm -f {DAEMON_PLIST}")));
-        assert!(!shown.iter().any(|s| s.contains(SERVICE_STATE_DIR)), "trust store kept without --purge");
+        assert!(!shown.contains(&format!("rm -rf {SERVICE_STATE_DIR}")), "trust store kept without --purge");
     }
 
     #[test]

@@ -39,6 +39,17 @@ Sidebar                      Content
 1. **Paired.** Choice-style tiles (`.greenroomTile`), one per device, in a grid: a live thumbnail of the screen when connected (else the device's last screenshot, dimmed), the device name, and a status chip: Connected (green dot), Ready (grey dot: paired, agent running, no session), Not connected (hollow dot, "last seen 2 h ago"). A ⋯ menu holds Rename, Identify (flashes the device's name on its screen for 3 s) and Remove…
 2. **Nearby.** Compact rows for agents found on the network that are not paired: name, model, and a **Pair** button. When none: "Lab laptops show up here when grlab is running on them." with a **How to install** link to the guide.
 
+**Agent updates** (R45). A device whose agent is older than the newest release has a line under its name, inside the tile:
+
+| State | Line |
+|---|---|
+| Available | "Update available (0.1.0 → 0.2.0)" and an **Update** button; also "Update to 0.2.0" in the ⋯ menu |
+| Running | a small spinner, "Updating… Downloading", then Checking, Installing, Restarting |
+| Done | a check, "Updated to 0.2.0" |
+| Failed | an amber triangle, the reason in amber text, and **Try again** |
+
+The button is faded, and says why when pressed, while the device is in a session ("Lab-1 is in a session. End the session, then update it.") or is not on the network. In the control room the same line sits under the tile's controls when nothing else is there (no marks or gaze caption).
+
 **The setup guide** (first run, and from Help): three numbered steps in a narrow column.
 
 1. Install on each lab laptop: the command in a mono field with a **Copy** button: `curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh`

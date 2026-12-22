@@ -74,6 +74,7 @@ final class LabModel: ObservableObject {
         openSession = session
         let room = LabControlRoomModel(session: session, file: file, folder: sessionStore.folder(session.folderName), hub: hub)
         controlRoom = room
+        hub.sessionDevices = Set(file.devices.map(\.id))
         screen = .live
         // The Session menu and the sidebar's red dot follow the room, republished only when they change.
         roomBag.removeAll()
@@ -96,6 +97,7 @@ final class LabModel: ObservableObject {
     func closeControlRoom() {
         controlRoom?.close()
         controlRoom = nil
+        hub.sessionDevices = []
         roomBag.removeAll()
     }
 

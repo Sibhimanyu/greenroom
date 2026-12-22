@@ -24,6 +24,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabRecorder.swift`, `LabClock.swift` | one take's writers (layers per device, voices, events, marker, disk watchdog) on the host take clock |
 | `LabCrashRecovery.swift` | launch-time recovery of Lab's own folder |
 | `LabAgentConnection.swift` | `LabAgent` and `LabAgentConnection` protocols, `LabAgentFeed`, `LabTalkEncoder`, `LabHostCommand`, `LabControlInput` |
+| `LabUpdateRules.swift` | agent updates (R45): versions, newest release, when Update can be pressed, progress states and words |
 | `LabMicCapture.swift` | the microphone for talk-back |
 | `LabAudioIO.swift`, `LabPictureView.swift` | monitor mix (per-device mute), talk mic; picture port for frames |
 | `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
@@ -53,6 +54,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (openssl, `.p12`) and the Keychain trust store (Lab service names) |
 | `LabDiscovery.swift` | `NWBrowser` for `_greenroomlab._tcp` on the normal network |
 | `LabWireMessages.swift` | agent messages parsed (`LabAgentMessage`), outbound builders (`LabWire`) |
+| `LabReleaseCheck.swift` | newest `lab-agent-v*` release from GitHub, hourly at most, cached in Lab's defaults |
 | `LabNetRules.swift` | fingerprints, agent error words, mark diff (`LabMarkWire`), reconnect, discovery TXT, control input mapping |
 | `LabClockRules.swift` | clock exchange, min-RTT offset estimator, ping tracker |
 | `LabOpusTalkEncoder.swift` | talk-back Opus encoder behind `LabTalkEncoder` |
@@ -62,6 +64,10 @@ Outside `Lab/App`: `Lab/Agent/` is the device side (Rust crate `labagent`, binar
 ## Data flow (M4: a real agent)
 
 `LabDiscovery` (Bonjour) → `LabDeviceHub.found` → Pair button → `LabPairRequestClient` (the agent has its helper draw a code on the tester's screen) → Pair sheet → `LabPairingClient` → `LabTrustStore` → `LabRealAgent` (endpoint from discovery). Link: `LabTLSChannel` control → `hello` → pings → `LabOffsetEstimator` → agent stamps become take-clock seconds. Session: `session.start` (with the profile) → screen/camera/mic channels → `LabAgentFeed` (`WifiCamDecoder`, `WifiMicIngest`) → `LabMediaRouter` as for the fake. Out: marks (`LabMarkWire`), talk (`LabOpusTalkEncoder`), `profile.set`, `control.*` (from `LabControlCaptureView`). In: `profile.confirmed` → `network.profile` event; `control.started/denied`; `device.connected/lost` → tile problem and event.
+
+## Data flow (agent update, R45)
+
+`LabReleaseCheck` → `LabDeviceHub.latestRelease`; version from `hello` (`LabRealAgent.refreshVersion`) → `LabPairedDevice.agentVersion` → `LabUpdateRules.display` → `LabUpdateRow` (Devices tile, control-room tile). Update → `hub.update` → `LabRealAgent.update` (`agent.update`, its own link across the restart) → `agent.rs start_update` → `update.rs` (download, verify, `service::place_files`, `launchctl kickstart`) → `agent.update.progress/failed` and the next `hello` → `LabUpdateRules.advance`. Rollback: `grlab update-watch` from the previous binary. Tests: `Agent/tests/update.rs`, `Tests/LabUpdateRulesTests.swift`.
 
 ## Data flow (M1)
 

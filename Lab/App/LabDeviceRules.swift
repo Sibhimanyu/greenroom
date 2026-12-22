@@ -17,6 +17,8 @@ struct LabPairedDevice: Codable, Equatable, Identifiable {
     var pairedAt: Double
     /// Seconds since 1970 when it was last found on the network (nil: not since this was recorded).
     var lastSeen: Double? = nil
+    /// The agent version it last said hello with.
+    var agentVersion: String? = nil
 }
 
 /// What a device last said about itself (the agent's status report).
@@ -27,6 +29,8 @@ struct LabAgentStatus: Equatable {
     var linked: Bool
     /// "macOS 15", "Windows 11", ... (shown in the row's detail line).
     var system: String
+    /// From `hello`; empty until it has been heard.
+    var agentVersion: String = ""
 }
 
 struct LabDeviceRow: Equatable, Identifiable {

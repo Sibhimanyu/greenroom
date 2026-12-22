@@ -45,6 +45,7 @@ Lab/Agent/helper/build.sh          # pairing-ffi (universal .a + test oracle), h
 | `helper_ipc` | Unix-socket protocol to the session helper (the Swift side is `helper/`; `tests/fixtures/helper_ipc.json` keeps them in step) |
 | `service` | LaunchDaemon / LaunchAgent plists, install and uninstall plans |
 | `commands` | `Command` / `CommandRunner` for `launchctl` and `ditto` (recording runner for tests, system runner for install) |
+| `update` | update on request (`agent.update`, `grlab update`): checks, download, swap, confirm, rollback watchdog |
 | `agent` | the running service that wires the above to sockets |
 | `client` | a reference *host* (used by tests; handy for poking a real agent) |
 | `config` | state folders, ports, labels |
@@ -68,6 +69,7 @@ grlab pair                                                             # fallbac
 grlab status
 grlab unpair "Control room A"                                          # by name, id or fingerprint
 grlab logs [-n 100]
+grlab update    [--version X.Y.Z] [--dry-run]                          # sudo; newest release by default, rolls back if it does not start
 grlab uninstall [--dry-run] [--purge]                                  # sudo; stops both jobs, removes the files
 grlab run --loopback --user                                            # dev: the service in this process, 127.0.0.1, no Bonjour
 ```
@@ -110,8 +112,17 @@ Lab/Agent/pairing-ffi/build-universal.sh       # -> Lab/Agent/target/universal/l
   Swift drives the FFI host against `pairing-ffi/examples/agent_oracle.rs`, which is the agent side built from `labagent::pairing`
   (`helper/Tests/LabPairingFFITests.swift`).
 
+## Updates
+
+A host updates an installed agent from Greenroom Lab (Devices > Update), or an admin runs `sudo grlab update`. Both use
+`src/update.rs` and the installer's file steps (`service::place_files`); PROTOCOL.md 6.11 has the checks and the rollback.
+`tests/update.rs` runs the whole path without root: a temp install root, a `file://` release folder and a stubbed `launchctl`
+(`UpdateEnv::for_tests`, which release builds do not contain).
+
 ## What is NOT tested without root (or without a real session)
 
+* A real update: replacing the installed files as root, `launchctl kickstart`, the watchdog LaunchDaemon and a rollback
+  under launchd, and whether macOS keeps the helper's privacy permissions across the swap.
 * `grlab install` / `uninstall` for real, `launchctl bootstrap/bootout`, the service starting at boot.
 * Bonjour between real Macs on one Wi-Fi (the pure TXT/name logic is tested; `mdns-sd` is not started in tests).
 * The pairing card on a real display: the real overlay is untested here; the synthetic helper reports what it would draw.

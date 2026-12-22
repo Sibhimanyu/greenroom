@@ -30,6 +30,13 @@ private final class RecordingSink: LabMediaSink, @unchecked Sendable {
     func read<T>(_ f: (RecordingSink) -> T) -> T { lock.lock(); defer { lock.unlock() }; return f(self) }
 }
 
+private final class Box: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [LabUpdateEvent] = []
+    func add(_ e: LabUpdateEvent) { lock.lock(); events.append(e); lock.unlock() }
+    var all: [LabUpdateEvent] { lock.lock(); defer { lock.unlock() }; return events }
+}
+
 final class LabRealAgentLoopbackTests: XCTestCase {
     private var processes: [Process] = []
     private var dir: URL!
@@ -174,6 +181,16 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         await waitUntil(10, "clock samples") { agent.clockSnapshot().samples >= 3 }
         XCTAssertNotNil(agent.clockSnapshot().offsetUs)
         XCTAssertTrue(agent.status().linked)
+
+        // An update to anywhere but the project's release is refused by the real agent, over the real connection.
+        let reports = Box()
+        agent.onUpdate = { reports.add($0) }
+        agent.update(LabAgentRelease(version: "99.0.0", url: "https://example.com/grlab-macos-99.0.0.tar.gz", sha256: String(repeating: "a", count: 64)))
+        await waitUntil(10, "the refusal") { reports.all.contains { if case let .failed(why) = $0 { return why.contains("refused") }; return false } }
+        // The right address is accepted as far as this agent can go: a loopback run is not an installed service.
+        agent.update(LabAgentRelease(version: "99.0.0", url: LabUpdateRules.downloadURL(version: "99.0.0"), sha256: String(repeating: "a", count: 64)))
+        await waitUntil(10, "not a service") { reports.all.contains { if case let .failed(why) = $0 { return why.contains("not installed as a service") }; return false } }
+        agent.endUpdate(now: true)
 
         // A session.
         agent.send(.sessionStart(name: "e2e"))

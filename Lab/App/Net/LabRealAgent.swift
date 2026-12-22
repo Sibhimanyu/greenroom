@@ -37,11 +37,16 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     /// `LabDeviceSignal.gazeCalibrated(completed: false)` follows it. See `LabGazeSkipReporting`.
     var onGazeSkipped: ((_ calibrationID: String) -> Void)?
 
+    /// Called (on the agent's queue) with what the device says about an update: its steps, a failure, and the version in
+    /// each `hello` while an update is wanted.
+    var onUpdate: ((LabUpdateEvent) -> Void)?
+
     private struct Snapshot {
         var name: String
         var reachable = false
         var linked = false
         var system = ""
+        var agentVersion = ""
     }
 
     private let env: LabAgentEnvironment
@@ -55,6 +60,11 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     private var sink: LabMediaSink?
     private var feed: LabAgentFeed?
     private var wantsLink = false
+    /// A short link only to read the version off `hello` (Devices), and the link an update holds open across the restart.
+    private var peeking = false
+    private var updating = false
+    private var pendingUpdate: LabAgentRelease?
+    private var updateGeneration = 0
     private var control: LabTLSChannel?
     private var hello: LabHello?
     private var lastFatal: (code: String, message: String)?
@@ -92,7 +102,8 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
 
     func status() -> LabAgentStatus {
         snapshotLock.lock(); defer { snapshotLock.unlock() }
-        return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system)
+        return LabAgentStatus(reachable: snapshot.reachable || snapshot.linked, linked: snapshot.linked, system: snapshot.system,
+                              agentVersion: snapshot.agentVersion)
     }
 
     /// The hub tells the agent where Bonjour found it; nil when it is gone.
@@ -101,7 +112,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             guard e != endpoint else { return }
             endpoint = e
             updateSnapshot { $0.reachable = e != nil }
-            if e != nil, wantsLink, control == nil { attempt = 0; openControl() }
+            if e != nil, wantsControl, control == nil { attempt = 0; openControl() }
         }
     }
 
@@ -114,6 +125,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         queue.async { [self] in
             self.sink = sink
             feed = makeFeed(sink)
+            dropPeek()
             wantsLink = true
             if control == nil { attempt = 0; openControl() }
             else if linkedNow { sink.labSignal(.connected, device: deviceID) }
@@ -124,16 +136,78 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         queue.async { [self] in
             wantsLink = false
             wantsSession = false
-            reconnect?.cancel(); reconnect = nil
+            peeking = false
             if let control, linkedNow, let sid = sessionID, sessionRunning || startPending { control.send(text: LabWire.sessionStop(id: sid)) }
-            teardownLink()
-            control?.close(); control = nil
+            if !updating {
+                reconnect?.cancel(); reconnect = nil
+                teardownLink()
+                control?.close(); control = nil
+                hello = nil
+                updateSnapshot { $0.linked = false }
+            }
             sessionID = nil; sessionRunning = false; startPending = false; talking = false; controlID = nil; controlActive = false
             markWire.reset()
             feed?.reset(); feed = nil
             sink = nil
-            updateSnapshot { $0.linked = false }
         }
+    }
+
+    // MARK: Version and update
+
+    /// Reads the agent's version with a short link of its own, when nothing else holds one.
+    func refreshVersion() {
+        queue.async { [self] in
+            guard !wantsControl, control == nil, endpoint != nil else { return }
+            peeking = true
+            openControl()
+        }
+    }
+
+    /// Sends `agent.update`, now or on the next `hello`, and keeps the link until `endUpdate`.
+    func update(_ release: LabAgentRelease) {
+        queue.async { [self] in
+            updateGeneration += 1
+            dropPeek()
+            updating = true
+            if linkedNow { control?.send(text: LabWire.agentUpdate(release)) }
+            else {
+                pendingUpdate = release
+                if control == nil { attempt = 0; openControl() }
+            }
+        }
+    }
+
+    /// The update is over. The link stays two more seconds (a rolled-back device says why right after its `hello`), then
+    /// closes if the control room does not want it; `now` for a device that is being removed.
+    func endUpdate(now: Bool = false) {
+        queue.async { [self] in
+            let generation = updateGeneration
+            let end = { [weak self] in
+                guard let self, self.updating, self.updateGeneration == generation else { return }
+                self.updating = false
+                self.pendingUpdate = nil
+                if self.wantsLink { self.reconcileSession() } else { self.closeQuietly() }
+            }
+            if now { end() } else { queue.asyncAfter(deadline: .now() + 2, execute: end) }
+        }
+    }
+
+    private var wantsControl: Bool { wantsLink || peeking || updating }
+
+    /// A peek's link has no pings and no session, so whoever wants a real one starts afresh.
+    private func dropPeek() {
+        guard peeking else { return }
+        peeking = false
+        closeQuietly()
+    }
+
+    private func closeQuietly() {
+        reconnect?.cancel(); reconnect = nil
+        helloTimeout?.cancel(); helloTimeout = nil
+        teardownLink()
+        control?.close(); control = nil
+        hello = nil
+        updateSnapshot { $0.linked = false }
     }
 
     func send(_ command: LabHostCommand) {
@@ -200,7 +274,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         let before = snapshot
         change(&snapshot)
         let changed = snapshot.reachable != before.reachable || snapshot.linked != before.linked || snapshot.system != before.system
-            || snapshot.name != before.name
+            || snapshot.name != before.name || snapshot.agentVersion != before.agentVersion
         snapshotLock.unlock()
         if changed { onChange?() }
     }
@@ -213,7 +287,7 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
     }
 
     private func openControl() {
-        guard wantsLink, control == nil, let endpoint else { return }
+        guard wantsControl, control == nil, let endpoint else { return }
         guard let fingerprint = env.trust.fingerprint(for: deviceID) else {
             sink?.labSignal(.problem("\(deviceName) is not paired with this Mac any more. Pair it again."), device: deviceID)
             return
@@ -251,6 +325,16 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         guard control === ch else { return }
         control = nil
         ch.close()
+        if !wantsLink {
+            // A peek or an update's own link: nothing to tell the control room.
+            helloTimeout?.cancel(); helloTimeout = nil
+            hello = nil
+            teardownLink()
+            peeking = false
+            updateSnapshot { $0.linked = false }
+            if updating, lastFatal.map({ LabReconnectRules.shouldRetry(afterErrorCode: $0.code) }) ?? true { scheduleReconnect() }
+            return
+        }
         let wasLinked = hello != nil
         helloTimeout?.cancel(); helloTimeout = nil
         hello = nil
@@ -302,6 +386,11 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             reconcileSession()
         case .error(let code, let text, let fatal):
             if fatal { lastFatal = (code, text); return }
+            // An agent from before R45 does not know the message.
+            if updating, code == "unknown_type", text.contains("agent.update") {
+                onUpdate?(.failed("Its agent is too old to update itself. Run the install command on it once."))
+                return
+            }
             startPending = false
             let words = LabAgentWords.error(code: code, message: text, name: name)
             switch code {
@@ -322,17 +411,28 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             feed?.reset()
             if wantsSession, reason != "host_stopped" { sink?.labSignal(.problem("\(name) ended the session (\(reason))."), device: deviceID) }
         case .relayed(let host): handleRelayed(host)
+        case .updateProgress(let step): if let step = LabUpdateStep(rawValue: step) { onUpdate?(.progress(step)) }
+        case .updateFailed(let reason): onUpdate?(.failed(reason))
         case .pairSpake, .pairConfirm, .pairPaired, .pairFailed, .pairWaiting, .unknown: break
         }
     }
 
     private func handleHello(_ h: LabHello) {
         helloTimeout?.cancel(); helloTimeout = nil
+        if peeking {
+            // Just long enough to hear the version (and, right behind it, a rollback the device still has to report).
+            updateSnapshot { $0.agentVersion = h.agentVersion; if !h.name.isEmpty { $0.name = h.name } }
+            queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.dropPeek()
+            }
+            return
+        }
         hello = h
         attempt = 0
         clock.reset(); pings = LabPingTracker(); pingsSent = 0
         startPinging()
         updateSnapshot {
+            $0.agentVersion = h.agentVersion
             $0.linked = true; $0.reachable = true; $0.system = LabInputWords.system(os: h.os)
             if !h.name.isEmpty { $0.name = h.name }
         }
@@ -345,11 +445,17 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
                 control?.send(text: LabWire.sessionStop(id: running))
             }
         }
+        // After the stop above: the device refuses an update while a session is left over.
+        if updating {
+            if let release = pendingUpdate { pendingUpdate = nil; control?.send(text: LabWire.agentUpdate(release)) }
+            else { onUpdate?(.hello(h.agentVersion)) }
+        }
         reconcileSession()
     }
 
     private func reconcileSession() {
-        guard let control, let h = hello else { return }
+        // No session while the device is replacing its agent.
+        guard !updating, let control, let h = hello else { return }
         if wantsSession, !sessionRunning, !startPending {
             if let stale = h.sessionID, stale != sessionID { return }       // its own stop is on the way
             sessionCounter += 1

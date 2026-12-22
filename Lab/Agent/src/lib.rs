@@ -18,3 +18,4 @@ pub mod protocol;
 pub mod service;
 pub mod transport;
 pub mod trust;
+pub mod update;

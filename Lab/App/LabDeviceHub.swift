@@ -26,20 +26,31 @@ final class LabDeviceHub: ObservableObject {
     @Published private(set) var statuses: [String: LabAgentStatus] = [:]
     /// Devices Bonjour sees right now.
     @Published private(set) var found: [LabFoundDevice] = []
+    /// The newest published agent, and where each device's requested update is (R45).
+    @Published private(set) var latestRelease: LabAgentRelease?
+    @Published private(set) var updatePhases: [String: LabUpdatePhase] = [:]
+    /// The devices of the open control room: they are not offered an update.
+    @Published var sessionDevices: Set<String> = []
+    private var updateTimers: [String: Task<Void, Never>] = [:]
+    private let releases: LabReleaseCheck?
 
     private let store: LabDeviceStore
     private let trust: LabTrustStore
     private var agents: [LabRealAgent] = []
     private let discovery = LabDiscovery()
 
-    /// `network: false` leaves Bonjour off (tests, previews).
-    init(store: LabDeviceStore = LabDeviceStore(), trust: LabTrustStore = LabTrustStore(), network: Bool = true) {
+    /// `network: false` leaves Bonjour and the release check off (tests, previews).
+    init(store: LabDeviceStore = LabDeviceStore(), trust: LabTrustStore = LabTrustStore(), network: Bool = true,
+         releases: LabReleaseCheck? = nil) {
+        self.releases = releases ?? (network ? LabReleaseCheck() : nil)
+        self.latestRelease = self.releases?.cached
         self.store = store
         self.trust = trust
         self.paired = store.load()
         agents = paired.map(makeAgent)
         refreshStatuses()
         if network { startNetworking() }
+        checkForUpdates()
     }
 
     var rows: [LabDeviceRow] { LabDeviceRules.rows(devices: paired, statuses: statuses) }
@@ -49,6 +60,7 @@ final class LabDeviceHub: ObservableObject {
         for agent in agents { next[agent.deviceID] = agent.status() }
         if next != statuses { statuses = next }
         noteSeen()
+        noteVersions()
     }
 
     /// "Last seen" on a device's tile: stamped when the device is reachable, at most once a minute (it is written to disk).
@@ -58,6 +70,70 @@ final class LabDeviceHub: ObservableObject {
             if device.lastSeen.map({ now - $0 > 60 }) ?? true { paired[i].lastSeen = now; changed = true }
         }
         if changed { store.save(paired) }
+    }
+
+    private func noteVersions() {
+        var changed = false
+        for (i, device) in paired.enumerated() {
+            guard let version = statuses[device.id]?.agentVersion, !version.isEmpty, version != device.agentVersion else { continue }
+            paired[i].agentVersion = version; changed = true
+        }
+        if changed { store.save(paired) }
+    }
+
+    // MARK: Agent updates (on request only)
+
+    func checkForUpdates() {
+        guard let releases else { return }
+        Task { [weak self] in
+            let latest = await releases.latest()
+            guard let self, latest != self.latestRelease else { return }
+            self.latestRelease = latest
+        }
+    }
+
+    /// Devices opened: ask GitHub (at most hourly) and each laptop its version.
+    func devicesOpened() {
+        checkForUpdates()
+        agents.forEach { $0.refreshVersion() }
+    }
+
+    private func updateBlockReason(for id: String) -> String? {
+        guard let device = paired.first(where: { $0.id == id }) else { return "That device is no longer paired." }
+        return LabUpdateRules.blockReason(name: device.name, link: LabDeviceRules.link(for: statuses[id]), inSession: sessionDevices.contains(id))
+    }
+
+    func updateDisplay(for id: String) -> LabUpdateDisplay {
+        LabUpdateRules.display(installed: paired.first { $0.id == id }?.agentVersion, latest: latestRelease?.version,
+                               phase: updatePhases[id], blockReason: updateBlockReason(for: id))
+    }
+
+    /// The Update (and Try again) button.
+    func update(id: String) {
+        guard let release = latestRelease, updateBlockReason(for: id) == nil, let agent = agents.first(where: { $0.deviceID == id }) else { return }
+        if case .updating = updatePhases[id] { return }
+        updatePhases[id] = .updating(.downloading, target: release.version)
+        arm(id, step: .downloading)
+        agent.update(release)
+    }
+
+    private func arm(_ id: String, step: LabUpdateStep) {
+        updateTimers[id]?.cancel()
+        updateTimers[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(step.patience * 1_000_000_000))
+            if !Task.isCancelled { self?.updateEvent(.timedOut, device: id) }
+        }
+    }
+
+    private func updateEvent(_ event: LabUpdateEvent, device id: String) {
+        let before = updatePhases[id]
+        let after = LabUpdateRules.advance(before, event)
+        guard after != before else { return }
+        updatePhases[id] = after
+        if case let .updating(step, _) = after { arm(id, step: step) } else {
+            updateTimers[id]?.cancel(); updateTimers[id] = nil
+            agents.first { $0.deviceID == id }?.endUpdate()
+        }
     }
 
     /// The row's words for a device: connected, ready or not connected with when it was last seen.
@@ -108,8 +184,11 @@ final class LabDeviceHub: ObservableObject {
 
     private func discoveryChanged(_ results: [LabDiscovery.Found]) {
         found = results.map { LabFoundDevice(id: $0.device.id, name: $0.device.name, endpoint: $0.endpoint) }
-        // Tell each agent where it is now (or that it is gone).
-        for agent in agents { agent.setEndpoint(found.first { $0.id == agent.deviceID }?.endpoint) }
+        // Tell each agent where it is now (or that it is gone); one that has just appeared is asked its version.
+        for agent in agents {
+            agent.setEndpoint(found.first { $0.id == agent.deviceID }?.endpoint)
+            if statuses[agent.deviceID]?.reachable != true { agent.refreshVersion() }
+        }
         refreshStatuses()
     }
 
@@ -117,6 +196,9 @@ final class LabDeviceHub: ObservableObject {
         let env = LabAgentEnvironment(identity: { try LabHostIdentity.loadShared() }, trust: trust)
         let agent = LabRealAgent(deviceID: device.id, name: device.name, env: env)
         agent.onChange = { [weak self] in Task { @MainActor in self?.refreshStatuses() } }
+        let id = device.id
+        // `main.async` keeps the device's messages in order.
+        agent.onUpdate = { [weak self] event in DispatchQueue.main.async { MainActor.assumeIsolated { self?.updateEvent(event, device: id) } } }
         agent.setEndpoint(found.first { $0.id == device.id }?.endpoint)
         return agent
     }
@@ -158,7 +240,8 @@ final class LabDeviceHub: ObservableObject {
         case .success(let result):
             guard trust.save(result.agent) else { return .failed("The Keychain would not keep the device's key, so it was not paired.") }
             let entry = LabPairedDevice(id: result.agent.deviceID, name: result.agent.name, pairedAt: result.agent.pairedAt)
-            if let old = agents.first(where: { $0.deviceID == entry.id }) { old.disconnect(); agents.removeAll { $0.deviceID == entry.id } }
+            if let old = agents.first(where: { $0.deviceID == entry.id }) { old.endUpdate(now: true); old.disconnect(); agents.removeAll { $0.deviceID == entry.id } }
+            updatePhases[entry.id] = nil; updateTimers[entry.id]?.cancel()
             paired = LabDeviceRules.removing(id: entry.id, from: paired) + [entry]
             store.save(paired)
             agents.append(makeAgent(entry))
@@ -170,10 +253,12 @@ final class LabDeviceHub: ObservableObject {
     /// Forgets a device: its fingerprint leaves the trust store, so a connection to it can no longer pass the pin.
     func remove(id: String) {
         if let agent = agents.first(where: { $0.deviceID == id }) {
+            agent.endUpdate(now: true)
             agent.disconnect()
             agents.removeAll { $0.deviceID == id }
             trust.remove(id)
         }
+        updatePhases[id] = nil; updateTimers[id]?.cancel()
         LabThumbnailStore.shared.remove(id)
         paired = LabDeviceRules.removing(id: id, from: paired)
         store.save(paired)

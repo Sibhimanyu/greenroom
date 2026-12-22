@@ -336,6 +336,25 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
 * The host turns the times into take-clock milliseconds and logs one `gaze.calibration` event per dot (R44). The gaze estimate
   itself is made on the host after the take from the camera layer; nothing about it crosses this link.
 
+### 6.11 Update on request
+
+Nothing updates by itself: the host asks, after the person presses **Update**.
+
+```json
+-> {"type":"agent.update","version":"0.2.0",
+    "url":"https://github.com/Sibhimanyu/greenroom/releases/download/lab-agent-v0.2.0/grlab-macos-0.2.0.tar.gz",
+    "sha256":"<64 hex, from the release's .sha256 asset>"}
+<- {"type":"agent.update.progress","step":"downloading"}      then "checking", "installing", "restarting"
+<- {"type":"agent.update.failed","reason":"A session is running on this device. Try again when it ends."}
+```
+
+* Only a paired host reaches the control stream (section 2). `reason` is a sentence for the person.
+* Refused before anything is downloaded: `version` not `x.y.z`; `url` anything but that version's asset exactly; `sha256` not 64 hex; version not newer than the agent's own; a session is running; an update is already running; the agent is not the installed service (`run --loopback`). While an update runs, `session.start` gets `error{code:"updating"}`.
+* The agent downloads with `curl` (https only) into `<state dir>/update/` (root only), checks the SHA-256, unpacks, checks that the packaged `grlab --version` says `grlab <version>`, copies the installed binary and helper app to `.previous` there, writes `pending.json`, places the new files with the installer's own steps, starts the rollback watchdog, then `launchctl kickstart -k` for the helper and itself. The link drops; the host reconnects and reads the new `agent_version` in `hello`.
+* **Rollback.** The watchdog is a one-shot LaunchDaemon (`com.sibhimanyu.greenroom.lab.update`) that runs the *previous* binary (`grlab update-watch`), and runs again at boot if the Mac went down mid-update. The new agent confirms itself after its first `hello` to a host, or after 10 s up, which removes `pending.json`, the previous files and the watchdog. If `pending.json` is still there after 30 s, the watchdog puts the previous files back, restarts both jobs, and the old agent reports `agent.update.failed` right after its next `hello`. A helper app that is broken on its own is not detected.
+* After a reconnect during an update the agent repeats the current `agent.update.progress` after `hello`.
+* An agent from before this message answers `error{code:"unknown_type"}`: it needs the install command once.
+
 ## 7. Safety: a host that goes quiet
 
 When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):

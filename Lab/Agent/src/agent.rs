@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,7 @@ use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcrip
 use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
 use crate::transport::{self, BindSpec};
 use crate::trust::{TrustStore, TrustedPeer};
+use crate::update::{self, UpdateEnv};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const FIRST_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -49,6 +50,8 @@ pub struct AgentConfig {
     /// A control connection that sends nothing for this long is treated as a dead link (a pulled
     /// cable leaves TCP open). Hosts send `clock.ping` every second, so 5 s means missed pings.
     pub link_silence_limit: Duration,
+    /// How this agent replaces itself (`agent.update`); None when it is not the installed service.
+    pub updater: Option<Arc<UpdateEnv>>,
 }
 
 impl AgentConfig {
@@ -63,6 +66,7 @@ impl AgentConfig {
             helper_uid: helper_ipc::current_uid(),
             advertise: false,
             link_silence_limit: DEFAULT_LINK_SILENCE,
+            updater: None,
         }
     }
 }
@@ -117,6 +121,12 @@ struct Shared {
     media: broadcast::Sender<MediaItem>,
     bus: broadcast::Sender<Bus>,
     next_conn: AtomicU64,
+    /// An update is being applied; no session may start. Set only while the `session` lock is held.
+    updating: AtomicBool,
+    /// The step of the running update, repeated to a host that reconnects during it.
+    update_step: Mutex<Option<update::Phase>>,
+    /// Wakes the confirmation of a freshly updated agent: a paired host got our hello.
+    said_hello: Notify,
 }
 
 #[derive(Default)]
@@ -367,6 +377,9 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
         media,
         bus,
         next_conn: AtomicU64::new(1),
+        updating: AtomicBool::new(false),
+        update_step: Mutex::new(None),
+        said_hello: Notify::new(),
     });
 
     // TLS: the handshake admits any host certificate (a host asks for a code with `pair.request` before any window is
@@ -448,6 +461,19 @@ pub async fn start(cfg: AgentConfig) -> Result<RunningAgent> {
                     shared.end_session(EndReason::HostLinkLost);
                 }
             }
+        }));
+    }
+
+    // The first start after an update: confirm once we have greeted a host or stayed up for a while, so that a
+    // version that dies on start is rolled back by the watchdog.
+    if let Some(env) = cfg.updater.clone().filter(|e| e.awaits_confirmation()) {
+        let shared = shared.clone();
+        tasks.push(tokio::spawn(async move {
+            tokio::select! {
+                _ = shared.said_hello.notified() => {}
+                _ = tokio::time::sleep(env.settle) => {}
+            }
+            let _ = tokio::task::spawn_blocking(move || env.confirm()).await;
         }));
     }
 
@@ -777,6 +803,16 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String) -> Result<
         clock_us: shared.clock.now_us(),
     };
     let mut result: Result<()> = send_msg(&mut wr, &hello).await.map_err(Into::into);
+    if result.is_ok() {
+        shared.said_hello.notify_one();
+        // An update in progress, or one that failed (or was rolled back) while nobody was listening.
+        let step = *shared.update_step.lock().unwrap();
+        if let Some(step) = step {
+            result = send_msg(&mut wr, &Message::AgentUpdateProgress { step: step.wire().into() }).await.map_err(Into::into);
+        } else if let Some(reason) = shared.cfg.updater.as_ref().and_then(|e| e.take_failure()) {
+            result = send_msg(&mut wr, &Message::AgentUpdateFailed { reason }).await.map_err(Into::into);
+        }
+    }
     let mut last_rx_ms = shared.now_ms();
     let mut silent = false;
     let mut watchdog = tokio::time::interval(Duration::from_millis(250));
@@ -864,6 +900,7 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
                 vec![Message::error("no_session", "that session is not running", false)]
             }
         }
+        Message::AgentUpdate { version, url, sha256 } => start_update(shared, update::Request { version, url, sha256 }),
         Message::ControlStart { .. } | Message::ControlEnd { .. } | Message::TalkOn {} | Message::TalkOff {} => forward_to_helper(shared, msg),
         // Identify needs the helper's overlay, not a session: it is how the observer finds which laptop is which before one starts.
         Message::Identify { tester_label } => {
@@ -873,6 +910,53 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
         m if m.is_helper_bound() => forward_to_helper(shared, m),
         _ => vec![Message::error("unknown_type", "this message is not accepted from a host", false)],
     }
+}
+
+/// `agent.update`: refuse at once what can be refused, else run the update on its own thread and report each step.
+/// (Only a paired host reaches the control stream.)
+fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
+    log(format!("update to {:?} asked for", req.version));
+    let refuse = |reason: String| {
+        log(format!("update refused: {reason}"));
+        vec![Message::AgentUpdateFailed { reason }]
+    };
+    let env = shared.cfg.updater.clone();
+    if let Err(why) = env.as_ref().map_or_else(|| update::check_release(&req), |e| e.check(&req)) {
+        return refuse(why);
+    }
+    {
+        let session = shared.session.lock().unwrap();
+        if session.is_some() {
+            return refuse("A session is running on this device. Try again when it ends.".into());
+        }
+        if env.is_none() {
+            return refuse("This agent is not installed as a service, so it cannot update itself.".into());
+        }
+        if shared.updating.swap(true, Ordering::SeqCst) {
+            return refuse("An update is already being applied on this device.".into());
+        }
+    }
+    let env = env.expect("checked above");
+    let shared = shared.clone();
+    tokio::task::spawn_blocking(move || {
+        let result = env.apply(
+            &req,
+            &mut |step| {
+                *shared.update_step.lock().unwrap() = Some(step);
+                shared.send_to_host(Message::AgentUpdateProgress { step: step.wire().into() });
+            },
+            &|| Ok(()),
+        );
+        *shared.update_step.lock().unwrap() = None;
+        shared.updating.store(false, Ordering::SeqCst);
+        if let Err(reason) = result {
+            let heard = shared.control.lock().unwrap().as_ref().is_some_and(|c| c.tx.send(Message::AgentUpdateFailed { reason: reason.clone() }).is_ok());
+            if !heard {
+                env.record_failure(&reason);
+            }
+        }
+    });
+    vec![]
 }
 
 fn forward_to_helper(shared: &Arc<Shared>, m: Message) -> Vec<Message> {
@@ -908,6 +992,11 @@ fn start_session(
     if !shared.helper_connected() {
         return vec![Message::error("helper_unavailable", "the session helper is not running on this device", false)];
     }
+    // Held until the session is stored, so an update cannot slip in between.
+    let mut session = shared.session.lock().unwrap();
+    if shared.updating.load(Ordering::SeqCst) {
+        return vec![Message::error("updating", "this device is installing an update", false)];
+    }
     let mut streams = Vec::new();
     if screen {
         streams.push(StreamKind::Screen);
@@ -921,7 +1010,8 @@ fn start_session(
     streams.push(StreamKind::Talk);
 
     shared.watch.lock().unwrap().session_started();
-    *shared.session.lock().unwrap() = Some(Session { id: id.clone(), host_fp, streams: streams.clone() });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone() });
+    drop(session);
     shared.send_to_helper(&shared.start_capture_message(&id, screen, camera, mic, fps, max_dimension));
 
     vec![Message::SessionStarted { session_id: id, streams, t_agent_us: shared.clock.now_us() }]
@@ -1206,6 +1296,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "helper_connected": shared.helper_connected(),
                 "host_connected": shared.control.lock().unwrap().is_some(),
                 "session": shared.session_id(),
+                "updating": shared.updating.load(Ordering::SeqCst),
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,
             }))

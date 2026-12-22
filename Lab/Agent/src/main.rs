@@ -12,6 +12,7 @@ use labagent::config::{self, StateDir, DEFAULT_PORT};
 use labagent::service::{self, InstallOptions};
 use labagent::commands::{CommandRunner, SystemRunner};
 use labagent::transport::BindSpec;
+use labagent::update::UpdateEnv;
 
 #[derive(Parser)]
 #[command(name = "grlab", version, about = "Greenroom Lab tester-device agent")]
@@ -66,6 +67,20 @@ enum Cmd {
     Logs {
         #[arg(short, default_value_t = 100)]
         n: usize,
+    },
+    /// Replace the installed agent with a newer release (the newest by default). Needs sudo.
+    Update {
+        #[arg(long, value_name = "X.Y.Z")]
+        version: Option<String>,
+        /// Print what would be done. Reads GitHub, changes nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Internal: what the rollback watchdog runs after an update.
+    #[command(hide = true)]
+    UpdateWatch {
+        #[arg(long)]
+        console_uid: u32,
     },
     /// Run the agent in this process (what the LaunchDaemon runs).
     Run {
@@ -137,6 +152,50 @@ async fn real_main() -> Result<()> {
             let steps = service::uninstall_plan(console_uid.unwrap_or_else(service::console_uid), *purge);
             run_steps(&steps, *dry_run)
         }
+        Cmd::Update { version, dry_run } => {
+            let env = UpdateEnv::system(service::console_uid());
+            if !*dry_run && !is_root() {
+                bail!("this needs root: run it with sudo (or add --dry-run to see what it would do)");
+            }
+            let req = env.resolve(version.as_deref()).map_err(|e| anyhow!(e))?;
+            if version.is_none() && labagent::update::parse_version(&req.version) <= labagent::update::parse_version(&env.current_version) {
+                println!("grlab {} is up to date (newest release: {}).", env.current_version, req.version);
+                return Ok(());
+            }
+            env.check(&req).map_err(|e| anyhow!(e))?;
+            if *dry_run {
+                for line in env.describe(&req) {
+                    println!("[dry-run] {line}");
+                }
+                return Ok(());
+            }
+            // A service that is not running has no session to protect.
+            let admin = t.admin_socket.clone();
+            let handle = tokio::runtime::Handle::current();
+            let idle = move || -> Result<(), String> {
+                let busy = handle
+                    .block_on(agent::admin_request(&admin, "status", None))
+                    .ok()
+                    .and_then(|r| r.data)
+                    .is_some_and(|d| !d["session"].is_null() || d["updating"].as_bool().unwrap_or(false));
+                if busy { Err("A session or another update is running on this device. Try again when it ends.".into()) } else { Ok(()) }
+            };
+            tokio::task::spawn_blocking(move || {
+                idle()?;
+                env.apply(&req, &mut |step| println!("{} ...", step.wire()), &idle).map(|()| req.version)
+            })
+            .await?
+            .map(|v| println!("Updated to {v}. It confirms itself within {} s, or the old version is put back.", labagent::update::WATCH_WINDOW.as_secs()))
+            .map_err(|e| anyhow!(e))
+        }
+        Cmd::UpdateWatch { console_uid } => {
+            if !is_root() {
+                bail!("this needs root");
+            }
+            let env = UpdateEnv::system(*console_uid);
+            tokio::task::spawn_blocking(move || env.watch()).await?;
+            Ok(())
+        }
         Cmd::Pair => {
             let r = agent::admin_request(&t.admin_socket, "pair.open", None).await?;
             let d = ok_data(r)?;
@@ -185,6 +244,7 @@ async fn real_main() -> Result<()> {
                     helper_uid: console_uid.unwrap_or_else(service::console_uid),
                     advertise: true,
                     link_silence_limit: agent::DEFAULT_LINK_SILENCE,
+                    updater: Some(std::sync::Arc::new(UpdateEnv::system(console_uid.unwrap_or_else(service::console_uid)))),
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);

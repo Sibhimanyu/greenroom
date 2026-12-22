@@ -35,6 +35,9 @@ enum LabAgentMessage: Equatable {
     case pairFailed(reason: String, triesLeft: Int)
     /// The answer to `pair.request`: a code is on the device's screen for `expiresIn` seconds.
     case pairWaiting(expiresIn: Int)
+    /// `agent.update.progress` and `agent.update.failed` (PROTOCOL.md 6.11).
+    case updateProgress(step: String)
+    case updateFailed(reason: String)
     /// `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost` (the helper's `HostMessage`).
     case relayed(HostMessage)
     case unknown(type: String)
@@ -72,6 +75,8 @@ enum LabAgentMessage: Equatable {
         case "pair.paired": return .pairPaired(deviceID: str("device_id") ?? "")
         case "pair.waiting": return .pairWaiting(expiresIn: Int(num(obj, "expires_in_s") ?? 0))
         case "pair.failed": return .pairFailed(reason: str("reason") ?? "", triesLeft: Int(num(obj, "tries_left") ?? 0))
+        case "agent.update.progress": return .updateProgress(step: str("step") ?? "")
+        case "agent.update.failed": return .updateFailed(reason: str("reason") ?? "The update failed.")
         case "control.started", "control.denied", "input.event", "gaze.calibrated", "gaze.skipped", "device.connected", "device.lost":
             guard let host = try? JSONDecoder().decode(HostMessage.self, from: Data(text.utf8)) else { return nil }
             return .relayed(host)
@@ -107,6 +112,11 @@ enum LabWire {
 
     /// Identify (PROTOCOL.md 6.10): the device shows its own name and this label on its screen for 3 seconds. Needs no session.
     static func identify(testerLabel: String) -> String { json(["type": "identify", "tester_label": String(testerLabel.prefix(60))]) }
+
+    /// Asks the device to replace its agent with this release (PROTOCOL.md 6.11).
+    static func agentUpdate(_ release: LabAgentRelease) -> String {
+        json(["type": "agent.update", "version": release.version, "url": release.url, "sha256": release.sha256])
+    }
 
     static func pairConfirm(mac: String) -> String { json(["type": "pair.confirm", "mac": mac]) }
 

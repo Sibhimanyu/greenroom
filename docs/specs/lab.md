@@ -274,6 +274,13 @@ None of this is edited or called in M1. M2 must route around it (a Lab-side wrap
 - Security: the code appears only on the tester's screen; same SPAKE2 and fingerprint confirmation; a window a host asked for belongs to that host; one open window; 10 s cooldown after a window closes; 5 requests per minute per address; every request is logged. Already paired hosts do not need this.
 - Status: built. Tested: Rust loopback tests (request, the code at a fake helper, host pairs with it; `no_display`; rate limit; cancel; another host cannot cancel or guess), the helper's card rules and controller tests, and the Swift end-to-end test (`pair.request`, the code read from the real helper in `--selftest`, wrong code then right code). Not seen: the card on a real display.
 
+### R45. Updating agents on request
+
+- The host learns the newest agent from the GitHub releases of `Sibhimanyu/greenroom` (newest non-draft `lab-agent-v*` with its tarball and `.sha256`), unauthenticated, at most once an hour (at launch and when Devices opens), cached in Lab's defaults, silent offline (`LabReleaseCheck`, `LabUpdateRules`). It learns each device's version from `hello` (a short link of its own when Devices opens).
+- Updates are **only on request** (owner decision): Update on the Devices tile or its ⋯ menu, never automatic. Never while the device is part of an open session, whether or not a take runs; the control room tile shows the line with the button faded and saying why.
+- `agent.update` and its safety checks and rollback: PROTOCOL.md 6.11. Terminal: `sudo grlab update [--version X.Y.Z] [--dry-run]`.
+- Status: built. Tested: version and release rules, tile states, the release cache; agent refusals, the swap, confirm and rollback in a temp install root with `launchctl` stubbed; a refusal from a real agent over the real connection. Not done: an update as root on a real Mac.
+
 ## Later
 
 - **Better gaze**: if the webcam estimate (R44) is not accurate enough for the questions the lab asks, a hardware eye tracker (Tobii or similar) on the tester device, writing the same `gaze.json`; or a longer calibration (more dots, a re-check at the end of the take to measure drift), and per-tester models kept between takes.

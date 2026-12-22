@@ -658,7 +658,7 @@ function makeLibrary({ hostUpdateRequired = async () => false, deliver = null, m
         if (method === 'POST') { const g = await writeGate(me, headers); if (g) return g; }
         return await sec.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, query, store, now });
       }
-      if (parts[1] === 'renders') return packages ? await packages.renders(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
+      if (parts[1] === 'renders') return packages ? await packages.renders(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, query, now }) : err(404, 'not found');
       if (parts[1] === 'play' && parts.length === 2) return method === 'POST' && packages ? await packages.play({ lib, me, row, grant, body: body || {}, headers, req, now }) : err(405, 'method not allowed');
       if (parts[1] === 'package') return packages ? await packages.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');
       if (parts[1] === 'youtube') return publisher ? await publisher.handle(method, parts.slice(2), { lib, me, row, grant, body: body || {}, headers, req, now }) : err(404, 'not found');

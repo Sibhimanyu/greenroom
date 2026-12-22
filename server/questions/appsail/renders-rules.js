@@ -30,7 +30,21 @@ function parseCreate(b) {
   if (timeMap) out.timeMap = timeMap;
   const versionId = clean(b.versionId, 64);
   if (versionId) out.versionId = versionId;
+  const auto = parseAuto(b);
+  if (auto) out.auto = auto;
   return out;
+}
+// The mark on a video the Mac made by itself from a saved edit (SV8): which take it is. Anything odd is no mark (the render is still sent).
+function parseAuto(b) {
+  const takeFile = clean(b && b.takeFile, 120), takeNo = Math.floor(num(b && b.takeNo));
+  return b && b.auto === true && takeFile && !/[\/\\]/.test(takeFile) && takeNo >= 1 && takeNo < 1000 ? { takeFile, takeNo } : null;
+}
+// SV8: which rows the automatic video `made` replaces. The same person's older automatic videos of the same take; never one sent by hand,
+// never another person's, never the one the session has pinned.
+function superseded(rows, made, play, now) {
+  if (!P.isAutoRender(made)) return [];
+  return (rows || []).filter((r) => String(r.id) !== String(made.id) && P.isAutoRender(r) && String(r.by_id) === String(made.by_id)
+    && String(r.take_file) === String(made.take_file) && ['ready', 'failed'].includes(derive(r, now)) && num(r.made) < num(made.made) && sourceOf(r) !== play);
 }
 // What follows what. {ok, patch} | {ok:false}. Only an uploading row moves; a ready one answers commit again with itself (the Mac may repeat).
 function apply(row, event, now, data = {}) {
@@ -49,7 +63,7 @@ const mapOf = (row) => TM.fromColumn(row && row.timemap);
 // The public view of a row. `meId`: the caller's user id (mine). No email, no file id.
 function view(row, now, meId) {
   const state = derive(row, now);
-  return { id: String(row.id), name: row.name || '', size: num(row.size), lengthSeconds: num(row.length_s), by: row.by_name || row.by_email || '', at: num(row.made), state, percent: state === 'ready' ? 100 : percentOf(row), mine: String(row.by_id) === String(meId), source: sourceOf(row), ...(mapOf(row) ? { timeMap: mapOf(row) } : {}), ...(row.version_id ? { versionId: String(row.version_id) } : {}) };
+  return { id: String(row.id), name: row.name || '', size: num(row.size), lengthSeconds: num(row.length_s), by: row.by_name || row.by_email || '', at: num(row.made), state, percent: state === 'ready' ? 100 : percentOf(row), mine: String(row.by_id) === String(meId), source: sourceOf(row), ...(mapOf(row) ? { timeMap: mapOf(row) } : {}), ...(row.version_id ? { versionId: String(row.version_id) } : {}), ...(P.isAutoRender(row) ? { auto: true, takeNo: Number(row.take_no) } : {}) };
 }
 // Who sees a row in a list: everyone sees ready ones; the uploader and the owner also see the ones still going or failed; a canceled one nobody does.
 function visible(row, now, { meId, isOwner }) {
@@ -64,4 +78,4 @@ const latestReady = (rows, now) => {
   return r ? sourceOf(r) : '';
 };
 
-module.exports = { STALE_MS, MAX_BYTES, STATES, sourceOf, derive, parseCreate, apply, percentOf, mapOf, view, visible, latestReady };
+module.exports = { STALE_MS, MAX_BYTES, STATES, sourceOf, derive, parseCreate, parseAuto, superseded, apply, percentOf, mapOf, view, visible, latestReady };

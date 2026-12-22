@@ -416,6 +416,9 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       return TM.clean(await downloadText(t, side.id));
     } catch (_) { return null; }
   }
+  // The take numbers of a session: what the ledger knows, else what the package's own videos say.
+  const takeNosOf = (ledger, files) => (ledger.length ? ledger.map((t) => t.no) : R.takeVideos(files).map((t) => t.takeNo));
+  const ledgerOf = async (req, row) => { if (!takesFor) return []; try { return await takesFor(req, row); } catch (_) { return []; } };
   async function preview({ lib, me, row, grant, req, now, query = {} }) {
     const pkg = await copiesOf(lib).live(row.id);
     if (!pkg) return err(404, 'There is no cloud copy to play.', 'no_package');
@@ -427,11 +430,14 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const rd = await reader(lib, row, { me, grant }, req);
     const files = await tree(rd.t, pkg.folder_id);
     const renders = await rendersOf(lib, row, now);
-    let pick = asked ? R.resolveSource(asked, files, renders) : R.pickPlay({ files, renders, play: row.play || '' });
+    const ledgerTakes = await ledgerOf(req, row);
+    let pick = asked ? R.resolveSource(asked, files, renders) : R.pickPlay({ files, renders, play: row.play || '', takeNos: takeNosOf(ledgerTakes, files) });
     // LT17: a recording is chosen by its take number, never by size. `take` names it (default: take 1).
     const wantTake = /^[0-9]{1,3}$/.test(String(query.take)) ? Number(query.take) : 0;
-    let takeNo = 1, tv = [], ledgerTakes = [];
-    if (takesFor) { try { ledgerTakes = await takesFor(req, row); } catch (_) { ledgerTakes = []; } }
+    let takeNo = 1, tv = [];
+    // SV9: a take that has an automatic video plays that one; the other takes keep theirs.
+    const edited = !asked && wantTake ? R.pickTakePlay({ files, renders, play: row.play || '', takeNo: wantTake }) : null;
+    if (edited) { pick = edited; takeNo = wantTake; }
     if ((!asked && (!pick || pick.kind === 'recording' || wantTake)) || (asked && pick && pick.kind === 'recording')) {
       let meta = null;
       const sj = (files || []).find((f) => f && f.path === 'session.json' && num(f.size) < 200000);
@@ -441,8 +447,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       const want = wantTake || (tv.length ? tv[0].takeNo : 1);
       const hit = tv.find((x) => x.takeNo === want);
       const takes = lists.map((no) => ({ no, inCloud: tv.some((x) => x.takeNo === no) }));
-      if (wantTake && !asked && !hit) return { status: 404, body: { error: 'Recording ' + wantTake + ' is only on the host\'s Mac.', code: 'no_take_video', takes } };
-      if (hit && (!pick || pick.kind === 'recording' || wantTake)) { pick = { file: hit.file, kind: 'recording', source: 'recording' }; takeNo = hit.takeNo; }
+      if (wantTake && !asked && !hit && !edited) return { status: 404, body: { error: 'Recording ' + wantTake + ' is only on the host\'s Mac.', code: 'no_take_video', takes } };
+      if (!edited && hit && (!pick || pick.kind === 'recording' || wantTake)) { pick = { file: hit.file, kind: 'recording', source: 'recording' }; takeNo = hit.takeNo; }
       else if (pick && pick.kind === 'recording' && tv.length) { /* no number found: the picked file stays */ }
       pick = pick && { ...pick, takes };
     }
@@ -457,7 +463,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
     const tl = (ledgerTakes.find((x) => x.no === takeNo) || {}).lengthMs || null;
     const timeMap = await mapOfPick(rd.t, files, pick, pkg, takeNo, tl);
     return out(200, {
-      ...(pick.kind === 'recording' ? { takeNo, takes: pick.takes || [{ no: 1, inCloud: true }] } : {}),
+      ...(pick.kind === 'recording' || edited ? { takeNo, takes: pick.takes || [{ no: 1, inCloud: true }] } : {}),
       kind: pick.kind, source: pick.source, name: pick.file.path.split('/').pop(), type, size: pick.file.size, timeMap,
       url: previewUrl(row.id, ticket), ...(poster ? { poster: previewUrl(row.id, R.signPreview({ ...claims, f: poster.id, k: 'p' }, env, now)) } : {}),
       expiresAt: now + R.PREVIEW_TTL_MS, maybeUnplayable: /quicktime/.test(type),
@@ -722,7 +728,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
   };
   const sectionClips = makeSectionClips({ ops: clipOps, copiesOf, writeGate, clock });
   // GET .../renders: the list, what is playing, and which sources exist (WorkDrive is asked, with the reader's token; failing that, the list alone).
-  async function rendersGet({ lib, me, row, grant, req, now }) {
+  async function rendersGet({ lib, me, row, grant, req, now, query = {} }) {
     if (grant.scoped && grant.scope.video === 'part') return out(200, { renders: [], play: '' });   // SC15
     const list = await renders.views({ lib, me, row, grant, now });
     const body = { renders: list, play: row.play || '' };
@@ -731,7 +737,8 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       if (pkg) {
         const files = await tree((await reader(lib, row, { me, grant }, req)).t, pkg.folder_id);
         const rows = await rendersOf(lib, row, now);
-        const pick = R.pickPlay({ files, renders: rows, play: row.play || '' });
+        const nos = takeNosOf(await ledgerOf(req, row), files), want = nos.length > 1 && /^[0-9]{1,3}$/.test(String(query.take)) ? Number(query.take) : 0;
+        const pick = want ? R.pickTakePlay({ files, renders: rows, play: row.play || '', takeNo: want }) || { source: 'recording' } : R.pickPlay({ files, renders: rows, play: row.play || '', takeNos: nos });
         body.default = pick ? pick.source : '';
         body.sources = { export: !!R.resolveSource('export', files, rows), recording: !!R.resolveSource('recording', files, rows) };
       }
@@ -844,7 +851,7 @@ function makePackages({ libFor, workdrive, grants = null, auth = null, sectionsF
       const legacy = R.pickPreview(files);
       let pick;
       if (source === undefined) pick = legacy && { file: legacy.file, kind: legacy.kind, source: legacy.kind };
-      else if (source === '') pick = R.pickPlay({ files, renders: await rendersOf(lib, row, now), play: row.play || '' });
+      else if (source === '') pick = R.pickPlay({ files, renders: await rendersOf(lib, row, now), play: row.play || '', takeNos: takeNosOf(await ledgerOf(req, row), files) });
       else pick = R.resolveSource(source, files, await rendersOf(lib, row, now));
       if (!pick) return { error: source ? err(404, 'That video is not in this cloud copy any more.', 'no_source') : err(404, 'This cloud copy has no video to upload.', 'no_video') };
       return { file: pick.file, kind: pick.kind, source: pick.source, as: rd.as, legacySame: !!legacy && legacy.file.id === pick.file.id, type: R.videoType(pick.file.path), url: `${rd.t.download}/v1/workdrive/download/${pick.file.id}`, authorization: 'Zoho-oauthtoken ' + rd.t.accessToken };

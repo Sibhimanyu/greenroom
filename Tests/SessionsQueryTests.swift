@@ -110,6 +110,15 @@ final class SessionsTimelineTests: XCTestCase {
         XCTAssertFalse(SessionChips.chips(for: card).contains { $0.id == "deletedCloud" })
     }
 
+    func testNothingToWatchOnlyWhenTheFolderWasReadAndHasNoVideo() {
+        var c = SessionCardModel(id: "a", title: "A", kind: .classSession, date: Date(), duration: nil, isUploaded: false, isAnalysed: false)
+        XCTAssertFalse(c.nothingToWatch, "not read yet")
+        c.folderRead = true
+        XCTAssertTrue(c.nothingToWatch)
+        c.hasVideo = true
+        XCTAssertFalse(c.nothingToWatch)
+    }
+
     func testChipsSayWhatIsLeft() {
         var c = SessionCardModel(id: "a", title: "A", kind: .classSession, date: Date(), duration: 60,
                                  isUploaded: false, isAnalysed: false)

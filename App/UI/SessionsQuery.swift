@@ -89,6 +89,8 @@ struct SessionCardModel: Identifiable, Hashable {
     var hasVideo = false
     /// The folder was read (`hasVideo` is a finding, not the default).
     var folderRead = false
+    /// A session on this Mac with no recording: it opens to its feedback and questions.
+    var nothingToWatch: Bool { !isRemote && folderRead && !hasVideo }
     /// Clips plus notes: the marks drawn on the session's timeline.
     var momentCount = 0
     /// "unlisted", "public"... of the last upload, when there is one.
@@ -147,7 +149,7 @@ enum SessionChips {
         let c = card.cloud
         if card.deletedFromCloud { out.append(.init(id: "deletedCloud", text: "Deleted from the cloud · still on this Mac", symbol: nil, tone: .plain)) }
         // A folder on this Mac with no video: no cloud copy is made of it, so no "In the cloud" either.
-        if !card.isRemote, card.folderRead, !card.hasVideo, !c.isLive, c.uploading == nil {
+        if card.nothingToWatch, !c.isLive, c.uploading == nil {
             out.append(.init(id: "cloud", text: "No recording", symbol: "text.bubble", tone: .plain))
             return out
         }

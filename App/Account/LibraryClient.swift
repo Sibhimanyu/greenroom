@@ -132,15 +132,17 @@ final class LibraryClient: ObservableObject {
         return false
     }
 
-    /// "Add to your account": a session on this Mac that has no row (made signed out, or a plain recording with no room) gets one now. One try; the person
-    /// can press it again. Returns whether it is in the account.
+    /// "Show on the web": a session on this Mac that has no row (made signed out, or deleted from the cloud) gets one now. One try; the person
+    /// can press it again. Returns the row's id once the account lists it.
     @discardableResult
-    func addLocal(_ s: AccountRules.LocalSession) async -> Bool {
-        guard isSignedIn(), let body = AccountRules.addLocalBody(key: s.id, title: s.title, started: s.started, ended: s.ended) else { return false }
-        switch await service.call("/api/library/sessions", method: "POST", json: body) {
-        case .ok: saveProblem = nil; await refresh(); return true
-        default: saveProblem = "That session was not added to your account."; return false
+    func addLocal(_ s: AccountRules.LocalSession) async -> String? {
+        guard isSignedIn(), let body = AccountRules.addLocalBody(key: s.id, title: s.title, started: s.started, ended: s.ended, mode: s.mode) else { return nil }
+        if case .ok(let data) = await service.call("/api/library/sessions", method: "POST", json: body), let id = SessionLibraryRules.decodeSaved(data)?.id {
+            await refresh()
+            if rows.contains(where: { $0.id == id }) { saveProblem = nil; return id }
         }
+        saveProblem = "That session was not added to your account."
+        return nil
     }
 
     /// End session on a signed-in Mac: the record goes to the account. One retry; a failure leaves a sentence for Settings.

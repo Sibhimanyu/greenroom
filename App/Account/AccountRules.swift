@@ -165,24 +165,26 @@ enum AccountRules {
     }
 
     /// A session on this Mac that has no room (a plain recording, or one made signed out), added to the account afterwards: no code, the Mac's own key.
-    static func addLocalBody(key: String, title: String, started: Date, ended: Date?) -> Data? {
+    static func addLocalBody(key: String, title: String, started: Date, ended: Date?, mode: SessionLibraryRules.Mode? = nil) -> Data? {
         var o: [String: Any] = ["key": key, "title": String(title.prefix(80)), "started": Int(started.timeIntervalSince1970 * 1000)]
         if let ended, ended > started { o["ended"] = Int(ended.timeIntervalSince1970 * 1000) }
+        if let mode { o["mode"] = mode.rawValue }   // else the service calls a session with no room a Record session
         return try? JSONSerialization.data(withJSONObject: o)
     }
 
-    /// A session folder on this Mac, as far as "Add to your account" needs it. `id` is the Mac's own key for it (`CarrierRules.packageKey`).
+    /// A session folder on this Mac, as far as "Show on the web" needs it. `id` is the Mac's own key for it (`CarrierRules.packageKey`).
     struct LocalSession: Equatable, Identifiable {
         var id: String
         var title: String
         var started: Date
         var ended: Date?
+        var mode: SessionLibraryRules.Mode?
     }
 
     /// Slack around a library row's span when deciding a local recording belongs to it (the room opens a little before the first take).
     static let spanSlack: TimeInterval = 10 * 60
 
-    /// Which local sessions the account does not have yet, so the Sessions page can offer "Add to your account" (opt-in, one by one). A session is in the
+    /// Which local sessions the account does not have yet, so the Sessions page can offer "Show on the web" (opt-in, one by one). A session is in the
     /// account when one of MY rows carries its key (an added one, or a cloud copy of it) or when it was recorded inside the time span of one of my rows
     /// (a Stage session saved from its start: its takes sit inside the room's visit). Rows still open run to `now`.
     static func sessionsToAdd(_ local: [LocalSession], rows: [Row], now: Date = Date()) -> [LocalSession] {

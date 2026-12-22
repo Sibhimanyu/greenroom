@@ -107,17 +107,21 @@ final class LibraryClientTests: XCTestCase {
     }
 
     func testAddLocalSendsTheKeyWithNoHostKeyAndSaysSoWhenItFails() async {
-        let t = FakeServiceTransport(); t.script = [.reply(200, #"{"id":"s7"}"#), .reply(200, list), .reply(403, "x")]
+        let t = FakeServiceTransport(); t.script = [.reply(200, #"{"id":"s7"}"#), .reply(200, #"{"sessions":[{"id":"s7","title":"Rehearsal","mine":true}]}"#), .reply(403, "x"),
+                                                     .reply(200, #"{"id":"gone"}"#), .reply(200, list)]
         let c = make(t)
-        let s = AccountRules.LocalSession(id: "2026-12-19-rehearsal", title: "Rehearsal", started: Date(timeIntervalSince1970: 1_700_000_000), ended: Date(timeIntervalSince1970: 1_700_000_600))
-        let ok = await c.addLocal(s)
-        XCTAssertTrue(ok)
+        let s = AccountRules.LocalSession(id: "2026-12-19-rehearsal", title: "Rehearsal", started: Date(timeIntervalSince1970: 1_700_000_000), ended: Date(timeIntervalSince1970: 1_700_000_600), mode: .stage)
+        let id = await c.addLocal(s)
+        XCTAssertEqual(id, "s7")
         XCTAssertNil(t.requests[0].value(forHTTPHeaderField: "X-Host-Key"))
         let body = (try? JSONSerialization.jsonObject(with: t.requests[0].httpBody ?? Data())) as? [String: Any]
         XCTAssertEqual(body?["key"] as? String, "2026-12-19-rehearsal")
         XCTAssertNil(body?["code"])
+        XCTAssertEqual(body?["mode"] as? String, "stage", "a Stage session is not listed as a Recording")
         let again = await c.addLocal(s)
-        XCTAssertFalse(again)
+        XCTAssertNil(again)
         XCTAssertEqual(c.saveProblem, "That session was not added to your account.")
+        let unlisted = await c.addLocal(s)
+        XCTAssertNil(unlisted, "taken, but the account does not list it (a deleted row): not said to be there")
     }
 }

@@ -292,6 +292,15 @@ pub enum Message {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         modifiers: Vec<String>,
     },
+
+    // ---- experimental gaze calibration (PROTOCOL.md 6.9) ----
+    /// Host to agent to helper: show these dots one at a time on the tester's screen, `dwell_ms` each.
+    #[serde(rename = "gaze.calibrate")]
+    GazeCalibrate { calibration_id: String, points: Vec<Point>, dwell_ms: u32 },
+    /// Helper to agent to host: the dots it showed with their times on the agent clock, and whether it got through them all.
+    #[serde(rename = "gaze.calibrated")]
+    GazeCalibrated { calibration_id: String, dots: Vec<GazeDot>, completed: bool },
+
     #[serde(rename = "device.connected")]
     DeviceConnected {
         /// `screen`, `camera`, `mic`, `speaker`, `helper`.
@@ -338,6 +347,7 @@ impl Message {
                 | Message::ControlMove { .. }
                 | Message::ControlScroll { .. }
                 | Message::ControlKey { .. }
+                | Message::GazeCalibrate { .. }
         )
     }
 
@@ -370,10 +380,32 @@ impl Message {
             }
             Message::SessionStart { session_id, .. } | Message::SessionStop { session_id } => id(session_id),
             Message::ControlStart { control_id } => id(control_id),
+            Message::GazeCalibrate { calibration_id, points, dwell_ms } => {
+                id(calibration_id)?;
+                if points.is_empty() || points.len() > GAZE_MAX_POINTS {
+                    return Err(format!("a calibration has 1 to {GAZE_MAX_POINTS} points"));
+                }
+                if !GAZE_DWELL_MS.contains(dwell_ms) {
+                    return Err("dwell_ms must be 500 to 5000".into());
+                }
+                pts(points)
+            }
             _ => Ok(()),
         }
     }
 }
+
+/// One calibration dot as the helper showed it: `start` and `end` are agent-clock microseconds.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct GazeDot {
+    pub x: f64,
+    pub y: f64,
+    pub start: u64,
+    pub end: u64,
+}
+
+pub const GAZE_MAX_POINTS: usize = 25;
+pub const GAZE_DWELL_MS: std::ops::RangeInclusive<u32> = 500..=5000;
 
 pub fn is_hex_colour(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
@@ -441,6 +473,26 @@ mod tests {
         let ok = Message::MarkPoints { id: "a".into(), points: vec![Point { x: 1.0, y: 0.0 }] };
         assert!(ok.validate().is_ok());
         assert!(Message::ControlMove { x: -0.1, y: 0.5 }.validate().is_err());
+    }
+
+    #[test]
+    fn gaze_calibration_roundtrips_and_validates() {
+        let m = Message::GazeCalibrate { calibration_id: "g1".into(), points: vec![Point { x: 0.1, y: 0.1 }, Point { x: 0.5, y: 0.5 }], dwell_ms: 1500 };
+        let v: serde_json::Value = serde_json::from_str(&m.to_json()).unwrap();
+        assert_eq!(v["type"], "gaze.calibrate");
+        assert_eq!(v["dwell_ms"], 1500);
+        assert_eq!(Message::from_json(&m.to_json()).unwrap(), m);
+        assert!(m.is_helper_bound());
+        assert!(m.validate().is_ok());
+        let none = Message::GazeCalibrate { calibration_id: "g".into(), points: vec![], dwell_ms: 1500 };
+        assert!(none.validate().is_err());
+        let fast = Message::GazeCalibrate { calibration_id: "g".into(), points: vec![Point { x: 0.0, y: 0.0 }], dwell_ms: 50 };
+        assert!(fast.validate().is_err());
+        let off = Message::GazeCalibrate { calibration_id: "g".into(), points: vec![Point { x: 1.5, y: 0.0 }], dwell_ms: 1500 };
+        assert!(off.validate().is_err());
+        let done = Message::GazeCalibrated { calibration_id: "g1".into(), dots: vec![GazeDot { x: 0.1, y: 0.1, start: 5, end: 9 }], completed: true };
+        assert_eq!(Message::from_json(&done.to_json()).unwrap(), done);
+        assert!(!done.is_helper_bound(), "a host must not be able to send the helper's answer");
     }
 
     #[test]

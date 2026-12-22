@@ -32,6 +32,9 @@ protocol OverlayPresenting: AnyObject {
     /// when no session is running, and the panel stays up for as long as either needs it.
     func showPairing(_ card: PairingCard)
     func hidePairing()
+    /// Draws one calibration dot (R44) until the next call; nil takes it down. Like marks and the card it is part of the overlay,
+    /// so it is never in the screen capture.
+    func showGaze(_ dot: GazeDisplay?)
     /// The overlay's CGWindowID (0 when it has none).
     var windowID: UInt32 { get }
 }

@@ -56,6 +56,11 @@ struct ControlRoomView: View {
             Button { model.stop() } label: { Label("Stop", systemImage: "stop.fill") }
                 .unavailable(because: controls.canStop ? nil : "There is no take to stop.")
 
+            Toggle(isOn: $model.autoCalibrateGaze) {
+                HStack(spacing: 5) { Text("Calibrate gaze at start"); ExperimentalTag() }
+            }
+            .toggleStyle(.checkbox).font(.system(size: 12))
+            .help("Experimental. Shows nine dots on each device's screen as a take starts, so the tester's webcam can later be turned into a gaze heatmap. Needs a camera and decent light on the face.")
             clock
             taskMenu
             talkAll

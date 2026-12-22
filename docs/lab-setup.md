@@ -73,7 +73,7 @@ The helper needs these. The first three prompt on first use; Screen Recording an
 | Permission | Needed for | Without it |
 |---|---|---|
 | Screen & System Audio Recording | the tester's screen | no screen picture; the tile says why |
-| Camera | the tester's face | no camera picture |
+| Camera | the tester's face (and, with the experimental gaze heatmap, where they look) | no camera picture, no gaze heatmap |
 | Microphone | the tester's voice | no tester audio |
 | Input Monitoring | the tester's clicks and keys in the event log | no `input.event`s |
 | Accessibility | take control (injecting the observer's mouse and keys) | take control is refused with a sentence |
@@ -114,3 +114,7 @@ New session > pick the paired devices > start. Then per tile: marks, talk, take 
 - The control-room UI by eye (the app was never launched for this work): the take-control capture view, the tile banner, the Pair sheet with a real device.
 - Windows and Linux agents (not written).
 - MDM/PPPC deployment of the helper.
+
+## Experimental: gaze heatmap
+
+The gaze heatmap (docs/specs/lab.md R44) is made from the tester's laptop camera and is only as good as that picture. Tell testers before a calibrated take: keep the laptop camera unobstructed (no sticker or cover, lid at a normal angle), sit with the face lit from the front (a window or lamp behind the screen leaves a silhouette), keep the head fairly still, and look at each dot until it moves. The calibration shows nine dots for about 14 seconds when the observer presses Calibrate gaze on the tile, or as Record is pressed if "Calibrate gaze at start" is on. Glasses with glare and a second monitor off to the side both make it worse. Expect a few centimetres of error at best.

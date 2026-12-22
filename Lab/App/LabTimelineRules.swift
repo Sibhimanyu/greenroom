@@ -22,8 +22,16 @@ enum LabTimelineRules {
     /// Strokes show once, when they end; `mark.begin` is the log's, not the person's.
     static func items(events: [LabEvent], notes: [ScreenroomNote], deviceNames: [String: String]) -> [LabTimelineItem] {
         var out: [LabTimelineItem] = []
+        var lastGazeEnd: [String: Int] = [:]
         for e in events {
             if e.kind == .markBegin || e.kind == .note { continue }
+            if e.kind == .gazeCalibration {
+                // Nine dots are one calibration: one line, where the first dot came up.
+                let key = e.device ?? ""
+                let previous = lastGazeEnd[key]
+                lastGazeEnd[key] = e.payload.endMs ?? e.t
+                if let previous, e.t - previous < 3000 { continue }
+            }
             out.append(LabTimelineItem(id: e.id, ms: e.t, symbol: symbol(for: e.kind),
                                        text: describe(e, deviceNames: deviceNames), device: e.device, isNote: false))
         }
@@ -46,6 +54,7 @@ enum LabTimelineRules {
         case .taskStart, .taskEnd: return "checklist"
         case .note: return "note.text"
         case .deviceConnected, .deviceLost: return "display"
+        case .gazeCalibration: return "scope"
         }
     }
 
@@ -75,6 +84,7 @@ enum LabTimelineRules {
         case .note: return "Note"
         case .deviceConnected: return "\(who) connected"
         case .deviceLost: return "\(who) lost" + (e.payload.reason.map { " (\($0))" } ?? "")
+        case .gazeCalibration: return "Gaze calibration on \(who) (experimental)"
         }
     }
 

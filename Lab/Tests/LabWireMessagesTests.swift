@@ -80,6 +80,15 @@ final class LabWireMessagesTests: XCTestCase {
         }
     }
 
+    func testGazeMessagesAndMovesAreReadAndWritten() throws {
+        let calibrate = HostMessage.gazeCalibrate(calibrationID: "g1", points: [UnitPoint(x: 0.1, y: 0.1)], dwellMs: 1500)
+        XCTAssertEqual(try object(LabWire.host(calibrate)), ["type": "gaze.calibrate", "calibration_id": "g1", "points": [["x": 0.1, "y": 0.1]], "dwell_ms": 1500] as NSDictionary)
+        guard case .relayed(.gazeCalibrated("g1", let dots, true)) = LabAgentMessage.parse(#"{"type":"gaze.calibrated","calibration_id":"g1","dots":[{"x":0.1,"y":0.2,"start":5,"end":9}],"completed":true}"#) else { return XCTFail() }
+        XCTAssertEqual(dots, [HostGazeDot(x: 0.1, y: 0.2, start: 5, end: 9)])
+        guard case .relayed(.inputEvent(_, .move, let x?, let y?, _, _, _, _)) = LabAgentMessage.parse(#"{"type":"input.event","t":10,"kind":"move","x":0.3,"y":0.4}"#) else { return XCTFail() }
+        XCTAssertEqual(x, 0.3); XCTAssertEqual(y, 0.4)
+    }
+
     // MARK: Agent to host
 
     func testHello() throws {

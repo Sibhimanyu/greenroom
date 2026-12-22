@@ -34,6 +34,9 @@ final class HelperControllerTests: XCTestCase {
         private var _hides = 0
         func showPairing(_ card: PairingCard) { lock.lock(); _cards.append(card); lock.unlock() }
         func hidePairing() { lock.lock(); _hides += 1; lock.unlock() }
+        private var _gaze: [GazeDisplay?] = []
+        func showGaze(_ dot: GazeDisplay?) { lock.lock(); _gaze.append(dot); lock.unlock() }
+        var gaze: [GazeDisplay?] { lock.lock(); defer { lock.unlock() }; return _gaze }
         var cards: [PairingCard] { lock.lock(); defer { lock.unlock() }; return _cards }
         var pairingHides: Int { lock.lock(); defer { lock.unlock() }; return _hides }
         var lastBoard: MarkBoard? { lock.lock(); defer { lock.unlock() }; return boards.last }
@@ -155,6 +158,41 @@ final class HelperControllerTests: XCTestCase {
         send(c, .forward(.markClear))
         wait("clear") { p.overlay.lastBoard?.marks.isEmpty == true }
         send(c, .captureStop)
+    }
+
+    func testGazeCalibrationShowsEachDotAndReportsWhenOnTheAgentClock() throws {
+        let (c, p, out) = make()
+        send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 5_000_000))
+        send(c, .forward(.gazeCalibrate(calibrationID: "g1", points: [UnitPoint(x: 0.1, y: 0.1), UnitPoint(x: 0.9, y: 0.9)], dwellMs: 500)))
+        wait("the answer", timeout: 6) { out.texts().contains { if case .relay(.gazeCalibrated) = $0 { return true } else { return false } } }
+        var answer: (id: String, dots: [HostGazeDot], completed: Bool)?
+        for case .relay(.gazeCalibrated(let id, let dots, let completed)) in out.texts() { answer = (id, dots, completed) }
+        let a = try XCTUnwrap(answer)
+        XCTAssertEqual(a.id, "g1")
+        XCTAssertTrue(a.completed)
+        XCTAssertEqual(a.dots.map(\.x), [0.1, 0.9])
+        XCTAssertGreaterThanOrEqual(a.dots[0].end - a.dots[0].start, 450_000, "each dot was up about its dwell")
+        XCTAssertLessThan(a.dots[0].end - a.dots[0].start, 700_000)
+        XCTAssertEqual(a.dots[0].end, a.dots[1].start, "dots run back to back")
+        XCTAssertGreaterThan(a.dots[0].start, 5_000_000, "on the agent clock the service anchored")
+        XCTAssertNil(p.overlay.gaze.last ?? nil, "the dot is taken down at the end")
+        XCTAssertTrue(p.overlay.gaze.contains { $0?.leadIn == true })
+        send(c, .captureStop)
+    }
+
+    func testGazeCalibrationWithoutASessionAnswersAtOnceNotCompleted() {
+        let (c, _, out) = make()
+        send(c, .forward(.gazeCalibrate(calibrationID: "g9", points: [UnitPoint(x: 0.5, y: 0.5)], dwellMs: 1500)))
+        wait("the answer") { out.texts().contains { if case .relay(.gazeCalibrated("g9", let d, false)) = $0 { return d.isEmpty } else { return false } } }
+    }
+
+    func testStoppingCaptureCutsACalibrationShort() {
+        let (c, _, out) = make()
+        send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
+        send(c, .forward(.gazeCalibrate(calibrationID: "g2", points: [UnitPoint(x: 0.5, y: 0.5), UnitPoint(x: 0.2, y: 0.2)], dwellMs: 5000)))
+        Thread.sleep(forTimeInterval: 1.3)     // past the lead-in, inside the first dot
+        send(c, .captureStop)
+        wait("the cut answer") { out.texts().contains { if case .relay(.gazeCalibrated("g2", let dots, false)) = $0 { return dots.count == 1 } else { return false } } }
     }
 
     func testTakeControlOnlyActsBetweenStartAndEnd() {

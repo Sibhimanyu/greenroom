@@ -54,6 +54,14 @@ struct UnitPoint: Codable, Equatable {
     var y: Double
 }
 
+/// One calibration dot the helper showed: where, and when it came up and went, on the agent clock (microseconds).
+struct HostGazeDot: Codable, Equatable {
+    var x: Double
+    var y: Double
+    var start: UInt64
+    var end: UInt64
+}
+
 enum HostTool: String, Codable { case pointer, pen, highlighter, arrow, eraser }
 enum HostMouseButton: String, Codable { case left, right, middle }
 enum HostButtonAction: String, Codable { case down, up, click }
@@ -79,6 +87,10 @@ enum HostMessage: Equatable {
     case inputEvent(t: UInt64, kind: HostInputKind, x: Double?, y: Double?, button: HostMouseButton?, key: String?, down: Bool?, modifiers: [String])
     case deviceConnected(device: String, detail: String?)
     case deviceLost(device: String, reason: String)
+    /// Experimental gaze calibration (PROTOCOL.md 6.9): show `points` one at a time, `dwellMs` each.
+    case gazeCalibrate(calibrationID: String, points: [UnitPoint], dwellMs: Int)
+    /// The helper's answer: the dots it showed, and whether it got through all of them.
+    case gazeCalibrated(calibrationID: String, dots: [HostGazeDot], completed: Bool)
     case other(type: String)
 }
 
@@ -131,6 +143,12 @@ extension HostMessage: Codable {
         case "device.connected":
             self = .deviceConnected(device: try c.decode(String.self, forKey: key("device")), detail: try c.decodeIfPresent(String.self, forKey: key("detail")))
         case "device.lost": self = .deviceLost(device: try c.decode(String.self, forKey: key("device")), reason: try c.decode(String.self, forKey: key("reason")))
+        case "gaze.calibrate":
+            self = .gazeCalibrate(calibrationID: try c.decode(String.self, forKey: key("calibration_id")), points: try c.decode([UnitPoint].self, forKey: key("points")),
+                                  dwellMs: try c.decode(Int.self, forKey: key("dwell_ms")))
+        case "gaze.calibrated":
+            self = .gazeCalibrated(calibrationID: try c.decode(String.self, forKey: key("calibration_id")), dots: try c.decode([HostGazeDot].self, forKey: key("dots")),
+                                   completed: try c.decode(Bool.self, forKey: key("completed")))
         default: self = .other(type: type)
         }
     }
@@ -165,6 +183,10 @@ extension HostMessage: Codable {
             if !modifiers.isEmpty { try put("modifiers", modifiers) }
         case let .deviceConnected(device, detail): try put("type", "device.connected"); try put("device", device); try putIf("detail", detail)
         case let .deviceLost(device, reason): try put("type", "device.lost"); try put("device", device); try put("reason", reason)
+        case let .gazeCalibrate(id, points, dwellMs):
+            try put("type", "gaze.calibrate"); try put("calibration_id", id); try put("points", points); try put("dwell_ms", dwellMs)
+        case let .gazeCalibrated(id, dots, completed):
+            try put("type", "gaze.calibrated"); try put("calibration_id", id); try put("dots", dots); try put("completed", completed)
         case let .other(type): try put("type", type)
         }
     }

@@ -12,7 +12,8 @@
 //                 means "a named microphone that joins the take from outside Zoom" and names the file after `name`.
 //                 (Its entry in voices.json says `beside: true`; Lab's player does not care.)
 //    events       `T.lab.jsonl` -> `T.lab.json` (`LabEventStore`), `T.<Device>.events.json` (`RecordingEvents`: clicks and
-//                 keys from the device), and `take-in-progress.json` (`TakeMarker`) while the take runs
+//                 keys from the device), `T.<Device>.pointer.json` (pointer positions at 10 Hz and clicks with their button,
+//                 live in `.pointer.jsonl`, R42) and `take-in-progress.json` (`TakeMarker`) while the take runs
 //
 //  Every track is stamped on the host's take clock (`LabTakeClock`, which wraps Greenroom's `PauseClock`): a pause
 //  drops samples everywhere at once. The disk watchdog looks every 5 s (`LabStorageRules.watchdog`).
@@ -69,6 +70,9 @@ final class LabRecorder {
         var screenSize: CGSize?
         var inputs = RecordingEvents()
         var savedInputCount = 0
+        /// The pointer: 10 positions a second and every click with its button (`LabPointerRules`), plus the lines not yet
+        /// appended to `.pointer.jsonl`.
+        var pointer = LabPointerSampler()
     }
     private var states: [String: DeviceState] = [:]
     private var events: [LabEvent] = []
@@ -190,8 +194,11 @@ final class LabRecorder {
         lock.lock(); defer { lock.unlock() }
         guard running, var s = states[id] else { return }
         switch e.kind {
-        case .click(let x, let y): s.inputs.clicks.append(.init(t: t, x: x, y: y))
+        case .click(let x, let y):
+            s.inputs.clicks.append(.init(t: t, x: x, y: y))
+            s.pointer.click(atMs: Int((t * 1000).rounded()), x: x, y: y, button: e.button)
         case .key(let text): s.inputs.keys.append(.init(t: t, text: text))
+        case .move(let x, let y): s.pointer.move(atMs: Int((t * 1000).rounded()), x: x, y: y)
         }
         states[id] = s
     }
@@ -264,8 +271,11 @@ final class LabRecorder {
     private func flushInputs() {
         lock.lock()
         var jobs: [(URL, RecordingEvents)] = []
+        var pointerJobs: [(String, Data)] = []
         for d in devices {
             guard var s = states[d.id] else { continue }
+            let lines = s.pointer.takePending()
+            if !lines.isEmpty { pointerJobs.append((d.folderName, lines)); states[d.id] = s }
             let count = s.inputs.clicks.count + s.inputs.keys.count
             if count != s.savedInputCount, !s.inputs.isEmpty {
                 jobs.append((LabTakeFiles.eventsURL(device: d.folderName, for: takeURL), s.inputs))
@@ -275,6 +285,7 @@ final class LabRecorder {
         }
         lock.unlock()
         for (url, events) in jobs { Self.save(events, to: url) }
+        for (device, lines) in pointerJobs { LabPointerStore.append(lines, device: device, for: takeURL) }
     }
 
     /// `RecordingEvents.save(for:)` writes to `TakeFiles.url(.events, ...)`, a name with no device in it, so the same
@@ -307,6 +318,7 @@ final class LabRecorder {
             if let why = summary.screen.failure { note("\(d.name): the screen layer stopped (\(why)).") }
             if let why = summary.camera.failure { note("\(d.name): the camera layer stopped (\(why)).") }
             Self.save(s.inputs, to: LabTakeFiles.eventsURL(device: d.folderName, for: takeURL))
+            LabPointerStore.finish(s.pointer.track, device: d.folderName, for: takeURL)
         }
         let entries = await v?.finish(totalSeconds: seconds) ?? []
 

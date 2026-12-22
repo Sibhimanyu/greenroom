@@ -313,3 +313,62 @@ final class HelperPairingCardRulesTests: XCTestCase {
         }
     }
 }
+
+
+final class HelperGazeRulesTests: XCTestCase {
+    private func sequence(_ n: Int = 3, dwell: Int = 1500) -> GazeSequence {
+        GazeSequence(points: (0..<n).map { UnitPoint(x: Double($0) / 10, y: 0.5) }, dwellMs: dwell)!
+    }
+
+    func testThePointsAreCleanedAndTheDwellClamped() {
+        let s = GazeSequence(points: [UnitPoint(x: -1, y: 2), UnitPoint(x: .nan, y: 0.5), UnitPoint(x: 0.3, y: 0.3)], dwellMs: 50)!
+        XCTAssertEqual(s.points, [UnitPoint(x: 0, y: 1), UnitPoint(x: 0.3, y: 0.3)])
+        XCTAssertEqual(s.dwellMs, 500)
+        XCTAssertEqual(GazeSequence(points: [UnitPoint(x: 0, y: 0)], dwellMs: 60_000)!.dwellMs, 5000)
+        XCTAssertNil(GazeSequence(points: [], dwellMs: 1500))
+        XCTAssertEqual(GazeSequence(points: (0..<40).map { _ in UnitPoint(x: 0.5, y: 0.5) }, dwellMs: 1500)!.points.count, 25)
+        XCTAssertEqual(sequence().totalMs, 800 + 3 * 1500)
+    }
+
+    func testTheFirstDotIsUpDuringTheLeadInAndNotCounted() {
+        var t = GazeRunTracker(id: "g", sequence: sequence(), startedAt: 100)
+        let d = t.advance(now: 100.4)
+        XCTAssertEqual(d, GazeDisplay(x: 0, y: 0.5, progress: 0, leadIn: true))
+        XCTAssertTrue(t.shown.isEmpty)
+    }
+
+    func testEachDotStartsWhereThePreviousEnds() {
+        var t = GazeRunTracker(id: "g", sequence: sequence(), startedAt: 100)
+        _ = t.advance(now: 100.9)                 // dot 0 begins (800 ms lead-in has passed)
+        var d = t.advance(now: 101.65)
+        XCTAssertEqual(d?.leadIn, false)
+        XCTAssertEqual(d?.x, 0)
+        XCTAssertEqual(d!.progress, 0.5, accuracy: 0.1)
+        d = t.advance(now: 102.4)                 // dot 1 (800 + 1500 = 2300 ms)
+        XCTAssertEqual(d?.x, 0.1)
+        _ = t.advance(now: 103.9)                 // dot 2 (3800 ms)
+        XCTAssertNil(t.advance(now: 105.4))       // done at 5300 ms
+        XCTAssertTrue(t.finished)
+        let shown = t.shown
+        XCTAssertEqual(shown.count, 3)
+        XCTAssertEqual(shown[0].start, 100.9, accuracy: 1e-9)
+        XCTAssertEqual(shown[0].end, shown[1].start, accuracy: 1e-9)
+        XCTAssertEqual(shown[2].end, 105.4, accuracy: 1e-9)
+        XCTAssertTrue(t.completed)
+    }
+
+    func testACutRunKeepsOnlyTheDotsItShowedAndIsNotCompleted() {
+        var t = GazeRunTracker(id: "g", sequence: sequence(), startedAt: 0)
+        _ = t.advance(now: 0.9)
+        _ = t.advance(now: 2.4)                   // dot 1 is up
+        t.cut(now: 2.6)
+        XCTAssertEqual(t.shown.count, 2)
+        XCTAssertEqual(t.shown[1].end, 2.6, accuracy: 1e-9)
+        XCTAssertFalse(t.completed)
+    }
+
+    func testTheDotRadiusIsBigAndScalesWithTheDisplay() {
+        XCTAssertEqual(GazeRules.dotRadius(displayWidth: 1000), 22)
+        XCTAssertEqual(GazeRules.dotRadius(displayWidth: 3000), 36)
+    }
+}

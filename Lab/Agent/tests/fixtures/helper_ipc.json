@@ -29,7 +29,8 @@
     {"type":"forward","message":{"type":"control.key","key":"Return","down":true,"modifiers":["shift"]}},
     {"type":"forward","message":{"type":"control.key","key":"a","down":false,"modifiers":[]}},
     {"type":"forward","message":{"type":"control.end","control_id":"c1"}},
-    {"type":"forward","message":{"type":"control.end"}}
+    {"type":"forward","message":{"type":"control.end"}},
+    {"type":"forward","message":{"type":"gaze.calibrate","calibration_id":"g1","points":[{"x":0.1,"y":0.1},{"x":0.5,"y":0.5}],"dwell_ms":1500}}
   ],
   "from_helper": [
     {"type":"helper.hello","v":1,"helper_version":"0.1","uid":501,"capabilities":{"screen":true,"camera":true,"mic":true,"speaker":true,"overlay":true,"input_log":true,"input_inject":true},"display_width":2560,"display_height":1440},
@@ -45,6 +46,8 @@
     {"type":"relay","message":{"type":"input.event","t":49001500,"kind":"key","key":"Return","down":true,"modifiers":["command"]}},
     {"type":"relay","message":{"type":"input.event","t":49002000,"kind":"scroll","x":0.5,"y":0.5}},
     {"type":"relay","message":{"type":"input.event","t":49003000,"kind":"move","x":0.1,"y":0.9}},
+    {"type":"relay","message":{"type":"gaze.calibrated","calibration_id":"g1","dots":[{"x":0.1,"y":0.1,"start":49001000,"end":50501000},{"x":0.5,"y":0.5,"start":50501000,"end":52001000}],"completed":true}},
+    {"type":"relay","message":{"type":"gaze.calibrated","calibration_id":"g2","dots":[],"completed":false}},
     {"type":"relay","message":{"type":"control.started","control_id":"c1"}},
     {"type":"relay","message":{"type":"control.denied","control_id":"c1","reason":"accessibility_not_granted"}},
     {"type":"relay","message":{"type":"device.connected","device":"speaker"}},

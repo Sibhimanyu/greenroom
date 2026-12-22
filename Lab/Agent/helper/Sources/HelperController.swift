@@ -38,6 +38,15 @@ final class HelperController {
     private var idleTimer: DispatchSourceTimer?
     private var pairingCard: PairingCard?
     private var pairingExpiry: DispatchWorkItem?
+    private var gaze: GazeRun?
+
+    /// A calibration run in progress: the tracker and its 30 Hz timer.
+    private final class GazeRun {
+        var tracker: GazeRunTracker
+        let session: Session
+        var timer: DispatchSourceTimer?
+        init(tracker: GazeRunTracker, session: Session) { self.tracker = tracker; self.session = session }
+    }
 
     private final class PicturePipe {
         let stream: HelperStream
@@ -280,6 +289,7 @@ final class HelperController {
 
     private func stopEverything(announce: Bool) {
         idleTimer?.cancel(); idleTimer = nil
+        endGaze(completedNormally: false)
         if let s = session {
             for (stream, pipe) in s.pictures {
                 pipe.source.stop()
@@ -328,8 +338,50 @@ final class HelperController {
         case .controlClick, .controlMove, .controlScroll, .controlKey:
             guard gate.isActive, let injector else { return }     // input outside a start...end pair is ignored
             injector.post(InjectRules.actions(for: m, display: platform.displayFrame))
+        case let .gazeCalibrate(id, points, dwellMs):
+            startGaze(id: id, points: points, dwellMs: dwellMs)
         default:
             break
         }
+    }
+
+    // MARK: Gaze calibration (experimental, R44)
+
+    /// Shows the dots one at a time. Needs a running session (the times are on the agent clock) and the overlay; without
+    /// either the host gets an empty, uncompleted answer at once so it never waits.
+    private func startGaze(id: String, points: [UnitPoint], dwellMs: Int) {
+        endGaze(completedNormally: false)
+        guard let s = session, platform.capabilities.overlay, let sequence = GazeSequence(points: points, dwellMs: dwellMs) else {
+            sendText(.relay(.gazeCalibrated(calibrationID: id, dots: [], completed: false)))
+            return
+        }
+        let o = overlay ?? platform.makeOverlay()
+        overlay = o
+        let run = GazeRun(tracker: GazeRunTracker(id: id, sequence: sequence, startedAt: CMClockGetTime(CMClockGetHostTimeClock()).seconds), session: s)
+        gaze = run
+        let t = DispatchSource.makeTimerSource(queue: q)
+        t.schedule(deadline: .now(), repeating: .milliseconds(33), leeway: .milliseconds(2))
+        t.setEventHandler { [weak self, weak run] in
+            guard let self, let run, self.gaze === run else { return }
+            let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            let display = run.tracker.advance(now: now)
+            o.showGaze(display)
+            if run.tracker.finished { self.endGaze(completedNormally: true) }
+        }
+        run.timer = t
+        t.resume()
+    }
+
+    /// Ends the run (if any), takes the dot down and tells the host which dots were shown.
+    private func endGaze(completedNormally: Bool) {
+        guard let run = gaze else { return }
+        gaze = nil
+        run.timer?.cancel(); run.timer = nil
+        if !completedNormally { run.tracker.cut(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds) }
+        overlay?.showGaze(nil)
+        let dots = run.tracker.shown.map {
+            HostGazeDot(x: $0.x, y: $0.y, start: run.session.clock.agentMicros(hostSeconds: $0.start), end: run.session.clock.agentMicros(hostSeconds: $0.end))
+        }
+        sendText(.relay(.gazeCalibrated(calibrationID: run.tracker.id, dots: dots, completed: completedNormally && run.tracker.completed)))
     }
 }

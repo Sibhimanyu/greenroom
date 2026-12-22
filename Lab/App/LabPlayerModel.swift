@@ -37,6 +37,15 @@ final class LabPlayerModel: ObservableObject {
     @Published var hearTester = true { didSet { applyMix() } }
     @Published var hearControlRoom = true { didSet { applyMix() } }
     @Published private(set) var message: String?
+    /// The heatmap control (R43, R44): Off, Clicks, Pointer or Gaze (experimental), and the part of the take it covers.
+    @Published var heatMode: LabHeatmapMode = .off { didSet { if heatMode != oldValue { refreshHeatmap() } } }
+    @Published var heatRangeID = LabHeatRange.whole.id { didSet { if heatRangeID != oldValue { refreshHeatmap() } } }
+    @Published private(set) var heatRanges: [LabHeatRange] = [.whole]
+    @Published private(set) var heatmap: LabHeatmapPicture?
+    @Published private(set) var heatmapBusy = false
+    @Published private(set) var heatmapError: String?
+    private var heatData: LabHeatmapData?
+    private var heatTask: Task<Void, Never>?
 
     let player = AVPlayer()
     private var events: [LabEvent] = []
@@ -85,6 +94,7 @@ final class LabPlayerModel: ObservableObject {
     func select(_ folderName: String) async {
         selected = folderName
         player.pause(); isPlaying = false
+        heatTask?.cancel(); heatData = nil; heatmap = nil; heatmapError = nil
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
         guard LabPlayerRules.isPlayable(device) || device.micFile != nil else {
             message = "\(folderName) has nothing to play in this take."; player.replaceCurrentItem(with: nil); return
@@ -102,6 +112,47 @@ final class LabPlayerModel: ObservableObject {
         applyMix()
         currentMs = 0; marks = []
         await loadSpeech(device: device)
+        heatRanges = LabHeatmapRules.ranges(events: events, totalMs: totalMs)
+        if !heatRanges.contains(where: { $0.id == heatRangeID }) { heatRangeID = LabHeatRange.whole.id }
+        heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
+                                       aspect: Double(screenAspect), totalMs: totalMs)
+        refreshHeatmap()
+    }
+
+    // MARK: Heatmaps
+
+    var heatRange: LabHeatRange { heatRanges.first { $0.id == heatRangeID } ?? .whole }
+
+    /// Builds the picture for the focused device, mode and range (a still read from the screen file, so off the main thread's way).
+    func refreshHeatmap() {
+        heatTask?.cancel()
+        guard heatMode != .off, let data = heatData else { heatmap = nil; heatmapBusy = false; return }
+        let mode = heatMode, range = heatRange
+        heatmapBusy = true
+        heatTask = Task { [weak self] in
+            let picture = await data.picture(mode: mode, range: range)
+            guard !Task.isCancelled, let self else { return }
+            self.heatmap = picture
+            self.heatmapBusy = false
+        }
+    }
+
+    /// Asks where to save, then writes the picture with its caption (for gaze, "Experimental" is in the file name and on it).
+    func exportHeatmap() {
+        guard let picture = heatmap, let data = heatData else { return }
+        let name = LabHeatmapRules.exportName(take: takeName, device: selected, mode: picture.mode, range: picture.range)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = name
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let takeLabel = takeName, device = selected
+        Task { [weak self] in
+            guard let image = await data.exportImage(picture, take: takeLabel, device: device), let png = LabHeatmapRender.png(image) else {
+                self?.heatmapError = "The heatmap could not be saved."; return
+            }
+            do { try png.write(to: url, options: .atomic) } catch { self?.heatmapError = "The heatmap could not be saved: \(error.localizedDescription)" }
+        }
     }
 
     private struct Built {

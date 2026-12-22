@@ -33,6 +33,7 @@ struct LabPlayerView: View {
                 VStack(spacing: 8) {
                     picture
                     transport
+                    heatmapBar
                 }
                 timeline.frame(width: 300)
             }
@@ -47,6 +48,16 @@ struct LabPlayerView: View {
                 Color.black
                 if let message = player.message {
                     Text(message).foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if player.heatMode != .off, let heat = player.heatmap, let image = heat.image {
+                    Image(decorative: image, scale: 1)
+                        .resizable().interpolation(.high)
+                        .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                    if let words = heat.emptyWords {
+                        Text(words).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 6).background(Color.black.opacity(0.7), in: Capsule())
+                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                    }
+                    if heat.mode.isExperimental { ExperimentalTag().padding(10).offset(x: fit.minX, y: fit.minY) }
                 } else {
                     LabPlayerLayer(player: player.player)
                         .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
@@ -77,6 +88,47 @@ struct LabPlayerView: View {
                 .tint(Brand.green)
             speechLane
         }
+    }
+
+    /// Heatmap: Off, Clicks, Pointer or Gaze (Experimental), the part of the take, and Export. The picture above becomes the first
+    /// frame of that part with the heat over it; Off brings the video back. One device at a time: the one picked at the top.
+    private var heatmapBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Heatmap").font(.system(size: 12, weight: .semibold))
+                ForEach(LabHeatmapMode.allCases) { mode in
+                    Button { player.heatMode = mode } label: {
+                        HStack(spacing: 5) {
+                            Text(mode.title)
+                            if mode.isExperimental { ExperimentalTag() }
+                        }
+                        .font(.system(size: 12, weight: player.heatMode == mode ? .semibold : .regular))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(player.heatMode == mode ? Color.primary.opacity(0.12) : Color.clear))
+                        .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(mode.isExperimental ? "\(mode.title) heatmap, experimental" : "\(mode.title) heatmap")
+                    .accessibilityAddTraits(player.heatMode == mode ? .isSelected : [])
+                }
+                Spacer()
+                if player.heatMode != .off {
+                    Picker("Range", selection: $player.heatRangeID) {
+                        ForEach(player.heatRanges) { Text($0.title).tag($0.id) }
+                    }
+                    .labelsHidden().pickerStyle(.menu).fixedSize()
+                    Button("Export PNG\u{2026}") { player.exportHeatmap() }
+                        .disabled(player.heatmap?.image == nil)
+                        .help(player.heatMode.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+                }
+            }
+            if let note = player.heatmap?.note, player.heatMode == .gaze {
+                Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = player.heatmapError { Text(error).font(.system(size: 11)).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Where the tester was talking (the spans of the `tester.speech` events).
@@ -127,6 +179,19 @@ struct LabPlayerView: View {
         }
         .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+    }
+}
+
+/// The small word that goes with everything gaze (R44): in the control, over the picture. Neutral, not amber (amber means "leaves this Mac").
+struct ExperimentalTag: View {
+    var body: some View {
+        Text("Experimental")
+            .font(.system(size: 9, weight: .bold)).textCase(.uppercase).tracking(0.4)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 5).padding(.vertical, 2)
+            .background(Capsule().fill(Color.primary.opacity(0.10)))
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1))
+            .accessibilityLabel("Experimental")
     }
 }
 

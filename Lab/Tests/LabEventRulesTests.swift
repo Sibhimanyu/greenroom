@@ -20,6 +20,7 @@ final class LabEventRulesTests: XCTestCase {
             LabEventRules.note(id: "n1", at: 130),
             LabEventRules.device(connected: true, reason: nil, at: 140, device: "d1"),
             LabEventRules.device(connected: false, reason: "cable", at: 150, device: "d1"),
+            LabEventRules.gazeCalibration(device: "d1", x: 0.1, y: 0.9, startMs: 160, endMs: 1660),
         ]
         XCTAssertEqual(Set(events.map(\.kind)), Set(LabEventKind.allCases), "every kind is exercised")
         let data = try! XCTUnwrap(LabEventRules.encodeList(events))

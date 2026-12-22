@@ -99,6 +99,8 @@ final class LabTile: ObservableObject, Identifiable {
     @Published var problem: String?
     /// The pen toolbar is showing and a tool is picked.
     @Published var drawing = false
+    /// A gaze calibration (experimental) is on this device's screen right now.
+    @Published var calibratingGaze = false
 
     init(device: LabSessionDevice, folderName: String) {
         self.device = device
@@ -130,6 +132,10 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var takeNotes: [ScreenroomNote] = []
     @Published private(set) var talkTarget: String?
     @Published var draft = "" { didSet { draftChanged(from: oldValue) } }
+    /// Experimental (R44): run the gaze calibration on every device with a camera as each take starts.
+    @Published var autoCalibrateGaze = UserDefaults.standard.bool(forKey: "lab.gaze.autoCalibrate") {
+        didSet { UserDefaults.standard.set(autoCalibrateGaze, forKey: "lab.gaze.autoCalibrate") }
+    }
 
     private let router = LabMediaRouter()
     private let talkMic = LabTalkMic()
@@ -148,6 +154,8 @@ final class LabControlRoomModel: ObservableObject {
     private var connected = Set<String>()
     private var recordedIDs = Set<String>()
     private var opened = false
+    private var gazeCounter = 0
+    private var gazeRuns: [String: String] = [:]      // device id -> calibration id in flight
 
     init(session: LabSessionSummary, file: LabSessionFile, folder: URL, hub: LabDeviceHub) {
         self.session = session
@@ -256,6 +264,14 @@ final class LabControlRoomModel: ObservableObject {
         case .controlDenied(let why):
             tile.controlPending = false
             notice = why
+        case let .gazeCalibrated(id, dots, completed):
+            guard gazeRuns[device] == id else { return }
+            gazeRuns[device] = nil
+            tile.calibratingGaze = false
+            guard state.isRunning, let clock else { return }
+            for e in LabGazeRules.events(device: device, shown: dots, ms: { clock.seconds(at: $0).map { Int(($0 * 1000).rounded()) } }) { log(e) }
+            notice = completed ? "Gaze calibration done on \(tile.device.name) (experimental)."
+                               : "Gaze calibration on \(tile.device.name) was cut short, so the gaze estimate may not be possible (experimental)."
         }
     }
 
@@ -335,6 +351,35 @@ final class LabControlRoomModel: ObservableObject {
             if !tile.markState.marks.isEmpty { log(LabEventRules.markErase(at: 0, device: tile.id, remaining: tile.markState.marks)) }
         }
         reloadTakes()
+        if autoCalibrateGaze { for tile in recording where tile.hasCamera { calibrateGaze(on: tile) } }
+    }
+
+    // MARK: Gaze calibration (experimental, R44)
+
+    /// Why a device cannot be calibrated now, nil when it can. The dots are logged on the take clock and the estimate is made from
+    /// the take's camera layer, so a take must be running and the device must be sending its camera.
+    func gazeBlockReason(for tile: LabTile) -> String? {
+        if !tile.isConnected { return "\(tile.device.name) is not connected." }
+        if !state.isRunning { return "Calibration is made during a take. Press Record first." }
+        if !tile.hasCamera { return "\(tile.device.name) is not sending its camera. Gaze is estimated from it." }
+        if tile.calibratingGaze { return "The calibration is on \(tile.device.name)\u{2019}s screen now." }
+        return nil
+    }
+
+    func calibrateGaze(on tile: LabTile) {
+        guard gazeBlockReason(for: tile) == nil else { return }
+        gazeCounter += 1
+        let id = "g\(gazeCounter)"
+        gazeRuns[tile.id] = id
+        tile.calibratingGaze = true
+        connection(of: tile)?.send(.gazeCalibrate(id: id, points: LabGazeRules.calibrationPoints, dwellMs: LabGazeRules.calibrationDwellMs))
+        // If the device never answers, the button comes back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + LabGazeRules.calibrationTimeoutSeconds()) { [weak self, weak tile] in
+            MainActor.assumeIsolated {
+                guard let self, let tile, self.gazeRuns[tile.id] == id else { return }
+                self.gazeRuns[tile.id] = nil; tile.calibratingGaze = false
+            }
+        }
     }
 
     func pauseOrResume() {
@@ -353,6 +398,10 @@ final class LabControlRoomModel: ObservableObject {
         for tile in tiles where tile.inControl || tile.controlPending { setControl(false, on: tile) }
         state = .saving
         let taken = takeName ?? ""
+        let recordedTiles = tiles.filter { recordedIDs.contains($0.id) }
+        let aspects = Dictionary(uniqueKeysWithValues: recordedTiles.map { ($0.id, Double($0.screenAspect)) })
+        let folderNames = Dictionary(uniqueKeysWithValues: recordedTiles.map { ($0.id, $0.folderName) })
+        let sessionFolder = folder
         let micFiles = Dictionary(uniqueKeysWithValues: tiles.filter { recordedIDs.contains($0.id) }
             .map { ($0.id, LabTakeFiles.micVoiceFile(device: $0.folderName)) })
         Task { [weak self] in
@@ -361,6 +410,11 @@ final class LabControlRoomModel: ObservableObject {
             let result = await recorder.stop(at: host)
             clock.end()
             await LabSpeechAnalyzer.analyse(take: recorder.takeURL, micFiles: micFiles)
+            // Experimental: the gaze estimate, only for a device that was calibrated during this take (R44).
+            let contents = LabTakeLoader.load(takeName: taken, in: sessionFolder, deviceFolders: Array(folderNames.values))
+            var cameras: [String: (folderName: String, url: URL)] = [:]
+            for (id, name) in folderNames { if let url = contents.devices.first(where: { $0.folderName == name })?.cameraFile { cameras[id] = (name, url) } }
+            await LabGazeAnalyzer.analyse(take: recorder.takeURL, cameraFiles: cameras, aspects: aspects)
             await MainActor.run {
                 guard let self else { return }
                 self.state = .idle

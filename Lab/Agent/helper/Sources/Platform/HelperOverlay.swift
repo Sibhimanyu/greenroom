@@ -26,6 +26,7 @@ final class HelperOverlay: OverlayPresenting {
     private var sessionShown = false
     private var card: PairingCard?
     private var cardTimer: Timer?
+    private var gazeDot: GazeDisplay?
 
     var windowID: UInt32 {
         var id: UInt32 = 0
@@ -44,6 +45,7 @@ final class HelperOverlay: OverlayPresenting {
         onMain {
             self.sessionShown = false
             self.board = MarkBoard()
+            self.gazeDot = nil
             MainActor.assumeIsolated { self.model?.clear() }
             self.updatePanel()
         }
@@ -63,6 +65,15 @@ final class HelperOverlay: OverlayPresenting {
             self.card = nil
             self.cardTimer?.invalidate(); self.cardTimer = nil
             self.updatePanel()
+        }
+    }
+
+    /// One calibration dot (experimental gaze, R44), or none. It rides on the session's panel.
+    func showGaze(_ dot: GazeDisplay?) {
+        onMain {
+            self.gazeDot = dot
+            if dot != nil, self.panel == nil { self.updatePanel() }
+            self.canvas?.needsDisplay = true
         }
     }
 
@@ -104,6 +115,7 @@ final class HelperOverlay: OverlayPresenting {
         model = MainActor.assumeIsolated { ScreenAnnotationModel() }
         let canvas = OverlayCanvas(model: model)
         canvas.cardProvider = { [weak self] in self?.card }
+        canvas.gazeProvider = { [weak self] in self?.gazeDot }
         panel.contentView = canvas
         MainActor.assumeIsolated { model.onMarksChanged = { [weak canvas] in canvas?.needsDisplay = true } }
         self.panel = panel
@@ -141,6 +153,7 @@ private final class OverlayPanel: NSPanel {
 private final class OverlayCanvas: NSView {
     private let model: ScreenAnnotationModel
     var cardProvider: () -> PairingCard? = { nil }
+    var gazeProvider: () -> GazeDisplay? = { nil }
     init(model: ScreenAnnotationModel) {
         self.model = model
         super.init(frame: .zero)
@@ -154,6 +167,22 @@ private final class OverlayCanvas: NSView {
     override func draw(_ dirtyRect: NSRect) {
         for mark in MainActor.assumeIsolated({ model.marks }) { AnnotationPainter.draw(mark) }
         if let card = cardProvider() { drawCard(card) }
+        if let dot = gazeProvider() { drawGazeDot(dot) }
+    }
+
+    /// A calibration dot: a white ring with a dark halo (it reads on white and on black), an ink disc, a lime centre, and an
+    /// outer ring that closes in over the dot's time so the tester knows it is about to move. Always opaque.
+    private func drawGazeDot(_ dot: GazeDisplay) {
+        typealias P = GazeRules.Palette
+        let r = CGFloat(GazeRules.dotRadius(displayWidth: Double(bounds.width)))
+        let c = CGPoint(x: bounds.width * dot.x, y: bounds.height * dot.y)
+        func circle(_ radius: CGFloat) -> NSBezierPath { NSBezierPath(ovalIn: NSRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)) }
+        let closing = r * (1 + 1.6 * CGFloat(1 - dot.progress))
+        let halo = circle(closing + 3); halo.lineWidth = 8; Self.colour(P.ink).setStroke(); halo.stroke()
+        let ring = circle(closing); ring.lineWidth = 4; Self.colour(P.ring).setStroke(); ring.stroke()
+        Self.colour(P.ring).setFill(); circle(r + 4).fill()
+        Self.colour(P.ink).setFill(); circle(r).fill()
+        Self.colour(P.centre).setFill(); circle(max(4, r * 0.22)).fill()
     }
 
     private static func colour(_ rgb: Int) -> NSColor {

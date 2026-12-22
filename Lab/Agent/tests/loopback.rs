@@ -202,6 +202,22 @@ async fn pairing_then_mutual_tls_hello_clock_marks_and_media() {
     helper.send(Frame::Text(FromHelper::Relay { message: Message::InputEvent { t: 1234, kind: InputKind::Click, x: Some(0.4), y: Some(0.6), button: Some(MouseButton::Left), key: None, down: None, modifiers: vec![] } }.to_json())).await;
     let t = c.recv_until(|m| if let Message::InputEvent { t, .. } = m { Some(*t) } else { None }).await.unwrap();
     assert_eq!(t, 1234);
+    // Pointer moves come back too (they feed the pointer heatmap), and so does the gaze calibration answer; the host's
+    // `gaze.calibrate` goes to the helper unchanged, and a host cannot send the helper's answer.
+    helper.send(Frame::Text(FromHelper::Relay { message: Message::InputEvent { t: 1300, kind: InputKind::Move, x: Some(0.1), y: Some(0.9), button: None, key: None, down: None, modifiers: vec![] } }.to_json())).await;
+    let t = c.recv_until(|m| if let Message::InputEvent { t, kind: InputKind::Move, .. } = m { Some(*t) } else { None }).await.unwrap();
+    assert_eq!(t, 1300);
+    let calibrate = Message::GazeCalibrate { calibration_id: "g1".into(), points: vec![Point { x: 0.1, y: 0.1 }, Point { x: 0.9, y: 0.9 }], dwell_ms: 1500 };
+    c.send(&calibrate).await.unwrap();
+    let t = helper.next_text_matching("gaze.calibrate").await;
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&t).unwrap()["message"], serde_json::to_value(&calibrate).unwrap());
+    let answer = Message::GazeCalibrated { calibration_id: "g1".into(), dots: vec![GazeDot { x: 0.1, y: 0.1, start: 10, end: 20 }], completed: false };
+    helper.send(Frame::Text(FromHelper::Relay { message: answer.clone() }.to_json())).await;
+    let got = c.recv_until(|m| matches!(m, Message::GazeCalibrated { .. }).then(|| m.clone())).await.unwrap();
+    assert_eq!(got, answer);
+    c.send(&answer).await.unwrap();
+    let code = c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap();
+    assert_eq!(code, "unknown_type");
 
     // 8. Media: the screen stream gets the latest config first, then WifiCamWire frames byte for byte.
     let mut screen = Connection::connect(l.addr, &h, Some(&agent_peer.fingerprint), StreamKind::Screen, Some("s1")).await.unwrap();

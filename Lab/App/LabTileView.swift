@@ -150,6 +150,10 @@ struct LabTileView: View {
                    reason: tile.hasScreen ? nil : "There is no picture to draw on yet.") {
                 model.setDrawing(!tile.drawing, on: tile)
             }
+            toggle("scope", on: tile.calibratingGaze, help: "Calibrate gaze on \(tile.device.name) (Experimental)",
+                   reason: model.gazeBlockReason(for: tile)) {
+                model.calibrateGaze(on: tile)
+            }
             toggle("cursorarrow.click", on: tile.inControl || tile.controlPending, help: tile.inControl ? "Give control back" : "Take control of \(tile.device.name)",
                    reason: tile.isConnected ? (tile.hasScreen ? nil : "There is no picture to control yet.") : "\(tile.device.name) is not connected.") {
                 model.setControl(!(tile.inControl || tile.controlPending), on: tile)

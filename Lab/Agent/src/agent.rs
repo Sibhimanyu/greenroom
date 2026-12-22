@@ -1109,7 +1109,7 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             let _ = shared.media.send(MediaItem::Text(stream, text));
         }
         FromHelper::Relay { message } => {
-            if matches!(message, Message::InputEvent { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
+            if matches!(message, Message::InputEvent { .. } | Message::GazeCalibrated { .. } | Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::DeviceConnected { .. } | Message::DeviceLost { .. }) {
                 shared.send_to_host(message);
             }
         }

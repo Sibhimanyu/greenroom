@@ -170,6 +170,9 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
         case .controlInput(let input):
             guard controlActive else { return }
             sendHost(input.message)
+        case let .gazeCalibrate(id, points, dwellMs):
+            guard sessionRunning else { sink?.labSignal(.gazeCalibrated(id: id, dots: [], completed: false), device: deviceID); return }
+            sendHost(.gazeCalibrate(calibrationID: id, points: points, dwellMs: dwellMs))
         }
     }
 
@@ -388,15 +391,24 @@ final class LabRealAgent: LabAgentConnection, @unchecked Sendable {
             guard id == controlID else { return }
             controlID = nil; controlActive = false
             sink?.labSignal(.controlDenied(LabAgentWords.controlDenied(reason: reason, name: name)), device: deviceID)
-        case let .inputEvent(t, kind, x, y, _, key, down, modifiers):
+        case let .inputEvent(t, kind, x, y, button, key, down, modifiers):
             let hostTime = clock.hostSeconds(forAgentUs: t) ?? LabTakeClock.hostNow()
             switch kind {
             case .click:
-                if let x, let y { sink?.labInput(LabInputEvent(kind: .click(x: x, y: y), hostTime: hostTime), device: deviceID) }
+                if let x, let y { sink?.labInput(LabInputEvent(kind: .click(x: x, y: y), hostTime: hostTime, button: button?.rawValue), device: deviceID) }
             case .key:
                 if let key, down ?? true { sink?.labInput(LabInputEvent(kind: .key(LabInputWords.keyDisplay(key: key, modifiers: modifiers)), hostTime: hostTime), device: deviceID) }
-            case .scroll, .move: break
+            case .move:
+                if let x, let y { sink?.labInput(LabInputEvent(kind: .move(x: x, y: y), hostTime: hostTime), device: deviceID) }
+            case .scroll: break
             }
+        case let .gazeCalibrated(id, dots, completed):
+            // Agent-clock microseconds to host seconds; a dot whose time cannot be placed is left out (the estimate then has fewer).
+            let shown = dots.compactMap { d -> LabGazeShownDot? in
+                guard let s = clock.hostSeconds(forAgentUs: d.start), let e = clock.hostSeconds(forAgentUs: d.end) else { return nil }
+                return LabGazeShownDot(x: d.x, y: d.y, startHost: s, endHost: e)
+            }
+            sink?.labSignal(.gazeCalibrated(id: id, dots: shown, completed: completed && shown.count == dots.count), device: deviceID)
         case .deviceConnected(let device, let detail):
             if device == "helper" { hello?.helperConnected = true }
             sink?.labSignal(.source(name: device, connected: true, detail: detail), device: deviceID)

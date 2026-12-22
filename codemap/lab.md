@@ -27,6 +27,9 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
 | `LabSessionPage.swift`, `LabPlayerView.swift`, `LabPlayerModel.swift`, `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
+| `LabPointerRules.swift` | pointer sidecar (R42): 10 Hz sampling rule, `LabPointerSampler`, `.pointer.jsonl` lines and the final arrays, `LabPointerStore` (append, finish, load) |
+| `LabHeatmapRules.swift`, `LabHeatmapRender.swift`, `LabPlayerView.swift` (heatmap bar) | heatmaps (R43): modes, ranges from task events, binning, blur, dwell weights, colour ramp, export names; the still (`AVAssetImageGenerator`), composing, PNG, `LabHeatmapData` per device |
+| `LabGazeRules.swift`, `LabGazeAnalyzer.swift` | EXPERIMENTAL gaze (R44): features, ridge model, calibration windows and events, smoothing, `gaze.json`; the Vision + AVAssetReader pass after a take |
 | `LabModel.swift`, `LabDeviceHub.swift` | window state; every agent, paired devices, pairing |
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
@@ -62,6 +65,12 @@ Outside `Lab/App`: `Lab/Agent/` is the device side (Rust crate `labagent`, binar
 
 `LabModel` → `LabDeviceHub` (paired devices from `LabDeviceStore`, status from each `LabAgent`) → rows from `LabDeviceRules.rows`. Create session: `LabSessionDraft` → `LabSessionRules.createBlockReason` → `LabSessionStore.create` → folder with `session.json` + `lab-session.json` → `LabModel.openSession` → `ControlRoomView`.
 
+## Data flow (heatmaps, R42 to R44)
+
+Helper input log (`HelperInput`, moves throttled) → agent `input.event` → `LabRealAgent` (`.move`, click button) → `LabMediaRouter.labInput` → `LabRecorder.input` → `LabPointerSampler` → `Take N.<Device>.pointer.jsonl`, finished to `.pointer.json` at Stop (or by `LabCrashRecovery`). Player: `LabPlayerModel.refreshHeatmap` → `LabHeatmapData` (pointer file, else `events.json` clicks; `gaze.json`) → `LabHeatmapRules.grid` → `LabHeatmapRender.compose` over a still of `screen.mp4`.
+
+Gaze (experimental): tile button or Record-start toggle → `LabHostCommand.gazeCalibrate` → `gaze.calibrate` → agent → helper (`HelperController.startGaze`, `GazeRunTracker`, `OverlayCanvas.drawGazeDot`) → `gaze.calibrated` (agent-clock times) → `LabDeviceSignal.gazeCalibrated` → `gaze.calibration` events (take clock). After Stop: `LabGazeAnalyzer` (camera layer, Vision) → `LabGazeRules.estimate` → `Take N.<Device>.gaze.json`.
+
 ## Data flow (M2)
 
 Agent (`LabAgentConnection`) → `LabMediaRouter` → tile pictures (`LabPicturePort`), meters and the monitor mix, and, while a take runs, `LabRecorder` (pictures → `StageLayerFrame` → one `TakeLayers` per device; tester audio → `TakeVoices`; control-room talk → `TakeVoices`). The observer's actions (marks, talk, profile, tasks, notes, control) → `LabEventRules` → `LabEventStore` (`T.lab.jsonl`, finished to `T.lab.json`) and out to the device. Every stamp is the host take clock (`LabTakeClock` over `PauseClock`). After Stop: `LabSpeechAnalyzer` adds `tester.speech`. Sessions → take → `LabTakeLoader` → `LabPlayerModel` (one `AVPlayer`).
@@ -81,7 +90,7 @@ Before calling any shared code that names a Greenroom path, check `docs/specs/la
 | Live video, tester audio | `WifiCamDecoder`, `WifiFeedRules`, `WifiMicIngest`, `OpusPacketDecoder`, `PhoneAudioAligner` | compiled in; wrapped by `LabAgentFeed` (used by M4's real connection) |
 | Talk-back | `MicrophoneTap`, `MicRules`, `AudioMixer.floats(from:)` | compiled in; Opus encode is the helper's `OpusEncoder` + `OpusBlocker` (`LabOpusTalkEncoder`) |
 | Monitor mix | none: `AudioMixer` is a single-stream mixer, so `LabMonitorMix` uses `AVAudioEngine` | new |
-| Per-device clicks and keys | `RecordingEvents`, `InputEventTracker` rules | compiled in (the helper copies the tracker's privacy rules) |
+| Per-device clicks and keys | `RecordingEvents`, `InputEventTracker` rules | compiled in (the helper copies the tracker's privacy rules); pointer path and heatmaps are Lab's own (`LabPointerRules`, `LabHeatmapRules`) |
 | Notes | `ScreenroomNote`, `ScreenroomNotesFile` | compiled in |
 | Event log pattern | `ChatLogRules`, `ReactionLogStore` pattern | clock compiled in; store pattern copied into `LabEventStore` |
 | Speech spans | `SpeechActivity` | compiled in |

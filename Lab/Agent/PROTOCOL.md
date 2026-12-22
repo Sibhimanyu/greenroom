@@ -298,6 +298,22 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
 * `device.connected` / `device.lost`: `device` is one of `screen`, `camera`, `mic`, `speaker`, `input`, `helper`.
   `reason` for a lost capture source: `denied` (OS permission missing), `unavailable`, `stopped`, or the helper's detail text.
 
+### 6.9 Gaze calibration (experimental)
+
+```json
+-> {"type":"gaze.calibrate","calibration_id":"g1","points":[{"x":0.1,"y":0.1},{"x":0.5,"y":0.1}],"dwell_ms":1500}
+<- {"type":"gaze.calibrated","calibration_id":"g1","dots":[{"x":0.1,"y":0.1,"start":49001000,"end":50501000}],"completed":true}
+```
+
+* Needs a running session (the helper stamps on the agent clock). `points`: 1 to 25, each within `0..1`; `dwell_ms`: 500 to 5000.
+  The agent forwards it to the helper unchanged and does not reply itself.
+* The helper shows the dots one at a time on its overlay (large, high contrast, never in the screen capture), after a short
+  lead-in, and answers with `gaze.calibrated`: for each dot, when it came up (`start`) and went (`end`), agent-clock
+  microseconds. `completed` is false when the run was cut short (a new calibration, `session.stop`, link loss); `dots` then
+  holds the ones that were shown. A second `gaze.calibrate` replaces a running one.
+* The host turns the times into take-clock milliseconds and logs one `gaze.calibration` event per dot (R44). The gaze estimate
+  itself is made on the host after the take from the camera layer; nothing about it crosses this link.
+
 ## 7. Safety: a host that goes quiet
 
 When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):
@@ -365,7 +381,7 @@ Service to helper:
   helper link closes. In `--selftest` the synthetic overlay prints `SELFTEST {"event":"pairing.show","code":...}` (for tests only; a
   real helper never prints or logs the code).
 * `forward.message` is a host message passed on **unchanged**: `mark.begin|points|end|erase|clear` (draw on the overlay),
-  `talk.on|off` (open/close the speaker path), `control.start|end` (take control) and `control.click|move|scroll|key` (inject input).
+  `talk.on|off` (open/close the speaker path), `control.start|end` (take control), `control.click|move|scroll|key` (inject input) and `gaze.calibrate` (6.9: draw the calibration dots on the overlay).
 * `capture.start.agent_clock_us` is the agent clock at the moment the message is sent; the helper stamps frames with
   `agent_clock_us + (its monotonic time now - its monotonic time when it received this message)`, so all stamps are on one clock.
   On reconnect mid-session the service sends `capture.start` again.
@@ -385,7 +401,7 @@ Helper to service:
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
   sends it to hosts as they connect.
-* `relay.message` is passed to the host: only `input.event`, `control.started`, `control.denied`, `device.connected`, `device.lost`.
+* `relay.message` is passed to the host: only `input.event`, `gaze.calibrated`, `control.started`, `control.denied`, `device.connected`, `device.lost`.
 * The Swift helper (`helper/`) implements this section; `tests/fixtures/helper_ipc.json` holds one example of every message
   (and two media frames), and both `tests/helper_fixture.rs` and `helper/Tests/HelperMessagesTests.swift` parse each and write it
   back unchanged, so the two sides cannot drift. Add a message to the fixture when you add one to either side.

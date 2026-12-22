@@ -72,7 +72,7 @@ enum LabAgentMessage: Equatable {
         case "pair.paired": return .pairPaired(deviceID: str("device_id") ?? "")
         case "pair.waiting": return .pairWaiting(expiresIn: Int(num(obj, "expires_in_s") ?? 0))
         case "pair.failed": return .pairFailed(reason: str("reason") ?? "", triesLeft: Int(num(obj, "tries_left") ?? 0))
-        case "control.started", "control.denied", "input.event", "device.connected", "device.lost":
+        case "control.started", "control.denied", "input.event", "gaze.calibrated", "device.connected", "device.lost":
             guard let host = try? JSONDecoder().decode(HostMessage.self, from: Data(text.utf8)) else { return nil }
             return .relayed(host)
         default: return .unknown(type: type)

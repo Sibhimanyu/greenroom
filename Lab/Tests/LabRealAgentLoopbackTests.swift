@@ -183,6 +183,30 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         await waitUntil(20, "camera pictures") { sink.read { ($0.pictures[.camera]?.count ?? 0) >= 1 } }
         await waitUntil(20, "microphone audio") { sink.read { $0.audio.reduce(0) { $0 + $1.samples.count } >= 9_600 } }
         await waitUntil(20, "a click from the tester") { sink.read { !$0.inputs.isEmpty } }
+        // The pointer: the helper's moves come through the agent as `.move` events with the click's button on the click.
+        await waitUntil(20, "pointer moves from the tester") { sink.read { $0.inputs.contains { if case .move = $0.kind { return true }; return false } } }
+        sink.read { s in
+            let moves = s.inputs.compactMap { e -> (Double, Double)? in if case let .move(x, y) = e.kind { return (x, y) } else { return nil } }
+            XCTAssertTrue(moves.contains { abs($0.0 - 0.45) < 0.001 && abs($0.1 - 0.6) < 0.001 }, "the moves keep their place: \(moves)")
+            XCTAssertTrue(s.inputs.contains { if case .click = $0.kind { return $0.button == "left" }; return false }, "the click says which button")
+            // And on into the recorder's pointer store, as `LabRecorder.input` does it (sampler, then the sidecar).
+            var sampler = LabPointerSampler()
+            let base = s.inputs.first?.hostTime ?? 0
+            for e in s.inputs {
+                let ms = Int(((e.hostTime - base) * 1000).rounded())
+                switch e.kind {
+                case let .move(x, y): sampler.move(atMs: ms, x: x, y: y)
+                case let .click(x, y): sampler.click(atMs: ms, x: x, y: y, button: e.button)
+                case .key: break
+                }
+            }
+            let take = LabTakeFiles.takeURL(name: "Take 1", in: dir)
+            LabPointerStore.append(sampler.takePending(), device: "Loop", for: take)
+            let stored = LabPointerStore.finish(nil, device: "Loop", for: take)
+            XCTAssertEqual(stored.t.count, moves.count, "every move the helper sent is in the pointer file (they are 150 ms apart)")
+            XCTAssertEqual(stored.clicks.first?.button, "left")
+            XCTAssertEqual(LabPointerStore.load(device: "Loop", for: take), stored)
+        }
         let hostNow = LabTakeClock.hostNow()
         sink.read { s in
             if let p = s.pictures[.screen]?.last { XCTAssertEqual(p.hostTime, hostNow, accuracy: 60) }
@@ -197,6 +221,17 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         agent.send(.control(on: true))
         await waitUntil(10, "control.started") { sink.read { $0.signals.contains(.controlStarted) } }
         agent.send(.controlInput(.button(x: 0.5, y: 0.25, button: .left, action: .click)))
+
+        // Experimental gaze calibration: two dots, shown by the helper (selftest), answered on the agent clock and converted to host time.
+        agent.send(.gazeCalibrate(id: "g1", points: [UnitPoint(x: 0.1, y: 0.1), UnitPoint(x: 0.9, y: 0.9)], dwellMs: 500))
+        await waitUntil(20, "the gaze calibration answer") { sink.read { $0.signals.contains { if case .gazeCalibrated = $0 { return true }; return false } } }
+        sink.read { s in
+            guard case let .gazeCalibrated(id, dots, completed)? = s.signals.first(where: { if case .gazeCalibrated = $0 { return true }; return false }) else { return XCTFail() }
+            XCTAssertEqual(id, "g1"); XCTAssertTrue(completed)
+            XCTAssertEqual(dots.map(\.x), [0.1, 0.9])
+            XCTAssertEqual(dots[0].endHost - dots[0].startHost, 0.5, accuracy: 0.25)
+            XCTAssertEqual(dots[0].startHost, LabTakeClock.hostNow(), accuracy: 30, "on the host clock")
+        }
 
         // Talk-back: one silent-ish block through the real Opus encoder.
         agent.send(.talk(on: true))
@@ -234,6 +269,8 @@ final class LabRealAgentLoopbackTests: XCTestCase {
 
         let injected = events.filter { $0["event"] as? String == "inject" }.compactMap { $0["action"] as? String }
         XCTAssertTrue(injected.contains { $0.contains("720.0, 225.0") }, "the click at 0.5, 0.25 should be injected: \(injected)")
+
+        XCTAssertTrue(names.contains("gaze.dot"), "the calibration dots should reach the helper's overlay: \(names)")
 
         let played = events.first { $0["event"] as? String == "speaker.play" }
         XCTAssertNotNil(played, "the speaker should be given a talk packet: \(names)")

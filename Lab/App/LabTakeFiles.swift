@@ -12,6 +12,8 @@
 //    Take 1 voices/<Device> mic.m4a, Control room.m4a, voices.json
 //    Take 1.lab.jsonl -> Take 1.lab.json                           the event log
 //    Take 1.<Device>.events.json                                   clicks and keys (RecordingEvents)
+//    Take 1.<Device>.pointer.jsonl -> .pointer.json                pointer positions at 10 Hz and clicks with their button (R42)
+//    Take 1.<Device>.gaze.json                                     estimated gaze, found after the take (R44, experimental)
 //    notes.jsonl, take-in-progress.json                            session level
 //
 //  Why a folder per device under "Take 1 layers": `TakeLayers` writes fixed file names (`screen.mp4`, `camera.mov`,
@@ -38,6 +40,17 @@ enum LabTakeFiles {
     /// `Take 1.<Device>.events.json`: one device's clicks and keys (`RecordingEvents`).
     static func eventsURL(device folderName: String, for take: URL) -> URL {
         take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("events.json")
+    }
+
+    /// `Take 1.<Device>.pointer.json`: where the pointer was (parallel arrays) and the clicks with their button. While the
+    /// take runs the same data is appended to `.pointer.jsonl`; stop (or crash recovery) turns it into the final file.
+    static func pointerURL(device folderName: String, for take: URL, live: Bool = false) -> URL {
+        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension(live ? "pointer.jsonl" : "pointer.json")
+    }
+
+    /// `Take 1.<Device>.gaze.json`: the estimated gaze (experimental) and how well the calibration fit.
+    static func gazeURL(device folderName: String, for take: URL) -> URL {
+        take.deletingPathExtension().appendingPathExtension(folderName).appendingPathExtension("gaze.json")
     }
 
     static func layersFolder(for take: URL) -> URL { TakeFiles.layersFolder(for: take) }
@@ -101,6 +114,18 @@ enum LabTakeRules {
             }
         }
         return found.sorted { (number(of: $0) ?? 0) < (number(of: $1) ?? 0) }
+    }
+
+    /// Devices whose pointer file was left as `Take N.<Device>.pointer.jsonl` with no final `.pointer.json` beside it (a take that
+    /// never closed): the names to finish. `names` are the session folder's file names.
+    static func pointerDevicesToFinish(takeName: String, inFolderNames names: [String]) -> [String] {
+        let prefix = "\(takeName)."
+        var out: [String] = []
+        for name in names where name.hasPrefix(prefix) && name.hasSuffix(".pointer.jsonl") {
+            let device = String(name.dropFirst(prefix.count).dropLast(".pointer.jsonl".count))
+            if !device.isEmpty, !names.contains("\(prefix)\(device).pointer.json") { out.append(device) }
+        }
+        return out.sorted()
     }
 
     /// Device sub-folders of a take's layers folder.

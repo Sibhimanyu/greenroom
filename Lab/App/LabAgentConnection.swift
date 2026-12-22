@@ -36,9 +36,13 @@ struct LabInputEvent: Equatable {
         /// 0 to 1, top-left origin, in the device's screen.
         case click(x: Double, y: Double)
         case key(String)
+        /// The pointer moved (0 to 1, top-left origin). The recorder keeps 10 a second (`LabPointerRules`).
+        case move(x: Double, y: Double)
     }
     var kind: Kind
     var hostTime: Double
+    /// A click's button ("left", "right", "middle"), when the device said.
+    var button: String? = nil
 }
 
 enum LabDeviceSignal: Equatable {
@@ -52,6 +56,16 @@ enum LabDeviceSignal: Equatable {
     case controlStarted
     /// The device refused take control; the sentence says why.
     case controlDenied(String)
+    /// The calibration dots were shown (or the run was cut short: `completed` false). `dots` are in host-clock seconds.
+    case gazeCalibrated(id: String, dots: [LabGazeShownDot], completed: Bool)
+}
+
+/// One dot the device showed, its start and end on the host clock (seconds).
+struct LabGazeShownDot: Equatable {
+    var x: Double
+    var y: Double
+    var startHost: Double
+    var endHost: Double
 }
 
 protocol LabMediaSink: AnyObject {
@@ -73,6 +87,9 @@ enum LabHostCommand: Equatable {
     /// Take control (R39): the device answers with `.controlStarted` or `.controlDenied`; input is sent only after the first.
     case control(on: Bool)
     case controlInput(LabControlInput)
+    /// Experimental gaze calibration (R44): show these dots one at a time on the device's screen, `dwellMs` each. The device
+    /// answers with `LabDeviceSignal.gazeCalibrated`.
+    case gazeCalibrate(id: String, points: [UnitPoint], dwellMs: Int)
 }
 
 /// What the observer does with the mouse and keyboard over a tile in control, in 0 to 1 device coordinates (PROTOCOL.md 6.7).

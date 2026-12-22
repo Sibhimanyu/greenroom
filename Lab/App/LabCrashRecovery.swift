@@ -56,6 +56,7 @@ enum LabCrashRecovery {
             let voiceNames = ((try? fm.contentsOfDirectory(atPath: voicesFolder.path)) ?? []).filter { $0.hasSuffix(".m4a") }.sorted()
             facts.voiceFiles = !voiceNames.isEmpty
             facts.voicesList = fm.fileExists(atPath: VoiceStore.listURL(in: voicesFolder).path)
+            facts.pointerToFinish = LabTakeRules.pointerDevicesToFinish(takeName: takeName, inFolderNames: names)
             let steps = LabRecoveryRules.steps(facts)
             guard !steps.isEmpty else { continue }
 
@@ -67,6 +68,7 @@ enum LabCrashRecovery {
                     let seconds = await rebuildLayers(of: take, folder: layersFolder.appendingPathComponent(device), device: device, log: log)
                     if let seconds { longest = max(longest ?? 0, seconds) }
                 case .rebuildVoices: await rebuildVoices(in: voicesFolder, names: voiceNames)
+                case .finishPointer(let device): LabPointerStore.finish(nil, device: device, for: take)
                 }
             }
             var metadata = SessionMetadata.load(in: folder)

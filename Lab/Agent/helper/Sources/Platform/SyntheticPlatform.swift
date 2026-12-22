@@ -118,6 +118,14 @@ private final class SyntheticOverlay: OverlayPresenting {
                                        Double(PairingCardRules.cardSize(display: size).width), Double(PairingCardRules.cardSize(display: size).height)]])
     }
     func hidePairing() { SelftestReport.emit(["event": "pairing.hide"]) }
+    private var lastGaze: (Double, Double)?
+    /// Selftest only: one line per dot (a change of place), and one when the dot goes.
+    func showGaze(_ dot: GazeDisplay?) {
+        guard let dot else { if lastGaze != nil { lastGaze = nil; SelftestReport.emit(["event": "gaze.hide"]) }; return }
+        guard lastGaze?.0 != dot.x || lastGaze?.1 != dot.y else { return }
+        lastGaze = (dot.x, dot.y)
+        SelftestReport.emit(["event": "gaze.dot", "x": dot.x, "y": dot.y, "leadIn": dot.leadIn])
+    }
     func show() { SelftestReport.emit(["event": "overlay.show"]) }
     func hide() { SelftestReport.emit(["event": "overlay.hide"]) }
     func update(_ board: MarkBoard) {
@@ -143,6 +151,12 @@ private final class SyntheticInputLogger: InputLogging {
     func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) {
             onEvent(LoggedInput(kind: .click, x: 0.4, y: 0.6, button: .left, hostSeconds: CMClockGetTime(CMClockGetHostTimeClock()).seconds))
+        }
+        // Then the pointer drifting (the host keeps 10 a second of these for the pointer heatmap).
+        for (i, x) in [0.45, 0.5].enumerated() {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.35 + 0.15 * Double(i)) {
+                onEvent(LoggedInput(kind: .move, x: x, y: 0.6, hostSeconds: CMClockGetTime(CMClockGetHostTimeClock()).seconds))
+            }
         }
         return true
     }

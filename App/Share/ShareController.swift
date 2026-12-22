@@ -170,6 +170,8 @@ final class ShareController: ObservableObject {
         c.installVersionRelay()
         c.installRenderRelay()
         c.installAutoSave()
+        c.sweepSharedVideos()
+        SharedVideoUpdater.shared.install()
         c.installReconcile()
         c.watchAccount()
         Task { @MainActor in
@@ -179,6 +181,7 @@ final class ShareController: ObservableObject {
             await LibraryClient.shared.refresh()
             c.reconcile()
             await c.resumeRenders()
+            SharedVideoUpdater.shared.carryOn()
             let rows = LibraryClient.shared.loaded ? LibraryClient.shared.rows.map(AccountRules.info) : nil
             let open = c.records.filter { ShareReconcileRules.needsResume($0, rows: rows) }
             guard !open.isEmpty else { return }
@@ -616,7 +619,11 @@ final class ShareController: ObservableObject {
         }
         upsert(record)
         changedFolders.remove(record.folderPath)
-        Task { await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips() }
+        Task {
+            await refreshOwn(record); await LibraryClient.shared.refresh(); await pollSectionClips()
+            // SV2: versions saved before the session was in the cloud get their video now.
+            if !updating { SharedVideoUpdater.shared.cloudCopyBecameReady(folder: record.folderPath) }
+        }
         ended(folder: record.folderPath, message: nil)
         var note: String?
         if !record.recipients.isEmpty {
@@ -1266,6 +1273,18 @@ final class ShareController: ObservableObject {
         return (sid, row.title)
     }
 
+    /// SV2: whether a video made from a saved edit in this folder may be sent, as far as this Mac knows now.
+    func sharedVideoOffer(forFolder path: String) -> SharedVideoRules.Offer {
+        let sid = records.first { $0.folderPath == path && $0.sessionID != nil }?.sessionID
+            ?? received.first { $0.localFolder == path && !$0.hidden }?.sessionID
+        let row = sid.flatMap { id in LibraryClient.shared.rows.first { $0.id == id } }
+        let gone = SessionMetadata.load(in: URL(fileURLWithPath: path)).deletedFromCloud == true
+        return SharedVideoRules.offer(.init(
+            signedIn: AccountStore.shared.isSignedIn, hasSession: sid != nil && !gone, connection: connectionKind,
+            libraryLoaded: LibraryClient.shared.loaded, rowFound: row != nil, isOwner: row?.mine == true, canEdit: row?.canEdit == true,
+            grant: row?.edit, copyReady: row?.cloud?.ready == true))
+    }
+
     /// The person's own edit-access line for a session, when it is not active (nil otherwise).
     func editLine(forSession id: String) -> String? {
         guard let row = LibraryClient.shared.rows.first(where: { $0.id == id }), !row.mine, row.canEdit, let g = row.edit else { return nil }
@@ -1294,14 +1313,30 @@ final class ShareController: ObservableObject {
     }
 
     /// Queues the exported video for the session's `renders/` folder as an Activity job; it survives a restart.
-    func sendRender(file: URL, folder: String, lengthSeconds: Double?, versionId: String? = nil) {
+    /// False: it may not be sent (or the file cannot be read). `auto` marks a video made from a saved edit (SV8).
+    @discardableResult
+    func sendRender(file: URL, folder: String, lengthSeconds: Double?, versionId: String? = nil, auto: RenderAuto? = nil) -> Bool {
         guard let offer = renderOffer(forFolder: folder),
-              let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber else { return }
+              let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber else { return false }
         let job = RenderUploadJob(sessionID: offer.sessionID, folder: folder, file: file.path, title: offer.title,
                                   remoteName: DirectEditRules.renderFileName(localName: file.lastPathComponent, at: Date()),
-                                  size: size.int64Value, lengthSeconds: lengthSeconds, versionId: versionId)
+                                  size: size.int64Value, lengthSeconds: lengthSeconds, versionId: versionId, auto: auto)
         Self.updateRender(job, at: rendersURL, insert: true)
+        // SV1: the newer video follows after one already going, and takes the place of one that has not started or stopped.
+        for old in Self.loadRenders(rendersURL) where SharedVideoRules.replaced(old, by: job, running: renderTasks[old.jobID] != nil) {
+            cancelRenderUpload(file: old.file)
+            JobCenter.shared.remove(old.jobID)
+        }
         startRender(job)
+        return true
+    }
+
+    /// SV5: files in `SharedVideo/` that no upload wants go (a quit in the middle of a render leaves one).
+    func sweepSharedVideos() {
+        let dir = SharedVideoUpdater.folder
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        let wanted = Set(Self.loadRenders(rendersURL).map { URL(fileURLWithPath: $0.file).lastPathComponent })
+        for name in SharedVideoRules.leftovers(names: names, wanted: wanted) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
     }
 
     /// At launch and after WorkDrive connects: renders that were on their way carry on.
@@ -1319,12 +1354,16 @@ final class ShareController: ObservableObject {
         guard !JobCenter.shared.isActive(id) else { return }
         var item = JobItem(id: id, kind: .renderUpload, title: job.title, state: .queued)
         item.sessionPath = job.folder
-        item.outputPath = job.file
+        // An automatic video is Greenroom's own file: nothing to show in Finder, and success says nothing (SV7).
+        item.outputPath = job.auto == nil ? job.file : nil
+        item.quietSuccess = job.auto != nil
         var controls = JobCenter.Controls()
         controls.cancel = { [weak self] in self?.cancelRenderUpload(file: job.file) }
         controls.retry = { [weak self] in
-            guard let self, let j = Self.loadRenders(self.rendersURL).first(where: { $0.file == job.file }) else { return }
-            self.startRender(j)
+            guard let self else { return }
+            if let j = Self.loadRenders(self.rendersURL).first(where: { $0.file == job.file }) { self.startRender(j) }
+            // A dropped automatic upload has no file any more: the video is made again.
+            else if job.auto != nil { SharedVideoUpdater.shared.again(folder: job.folder, takeFile: job.auto?.takeFile ?? "") }
         }
         controls.start = { [weak self] in self?.runRender(file: job.file) }
         JobCenter.shared.add(item, controls: controls)
@@ -1391,6 +1430,12 @@ final class ShareController: ObservableObject {
     nonisolated private static func removeRender(_ job: RenderUploadJob, at url: URL) {
         rendersLock.lock(); defer { rendersLock.unlock() }
         saveRenders(loadRenders(url).filter { $0.file != job.file }, to: url)
+        // SV5: the automatic video goes with its upload. Never a file the person exported.
+        if job.auto != nil {
+            let file = URL(fileURLWithPath: job.file)
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: TimeMapRules.sidecarURL(forVideo: file))
+        }
     }
 
     nonisolated private static func saveRenders(_ list: [RenderUploadJob], to url: URL) {

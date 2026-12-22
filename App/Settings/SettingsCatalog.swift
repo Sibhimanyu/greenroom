@@ -161,6 +161,7 @@ enum SettingsCatalog {
         excluded("sessionsNeed", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsPlace", .unset, "View state of this Mac's Sessions page."),
         excluded("saveNewSessionsToCloud", .bool(true), "Per Mac: whether this Mac uploads its new sessions to the account's cloud (needs this Mac's own sign-in). On unless turned off."),
+        excluded("updateSharedVideoOnSave", .bool(true), "Per Mac: whether a saved edit made on this Mac updates the shared video (needs this Mac's own sign-in and files). On unless turned off."),
         excluded("sessionsRecentlyDeleted", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSidebarHidden", .unset, "View state of this Mac's window."),
         excluded("sessionPanelHidden", .unset, "View state of this Mac's window."),

@@ -565,6 +565,7 @@ targets:
       - path: App/Share/LiveWorkDriveClient.swift
       - path: App/Share/ShareEngine.swift
       - path: App/Share/DirectEditRules.swift
+      - path: App/Share/SharedVideoRules.swift
       - path: App/Share/DirectEditor.swift
       - path: App/Share/ShareReceiver.swift
       - path: App/ButtonReasons.swift

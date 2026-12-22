@@ -62,6 +62,8 @@ struct RenderUploadJob: Codable, Equatable {
     var stage: RenderStage = .start
     /// The saved version this render was made from (docs/specs/time-maps.md TM9); nil for an older job or an unsaved draft.
     var versionId: String?
+    /// Set on a video made by itself from a saved edit (SV8): its file is Greenroom's own and goes once the upload is over.
+    var auto: RenderAuto?
 
     var jobID: String { "render-up:" + file }
 }
@@ -242,7 +244,7 @@ final class DirectEditor {
         job.size = size
         // The time map sits beside the exported file (`<name>.timemap.json`). Without one the render still goes, with no map.
         let map = Self.mapBeside(url)
-        let extras = RenderExtras(timeMap: map, versionId: job.versionId)
+        let extras = RenderExtras(timeMap: map, versionId: job.versionId, auto: job.auto)
 
         if job.renderID == nil {
             do {

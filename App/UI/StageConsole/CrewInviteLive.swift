@@ -184,7 +184,7 @@ private struct CrewPlanningModifier: ViewModifier {
 }
 
 extension View {
-    /// The main window's planning sheets: "Schedule a session" and the Start offer.
+    /// The main window's planning sheets: "Schedule a Stage session" and the Start offer.
     func crewPlanning() -> some View { modifier(CrewPlanningModifier()) }
 }
 

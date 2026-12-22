@@ -86,11 +86,11 @@ Status: decided 2026-12-20, contract in `.context/plans/crew-invites.md`. Server
 
 ## Web
 - `/join/` (`server/short-link/site/join/`): reads `#i=<token>`, shows the state and waits while `planned` (polls every 15 s, opens itself when live). Signed out: the Greenroom sign-in, then back to the same link. Joining stores `gr.cohost` in sessionStorage exactly as the crew page does and goes to `/cohost/`.
-- `/app/` gets a **Scheduled** page (`/app/scheduled/`; `/app/planned/` serves the same page): the owner's scheduled sessions with invites, "Schedule a session", Edit (title, date and time), Invite, Copy link, Resend, Revoke, "Cancel session". The same plans the Mac starts: one `CrewPlan`.
+- `/app/` gets a **Scheduled** page (`/app/scheduled/`; `/app/planned/` serves the same page): the owner's scheduled sessions with invites, "Schedule a Stage session", Edit (title, date and time), Invite, Copy link, Resend, Revoke, "Cancel session". The same plans the Mac starts: one `CrewPlan`.
 - **Upcoming** (Home and Sessions, under Live now, above the past sessions): cards with the title, date and time, the countdown, the people invited and where each is (Sent, Joined, Email not set up). A person invited to someone else's plan sees it there too: "You're invited as Operator", and Open once it is live. `/join/` shows the same countdown.
 
 ## Not covered
 Mail deliverability and sender verification (Catalyst console), a notification when someone joins, recurring plans, the Mac's sheets.
 
 ## Wording (owner decision)
-People read "Schedule a session", "Scheduled" (sidebar, page title, card tag), "Edit", "Cancel session", and "scheduled session" in empty states and errors; mail says "Scheduled for:". Identifiers, routes (`/api/plans`), tables and the `/app/planned/` path keep "plan"; `/app/scheduled/` is the alias used in nav and new links.
+People read "Schedule a Stage session", "Scheduled" (sidebar, page title, card tag), "Edit", "Cancel session", and "scheduled session" in empty states and errors; mail says "Scheduled for:". Identifiers, routes (`/api/plans`), tables and the `/app/planned/` path keep "plan"; `/app/scheduled/` is the alias used in nav and new links.

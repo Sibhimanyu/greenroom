@@ -25,7 +25,7 @@
     const upBox = el("div", { class: "upbox" });
     const binBox = el("p", { class: "binlink" });
     let binCount = 0;
-    const add = view === "mine" ? el("button", { class: "btn primary", type: "button" }, Sh.icon("plus"), "Schedule a session") : null;
+    const add = view === "mine" ? el("button", { class: "btn primary", type: "button" }, Sh.icon("plus"), "Schedule a Stage session") : null;
     c.append(el("header", { class: "library-heading" }, el("h2", null, view === "shared" ? "Shared with me" : "Sessions"), add, view === "shared" ? el("p", { class: "sub" }, "Sessions shared with you, all in one place.") : null), liveBox, upBox, el("h2", { class: "past-heading" }, view === "mine" ? "Past" : ""), tools, out, binBox); c.focus({ preventScroll: true });
     // Upcoming sits under Live now, above the past sessions.
     const GU = window.GreenroomUpcoming, G = window.GreenroomSchedule;
@@ -43,7 +43,7 @@
       drawUp();
       loadUp().then(() => { if (location.hash === "#upcoming") upBox.scrollIntoView(); });
       Changes.on("plans", () => { loadUp(); });   // a scheduled session or an invite moved
-      if (/^#schedule\b/.test(location.hash)) G.scheduleDialog(null, add, scheduled);   // Home's "Schedule a session"
+      if (/^#schedule\b/.test(location.hash)) G.scheduleDialog(null, add, scheduled);   // Home's "Schedule a Stage session"
     }
     tools.hidden = true;
 

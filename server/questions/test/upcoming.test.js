@@ -118,7 +118,7 @@ test('U10 unreadable saved app is broken', async () => {
   assert.deepEqual(r.body.zoom, { status: 'broken', message: U.MESSAGES.unreadable });
 });
 
-test('U11 web: Scheduled is not in the nav, /app/scheduled/ redirects to Upcoming, the section offers Schedule a session', () => {
+test('U11 web: Scheduled is not in the nav, /app/scheduled/ redirects to Upcoming, the section offers Schedule a Stage session', () => {
   const fs = require('node:fs'), path = require('node:path');
   const site = path.join(__dirname, '../../short-link/site/app');
   assert.ok(!fs.readFileSync(path.join(site, 'rules.js'), 'utf8').includes('href: "/app/scheduled/"'));
@@ -126,5 +126,5 @@ test('U11 web: Scheduled is not in the nav, /app/scheduled/ redirects to Upcomin
   for (const old of ['scheduled', 'planned']) assert.ok(fs.readFileSync(path.join(site, old, 'index.html'), 'utf8').includes('location.replace("/app/sessions/#upcoming")'), old);
   assert.equal(require('../../short-link/site/app/rules.js').modeTag('meeting'), 'Meeting · Zoom');
   const up = fs.readFileSync(path.join(site, 'upcoming.js'), 'utf8');
-  assert.ok(up.includes('R.modeTag') && up.includes('Set up') && up.includes('Start on your Mac') && up.includes('Add your Zoom app on your Mac to see your Zoom meetings here.') && up.includes('Schedule a session'));
+  assert.ok(up.includes('R.modeTag') && up.includes('Set up') && up.includes('Start on your Mac') && up.includes('Add your Zoom app on your Mac to see your Zoom meetings here.') && up.includes('Schedule a Stage session'));
 });

@@ -15,7 +15,7 @@
   }
 
   // New (p = null) or edit. `done(session, isNew)` runs after the server said yes.
-  G.scheduleDialog = (p, opener, done) => Sh.dialog(p ? "Edit" : "Schedule a session", (body, close) => {
+  G.scheduleDialog = (p, opener, done) => Sh.dialog(p ? "Edit" : "Schedule a Stage session", (body, close) => {
     const title = el("input", { class: "field", id: "pt", type: "text", maxlength: "120", value: p ? p.title : "", placeholder: "Optics, week 3", autocomplete: "off" });
     const day = new Date(); day.setDate(day.getDate() + 1); day.setMinutes(0, 0, 0);
     const at = el("input", { class: "field", id: "pa", type: "datetime-local", value: R.toLocalInput(p && p.plannedAt ? p.plannedAt : day.getTime()) });

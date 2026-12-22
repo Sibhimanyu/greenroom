@@ -499,7 +499,7 @@ enum CrewInviteRules {
 
     // MARK: Plans: words
 
-    static let planTitle = "Schedule a session"
+    static let planTitle = "Schedule a Stage session"
     static let planHelp = "Pick a title and a day, and invite the people who will run it. At Start, Greenroom offers the scheduled session."
     static let hostLabel = "Host"
     static let hostYou = "You"

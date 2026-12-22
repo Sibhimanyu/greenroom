@@ -87,7 +87,7 @@
   U.section = (data, liveRows, done) => {
     const items = R.splitUpcoming(data.items, liveRows).upcoming;   // what is live is in the Live now strip
     if (!data.error && !items.length) return null;
-    const head = el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming"), el("a", { href: "/app/sessions/#schedule" }, "Schedule a session"));
+    const head = el("div", { class: "sec" }, el("h2", { id: "up-h" }, "Upcoming"), el("a", { href: "/app/sessions/#schedule" }, "Schedule a Stage session"));
     return el("section", { class: "upcoming", "aria-labelledby": "up-h" }, head, ...U.list(data, items, done));
   };
   window.GreenroomUpcoming = U;

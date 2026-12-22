@@ -126,8 +126,11 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         var all: String { lock.lock(); defer { lock.unlock() }; return text }
     }
 
-    private func waitUntil(_ seconds: Double, _ what: String, file: StaticString = #filePath, line: UInt = #line, _ cond: () -> Bool) async {
-        let end = Date().addingTimeInterval(seconds)
+    /// `seconds` is only how long to wait before giving up, so a loaded Mac gets at least 30. With `prompt`, the time itself
+    /// is what is proved (something happens well before a timeout would have done it) and it stands as given.
+    private func waitUntil(_ seconds: Double, _ what: String, prompt: Bool = false, file: StaticString = #filePath, line: UInt = #line,
+                           _ cond: () -> Bool) async {
+        let end = Date().addingTimeInterval(prompt ? seconds : max(seconds, 30))
         while Date() < end { if cond() { return }; try? await Task.sleep(nanoseconds: 50_000_000) }
         XCTFail("timed out waiting for \(what)", file: file, line: line)
     }
@@ -174,12 +177,14 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         dir = URL(fileURLWithPath: "/private/tmp/labe2e-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let state = dir.appendingPathComponent("agent").path
-        let port = UInt16(40_000 + Int.random(in: 0..<20_000))
 
-        let (_, agentOut) = try run(agentBin, ["--state-dir", state, "run", "--loopback", "--port", String(port), "--name", "Loopback Lab Mac"])
+        let (_, agentOut) = try run(agentBin, ["--state-dir", state, "run", "--loopback", "--port", "0", "--name", "Loopback Lab Mac"])
         let agentTail = Tail(agentOut)
         await waitUntil(10, "the agent to listen") { agentTail.all.contains("listening on") && agentTail.all.contains("helper socket") }
         guard let helperSocket = firstMatch(#"helper socket (\S+)"#, in: agentTail.all) else { throw Failed("no helper socket in: \(agentTail.all)") }
+
+        // Port 0: the system picks a free one, so two test runs on this Mac cannot collide.
+        guard let port = firstMatch(#"listening on [^\s,]*:(\d+)"#, in: agentTail.all).flatMap({ UInt16($0) }) else { throw Failed("no port in: \(agentTail.all)") }
 
         let (_, helperOut) = try run(helperBin, ["--selftest", "--socket", helperSocket])
         let helperTail = Tail(helperOut)
@@ -330,7 +335,8 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         defer { kill(pid, SIGCONT) }
         await waitUntil(9, "not responding") { agent.status().silentSince != nil }
         agent.setEndpoint(endpoint)
-        await waitUntil(2, "the dead link to be dropped") { !agent.status().linked }
+        // Left alone the link is dropped 15 s after the silence began, about 10 s from here.
+        await waitUntil(7, "the dead link to be dropped", prompt: true) { !agent.status().linked }
 
         kill(pid, SIGCONT)
         agent.setEndpoint(endpoint)
@@ -420,7 +426,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         }
         agent.send(.sessionStart(name: "take", preview: false))
         agent.showSetup()
-        await waitUntil(5, "the dead link to be dropped") { !agent.status().linked }
+        await waitUntil(7, "the dead link to be dropped", prompt: true) { !agent.status().linked }
         kill(pid, SIGCONT)
 
         await waitUntil(30, "the link again") { agent.status().linked && agent.status().silentSince == nil }
@@ -462,7 +468,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
         hub.statusOverride[agent.deviceID] = agent.status()
         hub.refreshStatuses()
-        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), connections: { _ in agent })
+        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), connections: { _ in agent }, freeBytes: { 100_000_000_000 })
         let tile = fleet.tiles[0]
         tile.link = .connected
         tile.hasScreen = true
@@ -620,7 +626,9 @@ final class LabRealAgentLoopbackTests: XCTestCase {
             guard case let .gazeCalibrated(id, dots, completed)? = s.signals.first(where: { if case .gazeCalibrated = $0 { return true }; return false }) else { return XCTFail() }
             XCTAssertEqual(id, "g1"); XCTAssertTrue(completed)
             XCTAssertEqual(dots.map(\.x), [0.1, 0.9])
-            XCTAssertEqual(dots[0].endHost - dots[0].startHost, 0.5, accuracy: 0.25)
+            // At least the dwell asked for. A loaded Mac's timer ends it late, so the upper bound only catches nonsense.
+            XCTAssertGreaterThan(dots[0].endHost - dots[0].startHost, 0.4)
+            XCTAssertLessThan(dots[0].endHost - dots[0].startHost, 5)
             XCTAssertEqual(dots[0].startHost, LabTakeClock.hostNow(), accuracy: 30, "on the host clock")
         }
 
@@ -634,7 +642,9 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         XCTAssertFalse(packets.isEmpty)
         try await Task.sleep(nanoseconds: 300_000_000)
         for p in packets { agent.send(.talkAudio(p)); try await Task.sleep(nanoseconds: 20_000_000) }
-        try await Task.sleep(nanoseconds: 400_000_000)
+        await waitUntil(20, "every talk packet at the speaker") { self.speakerPlays(helperTail) >= packets.count }
+        await waitUntil(20, "the click to be injected") { self.injected(helperTail).contains { $0.contains("720.0, 225.0") } }
+        await waitUntil(20, "the arrow on the overlay") { helperTail.all.contains("\"arrow\"") }
         agent.send(.talk(on: false))
         agent.send(.control(on: false))
         agent.send(.sessionStop)
@@ -714,7 +724,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         let host = lab.host
         let hub = LabDeviceHub(store: devices, trust: lab.trust, network: false, identity: { host })
         let store = LabSessionStore(root: dir.appendingPathComponent("sessions"))
-        let fleet = LabControlRoomModel(hub: hub, store: store, talkMic: HummingMic())
+        let fleet = LabControlRoomModel(hub: hub, store: store, talkMic: HummingMic(), freeBytes: { 100_000_000_000 })
         fleet.open()
         defer { fleet.close() }
         hub.locate(id, at: lab.endpoint)
@@ -725,9 +735,11 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         fleet.setGridVisible(true)
         await waitUntil(20, "a preview picture") { tile.hasScreen }
 
+        fleet.startTimeout = 60          // the 6 s gate is LabStartGate's own test; here every picture must be in the take
         fleet.record([id])
         XCTAssertEqual(fleet.state, .starting, "a preview is not enough to start from")
-        await waitUntil(10, "the take to begin") { fleet.state == .recording }
+        await waitUntil(60, "the take to begin") { fleet.state == .recording }
+        let began = LabTakeClock.hostNow()          // at or just after the take's t = 0
         XCTAssertNil(fleet.notice, "nothing was late")
         let folder = try XCTUnwrap(fleet.folder)
 
@@ -741,13 +753,18 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         fleet.mediaSink.labInput(LabInputEvent(kind: .key("a"), hostTime: now + 0.01), device: id)
         fleet.mediaSink.labInput(LabInputEvent(kind: .move(x: 0.35, y: 0.4), hostTime: now + 0.15), device: id)
         try await Task.sleep(nanoseconds: 1_800_000_000)
-        let length = Double(fleet.clockMs) / 1000
+        let waited = LabTakeClock.hostNow() - began
         fleet.stop()
         await waitUntil(60, "the take to be saved") { fleet.state == .idle }
-        XCTAssertEqual(length, 3, accuracy: 1)
 
         let take = LabTakeFiles.takeURL(name: "Take 1", in: folder)
         let name = tile.folderName
+        // The take's length is when its own log says it stopped, on its own clock: the sleeps above may wake late.
+        let stopped = try XCTUnwrap(LabEventStore.load(for: take).first { $0.kind == .recordingStop })
+        let length = Double(stopped.t) / 1000
+        XCTAssertGreaterThanOrEqual(length, waited - 0.01, "the take ran for all the time waited")
+        XCTAssertEqual(length, waited, accuracy: 5)
+        XCTAssertGreaterThanOrEqual(length, 3)
         let layers = LabTakeFiles.layersFolder(device: name, for: take)
         for file in [LayerStore.screenName, LayerStore.cameraAlphaName] {
             let v = try await video(layers.appendingPathComponent(file))

@@ -130,7 +130,7 @@ final class LabActionFlowTests: XCTestCase {
         hub.commandingOverride = { [commanding] _ in commanding }
         let connection = connection
         fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")),
-                                    talkMic: SilentMic(), connections: { $0 == "d1" ? connection : nil })
+                                    talkMic: SilentMic(), connections: { $0 == "d1" ? connection : nil }, freeBytes: { 100_000_000_000 })
         fleet.startTimeout = 0
     }
 
@@ -146,7 +146,7 @@ final class LabActionFlowTests: XCTestCase {
     private func stopAndLoad() async throws -> [LabEvent] {
         let take = LabTakeFiles.takeURL(name: try XCTUnwrap(fleet.takeName), in: try XCTUnwrap(fleet.folder))
         fleet.stop()
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(60)
         while fleet.state != .idle, Date() < end { try await Task.sleep(nanoseconds: 50_000_000) }
         return LabEventStore.load(for: take)
     }

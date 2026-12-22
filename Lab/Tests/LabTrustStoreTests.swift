@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 /// R36: the trust store (in memory or in a temporary folder here) and the host's own identity.
@@ -65,6 +66,18 @@ final class LabTrustStoreTests: XCTestCase {
 
         XCTAssertEqual(try permissions(dir.appendingPathComponent("lab-host.pass")), 0o600)
         XCTAssertEqual(try permissions(dir.appendingPathComponent("lab-host.p12")), 0o600)
+    }
+
+    /// Such a key made `SecPKCS12Import` answer success with no identity, about one first launch or test in 256.
+    func testAKeyWithALeadingZeroByteIsNeverUsed() throws {
+        var raw = Data(repeating: 7, count: 32)
+        let good = try P256.Signing.PrivateKey(rawRepresentation: raw)
+        raw[raw.startIndex] = 0
+        let short = try P256.Signing.PrivateKey(rawRepresentation: raw)
+        var candidates = [short, short, good]
+        let used = LabHostIdentity.usableKey { candidates.removeFirst() }
+        XCTAssertEqual(used.rawRepresentation, good.rawRepresentation)
+        XCTAssertTrue(candidates.isEmpty)
     }
 
     func testALostPasswordFileFallsBackToTheOldSecret() throws {

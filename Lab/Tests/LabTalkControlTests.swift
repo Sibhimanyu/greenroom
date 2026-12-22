@@ -127,7 +127,7 @@ final class LabTalkModelTests: XCTestCase {
         devices.save([LabPairedDevice(id: "d1", name: "Mac 1", pairedAt: 0)])
         let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
         let connection = connection
-        fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir), talkMic: mic, connections: { _ in connection })
+        fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir), talkMic: mic, connections: { _ in connection }, freeBytes: { 100_000_000_000 })
         fleet.tiles[0].link = .connected
     }
 
@@ -147,6 +147,12 @@ final class LabTalkModelTests: XCTestCase {
         XCTAssertNil(fleet.talkingWords)
     }
 
+    /// Polls rather than sleeping a guessed time: a loaded Mac runs timers late.
+    private func eventually(_ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(10)
+        while !done(), Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
     func testAClickLatchesAndTheNextClickStops() {
         fleet.talkDown(["d1"], source: .pointer, at: 0)
         fleet.talkUp(.pointer, at: 0.1)
@@ -160,7 +166,7 @@ final class LabTalkModelTests: XCTestCase {
     func testAMicrophoneThatIsOffEndsTheTalkAndSaysSo() async throws {
         fleet.talkDown(["d1"], source: .pointer)
         mic.onProblem?(LabMicCapture.deniedMessage)
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await eventually { self.fleet.talkTarget == nil }
         XCTAssertNil(fleet.talkTarget)
         XCTAssertEqual(fleet.notice, "Microphone access is off for Greenroom Lab. Allow it in System Settings \u{2192} Privacy & Security \u{2192} Microphone.")
     }
@@ -178,7 +184,7 @@ final class LabTalkModelTests: XCTestCase {
         key.event(.flagsChanged, code: 58, flags: down, window: window)
         key.event(.flagsChanged, code: 61, flags: down, window: window)
         XCTAssertNil(fleet.talkTarget, "not at once")
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await eventually { self.fleet.talkTarget != nil }
         XCTAssertNotNil(fleet.talkTarget)
         key.event(.flagsChanged, code: 61, flags: 0, window: window)
         XCTAssertNil(fleet.talkTarget)
@@ -294,7 +300,7 @@ final class LabDrawTests: XCTestCase {
         devices.save([LabPairedDevice(id: "d1", name: "Mac 1", pairedAt: 0)])
         let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
         let connection = Connection()
-        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir), connections: { _ in connection })
+        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir), connections: { _ in connection }, freeBytes: { 100_000_000_000 })
         let tile = fleet.tiles[0]
         tile.link = .connected
         func draw() {

@@ -59,7 +59,7 @@ final class LabRobustModelTests: XCTestCase {
         let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
         let (one, two) = (one, two)
         fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), talkMic: mic,
-                                    connections: { $0 == "d1" ? one : two })
+                                    connections: { $0 == "d1" ? one : two }, freeBytes: { 100_000_000_000 })
         fleet.tiles.forEach { $0.link = .connected }
     }
 
@@ -71,7 +71,7 @@ final class LabRobustModelTests: XCTestCase {
         return LabPicture(buffer: buffer!, hostTime: LabTakeClock.hostNow())
     }
 
-    private func wait(for state: LabTakeState, seconds: Double = 5) async throws {
+    private func wait(for state: LabTakeState, seconds: Double = 30) async throws {
         let end = Date().addingTimeInterval(seconds)
         while fleet.state != state, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(fleet.state, state)
@@ -79,7 +79,7 @@ final class LabRobustModelTests: XCTestCase {
 
     private func stopAndWait() async throws {
         fleet.stop()
-        try await wait(for: .idle, seconds: 20)
+        try await wait(for: .idle, seconds: 60)
     }
 
     // MARK: No camera
@@ -150,10 +150,13 @@ final class LabRobustModelTests: XCTestCase {
         fleet.tiles[1].silentSeconds = nil
         fleet.handle(.connected, device: "d2")
         fleet.mediaSink.labPicture(picture(1920, 1240), track: .screen, device: "d2")
-        try await Task.sleep(nanoseconds: 700_000_000)
         let folder = try XCTUnwrap(fleet.folder)
         let name = fleet.tiles[1].folderName
         let take = LabTakeFiles.takeURL(name: "Take 1", in: folder)
+        let screen = LabTakeFiles.layersFolder(device: name, for: take).appendingPathComponent(LayerStore.screenName)
+        // Its writer opens on the recorder's next tick; wait for that, not for a guess at how long it takes.
+        let end = Date().addingTimeInterval(30)
+        while !FileManager.default.fileExists(atPath: screen.path), Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
         try await stopAndWait()
 
         let events = LabEventStore.load(for: take).filter { $0.device == "d2" }
@@ -161,7 +164,6 @@ final class LabRobustModelTests: XCTestCase {
         XCTAssertEqual(lost.t, 0)
         let back = try XCTUnwrap(events.first { $0.kind == .linkRegained })
         XCTAssertGreaterThan(back.t, 300)
-        let screen = LabTakeFiles.layersFolder(device: name, for: take).appendingPathComponent(LayerStore.screenName)
         XCTAssertTrue(FileManager.default.fileExists(atPath: screen.path), "its track begins when it returns")
     }
 

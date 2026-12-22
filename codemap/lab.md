@@ -33,7 +33,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabMachineRules.swift`, `LabControlModeRules.swift` | pure rules: card state, preview/full stream level, sort, group, order, selection, arrow keys (`LabGridKeyRules`), record limit; keyboard capture and release, full-screen choice, Send keys chords, Type text key presses |
 | `LabDigitBoxRules`, `LabLayoutRules`, `LabNoteTagRules`, `LabDeviceViewRules`, `LabLaneRules`, `LabSessionBrowseRules`, `LabTileStateRules` | UX pure rules, each tested in `Lab/Tests/` |
 | `LabControlRoomModel.swift` | the fleet (`LabModel.fleet`): one `LabTile` per paired machine, links open while reachable, stream level per machine, recording lifecycle (a session exists only while recording), notes, talk, mute, marks, volume and brightness, storage; `LabMediaRouter` is the sink agents write into |
-| `LabRecorder.swift`, `LabClock.swift` | one take's writers (layers per device, voices, events, marker, disk watchdog) on the host take clock |
+| `LabRecorder.swift`, `LabClock.swift` | one take's writers (layers per device, voices, events, marker, disk watchdog) on the host take clock; Record refuses to start under 2 GB free (`LabControlRoomModel` takes `freeBytes`, tests pass their own) |
 | `LabCrashRecovery.swift` | launch-time recovery of Lab's own folder |
 | `LabSound.swift` | the tester Mac's own sound (stream `sound`, stereo): Opus decode and alignment, the take's "<Device> sound" writer (TakeVoices' clock and padding rules), lane spans |
 | `LabAgentConnection.swift` | `LabAgent` and `LabAgentConnection` protocols, `LabAgentFeed`, `LabTalkEncoder`, `LabHostCommand`, `LabControlInput` |
@@ -80,7 +80,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabTLSChannel.swift` | one mutual-TLS 1.3 `NWConnection` with PROTOCOL.md framing; pins a fingerprint (or accepts any while pairing). Gives up after 8 s without `.ready` (a Bonjour endpoint can stay `.preparing` for ever); `LabRealAgent` then retries, and discovery changes re-kick a stale attempt. TCP keepalive 5 s / 2 s / 3 |
 | `LabPairRequestClient.swift` | `pair.request` (the code appears on the tester's screen) and `pair.cancel` |
 | `LabPairingClient.swift` | host side of the code exchange (PROTOCOL.md section 5) over `LabPairingSession` |
-| `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (openssl, `lab-host.p12` + `lab-host.pass`) and the trust store (`lab-trust.json`, `LabFileKeychain`), 0600 files in Lab's support folder; the old Keychain items are only read, quietly, and migrated |
+| `LabHostIdentity.swift`, `LabTrustStore.swift` | the host's certificate (CryptoKit key, never one with a leading zero byte, which `SecPKCS12Import` turns into no identity; openssl for the certificate; `lab-host.p12` + `lab-host.pass`) and the trust store (`lab-trust.json`, `LabFileKeychain`), 0600 files in Lab's support folder; the old Keychain items are only read, quietly, and migrated |
 | `LabDiscovery.swift` | `NWBrowser` for `_greenroomlab._tcp` on the normal network |
 | `LabWireMessages.swift` | agent messages parsed (`LabAgentMessage`), outbound builders (`LabWire`) |
 | `LabReleaseCheck.swift` | newest `lab-agent-v*` release from GitHub, hourly at most, cached in Lab's defaults |

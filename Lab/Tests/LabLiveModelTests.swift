@@ -24,7 +24,7 @@ final class LabLiveModelTests: XCTestCase {
 
     /// A room that records at once: there are no pictures to wait for in these tests.
     private func room(options: @escaping () -> LabSessionOptions = { LabSessionOptions() }) -> LabControlRoomModel {
-        let fleet = LabControlRoomModel(hub: hub, store: store, options: options)
+        let fleet = LabControlRoomModel(hub: hub, store: store, options: options, freeBytes: { 100_000_000_000 })
         fleet.startTimeout = 0
         return fleet
     }
@@ -36,13 +36,13 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     private func wait(for state: LabTakeState, in fleet: LabControlRoomModel) async throws {
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(30)
         while fleet.state != state, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(fleet.state, state)
     }
 
     func testTheTakeBeginsWhenTheFullScreenPictureArrives() async throws {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         fleet.startTimeout = 60
         fleet.tiles[0].link = .connected
         fleet.record(["d1"])
@@ -62,7 +62,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testAMachineThatStaysSilentIsNamedAndTheTakeStartsAnyway() async throws {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         fleet.startTimeout = 0.2
         fleet.tiles[0].link = .connected
         fleet.record(["d1"])
@@ -74,7 +74,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testStopWhileStartingKeepsNothing() {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         fleet.tiles[0].link = .connected
         fleet.record(["d1"])
         XCTAssertEqual(fleet.state, .starting)
@@ -87,7 +87,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testFullPicturesAlreadyRunningStartTheTakeAtOnce() async throws {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         fleet.tiles[0].link = .connected
         fleet.mediaSink.labPicture(picture(1920, 1240), track: .screen, device: "d1")
         fleet.mediaSink.labPicture(picture(640, 480), track: .camera, device: "d1")
@@ -98,13 +98,22 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     private func finishStopping(_ fleet: LabControlRoomModel) async throws {
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(60)
         while fleet.state != .idle, Date() < end { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertEqual(fleet.state, .idle)
     }
 
+    func testARecordingDoesNotStartOnAFullDisk() {
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 1_000_000_000 })
+        fleet.tiles[0].link = .connected
+        fleet.record(["d1"])
+        XCTAssertEqual(fleet.state, .idle)
+        XCTAssertNil(fleet.session, "nothing is made on disk")
+        XCTAssertEqual(fleet.notice, LabStorageRules.noSpaceToRecordSentence)
+    }
+
     func testEveryPairedMachineHasATileAndNothingIsSaved() {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         XCTAssertEqual(fleet.tiles.map(\.id), ["d1", "d2", "d3", "d4", "d5"])
         XCTAssertEqual(fleet.tiles.map(\.label), ["Mac 1", "Mac 2", "Mac 3", "Mac 4", "Mac 5"])
         XCTAssertNil(fleet.session)
@@ -115,7 +124,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testRenamingKeepsTheSameTile() {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         let tile = fleet.tiles[0]
         hub.rename(id: "d1", to: "Lab-01")
         fleet.syncTiles(hub.paired)
@@ -171,7 +180,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testAWindowOrListeningDoesNotBlockAnUpdate() {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         fleet.windowOpened("d1")
         fleet.setMuted(false, on: fleet.tiles[1])
         XCTAssertEqual(hub.sessionDevices, [], "only a recording or take control does")
@@ -186,11 +195,12 @@ final class LabLiveModelTests: XCTestCase {
     /// One click to the recording: no take needed to calibrate, and every take after carries the gaze.
     func testGazeCalibratesWithoutATakeAndIsWrittenIntoTheNextOne() async throws {
         let agent = GazeAgent()
-        let fleet = LabControlRoomModel(hub: hub, store: store, connections: { $0 == "d1" ? agent : nil })
+        let fleet = LabControlRoomModel(hub: hub, store: store, connections: { $0 == "d1" ? agent : nil }, freeBytes: { 100_000_000_000 })
         fleet.startTimeout = 0
         // Vision's stand-in: the features say where the eyes point, which the test moves with the dot.
         let eyes = GazeEyes()
-        fleet.makeLiveGaze = { LabLiveGaze(analyse: { _, t in eyes.frame(t) }) }
+        var tap: LabLiveGaze?
+        fleet.makeLiveGaze = { let made = LabLiveGaze(analyse: { _, t in eyes.frame(t) }); tap = made; return made }
         let tile = fleet.tiles[0]
         tile.link = .connected
         fleet.calibrateGaze(on: tile)
@@ -208,15 +218,22 @@ final class LabLiveModelTests: XCTestCase {
         var host = LabTakeClock.hostNow() - 100
         var dots: [LabGazeShownDot] = []
         let router = fleet.mediaSink
-        func feed(_ x: Double, _ y: Double) async throws {
+        let gaze = try XCTUnwrap(tap)
+        // Each frame is read before the eyes move on, however busy the Mac is: the gaze queue skips frames it has no time
+        // for, and the eyes are read there. `drain` waits for the frame, the hop for what it sent to the main queue.
+        func settle() async {
+            gaze.drain()
+            await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+        }
+        func feed(_ x: Double, _ y: Double) async {
             eyes.look(x, y)
             host += 0.1
             router.labPicture(LabPicture(buffer: buffer!, hostTime: host), track: .camera, device: "d1")
-            try await Task.sleep(nanoseconds: 5_000_000)
+            await settle()
         }
         for p in LabGazePlan.points {
             let start = host + 0.05
-            for _ in 0..<15 { try await feed(p.x, p.y) }
+            for _ in 0..<15 { await feed(p.x, p.y) }
             dots.append(LabGazeShownDot(x: p.x, y: p.y, startHost: start, endHost: host + 0.01))
         }
         router.labSignal(.gazeCalibrated(id: id, dots: dots, completed: true), device: "d1")
@@ -232,7 +249,8 @@ final class LabLiveModelTests: XCTestCase {
         for _ in 0..<5 {
             eyes.look(0.5, 0.5)
             router.labPicture(LabPicture(buffer: buffer!, hostTime: LabTakeClock.hostNow()), track: .camera, device: "d1")
-            try await Task.sleep(nanoseconds: 120_000_000)
+            await settle()
+            try await Task.sleep(nanoseconds: 120_000_000)       // the tap takes about ten a second
         }
         fleet.stop()
         try await finishStopping(fleet)
@@ -248,13 +266,13 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     private func wait(_ done: @escaping () -> Bool) async throws {
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(30)
         while !done(), Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(done())
     }
 
     func testControlAskedBeforeThePictureRunsWaitsAndEndsWithTheWindow() {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         let tile = fleet.tiles[0]
         fleet.takeControl(of: tile, fullScreen: true)
         XCTAssertFalse(tile.controlPending, "not connected: nothing to control")
@@ -270,7 +288,7 @@ final class LabLiveModelTests: XCTestCase {
     }
 
     func testLevelsAreSentOnlyWhereReportedAndLogged() {
-        let fleet = LabControlRoomModel(hub: hub, store: store)
+        let fleet = LabControlRoomModel(hub: hub, store: store, freeBytes: { 100_000_000_000 })
         let tile = fleet.tiles[0]
         fleet.setVolume(0.5, muted: false, on: tile, commit: true)
         XCTAssertNil(tile.levels, "a device that never reported has no volume to set")

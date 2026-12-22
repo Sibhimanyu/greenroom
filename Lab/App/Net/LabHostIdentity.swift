@@ -8,6 +8,8 @@
 //  A new identity is made only when there is no .p12; one that no password opens is renamed to
 //  `lab-host.p12.broken-<seconds>` first. Agents pin the SHA-256 fingerprint; the host pins theirs (`LabTrustStore`).
 //
+//  The key is made with CryptoKit (`usableKey`), the certificate and the .p12 with openssl.
+//
 //  Source: the make-and-import pattern is App/WifiCam/WifiCamIdentity.swift (the Mac's own /usr/bin/openssl, a .p12, imported
 //  to memory only so nothing lands in the person's keychain list). That file hardcodes Greenroom's folder
 //  (~/Library/Application Support/Greenroom) and an RSA key for a browser, so it is not called: this is the same pattern with
@@ -157,6 +159,14 @@ final class LabHostIdentity {
         return kc
     }
 
+    /// A key `SecPKCS12Import` can use. One whose 32-byte scalar starts with a zero (1 in 256) is written by the
+    /// system openssl as 31 bytes, and the import then succeeds with no identity in it. So such a key is never used.
+    static func usableKey(_ candidate: () -> P256.Signing.PrivateKey = { P256.Signing.PrivateKey() }) -> P256.Signing.PrivateKey {
+        var key = candidate()
+        while key.rawRepresentation.first == 0 { key = candidate() }
+        return key
+    }
+
     private static func makeP12(password: String) throws -> Data {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("greenroom-lab-cert-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -176,7 +186,7 @@ final class LabHostIdentity {
         let confURL = dir.appendingPathComponent("req.cnf")
         try conf.write(to: confURL, atomically: true, encoding: .utf8)
         let key = dir.appendingPathComponent("key.pem"), cert = dir.appendingPathComponent("cert.pem"), out = dir.appendingPathComponent("id.p12")
-        try run(["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", key.path], env: [:])
+        try LabPrivateFile.write(Data(usableKey().pemRepresentation.utf8), to: key)
         try run(["req", "-x509", "-new", "-key", key.path, "-sha256", "-days", "3650", "-config", confURL.path, "-out", cert.path], env: [:])
         try run(["pkcs12", "-export", "-inkey", key.path, "-in", cert.path, "-out", out.path, "-name", "Greenroom Lab control room",
                  "-passout", "env:GREENROOM_LAB_P12_PASS"], env: ["GREENROOM_LAB_P12_PASS": password])

@@ -35,7 +35,7 @@ final class LabPointerViewTests: XCTestCase {
         hub.refreshStatuses()
         let agent = LabPointerFakeAgent("d1")
         self.agent = agent
-        fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), connections: { _ in agent })
+        fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")), connections: { _ in agent }, freeBytes: { 100_000_000_000 })
         fleet.tiles[0].link = .connected
         fleet.tiles[0].hasScreen = true
     }

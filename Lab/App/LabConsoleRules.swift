@@ -109,6 +109,7 @@ enum LabStorageRules {
         return StorageEstimateRules.line(freeBytes: freeBytes, current: .record, rates: [.record: rate], volumeName: nil)
     }
 
+    static let noSpaceToRecordSentence = "Recording did not start because under 2 GB of disk is left. Free up some space, then press Record."
     static let stoppedForDiskSentence = "The take was stopped because under 2 GB of disk is left. Everything recorded so far is saved."
 }
 

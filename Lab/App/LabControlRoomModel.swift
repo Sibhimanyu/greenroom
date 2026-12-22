@@ -331,6 +331,8 @@ final class LabControlRoomModel: ObservableObject {
     private var recorder: LabRecorder?
     /// How long Record waits for the full picture before starting without it (tests shorten it).
     var startTimeout = LabStartGate.timeout
+    /// Free space where takes are written. Tests pass their own.
+    private let freeBytes: () -> Int64?
     private var startPressed = 0.0
     private var startTimer: Timer?
     private var madeSessionForStart = false
@@ -359,7 +361,9 @@ final class LabControlRoomModel: ObservableObject {
 
     init(hub: LabDeviceHub, store: LabSessionStore = LabSessionStore(), preview: Bool = false,
          options: @escaping () -> LabSessionOptions = { LabSessionOptions() },
-         talkMic: LabTalkMicSource = LabTalkMic(), connections: ((String) -> LabAgentConnection?)? = nil) {
+         talkMic: LabTalkMicSource = LabTalkMic(), connections: ((String) -> LabAgentConnection?)? = nil,
+         freeBytes: @escaping () -> Int64? = { LabRecorder.freeBytes(at: LabIdentity.recordingsDirectory()) }) {
+        self.freeBytes = freeBytes
         self.talkMic = talkMic
         self.connectionOverride = connections
         self.hub = hub
@@ -996,6 +1000,8 @@ final class LabControlRoomModel: ObservableObject {
     /// Asks the machines for the full picture, then begins the take when it has arrived (`LabStartGate`).
     func record(_ ids: [String]) {
         guard recordBlockReason(ids) == nil else { notice = recordBlockReason(ids); return }
+        // Under this the layers stop at once and the take would hold no picture, so it does not start.
+        if LabStorageRules.watchdog(freeBytes: freeBytes()) == .stop { notice = LabStorageRules.noSpaceToRecordSentence; return }
         // The ones not responding or reconnecting are in the take too, and join when they are back.
         let recording = ids.compactMap(tile).filter { isAnswering($0) || $0.silentSeconds != nil }
         madeSessionForStart = session == nil
@@ -1044,7 +1050,7 @@ final class LabControlRoomModel: ObservableObject {
         clock.begin(at: LabTakeClock.hostNow())
         let recorder = LabRecorder(session: folder, takeName: name,
                                    devices: recording.map { LabRecordedDevice(id: $0.id, name: $0.device.name, folderName: $0.folderName) },
-                                   clock: clock, log: { _ in })
+                                   clock: clock, freeBytes: freeBytes, log: { _ in })
         recorder.onStorage = { [weak self] level in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.storage(level) } }
         }

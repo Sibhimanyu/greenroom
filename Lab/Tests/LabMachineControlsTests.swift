@@ -141,18 +141,19 @@ final class LabMachineControlsTests: XCTestCase {
         let fake = Fake()
         let silent = expectation(description: "timeout")
         fake.run(.lock, timeout: 0.05, done: silent)
-        await fulfillment(of: [silent], timeout: 2)
+        await fulfillment(of: [silent], timeout: 10)
         XCTAssertEqual(fake.results.map(\.code), ["timeout"])
 
         let slow = expectation(description: "prepared")
-        fake.run(.prepare(LabPreset()), timeout: 0.6, done: slow)
+        // Three gaps of 0.8 s outlast the 2 s deadline, so only progress can keep it alive; each has 1.2 s to spare.
+        fake.run(.prepare(LabPreset()), timeout: 2, done: slow)
         let id = fake.sent[1].requestID
         for i in 1...3 {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(nanoseconds: 800_000_000)
             fake.queue.sync { fake.channel.progress(StepProgress(requestID: id, phase: "prepare", step: "volume", status: .ok, index: i, total: 3)) }
         }
         fake.queue.sync { fake.channel.result(CommandOutcome(requestID: id, name: "test.prepare", ok: true)) }
-        await fulfillment(of: [slow], timeout: 2)
+        await fulfillment(of: [slow], timeout: 10)
         XCTAssertEqual(fake.results.last?.ok, true)
         XCTAssertEqual(fake.steps.map(\.index), [1, 2, 3])
     }

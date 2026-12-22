@@ -2,8 +2,8 @@
 //  LabFullScreen.swift
 //
 //  Full screen while controlling a tester (docs/specs/lab.md R48): a borderless window of its own on the observer's display,
-//  their screen letterboxed at its own shape, every key and the mouse going to them. ⌃⌘F or ⌃⌥ leaves; Esc is NOT reserved (it goes to
-//  the tester). The pointer at the top edge shows a bar with "Exit full screen" and "End control". Ending control, by any route,
+//  their screen letterboxed at its own shape, every key and the mouse going to them. ⌃⌘F, ⌃⌥ or holding Esc (1.5 s; a
+//  shorter press goes to the tester) leaves. Everything is drawn below the notch. The pointer at the top shows a bar with "Exit full screen" and "End control". Ending control, by any route,
 //  closes the window. Host only: nothing changes on the tester.
 //
 import AppKit
@@ -13,6 +13,8 @@ import SwiftUI
 private final class LabFullScreenWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    /// AppKit would otherwise push the window below the menu bar it is replacing.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 @MainActor
@@ -41,8 +43,8 @@ final class LabFullScreenController {
         window.isReleasedWhenClosed = false
         window.backgroundColor = .black
         window.collectionBehavior = [.fullScreenAuxiliary]
-        let content = LabFullScreenView(frame: CGRect(origin: .zero, size: screen.frame.size), tile: tile, model: model,
-                                        exit: { [weak self] in self?.close() })
+        let content = LabFullScreenView(frame: CGRect(origin: .zero, size: screen.frame.size), safeTop: screen.safeAreaInsets.top,
+                                        tile: tile, model: model, exit: { [weak self] in self?.close() })
         window.contentView = content
         window.setFrame(screen.frame, display: true)
         presentation = NSApp.presentationOptions
@@ -71,10 +73,15 @@ private final class LabFullScreenView: NSView {
     let capture = LabControlCaptureView()
     private let picture: NSHostingView<LabPictureView>
     private let bar: NSHostingView<LabFullScreenBar>
+    private let notice = NSHostingView(rootView: LabFullScreenNotice(text: LabEscapeHold.hint))
+    /// The height of the notch's strip on this screen, 0 without one.
+    private let safeTop: CGFloat
+    private static let hintShownKey = "labFullScreenHintShown"
     private weak var tile: LabTile?
     private var aspectWatch: AnyCancellable?
 
-    init(frame: CGRect, tile: LabTile, model: LabControlRoomModel, exit: @escaping () -> Void) {
+    init(frame: CGRect, safeTop: CGFloat, tile: LabTile, model: LabControlRoomModel, exit: @escaping () -> Void) {
+        self.safeTop = safeTop
         self.tile = tile
         picture = NSHostingView(rootView: LabPictureView(port: tile.screenPort))
         bar = NSHostingView(rootView: LabFullScreenBar(label: tile.label, exit: exit, endControl: { [weak model, weak tile] in
@@ -84,7 +91,21 @@ private final class LabFullScreenView: NSView {
         addSubview(picture)
         addSubview(capture)
         addSubview(bar)
+        addSubview(notice)
         bar.isHidden = true
+        notice.isHidden = true
+        capture.onEscapeExit = exit
+        capture.onEscapeHint = { [weak self] shown in
+            guard let self else { return }
+            MainActor.assumeIsolated { self.say(shown ? LabEscapeHold.hint : nil) }
+        }
+        if !UserDefaults.standard.bool(forKey: Self.hintShownKey) {
+            UserDefaults.standard.set(true, forKey: Self.hintShownKey)
+            say(LabEscapeHold.firstTimeHint)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                if self?.notice.rootView.text == LabEscapeHold.firstTimeHint { self?.say(nil) }
+            }
+        }
         capture.pictureRect = { [weak self] in self?.pictureRect() ?? .zero }
         capture.onInput = { [weak model, weak tile] input in
             MainActor.assumeIsolated { if let model, let tile { model.controlInput(input, on: tile) } }
@@ -97,7 +118,7 @@ private final class LabFullScreenView: NSView {
         }
         capture.onPointer = { [weak self] fromTop in
             guard let self else { return }
-            self.bar.isHidden = !LabFullScreenRules.showsBar(pointerFromTop: fromTop, barShown: !self.bar.isHidden)
+            self.bar.isHidden = !LabFullScreenRules.showsBar(pointerFromTop: fromTop, barShown: !self.bar.isHidden, safeTop: self.safeTop)
         }
         aspectWatch = tile.$screenAspect.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.needsLayout = true }
     }
@@ -107,16 +128,34 @@ private final class LabFullScreenView: NSView {
     override var isFlipped: Bool { true }
 
     private func pictureRect() -> CGRect {
-        MainActor.assumeIsolated { LabFullScreenRules.pictureRect(aspect: tile?.screenAspect ?? 16.0 / 9, in: bounds.size) }
+        MainActor.assumeIsolated { LabFullScreenRules.pictureRect(aspect: tile?.screenAspect ?? 16.0 / 9, in: bounds.size, safeTop: safeTop) }
+    }
+
+    private func say(_ text: String?) {
+        if let text { notice.rootView = LabFullScreenNotice(text: text) }
+        notice.isHidden = text == nil
+        needsLayout = true
     }
 
     override func layout() {
         super.layout()
         picture.frame = pictureRect()
         capture.frame = bounds
-        let width = min(bounds.width, bar.fittingSize.width)
-        bar.frame = CGRect(x: (bounds.width - width) / 2, y: 0, width: width, height: LabFullScreenRules.barHeight)
+        bar.frame = LabFullScreenRules.barFrame(width: bar.fittingSize.width, in: bounds.size, safeTop: safeTop)
+        let size = notice.fittingSize
+        notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - size.height - 40, width: size.width, height: size.height)
         window?.invalidateCursorRects(for: capture)
+    }
+}
+
+private struct LabFullScreenNotice: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(.system(size: 13, weight: .medium))
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .greenroomGlass(in: Capsule())
+            .fixedSize()
     }
 }
 

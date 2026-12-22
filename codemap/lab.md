@@ -40,7 +40,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabTalkControl.swift` | the one talk control (card hover bar, selection bar, window toolbar; an `NSView` press) and the "Talking to …" pill |
 | `LabTalkKey.swift` | the press rules (a click under 0.3 s latches, a hold is push to talk) and the right ⌥ monitor: each window registers whom it talks to; the key is swallowed and stripped from take control |
 | `LabLog.swift` | diagnostics: `~/Library/Application Support/Greenroom Lab/lab.log` (1 MB, one old file): talk, Listen, sessions, media streams, device notices; `LabTally` writes packet counts once a second |
-| `LabAnnotationCanvas.swift` | hosts Greenroom's pen canvas and toolbar over a tile |
+| `LabAnnotationCanvas.swift`, `LabDrawBar.swift`, `LabDrawRules.swift` | hosts Greenroom's pen canvas over a tile with Lab's own draw bar (no whiteboard); turning Draw off, taking control, closing the window or losing the link clears the marks on both screens |
 | `LabSessionPage.swift` (watch page + toolbar), `LabPlayerView.swift` (`LabWatchView`, lanes, inspector tabs incl. Heatmaps), `LabPlayerModel.swift`, `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
 | `LabPointerRules.swift` | pointer sidecar (R42): 10 Hz sampling rule, `LabPointerSampler`, `.pointer.jsonl` lines and the final arrays, `LabPointerStore` (append, finish, load) |
@@ -52,7 +52,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 | `LabPairingRules.swift`, `LabDeviceRules.swift`, `LabSessionRules.swift` | pure decisions, tested in `Lab/Tests/` |
 | `Net/` | M4 real agents: see "Net" below |
 | `LabControlViews.swift` | take-control capture view (mouse, scroll, keys over a machine's screen; click captures, ⌃⌥ or a click outside releases) |
-| `LabFullScreen.swift` | full screen while controlling (R48): borderless window, letterboxed picture, top bar |
+| `LabFullScreen.swift` | full screen while controlling (R48): borderless window, letterboxed picture and top bar below the notch; leaves on ⌃⌘F, ⌃⌥ or a 1.5 s Esc hold (`LabEscapeHold` in `LabLiveRules.swift`; a shorter Esc goes to the tester) |
 | `LabLiveRules.swift`, `LabLevelRules.swift`, `LabLevelsView.swift` | full-screen rules; volume and brightness values and popover (R49) |
 | `Info.plist`, `LabBridging-Header.h` | Bonjour service name; exposes `labpairing.h` (the Rust pairing library) to Swift |
 | `Shims/` | `Brand`, `SecretStore`, `MeetingAudioClock`, `SessionPhase`: Greenroom types Lab cannot link (each file says why) |

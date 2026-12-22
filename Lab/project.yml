@@ -259,6 +259,7 @@ targets:
       - path: App/LabMicCapture.swift
       - path: App/LabLog.swift
       - path: App/LabTalkKey.swift
+      - path: App/LabDrawRules.swift
       - path: App/LabPictureView.swift
       - path: App/LabAnnotationCanvas.swift
       - path: App/LabControlViews.swift

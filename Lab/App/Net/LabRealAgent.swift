@@ -677,6 +677,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             log("device.lost \(device): \(reason)")
             // The device's speaker closing after a talk is not a loss.
             if device == "speaker", reason == "stopped" { break }
+            // Nor is a source closing because the stream changed (a preview starting, a session ending): only a refusal or
+            // a failure is worth a line on the tile.
+            if ["input", "camera", "mic", "sound"].contains(device), reason == "stopped" || reason.isEmpty { break }
             if device == "helper" { hello?.helperConnected = false }
             sink?.labSignal(.source(name: device, connected: false, detail: LabAgentWords.sourceLost(device: device, reason: reason, name: name)), device: deviceID)
         default: break

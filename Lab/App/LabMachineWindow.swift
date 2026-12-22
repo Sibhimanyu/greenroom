@@ -364,7 +364,7 @@ struct LabMachineScreen: View {
                 }
                 .frame(width: size.width, height: size.height)
                 camera(in: rect)
-                LabPenLayer(tile: tile, annotation: tile.annotation, reference: reference).frame(width: size.width, height: size.height)
+                LabPenLayer(tile: tile, annotation: tile.annotation, reference: reference, done: { fleet.closeDrawing(on: tile) }).frame(width: size.width, height: size.height)
                 if tile.inControl { LabControlCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
                 if tile.drawing { drawBar(width: size.width) }
             }
@@ -401,9 +401,7 @@ struct LabMachineScreen: View {
     }
 
     private func drawBar(width: CGFloat) -> some View {
-        AnnotationToolbarView(model: tile.annotation,
-                              onWhiteboard: { tile.annotation.say("The whiteboard is Greenroom\u{2019}s; in the lab you draw over the tester\u{2019}s own screen.") },
-                              onDone: { fleet.closeDrawing(on: tile) })
+        LabDrawBar(model: tile.annotation, onDone: { fleet.closeDrawing(on: tile) })
             .tint(Brand.green)
             .scaleEffect(min(1, width / 580), anchor: .top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -484,10 +482,11 @@ private struct LabPenLayer: View {
     let tile: LabTile
     @ObservedObject var annotation: ScreenAnnotationModel
     let reference: CGSize
+    let done: () -> Void
 
     var body: some View {
         let live = tile.drawing && annotation.tool != .pointer
-        LabAnnotationCanvas(tile: tile, reference: reference, active: live).allowsHitTesting(live)
+        LabAnnotationCanvas(tile: tile, reference: reference, active: live, done: done).allowsHitTesting(live)
     }
 }
 

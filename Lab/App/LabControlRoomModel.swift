@@ -383,7 +383,8 @@ final class LabControlRoomModel: ObservableObject {
         var busy = Set<String>()
         for tile in tiles {
             let want = streamLevel(for: tile)
-            if want == .full { busy.insert(tile.id) }
+            // Only a recording or a take control blocks an update; a preview or Listen is paused by `suspend` instead.
+            if tile.recorded || tile.inControl || tile.controlPending { busy.insert(tile.id) }
             guard connected[tile.id] != nil, let conn = connection(of: tile), requested[tile.id] != want else { continue }
             requested[tile.id] = want
             LabLog.log("stream \(tile.label) [\(tile.id)]: \(want.map(String.init(describing:)) ?? "none") (window=\(openWindows.contains(tile.id)) listening=\(!tile.muted) talking=\(tile.talking) recording=\(tile.recorded) grid=\(gridVisible))")
@@ -396,7 +397,7 @@ final class LabControlRoomModel: ObservableObject {
             }
             else { conn.send(.sessionStop); tile.level = 0 }
         }
-        // A machine in use is not offered an update or its set-up window.
+        // A machine being recorded or controlled is not offered an update or its set-up window.
         if hub.sessionDevices != busy { hub.sessionDevices = busy }
     }
 
@@ -494,6 +495,7 @@ final class LabControlRoomModel: ObservableObject {
                 }
                 if state.isRunning, tile.recorded { log(LabEventRules.device(connected: true, reason: "link opened", at: nowMs(), device: tile.id)) }
             } else if !wants, connected[tile.id] != nil {
+                wipeMarks(on: tile, why: "disconnected")
                 connected[tile.id] = nil
                 requested[tile.id] = nil
                 connection(of: tile)?.disconnect()
@@ -566,6 +568,7 @@ final class LabControlRoomModel: ObservableObject {
             if !preview, tile.controlPending { connection(of: tile)?.send(.control(on: true)) }
             if !preview, let display = chosenDisplays[tile.id] { Task { await showChosen(display, on: tile) } }
         case .lost(let reason):
+            wipeMarks(on: tile, why: "link lost")
             tile.problem = reason
             endControl(on: tile, sendToDevice: false)
             if state.isRunning { log(LabEventRules.device(connected: false, reason: reason, at: nowMs(), device: device)) }
@@ -1026,6 +1029,8 @@ final class LabControlRoomModel: ObservableObject {
         if on {
             guard !tile.inControl, !tile.controlPending, tile.isConnected else { return }
             tile.controlPending = true
+            tile.drawing = false
+            wipeMarks(on: tile, why: "control starts")
             if tile.stream == .full { connection(of: tile)?.send(.control(on: true)) }
         } else {
             endControl(on: tile, sendToDevice: true)
@@ -1058,15 +1063,25 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     func setDrawing(_ on: Bool, on tile: LabTile) {
-        tile.drawing = on
-        if on { tile.annotation.tool = .arrow }
-        else { tile.annotation.tool = .pointer }
+        guard on else { closeDrawing(on: tile); return }
+        tile.drawing = true
+        tile.annotation.tool = .arrow
     }
 
-    /// Done on the toolbar, or Esc: the tools close and the marks STAY on the tester's screen until cleared.
+    /// Draw turned off (the button, Done, Esc, the window closing): the marks go, here and on the tester's screen.
     func closeDrawing(on tile: LabTile) {
         tile.drawing = false
         tile.annotation.tool = .pointer
+        wipeMarks(on: tile, why: "draw off")
+    }
+
+    /// Clears both screens (`mark.clear` to the device, and in the take's log when one runs).
+    private func wipeMarks(on tile: LabTile, why: String) {
+        guard hasMarks(tile) || tile.annotation.inProgress != nil else { return }
+        LabLog.log("marks cleared: \(tile.label) [\(tile.id)], \(why)")
+        tile.annotation.tool = .pointer
+        tile.annotation.inProgress = nil
+        tile.annotation.clear()
     }
 
     /// Clear under the tile: the marks go (it clears the device's overlay too).

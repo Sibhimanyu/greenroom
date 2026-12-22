@@ -35,7 +35,9 @@ struct LabCaptureRules: Equatable {
 
     static let chord: Set<Modifier> = [.control, .option]
 
-    static func hint(machine: String) -> String { "Your keyboard goes to \(machine). Press \u{2303}\u{2325} to get it back." }
+    static func hint(machine: String) -> String {
+        "Your keyboard goes to \(machine). Press \u{2303}\u{2325} to get it back. In full screen, hold Esc or press \u{2303}\u{2318}F to leave."
+    }
 
     /// A click on the tester's picture. The click that captures is not sent on.
     mutating func clickedInside() -> Outcome {

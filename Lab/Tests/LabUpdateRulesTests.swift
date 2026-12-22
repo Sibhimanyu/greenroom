@@ -45,7 +45,7 @@ final class LabUpdateRulesTests: XCTestCase {
     func testWhyUpdateCannotBePressed() {
         XCTAssertNil(LabUpdateRules.blockReason(name: "Lab-1", link: .ready, inSession: false))
         XCTAssertNil(LabUpdateRules.blockReason(name: "Lab-1", link: .connected, inSession: false))
-        XCTAssertEqual(LabUpdateRules.blockReason(name: "Lab-1", link: .connected, inSession: true), "Lab-1 is in a session. End the session, then update it.")
+        XCTAssertEqual(LabUpdateRules.blockReason(name: "Lab-1", link: .connected, inSession: true), "Lab-1 is being recorded or controlled. Stop that, then update it.")
         XCTAssertTrue(LabUpdateRules.blockReason(name: "Lab-1", link: .notConnected, inSession: false)!.contains("not on the network"))
     }
 

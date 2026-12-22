@@ -40,6 +40,11 @@ final class LabControlCaptureView: NSView {
     var onFullScreen: (() -> Void)?
     /// The pointer's distance from the top, for full screen's bar.
     var onPointer: ((CGFloat) -> Void)?
+    /// Set in full screen: holding Esc calls it, and a shorter press goes to the tester when it is let go.
+    var onEscapeExit: (() -> Void)?
+    var onEscapeHint: ((Bool) -> Void)?
+    private var escape = LabEscapeHold()
+    private var escapeTimers: [DispatchWorkItem] = []
     /// Where the tester's picture is inside this view; nil means the whole of it.
     var pictureRect: (() -> CGRect)?
     private var picture: CGRect { pictureRect?() ?? bounds }
@@ -58,7 +63,36 @@ final class LabControlCaptureView: NSView {
         note(capture.clickedInside())
     }
 
-    func releaseCapture() { note(capture.release()) }
+    func releaseCapture() {
+        cancelEscape()
+        note(capture.release())
+    }
+
+    private func cancelEscape() {
+        escapeTimers.forEach { $0.cancel() }
+        escapeTimers = []
+        escape.reset()
+        onEscapeHint?(false)
+    }
+
+    private func holdEscape(at now: Double) {
+        guard escape.down(at: now) else { return }
+        escapeTimers = [LabEscapeHold.hintAfter, LabEscapeHold.exitAfter].map { after in
+            let item = DispatchWorkItem { [weak self] in self?.escapeTick(at: now + after) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: item)
+            return item
+        }
+    }
+
+    func escapeTick(at now: Double) {
+        switch escape.tick(at: now) {
+        case .none: break
+        case .hint: onEscapeHint?(true)
+        case .exit:
+            onEscapeHint?(false)
+            onEscapeExit?()
+        }
+    }
 
     private func note(_ outcome: LabCaptureRules.Outcome) {
         if outcome != .none { onCaptureChange?(capture.captured) }
@@ -187,7 +221,33 @@ final class LabControlCaptureView: NSView {
             return true
         }
         guard capture.captured else { return false }
+        if onEscapeExit != nil, handledEscape(event, down: down, modifiers: mods) { return true }
         if let name = LabControlInputRules.keyName(code: event.keyCode) { onInput?(.key(name: name, down: down, modifiers: mods)) }
+        return true
+    }
+
+    /// True: the Esc is being held back (or was the exit). Another key pressed meanwhile sends the held Esc first.
+    private func handledEscape(_ event: NSEvent, down: Bool, modifiers: [String]) -> Bool {
+        guard event.keyCode == LabControlInputRules.escapeKeyCode else {
+            if down, escape.since != nil, let esc = LabControlInputRules.keyName(code: LabControlInputRules.escapeKeyCode) {
+                cancelEscape()
+                onInput?(.key(name: esc, down: true, modifiers: []))
+            }
+            return false
+        }
+        if down {
+            // ⌘⌥Esc and the like are the tester's at once.
+            guard modifiers.isEmpty else { return false }
+            holdEscape(at: event.timestamp)
+            return true
+        }
+        let up = escape.up(at: event.timestamp)
+        guard up != .notOurs else { return false }
+        cancelEscape()
+        if up == .tap, let esc = LabControlInputRules.keyName(code: event.keyCode) {
+            onInput?(.key(name: esc, down: true, modifiers: []))
+            onInput?(.key(name: esc, down: false, modifiers: []))
+        }
         return true
     }
 

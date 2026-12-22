@@ -2,7 +2,7 @@
 //  LabLiveModelTests.swift
 //
 //  The fleet model with a hub that has no network: one tile per paired machine, nothing on disk until Record, one session
-//  per recording, levels (R49), control asked before the full picture runs, and the listening that makes a stream full.
+//  per recording, levels (R49), control asked before the full picture runs, and what keeps an update from being offered.
 //
 import XCTest
 
@@ -95,14 +95,16 @@ final class LabLiveModelTests: XCTestCase {
         try await finishStopping(fleet)
     }
 
-    func testAWindowOrListeningNeedsTheWholePicture() {
+    func testAWindowOrListeningDoesNotBlockAnUpdate() {
         let fleet = LabControlRoomModel(hub: hub, store: store)
         fleet.windowOpened("d1")
-        XCTAssertEqual(hub.sessionDevices, ["d1"])
         fleet.setMuted(false, on: fleet.tiles[1])
-        XCTAssertEqual(hub.sessionDevices, ["d1", "d2"])
+        XCTAssertEqual(hub.sessionDevices, [], "only a recording or take control does")
+        fleet.tiles[0].link = .connected
+        fleet.takeControl(of: fleet.tiles[0], fullScreen: false)
+        fleet.windowOpened("d3")
+        XCTAssertEqual(hub.sessionDevices, ["d1"])
         fleet.windowClosed("d1")
-        fleet.setMuted(true, on: fleet.tiles[1])
         XCTAssertEqual(hub.sessionDevices, [])
     }
 

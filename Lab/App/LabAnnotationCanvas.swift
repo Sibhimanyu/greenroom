@@ -2,8 +2,8 @@
 //  LabAnnotationCanvas.swift
 //
 //  Greenroom's pen tools, pointed at a tile (docs/specs/lab.md R24). The canvas is `AnnotationCanvasView`
-//  (App/Recording/ScreenAnnotationController.swift), the same view the real-screen drawing uses, and the toolbar is
-//  `AnnotationToolbarView` (App/UI/AnnotationToolbar.swift) unchanged. What changes is the surface: instead of a panel over
+//  (App/Recording/ScreenAnnotationController.swift), the same view the real-screen drawing uses; the toolbar is Lab's
+//  `LabDrawBar`. What changes is the surface: instead of a panel over
 //  the whole screen with global points, the canvas sits over a tile's picture in a fixed reference space
 //  (`LabMarkRules.referenceSize`) and is scaled onto the picture by its own bounds, so a mark keeps its place when the tile
 //  is resized. The hover box (move, resize, delete) is `AnnotationChromeView` in a click-through panel, as the controller
@@ -16,6 +16,7 @@ struct LabAnnotationCanvas: NSViewRepresentable {
     let tile: LabTile
     let reference: CGSize
     let active: Bool
+    let done: () -> Void
 
     func makeNSView(context: Context) -> LabCanvasHost {
         let host = LabCanvasHost(model: tile.annotation)
@@ -27,6 +28,8 @@ struct LabAnnotationCanvas: NSViewRepresentable {
     func updateNSView(_ host: LabCanvasHost, context: Context) {
         host.reference = reference
         tile.canvas = host.canvas
+        host.canvas.onDone = done   // Esc
+        if !active { host.closeChrome() }
         if active { DispatchQueue.main.async { host.window?.makeFirstResponder(host.canvas) } }
         host.canvas.needsDisplay = true
     }
@@ -45,7 +48,7 @@ final class LabCanvasHost: NSView {
         super.init(frame: .zero)
         addSubview(canvas)
         canvas.onChrome = { [weak self] box in self?.showChrome(box) }
-        // The Lab has no whiteboard and no "outside the shared window": those two hooks stay unset.
+        // The Lab has no whiteboard and no "outside the shared window": those hooks stay unset.
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

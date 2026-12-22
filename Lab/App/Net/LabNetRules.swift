@@ -303,6 +303,8 @@ enum LabControlInputRules {
     static func modifiers(rawFlags: UInt) -> [String] { HelperKeys.modifiers(from: CGEventFlags(rawValue: UInt64(rawFlags))) }
 
     /// ⌃⌘F is the one key the host keeps while controlling: full screen on and off.
+    static let escapeKeyCode: UInt16 = 53
+
     static func isFullScreenChord(keyCode: UInt16, modifiers: [String]) -> Bool { keyCode == 3 && modifiers == ["control", "command"] }
 
     /// A move is sent at most 60 times a second and not for a hair's breadth.

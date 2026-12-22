@@ -158,3 +158,118 @@ final class LabTalkModelTests: XCTestCase {
         LabLog.use(directory: FileManager.default.temporaryDirectory.appendingPathComponent("lab-log-tests"))
     }
 }
+
+/// Full screen: what leaves it, and where it is drawn on a notched screen.
+final class LabFullScreenExitTests: XCTestCase {
+    func testEscHoldTiming() {
+        var hold = LabEscapeHold()
+        XCTAssertTrue(hold.down(at: 10))
+        XCTAssertFalse(hold.down(at: 10.1), "a key repeat")
+        XCTAssertEqual(hold.tick(at: 10.4), .none)
+        XCTAssertEqual(hold.tick(at: 10.5), .hint)
+        XCTAssertEqual(hold.tick(at: 11.5), .exit)
+        XCTAssertEqual(hold.tick(at: 12), .none, "once")
+        XCTAssertEqual(hold.up(at: 12), .swallowed)
+        XCTAssertEqual(hold.up(at: 12.1), .notOurs)
+        _ = hold.down(at: 20)
+        XCTAssertEqual(hold.up(at: 21), .tap)
+    }
+
+    private func key(_ type: NSEvent.EventType, code: UInt16, at time: Double) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0, context: nil,
+                                       characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: code))
+    }
+
+    private func capture() -> (LabControlCaptureView, () -> [Bool], () -> Int) {
+        let view = LabControlCaptureView()
+        var downs: [Bool] = [], exits = 0
+        view.onInput = { if case let .key(_, down, _) = $0 { downs.append(down) } }
+        view.onEscapeExit = { exits += 1 }
+        view.startCapture()
+        return (view, { downs }, { exits })
+    }
+
+    func testAShortEscGoesToTheTesterAndAHeldOneDoesNot() throws {
+        let (view, sent, exits) = capture()
+        view.keyDown(with: try key(.keyDown, code: 53, at: 1))
+        XCTAssertEqual(sent(), [], "held back until it is let go")
+        view.keyUp(with: try key(.keyUp, code: 53, at: 1.2))
+        XCTAssertEqual(sent(), [true, false])
+        view.keyDown(with: try key(.keyDown, code: 53, at: 5))
+        view.escapeTick(at: 6.5)
+        view.keyUp(with: try key(.keyUp, code: 53, at: 6.6))
+        XCTAssertEqual(exits(), 1)
+        XCTAssertEqual(sent(), [true, false], "the hold is not forwarded")
+    }
+
+    func testAnotherKeyDuringEscSendsTheEscFirst() throws {
+        let (view, sent, exits) = capture()
+        view.keyDown(with: try key(.keyDown, code: 53, at: 1))
+        view.keyDown(with: try key(.keyDown, code: 0, at: 1.1))
+        view.keyUp(with: try key(.keyUp, code: 53, at: 1.3))
+        view.escapeTick(at: 3)
+        XCTAssertEqual(sent(), [true, true, false])
+        XCTAssertEqual(exits(), 0)
+    }
+
+    func testTheBarAndThePictureSitBelowTheNotch() {
+        let size = CGSize(width: 1512, height: 982)
+        XCTAssertEqual(LabFullScreenRules.barFrame(width: 500, in: size, safeTop: 38), CGRect(x: 506, y: 38, width: 500, height: 44))
+        XCTAssertEqual(LabFullScreenRules.barFrame(width: 500, in: size, safeTop: 0).minY, 0)
+        XCTAssertGreaterThanOrEqual(LabFullScreenRules.pictureRect(aspect: 1512.0 / 982, in: size, safeTop: 38).minY, 38)
+        XCTAssertTrue(LabFullScreenRules.showsBar(pointerFromTop: 45, barShown: false, safeTop: 38))
+        XCTAssertFalse(LabFullScreenRules.showsBar(pointerFromTop: 60, barShown: false, safeTop: 38))
+        XCTAssertTrue(LabFullScreenRules.showsBar(pointerFromTop: 80, barShown: true, safeTop: 38))
+        XCTAssertFalse(LabFullScreenRules.showsBar(pointerFromTop: 10, barShown: false))
+    }
+}
+
+/// Draw: turning it off leaves nothing on either screen.
+@MainActor
+final class LabDrawTests: XCTestCase {
+    private final class Connection: LabAgentConnection {
+        let deviceID = "d1"
+        var commands: [LabHostCommand] = []
+        func connect(sink: LabMediaSink) {}
+        func disconnect() {}
+        func send(_ command: LabHostCommand) { commands.append(command) }
+    }
+
+    func testDrawOffAndTakingControlClearTheMarksHereAndOnTheTester() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lab-draw-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let devices = LabDeviceStore(directory: dir)
+        devices.save([LabPairedDevice(id: "d1", name: "Mac 1", pairedAt: 0)])
+        let hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
+        let connection = Connection()
+        let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir), connections: { _ in connection })
+        let tile = fleet.tiles[0]
+        tile.link = .connected
+        func draw() {
+            fleet.setDrawing(true, on: tile)
+            tile.annotation.add(.init(tool: .arrow, color: .red, points: [CGPoint(x: 10, y: 10), CGPoint(x: 90, y: 90)]))
+        }
+        let empty = LabHostCommand.marks(LabMarkRules.State(marks: [], inProgress: nil))
+
+        draw()
+        fleet.setDrawing(false, on: tile)
+        XCTAssertTrue(tile.annotation.marks.isEmpty)
+        XCTAssertEqual(connection.commands.last, empty)
+
+        draw()
+        fleet.closeDrawing(on: tile)
+        XCTAssertFalse(fleet.hasMarks(tile))
+        XCTAssertEqual(connection.commands.last, empty)
+
+        draw()
+        fleet.takeControl(of: tile, fullScreen: false)
+        XCTAssertFalse(fleet.hasMarks(tile))
+        XCTAssertFalse(tile.drawing)
+        XCTAssertTrue(connection.commands.contains(empty))
+    }
+
+    func testTheDrawBarHasNoWhiteboard() {
+        XCTAssertEqual(LabDrawRules.tools, [.pen, .highlighter, .arrow, .eraser])
+        XCTAssertEqual(LabDrawRules.Action.allCases.map(\.rawValue), ["undo", "clear", "done"])
+    }
+}

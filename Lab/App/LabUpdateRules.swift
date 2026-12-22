@@ -126,7 +126,7 @@ enum LabUpdateRules {
 
     /// Why Update cannot run for a device now, nil when it can.
     static func blockReason(name: String, link: WifiLink, inSession: Bool) -> String? {
-        if inSession { return "\(name) is in a session. End the session, then update it." }
+        if inSession { return "\(name) is being recorded or controlled. Stop that, then update it." }
         if link == .notConnected { return "\(name) is not on the network. Switch it on and join the same Wi-Fi." }
         return nil
     }

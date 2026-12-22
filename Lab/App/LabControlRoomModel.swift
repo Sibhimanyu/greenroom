@@ -209,6 +209,8 @@ final class LabControlRoomModel: ObservableObject {
     private var gazeWanted = Set<String>()
     /// Machines with a window of their own open.
     @Published private(set) var openWindows = Set<String>()
+    /// The screen picked per machine. A device goes back to its main one when a session ends, so it is sent again.
+    @Published private(set) var chosenDisplays: [String: UInt32] = [:]
 
     private let router = LabMediaRouter()
     private let talkMic = LabTalkMic()
@@ -350,7 +352,11 @@ final class LabControlRoomModel: ObservableObject {
             requested[tile.id] = want
             tile.stream = nil
             tile.hasCamera = false
-            if let want { conn.send(.sessionStart(name: session?.title ?? "Greenroom Lab", preview: want == .preview)) }
+            let quality = LabStreamQuality.stored(machine: tile.id).settings
+            if let want {
+                conn.send(.sessionStart(name: session?.title ?? "Greenroom Lab", preview: want == .preview,
+                                        fps: quality.fps, maxDimension: quality.maxWidth))
+            }
             else { conn.send(.sessionStop); tile.level = 0 }
         }
         // A machine in use is not offered an update or its set-up window.
@@ -479,6 +485,7 @@ final class LabControlRoomModel: ObservableObject {
             tile.stream = preview ? .preview : .full
             tile.problem = nil
             if !preview, tile.controlPending { connection(of: tile)?.send(.control(on: true)) }
+            if !preview, let display = chosenDisplays[tile.id] { Task { await showChosen(display, on: tile) } }
         case .lost(let reason):
             tile.problem = reason
             endControl(on: tile, sendToDevice: false)
@@ -806,6 +813,35 @@ final class LabControlRoomModel: ObservableObject {
         self.state = state; self.clockMs = clockMs; self.takeName = takeName
         takeNotes = notes
         storageLine = storage
+    }
+
+    // MARK: Picture
+
+    /// Why a new Quality waits for this machine's next session: restarting now would cut a recording or control.
+    func qualityNote(for tile: LabTile) -> String? {
+        if tile.recorded { return "Applies after the recording." }
+        if tile.inControl || tile.controlPending { return "Applies after control ends." }
+        return nil
+    }
+
+    /// The machine's stored Quality changed: a running full session restarts with it, unless `qualityNote` says to wait.
+    func qualityChanged(on tile: LabTile) {
+        guard qualityNote(for: tile) == nil, requested[tile.id] == .full else { return }
+        requested[tile.id] = nil
+        applyStreams()
+    }
+
+    func selectDisplay(_ display: UInt32, on tile: LabTile) async -> LabCommandResult {
+        chosenDisplays[tile.id] = display
+        let result = await hub.run(.selectDisplay(id: display), on: tile.id)
+        if !result.ok { chosenDisplays[tile.id] = nil }
+        return result
+    }
+
+    /// A new full session shows the main screen again: ask for the chosen one.
+    private func showChosen(_ display: UInt32, on tile: LabTile) async {
+        let result = await selectDisplay(display, on: tile)
+        if !result.ok { notice = result.reason }
     }
 
     // MARK: Full screen

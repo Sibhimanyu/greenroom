@@ -1,8 +1,8 @@
 //
 //  LabMachineNotices.swift
 //
-//  The machine window's notices strip (`LabMachineNoticeRules`) and the items of its Picture menu (toolbar and the
-//  picture's own pill): Fit / Actual pixels, Quality, and Display when the tester has more than one screen.
+//  The machine window's notices strip (`LabMachineNoticeRules`) and the items of the Picture menu on the picture's pill:
+//  Fit / Actual pixels, Quality, and Display when the tester has more than one screen.
 //
 import SwiftUI
 
@@ -12,6 +12,9 @@ struct LabNoticeStrip: View {
     /// nil: the tester can be released now.
     let stopControlWhy: String?
     let stopControl: () -> Void
+    /// nil: this Mac has the address to wake it with.
+    let wakeWhy: String?
+    let wake: () -> Void
 
     var body: some View {
         ForEach(notices) { notice in
@@ -24,7 +27,7 @@ struct LabNoticeStrip: View {
                     .help(notice.text)
                 ForEach(notice.actions, id: \.self) { action in
                     switch action {
-                    case .wake: Button("Wake") {}.controlSize(.small).unavailable(because: LabAgentNeeds.reason)
+                    case .wake: Button("Wake", action: wake).controlSize(.small).unavailable(because: wakeWhy)
                     case .stopControl: Button("Stop control", action: stopControl).controlSize(.small).unavailable(because: stopControlWhy)
                     }
                 }
@@ -39,6 +42,8 @@ struct LabNoticeStrip: View {
 struct LabPictureMenuItems: View {
     @Binding var actualPixels: Bool
     @Binding var quality: LabStreamQuality
+    /// Why a new Quality waits for the next session, nil when it applies now.
+    let qualityNote: String?
     let displays: [LabDisplayInfo]
     @Binding var display: UInt32?
 
@@ -52,7 +57,7 @@ struct LabPictureMenuItems: View {
             ForEach(LabStreamQuality.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.inline)
-        Text(LabStreamQuality.notSentYet)
+        if let qualityNote { Text(qualityNote) }
         if LabDisplayRules.showsPicker(displays) {
             Picker("Display", selection: Binding(get: { LabDisplayRules.selected(display, in: displays) }, set: { display = $0 })) {
                 ForEach(displays) { Text($0.menuTitle).tag(Optional($0.id)) }

@@ -341,6 +341,7 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     return { sessions: sessions.slice(0, 100), hosting: hosting.slice(0, 50), invitedTo: await invitedTo({ lib, me, now }) };
   }
   // I32: the sessions somebody else made that this account is invited to: still to come or live. `id` is the invite's, for POST /api/invites/<id>/join.
+  // S3: an unscheduled session is listed only while it is live (`unscheduled: true`, `plannedAt` = when it started), never before and never after.
   async function invitedTo({ lib, me, now }) {
     const email = R.normEmail(me.email);
     if (!email) return [];
@@ -348,10 +349,11 @@ function makeSessions({ hostUpdateRequired = async () => false, auth, libFor, jo
     for (const inv of await lib.select('CrewInvite', { email })) {
       if (inv.state === 'revoked') continue;
       const row = await rowOf(lib, inv.session);
-      if (gone(row) || R.isOwner(row, me) || R.isPlanner(row, me) || !(num(row.planned_at) > 0)) continue;
+      if (gone(row) || R.isOwner(row, me) || R.isPlanner(row, me)) continue;
+      const adhoc = !(num(row.planned_at) > 0);
       const st = await stateOf(row, now);
-      if (!shownState(st)) continue;
-      found.push({ id: String(inv.id), session: String(row.id), title: row.title, plannedAt: num(row.planned_at), ownerName: row.planner_name || row.owner_name || '', role: inv.role, state: st, stateWord: lifecycle.wordOf(st), inviteState: inv.state === 'joined' ? 'joined' : 'pending', ...(row.zoom_meeting_id ? { zoomMeetingId: String(row.zoom_meeting_id) } : {}) });
+      if (!(adhoc ? st === 'live' : shownState(st))) continue;
+      found.push({ id: String(inv.id), session: String(row.id), title: row.title, plannedAt: adhoc ? num(row.started) : num(row.planned_at), ...(adhoc ? { unscheduled: true } : {}), ownerName: row.planner_name || row.owner_name || '', role: inv.role, state: st, stateWord: lifecycle.wordOf(st), inviteState: inv.state === 'joined' ? 'joined' : 'pending', ...(row.zoom_meeting_id ? { zoomMeetingId: String(row.zoom_meeting_id) } : {}) });
     }
     return found.sort((a, b) => a.plannedAt - b.plannedAt).slice(0, 50);
   }

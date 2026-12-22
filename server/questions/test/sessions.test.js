@@ -218,7 +218,7 @@ test('S14 starting turns the scheduled row live: same id, same invites; the Mac 
   assert.equal((await look(c, c.tokenOf(inv.link))).body.state, 'live');
 });
 
-test('S16 an ad-hoc start is one row with no planned time: saved twice it is the same row, invites go on it, Upcoming never lists it', async () => {
+test('S16 an ad-hoc start is one row with no planned time: saved twice it is the same row, invites go on it, only its invitees see it, as live, under Live now', async () => {
   const c = await setup();
   const a = await c.save(ADA, { title: 'On the fly' });
   const b = await c.save(ADA, { title: 'On the fly' });
@@ -227,7 +227,7 @@ test('S16 an ad-hoc start is one row with no planned time: saved twice it is the
   assert.equal((await c.invite(a.body.id, 'maya@zoho.com', 'moderator')).state, 'pending');
   assert.equal((await c.lib.select('LibSession', {})).length, 1);
   assert.deepEqual(await c.upcoming(ADA), { sessions: [], hosting: [], invitedTo: [] });
-  assert.deepEqual((await c.upcoming(MAYA)).invitedTo, []);
+  assert.deepEqual((await c.upcoming(MAYA)).invitedTo.map((x) => [x.state, x.unscheduled]), [['live', true]]);
 });
 
 test('I20 I23 the invited person walks in with the role: no knock, bound to the account', async () => {

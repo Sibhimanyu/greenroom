@@ -78,8 +78,10 @@ test('S3 an unscheduled live session: inviting from the Mac and the owner\'s con
   assert.equal(console_.status, 200, console_.text);
   await invite(h, run.id, CY, 'moderator');
   assert.equal((await rows(h)).length, 1);
-  for (const email of [ADA, BOB, CY]) assert.deepEqual(await upcoming(h, email), [], email);
+  assert.deepEqual(await upcoming(h, ADA), []);
+  for (const email of [BOB, CY]) assert.deepEqual((await upcoming(h, email)).map((i) => [i.state, i.unscheduled]), [['live', true]], email);   // Live now for the invited, never a scheduled card
   await h.macEnd(ADA, run);
+  for (const email of [ADA, BOB, CY]) assert.deepEqual(await upcoming(h, email), [], email);
   const [row] = await listOf(h, ADA);
   assert.deepEqual([row.id, row.state], [run.id, 'ended']);
   assert.deepEqual(row.invites.map((i) => i.state), ['missed', 'missed']);
@@ -227,4 +229,31 @@ test('early start through the real app: 30 minutes early says so and mails the p
   const run = await h.macStart(ADA, { session: s.id });   // no mail sender in this app: the send fails softly and the old link stays
   assert.equal(run.id, s.id);
   assert.equal((await h.anon.get('/api/invite/' + tokenOf(inv))).body.state, 'live');
+}));
+
+test('S3 invited to an unscheduled session: Live now in the invitee\'s list while it is live, never a scheduled card, gone once it ends (the "Stage" bug stays fixed)', () => withH(async (h) => {
+  const run = await h.macStart(ADA, { title: 'Stage' });
+  const before = await h.feeds([BOB]);
+  const inv = await invite(h, run.id, BOB, 'moderator');
+  assert.deepEqual(h.moved(before, await h.feeds([BOB]), 'plans'), [BOB]);
+  const mine = await upcoming(h, BOB);
+  assert.deepEqual(mine.map((i) => [i.id, i.session, i.relation, i.state, i.stateWord, i.unscheduled, i.plannedAt]), [[inv.id, run.id, 'invited', 'live', 'Live now', true, run.started]]);
+  for (const email of [ADA, CY]) assert.deepEqual(await upcoming(h, email), [], email);
+  assert.equal(Number((await rows(h))[0].planned_at) || 0, 0);
+  h.advance(MIN);
+  const live = await h.feeds([BOB]);
+  await h.macEnd(ADA, run);
+  assert.deepEqual(h.moved(live, await h.feeds([BOB]), 'plans'), [BOB], 'the end moves their list');
+  for (const email of [ADA, BOB]) assert.deepEqual(await upcoming(h, email), [], email);
+}));
+
+test('S3 the host is lost on an unscheduled session: it leaves the invitee\'s list and never comes back as a card', () => withH(async (h) => {
+  const run = await h.macStart(ADA, { title: 'Stage' });
+  await invite(h, run.id, BOB, 'moderator');
+  assert.equal((await upcoming(h, BOB)).length, 1);
+  h.advance(MIN); await h.tick();
+  h.advance(10 * MIN); await h.tick();
+  assert.deepEqual(await upcoming(h, BOB), []);
+  h.advance(8 * DAY);
+  assert.deepEqual(await upcoming(h, BOB), []);
 }));

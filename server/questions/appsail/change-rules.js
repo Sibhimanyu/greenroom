@@ -70,7 +70,11 @@ async function resolve({ table, id, kind, rowOrPatch }, io) {
     if (kind === 'remove' || kind === 'insert' || hasKey(given, 'trashed')) push(emails, 'trash', [String(row.id)]);
     // Upcoming (`plans`) moves when a session is scheduled, started, ended, cancelled, rescheduled or re-hosted (one-session plan 2.2), or goes.
     const schedule = ['planned_at', 'cancelled', 'host_email', 'host_name', 'host_seen_at', 'title', 'started', 'ended'];
-    if (Number(row.planned_at) > 0 && (kind !== 'update' || schedule.some((k) => hasKey(given, k)))) push(emails, 'plans', [String(row.id)]);
+    if (Number(row.planned_at) > 0) { if (kind !== 'update' || schedule.some((k) => hasKey(given, k))) push(emails, 'plans', [String(row.id)]); }
+    // S3: an unscheduled session is under Live now for the people invited to it: its start, its end and a change while it is open move their list too.
+    else if (row.id !== undefined && (kind === 'update' && (hasKey(given, 'started') || hasKey(given, 'ended')) || !(Number(row.ended) > 0) && (kind !== 'update' || hasKey(given, 'title') || hasKey(given, 'trashed')))) {
+      push((await safe(() => io.select('CrewInvite', { session: String(row.id) }), [])).map((i) => i.email), 'plans', [String(row.id)]);
+    }
   } else if (CHILD_OF_SESSION.includes(table)) {
     const parent = row.session ? (await safe(() => io.select('LibSession', { id: String(row.session) }), []))[0] : null;
     push([...(await sessionEmails(parent, io)), table === 'LibAccess' || table === 'LibGrant' ? row.email : ''], 'sessions', row.session ? [String(row.session)] : undefined);
